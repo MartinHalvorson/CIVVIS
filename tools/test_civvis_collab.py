@@ -4763,6 +4763,7 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
             self.pull_request_checks()
             - set(collab.REQUIRED_CHECKS)
             - set(collab.FOLDED_CHECKS)
+            - set(collab.HELD_UNLESS_RED_ON_MAIN)
             - set(collab.ADVISORY_CHECKS))
         self.assertEqual(unaccounted, [], (
             "these checks run on every pull request and nothing says whether "
@@ -4776,6 +4777,23 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
         self.assertEqual(
             set(collab.FOLDED_CHECKS)
             & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)), set())
+        self.assertEqual(
+            set(collab.HELD_UNLESS_RED_ON_MAIN)
+            & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)
+               | set(collab.FOLDED_CHECKS)), set())
+
+    def test_a_check_held_unless_main_is_red_binds_through_a_required_one(self):
+        """`published-build` is in neither of the other lists: it is not
+        advisory, and its failure does not doom the check that reads it,
+        which may yet find the same failure on `main`. `test_ci_gate.py`
+        holds the workflow to the list."""
+        self.assertEqual(collab.HELD_UNLESS_RED_ON_MAIN, {"published-build": "cargo-test"})
+        found = self.pull_request_checks()
+        for name, through in collab.HELD_UNLESS_RED_ON_MAIN.items():
+            with self.subTest(check=name):
+                self.assertIn(name, found)
+                self.assertIn(through, collab.REQUIRED_CHECKS)
+                self.assertNotIn(name, collab.ADVISORY_CHECKS)
 
     def test_a_folded_check_binds_through_a_required_one(self):
         """A job is left out of `REQUIRED_CHECKS` this way only while a
@@ -5545,11 +5563,19 @@ class WhyTests(unittest.TestCase):
         fetched.assert_called_once_with("11")
 
     def test_the_first_failed_step_is_named_and_an_advisory_job_is_called_one(self):
+        job = {"name": "control-mod", "job": "14", "url": self.JOB.format(5, 14)}
+        self.assertIn("control-mod", collab.ADVISORY_CHECKS)
+        lines, _, _ = self.why([job], steps=("Compile every mod script under the game's Lua version", "Upload"))
+        self.assertEqual(lines[0], 'why control-mod failed, at "Compile every mod script under the game\'s Lua version" '
+                                   f"(advisory: it holds nothing back) ({self.JOB.format(5, 14)}):")
+
+    def test_the_site_check_is_said_to_hold_unless_main_fails_it_too(self):
         job = {"name": "published-build", "job": "14", "url": self.JOB.format(5, 14)}
-        self.assertIn("published-build", collab.ADVISORY_CHECKS)
+        self.assertNotIn("published-build", collab.ADVISORY_CHECKS)
         lines, _, _ = self.why([job], steps=("The publish pipeline's own tests", "Upload"))
         self.assertEqual(lines[0], 'why published-build failed, at "The publish pipeline\'s own tests" '
-                                   f"(advisory: it holds nothing back) ({self.JOB.format(5, 14)}):")
+                                   "(it holds a pull request unless main's own run fails it too) "
+                                   f"({self.JOB.format(5, 14)}):")
 
     def test_what_cannot_be_read_is_said_in_a_line(self):
         job = {"name": "cargo-test", "job": "11", "url": self.JOB.format(5, 11)}
@@ -5588,12 +5614,16 @@ class WhyTests(unittest.TestCase):
         return result, out.getvalue().splitlines()
 
     def test_ship_explains_only_what_binds(self):
-        rows = [self.row("published-build", job=10), self.row("rust-warnings", job=13), self.row("cargo-test", job=11)]
+        rows = [self.row("control-mod", job=9), self.row("published-build", job=10),
+                self.row("rust-warnings", job=13), self.row("cargo-test", job=11)]
         with patch.object(collab, "why_failed", return_value=["why …", "  FAIL x"]) as why:
             _, lines = self.printed(collab.explain_failed_checks, rows)
         self.assertEqual(lines, ["why …", "  FAIL x"])
-        self.assertEqual([job["name"] for job in why.call_args.args[0]], ["rust-warnings", "cargo-test"])
-        for name in (*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS):
+        # The site's check holds a pull request through `cargo-test`, so it
+        # is explained; the Lua check holds nothing and is not.
+        self.assertEqual([job["name"] for job in why.call_args.args[0]],
+                         ["published-build", "rust-warnings", "cargo-test"])
+        for name in (*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS, *collab.HELD_UNLESS_RED_ON_MAIN):
             with self.subTest(name=name), patch.object(collab, "why_failed", return_value=[]) as why:
                 collab.explain_failed_checks([self.row(name)])
                 self.assertEqual([job["name"] for job in why.call_args.args[0]], [name])
@@ -5700,6 +5730,7 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 mock.patch.object(collab, "refresh_repository", return_value={}), \
                 mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
                 mock.patch.object(collab, "site_not_publishing", return_value=self.site), \
+                mock.patch.object(collab, "site_near_budget", return_value=[]), \
                 mock.patch.object(collab, "populate_worktree", side_effect=populate), \
                 contextlib.redirect_stdout(out):
             code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
@@ -5821,11 +5852,140 @@ class RedOnMainTests(unittest.TestCase):
         request, which a unit test should not."""
         source = Path(collab.__file__).read_text(encoding="utf-8")
         start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
-        self.assertIn("    for line in (*red_on_main(), *site_not_publishing()):\n"
-                      "        print(line)\n"
-                      "    return 0", start)
-        self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'),
-                        start.index("    for line in (*red_on_main(), *site_not_publishing()):\n"))
+        said = "    for line in (*red_on_main(), *site_not_publishing(), *site_near_budget()):\n"
+        self.assertIn(said + "        print(line)\n    return 0", start)
+        self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'), start.index(said))
+
+
+class SiteNearBudgetTests(unittest.TestCase):
+    """`start` says when the published site is close to a size it cannot pass."""
+
+    BUDGET = 27 * 1024 * 1024
+    FILE = 25 * 1024 * 1024
+
+    def said(self, bundle=20_000_000, engine=17_000_000, budget=BUDGET, **more):
+        stamp = {"short": "713828be8", "bundle_bytes": bundle, "wasm_bytes": engine, **more}
+        return collab.site_near_budget(stamp, budget)
+
+    def test_it_says_nothing_until_the_bundle_is_at_97_percent(self):
+        self.assertEqual(collab.BUNDLE_SHARE_TO_SAY, 97)
+        at = -(-self.BUDGET * 97 // 100)                  # 27,462,206: the first byte count at 97%
+        self.assertEqual(at * 100 >= self.BUDGET * 97, True)
+        self.assertEqual((at - 1) * 100 >= self.BUDGET * 97, False)
+        self.assertEqual(self.said(bundle=at - 1), [])
+        self.assertEqual(self.said(bundle=26_830_522), [])         # the site on 2026-12-14: 94.8%
+        line, = self.said(bundle=at)
+        self.assertEqual(line, (
+            "note: civvis.ai's bundle is at 97.0% of its budget (27,462,206 of 28,311,552 bytes at "
+            "713828be8), 849,346 bytes under it. The publish refuses a bundle over its budget, and nothing "
+            "merged after that reaches the site. `beta/README.md`, \"Weight\", says what the budget "
+            "counts and where weight was found before."))
+
+    def test_the_share_is_rounded_down_and_the_room_is_exact(self):
+        for bundle, share, room in ((28_311_552, "100.0%", "0 bytes under it"),
+                                    (28_311_551, "99.9%", "1 bytes under it"),
+                                    (28_300_000, "99.9%", "11,552 bytes under it"),
+                                    (28_311_553, "100.0%", "1 bytes over it"),
+                                    (28_400_000, "100.3%", "88,448 bytes over it")):
+            with self.subTest(bundle=bundle):
+                line, = self.said(bundle=bundle)
+                self.assertIn(f"is at {share} of its budget ({bundle:,} of 28,311,552 bytes", line)
+                self.assertIn(f"), {room}. The publish refuses", line)
+
+    def test_the_engine_is_held_to_the_largest_file_the_host_serves(self):
+        self.assertEqual(collab.PAGES_FILE_LIMIT_BYTES, self.FILE)
+        at = -(-self.FILE * 97 // 100)                    # 25,427,968, and 97% to the byte
+        self.assertEqual(self.said(engine=at - 1), [])
+        self.assertEqual(self.said(engine=17_787_930), [])          # the engine on 2026-12-14: 67.9%
+        line, = self.said(engine=at)
+        self.assertEqual(line, (
+            "note: civvis.ai's engine is at 97.0% of the largest file Cloudflare Pages serves "
+            "(25,427,968 of 26,214,400 bytes at 713828be8). No budget of the repository's moves that "
+            "limit: the engine has to shrink or be served in parts."))
+        # Whatever the bundle's budget is, or whether it could be read.
+        for budget in (self.BUDGET, 10 ** 12, 0, None, -5, "28311552"):
+            with self.subTest(budget=budget), mock.patch.object(collab, "bundle_budget", return_value=None):
+                lines = self.said(engine=at, budget=budget)
+                self.assertEqual([l for l in lines if "engine" in l], [line])
+
+    def test_both_are_said_bundle_first(self):
+        lines = self.said(bundle=27_900_000, engine=25_900_000)
+        self.assertEqual([line.split(" is at ")[0] for line in lines],
+                         ["note: civvis.ai's bundle", "note: civvis.ai's engine"])
+
+    def test_a_stamp_or_a_budget_that_cannot_be_read_says_nothing(self):
+        near = 27_900_000
+        for stamp in ({}, {"bundle_bytes": str(near)}, {"bundle_bytes": float(near)}, {"bundle_bytes": True},
+                      {"bundle_bytes": None}, {"bundle_bytes": [near]}, {"wasm_bytes": "25900000"},
+                      [], "x", 7):
+            with self.subTest(stamp=stamp):
+                self.assertEqual(collab.site_near_budget(stamp, self.BUDGET), [])
+        for budget in (0, -1, "28311552", 28311552.0, True):
+            with self.subTest(budget=budget):
+                self.assertEqual(self.said(bundle=near, budget=budget), [])
+        with mock.patch.object(collab, "bundle_budget", return_value=None):
+            self.assertEqual(collab.site_near_budget({"bundle_bytes": near, "wasm_bytes": 1}), [])
+        # A stamp with no commit still says the sizes.
+        line, = collab.site_near_budget({"bundle_bytes": near, "wasm_bytes": 1}, self.BUDGET)
+        self.assertIn("bytes at the published commit), ", line)
+
+    def test_a_site_that_does_not_answer_never_stops_a_task(self):
+        for error in (collab.urllib.error.URLError("down"), TimeoutError(), OSError("reset"),
+                      ValueError("not JSON"), KeyError("x"), RuntimeError("anything")):
+            with self.subTest(error=error), mock.patch.object(collab, "read_site_stamp", side_effect=error):
+                self.assertEqual(collab.site_near_budget(), [])
+        with mock.patch.object(collab, "read_site_stamp", return_value={"bundle_bytes": 27_900_000}), \
+                mock.patch.object(collab, "bundle_budget", side_effect=OSError("no script")):
+            self.assertEqual(collab.site_near_budget(), [])
+
+    def test_it_reads_the_stamp_of_the_test_lane_and_this_trees_budget(self):
+        with mock.patch.object(collab, "read_site_stamp", return_value={"bundle_bytes": 27_900_000, "short": "abc"}) as read, \
+                mock.patch.object(collab, "bundle_budget", return_value=self.BUDGET) as budget:
+            line, = collab.site_near_budget()
+        self.assertIn("(27,900,000 of 28,311,552 bytes at abc)", line)
+        read.assert_called_once_with()
+        budget.assert_called_once_with()
+        self.assertEqual(collab.SITE_BUILD_STAMP, "https://civvis.ai/test/build.json")
+
+    def test_the_stamp_is_one_bounded_request_that_names_nobody(self):
+        import io
+        asked = []
+
+        def urlopen(request, timeout=None):
+            asked.append((request.full_url, dict(request.header_items()), timeout))
+            return io.BytesIO(b'{"bundle_bytes": 5, "short": "abc"}')
+
+        with mock.patch.object(collab.urllib.request, "urlopen", side_effect=urlopen):
+            self.assertEqual(collab.read_site_stamp(), {"bundle_bytes": 5, "short": "abc"})
+        (url, headers, timeout), = asked
+        self.assertEqual(url, "https://civvis.ai/test/build.json")
+        self.assertEqual(headers, {"User-agent": "civvis-collab", "Accept": "application/json"})
+        self.assertEqual(timeout, 4.0)
+        with mock.patch.object(collab.urllib.request, "urlopen", return_value=io.BytesIO(b"[1, 2]")):
+            self.assertEqual(collab.read_site_stamp(), {})
+
+    def test_the_budget_is_the_one_the_publish_script_applies(self):
+        import civvis_desktop_apps
+        self.assertEqual(collab.bundle_budget(), civvis_desktop_apps.BUNDLE_BUDGET_BYTES)
+        self.assertEqual(collab.BUNDLE_BUDGET_SCRIPT, "beta/publish.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertIsNone(collab.bundle_budget(root))                 # no script
+            (root / "beta").mkdir()
+            script = root / "beta" / "publish.sh"
+            for text, expected in (("budget=${BUNDLE_BUDGET_BYTES:-123}\n", 123),
+                                   ("x=1\nbudget=${BUNDLE_BUDGET_BYTES:-28311552}\ny=2\n", 28311552),
+                                   ("# budget=${BUNDLE_BUDGET_BYTES:-123}\n", None),
+                                   ("  budget=${BUNDLE_BUDGET_BYTES:-123}\n", None),
+                                   ("budget=${BUNDLE_BUDGET_BYTES:-123}\nbudget=${BUNDLE_BUDGET_BYTES:-456}\n", None),
+                                   ("budget=$BUNDLE_BUDGET_BYTES\n", None), ("", None)):
+                with self.subTest(text=text):
+                    script.write_text(text, encoding="utf-8")
+                    self.assertEqual(collab.bundle_budget(root), expected)
+
+    def test_the_share_it_speaks_from_is_the_share_the_publish_warns_from(self):
+        script = (Path(collab.__file__).resolve().parent.parent / "beta" / "publish.sh").read_text(encoding="utf-8")
+        self.assertIn("if [ $(( bundle_bytes * 100 )) -ge $(( budget * 97 )) ]; then", script)
 
 
 class SiteNotPublishingTests(unittest.TestCase):

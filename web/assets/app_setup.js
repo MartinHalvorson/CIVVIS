@@ -2161,8 +2161,9 @@ function leanFxWatcher() {
 // settler lens) is left to the painters: a stamp would fade as one piece
 // where they fade four, and so is one too large for the sheet.
 const UNIT_FLAG_PICTURE_STEP = 1.25;
+const UNIT_FLAG_SHEET_START = 512;
 const UNIT_FLAG_SHEET_SIDE = 2048;
-const unitFlagSheet = {canvas: null, context: null, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
+const unitFlagSheet = {canvas: null, context: null, side: UNIT_FLAG_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
 function unitFlagPictureRadius(r, dpr) {
   const step = Math.ceil(Math.log(Math.max(1, r * dpr)) / Math.log(UNIT_FLAG_PICTURE_STEP) - 1e-9);
   return UNIT_FLAG_PICTURE_STEP ** step / dpr;
@@ -2172,9 +2173,10 @@ function unitFlagPictureRadius(r, dpr) {
 // sheet has no room for it.
 function unitFlagSheetPlace(side) {
   const sheet = unitFlagSheet;
+  const limit = sheet.side;
   let shelf = sheet.shelves.get(side);
-  if (!shelf || shelf.x + side > UNIT_FLAG_SHEET_SIDE) {
-    if (side > UNIT_FLAG_SHEET_SIDE || sheet.below + side > UNIT_FLAG_SHEET_SIDE) return null;
+  if (!shelf || shelf.x + side > limit) {
+    if (side > limit || sheet.below + side > limit) return null;
     shelf = {x: 0, y: sheet.below};
     sheet.below += side;
     sheet.shelves.set(side, shelf);
@@ -2190,7 +2192,7 @@ function wipeUnitFlagSheet() {
   sheet.below = 0;
   sheet.wiped++;
   sheet.context.setTransform(1, 0, 0, 1, 0, 0);
-  sheet.context.clearRect(0, 0, UNIT_FLAG_SHEET_SIDE, UNIT_FLAG_SHEET_SIDE);
+  sheet.context.clearRect(0, 0, sheet.side, sheet.side);
 }
 {
   const paint = drawPlanetUnitFlag;
@@ -2225,15 +2227,28 @@ function wipeUnitFlagSheet() {
       const key = held.key;
       picture = sheet.places.get(key);
       if (!picture) {
-        if (!sheet.canvas) {
-          sheet.canvas = document.createElement("canvas");
-          sheet.canvas.width = sheet.canvas.height = UNIT_FLAG_SHEET_SIDE;
-          sheet.context = sheet.canvas.getContext("2d");
-        }
         // The plate's art reaches furthest: its box is the radius over the reach.
         const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + outline + 1) * DPR);
-        let place = unitFlagSheetPlace(half * 2);
-        if (!place && half * 2 <= UNIT_FLAG_SHEET_SIDE) { wipeUnitFlagSheet(); place = unitFlagSheetPlace(half * 2); }
+        const box = half * 2;
+        if (box > UNIT_FLAG_SHEET_SIDE) return paint(unit, x, y, r, outline);
+        if (!sheet.canvas) {
+          sheet.side = box <= UNIT_FLAG_SHEET_START / 2 ? UNIT_FLAG_SHEET_START : UNIT_FLAG_SHEET_SIDE;
+          sheet.canvas = document.createElement("canvas");
+          sheet.canvas.width = sheet.canvas.height = sheet.side;
+          sheet.context = sheet.canvas.getContext("2d");
+        }
+        let place = unitFlagSheetPlace(box);
+        if (!place) {
+          if (sheet.side < UNIT_FLAG_SHEET_SIDE) {
+            let next = sheet.side;
+            while (next < UNIT_FLAG_SHEET_SIDE && (next === sheet.side || next < box))
+              next = Math.min(UNIT_FLAG_SHEET_SIDE, next * 2);
+            sheet.side = next;
+            sheet.canvas.width = sheet.canvas.height = next;
+          }
+          wipeUnitFlagSheet();
+          place = unitFlagSheetPlace(box);
+        }
         if (!place) return paint(unit, x, y, r, outline);
         const g = sheet.context, page = cx;
         g.save();
@@ -2331,19 +2346,20 @@ function wipeCityBadgeSheet() {
   sheet.context.setTransform(1, 0, 0, 1, 0, 0);
   sheet.context.clearRect(0, 0, CITY_BADGE_SHEET_SIDE, CITY_BADGE_SHEET_SIDE);
 }
-drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState, capital) {
+function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, withAura) {
   if (!leanEffects() || !(radius > 0)) return false;
   const m = context.getTransform();
   const scale = Math.hypot(m.a, m.b) || 1;
   const r = Math.max(.75, radius);
   const step = Math.max(.5, Math.round(r * scale * 2) / 2);
-  const key = `${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}`;
+  const key = `${withAura ? "b" : "m"}|${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}`;
   const sheet = cityBadgeSheet;
   let picture = sheet.places.get(key);
   if (!picture) {
+    const bakeScale = withAura ? scale : scale * 2;
     const r0 = step / scale;
-    const half = cityState
-      ? Math.ceil(step * 1.2 + 2)
+    const half = !withAura || cityState
+      ? Math.ceil(r0 * bakeScale * 1.45 + 2)
       : Math.ceil(Math.max(step * 1.1 + CITY_GLOW_BLUR * 2, (r0 + 3 + 1.2) * scale) + 1);
     const side = half * 2;
     if (side > CITY_BADGE_SHEET_SIDE) return false;
@@ -2359,29 +2375,35 @@ drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.beginPath(); g.rect(place.x, place.y, side, side); g.clip();
-    g.setTransform(scale, 0, 0, scale, place.x + half, place.y + half);
-    if (!cityState) {
+    g.setTransform(bakeScale, 0, 0, bakeScale, place.x + half, place.y + half);
+    if (withAura && !cityState) {
       const away = CITY_BADGE_SHEET_SIDE * 2;
       g.save();
       g.shadowColor = color;
       g.shadowBlur = CITY_GLOW_BLUR;
       g.shadowOffsetX = away;
-      drawCityIcon(g, -away / scale, 0, r0, color, outline, false, capital);
+      drawCityIcon(g, -away / bakeScale, 0, r0, color, outline, false, capital);
       g.restore();
     }
     drawCityIcon(g, 0, 0, r0, color, outline, cityState, capital);
-    if (!cityState) {
+    if (withAura && !cityState) {
       g.strokeStyle = color; g.lineWidth = 1.2;
       g.beginPath(); g.arc(0, 0, r0 + 3, 0, 7); g.stroke();
     }
     g.restore();
-    picture = {x: place.x, y: place.y, side, half: half / scale, step};
+    picture = {x: place.x, y: place.y, side, half: half / bakeScale, step};
     sheet.places.set(key, picture);
   }
   const half = picture.half * (r * scale / picture.step);
   context.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                     x - half, y - half, half * 2, half * 2);
   return true;
+}
+drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState, capital) {
+  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, true);
+};
+drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityState, capital) {
+  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, false);
 };
 
 // ---- Active movement tails resolve their planet cells once per turn
@@ -2411,6 +2433,7 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
     if (!kept || kept.trails !== trails || kept.turn !== state.turn ||
         kept.span !== UNIT_TAIL_TURNS || kept.planet !== PLANET || kept.tmap !== TMAP) {
       const active = [];
+      const groupMap = new Map();
       for (const trail of trails) {
         const age = state.turn - trail.turn;
         if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
@@ -2421,12 +2444,51 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
           const tileKey = key(path[i]);
           cells[i] = TMAP.has(tileKey) ? (PLANET.cells.get(tileKey) || null) : null;
         }
-        active.push({cells, alpha: 0.6 * (1 - age / UNIT_TAIL_TURNS),
-                     color: pcol(trail.owner), trim: pcol2(trail.owner)});
+        const alpha = 0.6 * (1 - age / UNIT_TAIL_TURNS);
+        const color = pcol(trail.owner), trim = pcol2(trail.owner);
+        active.push({cells, alpha, color, trim});
+        const gk = `${trail.owner}|${age}`;
+        let group = groupMap.get(gk);
+        if (!group) { group = {color, trim, alpha, trails: []}; groupMap.set(gk, group); }
+        group.trails.push(cells);
       }
-      kept = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, planet: PLANET, tmap: TMAP, active};
+      kept = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, planet: PLANET, tmap: TMAP,
+              active, groups: [...groupMap.values()]};
     }
     const minZ = onSheet ?? .025;
+    if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
+      let opened = false;
+      for (const group of kept.groups) {
+        const alpha = unitAlpha * group.alpha * 0.78;
+        if (!(alpha > 0)) continue;
+        let hasSeg = false;
+        for (const cells of group.trails) {
+          let prev = null, drawing = false;
+          for (let i = 0; i < cells.length; i++) {
+            const cell = cells[i];
+            const center = cell && cellByKey.centerOf(cell);
+            if (!center || center.z < minZ) { prev = null; drawing = false; continue; }
+            if (prev) {
+              if (!hasSeg) {
+                if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
+                cx.beginPath();
+                hasSeg = true;
+              }
+              if (!drawing) { cx.moveTo(prev.x, prev.y); drawing = true; }
+              cx.lineTo(center.x, center.y);
+            }
+            prev = center;
+          }
+        }
+        if (hasSeg) {
+          cx.globalAlpha = alpha;
+          cx.strokeStyle = group.trim; cx.lineWidth = 2.2; cx.stroke();
+          cx.strokeStyle = group.color; cx.lineWidth = 1.1; cx.stroke();
+        }
+      }
+      if (opened) cx.restore();
+      return;
+    }
     for (const trail of kept.active) {
       const alpha = unitAlpha * trail.alpha;
       let run = [];
@@ -2441,6 +2503,104 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
       }
       flush();
     }
+  };
+}
+
+// ---- Lean small health bars and cached natural-wonder perimeters
+//
+// At exhibition zoom a unit's health bar is ~2 px tall, so roundRect spent
+// FillRRectOp passes per damaged unit for a sub-pixel corner radius. On lean
+// pages bars <= 4 px tall without legible digits draw with batched fillRect.
+// Natural-wonder perimeter edges are static for a map, so caching them once
+// per (PLANET, TMAP) avoids scanning all 3,242 minimap cells and neighbour
+// lookups on every redraw.
+{
+  const paintHealth = drawStrategicUnitHealth;
+  drawStrategicUnitHealth = function (x, y, r, hp, now, style = null) {
+    if (typeof leanEffects !== "function" || !leanEffects() || !Number.isFinite(hp))
+      return paintHealth(x, y, r, hp, now, style);
+    const health = Math.max(0, Math.min(100, Math.round(hp)));
+    if (!(r > 0) || health >= 100) return;
+    const bh = r * 0.4;
+    if (bh > 4 || healthFigureLegible(cx, bh * .76)) return paintHealth(x, y, r, hp, now, style);
+    const frac = health / 100, frame = r * 0.05;
+    const by = y + r * 0.24 - bh / 2;
+    const room = strategicUnitCounterHalfWidth(r, by + bh + frame - y, style);
+    const bw = Math.min(r * 1.28, Math.max(0, room - frame) * 2);
+    const color = frac > 0.5 ? "#4fd45c" : (frac > 0.25 ? "#f0b429" : "#f04f3f");
+    cx.fillStyle = "#10151dd8";
+    cx.fillRect(x - bw / 2 - frame, by - frame, bw + frame * 2, bh + frame * 2);
+    cx.fillStyle = color;
+    cx.fillRect(x - bw / 2, by, bw * frac, bh);
+    if (frac <= 0.25) {
+      cx.save();
+      cx.globalAlpha = 0.35 + 0.3 * Math.sin(now / 160);
+      cx.strokeStyle = "#ff7060"; cx.lineWidth = Math.min(1, frame);
+      cx.strokeRect(x - bw / 2 - frame / 2, by - frame / 2, bw + frame, bh + frame);
+      cx.restore();
+    }
+  };
+
+  let wonderEdgeCache = null;
+  function planetNaturalWonderEdges() {
+    if (wonderEdgeCache && wonderEdgeCache.planet === PLANET && wonderEdgeCache.tmap === TMAP)
+      return wonderEdgeCache;
+    const edges = [];
+    const wonderCells = new Set();
+    if (PLANET?.cells && TMAP) {
+      for (const [cellKey, cell] of PLANET.cells) {
+        const tile = TMAP.get(cellKey);
+        if (!tile || !isNaturalWonder(tile.feature)) continue;
+        let hasEdge = false;
+        for (let side = 0; side < cell.ids.length; side++) {
+          const neighbor = TMAP.get(cell.nbrs[side]);
+          if (naturalWonderContinues(tile, neighbor)) continue;
+          const idA = cell.ids[side], idB = cell.ids[(side + 1) % cell.ids.length];
+          hasEdge = true;
+          edges.push([
+            [PLANET.corners[3 * idA], PLANET.corners[3 * idA + 1], PLANET.corners[3 * idA + 2]],
+            [PLANET.corners[3 * idB], PLANET.corners[3 * idB + 1], PLANET.corners[3 * idB + 2]],
+          ]);
+        }
+        if (hasEdge) wonderCells.add(cell);
+      }
+    }
+    return wonderEdgeCache = {planet: PLANET, tmap: TMAP, edges, wonderCells};
+  }
+  const paintMiniWonders = drawPlanetMiniNaturalWonderPerimeters;
+  drawPlanetMiniNaturalWonderPerimeters = function (cells, projection) {
+    if (!PLANET?.cells || !TMAP) return paintMiniWonders(cells, projection);
+    const {edges} = planetNaturalWonderEdges();
+    if (!edges.length) return;
+    const segments = [];
+    for (const [a, b] of edges) {
+      const first = planetMiniScreenPoint(a, projection);
+      const second = planetMiniScreenPoint(b, projection);
+      if (!first || !second || Math.hypot(first[0] - second[0], first[1] - second[1]) > projection.half)
+        continue;
+      segments.push([first[0], first[1], second[0], second[1]]);
+    }
+    if (!segments.length) return;
+    mx2.save(); mx2.lineCap = "round"; mx2.lineJoin = "round";
+    for (const [color, width] of [["#201707", 2.5], ["#f0c94e", 1.15]]) {
+      mx2.beginPath();
+      for (const [ax, ay, bx, by] of segments) {
+        mx2.moveTo(ax, ay); mx2.lineTo(bx, by);
+      }
+      mx2.strokeStyle = color; mx2.lineWidth = width; mx2.stroke();
+    }
+    mx2.restore();
+  };
+  const paintPlanetWonders = drawPlanetNaturalWonderPerimeters;
+  drawPlanetNaturalWonderPerimeters = function (cells) {
+    if (!PLANET?.cells || !TMAP) return paintPlanetWonders(cells);
+    const {wonderCells} = planetNaturalWonderEdges();
+    if (!wonderCells.size) return;
+    const filtered = [];
+    for (const entry of cells) {
+      if (entry.cell && wonderCells.has(entry.cell)) filtered.push(entry);
+    }
+    if (filtered.length) paintPlanetWonders(filtered);
   };
 }
 

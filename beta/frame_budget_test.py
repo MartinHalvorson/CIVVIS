@@ -55,6 +55,7 @@ MINI_CORNERS = "// ---- The minimap projects each corner of the planet once a re
 SHED = "// ---- A page that cannot hold its frame rate sheds what the reader barely sees"
 CITY_BADGE = "// ---- On a lean page a city's badge is stamped from one sheet"
 ACTIVE_TAILS = "// ---- Active movement tails resolve their planet cells once per turn"
+LEAN_HEALTH_WONDERS = "// ---- Lean small health bars and cached natural-wonder perimeters"
 DEFERRED_INIT = "// ── deferred cross-file init"
 
 
@@ -1095,7 +1096,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const planetChartAntipodeFloor = () => -1;\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", ACTIVE_TAILS, DEFERRED_INIT) + "\n"
+            stand_in + cut("app_setup.js", ACTIVE_TAILS, LEAN_HEALTH_WONDERS) + "\n"
             "let centerCalls = 0;\n"
             "const cellByKey = {centerOf(c) { centerCalls++; return {x: c.center[0] * 10, y: 0, z: c.center[2]}; }};\n"
             "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
@@ -1119,6 +1120,151 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn("if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital))", frame)
         self.assertIn("if (!(r > 0)) continue;", frame)
         self.assertIn("Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;", frame)
+
+    def test_minimap_city_stamp_reuses_city_badge_sheet_without_aura(self):
+        stand_in = (
+            "const CITY_GLOW_BLUR = 7;\n"
+            "let lean = true;\n"
+            "const leanEffects = () => lean;\n"
+            "let drawPlanetCityStamp = () => false;\n"
+            "let drawPlanetMiniCityStamp = () => false;\n"
+            "const painted = [], arcs = [], stamps = [];\n"
+            "const makeCtx = (canvas) => { const stack = []; return {\n"
+            "  canvas, strokeStyle: null, lineWidth: 0, shadowColor: null, shadowBlur: 0, shadowOffsetX: 0,\n"
+            "  save() { stack.push([this.shadowColor, this.shadowBlur, this.shadowOffsetX]); },\n"
+            "  restore() { const s = stack.pop(); if (s) [this.shadowColor, this.shadowBlur, this.shadowOffsetX] = s; },\n"
+            "  setTransform() {}, clearRect() {}, beginPath() {}, rect() {}, clip() {},\n"
+            "  arc(x, y, r) { arcs.push({x, y, r}); }, stroke() {},\n"
+            "  getTransform() { return {a: 1.25, b: 0}; },\n"
+            "  drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh) { stamps.push({sw, sh, dw, dh}); },\n"
+            "}; };\n"
+            "const document = {createElement() { const c = {width: 0, height: 0}; c.ctx = makeCtx(c); c.getContext = () => c.ctx; return c; }};\n"
+            "function drawCityIcon(g, x, y, r, color, outline, cs, cap) { painted.push({r, color, cs, cap, blur: g.shadowBlur}); }\n"
+            "const mx = makeCtx(null);\n"
+        )
+        out = node(
+            stand_in + cut("app_setup.js", CITY_BADGE, ACTIVE_TAILS) + "\n"
+            "const ok1 = drawPlanetMiniCityStamp(mx, 40, 50, 2.35, '#c03030', '#f8edca', false, true);\n"
+            "const ok2 = drawPlanetMiniCityStamp(mx, 60, 70, 2.35, '#c03030', '#f8edca', false, true);\n"
+            "const keys = [...cityBadgeSheet.places.keys()];\n"
+            "console.log(JSON.stringify({ok1, ok2, painted, arcs: arcs.length, stamps, keys}));\n"
+        )
+        self.assertTrue(out["ok1"] and out["ok2"])
+        self.assertEqual(len(out["painted"]), 1)
+        self.assertEqual(out["painted"][0]["blur"], 0)
+        self.assertEqual(out["arcs"], 0)
+        self.assertEqual(len(out["stamps"]), 2)
+        self.assertTrue(out["keys"][0].startswith("m|"))
+        # 2x supersampled source box is larger than screen pixel draw box.
+        self.assertGreater(out["stamps"][0]["sw"], out["stamps"][0]["dw"] * 1.25)
+
+    def test_lean_movement_tails_batch_by_owner_and_age(self):
+        stand_in = (
+            "let UNIT_TAIL_TURNS = 2;\n"
+            "const c0 = {center: [0, 0, 1]}, c1 = {center: [0.1, 0, 1]}, c2 = {center: [0.2, 0, 1]};\n"
+            "const PLANET = {cells: new Map([['0,0', c0], ['1,0', c1], ['2,0', c2]])};\n"
+            "const TMAP = new Map([['0,0', {}], ['1,0', {}], ['2,0', {}]]);\n"
+            "const key = p => `${p[0]},${p[1]}`;\n"
+            "const pcol = o => `#c${o}`, pcol2 = o => `#t${o}`;\n"
+            "const leanEffects = () => true;\n"
+            "const ops = {save: 0, restore: 0, stroke: 0, moveTo: 0, lineTo: 0};\n"
+            "const cx = { globalAlpha: 1, strokeStyle: null, lineWidth: 0, lineCap: '', lineJoin: '',\n"
+            "  save() { ops.save++; }, restore() { ops.restore++; }, beginPath() {},\n"
+            "  moveTo() { ops.moveTo++; }, lineTo() { ops.lineTo++; }, stroke() { ops.stroke++; } };\n"
+            "let state = {turn: 10, unit_move_trails: [\n"
+            "  {turn: 10, owner: 0, path: [[0,0],[1,0]]},\n"
+            "  {turn: 10, owner: 0, path: [[1,0],[2,0]]},\n"
+            "  {turn: 10, owner: 1, path: [[0,0],[2,0]]},\n"
+            "  {turn: 9,  owner: 0, path: [[0,0],[1,0],[2,0]]},\n"
+            "]};\n"
+            "let gradientFallbacks = 0;\n"
+            "const strokePlanetTailRoute = () => { gradientFallbacks++; };\n"
+            "let drawPlanetUnitMovementTails = () => { throw new Error('fallback'); };\n"
+            "const planetProject = () => ({x: 0, y: 0, z: 1});\n"
+            "const planetChartAntipodeFloor = () => -1;\n"
+        )
+        out = node(
+            stand_in + cut("app_setup.js", ACTIVE_TAILS, LEAN_HEALTH_WONDERS) + "\n"
+            "const cellByKey = {centerOf(c) { return {x: c.center[0] * 100, y: 0, z: c.center[2]}; }};\n"
+            "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
+            "console.log(JSON.stringify({ops, gradientFallbacks}));\n"
+        )
+        # 4 trails fall into 3 (owner, age) groups -> 6 strokes (trim + color per group), 0 gradient fallbacks.
+        self.assertEqual(out["gradientFallbacks"], 0)
+        self.assertEqual(out["ops"]["save"], 1)
+        self.assertEqual(out["ops"]["restore"], 1)
+        self.assertEqual(out["ops"]["stroke"], 6)
+        self.assertEqual(out["ops"]["lineTo"], 5)
+
+    def test_lean_small_health_bars_and_cached_wonder_perimeters(self):
+        stand_in = (
+            "let lean = true;\n"
+            "const leanEffects = () => lean;\n"
+            "const healthFigureLegible = (_cx, px) => px >= 5;\n"
+            "const strategicUnitCounterHalfWidth = (r) => r;\n"
+            "let fallbackHealth = 0, fallbackMiniWonders = 0, planetWondersSeen = null;\n"
+            "let drawStrategicUnitHealth = () => { fallbackHealth++; };\n"
+            "let drawPlanetMiniNaturalWonderPerimeters = () => { fallbackMiniWonders++; };\n"
+            "let drawPlanetNaturalWonderPerimeters = (cells) => { planetWondersSeen = cells.length; };\n"
+            "const cxOps = {fillRect: 0, strokeRect: 0, save: 0, restore: 0};\n"
+            "const cx = {fillStyle: null, strokeStyle: null, lineWidth: 0, globalAlpha: 1,\n"
+            "  fillRect() { cxOps.fillRect++; }, strokeRect() { cxOps.strokeRect++; },\n"
+            "  save() { cxOps.save++; }, restore() { cxOps.restore++; }};\n"
+            "const mxOps = {stroke: 0, lineTo: 0};\n"
+            "const mx2 = {strokeStyle: null, lineWidth: 0, lineCap: '', lineJoin: '',\n"
+            "  save() {}, restore() {}, beginPath() {}, moveTo() {},\n"
+            "  lineTo() { mxOps.lineTo++; }, stroke() { mxOps.stroke++; }};\n"
+            "const wCell = {ids: [0, 1, 2], nbrs: ['1,0', '2,0', '3,0']};\n"
+            "const pCell = {ids: [0, 1, 2], nbrs: ['0,0', '2,0', '3,0']};\n"
+            "const PLANET = {cells: new Map([['0,0', wCell], ['1,0', pCell]]), corners: [0,0,1, 0.1,0,1, 0,0.1,1]};\n"
+            "const TMAP = new Map([['0,0', {feature: 'wonder'}], ['1,0', {feature: null}]]);\n"
+            "let wonderChecks = 0;\n"
+            "const isNaturalWonder = f => { wonderChecks++; return f === 'wonder'; };\n"
+            "const naturalWonderContinues = (a, b) => Boolean(b && a.feature === b.feature);\n"
+            "const planetMiniScreenPoint = (p) => [p[0] * 50, p[1] * 50];\n"
+        )
+        out = node(
+            stand_in + cut("app_setup.js", LEAN_HEALTH_WONDERS, DEFERRED_INIT) + "\n"
+            "drawStrategicUnitHealth(10, 10, 6, 70, 0);\n"
+            "const after70 = {...cxOps};\n"
+            "drawStrategicUnitHealth(10, 10, 6, 20, 0);\n"
+            "const after20 = {...cxOps};\n"
+            "drawStrategicUnitHealth(10, 10, 20, 50, 0);\n"
+            "drawPlanetMiniNaturalWonderPerimeters([], {half: 80});\n"
+            "const checksAfter1 = wonderChecks;\n"
+            "drawPlanetMiniNaturalWonderPerimeters([], {half: 80});\n"
+            "const checksAfter2 = wonderChecks;\n"
+            "drawPlanetNaturalWonderPerimeters([{cell: wCell}, {cell: pCell}]);\n"
+            "console.log(JSON.stringify({after70, after20, fallbackHealth, checksAfter1, checksAfter2, mxOps, planetWondersSeen}));\n"
+        )
+        # Small non-critical bar uses 2 fillRects and 0 save/restore; critical adds strokeRect + 1 save/restore; large delegates.
+        self.assertEqual(out["after70"], {"fillRect": 2, "strokeRect": 0, "save": 0, "restore": 0})
+        self.assertEqual(out["after20"], {"fillRect": 4, "strokeRect": 1, "save": 1, "restore": 1})
+        self.assertEqual(out["fallbackHealth"], 1)
+        # Wonder edges cached after first scan; second redraw does zero isNaturalWonder checks.
+        self.assertEqual(out["checksAfter1"], 2)
+        self.assertEqual(out["checksAfter2"], 2)
+        self.assertEqual(out["mxOps"]["stroke"], 4)  # 2 strokes (halo + gold) per redraw x 2 redraws
+        self.assertEqual(out["planetWondersSeen"], 1)
+
+    def test_draw_planet_mini_lean_paths(self):
+        mini = function("app.js", "drawPlanetMini")
+        self.assertIn('mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";', mini)
+        self.assertIn("if (!drawPlanetMiniCityStamp(mx2, x, y, cityRadius, cityBannerColor(city.owner),", mini)
+        fp = function("app.js", "paintMiniViewportFootprint")
+        self.assertIn("mx2.shadowBlur = typeof leanEffects === \"function\" && leanEffects() ? 0 : 2;", fp)
+
+    def test_lean_gpu_memory_guards(self):
+        gpu = function("app.js", "createPlanetGpu")
+        self.assertIn("const antialias = !(typeof leanEffects === \"function\" && leanEffects());", gpu)
+        res = function("app.js", "planetGpuMapResources")
+        self.assertIn('const bakeOpts = typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
+        self.assertIn('faceCanvas.getContext("2d", bakeOpts)', res)
+        self.assertIn('patchCanvas.getContext("2d", bakeOpts)', res)
+        self.assertIn('markCanvas.getContext("2d", bakeOpts)', res)
+        lines = function("app.js", "planetGpuMapBakeLines")
+        self.assertIn("if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;", lines)
+        self.assertIn("if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;", lines)
 
 
 if __name__ == "__main__":

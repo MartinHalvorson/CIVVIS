@@ -20,6 +20,7 @@ const UV_PRESENT: u8 = 1;
 const UV_SEE_THROUGH_WOODS: u8 = 2;
 const UV_FLYING: u8 = 4;
 const UV_SUPPORT: u8 = 8;
+const UV_NAVAL_RAIDER: u8 = 16;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct UnitVisionEntry {
@@ -29,6 +30,8 @@ pub(super) struct UnitVisionEntry {
 
 pub(crate) struct UnitVisionTable {
     entries: Vec<UnitVisionEntry>,
+    feature_sight_through: Vec<i8>,
+    defending_districts: Vec<bool>,
 }
 
 impl UnitVisionTable {
@@ -61,12 +64,52 @@ impl UnitVisionTable {
             if spec.class == "support" {
                 flags |= UV_SUPPORT;
             }
+            if spec.promotion_class == "naval_raider" {
+                flags |= UV_NAVAL_RAIDER;
+            }
             entries[name.id() as usize] = UnitVisionEntry {
                 sight: spec.sight,
                 flags,
             };
         }
-        Self { entries }
+        let mut max_feat = 0usize;
+        for (&name, spec) in &rules.features {
+            if spec.sight_through != 0 {
+                max_feat = max_feat.max(name.id() as usize);
+            }
+        }
+        let mut feature_sight_through = if max_feat > 0 {
+            vec![0i8; max_feat + 1]
+        } else {
+            Vec::new()
+        };
+        for (&name, spec) in &rules.features {
+            if spec.sight_through != 0 {
+                feature_sight_through[name.id() as usize] = spec.sight_through as i8;
+            }
+        }
+        let city_center = crate::name!("city_center");
+        let mut max_dist = 0usize;
+        for (&name, spec) in &rules.districts {
+            if name != city_center && spec.defense > 0.0 {
+                max_dist = max_dist.max(name.id() as usize);
+            }
+        }
+        let mut defending_districts = if max_dist > 0 {
+            vec![false; max_dist + 1]
+        } else {
+            Vec::new()
+        };
+        for (&name, spec) in &rules.districts {
+            if name != city_center && spec.defense > 0.0 {
+                defending_districts[name.id() as usize] = true;
+            }
+        }
+        Self {
+            entries,
+            feature_sight_through,
+            defending_districts,
+        }
     }
 
     #[inline]
@@ -80,6 +123,27 @@ impl UnitVisionTable {
     #[inline]
     pub(super) fn is_support(&self, kind: Name) -> bool {
         self.entry(kind).flags & UV_SUPPORT != 0
+    }
+
+    #[inline]
+    pub(super) fn is_naval_raider(&self, kind: Name) -> bool {
+        self.entry(kind).flags & UV_NAVAL_RAIDER != 0
+    }
+
+    #[inline]
+    pub(super) fn feature_sight_through(&self, feature: Name) -> i32 {
+        self.feature_sight_through
+            .get(feature.id() as usize)
+            .copied()
+            .unwrap_or(0) as i32
+    }
+
+    #[inline]
+    pub(super) fn district_has_defenses(&self, kind: Name) -> bool {
+        self.defending_districts
+            .get(kind.id() as usize)
+            .copied()
+            .unwrap_or(false)
     }
 }
 
@@ -116,12 +180,19 @@ impl VisibilityNames {
 /// and `2 * RING1_DIRS[k]` span the six straight ring-2 rays.
 pub(super) const RING1_DIRS: [Pos; 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)];
 
+struct CachedHeightField {
+    heights: HeightField,
+    rules: Arc<Rules>,
+}
+
 thread_local! {
     static FRESH_VIS_SCRATCH: std::cell::RefCell<Vec<Pos>> = const { std::cell::RefCell::new(Vec::new()) };
     static IN_SIGHT_SCRATCH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    static HEIGHT_FIELD_SCRATCH: std::cell::RefCell<Option<CachedHeightField>> =
+        const { std::cell::RefCell::new(None) };
 }
 
-/// Every city, then every unit, as `(owner, tile index)`.
+/// Every meetable city, then every unit, as `(owner, tile index)`.
 struct ContactRoster {
     entries: Vec<(u32, u32)>,
     /// How many leading entries are cities.
@@ -286,6 +357,56 @@ impl Game {
             .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic))
     }
 
+    /// Borrow a warm thread-local [`HeightField`] keyed on `(vision_geometry_stamp,
+    /// tile_count, rules)`. Reuses already-populated `sight`/`open`/`wooded` tables
+    /// across sweeps while the map's sight geometry has not moved, and retains their
+    /// backing allocations when geometry changes.
+    pub(super) fn with_tls_height_field<R>(
+        &self,
+        geometry_stamp: Option<u64>,
+        f: impl FnOnce(&mut HeightField) -> R,
+    ) -> R {
+        let stamp = geometry_stamp.unwrap_or_else(|| self.vision_geometry_stamp());
+        let tiles = self.map.tiles.len();
+        let mut cached = HEIGHT_FIELD_SCRATCH.with(|cell| cell.borrow_mut().take());
+        match cached.as_mut() {
+            Some(entry) => {
+                let valid = entry.heights.stamp == stamp
+                    && entry.heights.tiles == tiles
+                    && Arc::ptr_eq(&entry.rules, &self.rules);
+                if !valid {
+                    entry.heights.stamp = stamp;
+                    entry.heights.tiles = tiles;
+                    entry.heights.sight.clear();
+                    entry.heights.open.clear();
+                    entry.heights.wooded.clear();
+                    if !Arc::ptr_eq(&entry.rules, &self.rules) {
+                        entry.rules = Arc::clone(&self.rules);
+                    }
+                }
+            }
+            None => {
+                cached = Some(CachedHeightField {
+                    heights: HeightField::for_map(stamp, tiles),
+                    rules: Arc::clone(&self.rules),
+                });
+            }
+        }
+        struct ReturnGuard(Option<CachedHeightField>);
+        impl Drop for ReturnGuard {
+            fn drop(&mut self) {
+                if let Some(entry) = self.0.take() {
+                    HEIGHT_FIELD_SCRATCH.with(|cell| {
+                        *cell.borrow_mut() = Some(entry);
+                    });
+                }
+            }
+        }
+        let mut guard = ReturnGuard(cached);
+        let entry = guard.0.as_mut().unwrap();
+        f(&mut entry.heights)
+    }
+
     pub(super) fn reveal(&mut self, pid: usize, pos: Pos, radius: i32) {
         if self.visibility_suppressed
             || pid >= self.players.len()
@@ -293,9 +414,10 @@ impl Game {
         {
             return;
         }
-        let mut heights = self.height_field();
         let height = self.see_from_level(pos);
-        let visible = self.rays_from(&mut heights, pos, radius, height, false, false);
+        let visible = self.with_tls_height_field(None, |heights| {
+            self.rays_from(heights, pos, radius, height, false, false)
+        });
         let visible = &*visible;
         // `apply` refreshes the complete team view after an ordinary action.
         // Here only the sight just revealed by this mutation is needed. In
@@ -304,8 +426,8 @@ impl Game {
         // unit's unchanged sight at every step merely duplicates the refresh
         // below. Recording contacts locally preserves the same mid-turn
         // diplomacy unlocks while an AI turn is being coalesced.
-        self.record_contacts_in_sight(pid, &visible, None);
-        self.refresh_visibility_snapshot(pid, &visible);
+        self.record_contacts_in_sight(pid, visible, None);
+        self.refresh_visibility_snapshot(pid, visible);
     }
 
     /// A sight height the sweep has already worked out, or a fresh one.
@@ -457,9 +579,9 @@ impl Game {
 
     #[inline]
     fn feature_sight_through_name(&self, feature: Option<Name>) -> i32 {
-        feature
-            .and_then(|feature| self.rules.features.get_interned(feature))
-            .map_or(0, |feature| feature.sight_through)
+        feature.map_or(0, |feature| {
+            UnitVisionTable::get(&self.rules).feature_sight_through(feature)
+        })
     }
 
     /// The nearest unwrapped image of `to`, plus its distance from `from`, so
@@ -932,7 +1054,7 @@ impl Game {
         let Some(kind) = tile.district else {
             return 0;
         };
-        if tile.pillaged || !self.district_has_defenses(kind) {
+        if tile.pillaged || !UnitVisionTable::get(&self.rules).district_has_defenses(kind) {
             return 0;
         }
         let pos = tile.pos;
@@ -1166,7 +1288,7 @@ impl Game {
         }
         self.rules.units[unit.kind].domain.as_deref() == Some("air")
             || self.tile_has_visibility_line(
-                &mut self.height_field(),
+                &mut HeightField::none(),
                 from,
                 to,
                 Some(distance),
@@ -1179,7 +1301,7 @@ impl Game {
     /// terrain obstruction; ground and naval units use their data-defined
     /// sight, promotions, elevation, and City Center/Encampment vantage.
     pub fn unit_visible_tiles(&self, uid: u32) -> BTreeSet<Pos> {
-        self.unit_visible_tiles_via(&mut self.height_field(), uid)
+        self.with_tls_height_field(None, |heights| self.unit_visible_tiles_via(heights, uid))
     }
 
     fn unit_visible_tiles_via(&self, heights: &mut HeightField, uid: u32) -> BTreeSet<Pos> {
@@ -1454,12 +1576,11 @@ impl Game {
                 .index_of(origin)
                 .map_or(0, |idx| self.see_from_level_at(idx, &tiles[idx]));
             let key = vision_key(&[
-                origin.0 as u64,
-                origin.1 as u64,
-                sight as u64,
-                viewer_height as u64,
-                see_through_woods as u64,
-                flying as u64,
+                (u64::from(origin.0 as u32) << 32) | u64::from(origin.1 as u32),
+                (u64::from(sight as u32) << 32)
+                    | (u64::from(viewer_height as u16) << 2)
+                    | (u64::from(see_through_woods) << 1)
+                    | u64::from(flying),
             ]);
             if let Some(seen) = cache.lookup(stamp, uid, key) {
                 seen.add_to(into);
@@ -1528,7 +1649,7 @@ impl Game {
     /// union of sight sources is order-free, so this part is taken whole and
     /// the unit rays are added to it.
     pub(super) fn standing_sight(&self, heights: &mut HeightField, pid: usize) -> Arc<TileBits> {
-        let key = self.standing_sight_key(pid);
+        let key = self.standing_sight_key(pid, heights.stamp);
         let kept = self
             .vision_frames
             .standing
@@ -1562,14 +1683,9 @@ impl Game {
     /// which city-states it is suzerain of and their city centres, and which
     /// spies of its stand established where. The filters are the ones the
     /// sweep applies, so a seat or spy it skips leaves the key alone.
-    fn standing_sight_key(&self, pid: usize) -> u64 {
+    fn standing_sight_key(&self, pid: usize, geometry_stamp: u64) -> u64 {
         let city_stamps = self.cities.vision_stamps();
-        let mut key = vision_key(&[
-            0x73,
-            pid as u64,
-            self.vision_geometry_stamp(),
-            city_stamps.owned(pid),
-        ]);
+        let mut key = vision_key(&[0x73, pid as u64, geometry_stamp, city_stamps.owned(pid)]);
         for minor in self.players.iter().filter(|minor| {
             minor.alive
                 && minor.is_minor
@@ -1669,11 +1785,7 @@ impl Game {
     }
 
     pub fn player_visibility(&self, pid: usize) -> BTreeSet<Pos> {
-        self.player_visibility_via(&mut self.height_field(), pid)
-    }
-
-    fn player_visibility_via(&self, heights: &mut HeightField, pid: usize) -> BTreeSet<Pos> {
-        let visible = self.vision_frame(pid, heights);
+        let visible = self.vision_frame_cached(pid);
         self.tiles_of(&visible)
     }
 
@@ -1780,25 +1892,26 @@ impl Game {
     #[cfg(test)]
     pub(super) fn refresh_player_visibility(&mut self, pid: usize) {
         let memory_world = self.snapshot_world_stamp(pid);
-        let mut heights = self.height_field();
-        self.refresh_player_visibility_via(pid, &mut heights, memory_world, None);
+        self.refresh_player_visibility_via(pid, memory_world, None, true);
     }
 
     fn refresh_player_visibility_via(
         &mut self,
         pid: usize,
-        heights: &mut HeightField,
         memory_world: u64,
         roster: Option<&ContactRoster>,
+        check_contacts: bool,
     ) {
         if self.visibility_suppressed || pid >= self.players.len() {
             return;
         }
-        let visible = self.vision_frame(pid, heights);
+        let visible = self.vision_frame_cached(pid);
         // Ahead of the snapshot's early-out rather than inside it: that guard
         // is keyed on the seat's own memory and the world's cities, so a rival
         // unit walking into a standing scout's sight would not disturb it.
-        self.record_contacts_in_sight(pid, &visible, roster);
+        if check_contacts {
+            self.record_contacts_in_sight(pid, &visible, roster);
+        }
         self.refresh_visibility_snapshot_with_world(pid, &visible, memory_world);
     }
 
@@ -2228,10 +2341,13 @@ impl Game {
         let mut extra_viewers: Option<BTreeSet<usize>> = None;
         let recorded = &self.players[pid].turn_units;
         let track_in_sight = !recorded.is_empty();
+        let mut rec_iter = recorded.iter().peekable();
+        let mut needs_retain = false;
         let mut in_sight = IN_SIGHT_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         in_sight.clear();
         let mut changed: Vec<Unit> = Vec::new();
         let tiles = &self.map.tiles;
+        let unit_vis = UnitVisionTable::get(&self.rules);
         for unit in self.units.values() {
             if unit.owner == pid {
                 continue;
@@ -2243,7 +2359,8 @@ impl Game {
             {
                 continue;
             }
-            let detected = self.unit_detected_by(unit, pid)
+            let detected = (!unit_vis.is_naval_raider(unit.kind) && unit.promotions.is_empty())
+                || self.unit_detected_by(unit, pid)
                 || extra_viewers
                     .get_or_insert_with(|| self.visibility_viewers(pid))
                     .iter()
@@ -2253,21 +2370,47 @@ impl Game {
             }
             if track_in_sight {
                 in_sight.push(unit.id);
+                while let Some(&(&rid, rec_unit)) = rec_iter.peek() {
+                    if rid >= unit.id {
+                        break;
+                    }
+                    rec_iter.next();
+                    if !needs_retain {
+                        let rpos = rec_unit.air_patrol_pos.unwrap_or(rec_unit.pos);
+                        if tiles
+                            .index_of(rpos)
+                            .is_some_and(|index| visible.contains(index))
+                        {
+                            needs_retain = true;
+                        }
+                    }
+                }
+                if let Some(&(&rid, rec_unit)) = rec_iter.peek() {
+                    if rid == unit.id {
+                        rec_iter.next();
+                        if rec_unit != unit {
+                            changed.push(unit.clone());
+                        }
+                        continue;
+                    }
+                }
             }
-            if recorded.get(&unit.id) != Some(unit) {
-                changed.push(unit.clone());
-            }
+            changed.push(unit.clone());
         }
         debug_assert!(in_sight.windows(2).all(|pair| pair[0] < pair[1]));
-        let seat = &self.players[pid];
-        let needs_retain = track_in_sight
-            && seat.turn_units.iter().any(|(id, unit)| {
-                let position = unit.air_patrol_pos.unwrap_or(unit.pos);
-                tiles
-                    .index_of(position)
+        if track_in_sight && !needs_retain {
+            for (_, rec_unit) in rec_iter {
+                let rpos = rec_unit.air_patrol_pos.unwrap_or(rec_unit.pos);
+                if tiles
+                    .index_of(rpos)
                     .is_some_and(|index| visible.contains(index))
-                    && in_sight.binary_search(id).is_err()
-            });
+                {
+                    needs_retain = true;
+                    break;
+                }
+            }
+        }
+        let seat = &self.players[pid];
         let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
             || !visible.is_subset_of(&seat.turn_visible_bits.bits);
         if !needs_retain && changed.is_empty() && !needs_visible_update {
@@ -2346,6 +2489,7 @@ impl Game {
             return;
         }
         let seats = self.players.len();
+        let arena = self.is_arena();
         if seats <= 64 {
             let mut all_in_range = true;
             let mut unmet_mask: u64 = 0;
@@ -2354,7 +2498,11 @@ impl Game {
                     all_in_range = false;
                     break;
                 }
-                if other.id != pid && !other.is_barbarian && !other.is_free_city {
+                if other.id != pid
+                    && !other.is_barbarian
+                    && !other.is_free_city
+                    && (other.alive || arena)
+                {
                     unmet_mask |= 1u64 << other.id;
                 }
             }
@@ -2414,23 +2562,20 @@ impl Game {
                             }
                         }
                         if unmet_mask != 0 {
-                            let by_owner = self.units.by_owner_arc();
-                            let mut rem = unmet_mask;
-                            while rem != 0 {
-                                let owner = rem.trailing_zeros() as usize;
-                                let bit = 1u64 << owner;
-                                rem &= !bit;
-                                if let Some(uids) = by_owner.get(owner) {
-                                    for &uid in uids {
-                                        if let Some(unit) = self.units.get(&uid) {
-                                            if tiles
-                                                .index_of(unit.pos)
-                                                .is_some_and(|tile| visible.contains(tile))
-                                            {
-                                                found_mask |= bit;
-                                                break;
-                                            }
-                                        }
+                            for unit in self.units.values() {
+                                if unit.owner >= seats {
+                                    continue;
+                                }
+                                let bit = 1u64 << unit.owner;
+                                if unmet_mask & bit != 0
+                                    && tiles
+                                        .index_of(unit.pos)
+                                        .is_some_and(|tile| visible.contains(tile))
+                                {
+                                    found_mask |= bit;
+                                    unmet_mask &= !bit;
+                                    if unmet_mask == 0 {
+                                        break;
                                     }
                                 }
                             }
@@ -2447,7 +2592,10 @@ impl Game {
         }
         let mut unmet = vec![false; seats];
         for other in self.players.iter() {
-            unmet[other.id] = other.id != pid && !other.is_barbarian && !other.is_free_city;
+            unmet[other.id] = other.id != pid
+                && !other.is_barbarian
+                && !other.is_free_city
+                && (other.alive || arena);
         }
         for known in &self.players[pid].met {
             if let Some(entry) = unmet.get_mut(*known) {
@@ -2471,9 +2619,15 @@ impl Game {
                     }
                     for &(owner, tile) in entries {
                         let owner = owner as usize;
-                        if unmet[owner] && !found[owner] && visible.contains(tile as usize) {
+                        if unmet.get(owner).copied().unwrap_or(false)
+                            && !found[owner]
+                            && visible.contains(tile as usize)
+                        {
                             found[owner] = true;
                             found_count += 1;
+                            if found_count == unmet_count {
+                                break;
+                            }
                         }
                     }
                 }
@@ -2524,9 +2678,10 @@ impl Game {
         if seats > 64 || !self.players.iter().all(|other| other.id < seats) {
             return true;
         }
+        let arena = self.is_arena();
         let mut meetable: u64 = 0;
         for other in self.players.iter() {
-            if !other.is_barbarian && !other.is_free_city {
+            if !other.is_barbarian && !other.is_free_city && (other.alive || arena) {
                 meetable |= 1u64 << other.id;
             }
         }
@@ -2953,14 +3108,14 @@ impl Game {
             self.snapshot_world_stamp(0)
         };
         self.with_suzerain_memo(|game| {
-            let mut heights = game.height_field();
             let roster = game.any_unmet_contact().then(|| game.contact_roster());
+            let check_contacts = roster.is_some();
             for pid in 0..game.players.len() {
                 game.refresh_player_visibility_via(
                     pid,
-                    &mut heights,
                     memory_world,
                     roster.as_ref(),
+                    check_contacts,
                 );
             }
         });
@@ -3043,7 +3198,8 @@ impl Game {
         // Publish in the requested player order, exactly as the old all-worker
         // path did.  Contacts and fog memory are observer-visible state, so a
         // cached frame saves the ray work but not this serial publication.
-        let roster = (players.len() > 1 && self.any_unmet_contact()).then(|| self.contact_roster());
+        let check_contacts = players.len() <= 1 || self.any_unmet_contact();
+        let roster = (players.len() > 1 && check_contacts).then(|| self.contact_roster());
         for pid in players {
             let (input_stamp, visible) = if let Some((_, stamp, visible)) =
                 cached.iter().find(|(cached_pid, _, _)| *cached_pid == pid)
@@ -3058,7 +3214,9 @@ impl Game {
                 (stamp, Arc::new(visible))
             };
             self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
-            self.record_contacts_in_sight(pid, &visible, roster.as_ref());
+            if check_contacts {
+                self.record_contacts_in_sight(pid, &visible, roster.as_ref());
+            }
             self.refresh_visibility_snapshot_with_world(pid, &visible, memory_world);
         }
     }
@@ -3086,10 +3244,9 @@ impl Game {
             self.snapshot_world_stamp(pid)
         };
         self.with_suzerain_memo(|game| {
-            let mut heights = game.height_field();
             for member in members {
                 if game.players[member].alive {
-                    game.refresh_player_visibility_via(member, &mut heights, memory_world, None);
+                    game.refresh_player_visibility_via(member, memory_world, None, true);
                 }
             }
         });
@@ -3229,7 +3386,7 @@ impl Game {
             return true;
         }
         let names = VisibilityNames::get();
-        let raider = self.rules.units[unit.kind].promotion_class == "naval_raider";
+        let raider = UnitVisionTable::get(&self.rules).is_naval_raider(unit.kind);
         let camouflaged =
             !unit.promotions.is_empty() && self.promotion_effect(unit, names.camouflage) > 0.0;
         if !raider && !camouflaged {
