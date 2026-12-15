@@ -4294,18 +4294,72 @@ LEDGER_CATCH_UP_LIMIT = 10
 LEDGER_PUBLISH_LOG = "ledger-publish.log"
 
 
+def _local_ledger_tip(repo: Path, remote: str = "origin",
+                      branch: str = LEDGER_BRANCH,
+                      env: dict | None = None) -> str | None:
+    """The remote-tracking ref already held locally, without hitting the
+    network (`None` when this clone has never fetched the ledger branch)."""
+    tracking = f"refs/remotes/{remote}/{branch}"
+    found = _git(repo, "rev-parse", "-q", "--verify", tracking,
+                 env=env, check=False)
+    return found or None
+
+
+def pending_run_dirs(runs_base: Path | None = None) -> list[Path]:
+    """Every lane directory under `runs_base` (`~/civvis-civ6-runs`) that holds
+    at least one run meant for the ledger (`summary.json` beside
+    `LEDGER_PUBLISH_LOG`), discovered rather than listed so `control`, `t13`,
+    and any future lane are all drained while `hotseat` (no publish log) is
+    left untouched."""
+    base = Path(runs_base) if runs_base is not None else Path.home() / "civvis-civ6-runs"
+    if not base.is_dir():
+        return []
+    dirs: list[Path] = []
+    for child in sorted(base.iterdir()):
+        if not child.is_dir():
+            continue
+        if any((log.parent / "summary.json").is_file()
+               for log in child.glob(f"*/{LEDGER_PUBLISH_LOG}")):
+            dirs.append(child)
+    return dirs
+
+
 def pending_runs(runs_dir: Path, repo: Path, tip: str | None,
                  env: dict | None = None) -> list[str]:
     """The runs under `runs_dir` that a publish was started for and the branch
     at `tip` does not have, oldest first (`LEDGER_CATCH_UP_LIMIT`)."""
+    runs_dir = Path(runs_dir)
+    if not runs_dir.is_dir():
+        return []
+    candidates = [summary.parent.name for summary in summaries_under(runs_dir)
+                  if (summary.parent / LEDGER_PUBLISH_LOG).is_file()]
+    if not candidates:
+        return []
     on_branch = set()
     if tip:
         # One listing for every tag; nothing is read.
         on_branch = set(_git(repo, "ls-tree", "--name-only", f"{tip}:runs",
                              env=env, check=False).splitlines())
-    return [summary.parent.name for summary in summaries_under(Path(runs_dir))
-            if summary.parent.name not in on_branch
-            and (summary.parent / LEDGER_PUBLISH_LOG).is_file()]
+    return [tag for tag in candidates if tag not in on_branch]
+
+
+def local_pending_runs(runs_dir: Path | None = None, *, remote: str = "origin",
+                       branch: str = LEDGER_BRANCH, repo: Path | None = None,
+                       env: dict | None = None, fetch: bool = False) -> list[str]:
+    """Unpublished runs under `runs_dir`, reading only the local tracking ref
+    by default (`fetch=True` refreshes from `remote` first). Because the ledger
+    branch is append-only, any tag already present in the local tracking ref is
+    guaranteed published."""
+    runs_dir = Path(runs_dir or RUNS_DEFAULT)
+    repo = Path(repo or REPO)
+    if not runs_dir.is_dir():
+        return []
+    if not any((log.parent / "summary.json").is_file()
+               for log in runs_dir.glob(f"*/{LEDGER_PUBLISH_LOG}")):
+        return []
+    tip = (ledger_tip(repo, remote, branch, env=env) if fetch
+           else _local_ledger_tip(repo, remote, branch, env=env))
+    return pending_runs(runs_dir, repo, tip, env=env)
 
 
 def publish_pending(runs_dir: Path | None = None, *, remote: str = "origin",
@@ -4315,11 +4369,18 @@ def publish_pending(runs_dir: Path | None = None, *, remote: str = "origin",
     """Publish up to `limit` of `pending_runs`, as `(tag, outcome)`, and note
     each outcome in that run's own publish log.
 
-    Stops at the first failure: what stopped one (no network, another
-    publish holding the fetch lock) stops the next, and the next publish
-    starts again from the oldest."""
+    Fast-paths with zero network traffic when no local run has a publish log or
+    every logged run is already present in the local ledger tracking ref. Stops
+    at the first failure: what stopped one (no network, another publish holding
+    the fetch lock) stops the next, and the next publish starts again from the
+    oldest."""
+    if limit <= 0:
+        return []
     runs_dir = Path(runs_dir or RUNS_DEFAULT)
     repo = Path(repo or REPO)
+    local_tip = _local_ledger_tip(repo, remote, branch, env=env)
+    if not pending_runs(runs_dir, repo, local_tip, env=env):
+        return []
     tip = ledger_tip(repo, remote, branch, env=env)
     done: list[tuple[str, str]] = []
     for tag in pending_runs(runs_dir, repo, tip, env=env)[:max(0, limit)]:
@@ -4332,6 +4393,29 @@ def publish_pending(runs_dir: Path | None = None, *, remote: str = "origin",
             break
         _note_publish(runs_dir / tag, f"{outcome} (caught up by a later publish)")
         done.append((tag, outcome))
+    return done
+
+
+def publish_all_pending(runs_base: Path | None = None, *,
+                        remote: str = "origin", branch: str = LEDGER_BRANCH,
+                        repo: Path | None = None, env: dict | None = None,
+                        limit: int = LEDGER_CATCH_UP_LIMIT
+                        ) -> list[tuple[str, str]]:
+    """Drain unpublished runs across every lane under `runs_base`
+    (`pending_run_dirs`), bounded by `limit` total runs and stopping at the
+    first failure."""
+    if limit <= 0:
+        return []
+    done: list[tuple[str, str]] = []
+    for lane_dir in pending_run_dirs(runs_base):
+        remaining = limit - len(done)
+        if remaining <= 0:
+            break
+        batch = publish_pending(lane_dir, remote=remote, branch=branch,
+                                repo=repo, env=env, limit=remaining)
+        done.extend(batch)
+        if any(outcome.startswith("failed") for _, outcome in batch):
+            break
     return done
 
 
@@ -5230,6 +5314,22 @@ def main(argv: list[str] | None = None) -> int:
     pen.add_argument("--remote", default="origin")
     pen.add_argument("--branch", default=LEDGER_BRANCH)
     pen.add_argument("--limit", type=int, default=LEDGER_CATCH_UP_LIMIT)
+    pen.add_argument("--all-lanes", action="store_true",
+                     help="drain every lane directory under ~/civvis-civ6-runs "
+                          "(or --runs-base) that has logged runs")
+    pen.add_argument("--runs-base", type=Path, default=None,
+                     help="parent directory of run lanes for --all-lanes")
+    chk_pen = sub.add_parser(
+        "pending",
+        help="list runs meant for the `ledger` branch that are not yet on it")
+    chk_pen.add_argument("--remote", default="origin")
+    chk_pen.add_argument("--branch", default=LEDGER_BRANCH)
+    chk_pen.add_argument("--all-lanes", action="store_true",
+                         help="list across every lane directory under "
+                              "~/civvis-civ6-runs (or --runs-base)")
+    chk_pen.add_argument("--runs-base", type=Path, default=None)
+    chk_pen.add_argument("--fetch", action="store_true",
+                         help="fetch the remote ledger tip before checking")
     res = sub.add_parser(
         "publish-results",
         help="rebuild the `ledger` branch's results.jsonl (one line per "
@@ -5275,11 +5375,27 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"caught up {tag}: {outcome}", flush=True)
         return 0
     if args.command == "publish-pending":
-        done = publish_pending(args.runs, remote=args.remote, branch=args.branch,
-                               limit=args.limit)
+        if args.all_lanes:
+            done = publish_all_pending(args.runs_base, remote=args.remote,
+                                       branch=args.branch, limit=args.limit)
+        else:
+            done = publish_pending(args.runs, remote=args.remote,
+                                   branch=args.branch, limit=args.limit)
         for tag, outcome in done:
             print(f"{tag}: {outcome}")
         return 1 if any(outcome.startswith("failed") for _, outcome in done) else 0
+    if args.command == "pending":
+        if args.all_lanes:
+            tags = [tag for lane_dir in pending_run_dirs(args.runs_base)
+                    for tag in local_pending_runs(lane_dir, remote=args.remote,
+                                                  branch=args.branch,
+                                                  fetch=args.fetch)]
+        else:
+            tags = local_pending_runs(args.runs, remote=args.remote,
+                                      branch=args.branch, fetch=args.fetch)
+        for tag in tags:
+            print(tag)
+        return 0
     if args.command == "publish-results":
         print(publish_results(ledger, remote=args.remote, branch=args.branch))
         return 0

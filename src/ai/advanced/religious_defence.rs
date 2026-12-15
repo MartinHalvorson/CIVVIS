@@ -122,7 +122,7 @@ impl AdvancedAi {
     /// religious victory, we hold no cities, or no rival faith has any of
     /// the ground it needs.
     pub(super) fn religious_veto_stakes(&self, g: &Game, pid: usize) -> Option<ReligiousStakes> {
-        if !self.religious_veto_defence || !g.victory_conditions.religious {
+        if !self.religious_veto_defence_on() || !g.victory_conditions.religious {
             return None;
         }
         let our_cities = g.player_city_ids(pid);
@@ -225,7 +225,7 @@ impl AdvancedAi {
         pid: usize,
         shipped: Option<String>,
     ) -> Option<String> {
-        if !self.religious_veto_defence || shipped.is_some() {
+        if !self.religious_veto_defence_on() || shipped.is_some() {
             return shipped;
         }
         self.religious_veto_engaged(g, pid)
@@ -297,7 +297,7 @@ impl AdvancedAi {
     /// source can make every remaining charge irreplaceable. An adaptive
     /// seat still needs this reserve while its current plan changes. Fixed
     /// non-Domination lanes keep their original Inquisitor assignments.
-    fn inquisitor_purchase_source_guard(
+    pub(super) fn inquisitor_purchase_source_guard(
         &self,
         g: &Game,
         pid: usize,
@@ -305,7 +305,9 @@ impl AdvancedAi {
         religion: &str,
     ) -> Option<Pos> {
         let adaptive = self.victory_target.is_none();
-        if (!adaptive && self.active_victory_target(g) != Some(super::VictoryTarget::Domination))
+        if (!self.religious_veto_defence_2
+            && !adaptive
+            && self.active_victory_target(g) != Some(super::VictoryTarget::Domination))
             || !g.victory_conditions.religious
             || g.players[pid].religion.as_deref() != Some(religion)
             || g.units[&uid].charges == 0
@@ -385,7 +387,7 @@ impl AdvancedAi {
         uid: u32,
         legal: &[Action],
     ) -> Option<bool> {
-        if !self.religious_veto_defence {
+        if !self.religious_veto_defence_on() {
             return None;
         }
         let unit = g.units.get(&uid)?;

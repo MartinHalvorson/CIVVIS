@@ -200,13 +200,14 @@ impl Game {
 
     /// One city's contribution, including authoritative host assignments.
     pub(crate) fn city_unimproved_worked_tiles(&self, pid: usize, cid: u32) -> usize {
+        let _memo = self.query_memo();
         self.city_citizen_plan(cid)
             .worked_tiles
             .into_iter()
             .filter(|pos| {
                 self.map.get(*pos).is_some_and(|tile| {
                     tile.district.is_none() && (tile.improvement.is_none() || tile.pillaged)
-                }) && !self.valid_builder_improvements(pid, *pos).is_empty()
+                }) && self.has_valid_builder_improvement(pid, *pos)
             })
             .count()
     }

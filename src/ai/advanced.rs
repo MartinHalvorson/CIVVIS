@@ -10963,6 +10963,11 @@ pub struct AdvancedAi {
     /// know it. See `advanced/peace_upgrade_waits_for_writing.rs`.
     /// Opt-in.
     peace_upgrade_waits_for_writing: bool,
+    /// `religious-veto-defence-2`: strict superset of `religious-veto-defence`
+    /// with active home Inquisitor interception, universal last-source
+    /// protection, and cross-lane counterweight defense. See
+    /// `advanced/religious_veto_defence_2.rs`. Opt-in.
+    religious_veto_defence_2: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -12737,6 +12742,11 @@ pub struct AdvancedAi {
     /// crisis holds. See `advanced/upkeep_spares_the_amenity_repair.rs`.
     /// Opt-in.
     upkeep_spares_the_amenity_repair: bool,
+    /// `world-religion-condemns-the-faith-2`: coordinated World Congress option
+    /// B ballot targeting the leading rival religion, Favor-backed voting, and
+    /// active peacetime heretic hunting across all lanes. See
+    /// `advanced/world_religion_condemns_2.rs`. Opt-in.
+    world_religion_condemns_the_faith_2: bool,
     /// `wanted-deposit-outruns-the-near-job`: the work that opens a
     /// strategic deposit the army lacks keeps the untreated travel price on
     /// a Domination seat or at war with a major. See
@@ -13802,6 +13812,8 @@ mod religion;
 /// win is already done. One opt-in gene; see `advanced/religious_defence.rs`.
 mod religious_defence;
 mod religious_defense_production;
+/// `religious-veto-defence-2`: see `advanced/religious_veto_defence_2.rs`.
+mod religious_veto_defence_2;
 
 /// Price it like the engine: the exact exchange, and the defender priced
 /// where it would stand. Two opt-in genes; see `advanced/engine_pricing.rs`.
@@ -14750,6 +14762,8 @@ mod worked_backlog_claim;
 /// `world-religion-condemns-the-faith`: see
 /// `advanced/world_religion_condemns.rs`.
 mod world_religion_condemns;
+/// `world-religion-condemns-the-faith-2`: see `advanced/world_religion_condemns_2.rs`.
+mod world_religion_condemns_2;
 
 /// Archery before Masonry, the capital's Slingers upgraded from held Gold,
 /// a second shooter trained or bought ahead of the next Settler, and the best
@@ -15438,6 +15452,7 @@ impl AdvancedAi {
             pillaged_districts_repair_first: false,
             queue_claim_turns: BTreeMap::new(),
             reserve_garrisons_the_short_cities: false,
+            religious_veto_defence_2: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -15462,6 +15477,7 @@ impl AdvancedAi {
             walls_down_stack_keeps_the_melee: false,
             threatened_war_holds_the_claims: false,
             war_upgrade_outranks_the_far_rocket: false,
+            world_religion_condemns_the_faith_2: false,
             ..Default::default()
         }
     }

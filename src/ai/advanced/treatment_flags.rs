@@ -1161,6 +1161,10 @@ impl AdvancedAi {
         /// peace arm names Writing before the army's upgrade while the seat
         /// does not know it; see `advanced/peace_upgrade_waits_for_writing.rs`.
         peace_upgrade_waits_for_writing => enable_peace_upgrade_waits_for_writing, disable_peace_upgrade_waits_for_writing;
+        /// Opt-in gene `religious-veto-defence-2`: active home Inquisitor
+        /// interception, universal source guard, and cross-lane counterweight
+        /// defense; see `advanced/religious_veto_defence_2.rs`.
+        religious_veto_defence_2 => enable_religious_veto_defence_2, disable_religious_veto_defence_2;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1519,6 +1523,10 @@ impl AdvancedAi {
         /// widespread Amenity crisis holds; see
         /// `advanced/upkeep_spares_the_amenity_repair.rs`.
         upkeep_spares_the_amenity_repair => enable_upkeep_spares_the_amenity_repair, disable_upkeep_spares_the_amenity_repair;
+        /// Opt-in gene `world-religion-condemns-the-faith-2`: coordinated
+        /// option B World Congress targeting and peacetime heretic hunt; see
+        /// `advanced/world_religion_condemns_2.rs`.
+        world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
     }
 
     toggles! {

@@ -971,6 +971,59 @@ class RetentionKeepsWhatTheLadderReads(unittest.TestCase):
             done = zsh(PRUNE, env=clean_env(HOME=raw, CIVVIS_RUNS_ROOT=str(Path(raw) / "none")))
             self.assertEqual(done.returncode, 0)
 
+    def test_unpublished_old_runs_are_kept_or_published_before_prune(self):
+        with TemporaryDirectory() as raw:
+            root = Path(raw) / "control"
+            root.mkdir()
+            kept = root / "civvis-offline"
+            published = root / "civvis-retry-ok"
+            expired = root / "civvis-expired"
+            for run in (kept, published, expired):
+                run.mkdir()
+                (run / "summary.json").write_text("{}\n")
+                (run / "ledger-publish.log").write_text("failed\n")
+            now = time.time()
+            os.utime(kept, (now - 25 * 3600, now - 25 * 3600))
+            os.utime(published, (now - 25 * 3600, now - 25 * 3600))
+            os.utime(expired, (now - 9 * 86400, now - 9 * 86400))
+
+            # Stub civ6_ladder.py: reports all 3 pending; publish-run succeeds
+            # for civvis-retry-ok and fails for civvis-offline.
+            stub = Path(raw) / "stub_ladder.py"
+            stub.write_text(
+                "import sys\n"
+                "args = sys.argv[1:]\n"
+                "if 'pending' in args:\n"
+                "    print('civvis-offline')\n"
+                "    print('civvis-retry-ok')\n"
+                "    print('civvis-expired')\n"
+                "    sys.exit(0)\n"
+                "if 'publish-run' in args:\n"
+                "    tag = args[args.index('publish-run') + 1]\n"
+                "    sys.exit(0 if tag == 'civvis-retry-ok' else 1)\n"
+                "sys.exit(2)\n"
+            )
+            log = Path(raw) / "prune.log"
+            env = clean_env(HOME=raw, CIVVIS_RUNS_ROOT=str(root),
+                            CIVVIS_RUN_PRUNE_LOG=str(log),
+                            CIVVIS_LADDER_SCRIPT=str(stub))
+            dry = zsh(PRUNE, "--dry-run", env=env)
+            self.assertEqual(dry.returncode, 0, dry.stderr)
+            self.assertIn("would keep unpublished", dry.stdout)
+            self.assertIn("civvis-offline", dry.stdout)
+            self.assertIn("would prune", dry.stdout)
+            self.assertIn("civvis-expired", dry.stdout)
+
+            done = zsh(PRUNE, env=env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertTrue(kept.is_dir(), "unpublished run under cap must stay when retry fails")
+            self.assertFalse(published.exists(), "run published by last-chance retry is pruned")
+            self.assertFalse(expired.exists(), "unpublished run past cap is pruned to protect disk")
+            text = log.read_text()
+            self.assertIn("skip unpublished", text)
+            self.assertIn("published before prune", text)
+            self.assertIn("pruning expired unpublished", text)
+
 
 @unittest.skipUnless(HAS_ZSH, "the worktree prune job is zsh; this runner has no zsh")
 class FinishedWorktreesHaveBoundedRetention(unittest.TestCase):
