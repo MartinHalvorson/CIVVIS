@@ -15,6 +15,8 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod campus_belief;
+
 impl BasicAi {
     /// Advanced reviews the host's unit bill once production orders are
     /// final. Until then the old queue can make a card look expendable.
@@ -470,6 +472,7 @@ impl BasicAi {
                     followers.push(belief.to_string());
                 }
             }
+            self.prioritize_faith_for_buildings(g, pid, &mut followers);
             let founders = self.founder_belief_order(g);
             'found: for follower in followers {
                 for founder in &founders {

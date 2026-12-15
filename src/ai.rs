@@ -3261,6 +3261,9 @@ pub struct BasicAi {
     /// Faith-scaling founder beliefs first. Set each turn by the Advanced
     /// gene for a Religion-target seat; off by default.
     pub(crate) founder_takes_the_faith_beliefs: bool,
+    /// Account for Faith purchases of buildings when choosing a follower
+    /// belief. The baseline and frozen controllers keep their usual order.
+    pub(crate) founder_funds_buildings: bool,
     /// Set only while delegating a Culture seat after its tourism technologies.
     pub(crate) preserve_culture_resort_sites: bool,
     /// `deck-prices-growth`: the policy counterfactual prices each city's
@@ -4796,6 +4799,7 @@ impl BasicAi {
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,
+            founder_funds_buildings: false,
             preserve_culture_resort_sites: false,
             deck_prices_growth: false,
             deck_follows_the_queue: false,
