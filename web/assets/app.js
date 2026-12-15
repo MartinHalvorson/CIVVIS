@@ -1320,8 +1320,9 @@ const MISSILE_FLIGHT_MS = 824;
 // nuclear war it missed.
 function detonate(prev, next) {
   const strikes = Array.isArray(next.nuclear_strikes) ? next.nuclear_strikes : [];
-  const before = new Set((Array.isArray(prev.nuclear_strikes)
-    ? prev.nuclear_strikes : []).map(strike => strike.id));
+  if (!strikes.length) return;
+  const before = new Set();
+  if (Array.isArray(prev.nuclear_strikes)) for (const s of prev.nuclear_strikes) before.add(s.id);
   for (const strike of strikes) {
     if (before.has(strike.id)) continue;
     // The engine keeps a bounded tail of strikes, so a state that jumps several
@@ -1379,8 +1380,9 @@ function animateDiff(prev, next) {
   const now = performance.now();
   queueSkyLaunches(prev, next, now);
   if (!prev.units || !next.units) return;
-  const prevU = new Map(prev.units.map(u => [u.id, u]));
-  const nextU = new Map(next.units.map(u => [u.id, u]));
+  const prevU = new Map(), nextU = new Map();
+  for (const u of prev.units) prevU.set(u.id, u);
+  for (const u of next.units) nextU.set(u.id, u);
   let movingTiles;
   const adjustStack = (unit, dur = unitMoveDuration(unit.id, 1)) => {
     const tile = key(unit.pos);
@@ -1472,7 +1474,8 @@ function animateDiff(prev, next) {
                                 t0:now, dur:move?.t0 === now ? move.dur : dur});
     }
   }
-  const prevC = new Map((prev.cities || []).map(c => [c.id, c]));
+  const prevC = new Map();
+  for (const c of prev.cities || []) prevC.set(c.id, c);
   for (const nc of next.cities || []) {
     const pc = prevC.get(nc.id);
     if (!pc) continue;
@@ -1512,10 +1515,9 @@ function animateDiff(prev, next) {
   // hands several times inside a single fade, and stacked pulses would just
   // pile alpha onto the same hex until it read as a permanent stain.
   if (seized.length <= 80) for (const s of seized) claimPulse(s);
-  const prevCityOwner = new Map((prev.cities || []).map(c => [c.id, c.owner]));
   for (const nc of next.cities || []) {
-    const po = prevCityOwner.get(nc.id);
-    if (po !== undefined && po === nc.owner) continue;   // nothing happened
+    const pc = prevC.get(nc.id);
+    if (pc && pc.owner === nc.owner) continue;   // nothing happened
     claimPulse({ pos: nc.pos, owner: nc.owner, t0: now, big: true });
   }
   if (pendingStrike) {
@@ -15845,16 +15847,19 @@ void main() {
   vec3 n = normalize(vPosition);
   if (dot(n, uOut) < -.002) discard;
   vec3 colour = vGround;
-  // Trilinear filtering of a bake barely denser than the screen blends in
-  // the next level down and softens every stroke; bias toward the sharper
-  // level and keep the mip chain for the foreshortened limb.
-  vec4 ink = texture(uLines, equiangular(n), -1.) * uInk;
-  colour = colour * (1. - ink.a) + ink.rgb;
-  vec4 mark = texture(uMarks, vMarkUv / uMarkAtlas, -1.);
-  vec2 inside = vMarkUv - vMarkSlot.xy;
-  mark *= vMarkSlot.z * step(1., inside.x) * step(1., inside.y) *
-    step(inside.x, uMarkSlot - 1.) * step(inside.y, uMarkSlot - 1.);
-  colour = colour * (1. - mark.a) + mark.rgb;
+  if (uInk > .5) {
+    vec4 ink = texture(uLines, equiangular(n), -1.);
+    colour = colour * (1. - ink.a) + ink.rgb;
+  }
+  vec2 markUv = vMarkUv / uMarkAtlas;
+  vec2 markDx = dFdx(markUv) * .5, markDy = dFdy(markUv) * .5;
+  if (vMarkSlot.z > .5) {
+    vec2 inside = vMarkUv - vMarkSlot.xy;
+    if (inside.x >= 1. && inside.y >= 1. && inside.x <= uMarkSlot - 1. && inside.y <= uMarkSlot - 1.) {
+      vec4 mark = textureGrad(uMarks, markUv, markDx, markDy);
+      colour = colour * (1. - mark.a) + mark.rgb;
+    }
+  }
   fragColor = vec4(colour, 1.);
 }`;
 
@@ -15949,8 +15954,9 @@ function planetGpuMapTexture(gl, target) {
   gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const anisotropy = gl.getExtension("EXT_texture_filter_anisotropic");
   if (anisotropy) {
+    const cap = typeof leanEffects === "function" && leanEffects() ? 2 : 8;
     gl.texParameterf(target, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,
-      Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1));
+      Math.min(cap, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1));
   }
   return texture;
 }
@@ -16664,37 +16670,42 @@ function planetGpuMapStageHolds(stage, frame) {
 
 // The per-state half of the instances: ground colour, whether it is known,
 // and where its mark sits in the atlas.
-const PLANET_GPU_GROUND_RGB = new WeakMap();
+const PLANET_GPU_RGB_HEX = new Map();
 function planetGpuMapInstances(gl, map, frame) {
   const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null;
   const current = map.instances;
   if (current && current.state === state && current.visible === frame.visible &&
       current.spectator === frame.spectator && current.marks === marks &&
       current.serial === (marks?.serial ?? 0)) return;
-  const count = map.cells.length;
-  const data = current?.data?.length === count * 8 ? current.data : new Float32Array(count * 8);
+  const count = map.cells.length, reused = current?.data?.length === count * 8;
+  const data = reused ? current.data : new Float32Array(count * 8);
   const columns = marks ? marks.atlas / marks.slot : 1;
+  let dirty = !reused;
   for (let index = 0; index < count; index++) {
-    const at = index * 8;
-    const tileKey = map.cellKeys[index];
-    const tile = TMAP.get(tileKey);
-    if (!tile) { data[at + 3] = -1; data[at + 4] = -1; continue; }
-    let rgb = PLANET_GPU_GROUND_RGB.get(tile);
-    if (!rgb) {
-      rgb = rgbOf(tileGroundColor(tile, "#4b5960")).map(channel => channel / 255);
-      PLANET_GPU_GROUND_RGB.set(tile, rgb);
+    const at = index * 8, tileKey = map.cellKeys[index], tile = TMAP.get(tileKey);
+    if (!tile) {
+      if (data[at + 3] !== -1 || data[at + 4] !== -1) { data[at + 3] = -1; data[at + 4] = -1; dirty = true; }
+      continue;
     }
-    data[at] = rgb[0]; data[at + 1] = rgb[1]; data[at + 2] = rgb[2];
-    data[at + 3] = frame.spectator || frame.visible.has(tileKey) ? 1 : 0;
+    const hex = tileGroundColor(tile, "#4b5960");
+    let rgb = PLANET_GPU_RGB_HEX.get(hex);
+    if (!rgb) { const c = rgbOf(hex); rgb = new Float32Array([c[0] / 255, c[1] / 255, c[2] / 255]); PLANET_GPU_RGB_HEX.set(hex, rgb); }
+    const vis = frame.spectator || frame.visible.has(tileKey) ? 1 : 0;
     const slot = marks?.slotOf.get(tileKey);
-    if (slot === undefined) { data[at + 4] = -1; data[at + 5] = -1; }
-    else {
-      data[at + 4] = (slot % columns) * marks.slot;
-      data[at + 5] = Math.floor(slot / columns) * marks.slot;
+    const sx = slot === undefined ? -1 : (slot % columns) * marks.slot;
+    const sy = slot === undefined ? -1 : Math.floor(slot / columns) * marks.slot;
+    if (data[at] !== rgb[0] || data[at + 1] !== rgb[1] || data[at + 2] !== rgb[2] ||
+        data[at + 3] !== vis || data[at + 4] !== sx || data[at + 5] !== sy) {
+      data[at] = rgb[0]; data[at + 1] = rgb[1]; data[at + 2] = rgb[2];
+      data[at + 3] = vis; data[at + 4] = sx; data[at + 5] = sy;
+      dirty = true;
     }
   }
-  gl.bindBuffer(gl.ARRAY_BUFFER, map.dynamicBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  if (dirty) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, map.dynamicBuffer);
+    if (reused && typeof gl.bufferSubData === "function") gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+    else gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  }
   map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks,
                    serial:marks?.serial ?? 0, data};
 }
@@ -20430,18 +20441,27 @@ function skyLabelRank(body) {
 // the painted ones are a second sky over the first — a hundred and thirty specks
 // stuck to the lens in front of the real ones. So they fade out over the same
 // span the neighbourhood fades in.
+let SKY_STAR_BUCKETS = null;
 function drawSkyStars(depth, radius) {
   const bubble = SKY_BUBBLE_LY * LIGHT_YEAR * radius;
   const real = knowsNeighbourhood() ? skyFade(bubble, 22, 120) : 0;
   const shown = depth * (1 - real);
   if (shown <= .01) return;
+  if (!SKY_STAR_BUCKETS) {
+    SKY_STAR_BUCKETS = [.275, .425, .575, .725].map(alpha => ({alpha, stars: []}));
+    for (let i = 0; i < 130; i++) {
+      const b = Math.min(3, Math.floor(hash2(i, 41) * 4));
+      SKY_STAR_BUCKETS[b].stars.push(hash2(i, 11), hash2(i, 23), .5 + 1.2 * hash2(i, 31));
+    }
+  }
   cx.save();
   cx.fillStyle = "#dceaf6";
-  for (let i = 0; i < 130; i++) {
-    const size = .5 + 1.2 * hash2(i, 31);
-    cx.globalAlpha = shown * (.20 + .60 * hash2(i, 41));
-    cx.fillRect(hash2(i, 11) * MAPW, hash2(i, 23) * MAPH,
-                size, size);
+  for (let b = 0; b < 4; b++) {
+    const {alpha, stars} = SKY_STAR_BUCKETS[b];
+    cx.globalAlpha = shown * alpha;
+    cx.beginPath();
+    for (let i = 0; i < stars.length; i += 3) cx.rect(stars[i] * MAPW, stars[i + 1] * MAPH, stars[i + 2], stars[i + 2]);
+    cx.fill();
   }
   cx.restore();
 }
@@ -27246,18 +27266,21 @@ function planetMiniCellAt(point, index) {
   }
   return best;
 }
-function planetMiniCellColor(tile, visible, spectator) {
-  // Unseen ground is the main map's parchment, not a navy that reads as sea.
-  if (!tile) return rgbOf(PARCH);
-  let color = rgbOf(tileGroundColor(tile, "#44545a"));
-  if (!spectator && !visible.has(key(tile.pos))) color = color.map(channel => channel * .35);
-  if (tile.owner !== null && tile.owner !== undefined) {
-    const owner = rgbOf(cityBannerColor(tile.owner));
-    const alpha = TERRITORY_TINT_SCALE * (ownerIsCityState(tile.owner)
-      ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor);
-    color = color.map((channel, index) => channel * (1 - alpha) + owner[index] * alpha);
+function planetMiniCellColor(tile, visible, spectator, out = null) {
+  let r, g, b;
+  if (!tile) { [r, g, b] = rgbOf(PARCH); }
+  else {
+    [r, g, b] = rgbOf(tileGroundColor(tile, "#44545a"));
+    if (!spectator && !visible.has(key(tile.pos))) { r *= .35; g *= .35; b *= .35; }
+    if (tile.owner !== null && tile.owner !== undefined) {
+      const owner = rgbOf(cityBannerColor(tile.owner));
+      const alpha = TERRITORY_TINT_SCALE * (ownerIsCityState(tile.owner)
+        ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor), keep = 1 - alpha;
+      r = r * keep + owner[0] * alpha; g = g * keep + owner[1] * alpha; b = b * keep + owner[2] * alpha;
+    }
   }
-  return color;
+  if (out) { out[0] = r; out[1] = g; out[2] = b; return out; }
+  return [r, g, b];
 }
 
 function miniViewportScreenCorners() {
@@ -27382,6 +27405,7 @@ function drawPlanetMiniNaturalWonderPerimeters(cells, projection) {
   }
   mx2.restore();
 }
+let PLANET_MINI_BG = null;
 function drawPlanetMini() {
   if (!planetReady()) return planetMap();
   const {width, height} = syncMiniCanvas();
@@ -27394,72 +27418,76 @@ function drawPlanetMini() {
   const coloured = index.coloured;
   if (!coloured || coloured.state !== state || coloured.tiles !== TMAP ||
       coloured.visible !== visible || coloured.spectator !== spectator) {
+    let changed = !coloured;
     for (const entry of index.entries) {
       entry.tile = TMAP.get(entry.key);
-      entry.color = planetMiniCellColor(entry.tile, visible, spectator);
+      const prev = entry.color, p0 = prev?.[0], p1 = prev?.[1], p2 = prev?.[2];
+      const next = planetMiniCellColor(entry.tile, visible, spectator, prev);
+      entry.color = next;
+      if (!changed && (!prev || !next || p0 !== next[0] || p1 !== next[1] || p2 !== next[2])) changed = true;
     }
+    if (changed) index.colorSerial = (index.colorSerial || 0) + 1;
     index.coloured = {state, tiles:TMAP, visible, spectator};
   }
-
-  // The chart is painted forward: every cell polygon is projected and filled,
-  // batched into one path per colour, rather than inverting the projection
-  // under every pixel. The azimuthal chart has no interior fold, so a cell is
-  // one contiguous polygon and the whole world is a few dozen fill calls; the
-  // inverse-per-pixel raster this replaces spent ~100ms a frame in its cell
-  // search, and the drag path redraws the minimap on every pointermove, which
-  // made moving a planet map an eight-frame slideshow. The inverse map still
-  // serves clicks, where it runs once per click instead of thirty thousand
-  // times per frame.
-  //
-  // Only the fringe past the crop's corners is skipped: beyond the paint
-  // reach a cell smears toward the antipode, where its straightened chords
-  // would cross a square it does not belong to.
+  const canCacheBg = typeof document !== "undefined" && typeof document.createElement === "function" && typeof mx2.drawImage === "function";
+  const bOut = projection.basis.out, bRight = projection.basis.right;
+  const bgKey = canCacheBg
+    ? `${projection.kind}|${projection.width}|${projection.height}|${DPR}|${spectator ? 1 : 0}|${index.colorSerial || 0}|${bOut[0].toFixed(5)},${bOut[1].toFixed(5)},${bOut[2].toFixed(5)}|${bRight[0].toFixed(5)},${bRight[1].toFixed(5)},${bRight[2].toFixed(5)}`
+    : "";
+  const bgHit = canCacheBg && PLANET_MINI_BG?.index === index && PLANET_MINI_BG.key === bgKey;
+  if (!bgHit) {
+    const mainMx = mx2;
+    if (canCacheBg) {
+      if (!PLANET_MINI_BG) { const c = document.createElement("canvas"); PLANET_MINI_BG = {canvas:c, ctx:c.getContext("2d"), index:null, key:""}; }
+      const bw = Math.max(1, Math.round(projection.width * DPR)), bh = Math.max(1, Math.round(projection.height * DPR));
+      if (PLANET_MINI_BG.canvas.width !== bw) PLANET_MINI_BG.canvas.width = bw;
+      if (PLANET_MINI_BG.canvas.height !== bh) PLANET_MINI_BG.canvas.height = bh;
+      mx2 = PLANET_MINI_BG.ctx;
+    }
+    try {
+      mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
+      mx2.fillStyle = "#07110f";
+      mx2.fillRect(0, 0, projection.width, projection.height);
+      if (projection.kind === "globe") {
+        planetMiniClipPath(projection);
+        mx2.fillStyle = spectator ? "#12305c" : PARCH; mx2.fill();
+      }
+      const paintReach = Math.min(Math.PI - .01, Math.SQRT2 * AZIMUTHAL_MINI_SQUARE_HALF + .15);
+      const towardFloor = Math.cos(paintReach);
+      const screen = planetMiniCornerScreen(projection);
+      const batches = new Map();
+      for (const entry of index.entries) {
+        if (projection.kind !== "globe" &&
+            dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;
+        if (!planetMiniCellShows(entry, projection, screen)) continue;
+        const color = entry.color;
+        const packed = ((color[0] + .5) | 0) << 16 | ((color[1] + .5) | 0) << 8 | ((color[2] + .5) | 0);
+        let batch = batches.get(packed);
+        if (!batch) { batch = []; batches.set(packed, batch); }
+        batch.push(entry);
+      }
+      mx2.save();
+      planetMiniClipPath(projection); mx2.clip();
+      mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
+      for (const [packed, cells] of batches) {
+        const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
+        mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
+        for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
+          const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
+          mx2.beginPath();
+          for (let cell = start; cell < end; cell++) planetMiniCellPath(cells[cell], screen);
+          mx2.fill(); mx2.stroke();
+        }
+      }
+      drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
+      mx2.restore();
+    } finally { mx2 = mainMx; }
+    if (canCacheBg) { PLANET_MINI_BG.index = index; PLANET_MINI_BG.key = bgKey; }
+  }
   mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-  mx2.fillStyle = "#07110f";
-  mx2.fillRect(0, 0, projection.width, projection.height);
-  if (projection.kind === "globe") {
-    planetMiniClipPath(projection);
-    mx2.fillStyle = spectator ? "#12305c" : PARCH; mx2.fill();
-  }
-  const paintReach = Math.min(Math.PI - .01,
-                              Math.SQRT2 * AZIMUTHAL_MINI_SQUARE_HALF + .15);
-  const towardFloor = Math.cos(paintReach);
-  // Each corner projected once (`planetMiniCornerScreen`, app_setup.js).
-  const screen = planetMiniCornerScreen(projection);
-  const batches = new Map();
-  for (const entry of index.entries) {
-    if (projection.kind !== "globe" &&
-        dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;
-    if (!planetMiniCellShows(entry, projection, screen)) continue;
-    const color = entry.color;
-    const packed = ((color[0] + .5) | 0) << 16 |
-                   ((color[1] + .5) | 0) << 8 | ((color[2] + .5) | 0);
-    let batch = batches.get(packed);
-    if (!batch) { batch = []; batches.set(packed, batch); }
-    batch.push(entry);
-  }
-  // The crop cuts ground off mid-projection, so the ground fill and
-  // everything over it — perimeters, the footprint, cities — is clipped to
-  // the active chart or globe rather than allowed to spill past the frame.
+  if (canCacheBg) mx2.drawImage(PLANET_MINI_BG.canvas, 0, 0, projection.width, projection.height);
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
-  mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
-  for (const [packed, cells] of batches) {
-    const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
-    mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
-    // Filled in chunks because a canvas fill is superlinear in the subpaths
-    // of one path: the same polygons cost ~5ms as one path per colour and
-    // ~0.5ms at 48 subpaths per fill (and 22ms as one path for everything).
-    for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
-      const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
-      mx2.beginPath();
-      for (let cell = start; cell < end; cell++) planetMiniCellPath(cells[cell], screen);
-      // The stroke closes the hairline seams an antialiased fill leaves
-      // between neighbouring polygons.
-      mx2.fill(); mx2.stroke();
-    }
-  }
-  drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
   drawPlanetMiniViewportFootprint(projection);
   for (const city of state.cities) {
     const cell = PLANET.cells.get(key(city.pos));

@@ -7942,10 +7942,20 @@ impl BasicAi {
             .map(|city| city.pos)?;
         let tiles = g.map.tiles.values().as_slice();
         let home_index = g.map.tiles.index_of(home)?;
+        struct LandmassBoardCache {
+            rules: std::sync::Arc<crate::rules::Rules>,
+            grid: crate::world::TileGrid,
+            width: i32,
+            height: i32,
+            topology: crate::world::Topology,
+            has_sphere: bool,
+            entries: Vec<(usize, crate::world::TileBits)>,
+        }
         struct LandmassScratch {
             frontier: Vec<usize>,
             dry_rules: std::sync::Weak<crate::rules::Rules>,
             dry_by_id: Vec<bool>,
+            cache: Option<LandmassBoardCache>,
         }
         thread_local! {
             static LANDMASS_SCRATCH: std::cell::RefCell<LandmassScratch> =
@@ -7954,16 +7964,29 @@ impl BasicAi {
                         frontier: Vec::new(),
                         dry_rules: std::sync::Weak::new(),
                         dry_by_id: Vec::new(),
+                        cache: None,
                     })
                 };
         }
-        let mut landmass = crate::world::TileBits::with_capacity(tiles.len());
-        let mut visited = crate::world::TileBits::with_capacity(tiles.len());
-        landmass.insert(home_index);
-        visited.insert(home_index);
         let rules_ptr = std::sync::Arc::as_ptr(&g.rules);
-        LANDMASS_SCRATCH.with(|cell| {
+        let landmass = LANDMASS_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
+            let has_sphere = g.map.sphere().is_some();
+            if let Some(cache) = scratch.cache.as_ref() {
+                if std::sync::Arc::ptr_eq(&cache.rules, &g.rules)
+                    && cache.grid.shares_tiles_with(&g.map.tiles)
+                    && cache.width == g.map.width
+                    && cache.height == g.map.height
+                    && cache.topology == g.map.topology
+                    && cache.has_sphere == has_sphere
+                {
+                    if let Some((_, bits)) =
+                        cache.entries.iter().find(|(idx, _)| *idx == home_index)
+                    {
+                        return bits.clone();
+                    }
+                }
+            }
             if scratch.dry_rules.strong_count() == 0
                 || !std::ptr::eq(scratch.dry_rules.as_ptr(), rules_ptr)
             {
@@ -7978,9 +8001,14 @@ impl BasicAi {
                 }
                 scratch.dry_rules = std::sync::Arc::downgrade(&g.rules);
             }
+            let mut landmass = crate::world::TileBits::with_capacity(tiles.len());
+            let mut visited = crate::world::TileBits::with_capacity(tiles.len());
+            landmass.insert(home_index);
+            visited.insert(home_index);
             let LandmassScratch {
                 frontier,
                 dry_by_id,
+                cache,
                 ..
             } = &mut *scratch;
             frontier.clear();
@@ -7999,6 +8027,32 @@ impl BasicAi {
                     }
                 }
             }
+            let board_matches = cache.as_ref().is_some_and(|c| {
+                std::sync::Arc::ptr_eq(&c.rules, &g.rules)
+                    && c.grid.shares_tiles_with(&g.map.tiles)
+                    && c.width == g.map.width
+                    && c.height == g.map.height
+                    && c.topology == g.map.topology
+                    && c.has_sphere == has_sphere
+            });
+            if !board_matches {
+                *cache = Some(LandmassBoardCache {
+                    rules: std::sync::Arc::clone(&g.rules),
+                    grid: g.map.tiles.clone(),
+                    width: g.map.width,
+                    height: g.map.height,
+                    topology: g.map.topology,
+                    has_sphere,
+                    entries: Vec::new(),
+                });
+            }
+            if let Some(c) = cache.as_mut() {
+                if c.entries.len() >= 12 {
+                    c.entries.remove(0);
+                }
+                c.entries.push((home_index, landmass.clone()));
+            }
+            landmass
         });
         Some(landmass)
     }
@@ -8377,18 +8431,55 @@ impl BasicAi {
 
     fn rock_band_tour_ranking(g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
-        let mut venues: Vec<(f64, usize, Pos)> = g
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .filter_map(|position| {
-                let value = g.rock_concert_ai_value(pid, uid, position)?;
-                let distance = g.route_distance(uid, position, 0)?;
-                let travel_turns = distance as f64 / moves;
-                Some((value / (1.0 + travel_turns), distance, position))
-            })
-            .collect();
+        // Every legal Rock Band venue belongs to a foreign major city and
+        // carries a wonder, district, improvement, or natural-wonder feature.
+        let mut foreign_cids_stack = [0u32; 64];
+        let mut foreign_cids_len = 0usize;
+        let mut foreign_cids_overflow = false;
+        for city in g.cities.values() {
+            if city.owner != pid && !g.players[city.owner].is_minor {
+                if foreign_cids_len < foreign_cids_stack.len() {
+                    foreign_cids_stack[foreign_cids_len] = city.id;
+                    foreign_cids_len += 1;
+                } else {
+                    foreign_cids_overflow = true;
+                    break;
+                }
+            }
+        }
+        let foreign_cids = &foreign_cids_stack[..foreign_cids_len];
+        let mut venues: Vec<(f64, usize, Pos)> = Vec::new();
+        for tile in g.map.tiles.values().as_slice() {
+            let Some(cid) = tile.owner_city else {
+                continue;
+            };
+            if tile.district.is_none()
+                && tile.wonder.is_none()
+                && tile.improvement.is_none()
+                && tile.feature.is_none()
+            {
+                continue;
+            }
+            let is_foreign_major = if !foreign_cids_overflow {
+                foreign_cids.contains(&cid)
+            } else {
+                g.cities
+                    .get(&cid)
+                    .is_some_and(|c| c.owner != pid && !g.players[c.owner].is_minor)
+            };
+            if !is_foreign_major {
+                continue;
+            }
+            let position = tile.pos;
+            let Some(value) = g.rock_concert_ai_value(pid, uid, position) else {
+                continue;
+            };
+            let Some(distance) = g.route_distance(uid, position, 0) else {
+                continue;
+            };
+            let travel_turns = distance as f64 / moves;
+            venues.push((value / (1.0 + travel_turns), distance, position));
+        }
         venues.sort_by_shared(|left, right| {
             right
                 .0
@@ -8434,22 +8525,60 @@ impl BasicAi {
         value_at: impl Fn(Pos) -> Option<f64>,
     ) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
-        let mut venues: Vec<(f64, usize, Pos)> = g
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .filter_map(|position| {
-                let value = value_at(position)?;
-                let distance = g.route_distance(uid, position, 0)?;
-                let travel_turns = distance as f64 / moves;
-                (travel_turns <= ROCK_BAND_TOUR_MAX_TURNS).then_some((
-                    value / (1.0 + 0.1 * travel_turns),
-                    distance,
-                    position,
-                ))
-            })
-            .collect();
+        let owner = g.units.get(&uid).map(|u| u.owner);
+        let mut foreign_cids_stack = [0u32; 64];
+        let mut foreign_cids_len = 0usize;
+        let mut foreign_cids_overflow = false;
+        if let Some(pid) = owner {
+            for city in g.cities.values() {
+                if city.owner != pid && !g.players[city.owner].is_minor {
+                    if foreign_cids_len < foreign_cids_stack.len() {
+                        foreign_cids_stack[foreign_cids_len] = city.id;
+                        foreign_cids_len += 1;
+                    } else {
+                        foreign_cids_overflow = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let foreign_cids = &foreign_cids_stack[..foreign_cids_len];
+        let mut venues: Vec<(f64, usize, Pos)> = Vec::new();
+        for tile in g.map.tiles.values().as_slice() {
+            let Some(cid) = tile.owner_city else {
+                continue;
+            };
+            if tile.district.is_none()
+                && tile.wonder.is_none()
+                && tile.improvement.is_none()
+                && tile.feature.is_none()
+            {
+                continue;
+            }
+            if let Some(pid) = owner {
+                let is_foreign_major = if !foreign_cids_overflow {
+                    foreign_cids.contains(&cid)
+                } else {
+                    g.cities
+                        .get(&cid)
+                        .is_some_and(|c| c.owner != pid && !g.players[c.owner].is_minor)
+                };
+                if !is_foreign_major {
+                    continue;
+                }
+            }
+            let position = tile.pos;
+            let Some(value) = value_at(position) else {
+                continue;
+            };
+            let Some(distance) = g.route_distance(uid, position, 0) else {
+                continue;
+            };
+            let travel_turns = distance as f64 / moves;
+            if travel_turns <= ROCK_BAND_TOUR_MAX_TURNS {
+                venues.push((value / (1.0 + 0.1 * travel_turns), distance, position));
+            }
+        }
         venues.sort_by_shared(|left, right| {
             right
                 .0
