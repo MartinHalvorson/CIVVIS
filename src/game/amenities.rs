@@ -717,6 +717,21 @@ impl Game {
         })
     }
 
+    fn with_empire_luxury_names<R>(&self, pid: usize, f: impl FnOnce(&BTreeSet<Name>) -> R) -> R {
+        {
+            let borrow = self.query_memo.lux_names.borrow();
+            if let Some(set) = borrow.as_ref().and_then(|memo| memo.get(&pid)) {
+                return f(set);
+            }
+        }
+        let computed = self.empire_luxury_names_uncached(pid);
+        let result = f(&computed);
+        if let Some(memo) = self.query_memo.lux_names.borrow_mut().as_mut() {
+            memo.insert(pid, computed);
+        }
+        result
+    }
+
     fn empire_luxury_names_uncached(&self, pid: usize) -> BTreeSet<Name> {
         // Which city-states this player is suzerain of, and whether an Amani
         // is sharing their luxuries, are the same for every luxury in the
@@ -744,6 +759,9 @@ impl Game {
             // maps and skips non-luxury resources and already-seen luxuries.
             let mut found = BTreeSet::new();
             let mut seen_bits = [0u64; 8];
+            let tech_civic_bits = self.player_tech_civic_bits(pid);
+            let industry = crate::name!("industry");
+            let corporation = crate::name!("corporation");
             with_amenity_rule_tables(&self.rules, |tables| {
                 let rclasses = &tables.resource_class;
                 let map_tiles = self.map.tiles.values().as_slice();
@@ -759,6 +777,9 @@ impl Game {
                                 let Some(resource) = tile.resource else {
                                     continue;
                                 };
+                                if tile.pillaged {
+                                    continue;
+                                }
                                 let rid = resource.id() as usize;
                                 if rid < rclasses.len() {
                                     let class = rclasses[rid];
@@ -776,12 +797,27 @@ impl Game {
                                 let Some(spec) = self.rules.resources.get_interned(resource) else {
                                     continue;
                                 };
-                                if (spec.class == "luxury" || (bonuses && spec.class == "bonus"))
-                                    && self.unlocked(pid, &spec.tech, &spec.civic)
-                                    && self.tile_connects_resource(
-                                        tile,
-                                        resource,
-                                        position == city.pos,
+                                let connects = position == city.pos
+                                    || tile.improvement.is_some_and(|improvement| {
+                                        spec.improvement == improvement.as_str()
+                                            || improvement == industry
+                                            || improvement == corporation
+                                            || self
+                                                .rules
+                                                .improvements
+                                                .get_interned(improvement)
+                                                .is_some_and(|imp_spec| {
+                                                    imp_spec.resources.contains(&resource)
+                                                })
+                                    });
+                                if connects
+                                    && (spec.class == "luxury"
+                                        || (bonuses && spec.class == "bonus"))
+                                    && self.unlocked_with_bits(
+                                        pid,
+                                        tech_civic_bits,
+                                        &spec.tech,
+                                        &spec.civic,
                                     )
                                 {
                                     if rid < 512 {
@@ -1392,7 +1428,7 @@ impl Game {
         // Congress luxury resolution, an empire of 4 or fewer cities always
         // gives every city every luxury.
         if !has_congress && cities.len() <= 4 {
-            let count = self.empire_luxury_names(pid).len() as i64;
+            let count = self.with_empire_luxury_names(pid, |set| set.len() as i64);
             return cities.iter().map(|city| (city.id, count)).collect();
         }
         let names = AmenityNames::get();
@@ -1400,26 +1436,28 @@ impl Game {
         let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
         let cinnamon = names.cinnamon;
         let cloves = names.cloves;
-        for luxury in self.empire_luxury_names(pid) {
-            if has_congress && self.congress_effect_active("luxury_policy", "B", &luxury) {
-                continue;
-            }
-            let copies =
-                if has_congress && self.congress_effect_active("luxury_policy", "A", &luxury) {
-                    self.resource_access_count(pid, &luxury).max(1) as usize
+        self.with_empire_luxury_names(pid, |luxuries| {
+            for &luxury in luxuries {
+                if has_congress && self.congress_effect_active("luxury_policy", "B", &luxury) {
+                    continue;
+                }
+                let copies =
+                    if has_congress && self.congress_effect_active("luxury_policy", "A", &luxury) {
+                        self.resource_access_count(pid, &luxury).max(1) as usize
+                    } else {
+                        1_usize
+                    };
+                // Cinnamon and Cloves each provide six Amenities. The Aztec
+                // ability independently raises every ordinary Luxury to the same
+                // six-city reach.
+                let reach = if luxury == cinnamon || luxury == cloves || tlatoani {
+                    6
                 } else {
-                    1_usize
+                    4
                 };
-            // Cinnamon and Cloves each provide six Amenities. The Aztec
-            // ability independently raises every ordinary Luxury to the same
-            // six-city reach.
-            let reach = if luxury == cinnamon || luxury == cloves || tlatoani {
-                6
-            } else {
-                4
-            };
-            reaches.extend(std::iter::repeat_n(reach, copies));
-        }
+                reaches.extend(std::iter::repeat_n(reach, copies));
+            }
+        });
         // If every luxury reaches every city (including no luxuries at all),
         // need cannot affect the answer. Avoid valuing the whole empire just
         // to discover that every city receives the same supply.
