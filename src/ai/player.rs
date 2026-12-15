@@ -208,7 +208,8 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // Re-observe after discovery, combat, or a rejected hypothesis. Never
     // execute the tail of a plan whose actor IDs or tactical facts went stale.
     game.exploration_replans_need_a_sighting = ai.exploration_replans_need_a_sighting_on();
-    let open_view = |ai: &AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
+    let mut cached_lens: Option<(u64, Arc<crate::game::NativeSettlementPressure>)> = None;
+    let mut open_view = |ai: &AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
         let mut view = game.player_decision_view(pid);
         // The view is this seat's private planning world: it is dropped at
         // the end of the frame, and what outlives it is read below — the
@@ -229,13 +230,26 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // The live seat reads Civilization VI's settler lens while it holds a
         // Settler, and every founding forecast takes its nearby-city Loyalty
         // from it; this seat reads the board's. See `Game::board_settler_lens`.
-        if view.observed_settlement_loyalty.is_none()
-            && game
-                .player_unit_ids(pid)
-                .iter()
-                .any(|uid| game.units[uid].kind == "settler")
-        {
-            view.observed_settlement_loyalty = Some(Arc::new(game.board_settler_lens(pid)));
+        if view.observed_settlement_loyalty.is_none() && game.player_has_settler(pid) {
+            let lens = match game.settler_lens_stamp(pid) {
+                Some(stamp) => {
+                    if let Some((cached_stamp, cached)) = &cached_lens {
+                        if *cached_stamp == stamp {
+                            Arc::clone(cached)
+                        } else {
+                            let fresh = Arc::new(game.board_settler_lens(pid));
+                            cached_lens = Some((stamp, Arc::clone(&fresh)));
+                            fresh
+                        }
+                    } else {
+                        let fresh = Arc::new(game.board_settler_lens(pid));
+                        cached_lens = Some((stamp, Arc::clone(&fresh)));
+                        fresh
+                    }
+                }
+                None => Arc::new(game.board_settler_lens(pid)),
+            };
+            view.observed_settlement_loyalty = Some(lens);
         }
         // From here to the end of the frame only the plan writes the view,
         // and it writes it through the routes that drop a kept yield. See

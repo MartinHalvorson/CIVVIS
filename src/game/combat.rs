@@ -741,7 +741,30 @@ impl Game {
                 && !self.map.turns_over()
                 && self.map.width > 4;
             let width = self.map.width;
+            let height = self.map.height;
             let grid = &self.map.tiles;
+            let slots = grid.slot_slice();
+            let dense_ring2 = flat_ring2_map
+                && grid.is_complete_dense()
+                && height > 0
+                && slots.len() == (width * height) as usize;
+            let ring_idx_at = |q: i32, r: i32| -> Option<usize> {
+                if dense_ring2 {
+                    if r < 0 || r >= height {
+                        return None;
+                    }
+                    let mut col = q + (r >> 1);
+                    if col < 0 {
+                        col += width;
+                    } else if col >= width {
+                        col -= width;
+                    }
+                    debug_assert!((0..width).contains(&col));
+                    Some(slots[(r * width + col) as usize] as usize)
+                } else {
+                    grid.index_of(hex::canon((q, r), width))
+                }
+            };
             for (raw_idx, from, remaining) in positions {
                 if remaining <= 0.0 {
                     continue;
@@ -768,14 +791,12 @@ impl Game {
                             }
                         } else if attack_range >= 2 {
                             if let Some(from_i) = from_idx.filter(|_| flat_ring2_map) {
-                                let canon = |p: Pos| hex::canon(p, width);
                                 // Ring 1: adjacent ranged fire is unconditionally in LOS.
                                 let mut ring1_idx = [usize::MAX; 6];
                                 for (k, &(dq, dr)) in
                                     super::visibility::RING1_DIRS.iter().enumerate()
                                 {
-                                    let p = canon((from.0 + dq, from.1 + dr));
-                                    if let Some(idx) = grid.index_of(p) {
+                                    if let Some(idx) = ring_idx_at(from.0 + dq, from.1 + dr) {
                                         ring1_idx[k] = idx;
                                         mark_word(&mut words, &mut min_word, &mut max_word, idx);
                                     }
@@ -787,8 +808,9 @@ impl Game {
                                 let mut ring2_len = 0usize;
                                 for k in 0..6 {
                                     let (dq1, dr1) = super::visibility::RING1_DIRS[k];
-                                    let p_straight = canon((from.0 + dq1 * 2, from.1 + dr1 * 2));
-                                    if let Some(idx) = grid.index_of(p_straight) {
+                                    if let Some(idx) =
+                                        ring_idx_at(from.0 + dq1 * 2, from.1 + dr1 * 2)
+                                    {
                                         if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
                                             ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
                                             ring2_len += 1;
@@ -796,8 +818,9 @@ impl Game {
                                     }
                                     let next = if k == 5 { 0 } else { k + 1 };
                                     let (dq2, dr2) = super::visibility::RING1_DIRS[next];
-                                    let p_diag = canon((from.0 + dq1 + dq2, from.1 + dr1 + dr2));
-                                    if let Some(idx) = grid.index_of(p_diag) {
+                                    if let Some(idx) =
+                                        ring_idx_at(from.0 + dq1 + dq2, from.1 + dr1 + dr2)
+                                    {
                                         if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
                                             ring2_unmarked[ring2_len] = (idx, k as u8, next as u8);
                                             ring2_len += 1;

@@ -21,6 +21,47 @@ thread_local! {
     static EXPLORE_RING_SEEN: RefCell<(u32, Vec<u32>)> = const { RefCell::new((0, Vec::new())) };
 }
 
+/// Hoisted map-distance mode so tight exploration sweeps avoid repeated sphere
+/// and topology dispatch per pair.
+#[derive(Clone, Copy)]
+enum ExploreDist {
+    Cylinder(i32),
+    Rectangle,
+    General,
+}
+
+impl ExploreDist {
+    #[inline]
+    fn of(map: &crate::world::WorldMap) -> Self {
+        if map.sphere().is_none() {
+            match map.topology {
+                crate::world::Topology::Cylinder => return Self::Cylinder(map.width),
+                crate::world::Topology::Rectangle => return Self::Rectangle,
+                _ => {}
+            }
+        }
+        Self::General
+    }
+
+    #[inline]
+    fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
+        match self {
+            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
+            Self::Rectangle => crate::hex::distance(a, b),
+            Self::General => g.wdist(a, b),
+        }
+    }
+
+    #[inline]
+    fn capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
+        match self {
+            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
+            Self::Rectangle => crate::hex::distance(a, b),
+            Self::General => g.wdist_capped(a, b, cap),
+        }
+    }
+}
+
 impl SafeHealingTargets {
     pub(super) fn neutral_tiles_for(
         &self,
@@ -36,14 +77,9 @@ impl SafeHealingTargets {
                     || (has_struck && self.struck_tiles.contains(&position))
             };
             let tiles_slice = g.map.tiles.values().as_slice();
+            let dense = g.map.tiles.is_complete_dense();
             let mut neutral_tiles = crate::fast_map::FastSet::default();
             neutral_tiles.reserve(tiles_slice.len().saturating_sub(covered.len()));
-            let mut city_bits = crate::world::TileBits::with_capacity(tiles_slice.len());
-            for city in g.cities.values() {
-                if let Some(idx) = g.map.tiles.index_of(city.pos) {
-                    city_bits.insert(idx);
-                }
-            }
             let has_blocked = has_covered || has_struck;
             let blocked_bits = if has_blocked {
                 let mut bits = crate::world::TileBits::with_capacity(tiles_slice.len());
@@ -76,13 +112,9 @@ impl SafeHealingTargets {
             };
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
                 let position = raw_tile.pos;
-                let aligned = g.map.tiles.index_of(position) == Some(index);
+                let aligned = dense || g.map.tiles.index_of(position) == Some(index);
                 let (tile, city_here) = if aligned {
-                    let city_here = city_bits
-                        .contains(index)
-                        .then(|| g.city_at(position))
-                        .flatten();
-                    (raw_tile, city_here)
+                    (raw_tile, g.city_id_at_index(index))
                 } else {
                     let Some(tile) = g.map.get(position) else {
                         continue;
@@ -465,7 +497,10 @@ impl BasicAi {
         let mut struck_tiles = crate::fast_map::FastSet::<Pos>::default();
         for source in &strike_sources {
             g.map.for_each_disk(*source, 2, |position| {
-                if g.wdist(*source, position) <= 2 && g.line_of_sight_from(*source, position) {
+                if !struck_tiles.contains(&position)
+                    && g.wdist(*source, position) <= 2
+                    && g.line_of_sight_from(*source, position)
+                {
                     struck_tiles.insert(position);
                 }
             });
@@ -495,14 +530,18 @@ impl BasicAi {
                         && g.suzerain_of(owner) == Some(pid))
             }
         };
+        let dense = g.map.tiles.is_complete_dense();
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
+            if dense && raw_tile.owner_city.is_none() {
+                continue;
+            }
             let position = raw_tile.pos;
-            let aligned = g.map.tiles.index_of(position) == Some(index);
+            let aligned = dense || g.map.tiles.index_of(position) == Some(index);
             if aligned && raw_tile.owner_city.is_none() {
                 continue;
             }
             let (tile, city_here) = if aligned {
-                (raw_tile, g.city_at(position))
+                (raw_tile, g.city_id_at_index(index))
             } else {
                 let Some(tile) = g.map.get(position) else {
                     continue;
@@ -1997,13 +2036,10 @@ impl BasicAi {
             HashSet::new()
         };
         let origin = g.units[&uid].pos;
+        let explore_dist = ExploreDist::of(&g.map);
+        let own_city_ids = g.player_city_ids(pid);
         let opening_wonder_recon = self.garrison_under_fire
-            && g.cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .take(3)
-                .count()
-                <= 2
+            && own_city_ids.len() <= 2
             && advanced::AdvancedAi::early_archers_window_open(g, pid);
         // Visible hostiles at war with us: ground around them is not a goal.
         // Live vision only — a threat the seat cannot see does not steer it.
@@ -2027,7 +2063,7 @@ impl BasicAi {
         let threatened = |pos: Pos| {
             has_threats
                 && threats.iter().any(|t| {
-                    g.wdist_capped(*t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
+                    explore_dist.capped(g, *t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
                         <= EXPLORE_COMMIT_THREAT_RADIUS
                 })
         };
@@ -2136,9 +2172,9 @@ impl BasicAi {
         // the first city — where the unit stands, so the first goal is simply
         // the deepest fog.
         let home = if self.explore_commit {
-            g.cities
-                .values()
-                .filter(|city| city.owner == pid)
+            own_city_ids
+                .iter()
+                .filter_map(|cid| g.cities.get(cid))
                 .min_by_key(|city| (std::cmp::Reverse(g.city_has_palace(city)), city.id))
                 .map(|city| city.pos)
         } else {
@@ -2148,21 +2184,30 @@ impl BasicAi {
         // reaches is a candidate, nearer and outward first. `None` leaves
         // every line below as it was. See `charted_fog_goal.rs`.
         let traversal = g.unit_traversal(uid);
+        let movement_tables = g.movement_tables();
         let explored = &g.players[pid].explored;
         let has_reserved = !reserved.is_empty();
-        let open_tile = |pos: &Pos, tile: &crate::world::Tile| {
+        let open_tile_at = |index: usize, pos: &Pos, tile: &crate::world::Tile| {
             !explored.contains(pos)
                 && (dead.is_empty() || !dead.contains(pos))
-                && traversal.is_some_and(|class| g.class_can_enter(class, *pos))
-                && (!dry_only || !g.rules.is_water(tile))
+                && traversal.is_some_and(|class| {
+                    g.class_can_enter_index(movement_tables, class, index, tile)
+                })
+                && (!dry_only || !movement_tables.is_water(tile))
                 && (!has_reserved
                     || !reserved.iter().any(|held| {
-                        g.wdist_capped(*pos, *held, EXPLORE_COMMIT_SEPARATION)
+                        explore_dist.capped(g, *pos, *held, EXPLORE_COMMIT_SEPARATION)
                             <= EXPLORE_COMMIT_SEPARATION
                     }))
                 && !threatened(*pos)
         };
-        let open = |pos: &Pos| g.map.get(*pos).is_some_and(|tile| open_tile(pos, tile));
+        let tiles_slice = g.map.tiles.values().as_slice();
+        let open = |pos: &Pos| {
+            g.map
+                .tiles
+                .index_of(*pos)
+                .is_some_and(|index| open_tile_at(index, pos, &tiles_slice[index]))
+        };
         let mut candidates = Vec::new();
         let mut first_candidate_ring = None;
         let _memo = g.query_memo();
@@ -2176,7 +2221,7 @@ impl BasicAi {
                 let mut min_dist = i32::MAX;
                 for &pos in frontier.keys() {
                     if open(&pos) {
-                        let dist = g.wdist(origin, pos);
+                        let dist = explore_dist.dist(g, origin, pos);
                         if dist >= 1 {
                             min_dist = min_dist.min(dist);
                             open_frontier.push((dist, pos));
@@ -2209,7 +2254,13 @@ impl BasicAi {
                 .and_then(|sphere| sphere.outward_ring_search(origin));
             let use_flat_ring =
                 globe_rings.is_none() && g.map.topology != crate::world::Topology::Mobius;
-            let tiles_slice = g.map.tiles.values().as_slice();
+            let dense_ring = use_flat_ring
+                && g.map.tiles.is_complete_dense()
+                && g.map.width > 0
+                && g.map.height > 0
+                && g.map.tiles.slot_slice().len() == (g.map.width * g.map.height) as usize;
+            let slots = g.map.tiles.slot_slice();
+            let map_width = g.map.width;
             // Each ranking below breaks ties by position, including the sort
             // before route probes. Only the radius of the first open tile
             // matters here, so walk each ring without sorting wrapped cells.
@@ -2246,9 +2297,28 @@ impl BasicAi {
                             if pos.1 < 0 || pos.1 >= map.height {
                                 return;
                             }
-                            let canonical = map.folded(pos);
-                            let Some(index) = map.tiles.index_of(canonical) else {
-                                return;
+                            let (index, canonical) = if dense_ring {
+                                let raw_col = pos.0 + (pos.1 >> 1);
+                                let col = if wraps {
+                                    if (0..map_width).contains(&raw_col) {
+                                        raw_col
+                                    } else {
+                                        raw_col.rem_euclid(map_width)
+                                    }
+                                } else {
+                                    if raw_col < 0 || raw_col >= map_width {
+                                        return;
+                                    }
+                                    raw_col
+                                };
+                                let index = slots[(pos.1 * map_width + col) as usize] as usize;
+                                (index, tiles_slice[index].pos)
+                            } else {
+                                let canonical = map.folded(pos);
+                                let Some(index) = map.tiles.index_of(canonical) else {
+                                    return;
+                                };
+                                (index, canonical)
                             };
                             if wraps {
                                 if seen[index] == cur_gen {
@@ -2257,7 +2327,7 @@ impl BasicAi {
                                 seen[index] = cur_gen;
                             }
                             count += 1;
-                            if open_tile(&canonical, &tiles_slice[index]) {
+                            if open_tile_at(index, &canonical, &tiles_slice[index]) {
                                 candidates.push(canonical);
                             }
                         };
