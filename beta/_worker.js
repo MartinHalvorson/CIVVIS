@@ -300,14 +300,29 @@ function precompressedPath(pathname) {
 // file itself cannot be uploaded at all: a publish that tried would fail,
 // and nothing would reach the site until the engine shrank. Its brotli copy
 // was 3.8 MB that day and its gzip copy 5.9 MB, and every browser reads one
-// or the other. So the engine is answered from a copy whenever one fits what
-// was asked, from the file itself while the deployment has it, and from the
-// gzip copy when the deployment has nothing else: said to be gzip, which a
-// request that names no encoding has agreed to take (RFC 9110, 12.5.3), and
-// which costs no CPU here where decoding 18 MB would. (The edge in front of
-// this Worker decodes a copy for a client that did not ask for its encoding:
-// seen on the live site that day, where a request naming no encoding was
-// answered from the brotli copy with the engine's 17,895,104 bytes.)
+// or the other. So the engine is answered from a copy: the brotli copy to
+// what reads brotli, and the gzip copy to everything else, said to be gzip,
+// which a request that names no encoding has agreed to take (RFC 9110,
+// 12.5.3), and which costs no CPU here where decoding 18 MB would. (The edge
+// in front of this Worker decodes a copy for a client that did not ask for
+// its encoding: seen on the live site that day, where a request naming no
+// encoding was answered from the brotli copy with the engine's 17,895,104
+// bytes.)
+//
+// The file itself is asked for only of a deployment that has no gzip copy,
+// which is one built before there was such a copy. A deployment that has the
+// copy is never asked for the file, whether it holds it or not, because what
+// Pages says of the file cannot be told from what it keeps of an earlier
+// deployment. For up to a week Pages goes on answering an address it has
+// served a file at with that file, after a deployment has dropped it, with
+// a 200 and nothing that says so. On 2026-12-15, the first day the /test
+// engine was left out of the upload, a request at /test/civvis.wasm that
+// read neither encoding was sent 18,121,334 bytes, an earlier deployment's
+// engine, where the lane's engine was 18,204,805: this Worker had asked for
+// the file first and taken the gzip copy only on a 404, which never came.
+// (The same address with a query it had not been asked with got the 404.)
+// The copies are in every deployment, and each is that deployment's engine
+// byte for byte: upload_tree.py proves both before it leaves an engine out.
 const ENGINE = /^(?:\/test)?\/civvis\.wasm$/;
 
 /// The file of the deployment at `pathname`, or null. Pages answers an
@@ -335,31 +350,20 @@ async function precompressedCopy(request, env, url) {
   const path = precompressedPath(url.pathname);
   if (request.method !== "GET" || !path) return null;
   const accepted = request.cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding") ?? "";
-  if (/\bbr\b/.test(accepted)) {
-    const copy = await deployedFile(env, url, `${path}.br`);
-    if (copy) return { copy, encoding: "br" };
-  }
-  if (ENGINE.test(path) && /\bgzip\b/.test(accepted)) {
-    const copy = await deployedFile(env, url, `${path}.gz`);
-    if (copy) return { copy, encoding: "gzip" };
-  }
-  return null;
+  if (!/\bbr\b/.test(accepted)) return null;
+  const copy = await deployedFile(env, url, `${path}.br`);
+  return copy ? { copy, encoding: "br" } : null;
 }
 
-/// The engine for a request no copy above answered, from a deployment that
-/// does not hold the file itself: its gzip copy, as gzip. Only an answer
-/// that the file is not there counts as not holding it: a 404, or the page
-/// Pages sends in a file's place. Anything else the asset layer says about
-/// the file (that the browser's copy is still good, a part of it, a refusal)
-/// is its answer about a file it has.
-async function engineOfLastResort(request, env, url, response) {
+/// The engine for a request its brotli copy did not answer: the gzip copy,
+/// as gzip, from any deployment that has one, whatever the request reads
+/// and whether it asks for the engine or only about it (HEAD). Null from a
+/// deployment with no such copy, which is then asked for the file. The copy
+/// is asked for first and the file not at all: see the note at `ENGINE`.
+async function engineFromItsGzipCopy(request, env, url) {
   if (!ENGINE.test(url.pathname) || (request.method !== "GET" && request.method !== "HEAD")) return null;
-  const page = /text\/html/.test(response.headers.get("Content-Type") || "");
-  if (response.status !== 404 && !(response.ok && page)) return null;
   const copy = await deployedFile(env, url, `${url.pathname}.gz`);
-  if (!copy) return null;
-  await response.body?.cancel();
-  return { copy, encoding: "gzip" };
+  return copy ? { copy, encoding: "gzip" } : null;
 }
 
 // The address of one of a lane's pages: `<lane>/<name>` or, for a page in a
@@ -691,12 +695,8 @@ async function asset(request, env, gated) {
     request = new Request(url, { method: request.method, headers: request.headers });
   }
   const path = url.pathname;
-  let encoded = await precompressedCopy(request, env, url);
-  let response = encoded ? encoded.copy : await env.ASSETS.fetch(request);
-  if (!encoded) {
-    encoded = await engineOfLastResort(request, env, url, response);
-    if (encoded) response = encoded.copy;
-  }
+  const encoded = await precompressedCopy(request, env, url) || await engineFromItsGzipCopy(request, env, url);
+  const response = encoded ? encoded.copy : await env.ASSETS.fetch(request);
   const copy = Boolean(encoded);
   const headers = new Headers(response.headers);
 
