@@ -295,6 +295,128 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertIn('if (section.id === "strategysec") drawStrategyPanel();', opened)
         self.assertIn('else if (section.id === "warsec") drawWarLog();', opened)
 
+    def test_build_marker_skips_redundant_dom_and_layout_on_steady_turns(self):
+        script = (
+            "let nowMs = Date.parse('2026-12-15T08:00:00Z');\n"
+            "Date.now = () => nowMs;\n"
+            "let rectReads = 0, spanCreates = 0, styleWrites = 0, textWrites = 0;\n"
+            "const styleBag = {};\n"
+            "const markerStyle = new Proxy({}, { get: (t, k) => t[k] || '', set: (t, k, v) => { styleWrites++; t[k] = v; return true; } });\n"
+            "const marker = { hidden: true, title: '', style: markerStyle,\n"
+            "  getClientRects() { return [1]; },\n"
+            "  getBoundingClientRect() { rectReads++; return {height: 18}; } };\n"
+            "const commitLink = { _t: '', href: '', attrs: {}, get textContent() { return this._t; },\n"
+            "  set textContent(v) { textWrites++; this._t = v; }, setAttribute(k, v) { this.attrs[k] = v; } };\n"
+            "const details = { _t: '', children: [], get textContent() { return this._t; },\n"
+            "  set textContent(v) { textWrites++; this._t = v; this.children = []; }, append(el) { this.children.push(el); } };\n"
+            "const area = { style: { getPropertyValue: k => styleBag[k] || '', setProperty(k, v) { styleBag[k] = v; } },\n"
+            "  getBoundingClientRect() { rectReads++; return {right: 1200, bottom: 800, width: 1000}; } };\n"
+            "const window = { innerWidth: 1200, innerHeight: 800 };\n"
+            "const responsivePanelGeometry = { edge: 7, gap: 6 };\n"
+            "const document = { body: { classList: { contains: () => false } },\n"
+            "  getElementById: id => ({buildmark: marker, 'buildmark-commit': commitLink, 'buildmark-details': details}[id] || null),\n"
+            "  createElement() { spanCreates++; return {id: '', textContent: '', title: ''}; } };\n"
+            "const syncResponsivePanelGeometry = () => {}, refitMapAreaToChrome = () => {};\n"
+            + function("app.js", "formatBuildAge") + "\n"
+            + function("app.js", "formatBinarySize") + "\n"
+            + function("app.js", "syncBuildMarkerPosition") + "\n"
+            + function("app.js", "formatBuildSize") + "\n"
+            + statement("app.js", "const BUILD_SIZE_MEANING = ")
+            + statement("app.js", "let lastBuildMarkerKey = ")
+            + function("app.js", "updateBuildMarker") + "\n"
+            "const st = { server_commit: 'abcdef1234567', server_commit_time: '2026-12-15T07:59:00Z',\n"
+            "  server_built_at: '2026-12-15T07:59:00Z', server_artifact_bytes: 4800000, server_artifact_kind: 'download' };\n"
+            "updateBuildMarker(st);\n"
+            "const after1 = {rectReads, spanCreates, styleWrites, textWrites};\n"
+            "for (let i = 0; i < 4; i++) updateBuildMarker(st);\n"
+            "const after5 = {rectReads, spanCreates, styleWrites, textWrites};\n"
+            "nowMs += 120000;\n"
+            "updateBuildMarker(st);\n"
+            "const after2m = {rectReads, spanCreates, styleWrites, textWrites, details: details.textContent};\n"
+            "syncBuildMarkerPosition();\n"
+            "const styleWritesAfterSteadySync = styleWrites;\n"
+            "console.log(JSON.stringify({after1, after5, after2m, styleWritesAfterSteadySync}));\n"
+        )
+        out = node(script)
+        self.assertEqual(out["after5"], out["after1"])
+        self.assertEqual(out["after2m"]["spanCreates"], 2)
+        self.assertIn("3m old", out["after2m"]["details"])
+        self.assertEqual(out["styleWritesAfterSteadySync"], out["after2m"]["styleWrites"])
+
+    def test_controls_dock_height_caches_and_set_css_prop_guards_writes(self):
+        script = (
+            "let rectReads = 0, propWrites = 0, observers = [];\n"
+            "class ResizeObserver {\n"
+            "  constructor(cb) { this.cb = cb; observers.push(this); }\n"
+            "  observe() {} disconnect() {}\n"
+            "}\n"
+            "let h = 52;\n"
+            "const dock = { getBoundingClientRect() { rectReads++; return {height: h}; } };\n"
+            "const document = { getElementById: id => id === 'map-controls-dock' ? dock : null };\n"
+            + function("app.js", "setCssProp") + "\n"
+            + statement("app.js", "let controlsDockBox = ")
+            + statement("app.js", "const controlsDockObserver = ")
+            + function("app.js", "controlsDockHeight") + "\n"
+            "const h1 = controlsDockHeight(), r1 = rectReads;\n"
+            "const h2 = controlsDockHeight(), h3 = controlsDockHeight(), r3 = rectReads;\n"
+            "h = 68; observers[0].cb([{target: dock}]);\n"
+            "const h4 = controlsDockHeight(), r4 = rectReads;\n"
+            "const bag = {};\n"
+            "const style = { getPropertyValue: k => bag[k] || '', setProperty(k, v) { propWrites++; bag[k] = v; } };\n"
+            "setCssProp(style, '--panel-edge', '8px');\n"
+            "setCssProp(style, '--panel-edge', '8px');\n"
+            "setCssProp(style, '--panel-edge', '10px');\n"
+            "console.log(JSON.stringify({h1, h2, h3, h4, r1, r3, r4, propWrites}));\n"
+        )
+        out = node(script)
+        self.assertEqual(out["h1"], 52)
+        self.assertEqual(out["h2"], 52)
+        self.assertEqual(out["r1"], 1)
+        self.assertEqual(out["r3"], 1)
+        self.assertEqual(out["h4"], 68)
+        self.assertEqual(out["r4"], 2)
+        self.assertEqual(out["propWrites"], 2)
+
+    def test_patch_hud_attributes_avoids_get_attribute_names_and_keeps_guarded_attrs(self):
+        script = (
+            "function makeEl(initial) {\n"
+            "  const map = new Map(Object.entries(initial));\n"
+            "  return {\n"
+            "    get attributes() { return [...map.entries()].map(([name, value]) => ({name, value})); },\n"
+            "    getAttribute: k => map.has(k) ? map.get(k) : null,\n"
+            "    hasAttribute: k => map.has(k),\n"
+            "    setAttribute(k, v) { map.set(k, v); },\n"
+            "    removeAttribute(k) { map.delete(k); },\n"
+            "    getAttributeNames() { throw new Error('must not allocate getAttributeNames'); },\n"
+            "    dump: () => Object.fromEntries(map),\n"
+            "  };\n"
+            "}\n"
+            + statement("app.js", "const HUD_PATCH_KEEPS = ")
+            + function("app.js", "patchHudAttributes") + "\n"
+            "const live = makeEl({class: 'a', title: 'old', hidden: '', style: 'font-size:10px', 'data-old': '1', 'data-old2': '2'});\n"
+            "const fresh = makeEl({class: 'b', title: 'old', 'data-new': '3'});\n"
+            "patchHudAttributes(live, fresh);\n"
+            "console.log(JSON.stringify(live.dump()));\n"
+        )
+        out = node(script)
+        self.assertEqual(out, {"class": "b", "title": "old", "hidden": "", "style": "font-size:10px", "data-new": "3"})
+
+    def test_wave9_layout_read_ordering_and_sidebar_fast_paths(self):
+        hud = code(function("app.js", "drawPlayerHud"))
+        self.assertLess(hud.index("const mapHeight = mapArea.clientHeight;"),
+                        hud.index("patchHudMarkup(victoryHud, overview);"))
+        self.assertIn('setCssProp(mapArea.style, "--player-hud-height",', hud)
+        reasoning = code(function("app.js", "drawReasoning"))
+        self.assertLess(reasoning.index("if (keepViewport) {"),
+                        reasoning.index("el.getBoundingClientRect().top"))
+        events = code(function("app.js", "drawEvents"))
+        self.assertIn('if (!closed || eventFilters.player !== "all") syncEventOptions();', events)
+        self.assertLess(events.index("if (keepViewport) {"),
+                        events.index("el.getBoundingClientRect().top"))
+        side = code(function("app.js", "drawSide"))
+        self.assertIn('const noGov = fullMapSpectator || watchingBattlefield();', side)
+        self.assertIn('const govs = noGov ? [] : legalFor("government")', side)
+
 
 if __name__ == "__main__":
     unittest.main()
