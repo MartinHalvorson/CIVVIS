@@ -544,6 +544,10 @@ pub struct StateCity {
     /// Firaxis query; `Some([])` means this city works no non-centre plots/jobs.
     #[serde(default)]
     pub worked: Option<Vec<StateWorkedPlot>>,
+    /// Offset coordinates offered by the city's Swap Tile Owner panel.
+    /// Older exports omit the menu. An empty menu offers no transfers.
+    #[serde(default)]
+    pub swap_plots: Option<Vec<(i32, i32)>>,
     #[serde(default)]
     pub specialists: Option<Vec<String>>,
     /// Exact works housed by this city. Great People are physical host units but
