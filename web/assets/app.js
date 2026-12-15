@@ -1349,30 +1349,22 @@ function detonate(prev, next) {
   // Two devices at once is a fine thing to render; twenty is a slideshow.
   if (anim.blasts.length > 4) anim.blasts.splice(0, anim.blasts.length - 4);
 }
-// The route this unit actually walked into its new position, read from the
-// engine's ledger. Only `/action` responses carry `movement_paths`, so a
-// spectator diff used to know nothing between a mover's endpoints and had to
-// teleport any multi-hex step. The newest ledger record for the unit settles
-// it: if the record's path ends where the unit now stands and passes through
-// where it stood last frame, the stretch between is the authoritative route.
+// Authoritative route walked into `to`, indexed once per snapshot trails array.
 function ledgerRouteBetween(st, unitId, from, to) {
   const trails = st && st.unit_move_trails;
-  if (!Array.isArray(trails)) return null;
-  for (let i = trails.length - 1; i >= 0; i--) {
-    const trail = trails[i];
-    if (trail.unit !== unitId) continue;
-    const path = trail.path;
-    if (!Array.isArray(path) || path.length < 2) return null;
-    const last = path[path.length - 1];
-    if (last[0] !== to[0] || last[1] !== to[1]) return null;
-    // Walk back for the latest visit to `from`, so a route that loops over a
-    // tile animates only the stretch this frame actually revealed.
-    for (let at = path.length - 2; at >= 0; at--) {
-      if (path[at][0] === from[0] && path[at][1] === from[1])
-        return path.slice(at);
-    }
-    return null;
+  if (!Array.isArray(trails) || !trails.length) return null;
+  const cache = ledgerRouteBetween._c ||= new WeakMap();
+  let byUnit = cache.get(trails);
+  if (!byUnit) {
+    byUnit = new Map();
+    for (let i = 0; i < trails.length; i++) byUnit.set(trails[i].unit, trails[i]);
+    cache.set(trails, byUnit);
   }
+  const path = byUnit.get(unitId)?.path;
+  if (!Array.isArray(path) || path.length < 2) return null;
+  const last = path[path.length - 1];
+  if (last[0] !== to[0] || last[1] !== to[1]) return null;
+  for (let at = path.length - 2; at >= 0; at--) if (path[at][0] === from[0] && path[at][1] === from[1]) return path.slice(at);
   return null;
 }
 function animateDiff(prev, next) {
@@ -16729,12 +16721,9 @@ function planetGpuMapDeclines(camera) {
   return "";
 }
 
-// The overlays that walk every cell of the frame to find their own. Without
-// one, the ink above the GPU's ground asks for a handful of cells by key.
+// Dense overlays that walk every visible cell; sparse overlays ride planetGpuMapOverlayCells.
 function planetGpuMapOverlayWalksCells() {
-  return !!((sel && ((sel.reachable || []).length || (state.legal_actions || []).length)) ||
-    SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || anim.blasts.length ||
-    mapSearchMatches().size || unitIntelLayers().length);
+  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length);
 }
 
 const PLANET_GPU_OCEAN_STOPS = {spectator: null, parch: null};
@@ -16960,7 +16949,17 @@ function planetGpuMapOverlayKeys(map, radius, visible, spectator) {
 }
 
 function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visible, spectator) {
-  const keys = planetGpuMapOverlayKeys(PLANET_GPU.map, radius, visible, spectator);
+  const base = planetGpuMapOverlayKeys(PLANET_GPU.map, radius, visible, spectator);
+  let keys = base;
+  const addKey = k => { if (base.has(k)) return; if (keys === base) keys = new Set(base); keys.add(k); };
+  if (sel) {
+    if (Array.isArray(sel.pos)) addKey(key(sel.pos));
+    for (const pos of sel.reachable || []) addKey(key(pos));
+    for (const a of state.legal_actions || [])
+      if (a.unit === sel.id && Array.isArray(a.target) && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack")) addKey(key(a.target));
+  }
+  for (const b of anim.blasts) { if (Array.isArray(b.pos)) addKey(key(b.pos)); if (Array.isArray(b.from)) addKey(key(b.from)); }
+  for (const k of mapSearchMatches()) addKey(k);
   const out = [];
   for (const tileKey of keys) {
     const tile = TMAP.get(tileKey);
@@ -16971,38 +16970,35 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   return out;
 }
 
-// Hit testing when the frame kept no projected copy of every cell: turn the
-// pointer back into a point on the sphere, take the nearest cell centre and
-// its neighbours, and test their projected outlines exactly as the Canvas
-// frame's hit cells would have been tested.
+// On-demand sphere hit test: steepest-ascent neighbor walk from last hit, with exact fullScan fallback.
 function planetHitCellAt(sx, sy) {
   if (!state || !PLANET) return null;
-  const camera = planetCamera();
-  const scale = cam.scale;
-  const radius = camera.radius * scale;
+  const camera = planetCamera(), scale = cam.scale, radius = camera.radius * scale;
   const [centerX, centerY] = planetEarthCenter(radius);
-  const inside = entry => pointInsidePlanetCell(sx, sy,
-    entry.points.map(point => planetGroundPoint(point, centerY)));
+  const inside = entry => pointInsidePlanetCell(sx, sy, entry.points.map(point => planetGroundPoint(point, centerY)));
   const fullScan = () => {
     const cells = planetCells(camera, scale, centerX, centerY);
-    for (let index = cells.length - 1; index >= 0; index--)
-      if (inside(cells[index])) return cells[index].tile.pos;
+    for (let index = cells.length - 1; index >= 0; index--) if (inside(cells[index])) return cells[index].tile.pos;
     return null;
   };
   if (camera.chart || camera.solid) return fullScan();
-  const u = (sx - centerX) / radius;
-  const v = -(planetGroundInputY(sy, centerY) - centerY) / radius;
-  const reach = u * u + v * v;
+  const u = (sx - centerX) / radius, v = -(planetGroundInputY(sy, centerY) - centerY) / radius, reach = u * u + v * v;
   if (reach > 1.02) return null;
-  const basis = planetViewBasis(camera);
-  const w = Math.sqrt(Math.max(0, 1 - reach));
+  const basis = planetViewBasis(camera), w = Math.sqrt(Math.max(0, 1 - reach));
   const p = [0, 1, 2].map(i => basis.right[i] * u + basis.up[i] * v + basis.out[i] * w);
-  let best = null, bestDot = -Infinity;
-  for (const cell of PLANET.cells.values()) {
-    const d = dot3(cell.center, p);
-    if (d > bestDot) { bestDot = d; best = cell; }
-  }
+  let best = planetHitCellAt._w === PLANET && planetHitCellAt._c ? planetHitCellAt._c : PLANET.cells.values().next().value;
   if (!best) return null;
+  let bestDot = dot3(best.center, p);
+  for (let steps = PLANET.cells.size; steps > 0; steps--) {
+    let next = null;
+    for (const nbrKey of best.nbrs) {
+      const nbr = nbrKey && PLANET.cells.get(nbrKey); if (!nbr) continue;
+      const d = dot3(nbr.center, p); if (d > bestDot) { bestDot = d; next = nbr; }
+    }
+    if (!next) break;
+    best = next;
+  }
+  planetHitCellAt._w = PLANET; planetHitCellAt._c = best;
   const entries = [];
   for (const cellKey of [key(best.pos), ...best.nbrs]) {
     const tile = cellKey && TMAP.get(cellKey);
@@ -25669,21 +25665,19 @@ function drawPlanetMap() {
   // tilt with it. The screen-space flash stays with the sky, below.
   drawPlanetBlasts(cells, now, onSheet);
 
-  // The air seen edge-on, and the edge it is seen against. Both are the ball
-  // itself and neither belongs on a chart.
+  // Atmosphere rim: fill only the .91..1.05 annulus and skip entirely when zoomed inside it.
   if (!camera.chart && !camera.solid) {
-    // Halve the envelope around the surface, while retaining the same edge
-    // highlight: the former .82…1.08 gradient becomes .91…1.04.
-    const rim = cx.createRadialGradient(centerX, centerY, radius * .91,
-                                        centerX, centerY, radius * 1.04);
-    rim.addColorStop(0, "rgba(110,201,255,0)");
-    rim.addColorStop(.7, "rgba(110,201,255,.06)");
-    rim.addColorStop(.92, "rgba(133,216,255,.42)");
-    rim.addColorStop(1, "rgba(133,216,255,0)");
-    cx.fillStyle = rim; cx.beginPath(); cx.arc(centerX, centerY, radius * 1.05, 0, 7); cx.fill();
-    cx.strokeStyle = "rgba(196,235,255,.48)";
-    cx.lineWidth = Math.max(.5, Math.min(1.4, radius * .06));
-    cx.beginPath(); cx.arc(centerX, centerY, radius, 0, 7); cx.stroke();
+    const rimInner = radius * .91;
+    const rimOff = cullScreen && Math.hypot(Math.max(centerX, MAPW - centerX), Math.max(centerY, MAPH - centerY)) < rimInner - 2;
+    if (!rimOff) {
+      const rim = cx.createRadialGradient(centerX, centerY, rimInner, centerX, centerY, radius * 1.04);
+      rim.addColorStop(0, "rgba(110,201,255,0)"); rim.addColorStop(.7, "rgba(110,201,255,.06)");
+      rim.addColorStop(.92, "rgba(133,216,255,.42)"); rim.addColorStop(1, "rgba(133,216,255,0)");
+      cx.fillStyle = rim; cx.beginPath(); cx.arc(centerX, centerY, radius * 1.05, 0, Math.PI * 2);
+      cx.moveTo(centerX + rimInner, centerY); cx.arc(centerX, centerY, rimInner, 0, Math.PI * 2, true); cx.fill("evenodd");
+      cx.strokeStyle = "rgba(196,235,255,.48)"; cx.lineWidth = Math.max(.5, Math.min(1.4, radius * .06));
+      cx.beginPath(); cx.arc(centerX, centerY, radius, 0, 7); cx.stroke();
+    }
   }
   // At the same scale where major-city names leave the globe, cartographic
   // empire names replace them. They are the top of the map, over every city,
