@@ -345,10 +345,15 @@ async function precompressedCopy(request, env, url) {
 }
 
 /// The engine for a request no copy above answered, from a deployment that
-/// does not hold the file itself: its gzip copy, as gzip.
+/// does not hold the file itself: its gzip copy, as gzip. Only an answer
+/// that the file is not there counts as not holding it: a 404, or the page
+/// Pages sends in a file's place. Anything else the asset layer says about
+/// the file (that the browser's copy is still good, a part of it, a refusal)
+/// is its answer about a file it has.
 async function engineOfLastResort(request, env, url, response) {
   if (!ENGINE.test(url.pathname) || (request.method !== "GET" && request.method !== "HEAD")) return null;
-  if (response.ok && !/text\/html/.test(response.headers.get("Content-Type") || "")) return null;
+  const page = /text\/html/.test(response.headers.get("Content-Type") || "");
+  if (response.status !== 404 && !(response.ok && page)) return null;
   const copy = await deployedFile(env, url, `${url.pathname}.gz`);
   if (!copy) return null;
   await response.body?.cancel();
@@ -705,12 +710,14 @@ async function asset(request, env, gated) {
   const versionedBuildFile = url.searchParams.has("v") && (
     path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/")
   );
-  if (versionedBuildFile && response.ok) {
+  if (versionedBuildFile && (response.ok || response.status === 304)) {
     // publish.sh derives `v` from these exact bytes. They may therefore live
     // in a browser cache indefinitely: changed content always has a new URL.
-    // Only the file itself, though. An answer that it is not here is true of
-    // this deployment and not of the address: a browser told to keep a 404
-    // for a year would not ask again when a later deployment has the file.
+    // Only the file itself, though, or word that the browser's copy of it is
+    // still good (a 304, whose `Cache-Control` the browser puts on the copy
+    // it holds). An answer that the file is not here is true of this
+    // deployment and not of the address: a browser told to keep a 404 for a
+    // year would not ask again when a later deployment has the file.
     headers.set("Cache-Control", "public, max-age=31536000, immutable");
   } else {
     // HTML and legacy/unversioned URLs are moving pointers. Revalidate them on
