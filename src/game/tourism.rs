@@ -1877,23 +1877,67 @@ impl Game {
         if housed.is_empty() {
             return BTreeMap::new();
         }
-        let mut by_kind: BTreeMap<&str, Vec<&GreatWorkPiece>> = BTreeMap::new();
-        for piece in &self.players[pid].great_work_pieces {
-            by_kind.entry(piece.kind.as_str()).or_default().push(piece);
+        #[inline]
+        fn work_kind_slot(kind: &str) -> Option<usize> {
+            match kind {
+                "writing" => Some(0),
+                "art" => Some(1),
+                "religious_art" => Some(2),
+                "artifact" => Some(3),
+                "music" => Some(4),
+                "relic" => Some(5),
+                _ => None,
+            }
         }
-        let mut cursors: BTreeMap<String, usize> = BTreeMap::new();
+        let mut by_slot: [Vec<&GreatWorkPiece>; 6] = [const { Vec::new() }; 6];
+        let mut extra_pools: Vec<(&str, Vec<&GreatWorkPiece>)> = Vec::new();
+        for piece in &self.players[pid].great_work_pieces {
+            if let Some(slot) = work_kind_slot(piece.kind.as_str()) {
+                by_slot[slot].push(piece);
+            } else if let Some((_, pool)) = extra_pools
+                .iter_mut()
+                .find(|(k, _)| *k == piece.kind.as_str())
+            {
+                pool.push(piece);
+            } else {
+                extra_pools.push((piece.kind.as_str(), vec![piece]));
+            }
+        }
+        let mut slot_cursors = [0usize; 6];
+        let mut extra_cursors: Vec<(&str, usize)> = Vec::new();
         let mut out: BTreeMap<u32, Vec<GreatWorkPiece>> = BTreeMap::new();
-        for (city, kinds) in housed.iter() {
-            let entry = out.entry(*city).or_default();
-            for (kind, count) in kinds {
-                let cursor = cursors.entry(kind.clone()).or_insert(0);
-                let pool = by_kind.get(kind.as_str());
-                for offset in 0..*count {
-                    if let Some(piece) = pool.and_then(|pool| pool.get(*cursor + offset)) {
-                        entry.push((*piece).clone());
+        for (&city, kinds) in housed.iter() {
+            let total_pieces: usize = kinds.values().copied().sum();
+            let entry = out
+                .entry(city)
+                .or_insert_with(|| Vec::with_capacity(total_pieces));
+            for (kind, &count) in kinds {
+                let kind_str = kind.as_str();
+                if let Some(slot) = work_kind_slot(kind_str) {
+                    let cursor = &mut slot_cursors[slot];
+                    let pool = &by_slot[slot];
+                    let end = (*cursor + count).min(pool.len());
+                    for &piece in &pool[*cursor..end] {
+                        entry.push(piece.clone());
                     }
+                    *cursor += count;
+                } else {
+                    let cursor = if let Some((_, c)) =
+                        extra_cursors.iter_mut().find(|(k, _)| *k == kind_str)
+                    {
+                        c
+                    } else {
+                        extra_cursors.push((kind_str, 0));
+                        &mut extra_cursors.last_mut().unwrap().1
+                    };
+                    if let Some((_, pool)) = extra_pools.iter().find(|(k, _)| *k == kind_str) {
+                        let end = (*cursor + count).min(pool.len());
+                        for &piece in &pool[*cursor..end] {
+                            entry.push(piece.clone());
+                        }
+                    }
+                    *cursor += count;
                 }
-                *cursor += count;
             }
         }
         out

@@ -48,6 +48,8 @@ struct GpKindIndex {
     building_gpp_range: Vec<(u16, u16)>,
     /// Optional `(policy_idx, gp_slot)` for buildings affected by `gpp_*_per_*` policy cards.
     building_policy_slot: Vec<Option<(u8, u8)>>,
+    /// Precomputed building parent district family indexed by building `Name::id()`.
+    building_district_family: Vec<Option<Name>>,
     /// Flat per-district `(start, len)` into `gpp_entries` for `spec.great_person_points`.
     district_gpp_range: Vec<(u16, u16)>,
     /// Flat per-wonder `(start, len)` into `gpp_entries` for `spec.great_person_points`.
@@ -56,6 +58,13 @@ struct GpKindIndex {
     gpp_entries: Box<[(u8, Name, f64)]>,
     /// Precomputed district family indexed by district `Name::id()`.
     district_family: Vec<Option<Name>>,
+    /// Bitmask of Stockholm/Bologna GPP slots (`0..9`) indexed by district `Name::id()`.
+    district_stockholm_mask: Vec<u16>,
+    /// Flat policy `gpp_<kind>` slot deltas indexed by policy `Name::id()`.
+    policy_gpp_slots: Vec<Option<[f64; 9]>>,
+    /// Flat policy `(start, len)` into `policy_bldg_entries` for `gpp_*_per_*` effects.
+    policy_bldg_range: Vec<(u16, u16)>,
+    policy_bldg_entries: Box<[(u8, f64)]>,
 }
 
 const GP_BLDG_POLICY_COUNT: usize = 13;
@@ -139,12 +148,14 @@ impl GpKindIndex {
         }
         let mut building_gpp_range = vec![(0u16, 0u16); max_b];
         let mut building_policy_slot = vec![None; max_b];
+        let mut building_district_family = vec![None; max_b];
         for (&b, spec) in &rules.buildings {
             let idx = b.id() as usize;
             if !spec.great_person_points.is_empty() {
                 building_gpp_range[idx] = push_gpp(&spec.great_person_points);
             }
             building_policy_slot[idx] = gp_building_policy_info(b.as_str());
+            building_district_family[idx] = spec.district.map(&district_family_of);
         }
 
         let mut max_d = 0usize;
@@ -153,9 +164,21 @@ impl GpKindIndex {
         }
         let mut district_gpp_range = vec![(0u16, 0u16); max_d];
         let mut district_family = vec![None; max_d];
+        let mut district_stockholm_mask = vec![0u16; max_d];
         for (&d, spec) in &rules.districts {
             let idx = d.id() as usize;
-            district_family[idx] = Some(district_family_of(d));
+            let fam = district_family_of(d);
+            district_family[idx] = Some(fam);
+            district_stockholm_mask[idx] = match fam.as_str() {
+                "encampment" => 1u16 << 3,
+                "harbor" => 1u16 << 0,
+                "campus" => 1u16 << 7,
+                "holy_site" => 1u16 << 6,
+                "theater_square" => (1u16 << 8) | (1u16 << 1) | (1u16 << 5),
+                "industrial_zone" => 1u16 << 2,
+                "commercial_hub" => 1u16 << 4,
+                _ => 0,
+            };
             if !spec.great_person_points.is_empty() {
                 district_gpp_range[idx] = push_gpp(&spec.great_person_points);
             }
@@ -172,16 +195,75 @@ impl GpKindIndex {
             }
         }
 
+        let slot_effect_names = [
+            (3usize, crate::name!("gpp_general")),
+            (0, crate::name!("gpp_admiral")),
+            (7, crate::name!("gpp_scientist")),
+            (6, crate::name!("gpp_prophet")),
+            (8, crate::name!("gpp_writer")),
+            (1, crate::name!("gpp_artist")),
+            (2, crate::name!("gpp_engineer")),
+            (4, crate::name!("gpp_merchant")),
+            (5, crate::name!("gpp_musician")),
+        ];
+        let bldg_effect_names: [Name; GP_BLDG_POLICY_COUNT] =
+            std::array::from_fn(gp_building_policy_effect_name);
+        let mut policy_gpp_slots: Vec<Option<[f64; 9]>> = Vec::new();
+        let mut policy_bldg_range: Vec<(u16, u16)> = Vec::new();
+        let mut policy_bldg_entries: Vec<(u8, f64)> = Vec::new();
+        for (&pname, spec) in &rules.policies {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            let pid = pname.id() as usize;
+            let mut row = [0.0f64; 9];
+            let mut any_slot = false;
+            for &(slot, ename) in &slot_effect_names {
+                if let Some(val) = spec.effects.get_name(ename) {
+                    if val != 0.0 {
+                        row[slot] = val;
+                        any_slot = true;
+                    }
+                }
+            }
+            if any_slot {
+                if pid >= policy_gpp_slots.len() {
+                    policy_gpp_slots.resize(pid + 1, None);
+                }
+                policy_gpp_slots[pid] = Some(row);
+            }
+            let start = policy_bldg_entries.len() as u16;
+            for (pidx, &ename) in bldg_effect_names.iter().enumerate() {
+                if let Some(val) = spec.effects.get_name(ename) {
+                    if val != 0.0 {
+                        policy_bldg_entries.push((pidx as u8, val));
+                    }
+                }
+            }
+            let len = (policy_bldg_entries.len() as u16) - start;
+            if len > 0 {
+                if pid >= policy_bldg_range.len() {
+                    policy_bldg_range.resize(pid + 1, (0, 0));
+                }
+                policy_bldg_range[pid] = (start, len);
+            }
+        }
+
         Self {
             rules: Arc::downgrade(rules),
             listed_total,
             by_slot,
             building_gpp_range,
             building_policy_slot,
+            building_district_family,
             district_gpp_range,
             wonder_gpp_range,
             gpp_entries: gpp_entries.into_boxed_slice(),
             district_family,
+            district_stockholm_mask,
+            policy_gpp_slots,
+            policy_bldg_range,
+            policy_bldg_entries: policy_bldg_entries.into_boxed_slice(),
         }
     }
 
@@ -192,8 +274,8 @@ impl GpKindIndex {
 }
 
 thread_local! {
-    static GP_KIND_INDEX: std::cell::RefCell<[Option<GpKindIndex>; 2]> =
-        const { std::cell::RefCell::new([None, None]) };
+    static GP_KIND_INDEX: std::cell::RefCell<[Option<GpKindIndex>; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
 }
 
 #[inline]
@@ -208,15 +290,17 @@ fn with_gp_kind_index<R>(
         let Ok(mut slots) = cell.try_borrow_mut() else {
             return f(None);
         };
-        if slots[0].as_ref().is_some_and(|t| t.matches(rules)) {
-            return f(slots[0].as_ref());
-        }
-        if slots[1].as_ref().is_some_and(|t| t.matches(rules)) {
-            slots.swap(0, 1);
+        if let Some(idx) = slots
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(|t| t.matches(rules)))
+        {
+            if idx != 0 {
+                slots[..=idx].rotate_right(1);
+            }
             return f(slots[0].as_ref());
         }
         let built = GpKindIndex::build(rules);
-        slots[1] = slots[0].take();
+        slots.rotate_right(1);
         slots[0] = Some(built);
         f(slots[0].as_ref())
     })
@@ -564,15 +648,20 @@ impl Game {
         let scottish_sci = self.civ_effect(pid, crate::name!("happy_campus_scientist_gpp"));
         let scottish_eng = self.civ_effect(pid, crate::name!("happy_industrial_engineer_gpp"));
         let has_scottish = scottish_sci != 0.0 || scottish_eng != 0.0;
-        let has_stockholm_or_bologna = self.grants_city_state_unique_bonus(pid, "Stockholm")
-            || self.grants_city_state_unique_bonus(pid, "Bologna");
+        let has_stockholm_or_bologna = self.city_yield_cs_bonus_mask(
+            pid,
+            super::city::CS_BONUS_STOCKHOLM | super::city::CS_BONUS_BOLOGNA,
+        ) != 0;
         let has_cultural_alliance = !self.routes.is_empty()
             && player.alliances.values().any(|alliance| {
                 alliance.ends > self.turn && alliance.kind == "cultural" && alliance.level >= 2
             });
+        let trace_policy_reads = self.query_memo.policy_reads_on.get();
         let has_policies = !player.policies.is_empty()
             || !player.attached_modifiers.is_empty()
-            || self.query_memo.policy_reads_on.get();
+            || trace_policy_reads;
+        let fast_policies_ok =
+            has_policies && player.attached_modifiers.is_empty() && !trace_policy_reads;
         let has_governors = !player.governor_roster.is_empty();
         let oracle_district_gpp = self
             .rules
@@ -582,8 +671,38 @@ impl Game {
             .unwrap_or(0.0);
         let mut bldg_policy_cache: [Option<f64>; GP_BLDG_POLICY_COUNT] =
             [None; GP_BLDG_POLICY_COUNT];
+        let mut fast_policy_slot_totals: Option<[f64; 9]> = None;
 
         with_gp_kind_index(&self.rules, |gp_idx| {
+            if let Some(idx) = gp_idx {
+                if fast_policies_ok {
+                    let mut slot_totals = [0.0f64; 9];
+                    let mut bldg_totals = [0.0f64; GP_BLDG_POLICY_COUNT];
+                    if player.anarchy_turns == 0 {
+                        for &card in &player.policies {
+                            let cid = card.id() as usize;
+                            if let Some(Some(row)) = idx.policy_gpp_slots.get(cid) {
+                                for s in 0..9 {
+                                    slot_totals[s] += row[s];
+                                }
+                            }
+                            if let Some(&(start, len)) = idx.policy_bldg_range.get(cid) {
+                                if len > 0 {
+                                    for &(pidx, val) in &idx.policy_bldg_entries
+                                        [start as usize..(start + len) as usize]
+                                    {
+                                        bldg_totals[pidx as usize] += val;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    fast_policy_slot_totals = Some(slot_totals);
+                    for i in 0..GP_BLDG_POLICY_COUNT {
+                        bldg_policy_cache[i] = Some(bldg_totals[i]);
+                    }
+                }
+            }
             self.cities.with_ids_for_owner(pid, |cids| {
                 for &cid in cids {
                     let c = &self.cities[&cid];
@@ -712,33 +831,62 @@ impl Game {
                                 _ => {}
                             }
                         }
-                        if has_stockholm_or_bologna
-                            && c.buildings.iter().any(|building| {
-                                !c.pillaged_buildings.contains(building)
-                                    && self.rules.buildings.get(building).is_some_and(|spec| {
-                                        spec.district.is_some_and(|family| {
-                                            self.district_is_family(d, family)
-                                        })
-                                    })
-                            })
-                        {
-                            let dfam = gp_idx
-                                .and_then(|idx| {
-                                    idx.district_family.get(d.id() as usize).copied().flatten()
+                        if has_stockholm_or_bologna && !c.buildings.is_empty() {
+                            let has_pillaged = !c.pillaged_buildings.is_empty();
+                            let has_active_building = if let Some(idx) = gp_idx {
+                                let dfam = idx
+                                    .district_family
+                                    .get(d.id() as usize)
+                                    .copied()
+                                    .flatten()
+                                    .unwrap_or_else(|| self.district_family(*d));
+                                c.buildings.iter().any(|building| {
+                                    !(has_pillaged && c.pillaged_buildings.contains(building))
+                                        && idx
+                                            .building_district_family
+                                            .get(building.id() as usize)
+                                            .copied()
+                                            .flatten()
+                                            == Some(dfam)
                                 })
-                                .unwrap_or_else(|| self.district_family(*d));
-                            let kinds: &[usize] = match dfam.as_str() {
-                                "encampment" => &[3],
-                                "harbor" => &[0],
-                                "campus" => &[7],
-                                "holy_site" => &[6],
-                                "theater_square" => &[8, 1, 5],
-                                "industrial_zone" => &[2],
-                                "commercial_hub" => &[4],
-                                _ => &[],
+                            } else {
+                                c.buildings.iter().any(|building| {
+                                    !(has_pillaged && c.pillaged_buildings.contains(building))
+                                        && self.rules.buildings.get(building).is_some_and(|spec| {
+                                            spec.district.is_some_and(|family| {
+                                                self.district_is_family(d, family)
+                                            })
+                                        })
+                                })
                             };
-                            for &slot in kinds {
-                                add_city(Some(slot), "", 1.0);
+                            if has_active_building {
+                                if let Some(idx) = gp_idx {
+                                    let mut mask = idx
+                                        .district_stockholm_mask
+                                        .get(d.id() as usize)
+                                        .copied()
+                                        .unwrap_or(0);
+                                    while mask != 0 {
+                                        let slot = mask.trailing_zeros() as usize;
+                                        mask &= mask - 1;
+                                        add_city(Some(slot), "", 1.0);
+                                    }
+                                } else {
+                                    let dfam = self.district_family(*d);
+                                    let kinds: &[usize] = match dfam.as_str() {
+                                        "encampment" => &[3],
+                                        "harbor" => &[0],
+                                        "campus" => &[7],
+                                        "holy_site" => &[6],
+                                        "theater_square" => &[8, 1, 5],
+                                        "industrial_zone" => &[2],
+                                        "commercial_hub" => &[4],
+                                        _ => &[],
+                                    };
+                                    for &slot in kinds {
+                                        add_city(Some(slot), "", 1.0);
+                                    }
+                                }
                             }
                         }
                         if *d == lavra_name {
@@ -899,20 +1047,28 @@ impl Game {
             earn_slots[slot] += amount;
         };
         if has_policies {
-            for (slot, effect) in [
-                (3usize, crate::name!("gpp_general")),
-                (0, crate::name!("gpp_admiral")),
-                (7, crate::name!("gpp_scientist")),
-                (6, crate::name!("gpp_prophet")),
-                (8, crate::name!("gpp_writer")),
-                (1, crate::name!("gpp_artist")),
-                (2, crate::name!("gpp_engineer")),
-                (4, crate::name!("gpp_merchant")),
-                (5, crate::name!("gpp_musician")),
-            ] {
-                let amount = self.policy_effect(pid, effect);
-                if amount != 0.0 {
-                    add_total_slot(slot, amount);
+            if let Some(totals) = fast_policy_slot_totals {
+                for (slot, &amount) in totals.iter().enumerate() {
+                    if amount != 0.0 {
+                        add_total_slot(slot, amount);
+                    }
+                }
+            } else {
+                for (slot, effect) in [
+                    (3usize, crate::name!("gpp_general")),
+                    (0, crate::name!("gpp_admiral")),
+                    (7, crate::name!("gpp_scientist")),
+                    (6, crate::name!("gpp_prophet")),
+                    (8, crate::name!("gpp_writer")),
+                    (1, crate::name!("gpp_artist")),
+                    (2, crate::name!("gpp_engineer")),
+                    (4, crate::name!("gpp_merchant")),
+                    (5, crate::name!("gpp_musician")),
+                ] {
+                    let amount = self.policy_effect(pid, effect);
+                    if amount != 0.0 {
+                        add_total_slot(slot, amount);
+                    }
                 }
             }
         }
