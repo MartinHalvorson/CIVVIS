@@ -2,7 +2,7 @@
 use crate::shared_sort::SharedSort;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::ops::{Deref, DerefMut};
+use std::ops::Index;
 
 use crate::name::Name;
 use crate::sphere::trig;
@@ -219,17 +219,184 @@ pub struct TileMemory {
     /// Wrapped in `Arc` so cloning a `Game` shares the stamp table until a
     /// visibility refresh actually updates a turn stamp.
     stamps: std::sync::Arc<crate::fast_map::FastMap<Pos, u32>>,
+    /// Sorted positions in `tiles` whose `tile.resource.is_some()`.
+    /// Decision-view hidden-resource redaction scans only these ~20-80 hexes
+    /// instead of walking every remembered tile on the map.
+    resource_positions: std::sync::Arc<Vec<Pos>>,
+    /// Sparse sorted overlay of redacted entries (for example, unrevealed
+    /// strategic resources stripped in a decision view). Keeping the handful
+    /// of redacted entries here lets a decision view share `self.tiles` via
+    /// `Arc::clone` instead of deep-cloning and dropping the whole BTreeMap.
+    overrides: Option<std::sync::Arc<Vec<(Pos, RememberedTile)>>>,
 }
+
+pub struct TileMemoryIter<'a> {
+    inner: std::collections::btree_map::Iter<'a, Pos, RememberedTile>,
+    overrides: &'a [(Pos, RememberedTile)],
+    ov_idx: usize,
+}
+
+impl<'a> Iterator for TileMemoryIter<'a> {
+    type Item = (&'a Pos, &'a RememberedTile);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        let (pos, tile) = self.inner.next()?;
+        if !self.overrides.is_empty() {
+            while self.ov_idx < self.overrides.len() && self.overrides[self.ov_idx].0 < *pos {
+                self.ov_idx += 1;
+            }
+            if self.ov_idx < self.overrides.len() && self.overrides[self.ov_idx].0 == *pos {
+                let entry = &self.overrides[self.ov_idx];
+                self.ov_idx += 1;
+                return Some((&entry.0, &entry.1));
+            }
+        }
+        Some((pos, tile))
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+
+impl ExactSizeIterator for TileMemoryIter<'_> {}
 
 impl PartialEq for TileMemory {
     fn eq(&self, other: &Self) -> bool {
-        (std::sync::Arc::ptr_eq(&self.tiles, &other.tiles) || *self.tiles == *other.tiles)
-            && (std::sync::Arc::ptr_eq(&self.stamps, &other.stamps)
-                || *self.stamps == *other.stamps)
+        let stamps_eq =
+            std::sync::Arc::ptr_eq(&self.stamps, &other.stamps) || *self.stamps == *other.stamps;
+        if !stamps_eq {
+            return false;
+        }
+        if self.overrides.is_none() && other.overrides.is_none() {
+            return std::sync::Arc::ptr_eq(&self.tiles, &other.tiles)
+                || *self.tiles == *other.tiles;
+        }
+        self.len() == other.len() && self.iter().eq(other.iter())
     }
 }
 
 impl TileMemory {
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.tiles.len()
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.tiles.is_empty()
+    }
+
+    #[inline]
+    pub fn contains_key(&self, pos: &Pos) -> bool {
+        self.tiles.contains_key(pos)
+    }
+
+    #[inline]
+    pub fn get(&self, pos: &Pos) -> Option<&RememberedTile> {
+        if let Some(ov) = self.overrides.as_deref() {
+            if let Ok(i) = ov.binary_search_by_key(pos, |&(p, _)| p) {
+                return Some(&ov[i].1);
+            }
+        }
+        self.tiles.get(pos)
+    }
+
+    #[inline]
+    pub fn iter(&self) -> TileMemoryIter<'_> {
+        TileMemoryIter {
+            inner: self.tiles.iter(),
+            overrides: self.overrides.as_deref().map_or(&[], Vec::as_slice),
+            ov_idx: 0,
+        }
+    }
+
+    #[inline]
+    pub fn values(&self) -> impl Iterator<Item = &RememberedTile> + '_ {
+        self.iter().map(|(_, tile)| tile)
+    }
+
+    #[inline]
+    pub fn keys(&self) -> impl Iterator<Item = &Pos> + '_ {
+        self.tiles.keys()
+    }
+
+    /// Whether any remembered tile still carries a resource matching `is_hidden`.
+    pub(crate) fn has_hidden_resource(&self, mut is_hidden: impl FnMut(Name) -> bool) -> bool {
+        for pos in self.resource_positions.iter() {
+            if self
+                .get(pos)
+                .is_some_and(|entry| entry.tile.resource.is_some_and(&mut is_hidden))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Redact hidden resources into the sparse overlay without cloning `self.tiles`.
+    pub(crate) fn redact_resources(&mut self, mut is_hidden: impl FnMut(Name) -> bool) {
+        let mut redacted: Vec<(Pos, RememberedTile)> = Vec::new();
+        for &pos in self.resource_positions.iter() {
+            if let Some(&entry) = self.get(&pos) {
+                if entry.tile.resource.is_some_and(&mut is_hidden) {
+                    let mut copy = entry;
+                    copy.tile.resource = None;
+                    redacted.push((pos, copy));
+                }
+            }
+        }
+        if redacted.is_empty() {
+            return;
+        }
+        if let Some(prev) = self.overrides.as_deref() {
+            let mut merged = Vec::with_capacity(prev.len() + redacted.len());
+            let (mut i, mut j) = (0usize, 0usize);
+            while i < prev.len() && j < redacted.len() {
+                match prev[i].0.cmp(&redacted[j].0) {
+                    std::cmp::Ordering::Less => {
+                        merged.push(prev[i]);
+                        i += 1;
+                    }
+                    std::cmp::Ordering::Greater => {
+                        merged.push(redacted[j]);
+                        j += 1;
+                    }
+                    std::cmp::Ordering::Equal => {
+                        merged.push(redacted[j]);
+                        i += 1;
+                        j += 1;
+                    }
+                }
+            }
+            merged.extend_from_slice(&prev[i..]);
+            merged.extend_from_slice(&redacted[j..]);
+            self.overrides = Some(std::sync::Arc::new(merged));
+        } else {
+            self.overrides = Some(std::sync::Arc::new(redacted));
+        }
+    }
+
+    /// Fold any sparse overlay into `self.tiles` before mutating `self.tiles`.
+    fn materialize_overrides(&mut self) {
+        if let Some(ov) = self.overrides.take() {
+            let tile_map = std::sync::Arc::make_mut(&mut self.tiles);
+            let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
+            for &(pos, tile) in ov.iter() {
+                tile_map.insert(pos, tile);
+                if tile.tile.resource.is_none() {
+                    if let Ok(i) = rp.binary_search(&pos) {
+                        rp.remove(i);
+                    }
+                } else if let Err(i) = rp.binary_search(&pos) {
+                    rp.insert(i, pos);
+                }
+            }
+        }
+    }
+
     /// The turn a tile was last seen on, or zero for one never seen.
     #[inline]
     pub fn seen_turn(&self, position: &Pos) -> u32 {
@@ -271,8 +438,26 @@ impl TileMemory {
 
     /// Record what a tile looks like now.
     pub fn remember(&mut self, position: Pos, tile: RememberedTile, turn: u32) {
+        self.materialize_overrides();
+        let had_res = self
+            .tiles
+            .get(&position)
+            .is_some_and(|prev| prev.tile.resource.is_some());
+        let has_res = tile.tile.resource.is_some();
         std::sync::Arc::make_mut(&mut self.tiles).insert(position, tile);
         std::sync::Arc::make_mut(&mut self.stamps).insert(position, turn);
+        if had_res != has_res {
+            let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
+            match rp.binary_search(&position) {
+                Ok(i) if !has_res => {
+                    rp.remove(i);
+                }
+                Err(i) if has_res => {
+                    rp.insert(i, position);
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Batch version of [`Self::remember`] that clones each `Arc` map at most once.
@@ -280,42 +465,56 @@ impl TileMemory {
         if tiles.is_empty() {
             return;
         }
+        self.materialize_overrides();
         let tile_map = std::sync::Arc::make_mut(&mut self.tiles);
         let stamp_map = std::sync::Arc::make_mut(&mut self.stamps);
+        let mut res_changes: Vec<(Pos, bool)> = Vec::new();
         for (position, tile) in tiles {
-            tile_map.insert(position, tile);
+            let has_res = tile.tile.resource.is_some();
+            let had_res = tile_map
+                .insert(position, tile)
+                .is_some_and(|prev| prev.tile.resource.is_some());
             stamp_map.insert(position, turn);
+            if had_res != has_res {
+                res_changes.push((position, has_res));
+            }
+        }
+        if !res_changes.is_empty() {
+            let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
+            for (position, has_res) in res_changes {
+                match rp.binary_search(&position) {
+                    Ok(i) if !has_res => {
+                        rp.remove(i);
+                    }
+                    Err(i) if has_res => {
+                        rp.insert(i, position);
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 
     pub fn forget_all(&mut self) {
+        self.overrides = None;
         if !self.tiles.is_empty() {
             std::sync::Arc::make_mut(&mut self.tiles).clear();
         }
         if !self.stamps.is_empty() {
             std::sync::Arc::make_mut(&mut self.stamps).clear();
         }
+        if !self.resource_positions.is_empty() {
+            std::sync::Arc::make_mut(&mut self.resource_positions).clear();
+        }
     }
 }
 
-impl Deref for TileMemory {
-    type Target = BTreeMap<Pos, RememberedTile>;
+impl Index<&Pos> for TileMemory {
+    type Output = RememberedTile;
 
-    fn deref(&self) -> &Self::Target {
-        &self.tiles
-    }
-}
-
-/// Taking a mutable borrow is what copies the memory, so a player's
-/// last-known map is shared until somebody writes to it.
-///
-/// A game is cloned to look ahead — that is what this engine exists for — and
-/// a player's remembered map is the largest thing in it: a tile for every hex
-/// they have ever seen, each with its own strings. Copying fifteen of those
-/// per branch was about half the cost of cloning a game.
-impl DerefMut for TileMemory {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        std::sync::Arc::make_mut(&mut self.tiles)
+    #[inline]
+    fn index(&self, pos: &Pos) -> &Self::Output {
+        self.get(pos).expect("no entry found for key")
     }
 }
 
@@ -325,14 +524,19 @@ impl From<Vec<RememberedTile>> for TileMemory {
             .iter()
             .map(|remembered| (remembered.tile.pos, remembered.seen_turn))
             .collect();
+        let map: BTreeMap<Pos, RememberedTile> = tiles
+            .into_iter()
+            .map(|remembered| (remembered.tile.pos, remembered))
+            .collect();
+        let resource_positions: Vec<Pos> = map
+            .iter()
+            .filter_map(|(&pos, remembered)| remembered.tile.resource.is_some().then_some(pos))
+            .collect();
         TileMemory {
-            tiles: std::sync::Arc::new(
-                tiles
-                    .into_iter()
-                    .map(|remembered| (remembered.tile.pos, remembered))
-                    .collect(),
-            ),
+            tiles: std::sync::Arc::new(map),
             stamps: std::sync::Arc::new(stamps),
+            resource_positions: std::sync::Arc::new(resource_positions),
+            overrides: None,
         }
     }
 }
@@ -341,17 +545,33 @@ impl From<Vec<RememberedTile>> for TileMemory {
 /// the two are put back together on the way out.
 impl From<TileMemory> for Vec<RememberedTile> {
     fn from(memory: TileMemory) -> Self {
-        let stamps = memory.stamps;
-        let restamp = |mut remembered: RememberedTile| {
+        let restamp = |stamps: &crate::fast_map::FastMap<Pos, u32>,
+                       mut remembered: RememberedTile| {
             remembered.seen_turn = stamps
                 .get(&remembered.tile.pos)
                 .copied()
                 .unwrap_or(remembered.seen_turn);
             remembered
         };
+        if memory.overrides.is_some() {
+            let stamps = &memory.stamps;
+            return memory
+                .values()
+                .copied()
+                .map(|remembered| restamp(stamps, remembered))
+                .collect();
+        }
+        let stamps = memory.stamps;
         match std::sync::Arc::try_unwrap(memory.tiles) {
-            Ok(tiles) => tiles.into_values().map(restamp).collect(),
-            Err(shared) => shared.values().cloned().map(restamp).collect(),
+            Ok(tiles) => tiles
+                .into_values()
+                .map(|remembered| restamp(&stamps, remembered))
+                .collect(),
+            Err(shared) => shared
+                .values()
+                .copied()
+                .map(|remembered| restamp(&stamps, remembered))
+                .collect(),
         }
     }
 }
@@ -827,6 +1047,35 @@ impl TileGrid {
         std::sync::Arc::make_mut(&mut self.tiles).iter_mut()
     }
 
+    /// Replace every tile in the grid with a freshly built vector in identical
+    /// `Pos` order without first cloning the previously shared `Arc<Vec<Tile>>`
+    /// or its write-history ring buffer.
+    pub(crate) fn replace_tiles_in_order(&mut self, tiles: Vec<Tile>) {
+        debug_assert_eq!(tiles.len(), self.tiles.len());
+        let fork = if std::sync::Arc::strong_count(&self.writes) > 1 {
+            next_tile_state_nonce()
+        } else {
+            std::mem::take(&mut self.pending_fork)
+        };
+        let mut log = Vec::with_capacity(1);
+        Self::record_write(
+            &mut self.epoch,
+            &mut self.write_chain,
+            &mut self.state_id,
+            &mut log,
+            fork,
+            None,
+        );
+        self.writes = std::sync::Arc::new(log);
+        self.tiles = std::sync::Arc::new(tiles);
+    }
+
+    #[inline]
+    pub(crate) fn tiles_mut_slice(&mut self) -> &mut [Tile] {
+        self.note_write(None);
+        std::sync::Arc::make_mut(&mut self.tiles).as_mut_slice()
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&Pos, &Tile)> + '_ {
         self.tiles.iter().map(|tile| (&tile.pos, tile))
     }
@@ -1260,6 +1509,28 @@ impl WorldMap {
                 pending_fork: &mut grid.pending_fork,
                 log: std::sync::Arc::make_mut(&mut grid.writes),
             },
+        ))
+    }
+
+    /// Bulk-write counterpart to [`Self::indexed_edits`] for whole-map passes
+    /// (such as freshly built decision views) that record a single whole-map
+    /// write instead of hashing and logging every individual frontier tile.
+    pub(crate) fn indexed_tiles_bulk_mut(&mut self) -> Option<(&[NeighborIndices], &mut [Tile])> {
+        let grid = &mut self.tiles;
+        if self.adjacency_topology != self.topology
+            || !std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
+            || (!grid.is_complete_dense()
+                && grid
+                    .values()
+                    .enumerate()
+                    .any(|(i, tile)| grid.index_of(tile.pos) != Some(i)))
+        {
+            return None;
+        }
+        grid.note_write(None);
+        Some((
+            &self.adjacency_indices,
+            std::sync::Arc::make_mut(&mut grid.tiles).as_mut_slice(),
         ))
     }
 
