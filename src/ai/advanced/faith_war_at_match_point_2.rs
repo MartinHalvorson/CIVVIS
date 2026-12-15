@@ -210,7 +210,7 @@ impl AdvancedAi {
             return None;
         }
         let wave = self.conversion_wave(g, pid, rival, faith);
-        if wave.is_empty() {
+        if wave.len() < 2 {
             return None;
         }
         let needed = cities.len() / 2 + 1;
@@ -218,9 +218,11 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| g.city_religion(&g.cities[cid]) == Some(faith))
             .count();
-        // One passing Missionary is no reason to end a friendship. A single
-        // spreader matters when the next city actually loses the majority.
-        if wave.len() == 1 && converted + 1 < needed {
+        // Early declarations can consume an entire research race. Demand
+        // evidence of sustained pressure: a second city here, or another
+        // converted civilization, as well as a real wave at our border.
+        let (following, majors) = self.religious_conversion_tally(g, rival);
+        if converted == 0 || (converted < 2 && following < 2) {
             return None;
         }
         let threat: usize = wave
@@ -233,7 +235,6 @@ impl AdvancedAi {
         if leaning + threat < needed {
             return None;
         }
-        let (following, majors) = self.religious_conversion_tally(g, rival);
         Some((
             MatchPoint {
                 majors,

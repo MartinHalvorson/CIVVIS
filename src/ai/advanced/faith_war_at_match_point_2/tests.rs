@@ -169,6 +169,12 @@ fn local_wave(target: Option<VictoryTarget>) -> (Game, AdvancedAi, u32, u32) {
     ai.enable_faith_war_at_match_point_2();
     assert_eq!(ai.religious_conversion_tally(&g, 1), (1, 4));
     assert!(ai.faith_war_v2_reading(&g, 0, 1).is_none());
+    Arc::make_mut(&mut g.observed_majority_religion).insert(2, FAITH.into());
+    let second = g.spawn_test_unit("missionary", 1, (7, 8));
+    let unit = g.units.get_mut(&second).unwrap();
+    unit.religion = Some(FAITH.into());
+    unit.charges = 1;
+    assert!(ai.faith_war_v2_reading(&g, 0, 1).is_none());
     (g, ai, apostle, guard)
 }
 
@@ -230,15 +236,15 @@ fn wave_requires_visible_charges_and_a_war_that_changes_what_we_can_do() {
 }
 
 #[test]
-fn a_single_visitor_is_spared_until_the_majority_is_at_risk() {
+fn early_intervention_requires_sustained_conversions() {
     let (mut g, mut ai, _, _) = local_wave(Some(VictoryTarget::Science));
     g.found_city_for(0, (4, 14), None);
-    g.found_city_for(0, (9, 14), None);
+    let other = g.found_city_for(0, (9, 14), None);
+    Arc::make_mut(&mut g.observed_majority_religion).remove(&2);
     assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
     assert!(!ai.faith_war_before_the_flip_opening(&mut g, 0));
-    let second = g.spawn_test_unit("missionary", 1, (7, 8));
-    let unit = g.units.get_mut(&second).unwrap();
-    unit.religion = Some(FAITH.into());
-    unit.charges = 1;
+    let c = g.cities.get_mut(&other).unwrap();
+    c.atheist_pressure = 0.0;
+    c.pressure.insert(FAITH.into(), 100.0);
     assert!(ai.faith_war_before_the_flip_opening(&mut g, 0));
 }
