@@ -35,7 +35,7 @@ impl AdvancedAi {
             think!(
                 self.journal(), Military, Detail,
                 "One mobile defender stages at {}", g.cities[&cid].name;
-                "Three visible capturers of a much stronger major are massed at an unwalled frontier city; the capital and every existing guard keep their bodies";
+                "A stronger rival has a visible column near an unwalled frontier city. The capital and existing guards stay in place";
                 g.cities[&cid].pos
             );
         }
@@ -49,11 +49,16 @@ impl AdvancedAi {
         already_held: &[(u32, f64, i32)],
     ) -> Option<(u32, u32, Vec<Pos>)> {
         let v = &g.victory_conditions;
+        let seats = crate::mirror::modeled_major_player_count(g);
+        let duel = seats == 2;
+        let early_three = seats == 3
+            && g.turn <= 44
+            && g.difficulty == "deity"
+            && g.map_script == MapScript::Pangaea;
         if pid != MIRRORED_SEAT
-            || !(16..=44).contains(&g.turn)
+            || g.turn < 16
             || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.map_script != MapScript::Pangaea
+            || !(duel || early_three)
             || g.game_speed != GameSpeed::Online
             || !v.domination
             || !v.score
@@ -61,7 +66,6 @@ impl AdvancedAi {
             || v.culture
             || v.religious
             || v.diplomatic
-            || crate::mirror::modeled_major_player_count(g) != 3
             || !self.conquest_or_score_seat(g)
         {
             return None;
@@ -93,25 +97,49 @@ impl AdvancedAi {
             {
                 continue;
             }
+            // In a duel a mixed column already threatens a new settlement at
+            // three tiles. At Nicaea a Courser, Spearman and Archer were
+            // visible there two turns before war. Count only troops that can
+            // match the city's defense and insist on two actual capturers.
+            let defense = duel.then(|| g.city_strength(cid));
             let mut nearby = BTreeMap::<usize, (usize, usize)>::new();
             for unit in Self::capital_watch_seen(g, pid, city.pos, 3) {
-                if !frontier_soldier(g, unit, true) || !g.host_observed.contains(&unit.pos) {
+                if !frontier_soldier(g, unit, !duel) || !g.host_observed.contains(&unit.pos) {
                     continue;
                 }
+                let priority = if let Some(defense) = defense {
+                    let spec = &g.rules.units[unit.kind];
+                    if spec.strength.max(spec.ranged_strength) < defense {
+                        continue;
+                    }
+                    spec.is_melee_capable()
+                } else {
+                    g.wdist(unit.pos, city.pos) <= 2
+                };
                 let local = nearby.entry(unit.owner).or_default();
                 local.0 += 1;
-                local.1 += usize::from(g.wdist(unit.pos, city.pos) <= 2);
+                local.1 += usize::from(priority);
             }
             let pressure = nearby
                 .into_iter()
-                .filter_map(|(rival, (outer, inner))| {
-                    (outer >= 3
-                        && inner >= 2
+                .filter_map(|(rival, (total, priority))| {
+                    (total >= 3
+                        && priority >= 2
+                        && (!duel
+                            || (!g.same_team(pid, rival)
+                                && !self.four_faces_spares(g, pid, rival)
+                                && matches!(
+                                    g.players[rival]
+                                        .observed_diplomatic_state
+                                        .get(&pid)
+                                        .map(String::as_str),
+                                    Some("UNFRIENDLY" | "DENOUNCED")
+                                )))
                         && !g.are_friends(pid, rival)
                         && !g.are_allied(pid, rival)
                         && g.peace_treaty_until(pid, rival).is_none()
                         && g.military_power(rival) >= MIN_RIVAL_RATIO * home_power)
-                        .then_some((inner, outer))
+                        .then_some((priority, total))
                 })
                 .max();
             let Some(pressure) = pressure else { continue };
