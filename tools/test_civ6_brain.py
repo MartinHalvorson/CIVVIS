@@ -1317,6 +1317,7 @@ class DeciderHardeningTest(unittest.TestCase):
         proc = HungProc()
         decider.proc = proc
         decider._lines = queue.Queue()
+        decider._lines_stream = proc.stdout
         with mock.patch("sys.stdout", io.StringIO()):
             rows, note = decider.ask(1)
         self.assertEqual(rows, [])

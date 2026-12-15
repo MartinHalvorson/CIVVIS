@@ -955,10 +955,10 @@ def windows_command_line(pid: int) -> str | None:
 def windows_command_lines_fast() -> list[tuple[int, str]]:
     """Fast in-process `(pid, command_line)` listing on Windows using Toolhelp +
     `NtQueryInformationProcess` (<5 ms, no PowerShell WMI startup stall). Falls
-    back to PowerShell WMI only if Toolhelp fails."""
+    back to PowerShell WMI only if Toolhelp fails or is unavailable."""
     try:
         procs = windows_processes()
-    except OSError:
+    except (OSError, AttributeError):
         return windows_command_lines()
     rows: list[tuple[int, str]] = []
     for pid, exe in procs:

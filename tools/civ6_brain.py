@@ -720,6 +720,7 @@ class Decider:
         self.proc: subprocess.Popen | None = None
         self.why = None
         self._lines: queue.Queue[str | None] | None = None
+        self._lines_stream = None
 
     def command(self) -> list[str]:
         """The precise decider invocation for the current seat identity."""
@@ -786,6 +787,7 @@ class Decider:
             raise
         lines: queue.Queue[str | None] = queue.Queue()
         self._lines = lines
+        self._lines_stream = proc.stdout
 
         def _pump_stdout(stream, sink: queue.Queue[str | None]) -> None:
             try:
@@ -810,7 +812,8 @@ class Decider:
         """Read one stdout line with a bounded timeout when started via `start()`.
         Returns `(line, timed_out)` (`line is None` on EOF when not timed out)."""
         sink = getattr(self, "_lines", None)
-        if sink is not None:
+        if (sink is not None and self.proc is not None
+                and self.proc.stdout is getattr(self, "_lines_stream", None)):
             try:
                 line = sink.get(timeout=self.ask_timeout_s)
             except queue.Empty:
@@ -904,6 +907,7 @@ class Decider:
                     pass
         self.proc = None
         self._lines = None
+        self._lines_stream = None
         if getattr(self, "why", None) is not None:
             self.why.close()
             self.why = None

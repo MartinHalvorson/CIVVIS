@@ -4970,7 +4970,7 @@ def run_manual(args: argparse.Namespace) -> int:
     civvis: list[int] = []
     lobby: dict | None = None
     session_gen = 0
-    installed = False
+    mod_installed = False
     # The Workshop copy reads this run's settings (`publish_to_workshop`).
     published = False
     # When the game began (the HUD's clock as it read the game back) and the
@@ -5032,7 +5032,7 @@ def run_manual(args: argparse.Namespace) -> int:
                     log(f"⚠ player mod {player_mods.REGISTRY[mod_name].title} unavailable "
                         f"(continuing without it): {err}")
             target = modinstall.install(config)
-            installed = True
+            mod_installed = True
             # A Workshop copy gone since an earlier run: leave it no run to name.
             try:
                 workshop.withdraw()
@@ -5090,9 +5090,9 @@ def run_manual(args: argparse.Namespace) -> int:
                    **{seat_tag: run_dir / seat_tag for seat_tag in seat_by_tag}}
         demux = watch.HotseatLogDemux(targets, on_wake=_on_wake, on_event=_on_event)
         bridges = [demux]
-        effective_config = modinstall.without_unseated_row_bonuses(config)
+        installed = modinstall.without_unseated_row_bonuses(config)
         monitor.row_bonus_seats = sorted(
-            int(seat) for seat, level in (effective_config.get("HotseatAgentCheatLevels") or {}).items()
+            int(seat) for seat, level in (installed.get("HotseatAgentCheatLevels") or {}).items()
             if level == modinstall.ROW_LEVEL)
         modding = ModdingLog()
         civ_up = bool(civ_at_install)
@@ -5268,11 +5268,11 @@ def run_manual(args: argparse.Namespace) -> int:
                 "people's record" if lobby is not None and civvis else
                 "no Hot Seat game with a CIVVIS seat had started, so there is nothing to resign")
         keep_persons_autosave(run_dir, args.tag, log)
-        if installed and env.game_pids():
+        if mod_installed and env.game_pids():
             log("Civ VI is still running, so the CIVVIS mod stays installed; it does nothing "
                 "without this harness. To remove it after you quit Civ VI: "
                 "python3 tools/civ6_control/install.py --uninstall")
-        elif installed:
+        elif mod_installed:
             try:
                 if modinstall.uninstall():
                     log("removed the CIVVIS mod")
