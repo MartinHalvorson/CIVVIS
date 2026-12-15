@@ -76,21 +76,34 @@ impl PolicyCatalog {
     }
 }
 
+const POLICY_CATALOG_SLOTS: usize = 4;
+
 thread_local! {
-    static POLICY_CATALOG: RefCell<Option<PolicyCatalog>> = const { RefCell::new(None) };
+    static POLICY_CATALOG: RefCell<[Option<PolicyCatalog>; POLICY_CATALOG_SLOTS]> =
+        const { RefCell::new([None, None, None, None]) };
 }
 
 #[inline]
 fn with_policy_catalog<R>(rules: &Arc<Rules>, f: impl FnOnce(&PolicyCatalog) -> R) -> R {
     POLICY_CATALOG.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let valid = slot
-            .as_ref()
-            .is_some_and(|cat| Arc::ptr_eq(&cat.rules, rules));
-        if !valid {
-            *slot = Some(PolicyCatalog::build(rules));
+        let mut slots = cell.borrow_mut();
+        if let Some(cat) = slots[0].as_ref() {
+            if Arc::ptr_eq(&cat.rules, rules) {
+                return f(cat);
+            }
         }
-        f(slot.as_ref().expect("policy catalog initialized"))
+        for i in 1..POLICY_CATALOG_SLOTS {
+            if slots[i]
+                .as_ref()
+                .is_some_and(|cat| Arc::ptr_eq(&cat.rules, rules))
+            {
+                slots[..=i].rotate_right(1);
+                return f(slots[0].as_ref().expect("policy catalog initialized"));
+            }
+        }
+        slots.rotate_right(1);
+        slots[0] = Some(PolicyCatalog::build(rules));
+        f(slots[0].as_ref().expect("policy catalog initialized"))
     })
 }
 
