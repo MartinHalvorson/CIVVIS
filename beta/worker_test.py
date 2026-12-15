@@ -157,6 +157,25 @@ const compressedEnv = {
   },
 };
 
+// A deployment that holds exactly `files`, as Pages answers for one: a file
+// it holds with the file, anything else with its 404 page. `bare` is an
+// asset layer that says 404 and sends no page with it.
+const deployedEnv = (files, bare) => ({
+  ASSETS: {
+    fetch: (request) => {
+      const path = new URL(request.url).pathname;
+      if (!files.includes(path)) {
+        if (bare) return new Response(null, { status: 404 });
+        return new Response("asset:/404.html", { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
+      }
+      const type = path.endsWith(".wasm") ? "application/wasm"
+        : path.endsWith(".js") ? "text/javascript" : "application/octet-stream";
+      return new Response(request.method === "HEAD" ? null : "asset:" + path,
+        { status: 200, headers: { "Content-Type": type } });
+    },
+  },
+});
+
 // A deployment as Pages serves one: a page leaves the asset layer with a
 // `Link` header made from the preload links in its head, and a file that is
 // not a page with whatever `Link` header it was given.
@@ -202,7 +221,7 @@ const listingEnv = (listed, simulator = {}) => ({
   },
 });
 
-window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, listed, simulator, ask, linked }) => {
+window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, listed, simulator, ask, linked, deployed, bare }) => {
   const init = { method, redirect: "manual" };
   if (body) init.body = new URLSearchParams(body);
   if (json !== undefined) init.body = JSON.stringify(json);
@@ -212,7 +231,7 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
   const response = await worker.fetch(
     request,
     { ...env, ...(compressed ? compressedEnv : {}), ...(listed ? listingEnv(listed, simulator) : {}),
-      ...(linked ? linkedEnv : {}), ...(overrides || {}) },
+      ...(linked ? linkedEnv : {}), ...(deployed ? deployedEnv(deployed, bare) : {}), ...(overrides || {}) },
   );
   return {
     status: response.status,
@@ -554,6 +573,112 @@ def main(argv: list[str] | None = None) -> int:
         check(problems, "a like-named file elsewhere looks for no copy",
               nested["body"] == "asset:/home/civvis.wasm" and nested["contentEncoding"] is None,
               f"got {nested['body']!r}")
+
+        # Cloudflare Pages takes no file over 25 MiB, and the engine is on its
+        # way there. It has a gzip copy beside the brotli one, so that every
+        # request for it can be answered from a copy, and a deployment need
+        # not hold the engine itself.
+        print("==> the engine is served from whatever the deployment holds of it")
+        every = "gzip, deflate, br, zstd"
+        for lane in ("", "/test"):
+            engine = f"{lane}/civvis.wasm"
+            br, gz = engine + ".br", engine + ".gz"
+            asked = engine + "?v=abc"
+
+            def served(got, body, encoding, status=200):
+                return (got["status"] == status and got["body"] == body
+                        and got["contentEncoding"] == encoding
+                        and (status != 200 or got["contentType"] == "application/wasm"))
+
+            def said(got):
+                return f"got {got['status']} {got['body']!r} {got['contentEncoding']!r} {got['contentType']!r}"
+
+            whole = [engine, br, gz]
+            got = hit(path=asked, accepts=every, deployed=whole)
+            check(problems, f"{engine}: brotli to a browser that reads it", served(got, "asset:" + br, "br"), said(got))
+            got = hit(path=asked, accepts="gzip, deflate", deployed=whole)
+            check(problems, f"{engine}: its gzip copy to one that reads gzip and not brotli",
+                  served(got, "asset:" + gz, "gzip") and got["vary"] == "Accept-Encoding"
+                  and "immutable" in (got["cacheControl"] or ""), said(got) + f" {got['vary']!r} {got['cacheControl']!r}")
+            for accepts in (None, "identity", "deflate"):
+                got = hit(path=asked, accepts=accepts, deployed=whole)
+                check(problems, f"{engine}: the file itself to a request for {accepts or 'no encoding'}",
+                      served(got, "asset:" + engine, None), said(got))
+
+            # The deployments of before this copy existed.
+            got = hit(path=asked, accepts="gzip", deployed=[engine, br])
+            check(problems, f"{engine}: with no gzip copy, the file itself as before",
+                  served(got, "asset:" + engine, None), said(got))
+            got = hit(path=asked, accepts=every, deployed=[engine])
+            check(problems, f"{engine}: with no copies, the file itself as before",
+                  served(got, "asset:" + engine, None), said(got))
+
+            # And a deployment without the engine itself.
+            copies = [br, gz]
+            got = hit(path=asked, accepts=every, deployed=copies)
+            check(problems, f"{engine}, copies alone: brotli", served(got, "asset:" + br, "br"), said(got))
+            got = hit(path=asked, accepts="gzip", deployed=copies)
+            check(problems, f"{engine}, copies alone: gzip", served(got, "asset:" + gz, "gzip"), said(got))
+            for accepts in (None, "identity", "deflate"):
+                got = hit(path=asked, accepts=accepts, deployed=copies)
+                check(problems, f"{engine}, copies alone: gzip, and said to be, to a request for {accepts or 'no encoding'}",
+                      served(got, "asset:" + gz, "gzip") and got["vary"] == "Accept-Encoding", said(got))
+            got = hit(path=asked, accepts="br", deployed=[gz])
+            check(problems, f"{engine}, its gzip copy alone: that, to a browser that asked for brotli",
+                  served(got, "asset:" + gz, "gzip"), said(got))
+            got = hit(path=asked, method="HEAD", accepts=every, deployed=copies)
+            check(problems, f"{engine}, copies alone: HEAD is answered and has no body",
+                  got["status"] == 200 and got["body"] == "" and got["contentEncoding"] == "gzip"
+                  and got["contentType"] == "application/wasm", said(got))
+            got = hit(path=asked, accepts="gzip", deployed=[br])
+            check(problems, f"{engine}, its brotli copy alone: nothing for a browser that cannot read it",
+                  got["status"] == 404 and got["contentEncoding"] is None, said(got))
+            got = hit(path=asked, accepts=every, deployed=[])
+            check(problems, f"{engine}: a deployment with none of it answers 404",
+                  got["status"] == 404 and got["contentEncoding"] is None, said(got))
+            # The address names these exact bytes, so the bytes may be kept
+            # for ever. That they are not here may not be: a later deployment
+            # can have them at the same address.
+            check(problems, f"{engine}: and no browser is told to keep that answer",
+                  "immutable" not in (got["cacheControl"] or "") and "must-revalidate" in (got["cacheControl"] or ""),
+                  f"got {got['cacheControl']!r}")
+            got = hit(path=asked, accepts="gzip", deployed=[br])
+            check(problems, f"{engine}: nor the 404 a browser without brotli gets from a brotli copy alone",
+                  got["status"] == 404 and "immutable" not in (got["cacheControl"] or ""),
+                  f"got {got['status']} {got['cacheControl']!r}")
+            for accepts, kept in ((every, copies), ("gzip", copies), (None, copies), (every, whole), (None, whole)):
+                got = hit(path=asked, accepts=accepts, deployed=kept)
+                check(problems, f"{engine}: the engine itself is kept for ever ({accepts or 'no encoding'}, {len(kept)} files)",
+                      got["status"] == 200 and "immutable" in (got["cacheControl"] or ""),
+                      f"got {got['status']} {got['cacheControl']!r}")
+            # A 404 is no file, with a page or without one.
+            got = hit(path=asked, accepts=every, deployed=[], bare=True)
+            check(problems, f"{engine}: a bare 404 is not a copy of the engine",
+                  got["status"] == 404 and got["contentEncoding"] is None, said(got))
+            got = hit(path=asked, accepts=None, deployed=[], bare=True)
+            check(problems, f"{engine}: nor its last resort",
+                  got["status"] == 404 and got["contentEncoding"] is None, said(got))
+            got = hit(path=asked, accepts="gzip", deployed=[br], bare=True)
+            check(problems, f"{engine}: nor is a bare 404 where the gzip copy would be",
+                  got["status"] == 404 and got["contentEncoding"] is None, said(got))
+            got = hit(path=asked, accepts=every, deployed=[gz], bare=True)
+            check(problems, f"{engine}: nor where the brotli copy would be: the gzip copy answers",
+                  served(got, "asset:" + gz, "gzip"), said(got))
+        # The engine alone: no other file is looked for as gzip.
+        script = "/test/assets/app.js"
+        got = hit(path=script + "?v=abc", accepts="gzip", deployed=[script, script + ".gz"])
+        check(problems, "a script has no gzip copy to be served from",
+              got["body"] == "asset:" + script and got["contentEncoding"] is None,
+              f"got {got['body']!r} {got['contentEncoding']!r}")
+        got = hit(path=script + "?v=abc", accepts=None, deployed=[script + ".gz"])
+        check(problems, "nor is one its last resort", got["status"] == 404 and got["contentEncoding"] is None,
+              f"got {got['status']} {got['contentEncoding']!r}")
+        check(problems, "and a versioned script that is not there is asked for again",
+              "immutable" not in (got["cacheControl"] or "") and "must-revalidate" in (got["cacheControl"] or ""),
+              f"got {got['cacheControl']!r}")
+        got = hit(path="/home/civvis.wasm", accepts=None, deployed=["/home/civvis.wasm.gz"])
+        check(problems, "nor a like-named file's elsewhere", got["status"] == 404 and got["contentEncoding"] is None,
+              f"got {got['status']} {got['contentEncoding']!r}")
 
         print("==> the pages that are meant to be public are public")
         # /home is a real directory now; the worker just passes it through and
