@@ -106,8 +106,99 @@ fn worship_and_jesuit_use_the_adopted_religion() {
     g.players[1]
         .religion_beliefs
         .push(crate::name!("jesuit_education"));
+    assert_eq!(
+        compare(&g, cid).1,
+        worship,
+        "Writing still gates the Library"
+    );
+    g.players[0].techs.insert(crate::name!("writing"));
     let both = compare(&g, cid).1;
     assert!(both.contains(&crate::name!("mosque")) && both.contains(&crate::name!("library")));
+}
+
+fn jesuit_capital(district: &str) -> (Game, u32) {
+    let (mut g, cid) = capital();
+    crate::game::install_test_district(&mut g, cid, district);
+    g.players[0].civ = "Georgia".to_string();
+    g.players[1].religion = Some("Adopted".to_string());
+    g.players[1]
+        .religion_beliefs
+        .push(crate::name!("jesuit_education"));
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .pressure
+        .insert("Adopted".to_string(), 10_000.0);
+    (g, cid)
+}
+
+fn check_faith_sale(g: &mut Game, cid: u32, building: Name, allowed: bool) {
+    let action = Action::BuyBuilding {
+        city: cid,
+        building,
+        currency: "faith".to_string(),
+    };
+    let price = g.purchase_quote(0, &action);
+    assert_eq!(price.is_some(), allowed, "quote for {building}");
+    assert_eq!(g.building_purchase_cost(0, cid, &building, "faith"), price);
+    assert_eq!(
+        compare(g, cid).1.contains(&building),
+        allowed,
+        "menu for {building}"
+    );
+    let balance = g.players[0].faith;
+    assert_eq!(
+        g.apply(0, &action).is_ok(),
+        allowed,
+        "purchase of {building}"
+    );
+    assert_eq!(g.players[0].faith, balance - price.unwrap_or(0.0));
+    assert_eq!(g.cities[&cid].buildings.contains(&building), allowed);
+}
+
+#[test]
+fn jesuit_faith_does_not_unlock_foreign_or_society_replacements() {
+    let (mut g, cid) = jesuit_capital("campus");
+    check_faith_sale(&mut g, cid, crate::name!("library"), false);
+    g.players[0].techs.insert(crate::name!("writing"));
+    check_faith_sale(&mut g, cid, crate::name!("library"), true);
+    check_faith_sale(&mut g, cid, crate::name!("university"), false);
+    g.players[0].techs.insert(crate::name!("education"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    check_faith_sale(&mut g, cid, crate::name!("madrasa"), false);
+    check_faith_sale(&mut g, cid, crate::name!("alchemical_society"), false);
+    check_faith_sale(&mut g, cid, crate::name!("university"), true);
+}
+
+#[test]
+fn jesuit_faith_can_pay_for_the_owners_own_replacement() {
+    let (mut g, cid) = jesuit_capital("campus");
+    g.players[0].civ = "Arabia".to_string();
+    g.players[0].techs.insert(crate::name!("education"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("library"));
+    check_faith_sale(&mut g, cid, crate::name!("university"), false);
+    check_faith_sale(&mut g, cid, crate::name!("madrasa"), true);
+}
+
+#[test]
+fn jesuit_faith_respects_museum_choices_and_the_broadcast_prerequisite() {
+    let (mut g, cid) = jesuit_capital("theater_square");
+    g.players[0].civics.insert(crate::name!("humanism"));
+    g.players[0].techs.insert(crate::name!("radio"));
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("amphitheater"));
+    check_faith_sale(&mut g, cid, crate::name!("broadcast_center"), false);
+    check_faith_sale(&mut g, cid, crate::name!("art_museum"), true);
+    check_faith_sale(&mut g, cid, crate::name!("archaeological_museum"), false);
+    check_faith_sale(&mut g, cid, crate::name!("broadcast_center"), true);
 }
 
 #[test]
