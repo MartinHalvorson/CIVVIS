@@ -60,6 +60,57 @@ fn settlers_queued(game: &Game) -> Vec<u32> {
         .collect()
 }
 
+#[test]
+fn a_walking_settler_lets_the_first_trader_finish_as_another_city_expands() {
+    use crate::game::HostMenuEntry;
+    use std::sync::Arc;
+
+    let (mut game, capital, second) = two_idle_cities();
+    game.players[0].civics.insert(crate::name!("foreign_trade"));
+    let walker = game.spawn_unit("settler", 0, game.cities[&second].pos);
+    let trader = Item::Unit {
+        unit: crate::name!("trader"),
+    };
+    let settler = AdvancedAi::early_settler_item();
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.queue = vec![trader.clone()];
+    city.production = 14.0;
+    // Canberra, T35. Two more turns finish the Trader. The capital
+    // would otherwise be the fastest city for a fresh Settler.
+    for (cid, item, cost, turns) in [
+        (capital, &trader, 25.0, 2.0),
+        (capital, &settler, 70.0, 7.0),
+        (second, &settler, 70.0, 8.0),
+    ] {
+        Arc::make_mut(&mut game.host_buildable)
+            .entry(cid)
+            .or_default()
+            .insert(
+                Game::production_block_key(item),
+                HostMenuEntry {
+                    cost: Some(cost),
+                    turns: Some(turns),
+                },
+            );
+    }
+    let mut ai = armed();
+    let mut plan = ai.assess(&game, 0);
+    plan.desired_cities = 6;
+    let mut off = game.clone();
+    ai.claim_holdable_land_settler(&mut off, 0, &plan);
+    assert_eq!(settlers_queued(&off), [capital]);
+
+    ai.enable_trader_fills_the_idle_route();
+    let mut alone = game.clone();
+    alone.remove_unit(walker);
+    ai.claim_holdable_land_settler(&mut alone, 0, &plan);
+    assert_eq!(settlers_queued(&alone), [capital]);
+    ai.claim_holdable_land_settler(&mut game, 0, &plan);
+    assert_eq!(settlers_queued(&game), [second]);
+    assert_eq!(game.cities[&capital].queue.first(), Some(&trader));
+    assert_eq!(game.item_invested_production(capital, &trader), 14.0);
+}
+
 /// The blocked case: past the opening floor, two idle cities short of the
 /// plan's target queue exactly one Settler, and the claims' shared hold keeps
 /// it; off, nothing moves.

@@ -5730,6 +5730,7 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 mock.patch.object(collab, "refresh_repository", return_value={}), \
                 mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
                 mock.patch.object(collab, "site_not_publishing", return_value=self.site), \
+                mock.patch.object(collab, "site_behind_pace", return_value=[]), \
                 mock.patch.object(collab, "site_near_budget", return_value=[]), \
                 mock.patch.object(collab, "populate_worktree", side_effect=populate), \
                 contextlib.redirect_stdout(out):
@@ -5852,7 +5853,8 @@ class RedOnMainTests(unittest.TestCase):
         request, which a unit test should not."""
         source = Path(collab.__file__).read_text(encoding="utf-8")
         start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
-        said = "    for line in (*red_on_main(), *site_not_publishing(), *site_near_budget()):\n"
+        said = ("    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(), "
+                "*site_near_budget()):\n")
         self.assertIn(said + "        print(line)\n    return 0", start)
         self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'), start.index(said))
 
@@ -5862,6 +5864,13 @@ class SiteNearBudgetTests(unittest.TestCase):
 
     BUDGET = 27 * 1024 * 1024
     FILE = 25 * 1024 * 1024
+
+    def setUp(self):
+        # No test here reaches the site: a change that reads a stamp where it
+        # should not fails here instead of asking civvis.ai.
+        refused = mock.patch.object(collab.urllib.request, "urlopen", side_effect=AssertionError("a request"))
+        refused.start()
+        self.addCleanup(refused.stop)
 
     def said(self, bundle=20_000_000, engine=17_000_000, budget=BUDGET, **more):
         stamp = {"short": "713828be8", "bundle_bytes": bundle, "wasm_bytes": engine, **more}
@@ -5939,7 +5948,8 @@ class SiteNearBudgetTests(unittest.TestCase):
                 mock.patch.object(collab, "bundle_budget", return_value=self.BUDGET) as budget:
             line, = collab.site_near_budget()
         self.assertIn("(27,900,000 of 28,311,552 bytes at abc)", line)
-        read.assert_called_once_with()
+        # Then the front page's, for a pace: the same stamp twice is none.
+        self.assertEqual(read.call_args_list, [mock.call(), mock.call(collab.SITE_STABLE_STAMP)])
         budget.assert_called_once_with()
         self.assertEqual(collab.SITE_BUILD_STAMP, "https://civvis.ai/test/build.json")
 
@@ -5982,6 +5992,677 @@ class SiteNearBudgetTests(unittest.TestCase):
     def test_the_share_it_speaks_from_is_the_share_the_publish_warns_from(self):
         script = (Path(collab.__file__).resolve().parent.parent / "beta" / "publish.sh").read_text(encoding="utf-8")
         self.assertIn("if [ $(( bundle_bytes * 100 )) -ge $(( budget * 97 )) ]; then", script)
+
+    # The two lanes as civvis.ai served them on 2026-12-15, the budget of that
+    # day, and what they said at 21:50Z.
+    HEAD = {"short": "a197b9430", "commit_time": "2026-12-15T13:10:28-08:00",
+            "wasm_bytes": 18919649, "bundle_bytes": 28076933}
+    STABLE = {"short": "720bfb360", "commit_time": "2026-12-15T04:26:19-08:00",
+              "wasm_bytes": 18316594, "bundle_bytes": 27463283}
+    TODAY = 34_603_008
+    NOW = dt.datetime(2026, 12, 15, 21, 50, tzinfo=dt.timezone.utc)
+    LINE = ("note: civvis.ai's bundle is at 81.1% of its budget (28,076,933 of 34,603,008 bytes at a197b9430) "
+            "and grew 613,650 bytes in the 8 h 44 min of main between its two lanes (since 720bfb360), "
+            "603,055 of them the engine: about 1.7 MB a day. At that pace it passes the budget around "
+            "2026-12-19, in about 4 days. The publish refuses a bundle over its budget, and nothing merged "
+            "after that reaches the site. `beta/README.md`, \"Weight\", says what the budget counts and "
+            "where weight was found before.")
+    # The newer lane at 97.1% of that budget, and what the share says of it.
+    NEAR = 33_600_000
+    NEAR_LINE = ("note: civvis.ai's bundle is at 97.1% of its budget (33,600,000 of 34,603,008 bytes at "
+                 "a197b9430), 1,003,008 bytes under it. The publish refuses a bundle over its budget, and "
+                 "nothing merged after that reaches the site. `beta/README.md`, \"Weight\", says what the "
+                 "budget counts and where weight was found before.")
+    GONE = object()
+
+    def quiet(self, head, stable, now=NOW, budget=TODAY):
+        """`site_near_budget` given both stamps: it asks the site nothing."""
+        with mock.patch.object(collab, "read_site_stamp", side_effect=AssertionError("a request")) as read:
+            lines = collab.site_near_budget(head, budget, stable, now)
+        read.assert_not_called()
+        return lines
+
+    def paced(self, head=None, stable=None, **more):
+        """The day's two stamps, each with `head` / `stable` changed in it
+        (`GONE` takes a key out)."""
+        def changed(stamp, changes):
+            merged = {**stamp, **(changes or {})}
+            return {key: value for key, value in merged.items() if value is not self.GONE}
+        return self.quiet(changed(self.HEAD, head), changed(self.STABLE, stable), **more)
+
+    def even(self, left, rate=1, until="2026-12-15T12:00:00+00:00"):
+        """Two stamps ten hours of `main` apart over which the bundle grew
+        `rate` bytes a second, the newer `left` bytes under the day's budget:
+        at that pace the budget is reached exactly `left / rate` seconds
+        after `until`."""
+        then = dt.datetime.fromisoformat(until) - dt.timedelta(hours=10)
+        head = {"short": "b1b1b1b1b", "commit_time": until,
+                "bundle_bytes": self.TODAY - left, "wasm_bytes": 19_000_000}
+        stable = {"short": "a1a1a1a1a", "commit_time": then.isoformat(),
+                  "bundle_bytes": self.TODAY - left - rate * 36_000, "wasm_bytes": 18_990_000}
+        return head, stable
+
+    def test_the_lanes_of_2026_12_15_say_the_pace_and_about_when_it_passes(self):
+        """97% of that budget was some fourteen hours of notice at that pace;
+        this says it four days out."""
+        self.assertEqual(self.paced(), [self.LINE])
+        # The share alone said nothing of the same site.
+        self.assertEqual(self.quiet(self.HEAD, None), [])
+
+    def test_the_pace_is_the_growth_from_the_front_pages_lane_to_the_test_lane(self):
+        self.assertEqual(collab.bundle_pace(self.HEAD, self.STABLE), {
+            "bytes": 613_650, "seconds": 31_449.0, "engine": 603_055, "since": "720bfb360",
+            "until": dt.datetime(2026, 12, 15, 21, 10, 28, tzinfo=dt.timezone.utc)})
+        for head, stable in ((self.STABLE, self.HEAD), (self.HEAD, self.HEAD), (self.HEAD, None),
+                             (None, self.STABLE), (self.HEAD, {**self.STABLE, "bundle_bytes": 0}),
+                             (self.HEAD, {**self.STABLE, "commit_time": "2026-12-15T10:10:29-08:00"}),
+                             (self.HEAD, {**self.STABLE, "bundle_bytes": self.HEAD["bundle_bytes"]})):
+            with self.subTest(head=head, stable=stable):
+                self.assertIsNone(collab.bundle_pace(head, stable))
+        # The smallest size is one byte.
+        self.assertEqual(collab.bundle_pace(self.HEAD, {**self.STABLE, "bundle_bytes": 1})["bytes"], 28_076_932)
+        # An engine size that cannot be read leaves the engine's part unknown.
+        for engine in (None, "18316594", 0, -1):
+            with self.subTest(engine=engine):
+                self.assertIsNone(collab.bundle_pace(self.HEAD, {**self.STABLE, "wasm_bytes": engine})["engine"])
+                self.assertIsNone(collab.bundle_pace({**self.HEAD, "wasm_bytes": engine}, self.STABLE)["engine"])
+        self.assertEqual(collab.bundle_pace(self.HEAD, {**self.STABLE, "wasm_bytes": 1})["engine"], 18_919_648)
+
+    def test_the_time_between_the_lanes_is_said_in_whole_minutes_rounded_down(self):
+        line, = self.paced(head={"commit_time": "2026-12-15T13:11:18-08:00"})       # 8 h 44 min 59 s
+        self.assertIn(" grew 613,650 bytes in the 8 h 44 min of main between ", line)
+        line, = self.paced(head={"commit_time": "2026-12-15T13:11:19-08:00"})       # 8 h 45 min
+        self.assertIn(" grew 613,650 bytes in the 8 h 45 min of main between ", line)
+
+    def test_with_no_time_given_it_is_now(self):
+        """The forecast is counted to the clock of the machine that starts the
+        task, in UTC."""
+        until = dt.datetime.now(dt.timezone.utc).replace(microsecond=0) - dt.timedelta(hours=1)
+        head, stable = self.even(73 * 3600, until=until.isoformat())
+        with mock.patch.object(collab, "read_site_stamp", side_effect=AssertionError("a request")):
+            line, = collab.site_near_budget(head, self.TODAY, stable)
+        self.assertIn(f"passes the budget around {until + dt.timedelta(hours=73):%Y-%m-%d}, in about 3 days. ", line)
+
+    def test_the_front_page_is_the_earlier_lane_a_week_is_said_and_three_hours_make_a_pace(self):
+        self.assertEqual(collab.SITE_STABLE_STAMP, "https://civvis.ai/build.json")
+        self.assertEqual(collab.BUDGET_DAYS_TO_SAY, 7)
+        self.assertEqual(collab.PACE_HOURS_TO_READ, 3)
+
+    def test_under_three_hours_of_main_between_the_lanes_is_no_pace(self):
+        """A promotion has just made the lanes one site, or one large change
+        landed in an hour: neither is a pace."""
+        short = {"commit_time": "2026-12-15T10:10:29-08:00"}               # 2 h 59 min 59 s
+        self.assertEqual(self.paced(stable=short), [])
+        self.assertEqual(self.paced(head={"bundle_bytes": self.NEAR}, stable=short), [self.NEAR_LINE])
+        line, = self.paced(stable={"commit_time": "2026-12-15T10:10:28-08:00"})  # 3 h
+        self.assertEqual(line, (
+            "note: civvis.ai's bundle is at 81.1% of its budget (28,076,933 of 34,603,008 bytes at a197b9430) "
+            "and grew 613,650 bytes in the 3 h 0 min of main between its two lanes (since 720bfb360), "
+            "603,055 of them the engine: about 4.9 MB a day. At that pace it passes the budget around "
+            "2026-12-17, in about 31 h. The publish refuses a bundle over its budget, and nothing merged "
+            "after that reaches the site. `beta/README.md`, \"Weight\", says what the budget counts and "
+            "where weight was found before."))
+        # The same stamp twice, and an earlier lane newer than the later one.
+        self.assertEqual(self.quiet(self.HEAD, dict(self.HEAD)), [])
+        self.assertEqual(self.quiet(self.STABLE, self.HEAD), [])
+        self.assertEqual(self.quiet({**self.STABLE, "bundle_bytes": self.NEAR},
+                                    {**self.HEAD, "bundle_bytes": self.NEAR - 613_650}), [
+            self.NEAR_LINE.replace("a197b9430", "720bfb360")])
+
+    def test_a_bundle_that_did_not_grow_is_no_pace(self):
+        for grown in (0, -1, -613_650):
+            with self.subTest(grown=grown):
+                self.assertEqual(self.paced(stable={"bundle_bytes": self.HEAD["bundle_bytes"] - grown}), [])
+                self.assertEqual(self.paced(head={"bundle_bytes": self.NEAR},
+                                            stable={"bundle_bytes": self.NEAR - grown}), [self.NEAR_LINE])
+        # One byte is a pace, if a slow one; and a byte under the budget is
+        # not yet 100.0% of it.
+        line, = self.paced(head={"bundle_bytes": self.TODAY - 1}, stable={"bundle_bytes": self.TODAY - 2})
+        self.assertIn("is at 99.9% of its budget (34,603,007 of 34,603,008 bytes at a197b9430) "
+                      "and grew 1 bytes in the 8 h 44 min of main ", line)
+
+    def test_a_size_or_a_time_that_cannot_be_read_is_no_pace_and_the_share_decides(self):
+        """Each stamp is JSON from a web server: a pace needs a whole count of
+        bytes above nothing and a time placed in a time zone, in both."""
+        sizes = ("27463283", 27463283.0, True, False, None, self.GONE, 0, -1, -10 ** 400, [27463283], {})
+        times = ("2026-12-15T04:26:19", "2026-12-15", "yesterday", "", None, self.GONE, 20261215,
+                 1765801579.0, True, ["2026-12-15T04:26:19-08:00"], "2026-12-15T04:26:19-08:00Z",
+                 "2026-12-15T04:26:19+24:00")
+        for key, values in (("bundle_bytes", sizes), ("commit_time", times)):
+            for value in values:
+                for lane in ("head", "stable"):
+                    with self.subTest(key=key, value=value, lane=lane):
+                        changed = {key: value}
+                        if lane == "stable":
+                            self.assertEqual(self.paced(stable=changed), [])
+                            near = self.paced(head={"bundle_bytes": self.NEAR}, stable=changed)
+                            self.assertEqual(near, [self.NEAR_LINE])
+                        elif key == "commit_time":
+                            self.assertEqual(self.paced(head=changed), [])
+                            near = self.paced(head={"bundle_bytes": self.NEAR, **changed})
+                            self.assertEqual(near, [self.NEAR_LINE])
+                        else:
+                            # The share needs the newer lane's size too.
+                            self.assertEqual(self.paced(head=changed), [])
+
+    def test_a_time_written_with_z_is_the_same_time(self):
+        self.assertEqual(self.paced(stable={"commit_time": "2026-12-15T12:26:19Z"}), [self.LINE])
+        self.assertEqual(self.paced(head={"commit_time": "2026-12-15T21:10:28Z"},
+                                    stable={"commit_time": "2026-12-15T20:26:19+08:00"}), [self.LINE])
+
+    def test_the_time_of_a_stamp_is_placed_in_utc_or_is_none(self):
+        when = collab.stamp_time({"commit_time": "2026-12-15T13:10:28-08:00"})
+        self.assertEqual(when, dt.datetime(2026, 12, 15, 21, 10, 28, tzinfo=dt.timezone.utc))
+        self.assertEqual(when.utcoffset(), dt.timedelta(0))
+        self.assertEqual(collab.stamp_time({"commit_time": "2026-12-15T21:10:28Z"}), when)
+        for stamp in ({"commit_time": "2026-12-15T13:10:28"}, {"commit_time": "junk"}, {"commit_time": None},
+                      {}, None, [], "commit_time", {"commit_time": "0001-01-01T03:00:00+05:00"},
+                      {"commit_time": "9999-12-31T20:00:00-08:00"}):
+            with self.subTest(stamp=stamp):
+                self.assertIsNone(collab.stamp_time(stamp))
+
+    def test_a_front_page_stamp_that_is_not_a_dict_is_no_pace(self):
+        for stable in ([], [self.STABLE], "x", 7, True, None, 27463283):
+            with self.subTest(stable=stable):
+                self.assertEqual(self.quiet(self.HEAD, stable), [])
+                self.assertEqual(self.quiet({**self.HEAD, "bundle_bytes": self.NEAR}, stable), [self.NEAR_LINE])
+        for head in ([], [self.HEAD], "x", 7, True):
+            with self.subTest(head=head):
+                self.assertEqual(self.quiet(head, self.STABLE), [])
+
+    def test_a_week_out_is_said_and_a_second_more_is_not(self):
+        start = dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc)
+        close = ("note: civvis.ai's bundle is at 98.2% of its budget (33,998,208 of 34,603,008 bytes at "
+                 "b1b1b1b1b), 604,800 bytes under it. The publish refuses a bundle over its budget, and nothing "
+                 "merged after that reaches the site. `beta/README.md`, \"Weight\", says what the budget counts "
+                 "and where weight was found before.")
+        for rate, day, share in ((4, "0.3 MB", []), (1, "86 KB", [close])):
+            with self.subTest(rate=rate):
+                head, stable = self.even(rate * 7 * 86400, rate=rate)
+                line, = self.quiet(head, stable, now=start)
+                self.assertIn(f" and grew {rate * 36_000:,} bytes in the 10 h 0 min of main between its two lanes "
+                              f"(since a1a1a1a1a), 10,000 of them the engine: about {day} a day. At that "
+                              "pace it passes the budget around 2026-12-22, in about 7 days. ", line)
+                # A second earlier it is more than a week out, and the share
+                # alone decides.
+                self.assertEqual(self.quiet(head, stable, now=start - dt.timedelta(seconds=1)), share)
+
+    def test_close_and_growing_is_one_line_the_pace(self):
+        lines = self.paced(head={"bundle_bytes": self.NEAR}, stable={"bundle_bytes": self.NEAR - 613_650})
+        self.assertEqual(lines, [
+            "note: civvis.ai's bundle is at 97.1% of its budget (33,600,000 of 34,603,008 bytes at a197b9430) "
+            "and grew 613,650 bytes in the 8 h 44 min of main between its two lanes (since 720bfb360), "
+            "603,055 of them the engine: about 1.7 MB a day. At that pace it passes the budget around "
+            "2026-12-16, in about 14 h. The publish refuses a bundle over its budget, and nothing merged "
+            "after that reaches the site. `beta/README.md`, \"Weight\", says what the budget counts and "
+            "where weight was found before."])
+
+    def test_at_or_over_the_budget_the_share_says_it_and_not_the_pace(self):
+        for bundle, room in ((self.TODAY, "100.0% of its budget (34,603,008 of 34,603,008 bytes at a197b9430), "
+                                          "0 bytes under it. "),
+                             (self.TODAY + 1, "100.0% of its budget (34,603,009 of 34,603,008 bytes at a197b9430), "
+                                              "1 bytes over it. "),
+                             (self.TODAY + 613_650, "101.7% of its budget (35,216,658 of 34,603,008 bytes at "
+                                                    "a197b9430), 613,650 bytes over it. ")):
+            with self.subTest(bundle=bundle):
+                line, = self.paced(head={"bundle_bytes": bundle}, stable={"bundle_bytes": bundle - 613_650})
+                self.assertEqual(line, "note: civvis.ai's bundle is at " + room + (
+                    "The publish refuses a bundle over its budget, and nothing merged after that reaches the "
+                    "site. `beta/README.md`, \"Weight\", says what the budget counts and where weight was "
+                    "found before."))
+
+    def test_a_budget_that_cannot_be_read_says_nothing_with_a_pace_either(self):
+        for budget in (None, 0, -1, "34603008", 34603008.0, True):
+            with self.subTest(budget=budget), mock.patch.object(collab, "bundle_budget", return_value=None):
+                self.assertEqual(self.paced(budget=budget), [])
+                self.assertEqual(self.paced(head={"bundle_bytes": self.NEAR}, budget=budget), [])
+
+    def test_under_two_days_it_counts_hours_and_a_moment_passed_is_said_as_passed(self):
+        start = dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc)
+        passes = "At that pace it passes the budget around "
+        passed = "At that pace it passed the budget around 2026-12-15: what has merged since may already be over it. "
+        for left, now, said in ((1, start, passes + "2026-12-15, within the hour. "),
+                                (3599, start, passes + "2026-12-15, within the hour. "),       # 59 min 59 s
+                                (3600, start, passes + "2026-12-15, in about 1 h. "),
+                                (47 * 3600, start, passes + "2026-12-17, in about 47 h. "),
+                                (48 * 3600 - 1, start, passes + "2026-12-17, in about 48 h. "),
+                                (48 * 3600, start, passes + "2026-12-17, in about 2 days. "),
+                                # Rounded to the nearest hour, and to the nearest day.
+                                (5 * 3600 + 1799, start, passes + "2026-12-15, in about 5 h. "),
+                                (5 * 3600 + 1801, start, passes + "2026-12-15, in about 6 h. "),
+                                (3 * 86400 + 12 * 3600 - 1, start, passes + "2026-12-18, in about 3 days. "),
+                                (3 * 86400 + 12 * 3600 + 1, start, passes + "2026-12-19, in about 4 days. "),
+                                (3600, start - dt.timedelta(hours=1), passes + "2026-12-15, in about 2 h. "),
+                                (3600, start + dt.timedelta(minutes=59, seconds=59),
+                                 passes + "2026-12-15, within the hour. "),
+                                (3600, start + dt.timedelta(hours=1), passed),
+                                (3600, start + dt.timedelta(days=3), passed)):
+            with self.subTest(left=left, now=now):
+                line, = self.quiet(*self.even(left), now=now)
+                self.assertIn(": about 86 KB a day. " + said + "The publish refuses", line)
+
+    def test_the_pace_is_said_in_mb_from_a_tenth_of_one_a_day_in_kb_from_one_and_else_in_bytes(self):
+        start = dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc)
+        for grown, said in ((1_700_000, "1.7 MB"), (100_000, "0.1 MB"), (99_999, "100 KB"), (99_499, "99 KB"),
+                            (1000, "1 KB"),
+                            (999, "999 bytes"), (1, "1 bytes")):
+            with self.subTest(grown=grown):
+                # A day of `main` between the lanes, and a day of room at its pace.
+                head = {"short": "b1b1b1b1b", "commit_time": "2026-12-15T12:00:00+00:00",
+                        "bundle_bytes": self.TODAY - grown}
+                stable = {"commit_time": "2026-12-14T12:00:00+00:00", "bundle_bytes": self.TODAY - 2 * grown}
+                line, = self.quiet(head, stable, now=start)
+                self.assertIn(f" bytes in the 24 h 0 min of main between its two lanes: about {said} a day. "
+                              "At that pace it passes the budget around 2026-12-16, in about 24 h. ", line)
+
+    def test_a_pace_is_of_its_hours_a_week_back_or_a_day_ahead_and_no_further(self):
+        """From a site whose newest lane was built from a commit a week old,
+        or from a stamp dated ahead of the clock, the pace says nothing of
+        now: the share alone decides."""
+        until = dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc)
+        week = dt.timedelta(days=collab.BUDGET_DAYS_TO_SAY)
+        for now, to_go, said in ((until + week, 8, "in about 24 h. "),
+                                 (until - dt.timedelta(days=1), 2, "in about 3 days. ")):
+            for rate, share in ((1, "98.0%" if to_go == 8 else "99.5%"), (8, None)):
+                with self.subTest(now=now, rate=rate):
+                    head, stable = self.even(rate * to_go * 86400, rate=rate)
+                    line, = self.quiet(head, stable, now=now)
+                    self.assertIn(f"At that pace it passes the budget around {until + dt.timedelta(days=to_go):%Y-%m-%d}, "
+                                  + said, line)
+                    # A second further out, and the pace is not read.
+                    further = now + (dt.timedelta(seconds=1) if now > until else -dt.timedelta(seconds=1))
+                    lines = self.quiet(head, stable, now=further)
+                    if share is None:
+                        self.assertEqual(lines, [])
+                    else:
+                        line, = lines
+                        self.assertTrue(line.startswith(f"note: civvis.ai's bundle is at {share} of its budget "), line)
+                        self.assertIn(f" bytes at b1b1b1b1b), {rate * to_go * 86400:,} bytes under it. The publish", line)
+
+    def test_a_clock_with_no_zone_is_read_as_utc(self):
+        self.assertEqual(self.paced(now=self.NOW.replace(tzinfo=None)), [self.LINE])
+        head, stable = self.even(1800)
+        line, = self.quiet(head, stable, now=dt.datetime(2026, 12, 15, 12))
+        self.assertIn("passes the budget around 2026-12-15, within the hour. ", line)
+
+    def test_the_engine_is_said_only_as_a_part_of_the_growth(self):
+        part = ", 603,055 of them the engine: about 1.7 MB a day. "
+        alone = " between its two lanes (since 720bfb360): about 1.7 MB a day. "
+        for head, stable, said in (({}, {}, part),
+                                   ({}, {"wasm_bytes": 18919649 - 613_650}, part.replace("603,055", "613,650")),
+                                   ({}, {"wasm_bytes": 18919649 - 1}, part.replace("603,055", "1")),
+                                   ({}, {"wasm_bytes": 18919649}, alone),                # did not grow
+                                   ({}, {"wasm_bytes": 18919650}, alone),                # shrank
+                                   ({}, {"wasm_bytes": 18919649 - 613_651}, alone),      # more than the bundle
+                                   *(({}, {"wasm_bytes": bad}, alone) for bad in (
+                                       "18316594", 18316594.0, True, None, self.GONE, 0, -1)),
+                                   *(({"wasm_bytes": bad}, {}, alone) for bad in (
+                                       "18919649", 18919649.0, True, None, self.GONE, 0, -1))):
+            with self.subTest(head=head, stable=stable):
+                line, = self.paced(head=head, stable=stable)
+                self.assertIn(said, line)
+
+    def test_the_earlier_lanes_commit_is_said_when_its_stamp_has_one(self):
+        for short, said in (("720bfb360", " between its two lanes (since 720bfb360), 603,055 "),
+                            ("720bfb3601234567890abcdef", " between its two lanes (since 720bfb360123), 603,055 "),
+                            ("", " between its two lanes, 603,055 "), (None, " between its two lanes, 603,055 "),
+                            (self.GONE, " between its two lanes, 603,055 ")):
+            with self.subTest(short=short):
+                line, = self.paced(stable={"short": short})
+                self.assertIn(said, line)
+
+    def test_the_date_is_utcs_whatever_offset_the_commits_carry(self):
+        # 13:00 at -08:00 is 21:00Z; four hours on it is 01:00Z on the 16th
+        # and still the 15th at -08:00.
+        head, stable = self.even(4 * 3600, until="2026-12-15T13:00:00-08:00")
+        line, = self.quiet(head, stable, now=dt.datetime(2026, 12, 15, 21, tzinfo=dt.timezone.utc))
+        self.assertIn("passes the budget around 2026-12-16, in about 4 h. ", line)
+        # 08:00 at +09:00 is 23:00Z on the 15th; half an hour on it is the
+        # 15th in UTC and the 16th at +09:00.
+        head, stable = self.even(1800, until="2026-12-16T08:00:00+09:00")
+        line, = self.quiet(head, stable, now=dt.datetime(2026, 12, 15, 21, 30, tzinfo=dt.timezone.utc))
+        self.assertIn("passes the budget around 2026-12-15, in about 2 h. ", line)
+
+    def test_a_pace_too_slow_for_a_date_or_a_time_out_of_the_calendar_leaves_the_share_to_decide(self):
+        """One byte in three days at 97% reaches the budget past the year
+        9999; the forecast is then no reason to lose the share's line."""
+        at = {"bundle_bytes": self.NEAR}
+        for head, stable in (({**at, "commit_time": "2026-12-15T20:00:00+00:00"},
+                              {"bundle_bytes": self.NEAR - 1, "commit_time": "2026-12-12T20:00:00+00:00"}),
+                             ({**at, "commit_time": "9999-12-31T23:00:00+00:00"}, {}),
+                             ({**at, "commit_time": "0001-01-01T03:00:00+05:00"},
+                              {"bundle_bytes": self.NEAR - 613_650, "commit_time": "0001-01-01T00:00:00+23:00"})):
+            with self.subTest(head=head, stable=stable):
+                self.assertEqual(self.paced(head=head, stable=stable), [self.NEAR_LINE])
+
+    def test_with_no_stamp_given_both_lanes_are_read_in_order_once_each(self):
+        with mock.patch.object(collab, "read_site_stamp", side_effect=[self.HEAD, self.STABLE]) as read, \
+                mock.patch.object(collab, "bundle_budget", return_value=self.TODAY):
+            self.assertEqual(collab.site_near_budget(now=self.NOW), [self.LINE])
+        self.assertEqual(read.call_args_list, [mock.call(), mock.call("https://civvis.ai/build.json")])
+        # A front page's stamp given is not read again.
+        with mock.patch.object(collab, "read_site_stamp", side_effect=[self.HEAD]) as read, \
+                mock.patch.object(collab, "bundle_budget", return_value=self.TODAY):
+            self.assertEqual(collab.site_near_budget(stable=self.STABLE, now=self.NOW), [self.LINE])
+        self.assertEqual(read.call_args_list, [mock.call()])
+
+    def test_the_front_page_not_answering_leaves_the_share_to_decide(self):
+        near = {**self.HEAD, "bundle_bytes": self.NEAR}
+        for error in (collab.urllib.error.URLError("down"), TimeoutError(), ValueError("not JSON"),
+                      OSError("reset"), RuntimeError("anything")):
+            for head, said in ((near, [self.NEAR_LINE]), (self.HEAD, [])):
+                with self.subTest(error=error, head=head["bundle_bytes"]), \
+                        mock.patch.object(collab, "read_site_stamp", side_effect=[head, error]) as read, \
+                        mock.patch.object(collab, "bundle_budget", return_value=self.TODAY):
+                    self.assertEqual(collab.site_near_budget(now=self.NOW), said)
+                    self.assertEqual(read.call_count, 2)
+        # Nor does an answer that is no stamp.
+        for answer in ({}, {"bundle_bytes": "27463283"}):
+            with self.subTest(answer=answer), \
+                    mock.patch.object(collab, "read_site_stamp", side_effect=[near, answer]), \
+                    mock.patch.object(collab, "bundle_budget", return_value=self.TODAY):
+                self.assertEqual(collab.site_near_budget(now=self.NOW), [self.NEAR_LINE])
+
+    def test_a_stamp_given_is_all_that_is_read(self):
+        """Given the newer lane's stamp, no request is made for either."""
+        with mock.patch.object(collab, "read_site_stamp", side_effect=AssertionError("a request")) as read:
+            self.assertEqual(collab.site_near_budget(self.HEAD, self.TODAY, now=self.NOW), [])
+            self.assertEqual(collab.site_near_budget({**self.HEAD, "bundle_bytes": self.NEAR}, self.TODAY,
+                                                     now=self.NOW), [self.NEAR_LINE])
+            self.assertEqual(collab.site_near_budget(self.HEAD, self.TODAY, self.STABLE, self.NOW), [self.LINE])
+        read.assert_not_called()
+
+
+class SiteBehindPaceTests(unittest.TestCase):
+    """`start` says when civvis.ai/test does not follow `main`, by design."""
+
+    WORKFLOW = Path(collab.__file__).resolve().parents[1] / ".github" / "workflows" / "to-test-auto-30.yml"
+    RUNS = (0, {"workflow_runs": [
+        {"id": 49559861001, "event": "schedule", "status": "completed", "conclusion": "success",
+         "created_at": "2026-12-15T21:41:48Z"},
+        {"id": 49558012345, "event": "schedule", "status": "completed", "conclusion": "success",
+         "created_at": "2026-12-15T21:16:55Z"}]})
+    NOW = dt.datetime(2026, 12, 15, 22, 5, tzinfo=dt.timezone.utc)
+    JOBS = (0, {"jobs": [
+        {"id": 141000000001, "name": "gate", "conclusion": "success"},
+        {"id": 141000000002, "name": "publish", "conclusion": "skipped"}]})
+    LINE = ("note: civvis.ai has made 225 deploys this month where its pace allows 154 by now, so /test is "
+            "published only when a change under web/ or beta/, or a promotion, is waiting (and that up to 245). "
+            "A merge that changes neither is on the site with the next one that does: do not wait on /test for "
+            "a merge. `.github/workflows/to-test-auto-30.yml`, at \"Budget\", has the pace and why.")
+    STOPPED = ("note: civvis.ai has made {used} deploys this month where its pace allows 154 by now, and 245 for "
+               "a change to the site, so the half-hourly publish sends nothing, a change under web/ or beta/ "
+               "included, until that second line has passed what was used (it rises by one about every hour and "
+               "a half; a promotion still goes out): do not wait on /test for a merge. "
+               "`.github/workflows/to-test-auto-30.yml`, at \"Budget\", has the pace and why.")
+
+    def setUp(self):
+        # No test here reaches GitHub or the site, and none names a real
+        # repository.
+        for target, name, how in ((collab.urllib.request, "urlopen", {"side_effect": AssertionError("a request")}),
+                                  (collab, "REPOSITORY", {"new": "o/r"})):
+            patched = mock.patch.object(target, name, **how)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    @staticmethod
+    def pace(used, allowed=154, stretch=245):
+        """The line the gate prints, with the day of 2026-12-15."""
+        return (f"deploys used this month: {used}; pace allows: {allowed}; "
+                f"with a site change waiting: {stretch} (day 15/31)")
+
+    @classmethod
+    def log(cls, *printed):
+        """A gate job's log as GitHub serves it: every line stamped, the
+        step's own script echoed in colour (`$used` and all), then what the
+        step printed."""
+        text = cls.WORKFLOW.read_text(encoding="utf-8")
+        begin = text.index("        run: |\n", text.index("Is a scheduled deploy worth it?")) + len("        run: |\n")
+        script = text[begin:text.index("\n  publish:")].splitlines()
+        lines = ["2026-12-15T21:42:26.9183410Z Current runner version: '2.330.0'",
+                 "2026-12-15T21:42:26.9201113Z ##[group]Runner Image",
+                 "2026-12-15T21:42:26.9201920Z Image: ubuntu-24.04",
+                 "2026-12-15T21:42:26.9202301Z ##[endgroup]",
+                 "2026-12-15T21:42:27.4410002Z ##[group]Run set -euo pipefail"]
+        lines += [f"2026-12-15T21:42:27.{4410003 + index:07d}Z \x1b[36;1m{line[10:]}\x1b[0m"
+                  for index, line in enumerate(script)]
+        lines += ["2026-12-15T21:42:27.4419001Z shell: /usr/bin/bash -e {0}",
+                  "2026-12-15T21:42:27.4419002Z env:",
+                  "2026-12-15T21:42:27.4419003Z   GH_TOKEN: ***",
+                  "2026-12-15T21:42:27.4419004Z ##[endgroup]"]
+        lines += [f"2026-12-15T21:42:{30 + index:02d}.1234567Z {said}" for index, said in enumerate(printed)]
+        lines += ["2026-12-15T21:42:41.0817712Z Cleaning up orphan processes"]
+        return "\n".join(lines) + "\n"
+
+    def ask(self, runs=RUNS, jobs=JOBS, log=None, code=0, now=NOW):
+        """`site_behind_pace` against a GitHub that answers the list of runs
+        with `runs`, a run's jobs with `jobs` and a job's log with `log` (and
+        the exit code `code`); an exception given is raised instead. Returns
+        what it said and every request, in order."""
+        log = self.log(self.pace(225), "ahead of the monthly budget; the next half-hour tick will ask again") \
+            if log is None else log
+        asked = []
+
+        def api(path):
+            asked.append(path)
+            answer = jobs if "/jobs?" in path else runs
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        def gh(args, **how):
+            asked.append(" ".join(args))
+            self.assertEqual(how, {"check": False, "timeout": 10.0})
+            if isinstance(log, BaseException):
+                raise log
+            return subprocess.CompletedProcess(args, code, stdout=log, stderr="")
+
+        with mock.patch.object(collab, "gh_api_optional", side_effect=api), \
+                mock.patch.object(collab, "run", side_effect=gh):
+            return collab.site_behind_pace(now), asked
+
+    def test_the_month_of_2026_12_15_is_said_as_it_was(self):
+        self.assertEqual(self.ask(), ([self.LINE], [
+            "repos/o/r/actions/workflows/to-test-auto-30.yml/runs?event=schedule&status=completed&per_page=5",
+            "repos/o/r/actions/runs/49559861001/jobs?per_page=50",
+            "gh api repos/o/r/actions/jobs/141000000001/logs"]))
+
+    def test_within_the_pace_nothing_is_said_after_the_same_three_requests(self):
+        for used in (0, 153):
+            with self.subTest(used=used):
+                lines, asked = self.ask(log=self.log(self.pace(used)))
+                self.assertEqual(lines, [])
+                self.assertEqual(len(asked), 3)
+
+    def test_at_the_pace_a_change_to_the_site_still_goes_out(self):
+        lines, _ = self.ask(log=self.log(self.pace(154)))
+        self.assertEqual(lines, [self.LINE.replace("made 225 deploys", "made 154 deploys")])
+        lines, _ = self.ask(log=self.log(self.pace(244)))
+        self.assertEqual(lines, [self.LINE.replace("made 225 deploys", "made 244 deploys")])
+
+    def test_at_or_past_the_stretch_nothing_goes_out(self):
+        for used in (245, 246, 400):
+            with self.subTest(used=used):
+                lines, _ = self.ask(log=self.log(self.pace(used)))
+                self.assertEqual(lines, [self.STOPPED.format(used=used)])
+
+    def test_the_last_line_printed_is_the_one_read(self):
+        lines, _ = self.ask(log=self.log(self.pace(400), self.pace(153)))
+        self.assertEqual(lines, [])
+        lines, _ = self.ask(log=self.log(self.pace(153), self.pace(400), "ahead of the monthly budget"))
+        self.assertEqual(lines, [self.STOPPED.format(used=400)])
+
+    def test_only_numbers_are_read(self):
+        """The step's own script is in the log too, with `$used` where the
+        numbers go; and the run that cannot count its deploys prints none."""
+        self.assertIn('\x1b[36;1mecho "deploys used this month: $used; pace allows: $allowed; '
+                      'with a site change waiting: $stretch (day $day/$days_in_month)"\x1b[0m', self.log())
+        for printed in ((), ("::warning::could not count this month's deployments; skipping this tick",),
+                        ("deploys used this month: ; pace allows: 154; with a site change waiting: 245 (day 15/31)",),
+                        (self.pace(-300),), (self.pace("225.0"),), (self.pace(225, allowed="1e2"),),
+                        (self.pace(225, allowed=-154),), (self.pace(225, stretch=-245),),
+                        (self.pace(225, stretch="$stretch"),)):
+            with self.subTest(printed=printed):
+                self.assertEqual(self.ask(log=self.log(*printed))[0], [])
+
+    def test_the_newest_run_that_tried_is_the_one_read(self):
+        at = {"created_at": "2026-12-15T21:41:48Z"}
+        runs = (0, {"workflow_runs": [{"id": 905, "conclusion": "cancelled", **at}, {"id": 904, "conclusion": "skipped", **at},
+                                      {"id": 903, "conclusion": "failure", **at}, {"id": 902, "conclusion": "success", **at}]})
+        lines, asked = self.ask(runs=runs)
+        self.assertEqual(lines, [self.LINE])
+        self.assertEqual(asked[1], "repos/o/r/actions/runs/903/jobs?per_page=50")
+        # None that tried is nothing, and nothing more is asked.
+        none = (0, {"workflow_runs": [{"id": 905 - index, "conclusion": conclusion} for index, conclusion in
+                                      enumerate(("cancelled", "skipped", "timed_out", None, "action_required"))]})
+        self.assertEqual(self.ask(runs=none), ([], [
+            "repos/o/r/actions/workflows/to-test-auto-30.yml/runs?event=schedule&status=completed&per_page=5"]))
+
+    def run_begun(self, created_at):
+        run = {"id": 7, "conclusion": "success"}
+        if created_at is not None:
+            run["created_at"] = created_at
+        return (0, {"workflow_runs": [run]})
+
+    def test_a_run_of_these_hours_is_read_and_an_older_one_says_nothing_of_now(self):
+        """The publish runs every half hour. Its newest run being hours old is
+        a publish that has stopped, which is another line's to say."""
+        self.assertEqual(collab.PUBLISH_PACE_HOURS, 3)
+        for begun, read in (("2026-12-15T22:05:00Z", True),      # this minute
+                            ("2026-12-15T19:05:00Z", True),      # three hours to the second
+                            ("2026-12-15T19:04:59Z", False),
+                            ("2026-12-14T22:05:00Z", False),
+                            ("2026-12-15T22:05:01Z", False),     # a run from after now
+                            ("2026-12-15T14:05:00-08:00", True),  # the same moment, said another way
+                            ("2026-12-15T11:04:59-08:00", False)):
+            with self.subTest(begun=begun):
+                lines, asked = self.ask(runs=self.run_begun(begun))
+                self.assertEqual((lines, len(asked)), ([self.LINE], 3) if read else ([], 1))
+
+    def test_a_run_of_last_month_is_not_this_month_s_count(self):
+        """Forty minutes into a month, the newest run that tried can be the
+        last of the month before, and its count is that month's."""
+        early = dt.datetime(2027, 1, 1, 0, 20, tzinfo=dt.timezone.utc)
+        lines, asked = self.ask(runs=self.run_begun("2026-12-31T23:41:00Z"), now=early)
+        self.assertEqual((lines, len(asked)), ([], 1))
+        lines, asked = self.ask(runs=self.run_begun("2027-01-01T00:11:00Z"), now=early)
+        self.assertEqual((lines, len(asked)), ([self.LINE], 3))
+        # The month is UTC's, as the workflow's count is: 16:11 on the 31st in
+        # California is the first of January.
+        lines, _ = self.ask(runs=self.run_begun("2026-12-31T16:11:00-08:00"), now=early)
+        self.assertEqual(lines, [self.LINE])
+        # And a year on, the same month of another year is not this one.
+        late = dt.datetime(2027, 12, 15, 22, 5, tzinfo=dt.timezone.utc)
+        self.assertEqual(self.ask(runs=self.run_begun("2026-12-15T21:41:48Z"), now=late)[0], [])
+
+    def test_a_run_that_does_not_say_when_it_began_is_not_read(self):
+        for begun in (None, "", "yesterday", 20261215, "2026-12-15T21:41:48"):
+            with self.subTest(begun=begun):
+                lines, asked = self.ask(runs=self.run_begun(begun))
+                self.assertEqual((lines, len(asked)), ([], 1))
+
+    def test_a_clock_with_no_zone_is_read_as_utc_and_the_default_is_the_real_one(self):
+        lines, _ = self.ask(now=dt.datetime(2026, 12, 15, 22, 5))
+        self.assertEqual(lines, [self.LINE])
+        # With no clock given it is now: a run of 2020 is long past.
+        self.assertEqual(self.ask(runs=self.run_begun("2020-06-15T21:41:48Z"), now=None), ([], [
+            "repos/o/r/actions/workflows/to-test-auto-30.yml/runs?event=schedule&status=completed&per_page=5"]))
+        recent = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if recent[:7] == dt.datetime.now(dt.timezone.utc).strftime("%Y-%m"):   # not across a month's first minutes
+            self.assertEqual(self.ask(runs=self.run_begun(recent), now=None)[0], [self.LINE])
+
+    def test_the_log_is_waited_for_ten_seconds_and_no_longer(self):
+        self.assertEqual(collab.PUBLISH_LOG_SECONDS, 10.0)
+        # `run` answers a command that did not finish with a failed one.
+        lines, asked = self.ask(code=collab.NO_ANSWER_EXIT, log="")
+        self.assertEqual((lines, len(asked)), ([], 3))
+
+    def test_without_a_gate_that_succeeded_the_log_is_not_asked_for(self):
+        for jobs in ([{"id": 2, "name": "publish", "conclusion": "success"}],
+                     [{"id": 1, "name": "gate", "conclusion": "failure"}],
+                     [{"id": 1, "name": "gate", "conclusion": "skipped"}],
+                     [{"id": 1, "name": "gate", "conclusion": "cancelled"}],
+                     [{"id": 1, "name": "gate", "conclusion": None}],
+                     [{"id": 1, "name": "gate"}],
+                     [{"id": 1, "name": "Gate", "conclusion": "success"}],
+                     [{"id": 1, "name": "deploy / gate", "conclusion": "success"}], []):
+            with self.subTest(jobs=jobs):
+                lines, asked = self.ask(jobs=(0, {"jobs": jobs}))
+                self.assertEqual(lines, [])
+                self.assertEqual(len(asked), 2)
+        # The gate is found wherever it is listed.
+        jobs = (0, {"jobs": [{"id": 2, "name": "publish", "conclusion": "skipped"},
+                             {"id": 1, "name": "gate", "conclusion": "success"}]})
+        lines, asked = self.ask(jobs=jobs)
+        self.assertEqual((lines, asked[2]), ([self.LINE], "gh api repos/o/r/actions/jobs/1/logs"))
+
+    def test_a_log_that_cannot_be_read_says_nothing(self):
+        for log, code in ((None, 1), (None, collab.NO_ANSWER_EXIT), ("", 0), ("\n", 0)):
+            with self.subTest(log=log, code=code):
+                self.assertEqual(self.ask(log=log, code=code)[0], [])
+        lines, asked = self.ask(log=collab.CommandError("`gh` is not installed, or not on this shell's PATH"))
+        self.assertEqual((lines, len(asked)), ([], 3))
+
+        def answered(args, **how):
+            return subprocess.CompletedProcess(args, 0, stdout=None, stderr="")
+
+        with mock.patch.object(collab, "gh_api_optional", side_effect=[self.RUNS, self.JOBS]), \
+                mock.patch.object(collab, "run", side_effect=answered):
+            self.assertEqual(collab.site_behind_pace(), [])
+
+    def test_a_question_github_does_not_answer_is_silence(self):
+        for answer in ((1, None), (1, self.RUNS[1]), (0, None), (0, []), (0, "no"), (0, {}),
+                       (0, {"workflow_runs": None}), (0, {"workflow_runs": "no"}), (0, {"workflow_runs": [None]}),
+                       OSError("no gh"), json.JSONDecodeError("x", "y", 0), collab.CommandError("gh failed")):
+            with self.subTest(runs=answer):
+                lines, asked = self.ask(runs=answer)
+                self.assertEqual((lines, len(asked)), ([], 1))
+        for answer in ((1, None), (1, self.JOBS[1]), (0, None), (0, []), (0, "no"), (0, {}),
+                       (0, {"jobs": "no"}), (0, {"jobs": [None]}), OSError("no gh")):
+            with self.subTest(jobs=answer):
+                lines, asked = self.ask(jobs=answer)
+                self.assertEqual((lines, len(asked)), ([], 2))
+
+    def test_an_id_that_is_not_a_number_is_not_asked_about(self):
+        """Each id goes into the path of the next request."""
+        for ident in (None, "49559861001", "1/../2", True, 4.9e10, [1]):
+            with self.subTest(run=ident):
+                runs = (0, {"workflow_runs": [{"id": ident, "conclusion": "success",
+                                               "created_at": "2026-12-15T21:41:48Z"}]})
+                lines, asked = self.ask(runs=runs)
+                self.assertEqual((lines, len(asked)), ([], 1))
+            with self.subTest(job=ident):
+                jobs = (0, {"jobs": [{"id": ident, "name": "gate", "conclusion": "success"}]})
+                lines, asked = self.ask(jobs=jobs)
+                self.assertEqual((lines, len(asked)), ([], 2))
+        lines, asked = self.ask(runs=(0, {"workflow_runs": [{"conclusion": "success",
+                                                             "created_at": "2026-12-15T21:41:48Z"}]}))
+        self.assertEqual((lines, len(asked)), ([], 1))
+        lines, asked = self.ask(jobs=(0, {"jobs": [{"name": "gate", "conclusion": "success"}]}))
+        self.assertEqual((lines, len(asked)), ([], 2))
+
+    def test_the_workflow_prints_the_line_this_reads(self):
+        self.assertEqual((collab.PUBLISH_WORKFLOW, collab.PUBLISH_GATE_JOB), ("to-test-auto-30.yml", "gate"))
+        text = self.WORKFLOW.read_text(encoding="utf-8")
+        echo = ('echo "deploys used this month: $used; pace allows: $allowed; '
+                'with a site change waiting: $stretch (day $day/$days_in_month)"')
+        self.assertIn(f"\n          {echo}\n", text)
+        # In the gate job's step, and printed with numbers this reads in order.
+        self.assertLess(text.index("\n  gate:\n"), text.index(echo))
+        self.assertLess(text.index(echo), text.index("\n  publish:\n"))
+        self.assertIsNone(collab.PUBLISH_PACE_SAID.search(echo))
+        printed = (echo[len('echo "'):-1].replace("$used", "225").replace("$allowed", "154")
+                   .replace("$stretch", "245").replace("$days_in_month", "31").replace("$day", "15"))
+        self.assertEqual(printed, self.pace(225))
+        self.assertEqual(collab.PUBLISH_PACE_SAID.search(printed).groups(), ("225", "154", "245"))
+
+    def test_the_workflow_has_the_gate_job_and_the_budget_the_note_points_to(self):
+        lines = self.WORKFLOW.read_text(encoding="utf-8").splitlines()
+        after = lines.index("jobs:") + 1
+        end = next((index for index in range(after, len(lines))
+                    if lines[index] and not lines[index].startswith((" ", "#"))), len(lines))
+        self.assertIn("  gate:", lines[after:end])
+        self.assertTrue(any(line.strip().startswith("# Budget:") for line in lines))
 
 
 class ShipSaysAFailingPublishTests(unittest.TestCase):

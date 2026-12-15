@@ -93,6 +93,25 @@ fn adjacent_one_charge_flip_is_taken_on_the_last_major() {
 }
 
 #[test]
+fn keep_the_reserve_and_require_a_clear_banner_through_next_turn() {
+    let (mut g, ai, uid, cid) = fixture();
+    Arc::make_mut(&mut g.observed_majority_religion).insert(2, "Islam".into());
+    assert!(!ai.convert_before_scouting(&mut g, 0, uid, FAITH));
+    Arc::make_mut(&mut g.observed_city_religion_markers).insert(cid);
+    let rows = Arc::make_mut(&mut g.observed_city_faiths)
+        .get_mut(&cid)
+        .unwrap();
+    rows[1].per_turn = 150.0;
+    assert!(!ai.convert_before_scouting(&mut g, 0, uid, FAITH));
+    pressure(&mut g, cid, 1297.0);
+    g.units.get_mut(&uid).unwrap().charges = 1;
+    assert!(!ai.convert_before_scouting(&mut g, 0, uid, FAITH));
+    g.units.get_mut(&uid).unwrap().charges = 3;
+    assert!(ai.convert_before_scouting(&mut g, 0, uid, FAITH));
+    assert_eq!(g.units[&uid].charges, 2);
+}
+
+#[test]
 fn an_adjacent_winnable_fight_still_uses_no_spread_charge() {
     let (mut g, ai, uid, _) = fixture();
     let pos = g

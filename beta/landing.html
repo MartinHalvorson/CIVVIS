@@ -820,7 +820,8 @@
   .fair-elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
   .fair-elo-table .is-cheat { width: 1%; color: var(--muted); text-align: left; }
   .fair-elo-table thead th.is-cheat { width: 5.4em; min-width: 5.4em; white-space: normal; }
-  .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-weight: 700; letter-spacing: 0.5px; white-space: nowrap; }
+  .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-size: 11px; font-weight: 700; letter-spacing: 0; white-space: nowrap; }
+  .fair-elo-table td.is-cheat[title] { cursor: help; }
   /* A player given no bonus says so, a little faint (operator 2026-12-13:
      "add a somewhat faint (none) to the scale of cheating col for strategies
      that don't cheat"). */
@@ -1758,6 +1759,17 @@
     // and the cell says so: "(none)".
     const stars = (n) => "★".repeat(Math.max(0, Number(n) || 0));
     const NONE = "(none)";
+    const CHEAT_STEPS = {
+      0: "Plays under base Prince rules with no AI-only bonuses.",
+      1: "King (1 step): +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP, 1 free era boost, +1 Warrior, +1 Builder.",
+      2: "Emperor (2 steps): +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, 2 free era boosts, +2 Warriors, +1 Builder, +1 Settler.",
+      3: "Immortal (3 steps): +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, 3 free era boosts, +3 Warriors, +2 Builders, +1 Settler.",
+      4: "Deity (4 steps): +32% Science/Culture/Faith, +80% Production/Gold, +4 Combat Strength, +40% unit XP, 4 free era boosts, +4 Warriors, +2 Builders, +2 Settlers.",
+      5: "Lv 9 (5 steps): +40% Science/Culture/Faith, +100% Production/Gold, +5 Combat Strength, +50% unit XP, 5 free era boosts, +5 Warriors, +3 Builders, +2 Settlers.",
+      6: "Lv 10 (6 steps): +48% Science/Culture/Faith, +120% Production/Gold, +6 Combat Strength, +60% unit XP, 6 free era boosts, +6 Warriors, +3 Builders, +3 Settlers.",
+    };
+    const cheatSaid = (r) => "Scale of Cheating " + r.cheat + (r.cheat > 0 ? " (" + stars(r.cheat) + ")" : " (none)")
+      + "\n" + (r.cheat_note || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince."));
     // The column the page opens ranked by: 6P Continents, Diplomatic victory off.
     const OPEN = "continents6_no_diplo";
     const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",
@@ -1885,7 +1897,8 @@
         const name = make("td", "is-ident", r.name);
         if (r.note) name.append(make("small", "", r.note));
         name.title = r.name + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
-          + (r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
+          + (r.cheat_note ? ": " + r.cheat_note
+            : r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
             : ": plays with no bonus") + handed(r);
         row.append(name);
         // Its place on the scale in stars, a star a step: none is no star,
@@ -1893,6 +1906,7 @@
         // who is read the page.
         const cheat = make("td", "is-cheat" + (r.cheat > 0 ? " is-on" : " is-fair"), r.cheat > 0 ? stars(r.cheat) : NONE);
         cheat.setAttribute("aria-label", String(r.cheat));
+        cheat.title = cheatSaid(r);
         row.append(cheat);
         for (const key of columns) {
           const x = rated(r, key);
