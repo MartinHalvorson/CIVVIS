@@ -5892,26 +5892,22 @@ class SiteNearBudgetTests(unittest.TestCase):
                 self.assertIn(f"is at {share} of its budget ({bundle:,} of 28,311,552 bytes", line)
                 self.assertIn(f"), {room}. The publish refuses", line)
 
-    def test_the_engine_is_held_to_the_largest_file_the_host_serves(self):
-        self.assertEqual(collab.PAGES_FILE_LIMIT_BYTES, self.FILE)
-        at = -(-self.FILE * 97 // 100)                    # 25,427,968, and 97% to the byte
-        self.assertEqual(self.said(engine=at - 1), [])
-        self.assertEqual(self.said(engine=17_787_930), [])          # the engine on 2026-12-14: 67.9%
-        line, = self.said(engine=at)
-        self.assertEqual(line, (
-            "note: civvis.ai's engine is at 97.0% of the largest file Cloudflare Pages serves "
-            "(25,427,968 of 26,214,400 bytes at 713828be8). No budget of the repository's moves that "
-            "limit: the engine has to shrink or be served in parts."))
-        # Whatever the bundle's budget is, or whether it could be read.
-        for budget in (self.BUDGET, 10 ** 12, 0, None, -5, "28311552"):
-            with self.subTest(budget=budget), mock.patch.object(collab, "bundle_budget", return_value=None):
-                lines = self.said(engine=at, budget=budget)
-                self.assertEqual([l for l in lines if "engine" in l], [line])
-
-    def test_both_are_said_bundle_first(self):
+    def test_the_engine_is_not_held_to_the_largest_file_the_host_serves(self):
+        """It was, until the site served the engine from its compressed
+        copies and stopped uploading the file (`beta/upload_tree.py`). A
+        note that the engine "has to shrink" is then a note about a limit
+        that is not one, at the start of every task."""
+        self.assertFalse(hasattr(collab, "PAGES_FILE_LIMIT_BYTES"))
+        for engine in (-(-self.FILE * 97 // 100), self.FILE, self.FILE + 1, 40_000_000):
+            with self.subTest(engine=engine):
+                self.assertEqual(self.said(engine=engine), [])
+        # The bundle is still said, and alone.
         lines = self.said(bundle=27_900_000, engine=25_900_000)
-        self.assertEqual([line.split(" is at ")[0] for line in lines],
-                         ["note: civvis.ai's bundle", "note: civvis.ai's engine"])
+        self.assertEqual([line.split(" is at ")[0] for line in lines], ["note: civvis.ai's bundle"])
+        # And what leaves the engine out is there to do it.
+        root = Path(collab.__file__).resolve().parent.parent
+        self.assertIn("run: python3 beta/upload_tree.py site --serve-from-copies",
+                      (root / ".github/workflows/to-test-auto-30.yml").read_text(encoding="utf-8"))
 
     def test_a_stamp_or_a_budget_that_cannot_be_read_says_nothing(self):
         near = 27_900_000

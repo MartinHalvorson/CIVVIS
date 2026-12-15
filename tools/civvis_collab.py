@@ -4575,10 +4575,6 @@ SITE_BUILD_STAMP = "https://civvis.ai/test/build.json"
 BUNDLE_BUDGET_SCRIPT = "beta/publish.sh"
 BUNDLE_SHARE_TO_SAY = 97
 
-#: The largest single file Cloudflare Pages serves. The engine is one file,
-#: and no budget of ours moves this.
-PAGES_FILE_LIMIT_BYTES = 25 * 1024 * 1024
-
 
 def bundle_budget(root: Optional[Path] = None) -> Optional[int]:
     """The bytes `beta/publish.sh` holds a lane's bundle to, as this tree's
@@ -4611,13 +4607,20 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
     task reads it: at the engine's growth of late 2026, about 160 KB a day,
     97% is some five days before the freeze instead of an hour into it.
 
-    Two sizes are read. The bundle against `beta/publish.sh`'s budget, which
-    is ours to move or to make room under (`beta/README.md`, "Weight"). And
-    the engine against the 25 MiB a single file may be on Cloudflare Pages,
-    which is nobody's to move.
+    One size is read: the bundle against `beta/publish.sh`'s budget, which
+    is ours to move or to make room under (`beta/README.md`, "Weight").
 
-    Empty when neither is close, and empty when the site or the script could
-    not be read: a word at the start of a task, never a reason to refuse one.
+    The engine was read too, against the 25 MiB a single file may be on
+    Cloudflare Pages, until 2026-12-15. It is no longer held to that: the
+    site serves the engine from its compressed copies and the file itself is
+    left out of the upload (`beta/upload_tree.py`), so a line here that the
+    engine "has to shrink" would send a task after a limit that is not one.
+    The publish itself fails, by name, on any file it would have to upload
+    that Pages will not take.
+
+    Empty when the bundle is not close, and empty when the site or the script
+    could not be read: a word at the start of a task, never a reason to
+    refuse one.
     """
     try:
         stamp = read_site_stamp() if stamp is None else stamp
@@ -4642,12 +4645,6 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
                 + (f"{left:,} bytes under it" if left >= 0 else f"{-left:,} bytes over it")
                 + ". The publish refuses a bundle over its budget, and nothing merged after that reaches the site. "
                 "`beta/README.md`, \"Weight\", says what the budget counts and where weight was found before.")
-        engine = stamp.get("wasm_bytes")
-        if close(engine, PAGES_FILE_LIMIT_BYTES):
-            lines.append(
-                f"note: civvis.ai's engine is at {share(engine, PAGES_FILE_LIMIT_BYTES)} of the largest "
-                f"file Cloudflare Pages serves ({engine:,} of {PAGES_FILE_LIMIT_BYTES:,} bytes at {at}). "
-                "No budget of the repository's moves that limit: the engine has to shrink or be served in parts.")
         return lines
     except Exception:  # whatever the site answered, a task still starts
         return []
