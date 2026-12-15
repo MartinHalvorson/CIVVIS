@@ -367,6 +367,78 @@ class StrangersTests(Lane):
         self.assertIn("assets/app.js asks for assets/atlas.webp by ", self.lines()[0])
 
 
+class AskedForTests(Lane):
+    """What a visit asks a lane for by version: each address, as a cache
+    knows it. `beta/live_check.py` asks the live site for these."""
+
+    def asked(self, apart=()):
+        return held_versions.asked_for(self.lane, held_versions.held(self.lane), apart)
+
+    def test_each_address_once_in_order_with_the_version_as_written(self):
+        self.put("assets/app.js", b"app")
+        self.put("assets/art.webp", b"art")
+        self.put("index.html", ('<script src="assets/app.js?v=%s"></script><img src="assets/art.webp?v=%s">'
+                                '<img src="assets/art.webp?v=%s">' % (sha(b"app"), sha(b"art"), sha(b"art"))).encode())
+        self.put("about.html", ('<script src="assets/app.js?v=%s"></script>' % sha(b"app")).encode())
+        self.assertEqual(self.asked(), [("assets/app.js", sha(b"app")), ("assets/art.webp", sha(b"art"))])
+
+    def test_an_address_is_its_version_too(self):
+        # Sixteen digits and sixty-four are two addresses to a cache.
+        self.put("assets/bank.json.gz", b"bank")
+        self.put("index.html", ('<a href="assets/bank.json.gz?v=%s"></a><a href="assets/bank.json.gz?v=%s"></a>'
+                                % (sha(b"bank"), sha(b"bank")[:16])).encode())
+        self.assertEqual(self.asked(), [("assets/bank.json.gz", sha(b"bank")[:16]), ("assets/bank.json.gz", sha(b"bank"))])
+
+    def test_a_version_the_lane_does_not_hold_is_not_asked_for(self):
+        self.put("assets/app.js", b"app")
+        self.put("index.html", ('<script src="assets/app.js?v=%s"></script><script src="assets/gone.js?v=%s"></script>'
+                                % (sha(b"older"), sha(b"gone"))).encode())
+        self.assertEqual(self.asked(), [])
+        self.assertEqual(len(held_versions.strangers(self.lane, held_versions.held(self.lane))), 2)
+
+    def test_the_address_is_where_the_file_is(self):
+        # Named from the page's own folder, from the lane's root by a
+        # script, and from home/ by a script the landing page loads.
+        self.put("charts/general/assets/figure.png", b"figure")
+        self.put("charts/general/index.html", ('<img src="assets/figure.png?v=%s">' % sha(b"figure")).encode())
+        self.put("assets/atlas.webp", b"atlas")
+        self.put("home/assets/sim.webp", b"sim")
+        self.put("assets/landing.js", ('const a = "assets/atlas.webp?v=%s", b = "assets/sim.webp?v=%s";'
+                                       % (sha(b"atlas"), sha(b"sim"))).encode())
+        landing = (self.lane / "assets" / "landing.js").read_bytes()
+        self.put("home/index.html", ('<script src="../assets/landing.js?v=%s"></script>' % sha(landing)).encode())
+        self.assertEqual(self.asked(), [("assets/atlas.webp", sha(b"atlas")), ("assets/landing.js", sha(landing)),
+                                        ("charts/general/assets/figure.png", sha(b"figure")), ("home/assets/sim.webp", sha(b"sim"))])
+
+    def test_a_folder_that_is_another_lane_is_no_part_of_this_one(self):
+        # The tree a publish uploads has the head lane as a folder of the
+        # stable one: its pages are not read as this lane's, and its files
+        # are not this lane's to be asked for.
+        self.put("assets/app.js", b"app")
+        self.put("assets/new.js", b"new")
+        self.put("index.html", ('<script src="assets/app.js?v=%s"></script><script src="test/assets/only.js?v=%s"></script>'
+                                % (sha(b"app"), sha(b"only"))).encode())
+        self.put("test/assets/only.js", b"only")
+        self.put("test/index.html", ('<script src="../assets/new.js?v=%s"></script><script src="assets/only.js?v=%s"></script>'
+                                     % (sha(b"new"), sha(b"only"))).encode())
+        self.assertEqual(self.asked(), [("assets/app.js", sha(b"app")), ("assets/new.js", sha(b"new")),
+                                        ("test/assets/only.js", sha(b"only"))])
+        self.assertEqual(self.asked(apart=["test"]), [("assets/app.js", sha(b"app"))])
+        self.assertEqual(self.asked(apart=["tes"]), self.asked())
+        # A file named like the folder is a file.
+        self.put("test.js", b"t")
+        self.put("about.html", ('<script src="test.js?v=%s"></script>' % sha(b"t")).encode())
+        self.assertIn(("test.js", sha(b"t")), self.asked(apart=["test"]))
+
+    def test_what_a_reference_is_read_as(self):
+        self.put("assets/app.js", b"app")
+        self.put("home/index.html", ('<script src="../assets/app.js?v=%s"></script><script src="../assets/app.js?v=%s"></script>'
+                                     % (sha(b"app"), sha(b"app"))).encode())
+        self.assertEqual(list(held_versions.references(self.lane)),
+                         [("home/index.html", "../assets/app.js", sha(b"app"), ["assets/app.js", "assets/app.js"])])
+        self.assertEqual(list(held_versions.references(self.lane, ["home"])), [])
+
+
 class WhenItIsWrittenTests(unittest.TestCase):
     """`beta/publish.sh` writes the list when no file it names changes again."""
 

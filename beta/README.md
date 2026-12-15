@@ -917,6 +917,20 @@ So the list is not something a publish fails for. Where it cannot be
 written the lane gets an empty one, since a lane with no file there would
 be read the one Pages kept of the lane before.
 
+The engines are two of some fifty files a visit asks for by version, and
+the check of the live site now asks for the rest as well: every address a
+page or script of a lane names by the version the lane holds (the same
+`versions.json`, read from the tree that was uploaded), as a browser asks,
+reading brotli. Each answer has to be the bytes its version names. Bytes
+that are not, at two askings twenty seconds apart, fail the run by name, as
+a wrong engine does; and where such an answer was also told to be kept for
+a year, the line says a cache holds it. The right bytes told anything less
+than a year are a warning, since that is a slower visit and not a wrong
+one. Last, each lane is asked for its `shim.js` by a version it does not
+hold, made of the run's own stamp: an answer told to be kept for a year
+fails the run, because that is the rule above not in force on the site
+itself, whatever the Worker's tests say of the Worker.
+
 `upload_tree.py` is what leaves the engine out. The publish runs it on the
 assembled site after the checks and before the upload. It takes the engine
 out of `/test` every time, so that serving from copies is how a lane is
