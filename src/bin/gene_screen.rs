@@ -3190,8 +3190,10 @@ struct Profile {
     /// handicap (`GameOptions::handicap_exempt`) and only the rival chairs
     /// play with it.
     handicap_rivals: bool,
-    /// ⭐ `--journal SEED[,SEED]`: the seeds whose measured seats record their
-    /// reasoning journal (`think!`), written to `<out>.journal.<seed>.txt`.
+    /// ⭐ `--journal SEED[,SEED]`: the seeds whose measured seats, and the
+    /// seat `--live-genome` pins, record their reasoning journal (`think!`:
+    /// strategy, military, diplomacy, research and city decisions), written
+    /// to `<out>.journal.<seed>.txt`.
     /// Empty records nothing, and recording changes no decision.
     journal_seeds: BTreeSet<u64>,
     /// The `--out` path the journal files are named after.
@@ -3369,7 +3371,7 @@ fn drain_journal(journal: &Journal, cursor: u64, lines: &mut Vec<String>) -> u64
     for thought in delta.thoughts {
         if !matches!(
             thought.topic,
-            Topic::Strategy | Topic::Military | Topic::Diplomacy | Topic::Research
+            Topic::Strategy | Topic::Military | Topic::Diplomacy | Topic::Research | Topic::Cities
         ) || thought.level > Level::Decision
         {
             continue;
@@ -3592,15 +3594,16 @@ fn play_game_with_target(
             ai.set_view_yields(mode);
         }
     }
-    // ⭐ `--journal`: one shared log for this game's measured seats, drained
-    // every turn so the ring (`reasoning::RING_CAPACITY`) never drops a turn.
+    // ⭐ `--journal`: one shared log for this game's measured seats and the
+    // seat `--live-genome` pins (every seat but a rival chair), drained every
+    // turn so the ring (`reasoning::RING_CAPACITY`) never drops a turn.
     let journal = profile
         .journal_seeds
         .contains(&seed)
         .then(Journal::recording);
     if let Some(journal) = &journal {
         for (index, &pid) in majors.iter().enumerate() {
-            if pinned.get(index).copied().flatten().is_none() && rival_chair(index).is_none() {
+            if rival_chair(index).is_none() {
                 ais[pid].attach_journal(journal.handle());
             }
         }
@@ -8676,7 +8679,8 @@ fn usage() -> ! {
          the rival trajectories: [--trace] writes every major's economy (cities, population, yields, tourism, \
          tourists, techs, civics, wonders, districts) at turns 10..100 by tens, 125, 150, 175, 200, 225 onto its \
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
-         measured-seat reasoning (strategy, war, diplomacy and research decisions) to <out>.journal.<seed>.txt\n       \
+         measured and pinned seats' reasoning (strategy, war, diplomacy, research and city decisions) to \
+         <out>.journal.<seed>.txt\n       \
          [--replay-game INDEX] runs only the zero-based game in the original --games N --start-seed S batch. \
          Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \
@@ -9037,8 +9041,9 @@ fn main() {
     // city curve. Opt-in, for absolute-rate reads of genes that do not change
     // expansion: it masks any gene that does.
     let seat_pace = present(&args, "--seat-pace");
-    // ⭐ `--journal SEED[,SEED]`: the measured seats of these seeds write their
-    // reasoning journal beside the rows. Diagnostic only: no row changes.
+    // ⭐ `--journal SEED[,SEED]`: the measured seats of these seeds, and the
+    // seat `--live-genome` pins, write their reasoning journal beside the
+    // rows. Diagnostic only: no row changes.
     let journal_seeds: BTreeSet<u64> = text(&args, "--journal")
         .map(|spec| {
             spec.split(',')

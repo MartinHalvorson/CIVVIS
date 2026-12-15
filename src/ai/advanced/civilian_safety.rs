@@ -257,6 +257,7 @@ enum RaiderReach {
 struct Raider {
     pos: Pos,
     sea: bool,
+    newly_hidden: bool,
     reach: RaiderReach,
     /// Optional geometric land-only capture floor on a non-sphere, non-Mobius
     /// map with canonical origin: exact equivalent of unioning
@@ -336,6 +337,14 @@ impl BarbarianReach {
         self.raiders
             .iter()
             .any(|raider| Self::raider_covers(g, raider, pos))
+    }
+
+    /// Take an extra look during the first two turns out of sight. Older
+    /// sightings still cover the normal routing window.
+    pub(super) fn covers_from_fog(&self, g: &Game, pos: Pos) -> bool {
+        self.raiders
+            .iter()
+            .any(|raider| raider.newly_hidden && Self::raider_covers(g, raider, pos))
     }
 
     pub(super) fn raiders_covering(&self, g: &Game, pos: Pos) -> usize {
@@ -776,6 +785,7 @@ impl AdvancedAi {
                 raiders.push(Raider {
                     pos: from,
                     sea,
+                    newly_hidden: !seen_now && pad <= 2,
                     reach,
                     land_floor_radius,
                 });
