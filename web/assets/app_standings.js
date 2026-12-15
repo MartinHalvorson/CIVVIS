@@ -271,9 +271,15 @@ function setTextIfChanged(el, text, title) {
 // victory tracker (`responsiveTypeMutationObserver` in app.js). Record each
 // Text node's last fitted value in a WeakMap (seeded by `patchHudChildren`
 // before its first write) so the observer needs no `characterDataOldValue`.
-const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time]";
+const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time], .diplomacy-rank, .diplomacy-elo-value, .diplomacy-elo-delta-value, .diplomacy-expected span";
 const TABULAR_HUD_NUMBER = /^[\s+\-\u2212]?\d[\d.,:/% ]*$/;
 const tabularHudLastValue = new WeakMap();
+function hudTextSameTabularShape(prev, next) {
+  if (typeof prev !== "string" || typeof next !== "string") return false;
+  if (next === prev) return true;
+  if (!TABULAR_HUD_NUMBER.test(prev) || !TABULAR_HUD_NUMBER.test(next)) return false;
+  return prev.replace(/\d/g, "0") === next.replace(/\d/g, "0");
+}
 function noteHudTextBeforeWrite(node) {
   if (node && typeof node.nodeValue === "string" && !tabularHudLastValue.has(node)) {
     tabularHudLastValue.set(node, node.nodeValue);
@@ -287,10 +293,7 @@ function hudNumericTickKeepsShape(record) {
   const next = target.nodeValue;
   const prev = record.oldValue ?? tabularHudLastValue.get(target);
   if (typeof next === "string") tabularHudLastValue.set(target, next);
-  if (typeof prev !== "string" || typeof next !== "string") return false;
-  if (next === prev) return true;
-  if (!TABULAR_HUD_NUMBER.test(prev) || !TABULAR_HUD_NUMBER.test(next)) return false;
-  return prev.replace(/\d/g, "0") === next.replace(/\d/g, "0");
+  return hudTextSameTabularShape(prev, next);
 }
 
 // A paused poll that returns the exact same unchanged world snapshot owes no

@@ -3748,10 +3748,12 @@ function responsiveFitBox(element) {
 
 function responsiveFitHolds(element, rule) {
   const fit = responsiveTypeFits.get(element);
-  return Boolean(fit) && fit.rule === rule && fit.text === element.textContent &&
-    fit.look === element.className && fit.css === element.style.fontSize &&
-    fit.clipped === (element.dataset.fitClipped === "true") &&
-    fit.box === responsiveFitBox(element);
+  if (!fit || fit.rule !== rule || fit.look !== element.className ||
+      fit.css !== element.style.fontSize || fit.clipped !== (element.dataset.fitClipped === "true")) return false;
+  const text = element.textContent;
+  if (fit.text !== text && !(typeof TABULAR_HUD_SELECTOR === "string" && typeof hudTextSameTabularShape === "function" &&
+      element.matches?.(TABULAR_HUD_SELECTOR) && hudTextSameTabularShape(fit.text, text))) return false;
+  return fit.box === responsiveFitBox(element);
 }
 
 // A column fitted `together` has one size, so one cell of it going stale puts
@@ -3854,41 +3856,32 @@ function responsiveFit(elements, targets) {
 
 function fitResponsiveType() {
   responsiveTypeFrame = 0;
-  const now = performance.now();
-  const wholeEvery = typeof leanEffects === "function" && leanEffects()
-    ? RESPONSIVE_TYPE_WHOLE_EVERY_MS * 3 : RESPONSIVE_TYPE_WHOLE_EVERY_MS;
-  const targets = new Map(), whole = new Set();
+  const now = performance.now(), lean = typeof leanEffects === "function" && leanEffects();
+  const wholeEvery = lean ? RESPONSIVE_TYPE_WHOLE_EVERY_MS * 3 : RESPONSIVE_TYPE_WHOLE_EVERY_MS;
+  const settleDelay = lean ? RESPONSIVE_TYPE_SETTLE_MS * 3 : RESPONSIVE_TYPE_SETTLE_MS;
+  const targets = new Map(), whole = new Set(), rootOf = new Map();
   for (const root of responsiveTypeRoots) {
     if (!root.isConnected) continue;
     const fromNothing = responsiveTypeWholeRoots.has(root) ||
       now - (responsiveTypeWholeAt.get(root) ?? -Infinity) >= wholeEvery;
-    if (fromNothing) {
-      responsiveTypeWholeAt.set(root, now);
-      responsiveTypeSettling.delete(root);
-    } else {
-      responsiveTypeSettling.add(root);
-    }
+    if (fromNothing) { responsiveTypeWholeAt.set(root, now); responsiveTypeSettling.delete(root); }
     for (const [element, rule] of responsiveTextTargets(root)) {
-      targets.set(element, rule);
+      targets.set(element, rule); rootOf.set(element, root);
       if (fromNothing) whole.add(element);
     }
   }
-  responsiveTypeRoots.clear();
-  responsiveTypeWholeRoots.clear();
-  // Reads only until the first fit, so the one layout they ask for is the one
-  // the changed content owed the page anyway.
+  responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear();
   let stale = [];
-  for (const [element, rule] of targets)
-    if (whole.has(element) || !responsiveFitHolds(element, rule)) stale.push(element);
-  // A fit can move the boxes beside it, so with every size written the boxes
-  // are read back: a fresh fit records what it left, and a kept one whose room
-  // changed under it is fitted in turn. Three rounds bound a layout that will
-  // not settle; anything still moving then is fitted on the next pass.
+  for (const [element, rule] of targets) {
+    if (whole.has(element) || !responsiveFitHolds(element, rule)) {
+      stale.push(element);
+      if (!whole.has(element)) { const r = rootOf.get(element); if (r) responsiveTypeSettling.add(r); }
+    }
+  }
   for (let round = 0; stale.length && round < 3; round++) {
     stale = responsiveFitWithColumns(stale, targets);
     responsiveFit(stale, targets);
-    const fresh = new Set(stale);
-    stale = [];
+    const fresh = new Set(stale); stale = [];
     for (const element of targets.keys()) {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
@@ -3899,7 +3892,7 @@ function fitResponsiveType() {
   }
   if (responsiveTypeSettling.size) {
     clearTimeout(responsiveTypeSettleTimer);
-    responsiveTypeSettleTimer = setTimeout(settleResponsiveType, RESPONSIVE_TYPE_SETTLE_MS);
+    responsiveTypeSettleTimer = setTimeout(settleResponsiveType, settleDelay);
   }
 }
 
@@ -12147,7 +12140,8 @@ function contextDeviceScale(context) {
 function cacheWorldWonderSprite(key, canvas) {
   WORLD_WONDER_SPRITE_CACHE.set(key, canvas);
   worldWonderSpritePixels += canvas.width * canvas.height;
-  while (worldWonderSpritePixels > WORLD_WONDER_SPRITE_PIXEL_BUDGET &&
+  const lean = typeof leanEffects === "function" && leanEffects();
+  while (worldWonderSpritePixels > WORLD_WONDER_SPRITE_PIXEL_BUDGET / (lean ? 3 : 1) &&
          WORLD_WONDER_SPRITE_CACHE.size > 1) {
     // Map iterates in insertion order and a hit reinserts, so the front entry
     // is the least recently used one.
@@ -16504,8 +16498,10 @@ function planetGpuMapPaintMark(marks, item, context, x0, y0) {
 function planetGpuMapMarkDetail(map) {
   const zoom = [RES_BADGE_DETAIL_SCALE, RES_WORD_LABEL_SCALE, WORLD_WONDER_LABEL_SCALE]
     .map(step => cam.scale >= step ? 1 : 0).join("") + (FINE() ? 1 : 0);
-  if (map.markRoll === undefined ||
-      (Math.abs(cam.rot - map.markRoll) > .1 && !(dragState || touchGesture || cameraFlight)))
+  const rollGap = typeof leanEffects === "function" && leanEffects() ? .6 : .1;
+  const rollDiff = map.markRoll === undefined ? Infinity
+    : Math.abs(Math.atan2(Math.sin(cam.rot - map.markRoll), Math.cos(cam.rot - map.markRoll)));
+  if (rollDiff > rollGap && !(dragState || touchGesture || cameraFlight))
     map.markRoll = cam.rot;
   return zoom + "/" + map.markRoll;
 }
@@ -24116,16 +24112,11 @@ function drawPlanetEmpireLabels(context, camera, scale, radius, centerX, centerY
       label.at = [x / length, y / length, z / length];
       if (planetSpotNearness(label.at, label.target) > 1 - 1e-8) label.at = label.target;
     }
-    const sprite = planetEmpireLabelSprite(label.name, jerseyLanes(label.owner)[1], type);
     const point = planetProject(label.at, camera, scale, centerX, centerY);
-    // The limb takes a name by its position alone, so it leaves and returns at
-    // the same place on every turn of the world.
     const limb = Math.max(0, Math.min(1, (point.z - .12) / .16));
-    let wanted = !label.gone;
+    let wanted = !label.gone, sprite = null;
     if (wanted && limb > 0) {
-      // Biggest territory first. A name showing is let overlap a little before
-      // it gives way and a hidden one needs clear room to return, so two names
-      // converging on the limb settle once instead of trading places.
+      sprite = planetEmpireLabelSprite(label.name, jerseyLanes(label.owner)[1], type);
       const spare = label.shown ? -2 : 5;
       const halfWidth = sprite.textWidth * shrink / 2 + 5, halfHeight = size / 2 + 4;
       const box = {left:point.x - halfWidth, right:point.x + halfWidth,
@@ -24142,6 +24133,7 @@ function drawPlanetEmpireLabels(context, camera, scale, radius, centerX, centerY
     if (label.at !== label.target || label.alpha !== goal) store.settling = true;
     const alpha = zoomFade * limb * label.alpha;
     if (alpha <= 0) continue;
+    sprite ||= planetEmpireLabelSprite(label.name, jerseyLanes(label.owner)[1], type);
     const width = sprite.width * shrink, height = sprite.height * shrink;
     context.globalAlpha = alpha;
     context.drawImage(sprite.canvas, point.x - width / 2, point.y - height / 2, width, height);
