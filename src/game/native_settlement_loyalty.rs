@@ -11,12 +11,28 @@ use crate::shared_sort::SharedSort;
 use crate::Pos;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
+
+const HEX_DIST_9: [[u8; 19]; 19] = {
+    let mut table = [[0u8; 19]; 19];
+    let mut dr: i32 = -9;
+    while dr <= 9 {
+        let mut dq: i32 = -9;
+        while dq <= 9 {
+            let d = (dq.abs() + dr.abs() + (dq + dr).abs()) >> 1;
+            table[(dr + 9) as usize][(dq + 9) as usize] = d as u8;
+            dq += 1;
+        }
+        dr += 1;
+    }
+    table
+};
 
 #[derive(Default)]
 struct LensScratch {
     gen: u32,
     eligible_gen: Vec<u32>,
+    eligible_order: Vec<(u32, Pos)>,
     row_min_col: Vec<i32>,
     row_max_col: Vec<i32>,
     felt_domestic: Vec<f64>,
@@ -166,10 +182,22 @@ impl Game {
         })
     }
 
-    /// Stamp covering every input read by [`Self::board_settler_lens`] for
-    /// `pid`, or `None` when live-mirror palace overrides are present. Used
-    /// within one turn to reuse the computed lens across unchanged replan
-    /// frames.
+    #[inline]
+    pub(crate) fn settler_lens_audit_enabled() -> bool {
+        static ENABLED: OnceLock<bool> = OnceLock::new();
+        *ENABLED.get_or_init(|| {
+            std::env::var("CIVVIS_LENS_AUDIT")
+                .ok()
+                .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "TRUE"))
+        })
+    }
+
+    /// Stamp covering every non-tile input read by [`Self::board_settler_lens`]
+    /// for `pid`, or `None` when live-mirror palace overrides are present.
+    /// Tile passability mutations are validated separately via
+    /// [`Self::settler_lens_tiles_unchanged`] so unrelated tile writes (farms,
+    /// mines, chops, border expansion) and non-loyalty city mutations do not
+    /// force a full lens recomputation.
     pub(crate) fn settler_lens_stamp(&self, pid: usize) -> Option<u64> {
         if !self.observed_city_palaces.is_empty() {
             return None;
@@ -181,9 +209,9 @@ impl Game {
         };
         mix(pid as u64);
         mix(self.turn as u64);
-        mix(self.cities.generation());
-        mix(self.map.tiles.epoch());
-        mix(self.map.tiles.write_chain());
+        mix(self.map.width as u64);
+        mix(self.map.height as u64);
+        mix(self.map.tiles.len() as u64);
         let explored = &self.players[pid].explored;
         mix(explored.len() as u64);
         if let Some(&first) = explored.iter().next() {
@@ -211,7 +239,75 @@ impl Game {
                 mix((partner as u64) ^ ((alliance.ends as u64) << 32));
             }
         }
+        for city in self.cities.values() {
+            let owner = &self.players[city.owner];
+            if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+                continue;
+            }
+            let is_palace = city.is_capital && city.original_owner == city.owner;
+            let proj_bits = if matches!(city.queue.first(), Some(super::Item::Project { .. })) {
+                self.city_active_project_effect(city, "citizen_loyalty_pressure")
+                    .to_bits()
+            } else {
+                0
+            };
+            mix((u64::from(city.id) << 32) | (city.owner as u64));
+            mix((u64::from(city.pos.0 as u32) << 32) | u64::from(city.pos.1 as u32));
+            mix((u64::from(city.pop as u32) << 1) | u64::from(is_palace));
+            if proj_bits != 0 {
+                mix(proj_bits);
+            }
+        }
         Some(h)
+    }
+
+    /// Whether every tile written since `since_write_chain` still has the exact
+    /// same passable-land eligibility for `pid` as recorded in `cached`.
+    pub(crate) fn settler_lens_tiles_unchanged(
+        &self,
+        pid: usize,
+        since_write_chain: u64,
+        cached: &NativeSettlementPressure,
+    ) -> bool {
+        if self.map.tiles.write_chain() == since_write_chain {
+            return true;
+        }
+        let Some(written) = self.map.tiles.writes_since(since_write_chain) else {
+            return false;
+        };
+        if written.is_empty() {
+            return true;
+        }
+        let explored = &self.players[pid].explored;
+        let cached_flags = TerrainFlagsTable::get(&self.rules);
+        let terrain_flags = &cached_flags.terrain_flags;
+        let impassable_feature = &cached_flags.impassable_feature;
+        for pos in written {
+            let now_eligible = explored.contains(&pos)
+                && self.map.get(pos).is_some_and(|tile| {
+                    let tf = terrain_flags
+                        .get(tile.terrain.id() as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    tf & LENS_T_WATER == 0
+                        && !tile.feature.is_some_and(|f| {
+                            impassable_feature
+                                .get(f.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                        })
+                        && if tf & LENS_T_UNKNOWN != 0 {
+                            tile.assumed_traversable
+                        } else {
+                            tf & LENS_T_PASSABLE != 0
+                        }
+                });
+            let was_in_lens = cached.plots.binary_search_by_key(&pos, |&(p, _)| p).is_ok();
+            if now_eligible != was_in_lens {
+                return false;
+            }
+        }
+        true
     }
 
     pub(crate) fn board_settler_lens(&self, pid: usize) -> NativeSettlementPressure {
@@ -248,14 +344,14 @@ impl Game {
             }
         }
         let eligible_gen = &mut scratch.eligible_gen;
+        let eligible_order = &mut scratch.eligible_order;
+        eligible_order.clear();
         let felt_domestic = &mut scratch.felt_domestic;
         let felt_foreign = &mut scratch.felt_foreign;
         let row_min_col = &mut scratch.row_min_col;
         let row_max_col = &mut scratch.row_max_col;
         let mut min_eligible_row = map_height;
         let mut max_eligible_row = -1i32;
-        let mut min_eligible_idx = tile_count;
-        let mut max_eligible_idx = 0usize;
         let mut any_eligible = false;
         let mut has_off_grid = false;
         {
@@ -286,14 +382,9 @@ impl Game {
                             eligible_gen[index] = cur_gen;
                             felt_domestic[index] = 0.0;
                             felt_foreign[index] = 0.0;
+                            eligible_order.push((index as u32, tile.pos));
                         }
                         any_eligible = true;
-                        if index < min_eligible_idx {
-                            min_eligible_idx = index;
-                        }
-                        if index > max_eligible_idx {
-                            max_eligible_idx = index;
-                        }
                         if dense {
                             let row = pos.1 as usize;
                             let col = pos.0 + (pos.1 >> 1);
@@ -337,6 +428,10 @@ impl Game {
             || (is_cylinder && map_width > 18);
         let slots = self.map.tiles.slot_slice();
         for source in self.cities.values() {
+            let owner = &self.players[source.owner];
+            if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+                continue;
+            }
             let dense_direct = flat_direct && dense && self.map.folded(source.pos) == source.pos;
             if dense_direct
                 && (source.pos.1 + 9 < min_eligible_row || source.pos.1 - 9 > max_eligible_row)
@@ -369,7 +464,7 @@ impl Game {
                     let col_base = center.0 + ((center.1 + dr) >> 1);
                     let dq_lo = (-9i32).max(-dr - 9);
                     let dq_hi = 9i32.min(-dr + 9);
-                    let abs_dr = dr.abs();
+                    let dist_row = &HEX_DIST_9[(dr + 9) as usize];
                     if col_base + dq_lo >= 0 && col_base + dq_hi < map_width {
                         let clamped_lo = dq_lo.max(r_min - col_base);
                         let clamped_hi = dq_hi.min(r_max - col_base);
@@ -379,7 +474,7 @@ impl Game {
                             if eligible_gen[index] != cur_gen {
                                 continue;
                             }
-                            let distance = ((dq.abs() + abs_dr + (dq + dr).abs()) >> 1) as usize;
+                            let distance = dist_row[(dq + 9) as usize] as usize;
                             felt_side[index] += by_dist[distance];
                         }
                     } else {
@@ -403,7 +498,7 @@ impl Game {
                             if eligible_gen[index] != cur_gen {
                                 continue;
                             }
-                            let distance = ((dq.abs() + abs_dr + (dq + dr).abs()) >> 1) as usize;
+                            let distance = dist_row[(dq + 9) as usize] as usize;
                             felt_side[index] += by_dist[distance];
                         }
                     }
@@ -475,23 +570,22 @@ impl Game {
         }
         // The new city's own first Citizen, at distance zero.
         let first_citizen = 10.0 * self.citizen_age_factor(pid);
-        let mut plots: Vec<(Pos, f64)> = Vec::with_capacity(explored.len().min(tile_count));
+        let mut plots: Vec<(Pos, f64)> = if !has_off_grid {
+            Vec::with_capacity(scratch.eligible_order.len())
+        } else {
+            Vec::with_capacity(explored.len().min(tile_count))
+        };
         if !has_off_grid {
-            if any_eligible {
-                for (offset, tile) in tiles[min_eligible_idx..=max_eligible_idx]
-                    .iter()
-                    .enumerate()
-                {
-                    let index = min_eligible_idx + offset;
-                    if eligible_gen[index] != cur_gen {
-                        continue;
-                    }
-                    let (domestic, foreign) = (felt_domestic[index], felt_foreign[index]);
-                    let domestic = domestic + first_citizen;
-                    let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
-                        .clamp(-20.0, 20.0);
-                    plots.push((tile.pos, pressure));
-                }
+            for &(index_u32, pos) in &scratch.eligible_order {
+                let index = index_u32 as usize;
+                let (domestic, foreign) = (felt_domestic[index], felt_foreign[index]);
+                let domestic = domestic + first_citizen;
+                let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
+                    .clamp(-20.0, 20.0);
+                plots.push((pos, pressure));
+            }
+            if plots.windows(2).any(|w| w[0].0 > w[1].0) {
+                plots.sort_by_key_shared(|(pos, _)| *pos);
             }
         } else {
             for (index, tile) in tiles.iter().enumerate() {
@@ -514,9 +608,9 @@ impl Game {
                     .clamp(-20.0, 20.0);
                 plots.push((tile.pos, pressure));
             }
-        }
-        if plots.windows(2).any(|w| w[0].0 > w[1].0) {
-            plots.sort_by_key_shared(|(pos, _)| *pos);
+            if plots.windows(2).any(|w| w[0].0 > w[1].0) {
+                plots.sort_by_key_shared(|(pos, _)| *pos);
+            }
         }
         LENS_SCRATCH.with(|cell| *cell.borrow_mut() = scratch);
         NativeSettlementPressure {

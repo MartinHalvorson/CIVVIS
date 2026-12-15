@@ -413,12 +413,21 @@ the setting is on this command and nowhere else. Use the one command for the
 whole of a task, with a test filter after it while iterating: a build with a
 different setting is a second build from nothing.
 
-While you work on a file you do not need every test built to run that file's:
+While you work you do not need every test built to run the ones your change
+is nearest to:
 
 ```bash
+python3 tools/harness_share.py --changed
 python3 tools/harness_share.py --only src/game/city.rs src/game/city
 python3 tools/harness_share.py --only src/ai/advanced/tests/settling_tests.rs -- cargo test --profile ci --locked --lib settle
 ```
+
+`--changed` is the one to run before a push: the tests in every file of the
+library your branch changed (committed or not), and the small test modules
+beside those files. From 12-09 to 12-15 the gate failed on a unit test 70
+times; in 39 of them a failing test was in a file the pull request itself
+had changed, a test nobody had run. `--changed` would have built it, and a
+median of 68 tests with it. `--only` is for the files you name.
 
 `cargo test` builds all eleven thousand unit tests into one binary before it
 runs the one you asked for, and a test harness is compiled like a program:
@@ -435,7 +444,11 @@ beside its other work can hold these, so what a test says need not wait for
 a push and a gate.
 
 A file is that file and a directory is every file under it; with no command
-it runs the gate's. It builds into `target/harness-share` and nowhere else,
+it runs the gate's. After the first build the next is short, because the
+`ci` profile builds incrementally on your own machine: on a 16 GB laptop the
+tests of `settling_tests.rs` took 96 s from nothing, 26 s after a changed
+line in the test file and 52 s after one in a source file it reaches. It
+builds into `target/harness-share` and nowhere else,
 and the tool's own account says why that matters. It rewrites the working
 tree while it builds and puts it back: a file you change in that time keeps
 your change, and if the process is killed outright,

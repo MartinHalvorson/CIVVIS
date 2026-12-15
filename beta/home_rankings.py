@@ -605,6 +605,57 @@ def benchmark(source: pathlib.Path) -> dict | None:
     return {**rates, "rungs": {str(level): CIV6_RUNGS[level - 1].title() for level in research_page.RATE_LEVELS}}
 
 
+#: Tournaments' slot for our win rate against each AI mod, under the
+#: Firaxis benchmark.
+MOD_BENCHMARK_SLOT = re.compile(
+    r'(<script type="application/json" id="mod-benchmark">)(.*?)(</script>)', re.S
+)
+
+
+def mod_benchmark(source: pathlib.Path, rows: list[dict] | None = None) -> dict | None:
+    """Our seat's win rate at each level against each AI mod the ELO Rankings
+    rate, as Tournaments shows it under the Firaxis benchmark (operator
+    2026-12-15: "please make sure you are updating the website civvis.ai
+    wins tables with your elo results as well as the elo stuff"). The games
+    are the ones the ELO Rankings read for the mods' rows
+    (`elo_page.mod_games`: T12, one rated mod at the table, the category its
+    run summary gives), and each mod's record is the benchmark's four tables
+    (`research_page.win_rates`) over its own games alone, so no mod's games
+    move another's rate or the Firaxis benchmark's. `mods` lists them in the
+    ELO Rankings' order (`elo_page.MODS`), each with its name there, and
+    leaves out a mod with no game; `rungs` names the levels. `None` without
+    a game against a mod, or when the ledger or the tournaments cannot be
+    read."""
+    # Read here and not at the top of the file: both modules read this one.
+    import elo_page
+    import research_page
+
+    try:
+        rows = results(source) if rows is None else rows
+        if not rows:
+            return None
+        specs = json.loads((source / research_page.TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
+        games = elo_page.mod_games(source, rows, specs)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"home_rankings: no win rates against the AI mods ({error})", file=sys.stderr)
+        return None
+    mods = []
+    for mod, name in elo_page.MODS.items():
+        rates = research_page.win_rates(
+            [(game["at"], game["level"], game["won"], game["table"]) for game in games if game.get("mod") == mod]
+        )
+        if rates:
+            mods.append({"mod": mod, "name": name, **rates})
+    if not mods:
+        return None
+    return {
+        "games": sum(entry["games"] for entry in mods),
+        "to": max(entry["to"] for entry in mods),
+        "mods": mods,
+        "rungs": {str(level): CIV6_RUNGS[level - 1].title() for level in research_page.RATE_LEVELS},
+    }
+
+
 def fill(page: str, data: dict | None, slot: re.Pattern[str] = SLOT) -> str | None:
     """The page with its slot filled, or `None` when it has no slot."""
     # `<` is escaped so no name or sentence can close the script element.
@@ -643,6 +694,12 @@ def main(argv: list[str]) -> int:
         rates = benchmark(source)
         text = fill(text, rates, BENCHMARK_SLOT)
         shown.append("the Firaxis AI benchmark" if rates else "no Firaxis AI benchmark")
+    # Under it on Tournaments, our win rate against each AI mod, on the page
+    # that has its slot.
+    if MOD_BENCHMARK_SLOT.search(text):
+        mods = mod_benchmark(source)
+        text = fill(text, mods, MOD_BENCHMARK_SLOT)
+        shown.append("the AI mods' win rates" if mods else "no AI mod win rates")
     if not shown:
         # A page with none of the slots: nothing to fill.
         print(f"home_rankings: {page} has no rankings slot and no videos slot; left as it is", file=sys.stderr)
