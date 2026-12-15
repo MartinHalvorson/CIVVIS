@@ -1138,6 +1138,9 @@ fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> 
     if let Some(target) = faithful_lane(seed, offset) {
         ai.retarget(target);
     }
+    // The live Deity field leaves the Statue of Liberty to us; see
+    // `AdvancedAi::rival_leaves_the_statue`.
+    ai.set_rival_leaves_the_statue();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }
@@ -1727,6 +1730,21 @@ struct Row {
     religions_founded: usize,
     #[serde(default)]
     rival_majority_bloc: usize,
+    /// Who holds the Statue of Liberty at the end — `"ours"`, `"rival"` (a
+    /// major), `"minor"`, or absent when nobody built it — and the most
+    /// Production one of this seat's cities had put into a Statue, paused
+    /// or building.
+    /// Its four Diplomatic Victory points are a fifth of the win: live Deity
+    /// Small games with every victory on (2026-12, 18 logs past turn 120)
+    /// end with our Statue in 7 of 18, and all four Statues our Science seat
+    /// built on 2026-12-07/08 ended in Diplomatic wins. On the calibrated
+    /// Deity proxy our seat ended with no wonder at all in 58 of 60 games
+    /// (2026-12-15) with the Statue genes on, and these say whether a rival
+    /// beat it to the Statue or it never got one built.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statue_of_liberty: Option<String>,
+    #[serde(default)]
+    statue_progress: f64,
     /// Faith still in the bank at the end. A seat losing the conversion race
     /// with a thousand faith unspent is a spending defect, not a race it could
     /// not have run.
@@ -3921,6 +3939,41 @@ fn row_for_seat(
             }
             blocs.values().copied().max().unwrap_or(0)
         },
+        statue_of_liberty: game
+            .cities
+            .values()
+            .find(|city| {
+                city.wonders
+                    .keys()
+                    .any(|wonder| wonder.as_str() == "statue_of_liberty")
+            })
+            .map(|city| {
+                if city.owner == seat {
+                    "ours"
+                } else if game.players[city.owner].is_minor {
+                    "minor"
+                } else {
+                    "rival"
+                }
+                .to_string()
+            }),
+        statue_progress: game
+            .player_city_ids(seat)
+            .into_iter()
+            .filter_map(|cid| game.cities.get(&cid))
+            .map(|city| {
+                let saved: f64 = city
+                    .production_progress
+                    .iter()
+                    .filter(|(key, _)| key.starts_with("wonder:statue_of_liberty:"))
+                    .map(|(_, progress)| *progress)
+                    .sum();
+                let building = city.queue.first().is_some_and(|item| {
+                    matches!(item, civvis::game::Item::Wonder { wonder, .. } if wonder.as_str() == "statue_of_liberty")
+                });
+                saved + if building { city.production } else { 0.0 }
+            })
+            .fold(0.0, f64::max),
         faith: game.players[seat].faith,
         inquisition: game.players[seat]
             .counters
@@ -10008,6 +10061,8 @@ mod tests {
             foreign_faith_cities: 0,
             religions_founded: 0,
             rival_majority_bloc: 0,
+            statue_of_liberty: None,
+            statue_progress: 0.0,
             faith: 0.0,
             inquisition: false,
             techs: 0,
