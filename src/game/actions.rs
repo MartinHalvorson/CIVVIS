@@ -1681,6 +1681,9 @@ impl Game {
     }
 
     fn record_move_step_adjacent(&mut self, pid: usize, uid: u32, from: Pos, to: Pos) {
+        if self.planning_role == PlanningRole::Seat {
+            return;
+        }
         if let Some(last) = self.chronicle.unit_move_trails_mut().last_mut() {
             if last.unit == uid && last.turn == self.turn && last.path.last() == Some(&from) {
                 last.path.push(to);
