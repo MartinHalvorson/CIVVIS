@@ -26,6 +26,8 @@ use std::cell::RefCell;
 
 thread_local! {
     static ATTACK_REACH_WORDS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+    static ATTACK_FLOOD_SCRATCH: RefCell<Vec<(usize, Pos, f64)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 #[cfg(test)]
@@ -555,6 +557,11 @@ impl Game {
     pub fn unit_attack_range(&self, uid: u32) -> i32 {
         let unit = &self.units[&uid];
         let spec = &self.rules.units[unit.kind];
+        self.unit_attack_range_for(unit, spec)
+    }
+
+    #[inline]
+    fn unit_attack_range_for(&self, unit: &Unit, spec: &crate::rules::UnitSpec) -> i32 {
         spec.range.max(1)
             + self.promotion_effect(unit, crate::name!("range")) as i32
             // CLASS_FORWARD_OBSERVER belongs to ground siege. `siege` also
@@ -654,9 +661,9 @@ impl Game {
             return (vec![], vec![]);
         }
 
-        let attack_range = self.unit_attack_range(uid);
+        let attack_range = self.unit_attack_range_for(unit, spec);
         if spec.domain.as_deref() == Some("air") {
-            let origin = self.air_operation_origin(uid);
+            let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
             let mut targets = Vec::new();
             self.map.for_each_disk(origin, attack_range, |target| {
                 if target != origin {
@@ -672,15 +679,17 @@ impl Game {
         let max_moves = self.unit_max_moves_for(unit);
         // `targets` is sorted below and the sensitivity cache turns `flood`
         // into a set, so neither consumer observes the ordered-map contract of
-        // `flow_past`. Keep this one flood in its already-dense discovery order
-        // rather than allocating an intermediate `BTreeMap<Pos, f64>` merely to
-        // immediately walk it again.
+        // `flow_past`. Reuse a TLS scratch buffer across calls to avoid
+        // repeated Vec allocations and growths.
+        let mut scratch_buf =
+            ATTACK_FLOOD_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        scratch_buf.clear();
         let positions = if for_cache {
-            let mut footprint = AttackFootprintIndexed::default();
+            let mut footprint = AttackFootprintIndexed(scratch_buf);
             self.flow_past_into(uid, start, max_moves, true, &mut footprint);
             footprint.0
         } else {
-            let mut flood = IndexedFlood::default();
+            let mut flood = IndexedFlood(scratch_buf);
             self.flow_past_into(uid, start, max_moves, true, &mut flood);
             flood.0
         };
@@ -690,6 +699,12 @@ impl Game {
             Vec::new()
         };
         if positions.is_empty() {
+            ATTACK_FLOOD_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if positions.capacity() > slot.capacity() {
+                    *slot = positions;
+                }
+            });
             return (Vec::new(), flood);
         }
         // Adjacent firing positions offer many of the same targets. Mark a
@@ -765,7 +780,7 @@ impl Game {
                     grid.index_of(hex::canon((q, r), width))
                 }
             };
-            for (raw_idx, from, remaining) in positions {
+            for &(raw_idx, from, remaining) in &positions {
                 if remaining <= 0.0 {
                     continue;
                 }
@@ -791,39 +806,84 @@ impl Game {
                             }
                         } else if attack_range >= 2 {
                             if let Some(from_i) = from_idx.filter(|_| flat_ring2_map) {
+                                // Fast branchless interior path when `from` is
+                                // at least 2 rows/cols inside the dense grid.
+                                let from_col = from.0 + (from.1 >> 1);
+                                let interior_ring2 = dense_ring2
+                                    && from.1 >= 2
+                                    && from.1 + 2 < height
+                                    && from_col >= 2
+                                    && from_col + 2 < width;
                                 // Ring 1: adjacent ranged fire is unconditionally in LOS.
                                 let mut ring1_idx = [usize::MAX; 6];
-                                for (k, &(dq, dr)) in
-                                    super::visibility::RING1_DIRS.iter().enumerate()
-                                {
-                                    if let Some(idx) = ring_idx_at(from.0 + dq, from.1 + dr) {
+                                let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
+                                let mut ring2_len = 0usize;
+                                if interior_ring2 {
+                                    for (k, &(dq, dr)) in
+                                        super::visibility::RING1_DIRS.iter().enumerate()
+                                    {
+                                        let r = from.1 + dr;
+                                        let col = from.0 + dq + (r >> 1);
+                                        let idx = slots[(r * width + col) as usize] as usize;
                                         ring1_idx[k] = idx;
                                         mark_word(&mut words, &mut min_word, &mut max_word, idx);
                                     }
-                                }
-                                // Ring 2: collect only unmarked tiles first so we skip
-                                // attacker/blocker elevation reads when all 12 are already
-                                // covered by an earlier firing position in the flood.
-                                let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
-                                let mut ring2_len = 0usize;
-                                for k in 0..6 {
-                                    let (dq1, dr1) = super::visibility::RING1_DIRS[k];
-                                    if let Some(idx) =
-                                        ring_idx_at(from.0 + dq1 * 2, from.1 + dr1 * 2)
-                                    {
-                                        if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
-                                            ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
+                                    for k in 0..6 {
+                                        let (dq1, dr1) = super::visibility::RING1_DIRS[k];
+                                        let r1 = from.1 + dr1 * 2;
+                                        let c1 = from.0 + dq1 * 2 + (r1 >> 1);
+                                        let idx1 = slots[(r1 * width + c1) as usize] as usize;
+                                        if (words[idx1 >> 6] & (1u64 << (idx1 & 63))) == 0 {
+                                            ring2_unmarked[ring2_len] = (idx1, k as u8, k as u8);
+                                            ring2_len += 1;
+                                        }
+                                        let next = if k == 5 { 0 } else { k + 1 };
+                                        let (dq2, dr2) = super::visibility::RING1_DIRS[next];
+                                        let r2 = from.1 + dr1 + dr2;
+                                        let c2 = from.0 + dq1 + dq2 + (r2 >> 1);
+                                        let idx2 = slots[(r2 * width + c2) as usize] as usize;
+                                        if (words[idx2 >> 6] & (1u64 << (idx2 & 63))) == 0 {
+                                            ring2_unmarked[ring2_len] = (idx2, k as u8, next as u8);
                                             ring2_len += 1;
                                         }
                                     }
-                                    let next = if k == 5 { 0 } else { k + 1 };
-                                    let (dq2, dr2) = super::visibility::RING1_DIRS[next];
-                                    if let Some(idx) =
-                                        ring_idx_at(from.0 + dq1 + dq2, from.1 + dr1 + dr2)
+                                } else {
+                                    for (k, &(dq, dr)) in
+                                        super::visibility::RING1_DIRS.iter().enumerate()
                                     {
-                                        if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
-                                            ring2_unmarked[ring2_len] = (idx, k as u8, next as u8);
-                                            ring2_len += 1;
+                                        if let Some(idx) = ring_idx_at(from.0 + dq, from.1 + dr) {
+                                            ring1_idx[k] = idx;
+                                            mark_word(
+                                                &mut words,
+                                                &mut min_word,
+                                                &mut max_word,
+                                                idx,
+                                            );
+                                        }
+                                    }
+                                    // Ring 2: collect only unmarked tiles first so we skip
+                                    // attacker/blocker elevation reads when all 12 are already
+                                    // covered by an earlier firing position in the flood.
+                                    for k in 0..6 {
+                                        let (dq1, dr1) = super::visibility::RING1_DIRS[k];
+                                        if let Some(idx) =
+                                            ring_idx_at(from.0 + dq1 * 2, from.1 + dr1 * 2)
+                                        {
+                                            if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                                                ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
+                                                ring2_len += 1;
+                                            }
+                                        }
+                                        let next = if k == 5 { 0 } else { k + 1 };
+                                        let (dq2, dr2) = super::visibility::RING1_DIRS[next];
+                                        if let Some(idx) =
+                                            ring_idx_at(from.0 + dq1 + dq2, from.1 + dr1 + dr2)
+                                        {
+                                            if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                                                ring2_unmarked[ring2_len] =
+                                                    (idx, k as u8, next as u8);
+                                                ring2_len += 1;
+                                            }
                                         }
                                     }
                                 }
@@ -984,6 +1044,12 @@ impl Game {
                 }
             }
             out
+        });
+        ATTACK_FLOOD_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if positions.capacity() > slot.capacity() {
+                *slot = positions;
+            }
         });
         (targets, flood)
     }

@@ -924,6 +924,7 @@ pub(super) struct CityTileYieldContext {
     charming_adjacent_science: f64,
     charming_adjacent_faith: f64,
     has_wonders: bool,
+    player_has_any_wonder: bool,
     city_floodplain_science: f64,
     city_floodplain_production: f64,
     city_coast_science: f64,
@@ -1413,9 +1414,11 @@ impl Game {
         let mut ctx = CityTileYieldContext::default();
         let tables = worked_yield_tables(&self.rules);
         ctx.adj_mask = Some(self.adj_yield_neighbor_mask(tables));
+        ctx.player_has_any_wonder = self.cities.player_has_any_wonder(pid);
         let tf_table = super::player_view::TerrainFlagsTable::get(&self.rules);
+        let tech_civic_bits = self.player_tech_civic_bits(pid);
         for &(name, tech, civic) in &tf_table.gated_resources {
-            if !self.unlocked(pid, &tech, &civic) {
+            if !self.unlocked_with_bits(pid, tech_civic_bits, &tech, &civic) {
                 if ctx.locked_len < ctx.locked_stack.len() {
                     ctx.locked_stack[ctx.locked_len] = Some(name);
                     ctx.locked_len += 1;
@@ -1791,8 +1794,8 @@ impl Game {
                             && tile_not_pillaged
                             && neighbor
                                 .owner_city
-                                .and_then(|city_id| self.cities.get(&city_id))
-                                .is_some_and(|city| city.owner == pid)
+                                .and_then(|city_id| self.cities.owner_of(city_id))
+                                == Some(pid)
                         {
                             lines += 1;
                         }
@@ -2976,16 +2979,18 @@ impl Game {
                 }
             }
 
-            if tile.feature == Some(crate::name!("marsh")) {
-                yields.science +=
-                    self.empire_wonder_effect(pid, crate::name!("empire_marsh_science"));
-                yields.production +=
-                    self.empire_wonder_effect(pid, crate::name!("empire_marsh_production"));
-            }
-            if tile.terrain == lake_name {
-                yields.food += self.empire_wonder_effect(pid, crate::name!("empire_lake_food"));
-                yields.production +=
-                    self.empire_wonder_effect(pid, crate::name!("empire_lake_production"));
+            if ctx.player_has_any_wonder {
+                if tile.feature == Some(crate::name!("marsh")) {
+                    yields.science +=
+                        self.empire_wonder_effect(pid, crate::name!("empire_marsh_science"));
+                    yields.production +=
+                        self.empire_wonder_effect(pid, crate::name!("empire_marsh_production"));
+                }
+                if tile.terrain == lake_name {
+                    yields.food += self.empire_wonder_effect(pid, crate::name!("empire_lake_food"));
+                    yields.production +=
+                        self.empire_wonder_effect(pid, crate::name!("empire_lake_production"));
+                }
             }
             if ctx.has_wonders {
                 if is_floodplain {
@@ -3361,36 +3366,41 @@ impl Game {
     pub fn query_memo(&self) -> QueryMemo<'_> {
         let outermost = self.query_memo.yields.borrow().is_none();
         if outermost {
-            *self.query_memo.yields.borrow_mut() = Some(Default::default());
-            *self.query_memo.appeal.borrow_mut() = Some(Default::default());
-            *self.query_memo.tile_yields.borrow_mut() = Some(Default::default());
-            *self.query_memo.district_yields.borrow_mut() = Some(Default::default());
-            *self.query_memo.traversal.borrow_mut() = Some(Default::default());
-            *self.query_memo.air_patrols.borrow_mut() = None;
-            *self.query_memo.passage_improvements.borrow_mut() = None;
-            *self.query_memo.movement.borrow_mut() = Some(Default::default());
-            *self.query_memo.builder_candidates.borrow_mut() = Some(Default::default());
-            *self.query_memo.amenities.borrow_mut() = Some(Default::default());
-            *self.query_memo.housing.borrow_mut() = Some(Default::default());
-            *self.query_memo.purchase_price.borrow_mut() = Some(PurchasePriceMemo::default());
-            *self.query_memo.worked_backlog.borrow_mut() = Some(Default::default());
-            *self.query_memo.production_backlog.borrow_mut() = Some(Default::default());
-            *self.query_memo.unit_territory_access.borrow_mut() = Some(Default::default());
-            *self.query_memo.lux_alloc.borrow_mut() = Some(Default::default());
-            *self.query_memo.lux_names.borrow_mut() = Some(Default::default());
-            *self.query_memo.housed_works.borrow_mut() = Some(Default::default());
-            *self.query_memo.housed_pieces.borrow_mut() = Some(Default::default());
-            *self.query_memo.suzerain.borrow_mut() = Some(Default::default());
-            *self.query_memo.gw_slots.borrow_mut() = Some(Default::default());
-            *self.query_memo.gw_housing.borrow_mut() = Some(Default::default());
-            *self.query_memo.regional.borrow_mut() = Some(Default::default());
-            *self.query_memo.powered.borrow_mut() = Some(Default::default());
-            *self.query_memo.national_parks.borrow_mut() = Some(Default::default());
-            *self.query_memo.regional_slots.borrow_mut() = Some(Default::default());
-            *self.query_memo.wonder_effects.borrow_mut() = Some(Default::default());
-            *self.query_memo.tourism.borrow_mut() = Some(Default::default());
-            *self.query_memo.tree_effects.borrow_mut() = Some(Default::default());
-            *self.query_memo.domestic_tourists.borrow_mut() = Some(Default::default());
+            let q = &self.query_memo;
+            QUERY_MEMO_SPARES.with(|cell| {
+                let mut spares = cell.borrow_mut();
+                *q.yields.borrow_mut() = Some(std::mem::take(&mut spares.yields));
+                *q.appeal.borrow_mut() = Some(std::mem::take(&mut spares.appeal));
+                *q.tile_yields.borrow_mut() = Some(std::mem::take(&mut spares.tile_yields));
+                *q.district_yields.borrow_mut() = Some(std::mem::take(&mut spares.district_yields));
+                *q.traversal.borrow_mut() = Some(std::mem::take(&mut spares.traversal));
+                *q.movement.borrow_mut() = Some(std::mem::take(&mut spares.movement));
+                *q.amenities.borrow_mut() = Some(std::mem::take(&mut spares.amenities));
+                *q.housing.borrow_mut() = Some(std::mem::take(&mut spares.housing));
+                *q.unit_territory_access.borrow_mut() =
+                    Some(std::mem::take(&mut spares.unit_territory_access));
+                *q.lux_alloc.borrow_mut() = Some(std::mem::take(&mut spares.lux_alloc));
+                *q.lux_names.borrow_mut() = Some(std::mem::take(&mut spares.lux_names));
+                *q.suzerain.borrow_mut() = Some(std::mem::take(&mut spares.suzerain));
+                *q.regional.borrow_mut() = Some(std::mem::take(&mut spares.regional));
+                *q.tree_effects.borrow_mut() = Some(std::mem::take(&mut spares.tree_effects));
+            });
+            *q.air_patrols.borrow_mut() = None;
+            *q.passage_improvements.borrow_mut() = None;
+            *q.builder_candidates.borrow_mut() = Some(Default::default());
+            *q.purchase_price.borrow_mut() = Some(PurchasePriceMemo::default());
+            *q.worked_backlog.borrow_mut() = Some(Default::default());
+            *q.production_backlog.borrow_mut() = Some(Default::default());
+            *q.housed_works.borrow_mut() = Some(Default::default());
+            *q.housed_pieces.borrow_mut() = Some(Default::default());
+            *q.gw_slots.borrow_mut() = Some(Default::default());
+            *q.gw_housing.borrow_mut() = Some(Default::default());
+            *q.powered.borrow_mut() = Some(Default::default());
+            *q.national_parks.borrow_mut() = Some(Default::default());
+            *q.regional_slots.borrow_mut() = Some(Default::default());
+            *q.wonder_effects.borrow_mut() = Some(Default::default());
+            *q.tourism.borrow_mut() = Some(Default::default());
+            *q.domestic_tourists.borrow_mut() = Some(Default::default());
         }
         QueryMemo {
             game: self,
@@ -3995,13 +4005,21 @@ impl Game {
         let player = &self.players[city.owner];
         let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
         let names = CityYieldNames::get();
-        for (dname, dpos) in &city.districts {
-            if self.map.tiles[dpos].pillaged
-                || (city.encampment_pillaged && self.district_is_family(dname, names.encampment))
-            {
-                continue;
+        if !city.districts.is_empty() {
+            let map_tiles = self.map.tiles.values().as_slice();
+            for (dname, dpos) in &city.districts {
+                let tile = match self.map.tiles.index_of(*dpos) {
+                    Some(index) => &map_tiles[index],
+                    None => &self.map.tiles[dpos],
+                };
+                if tile.pillaged
+                    || (city.encampment_pillaged
+                        && self.district_is_family(dname, names.encampment))
+                {
+                    continue;
+                }
+                ys.add(self.district_yields(dname, *dpos));
             }
-            ys.add(self.district_yields(dname, *dpos));
         }
         // Nan Madol's `MODIFIER_PLAYER_DISTRICTS_ADJUST_YIELD_CHANGE` reaches
         // every district plot on or beside Coast — the City Center and each
@@ -4191,11 +4209,7 @@ impl Game {
                 .routes
                 .iter()
                 .filter(|route| route.origin == cid)
-                .filter_map(|route| {
-                    self.cities
-                        .get(&route.dest)
-                        .map(|destination| destination.owner)
-                })
+                .filter_map(|route| self.cities.owner_of(route.dest))
                 .filter(|owner| {
                     *owner != city.owner
                         && !self.players[*owner].is_minor
