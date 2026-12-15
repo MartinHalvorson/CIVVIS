@@ -1128,6 +1128,22 @@ if command -v gzip >/dev/null; then
 fi
 # --- the engine's gzip copy: to here ---
 
+# What the lane holds, by version: `versions.json`. A page asks for each file
+# by the sha256 of its bytes, and `_worker.js` tells a browser to keep such an
+# answer for a year only when the version asked for is the one in this list:
+# for some seconds after a deploy the deployment before answers some requests,
+# and sent its own file under the new address to be kept (the engine, on the
+# live site, 2026-12-15; beta/held_versions.py has the account). Written here,
+# when no file a version can name changes again: after cache_bust.py and the
+# bank and the engine's differences, which write such files, and after the
+# copies, which are not listed. A lane without the list is a lane whose files
+# are asked about on every visit, slower and never wrong, so a failure here
+# costs the lane the list and not its publish.
+python3 "$repo_root/beta/held_versions.py" "$out" || {
+  rm -f "$out/versions.json"
+  echo "::warning title=No list of what the lane holds::$short: beta/held_versions.py failed; the lane is published without versions.json, and its versioned files are asked about on every visit"
+}
+
 # The Build size civvis.ai shows: what a browser downloads for the game page —
 # each file's brotli copy where there is one, the page at the quality the edge
 # re-encodes it with, the file itself otherwise (the images are already

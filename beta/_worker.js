@@ -366,6 +366,92 @@ async function engineFromItsGzipCopy(request, env, url) {
   return copy ? { copy, encoding: "gzip" } : null;
 }
 
+// A file asked for by its version (`civvis.wasm?v=<sha256>`) is told to be
+// kept for a year, because the version is the file's own bytes hashed
+// (beta/cache_bust.py): changed bytes always have another address. That is
+// true of the deployment the page came from, and it is not always the one
+// that answers.
+//
+// For some seconds after a deploy the deployment before goes on answering
+// some requests. On 2026-12-15 the publish's check of the live site
+// (beta/live_check.py) asked for /test/civvis.wasm?v=72de4c7f..., six
+// seconds after the deploy step ended and after both lanes' build.json
+// showed the new build. It was sent 18,942,357 bytes with the sha256
+// 61d12372...: the engine of the deployment before, byte for byte by that
+// deployment's own record, and told to keep it for a year. Twenty seconds
+// later the same address had the engine it names. A browser in those
+// seconds keeps the older file under the newer address, and of a file that
+// changes seldom goes on using it until the file changes again.
+//
+// The other way round needs no such seconds. A page left open across a
+// deploy asks the new deployment for the versions it was built with, and
+// was sent the new files under the old addresses to keep: wrong for that
+// browser from the day a lane is promoted back to the build that had them.
+//
+// So each lane says what it holds, by version: `versions.json` at its root
+// (beta/held_versions.py writes it last, of every file such an address can
+// name), which is this deployment's own in every deployment that has this
+// rule. An answer is one to keep only when the version asked for is the
+// one held. Any other is a moving pointer, asked about again on the next
+// visit, when the deployment that has that version answers.
+//
+// A version is the file's whole sha256, or its first sixteen digits or
+// more: the opening bank and the engine's differences are asked for by
+// sixteen (beta/bake_openings.mjs, beta/engine_delta.mjs).
+const VERSION = /^[0-9a-f]{16,64}$/;
+const LANE_FILE = /^(\/test)?\/(.+)$/;
+
+// The lists read, by the asset layer they were read of and then by lane:
+// one read for as long as this copy of the Worker lives. A copy of the
+// Worker serves one deployment, and its asset layer is that deployment's.
+// A list that could not be read is not remembered, so the next request
+// reads it again.
+const HELD = new WeakMap();
+
+/// What `lane` of this deployment holds, a Map of each file's address in
+/// the lane to its sha256, or null from a deployment that does not say.
+async function readHeld(env, url, lane) {
+  const found = await deployedFile(env, url, `${lane}/versions.json`);
+  if (!found) return null;
+  const listed = await found.json();
+  if (!listed || typeof listed !== "object" || Array.isArray(listed)) return null;
+  const held = new Map();
+  for (const [name, version] of Object.entries(listed)) {
+    if (typeof version === "string" && /^[0-9a-f]{64}$/.test(version)) held.set(name, version);
+  }
+  return held;
+}
+
+function heldVersions(env, url, lane) {
+  let lanes = HELD.get(env.ASSETS);
+  if (!lanes) HELD.set(env.ASSETS, lanes = new Map());
+  let reading = lanes.get(lane);
+  if (!reading) {
+    reading = readHeld(env, url, lane).catch(() => null).then((held) => {
+      if (!held) lanes.delete(lane);
+      return held;
+    });
+    lanes.set(lane, reading);
+  }
+  return reading;
+}
+
+/// Whether the version this address asks for is the one this deployment
+/// holds of the file it names.
+async function holdsTheVersionAsked(env, url) {
+  const version = url.searchParams.get("v") || "";
+  const file = LANE_FILE.exec(url.pathname);
+  if (!VERSION.test(version) || !file) return false;
+  let name;
+  try {
+    name = decodeURIComponent(file[2]);
+  } catch {
+    return false;
+  }
+  const held = await heldVersions(env, url, file[1] || "");
+  return Boolean(held?.get(name)?.startsWith(version));
+}
+
 // The address of one of a lane's pages: `<lane>/<name>` or, for a page in a
 // folder of the site list (the pages of Charts/), `<lane>/<folder>/<name>`,
 // with or without the trailing slash or `index.html`. The lane is "" for the
@@ -712,7 +798,7 @@ async function asset(request, env, gated) {
   const versionedBuildFile = url.searchParams.has("v") && (
     path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/")
   );
-  if (versionedBuildFile && (response.ok || response.status === 304)) {
+  if (versionedBuildFile && (response.ok || response.status === 304) && await holdsTheVersionAsked(env, url)) {
     // publish.sh derives `v` from these exact bytes. They may therefore live
     // in a browser cache indefinitely: changed content always has a new URL.
     // Only the file itself, though, or word that the browser's copy of it is
@@ -720,10 +806,15 @@ async function asset(request, env, gated) {
     // it holds). An answer that the file is not here is true of this
     // deployment and not of the address: a browser told to keep a 404 for a
     // year would not ask again when a later deployment has the file.
+    //
+    // And only when `v` is the version this deployment holds of the file
+    // (the note at `VERSION`): an address that names another build's bytes
+    // has been answered with this build's, which are not what it names.
     headers.set("Cache-Control", "public, max-age=31536000, immutable");
   } else {
     // HTML and legacy/unversioned URLs are moving pointers. Revalidate them on
     // every visit so an old page or hand-written URL cannot pin a past build.
+    // So is an address with a version this deployment does not hold.
     headers.set("Cache-Control", "public, max-age=0, must-revalidate");
   }
   if (copy) {

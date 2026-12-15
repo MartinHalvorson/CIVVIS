@@ -281,6 +281,7 @@ class Lanes(unittest.TestCase):
         shutil.copy(BETA / "cache_bust.py", beta / "cache_bust.py")
         shutil.copy(BETA / "minify_html.py", beta / "minify_html.py")
         shutil.copy(BETA / "bake_openings.mjs", beta / "bake_openings.mjs")
+        shutil.copy(BETA / "held_versions.py", beta / "held_versions.py")
         # The serving shell, one per deployment.
         (beta / "_worker.js").write_text(f"// shell of {revision}\n", encoding="utf-8")
         (beta / "404.html").write_text(f"<!-- shell of {revision} -->\n", encoding="utf-8")
@@ -584,6 +585,57 @@ class Lanes(unittest.TestCase):
             self.assertNotIn('href="/', viewer)
             self.assertNotIn('src="/', viewer)
 
+    # ------------------------------------------------ what a lane holds, by version
+
+    def test_every_lane_says_what_it_holds_by_version(self):
+        # `versions.json` is what `_worker.js` reads before it tells a
+        # browser to keep a versioned file for a year: only an answer whose
+        # version is the one asked for is kept (beta/held_versions.py). So
+        # the list has to be of the lane as it is published. A step that
+        # changes a file after the list is written leaves a lane whose
+        # visitors ask about that file on every visit, with nothing to say so.
+        sys.path.insert(0, str(BETA))
+        import held_versions
+        for lane in (self.stable, self.test):
+            listed = json.loads(self.read(lane, "versions.json"))
+            self.assertEqual(listed, held_versions.held(lane), f"{lane.name}: a file changed after its list was written")
+            for name in ("civvis.wasm", "shim.js", "worker.js", "assets/app.js"):
+                self.assertEqual(listed[name], hashlib.sha256((lane / name).read_bytes()).hexdigest(), name)
+            self.assertFalse([name for name in listed if name.endswith(".br") or name in ("_worker.js", "versions.json")])
+            # Every version a page or a script of the lane asks by is one it
+            # holds, and the publish had nothing to say of it.
+            self.assertEqual(held_versions.strangers(lane, listed), [])
+            page = self.read(lane, "index.html")
+            self.assertIn(f'shim.js?v={listed["shim.js"]}', page)
+            self.assertIn(f'assets/app.js?v={listed["assets/app.js"]}', page)
+            self.assertIn(f'civvis.wasm?v={listed["civvis.wasm"]}', self.read(lane, "shim.js"))
+        for said in (self.stable_said, self.test_said):
+            self.assertIn("files a versioned address can name, in versions.json", said)
+            self.assertNotIn("A version that names no file here", said)
+            self.assertNotIn("No list of what the lane holds", said)
+        # No visitor downloads the list, and it has no copy.
+        for lane in (self.stable, self.test):
+            self.assertFalse((lane / "versions.json.br").exists())
+
+    def test_a_lane_whose_list_cannot_be_written_is_published_without_one(self):
+        # A lane with no list is a lane nothing is kept of: slower for a
+        # visitor who comes back, and never wrong. Not worth a publish.
+        tool = self.repo / "beta" / "held_versions.py"
+        kept = tool.read_text(encoding="utf-8")
+        tool.write_text(
+            "import pathlib, sys\n"
+            "pathlib.Path(sys.argv[1], 'versions.json').write_text('{\"half\": ')\n"
+            "raise SystemExit('no list today')\n", encoding="utf-8")
+        try:
+            lane, said = self.publish(self.main, "lane-no-list")
+        finally:
+            tool.write_text(kept, encoding="utf-8")
+        self.assertIn("::warning title=No list of what the lane holds::", said)
+        self.assertIn("no list today", said)
+        self.assertFalse((lane / "versions.json").exists(), "half a list was left in the lane")
+        self.assertTrue(json.loads(self.read(lane, "build.json"))["bundle_bytes"] > 0)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
     # ------------------------------------------------- what is asked for early
 
     def test_every_page_but_the_viewer_fetches_the_engine_ahead(self):
@@ -637,6 +689,9 @@ class Script(unittest.TestCase):
                 "beta/cache_bust.py",
                 "beta/dist",
                 "beta/engine_delta.mjs",
+                # Lists what the lane holds, by the sha256 of each file as
+                # the lane ends: of the lane, whatever revision it is.
+                "beta/held_versions.py",
                 "beta/minify_html.py",
                 # Runs the engine's build, or names the engine a run kept of
                 # exactly that build; what it names was compiled from the
