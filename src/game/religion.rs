@@ -330,90 +330,107 @@ impl Game {
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return Yields::default();
         };
-        // ★ Each city's religion and followers, read once. This asked every
-        // city's religion up to four times (following, foreign following and
-        // both district passes) and every foreign city's followers twice.
-        // The passes below walk the same cities in the same order, so every
-        // count and sum is taken over the same values as before.
-        let followed: Vec<&City> = self
-            .cities
-            .values()
-            .filter(|city| self.city_religion(city) == Some(religion))
-            .collect();
-        let following = followed.len() as f64;
-        let foreign_following = followed.iter().filter(|city| city.owner != pid).count() as f64;
-        let city_followers: Vec<(bool, f64)> = self
-            .cities
-            .values()
-            .map(|city| {
-                (
-                    city.owner != pid,
-                    self.religious_followers_in_city(city, religion),
-                )
-            })
-            .collect();
-        let followers = city_followers
-            .iter()
-            .map(|(_, followers)| *followers)
-            .sum::<f64>();
-        let foreign_followers = city_followers
-            .iter()
-            .filter(|(foreign, _)| *foreign)
-            .map(|(_, followers)| *followers)
-            .sum::<f64>();
         let effect = |name| self.religion_belief_effect(religion, name);
-        // Lay Ministry and Sacred Places (`BELIEF_YIELD_PER_DISTRICT`,
-        // `BELIEF_YIELD_PER_CITY_WITH_WONDER`): counted over the cities that
-        // follow the religion, wherever they stand, and paid to the founder.
-        let (holy_sites, theater_squares, wonder_cities) = if effect("faith_per_holy_site")
-            + effect("culture_per_theater_square")
-            + effect("yield_per_wonder_city")
-            > 0.0
-        {
-            followed
-                .iter()
-                .fold((0.0, 0.0, 0.0), |(holy, theater, wonders), city| {
-                    let districts = |family: Name| {
-                        city.districts
-                            .iter()
-                            .filter(|(district, position)| {
-                                self.district_is_family(district, family)
-                                    && self.district_is_active(city, district, **position)
-                            })
-                            .count() as f64
-                    };
-                    (
-                        holy + districts(crate::name!("holy_site")),
-                        theater + districts(crate::name!("theater_square")),
-                        wonders + if city.wonders.is_empty() { 0.0 } else { 1.0 },
-                    )
-                })
-        } else {
-            (0.0, 0.0, 0.0)
-        };
-        let (campuses, commercial_hubs) =
-            if effect("science_per_campus") + effect("gold_per_commercial_hub") > 0.0 {
-                followed
-                    .iter()
-                    .fold((0.0, 0.0), |(campuses, commercial_hubs), city| {
-                        let districts = |family: Name| {
-                            city.districts
-                                .iter()
-                                .filter(|(district, position)| {
-                                    self.district_is_family(district, family)
-                                        && self.district_is_active(city, district, **position)
-                                })
-                                .count() as f64
-                        };
-                        (
-                            campuses + districts(crate::name!("campus")),
-                            commercial_hubs + districts(crate::name!("commercial_hub")),
-                        )
-                    })
-            } else {
-                (0.0, 0.0)
-            };
-        let sacred_places = effect("yield_per_wonder_city") * wonder_cities;
+        let gold_per_city = effect("gold_per_city");
+        let gold_per_followers = effect("gold_per_followers");
+        let gold_per_commercial_hub = effect("gold_per_commercial_hub");
+        let culture_per_followers = effect("culture_per_followers");
+        let culture_per_foreign_followers = effect("culture_per_foreign_followers");
+        let culture_per_theater_square = effect("culture_per_theater_square");
+        let science_per_foreign_followers = effect("science_per_foreign_followers");
+        let science_per_campus = effect("science_per_campus");
+        let faith_per_city = effect("faith_per_city");
+        let faith_per_foreign_city = effect("faith_per_foreign_city");
+        let faith_per_holy_site = effect("faith_per_holy_site");
+        let yield_per_wonder_city = effect("yield_per_wonder_city");
+
+        let need_following = gold_per_city != 0.0 || faith_per_city != 0.0;
+        let need_foreign_following = faith_per_foreign_city != 0.0;
+        let need_all_followers = gold_per_followers != 0.0 || culture_per_followers != 0.0;
+        let need_foreign_followers =
+            culture_per_foreign_followers != 0.0 || science_per_foreign_followers != 0.0;
+        let need_holy_sites = faith_per_holy_site != 0.0;
+        let need_theater_squares = culture_per_theater_square != 0.0;
+        let need_wonder_cities = yield_per_wonder_city != 0.0;
+        let need_campuses = science_per_campus != 0.0;
+        let need_commercial_hubs = gold_per_commercial_hub != 0.0;
+        let need_followed = need_following
+            || need_foreign_following
+            || need_holy_sites
+            || need_theater_squares
+            || need_wonder_cities
+            || need_campuses
+            || need_commercial_hubs;
+
+        if !need_followed && !need_all_followers && !need_foreign_followers {
+            return Yields::default();
+        }
+
+        let holy_site_name = crate::name!("holy_site");
+        let theater_square_name = crate::name!("theater_square");
+        let campus_name = crate::name!("campus");
+        let commercial_hub_name = crate::name!("commercial_hub");
+
+        let mut following = 0.0;
+        let mut foreign_following = 0.0;
+        let mut followers = 0.0;
+        let mut foreign_followers = 0.0;
+        let mut holy_sites = 0.0;
+        let mut theater_squares = 0.0;
+        let mut wonder_cities = 0.0;
+        let mut campuses = 0.0;
+        let mut commercial_hubs = 0.0;
+
+        for city in self.cities.values() {
+            let foreign = city.owner != pid;
+            if need_all_followers || (need_foreign_followers && foreign) {
+                let count = self.religious_followers_in_city(city, religion);
+                if need_all_followers {
+                    followers += count;
+                }
+                if need_foreign_followers && foreign {
+                    foreign_followers += count;
+                }
+            }
+            if need_followed && self.city_religion(city) == Some(religion) {
+                following += 1.0;
+                if foreign {
+                    foreign_following += 1.0;
+                }
+                if need_wonder_cities && !city.wonders.is_empty() {
+                    wonder_cities += 1.0;
+                }
+                if (need_holy_sites
+                    || need_theater_squares
+                    || need_campuses
+                    || need_commercial_hubs)
+                    && !city.districts.is_empty()
+                {
+                    for (district, position) in &city.districts {
+                        let family = self.district_family(*district);
+                        let relevant = (need_holy_sites && family == holy_site_name)
+                            || (need_theater_squares && family == theater_square_name)
+                            || (need_campuses && family == campus_name)
+                            || (need_commercial_hubs && family == commercial_hub_name);
+                        if relevant && self.district_is_active(city, district, *position) {
+                            if need_holy_sites && family == holy_site_name {
+                                holy_sites += 1.0;
+                            }
+                            if need_theater_squares && family == theater_square_name {
+                                theater_squares += 1.0;
+                            }
+                            if need_campuses && family == campus_name {
+                                campuses += 1.0;
+                            }
+                            if need_commercial_hubs && family == commercial_hub_name {
+                                commercial_hubs += 1.0;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let sacred_places = yield_per_wonder_city * wonder_cities;
         Yields {
             // ⚠ Every arm here has a belief that sets it, and that is
             // checked: `tools/civvis_inert.py` fails when this function prices
@@ -428,21 +445,21 @@ impl Game {
             // #2049 read the domestic/foreign distinction out of a compiled
             // cache that happened to hold the base game and changed these to
             // match it; #2050 put them back. See `docs/FIDELITY.md`.
-            gold: effect("gold_per_city") * following
-                + (effect("gold_per_followers") * followers).floor()
-                + effect("gold_per_commercial_hub") * commercial_hubs
+            gold: gold_per_city * following
+                + (gold_per_followers * followers).floor()
+                + gold_per_commercial_hub * commercial_hubs
                 + sacred_places,
-            culture: (effect("culture_per_followers") * followers).floor()
-                + (effect("culture_per_foreign_followers") * foreign_followers).floor()
-                + effect("culture_per_theater_square") * theater_squares
+            culture: (culture_per_followers * followers).floor()
+                + (culture_per_foreign_followers * foreign_followers).floor()
+                + culture_per_theater_square * theater_squares
                 + sacred_places,
             // Cross-Cultural Dialogue counts followers abroad only.
-            science: (effect("science_per_foreign_followers") * foreign_followers).floor()
-                + effect("science_per_campus") * campuses
+            science: (science_per_foreign_followers * foreign_followers).floor()
+                + science_per_campus * campuses
                 + sacred_places,
-            faith: effect("faith_per_city") * following
-                + effect("faith_per_foreign_city") * foreign_following
-                + effect("faith_per_holy_site") * holy_sites
+            faith: faith_per_city * following
+                + faith_per_foreign_city * foreign_following
+                + faith_per_holy_site * holy_sites
                 + sacred_places,
             ..Yields::default()
         }

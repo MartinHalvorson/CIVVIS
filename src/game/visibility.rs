@@ -31,6 +31,7 @@ pub(super) struct UnitVisionEntry {
 pub(crate) struct UnitVisionTable {
     entries: Vec<UnitVisionEntry>,
     feature_sight_through: Vec<i8>,
+    natural_wonders: Vec<bool>,
     defending_districts: Vec<bool>,
 }
 
@@ -73,9 +74,13 @@ impl UnitVisionTable {
             };
         }
         let mut max_feat = 0usize;
+        let mut max_nw = 0usize;
         for (&name, spec) in &rules.features {
             if spec.sight_through != 0 {
                 max_feat = max_feat.max(name.id() as usize);
+            }
+            if spec.natural_wonder {
+                max_nw = max_nw.max(name.id() as usize);
             }
         }
         let mut feature_sight_through = if max_feat > 0 {
@@ -83,9 +88,17 @@ impl UnitVisionTable {
         } else {
             Vec::new()
         };
+        let mut natural_wonders = if max_nw > 0 {
+            vec![false; max_nw + 1]
+        } else {
+            Vec::new()
+        };
         for (&name, spec) in &rules.features {
             if spec.sight_through != 0 {
                 feature_sight_through[name.id() as usize] = spec.sight_through as i8;
+            }
+            if spec.natural_wonder {
+                natural_wonders[name.id() as usize] = true;
             }
         }
         let city_center = crate::name!("city_center");
@@ -108,6 +121,7 @@ impl UnitVisionTable {
         Self {
             entries,
             feature_sight_through,
+            natural_wonders,
             defending_districts,
         }
     }
@@ -136,6 +150,14 @@ impl UnitVisionTable {
             .get(feature.id() as usize)
             .copied()
             .unwrap_or(0) as i32
+    }
+
+    #[inline]
+    pub(super) fn is_natural_wonder(&self, feature: Name) -> bool {
+        self.natural_wonders
+            .get(feature.id() as usize)
+            .copied()
+            .unwrap_or(false)
     }
 
     #[inline]
@@ -187,9 +209,37 @@ struct CachedHeightField {
 
 thread_local! {
     static FRESH_VIS_SCRATCH: std::cell::RefCell<Vec<(u32, Pos)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static NEWLY_EXPLORED_SCRATCH: std::cell::RefCell<Vec<(u32, Pos)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static NEWLY_EXPLORED_POS_SCRATCH: std::cell::RefCell<Vec<Pos>> = const { std::cell::RefCell::new(Vec::new()) };
     static IN_SIGHT_SCRATCH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
     static HEIGHT_FIELD_SCRATCH: std::cell::RefCell<Option<CachedHeightField>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// Format `"discovered_continent:{continent}"` into a stack buffer so checking
+/// an already-discovered continent allocates nothing.
+#[inline]
+fn format_continent_key(buf: &mut [u8; 48], continent: usize) -> &str {
+    const PREFIX: &[u8] = b"discovered_continent:";
+    buf[..PREFIX.len()].copy_from_slice(PREFIX);
+    let mut digits = [0u8; 20];
+    let mut n = continent;
+    let mut dlen = 0usize;
+    if n == 0 {
+        digits[0] = b'0';
+        dlen = 1;
+    } else {
+        while n > 0 {
+            digits[dlen] = b'0' + (n % 10) as u8;
+            n /= 10;
+            dlen += 1;
+        }
+    }
+    for i in 0..dlen {
+        buf[PREFIX.len() + i] = digits[dlen - 1 - i];
+    }
+    // SAFETY: PREFIX and decimal digits are strictly ASCII.
+    std::str::from_utf8(&buf[..PREFIX.len() + dlen]).expect("ascii key")
 }
 
 /// Every meetable city, then every unit, as `(owner, tile index)`.
@@ -2286,10 +2336,27 @@ impl Game {
                     .filter_map(|index| grid_tiles.get(index).map(|tile| (index as u32, tile.pos))),
             );
         }
+        let can_skip_cities = if keeps_memory && under.stamp == stamp && under.turn == self.turn {
+            let grid_tiles = self.map.tiles.values().as_slice();
+            !visible.iter_except(Some(&under.sight)).any(|index| {
+                self.city_by_pos.get_index(index).is_some()
+                    || grid_tiles
+                        .get(index)
+                        .is_some_and(|tile| tile.district.is_some())
+            })
+        } else {
+            false
+        };
         let mutated = if !keeps_memory && fresh.is_empty() {
             false
         } else {
-            self.refresh_visibility_snapshot_inner(pid, visible, &fresh, !marked_this_turn)
+            self.refresh_visibility_snapshot_inner(
+                pid,
+                visible,
+                &fresh,
+                !marked_this_turn,
+                can_skip_cities,
+            )
         };
         fresh.clear();
         FRESH_VIS_SCRATCH.with(|cell| {
@@ -2336,7 +2403,12 @@ impl Game {
     /// Other seats continue to expose only their exact current sight: their
     /// previous player turn has ended, even if the world turn has not.
     fn record_turn_visibility(&mut self, pid: usize, visible: &TileBits) {
-        if !self.track_fog_memory || pid != self.current || pid >= self.players.len() {
+        if !self.track_fog_memory
+            || pid != self.current
+            || pid >= self.players.len()
+            || self.players[pid].is_minor
+            || self.players[pid].is_barbarian
+        {
             return;
         }
         // This runs behind every action the seat takes. A foreign unit that
@@ -2546,44 +2618,46 @@ impl Game {
                         }
                     }
                     None => {
-                        // Cities first: there are two orders of magnitude fewer of
-                        // them than units, and skipping already-met owners before
-                        // computing tile indices avoids materializing a whole-world
-                        // contact roster on every single-seat refresh.
+                        // Scan only unmet seats via per-owner city and unit
+                        // rosters, skipping barbarians, own units, and
+                        // already-met seats, and stopping each seat on its
+                        // first visible city or unit.
                         let tiles = &self.map.tiles;
-                        for city in self.cities.values() {
-                            if city.owner >= seats {
-                                continue;
-                            }
-                            let bit = 1u64 << city.owner;
-                            if unmet_mask & bit != 0
-                                && tiles
-                                    .index_of(city.pos)
-                                    .is_some_and(|tile| visible.contains(tile))
-                            {
+                        let mut remaining = unmet_mask;
+                        while remaining != 0 {
+                            let other = remaining.trailing_zeros() as usize;
+                            remaining &= remaining - 1;
+                            let seen_city = self.cities.with_ids_for_owner(other, |cids| {
+                                cids.iter().any(|cid| {
+                                    tiles
+                                        .index_of(self.cities[cid].pos)
+                                        .is_some_and(|tile| visible.contains(tile))
+                                })
+                            });
+                            if seen_city {
+                                let bit = 1u64 << other;
                                 found_mask |= bit;
                                 unmet_mask &= !bit;
-                                if unmet_mask == 0 {
-                                    break;
-                                }
                             }
                         }
                         if unmet_mask != 0 {
-                            for unit in self.units.values() {
-                                if unit.owner >= seats {
+                            let by_owner = self.units.by_owner_arc();
+                            let mut remaining = unmet_mask;
+                            while remaining != 0 {
+                                let other = remaining.trailing_zeros() as usize;
+                                remaining &= remaining - 1;
+                                let Some(uids) = by_owner.get(other) else {
                                     continue;
-                                }
-                                let bit = 1u64 << unit.owner;
-                                if unmet_mask & bit != 0
-                                    && tiles
-                                        .index_of(unit.pos)
-                                        .is_some_and(|tile| visible.contains(tile))
-                                {
-                                    found_mask |= bit;
-                                    unmet_mask &= !bit;
-                                    if unmet_mask == 0 {
-                                        break;
-                                    }
+                                };
+                                let seen_unit = uids.iter().any(|uid| {
+                                    self.units.get(uid).is_some_and(|unit| {
+                                        tiles
+                                            .index_of(unit.pos)
+                                            .is_some_and(|tile| visible.contains(tile))
+                                    })
+                                });
+                                if seen_unit {
+                                    found_mask |= 1u64 << other;
                                 }
                             }
                         }
@@ -2748,6 +2822,7 @@ impl Game {
         visible: &TileBits,
         fresh: &[(u32, Pos)],
         mark_all_seen: bool,
+        can_skip_cities: bool,
     ) -> bool {
         // The tiles of `fresh` the seat has not explored, in `fresh`'s own
         // (position) order: what `BTreeSet::difference` yields, asked of the
@@ -2755,16 +2830,17 @@ impl Game {
         // trees once `fresh` is more than a sixteenth of what the seat has
         // explored, as a seat's whole sight is on the first refresh of every
         // turn, so it walked everything the seat had ever seen, every time.
-        let explored = &self.players[pid].explored;
-        let newly_explored: Vec<Pos> = if fresh.is_empty() {
-            Vec::new()
-        } else {
-            fresh
-                .iter()
-                .filter(|(_, position)| !explored.contains(position))
-                .map(|(_, position)| *position)
-                .collect()
-        };
+        let mut newly_explored =
+            NEWLY_EXPLORED_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        newly_explored.clear();
+        if !fresh.is_empty() {
+            let explored = &self.players[pid].explored;
+            for &(index, position) in fresh {
+                if !explored.contains(&position) {
+                    newly_explored.push((index, position));
+                }
+            }
+        }
         // The fogged-tile and remembered-city memory is only for
         // observations, so a search that never observes leaves it be. What
         // remains — explored ground and, below, Natural-Wonder discovery —
@@ -2829,51 +2905,69 @@ impl Game {
             let remembered_cities = &self.players[pid].remembered_cities;
             let mut cities: Vec<RememberedCity> = Vec::new();
             let mut city_seen_turns: Vec<u32> = Vec::new();
-            for city in self.cities.values() {
-                let in_sight = visible.sees_tile(city.pos);
-                if !in_sight && !explored.contains(&city.pos) {
-                    continue;
-                }
-                let previous = remembered_cities.get(&city.id);
-                if !in_sight && previous.is_some() {
-                    continue;
-                }
-                if let Some(prev) = previous {
-                    if self.remembered_city_matches_fields(prev, city) {
-                        if prev.seen_turn != turn {
-                            city_seen_turns.push(city.id);
-                        }
+            let skip_cities = can_skip_cities
+                && remembered_cities.iter().all(|(cid, memory)| {
+                    self.cities.contains_key(cid) && memory.defending_districts.is_empty()
+                });
+            let audit = Self::memory_audit_enabled();
+            let has_removed_city = if skip_cities && !audit {
+                false
+            } else {
+                for city in self.cities.values() {
+                    let in_sight = visible.sees_tile(city.pos);
+                    if !in_sight && !explored.contains(&city.pos) {
                         continue;
                     }
+                    let previous = remembered_cities.get(&city.id);
+                    if !in_sight && previous.is_some() {
+                        continue;
+                    }
+                    if let Some(prev) = previous {
+                        if self.remembered_city_matches_fields(prev, city) {
+                            if prev.seen_turn != turn {
+                                city_seen_turns.push(city.id);
+                            }
+                            continue;
+                        }
+                    }
+                    let memory = self.remember_city_for_viewer(city, pid, visible);
+                    if previous.is_none_or(|prev| prev != &memory) {
+                        cities.push(memory);
+                    }
                 }
-                let memory = self.remember_city_for_viewer(city, pid, visible);
-                if previous.is_none_or(|prev| prev != &memory) {
-                    cities.push(memory);
+                for previous in remembered_cities
+                    .values()
+                    .filter(|memory| !visible.sees_tile(memory.pos))
+                {
+                    let Some(city) = self
+                        .cities
+                        .get(&previous.id)
+                        .filter(|city| city.owner == previous.owner)
+                    else {
+                        continue;
+                    };
+                    if previous.defending_districts.is_empty()
+                        && city.defending_districts.is_empty()
+                    {
+                        continue;
+                    }
+                    let mut memory = previous.clone();
+                    self.refresh_defending_district_memory(&mut memory, visible);
+                    if memory.defending_districts != previous.defending_districts {
+                        cities.push(memory);
+                    }
                 }
-            }
-            for previous in remembered_cities
-                .values()
-                .filter(|memory| !visible.sees_tile(memory.pos))
-            {
-                let Some(city) = self
-                    .cities
-                    .get(&previous.id)
-                    .filter(|city| city.owner == previous.owner)
-                else {
-                    continue;
-                };
-                if previous.defending_districts.is_empty() && city.defending_districts.is_empty() {
-                    continue;
+                let removed = remembered_cities.iter().any(|(city, memory)| {
+                    visible.sees_tile(memory.pos) && !self.cities.contains_key(city)
+                });
+                if skip_cities && audit {
+                    assert!(
+                        cities.is_empty() && city_seen_turns.is_empty() && !removed,
+                        "CIVVIS_MEMORY_AUDIT: city-memory fast skip missed update for seat {pid} on turn {turn}"
+                    );
                 }
-                let mut memory = previous.clone();
-                self.refresh_defending_district_memory(&mut memory, visible);
-                if memory.defending_districts != previous.defending_districts {
-                    cities.push(memory);
-                }
-            }
-            let has_removed_city = remembered_cities.iter().any(|(city, memory)| {
-                visible.sees_tile(memory.pos) && !self.cities.contains_key(city)
-            });
+                removed
+            };
             // Only reach for the memory mutably when something actually has to
             // move: taking it mutably copies a shared seat/aside, and after
             // the first refresh of a turn unchanged sight leaves tiles and
@@ -2899,7 +2993,9 @@ impl Game {
                         .mark_seen_many(fresh.iter().map(|&(_, position)| position), turn);
                 }
                 if !newly_explored.is_empty() {
-                    player.explored.extend(newly_explored.iter().copied());
+                    player
+                        .explored
+                        .extend(newly_explored.iter().map(|&(_, pos)| pos));
                 }
                 player.remembered_tiles.remember_many(tiles, turn);
                 if has_removed_city {
@@ -2924,28 +3020,59 @@ impl Game {
             self.players
                 .sight_mut(pid)
                 .explored
-                .extend(newly_explored.iter().copied());
+                .extend(newly_explored.iter().map(|&(_, pos)| pos));
         }
 
         if newly_explored.is_empty() || self.players[pid].is_minor || self.players[pid].is_barbarian
         {
+            newly_explored.clear();
+            NEWLY_EXPLORED_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if newly_explored.capacity() > slot.capacity() {
+                    *slot = newly_explored;
+                }
+            });
             return mutated;
         }
 
-        let continents: BTreeSet<usize> = newly_explored
-            .iter()
-            .filter_map(|position| self.map.get(*position).and_then(|tile| tile.continent))
-            .collect();
-        let has_founded_city = self.cities.values().any(|city| city.owner == pid);
-        for continent in continents {
-            let key = format!("discovered_continent:{continent}");
-            if self.players[pid].counters.contains_key(&key) {
+        let mut continent_mask: u64 = 0;
+        let mut continent_overflow: Option<BTreeSet<usize>> = None;
+        let mut wonders: Vec<Name> = Vec::new();
+        {
+            let grid_tiles = self.map.tiles.values().as_slice();
+            let unit_vis = UnitVisionTable::get(&self.rules);
+            for &(index, _) in &newly_explored {
+                let tile = &grid_tiles[index as usize];
+                if let Some(continent) = tile.continent {
+                    if continent < 64 {
+                        continent_mask |= 1u64 << continent;
+                    } else {
+                        continent_overflow
+                            .get_or_insert_with(BTreeSet::new)
+                            .insert(continent);
+                    }
+                }
+                if let Some(feature) = tile.feature {
+                    if unit_vis.is_natural_wonder(feature) {
+                        wonders.push(feature);
+                    }
+                }
+            }
+        }
+
+        let mut key_buf = [0u8; 48];
+        let mut has_founded_city: Option<bool> = None;
+        while continent_mask != 0 {
+            let continent = continent_mask.trailing_zeros() as usize;
+            continent_mask &= continent_mask - 1;
+            let key_str = format_continent_key(&mut key_buf, continent);
+            if self.players[pid].counters.contains_key(key_str) {
                 continue;
             }
-            self.players[pid].counters.insert(key, 1);
-            // Initial visibility establishes a home continent without
-            // manufacturing a discovery moment before the capital exists.
-            if has_founded_city {
+            self.players[pid].counters.insert(key_str.to_string(), 1);
+            let founded = *has_founded_city
+                .get_or_insert_with(|| self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty()));
+            if founded {
                 self.first_historic_moment(
                     pid,
                     &format!("continent:{continent}"),
@@ -2955,46 +3082,75 @@ impl Game {
                 self.dedication_trigger(pid, "continent_or_wonder", 1);
             }
         }
+        if let Some(overflow) = continent_overflow {
+            for continent in overflow {
+                let key_str = format_continent_key(&mut key_buf, continent);
+                if self.players[pid].counters.contains_key(key_str) {
+                    continue;
+                }
+                self.players[pid].counters.insert(key_str.to_string(), 1);
+                let founded = *has_founded_city.get_or_insert_with(|| {
+                    self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty())
+                });
+                if founded {
+                    self.first_historic_moment(
+                        pid,
+                        &format!("continent:{continent}"),
+                        None,
+                        Some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
+                    );
+                    self.dedication_trigger(pid, "continent_or_wonder", 1);
+                }
+            }
+        }
 
         // Only ground nobody had seen can close the ring, so this is asked on
         // the turns exploring actually got somewhere rather than on every
         // refresh behind every move.
-        if !newly_explored.is_empty() {
-            self.update_world_lap(pid, &newly_explored);
-        }
-
-        let wonders: BTreeSet<Name> = newly_explored
-            .iter()
-            .filter_map(|position| self.map.get(*position))
-            .filter_map(|tile| tile.feature.as_ref())
-            .filter(|feature| {
-                self.rules
-                    .features
-                    .get(feature)
-                    .is_some_and(|feature| feature.natural_wonder)
-            })
-            .cloned()
-            .collect();
-        for wonder in wonders {
-            if !self.players[pid].discovered_natural_wonders.insert(wonder) {
-                continue;
+        let mut pos_scratch =
+            NEWLY_EXPLORED_POS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        pos_scratch.clear();
+        pos_scratch.extend(newly_explored.iter().map(|&(_, pos)| pos));
+        self.update_world_lap(pid, &pos_scratch);
+        pos_scratch.clear();
+        NEWLY_EXPLORED_POS_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if pos_scratch.capacity() > slot.capacity() {
+                *slot = pos_scratch;
             }
-            let first = !self
-                .players
-                .iter()
-                .any(|other| other.id != pid && other.discovered_natural_wonders.contains(&wonder));
-            self.add_historic_moment(
-                pid,
-                if first {
-                    "MOMENT_FIND_NATURAL_WONDER_FIRST_IN_WORLD"
-                } else {
-                    "MOMENT_FIND_NATURAL_WONDER"
-                },
-            );
-            self.dedication_trigger(pid, "continent_or_wonder", 1);
-            if self.grants_city_state_unique_bonus(pid, "Kandy") {
-                let era = self.world_era;
-                self.grant_great_work(pid, "relic", era, "kandy");
+        });
+
+        newly_explored.clear();
+        NEWLY_EXPLORED_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if newly_explored.capacity() > slot.capacity() {
+                *slot = newly_explored;
+            }
+        });
+
+        if !wonders.is_empty() {
+            wonders.sort_unstable();
+            wonders.dedup();
+            for wonder in wonders {
+                if !self.players[pid].discovered_natural_wonders.insert(wonder) {
+                    continue;
+                }
+                let first = !self.players.iter().any(|other| {
+                    other.id != pid && other.discovered_natural_wonders.contains(&wonder)
+                });
+                self.add_historic_moment(
+                    pid,
+                    if first {
+                        "MOMENT_FIND_NATURAL_WONDER_FIRST_IN_WORLD"
+                    } else {
+                        "MOMENT_FIND_NATURAL_WONDER"
+                    },
+                );
+                self.dedication_trigger(pid, "continent_or_wonder", 1);
+                if self.grants_city_state_unique_bonus(pid, "Kandy") {
+                    let era = self.world_era;
+                    self.grant_great_work(pid, "relic", era, "kandy");
+                }
             }
         }
         true

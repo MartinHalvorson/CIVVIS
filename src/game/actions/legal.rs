@@ -25,6 +25,9 @@ struct PurchaseNames {
     rock_band: Name,
     naturalist: Name,
     nihang: Name,
+    missionary: Name,
+    apostle: Name,
+    guru: Name,
     inquisitor: Name,
     settler: Name,
     builder: Name,
@@ -66,6 +69,9 @@ impl PurchaseNames {
             rock_band: crate::name!("rock_band"),
             naturalist: crate::name!("naturalist"),
             nihang: crate::name!("nihang"),
+            missionary: crate::name!("missionary"),
+            apostle: crate::name!("apostle"),
+            guru: crate::name!("guru"),
             inquisitor: crate::name!("inquisitor"),
             settler: crate::name!("settler"),
             builder: crate::name!("builder"),
@@ -897,10 +903,20 @@ impl Game {
 
         // Precompute this city's district families once so building, faith,
         // and Holy Site checks avoid repeated BTreeMap walks over districts.
-        let mut city_district_families: Vec<Name> = Vec::with_capacity(city.districts.len());
-        for &district in city.districts.keys() {
-            city_district_families.push(self.district_family(district));
-        }
+        let mut district_stack = [names.city_center; 16];
+        let mut district_heap: Vec<Name> = Vec::new();
+        let city_district_families: &[Name] = if city.districts.len() <= district_stack.len() {
+            for (slot, &district) in district_stack.iter_mut().zip(city.districts.keys()) {
+                *slot = self.district_family(district);
+            }
+            &district_stack[..city.districts.len()]
+        } else {
+            district_heap.reserve(city.districts.len());
+            for &district in city.districts.keys() {
+                district_heap.push(self.district_family(district));
+            }
+            district_heap.as_slice()
+        };
 
         // A purchase menu does not need the complete production catalog. The
         // building and unit purchase quotes repeat the same `can_produce`
@@ -914,54 +930,56 @@ impl Game {
         let host_menu =
             !prefilter.host_purchasable_empty && self.host_purchasable.contains_key(&cid);
         if !host_menu {
-            let mut built_building_families: Vec<Name> =
-                Vec::with_capacity(city.buildings.len() * 2);
-            for &built in &city.buildings {
-                built_building_families.push(built);
-                if let Some(replaces) = self
-                    .rules
-                    .buildings
-                    .get_interned(built)
-                    .and_then(|s| s.replaces)
-                {
-                    built_building_families.push(replaces);
-                }
-            }
-            for &(building, req_family) in &prefilter.gold_buildings {
-                if let Some(family) = req_family {
-                    if !city_district_families.contains(&family) {
-                        continue;
+            if !prefilter.gold_buildings.is_empty() {
+                let mut built_building_families: Vec<Name> =
+                    Vec::with_capacity(city.buildings.len() * 2);
+                for &built in &city.buildings {
+                    built_building_families.push(built);
+                    if let Some(replaces) = self
+                        .rules
+                        .buildings
+                        .get_interned(built)
+                        .and_then(|s| s.replaces)
+                    {
+                        built_building_families.push(replaces);
                     }
                 }
-                if city.buildings.contains(&building) {
-                    continue;
-                }
-                let spec = &self.rules.buildings[building];
-                if !spec
-                    .requires
-                    .iter()
-                    .all(|req| built_building_families.contains(req))
-                    || (!spec.requires_any.is_empty()
-                        && !spec
-                            .requires_any
-                            .iter()
-                            .any(|req| built_building_families.contains(req)))
-                    || spec
-                        .excludes
+                for &(building, req_family) in &prefilter.gold_buildings {
+                    if let Some(family) = req_family {
+                        if !city_district_families.contains(&family) {
+                            continue;
+                        }
+                    }
+                    if city.buildings.contains(&building) {
+                        continue;
+                    }
+                    let spec = &self.rules.buildings[building];
+                    if !spec
+                        .requires
                         .iter()
-                        .any(|ex| built_building_families.contains(ex))
-                {
-                    continue;
-                }
-                if self
-                    .building_gold_purchase_cost(pid, cid, &building)
-                    .is_some_and(|cost| p.gold + f64::EPSILON >= cost)
-                {
-                    purchases.push(Action::BuyBuilding {
-                        city: cid,
-                        building,
-                        currency: "gold".to_string(),
-                    });
+                        .all(|req| built_building_families.contains(req))
+                        || (!spec.requires_any.is_empty()
+                            && !spec
+                                .requires_any
+                                .iter()
+                                .any(|req| built_building_families.contains(req)))
+                        || spec
+                            .excludes
+                            .iter()
+                            .any(|ex| built_building_families.contains(ex))
+                    {
+                        continue;
+                    }
+                    if self
+                        .building_gold_purchase_cost(pid, cid, &building)
+                        .is_some_and(|cost| p.gold + f64::EPSILON >= cost)
+                    {
+                        purchases.push(Action::BuyBuilding {
+                            city: cid,
+                            building,
+                            currency: "gold".to_string(),
+                        });
+                    }
                 }
             }
         } else {
@@ -1028,66 +1046,75 @@ impl Game {
             }
         }
 
-        let land_combat_slot_open = self.land_combat_purchase_slot_open(pid, city);
         let has_holy_site = city_district_families.contains(&names.holy_site);
-        let city_religion = has_holy_site.then(|| self.city_religion(city)).flatten();
+        let city_religion = (has_holy_site && !city.pressure.is_empty())
+            .then(|| self.city_religion(city))
+            .flatten();
         let has_city_religion = city_religion.is_some();
-        let religious_unit_faith_discount_pct = city_religion
-            .map(|religion| {
-                self.religion_belief_effect(religion, names.religious_unit_faith_discount_pct)
-            })
-            .unwrap_or(0.0);
-        let ngazargamu_discount = if prefilter.has_ngazargamu && !city.buildings.is_empty() {
-            let encampment_buildings = city
-                .buildings
-                .iter()
-                .filter(|building| {
-                    !city.pillaged_buildings.contains(*building)
-                        && self.building_district_is_active(city, building)
-                        && self
-                            .rules
-                            .buildings
-                            .get(building)
-                            .is_some_and(|building_spec| {
-                                building_spec.district.is_some_and(|district| {
-                                    self.district_is_family(district, names.encampment)
-                                })
-                            })
+        let need_unit_ctx =
+            host_menu || !prefilter.units.is_empty() || (!p.is_minor && has_city_religion);
+        let unit_purchase_ctx = need_unit_ctx.then(|| {
+            let land_combat_slot_open = self.land_combat_purchase_slot_open(pid, city);
+            let religious_unit_faith_discount_pct = city_religion
+                .map(|religion| {
+                    self.religion_belief_effect(religion, names.religious_unit_faith_discount_pct)
                 })
-                .count() as f64;
-            20.0 * encampment_buildings
-        } else {
-            0.0
-        };
-        let unit_purchase_ctx = super::UnitPurchaseFastCtx {
-            district_discount: self.city_district_effect(city, "gold_faith_purchase_discount_pct"),
-            gold_gov_discount: prefilter.gold_gov_discount,
-            faith_gov_discount: prefilter.faith_gov_discount,
-            unit_purchase_cost_pct: prefilter.unit_purchase_cost_pct,
-            monumentality: prefilter.has_monumentality,
-            ngazargamu_discount,
-            merc_gold_mult: prefilter.merc_gold_mult,
-            merc_faith_mult: prefilter.merc_faith_mult,
-            has_faith_land_combat: prefilter.has_faith_land_combat,
-            has_lahore: prefilter.has_lahore,
-            has_warrior_monks: prefilter.has_warrior_monks,
-            has_holy_site,
-            has_city_religion,
-            religious_unit_faith_discount_pct,
-            guru_wonder_discount: prefilter.guru_wonder_discount,
-            land_combat_slot_open,
-            has_inquisition: prefilter.has_inquisition,
-            tech_civic_bits: prefilter.tech_civic_bits,
-            host_purchasable_empty: prefilter.host_purchasable_empty,
-        };
-        let formations_land = !p.is_minor
+                .unwrap_or(0.0);
+            let ngazargamu_discount =
+                if prefilter.has_ngazargamu && !city.buildings.is_empty() {
+                    let encampment_buildings =
+                        city.buildings
+                            .iter()
+                            .filter(|building| {
+                                !city.pillaged_buildings.contains(*building)
+                                    && self.building_district_is_active(city, building)
+                                    && self.rules.buildings.get(building).is_some_and(
+                                        |building_spec| {
+                                            building_spec.district.is_some_and(|district| {
+                                                self.district_is_family(district, names.encampment)
+                                            })
+                                        },
+                                    )
+                            })
+                            .count() as f64;
+                    20.0 * encampment_buildings
+                } else {
+                    0.0
+                };
+            super::UnitPurchaseFastCtx {
+                district_discount: self
+                    .city_district_effect(city, "gold_faith_purchase_discount_pct"),
+                gold_gov_discount: prefilter.gold_gov_discount,
+                faith_gov_discount: prefilter.faith_gov_discount,
+                unit_purchase_cost_pct: prefilter.unit_purchase_cost_pct,
+                monumentality: prefilter.has_monumentality,
+                ngazargamu_discount,
+                merc_gold_mult: prefilter.merc_gold_mult,
+                merc_faith_mult: prefilter.merc_faith_mult,
+                has_faith_land_combat: prefilter.has_faith_land_combat,
+                has_lahore: prefilter.has_lahore,
+                has_warrior_monks: prefilter.has_warrior_monks,
+                has_holy_site,
+                has_city_religion,
+                religious_unit_faith_discount_pct,
+                guru_wonder_discount: prefilter.guru_wonder_discount,
+                land_combat_slot_open,
+                has_inquisition: prefilter.has_inquisition,
+                tech_civic_bits: prefilter.tech_civic_bits,
+                host_purchasable_empty: prefilter.host_purchasable_empty,
+            }
+        });
+        let run_units = host_menu || !prefilter.units.is_empty();
+        let formations_land = run_units
+            && !p.is_minor
             && prefilter.any_land_formation
             && ((!city.buildings.is_empty()
                 && self.city_has_building_family(city, names.military_academy))
                 || city.districts.iter().any(|(district, position)| {
                     *district == names.ikanda && self.district_is_active(city, district, *position)
                 }));
-        let formations_sea = !p.is_minor
+        let formations_sea = run_units
+            && !p.is_minor
             && prefilter.any_sea_formation
             && !city.buildings.is_empty()
             && self.city_has_building_family(city, names.seaport);
@@ -1095,155 +1122,165 @@ impl Game {
         let city_owned = city.owner == pid;
 
         if !host_menu {
-            for &(unit, can_gold, can_faith) in &prefilter.units {
-                let spec = &self.rules.units[unit];
-                let religious = spec.class == "religious";
-                let warrior_monk = unit == names.warrior_monk;
-                let rock_band = unit == names.rock_band;
-                let naturalist = unit == names.naturalist;
-                let is_nihang = unit == names.nihang;
-                let special_faith = religious || warrior_monk || rock_band || naturalist;
-                let mut verified_unit_producible = false;
-                if !is_nihang {
-                    if religious && !has_city_religion {
-                        continue;
-                    }
-                    if unit == names.settler && city.pop < 2 {
-                        continue;
-                    }
-                    let is_land_military = spec.class == "military"
-                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
-                    if is_land_military && !land_combat_slot_open {
-                        continue;
-                    }
-                    if !special_faith {
-                        let ok = if prefilter.fast_unit_production_gate && city_owned {
-                            let coastal_hint = (spec.domain.as_deref() == Some("sea")).then(|| {
-                                *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city))
-                            });
-                            self.can_produce_unit_spec_with_bits(
-                                pid,
-                                cid,
-                                city,
-                                unit,
-                                spec,
-                                true,
-                                0.0,
-                                coastal_hint,
-                                prefilter.tech_civic_bits,
-                            )
-                        } else {
-                            self.can_produce(pid, cid, &Item::Unit { unit })
-                        };
-                        if !ok {
+            if let Some(unit_purchase_ctx) = unit_purchase_ctx.as_ref() {
+                let land_combat_slot_open = unit_purchase_ctx.land_combat_slot_open;
+                for &(unit, can_gold, can_faith) in &prefilter.units {
+                    let spec = &self.rules.units[unit];
+                    let religious = spec.class == "religious";
+                    let warrior_monk = unit == names.warrior_monk;
+                    let rock_band = unit == names.rock_band;
+                    let naturalist = unit == names.naturalist;
+                    let is_nihang = unit == names.nihang;
+                    let special_faith = religious || warrior_monk || rock_band || naturalist;
+                    let mut verified_unit_producible = false;
+                    if !is_nihang {
+                        if religious && !has_city_religion {
                             continue;
                         }
-                        verified_unit_producible = true;
-                    }
-                }
-                let is_sea = spec.domain.as_deref() == Some("sea");
-                let is_air = spec.domain.as_deref() == Some("air");
-                let allow_formations = !special_faith
-                    && !is_nihang
-                    && spec.can_formations
-                    && spec.class == "military"
-                    && !is_air
-                    && if is_sea {
-                        formations_sea
-                    } else {
-                        formations_land
-                    };
-                for formation in 0..=2 {
-                    if formation > 0
-                        && (!allow_formations || !prefilter.formation_unlocked(is_sea, formation))
-                    {
-                        continue;
-                    }
-                    if can_gold && (formation == 0 || !special_faith) {
-                        let cost = if cache_unit_prices {
-                            crate::game::remembered(
-                                &self.query_memo.purchase_price,
-                                (pid, cid, unit, formation, true),
-                                || {
-                                    self.unit_purchase_cost_for_formation_with_ctx(
-                                        pid,
-                                        cid,
-                                        city,
-                                        unit,
-                                        spec,
-                                        formation,
-                                        "gold",
-                                        verified_unit_producible,
-                                        &unit_purchase_ctx,
-                                    )
-                                },
-                            )
-                        } else {
-                            self.unit_purchase_cost_for_formation_with_ctx(
-                                pid,
-                                cid,
-                                city,
-                                unit,
-                                spec,
-                                formation,
-                                "gold",
-                                verified_unit_producible,
-                                &unit_purchase_ctx,
-                            )
-                        };
-                        if cost.is_some_and(|cost| p.gold + f64::EPSILON >= cost) {
-                            purchases.push(Action::Buy {
-                                city: cid,
-                                unit,
-                                formation,
-                                currency: "gold".to_string(),
-                            });
+                        if unit == names.settler && city.pop < 2 {
+                            continue;
+                        }
+                        let is_land_military = spec.class == "military"
+                            && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
+                        if is_land_military && !land_combat_slot_open {
+                            continue;
+                        }
+                        if !special_faith {
+                            let ok = if prefilter.fast_unit_production_gate && city_owned {
+                                let coastal_hint =
+                                    (spec.domain.as_deref() == Some("sea")).then(|| {
+                                        *coastal_cache
+                                            .get_or_insert_with(|| self.city_is_coastal(city))
+                                    });
+                                self.can_produce_unit_spec_with_bits(
+                                    pid,
+                                    cid,
+                                    city,
+                                    unit,
+                                    spec,
+                                    true,
+                                    0.0,
+                                    coastal_hint,
+                                    prefilter.tech_civic_bits,
+                                )
+                            } else {
+                                self.can_produce(pid, cid, &Item::Unit { unit })
+                            };
+                            if !ok {
+                                continue;
+                            }
+                            verified_unit_producible = true;
                         }
                     }
-                    if can_faith {
-                        let cost = if cache_unit_prices {
-                            crate::game::remembered(
-                                &self.query_memo.purchase_price,
-                                (pid, cid, unit, formation, false),
-                                || {
-                                    self.unit_purchase_cost_for_formation_with_ctx(
-                                        pid,
-                                        cid,
-                                        city,
-                                        unit,
-                                        spec,
-                                        formation,
-                                        "faith",
-                                        verified_unit_producible,
-                                        &unit_purchase_ctx,
-                                    )
-                                },
-                            )
+                    let is_sea = spec.domain.as_deref() == Some("sea");
+                    let is_air = spec.domain.as_deref() == Some("air");
+                    let allow_formations = !special_faith
+                        && !is_nihang
+                        && spec.can_formations
+                        && spec.class == "military"
+                        && !is_air
+                        && if is_sea {
+                            formations_sea
                         } else {
-                            self.unit_purchase_cost_for_formation_with_ctx(
-                                pid,
-                                cid,
-                                city,
-                                unit,
-                                spec,
-                                formation,
-                                "faith",
-                                verified_unit_producible,
-                                &unit_purchase_ctx,
-                            )
+                            formations_land
                         };
-                        if cost.is_some_and(|cost| p.faith + f64::EPSILON >= cost) {
-                            purchases.push(Action::Buy {
-                                city: cid,
-                                unit,
-                                formation,
-                                currency: "faith".to_string(),
-                            });
+                    for formation in 0..=2 {
+                        if formation > 0
+                            && (!allow_formations
+                                || !prefilter.formation_unlocked(is_sea, formation))
+                        {
+                            continue;
+                        }
+                        if can_gold && (formation == 0 || !special_faith) {
+                            let cost = if cache_unit_prices {
+                                crate::game::remembered(
+                                    &self.query_memo.purchase_price,
+                                    (pid, cid, unit, formation, true),
+                                    || {
+                                        self.unit_purchase_cost_for_formation_with_ctx(
+                                            pid,
+                                            cid,
+                                            city,
+                                            unit,
+                                            spec,
+                                            formation,
+                                            "gold",
+                                            verified_unit_producible,
+                                            unit_purchase_ctx,
+                                        )
+                                    },
+                                )
+                            } else {
+                                self.unit_purchase_cost_for_formation_with_ctx(
+                                    pid,
+                                    cid,
+                                    city,
+                                    unit,
+                                    spec,
+                                    formation,
+                                    "gold",
+                                    verified_unit_producible,
+                                    unit_purchase_ctx,
+                                )
+                            };
+                            if cost.is_some_and(|cost| p.gold + f64::EPSILON >= cost) {
+                                purchases.push(Action::Buy {
+                                    city: cid,
+                                    unit,
+                                    formation,
+                                    currency: "gold".to_string(),
+                                });
+                            }
+                        }
+                        if can_faith {
+                            let cost = if cache_unit_prices {
+                                crate::game::remembered(
+                                    &self.query_memo.purchase_price,
+                                    (pid, cid, unit, formation, false),
+                                    || {
+                                        self.unit_purchase_cost_for_formation_with_ctx(
+                                            pid,
+                                            cid,
+                                            city,
+                                            unit,
+                                            spec,
+                                            formation,
+                                            "faith",
+                                            verified_unit_producible,
+                                            unit_purchase_ctx,
+                                        )
+                                    },
+                                )
+                            } else {
+                                self.unit_purchase_cost_for_formation_with_ctx(
+                                    pid,
+                                    cid,
+                                    city,
+                                    unit,
+                                    spec,
+                                    formation,
+                                    "faith",
+                                    verified_unit_producible,
+                                    unit_purchase_ctx,
+                                )
+                            };
+                            if cost.is_some_and(|cost| p.faith + f64::EPSILON >= cost) {
+                                purchases.push(Action::Buy {
+                                    city: cid,
+                                    unit,
+                                    formation,
+                                    currency: "faith".to_string(),
+                                });
+                            }
                         }
                     }
                 }
             }
         } else {
+            let unit_purchase_ctx = unit_purchase_ctx
+                .as_ref()
+                .expect("host menu builds unit purchase ctx");
+            let land_combat_slot_open = unit_purchase_ctx.land_combat_slot_open;
             for (&unit, spec) in &self.rules.units {
                 if unit == names.spy {
                     continue;
@@ -1350,7 +1387,7 @@ impl Game {
                                         formation,
                                         "gold",
                                         verified_unit_producible,
-                                        &unit_purchase_ctx,
+                                        unit_purchase_ctx,
                                     )
                                 },
                             )
@@ -1364,7 +1401,7 @@ impl Game {
                                 formation,
                                 "gold",
                                 verified_unit_producible,
-                                &unit_purchase_ctx,
+                                unit_purchase_ctx,
                             )
                         };
                         if cost.is_some_and(|cost| p.gold + f64::EPSILON >= cost) {
@@ -1390,7 +1427,7 @@ impl Game {
                                     formation,
                                     "faith",
                                     verified_unit_producible,
-                                    &unit_purchase_ctx,
+                                    unit_purchase_ctx,
                                 )
                             },
                         )
@@ -1404,7 +1441,7 @@ impl Game {
                             formation,
                             "faith",
                             verified_unit_producible,
-                            &unit_purchase_ctx,
+                            unit_purchase_ctx,
                         )
                     };
                     if cost.is_some_and(|cost| p.faith + f64::EPSILON >= cost) {
@@ -1422,34 +1459,57 @@ impl Game {
         let mut empire = Vec::new();
         if !p.is_minor {
             if host_menu || has_city_religion {
-                for unit in ["missionary", "apostle", "guru", "inquisitor"] {
-                    if !host_menu && unit == "inquisitor" && !prefilter.has_inquisition {
+                let ctx = unit_purchase_ctx
+                    .as_ref()
+                    .expect("religious purchase menu builds unit purchase ctx");
+                for unit in [
+                    names.missionary,
+                    names.apostle,
+                    names.guru,
+                    names.inquisitor,
+                ] {
+                    if !host_menu && unit == names.inquisitor && !prefilter.has_inquisition {
                         continue;
                     }
+                    let Some(spec) = self.rules.units.get_interned(unit) else {
+                        continue;
+                    };
                     let cost = if cache_unit_prices {
-                        self.unit_purchase_cost(pid, cid, unit, "faith")
+                        crate::game::remembered(
+                            &self.query_memo.purchase_price,
+                            (pid, cid, unit, 0u8, false),
+                            || {
+                                self.unit_purchase_cost_for_formation_with_ctx(
+                                    pid, cid, city, unit, spec, 0, "faith", false, ctx,
+                                )
+                            },
+                        )
                     } else {
-                        self.unit_purchase_cost_for_formation_uncached(pid, cid, unit, 0, "faith")
+                        self.unit_purchase_cost_for_formation_with_ctx(
+                            pid, cid, city, unit, spec, 0, "faith", false, ctx,
+                        )
                     };
                     if cost.is_some_and(|cost| p.faith + f64::EPSILON >= cost) {
                         empire.push(Action::Buy {
                             city: cid,
-                            unit: Name::new(unit),
+                            unit,
                             formation: 0,
                             currency: "faith".to_string(),
                         });
                     }
                 }
             }
-            self.push_faith_building_purchases_with(
-                pid,
-                cid,
-                host_menu,
-                prefilter.has_valletta,
-                Some(&prefilter.faith_buildings),
-                &city_district_families,
-                &mut empire,
-            );
+            if host_menu || !prefilter.faith_buildings.is_empty() {
+                self.push_faith_building_purchases_with(
+                    pid,
+                    cid,
+                    host_menu,
+                    prefilter.has_valletta,
+                    Some(&prefilter.faith_buildings),
+                    city_district_families,
+                    &mut empire,
+                );
+            }
         }
         if !prefilter.blocked_purchases_empty {
             purchases.retain(|action| !self.purchase_action_is_blocked(action));
