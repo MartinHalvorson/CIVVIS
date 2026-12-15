@@ -10,10 +10,89 @@
 //! A civic that unlocks a replacement also retires any predecessors in
 //! the current deck. The player chooses how to refill the vacant slots.
 
+use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use super::*;
 use crate::rules::PolicySpec;
+
+#[derive(Clone, Copy)]
+struct PolicyCatalogRow {
+    card: Name,
+    civic: Option<Name>,
+    dark_age: bool,
+    eras: Option<(usize, usize)>,
+    requires_great_person: Option<Name>,
+    replaces_start: u16,
+    replaces_len: u16,
+}
+
+struct PolicyCatalog {
+    rules: Arc<Rules>,
+    cards: Vec<PolicyCatalogRow>,
+    replaces_pool: Vec<u16>,
+    /// For each retired card `Name`, the `Option<Name>` civic gate of every
+    /// successor card that replaces it.
+    replaced_by: crate::fast_map::FastMap<Name, Vec<Option<Name>>>,
+}
+
+impl PolicyCatalog {
+    fn build(rules: &Arc<Rules>) -> Self {
+        let mut idx_by_name: crate::fast_map::FastMap<Name, u16> =
+            crate::fast_map::FastMap::default();
+        idx_by_name.reserve(rules.policies.len());
+        for (i, (&card, _)) in rules.policies.iter().enumerate() {
+            idx_by_name.insert(card, i as u16);
+        }
+        let mut cards = Vec::with_capacity(rules.policies.len());
+        let mut replaces_pool = Vec::new();
+        let mut replaced_by: crate::fast_map::FastMap<Name, Vec<Option<Name>>> =
+            crate::fast_map::FastMap::default();
+        for (&card, spec) in rules.policies.iter() {
+            let replaces_start = replaces_pool.len() as u16;
+            for &old in &spec.replaces {
+                if let Some(&old_idx) = idx_by_name.get(&old) {
+                    replaces_pool.push(old_idx);
+                }
+                replaced_by.entry(old).or_default().push(spec.civic);
+            }
+            let replaces_len = (replaces_pool.len() as u16) - replaces_start;
+            cards.push(PolicyCatalogRow {
+                card,
+                civic: spec.civic,
+                dark_age: spec.dark_age,
+                eras: spec.eras,
+                requires_great_person: spec.requires_great_person,
+                replaces_start,
+                replaces_len,
+            });
+        }
+        Self {
+            rules: Arc::clone(rules),
+            cards,
+            replaces_pool,
+            replaced_by,
+        }
+    }
+}
+
+thread_local! {
+    static POLICY_CATALOG: RefCell<Option<PolicyCatalog>> = const { RefCell::new(None) };
+}
+
+#[inline]
+fn with_policy_catalog<R>(rules: &Arc<Rules>, f: impl FnOnce(&PolicyCatalog) -> R) -> R {
+    POLICY_CATALOG.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let valid = slot
+            .as_ref()
+            .is_some_and(|cat| Arc::ptr_eq(&cat.rules, rules));
+        if !valid {
+            *slot = Some(PolicyCatalog::build(rules));
+        }
+        f(slot.as_ref().expect("policy catalog initialized"))
+    })
+}
 
 struct PolicyCardNames {
     military_policy_slots: Name,
@@ -285,18 +364,22 @@ impl Game {
         let menu = (!self.host_policy_choices.is_empty())
             .then(|| self.host_policy_choices.get(&pid))
             .flatten();
-        self.unlocked_card_offered(
+        if !self.unlocked_card_offered(
             pid,
             card,
             spec,
             menu,
             !self.blocked_policies.is_empty(),
             PolicyCardNames::get().gov_classical_republic,
-        ) && !self.rules.policies.values().any(|successor| {
-            successor.replaces.contains(&card)
-                && successor
-                    .civic
-                    .is_none_or(|c| self.has_civic_with_bits(pid, bits, c))
+        ) {
+            return false;
+        }
+        with_policy_catalog(&self.rules, |cat| {
+            cat.replaced_by.get(&card).is_none_or(|successors| {
+                !successors
+                    .iter()
+                    .any(|civic| civic.is_none_or(|c| self.has_civic_with_bits(pid, bits, c)))
+            })
         })
     }
 
@@ -313,37 +396,100 @@ impl Game {
             .flatten();
         let has_blocked = !self.blocked_policies.is_empty();
         let gov_classical_republic = PolicyCardNames::get().gov_classical_republic;
-        let mut obsolete: Option<crate::fast_map::FastSet<Name>> = None;
-        let mut offered = Vec::with_capacity(32);
-        for (&card, spec) in self.rules.policies.iter() {
-            if spec
-                .civic
-                .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
-            {
-                continue;
-            }
-            // Walk unlocked cards once. Public Works can retire both
-            // Bastions and Serfdom, on either side of it in menu order.
-            if !spec.replaces.is_empty() {
-                obsolete
-                    .get_or_insert_with(Default::default)
-                    .extend(spec.replaces.iter().copied());
-            }
-            if self.unlocked_card_offered(
-                pid,
-                card,
-                spec,
-                menu,
-                has_blocked,
-                gov_classical_republic,
-            ) {
-                offered.push(card);
+        let is_dark = p.age == "dark";
+        let world_era = self.world_era;
+        let allow_classical_legacy = p.government.as_deref() != Some("classical_republic")
+            && (menu.is_some()
+                || (p.tier_one_legacy_unlocked
+                    && p.tier_one_government.as_deref() == Some("classical_republic")));
+        let mut slotted_buf = [gov_classical_republic; 16];
+        let slotted_small = p.policies.len() <= slotted_buf.len();
+        let mut slotted_len = 0usize;
+        if slotted_small {
+            for &c in &p.policies {
+                slotted_buf[slotted_len] = c;
+                slotted_len += 1;
             }
         }
-        if let Some(obsolete) = obsolete {
-            offered.retain(|card| !obsolete.contains(card));
-        }
-        offered
+        let slotted_slice = &slotted_buf[..slotted_len];
+        with_policy_catalog(&self.rules, |cat| {
+            let n = cat.cards.len();
+            let mut obsolete_stack = [0u64; 4];
+            let mut obsolete_heap: Vec<u64> = if n > 256 {
+                vec![0u64; n.div_ceil(64)]
+            } else {
+                Vec::new()
+            };
+            let obsolete_words: &mut [u64] = if n > 256 {
+                &mut obsolete_heap
+            } else {
+                &mut obsolete_stack
+            };
+            let mut any_obsolete = false;
+            let mut offered: Vec<(u16, Name)> = Vec::with_capacity(32);
+            for (idx, row) in cat.cards.iter().enumerate() {
+                if row
+                    .civic
+                    .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
+                {
+                    continue;
+                }
+                if row.replaces_len > 0 {
+                    any_obsolete = true;
+                    let start = row.replaces_start as usize;
+                    let end = start + row.replaces_len as usize;
+                    for &old_idx in &cat.replaces_pool[start..end] {
+                        let oi = old_idx as usize;
+                        obsolete_words[oi >> 6] |= 1u64 << (oi & 63);
+                    }
+                }
+                let card = row.card;
+                let already_slotted = if slotted_small {
+                    slotted_slice.contains(&card)
+                } else {
+                    p.policies.contains(&card)
+                };
+                if already_slotted {
+                    continue;
+                }
+                if has_blocked && self.blocked_policies.contains(&card) {
+                    continue;
+                }
+                if menu.is_some_and(|choices| !choices.contains(&card)) {
+                    continue;
+                }
+                if card == gov_classical_republic && !allow_classical_legacy {
+                    continue;
+                }
+                if row.dark_age
+                    && !(is_dark
+                        && row
+                            .eras
+                            .is_none_or(|(first, last)| world_era >= first && world_era <= last))
+                {
+                    continue;
+                }
+                if menu.is_none()
+                    && row
+                        .requires_great_person
+                        .is_some_and(|kind| !self.great_person_class_earnable(pid, kind.as_str()))
+                {
+                    continue;
+                }
+                offered.push((idx as u16, card));
+            }
+            if any_obsolete {
+                offered
+                    .into_iter()
+                    .filter_map(|(idx, card)| {
+                        let i = idx as usize;
+                        ((obsolete_words[i >> 6] & (1u64 << (i & 63))) == 0).then_some(card)
+                    })
+                    .collect()
+            } else {
+                offered.into_iter().map(|(_, card)| card).collect()
+            }
+        })
     }
 }
 

@@ -992,6 +992,20 @@ impl Game {
         site: Pos,
         ctx: &LoyaltyEmpireCtx,
     ) -> SpeculativeLoyaltyBounds {
+        self.speculative_settlement_loyalty_eval(pid, site, ctx, None)
+    }
+
+    /// Core clone-free evaluator shared by [`Self::speculative_settlement_loyalty_bounds`]
+    /// and [`Self::speculative_settlement_loyalty_per_turn`]. When `happiness_delta`
+    /// is `Some(h)`, `h` is added at the exact position `loyalty_change_for_city_with_ctx`
+    /// adds `happiness_loyalty_delta`, preserving floating-point addition order.
+    fn speculative_settlement_loyalty_eval(
+        &self,
+        pid: usize,
+        site: Pos,
+        ctx: &LoyaltyEmpireCtx,
+        happiness_delta: Option<f64>,
+    ) -> SpeculativeLoyaltyBounds {
         if ctx.trace_policy_reads
             || self.map.tiles.get(&site).is_none()
             || self
@@ -1053,6 +1067,9 @@ impl Game {
             delta += 10.0;
         } else if is_minor {
             delta += 20.0;
+        }
+        if let Some(happiness) = happiness_delta {
+            delta += happiness;
         }
 
         // Post-starvation terms for a freshly founded city (no governor,
@@ -1217,20 +1234,120 @@ impl Game {
     }
 
     /// Exact [`Game::settlement_loyalty_per_turn`] for a speculative city
-    /// founded by `pid` at `site`. Skips observer-only founding side effects
-    /// (`reveal`, `note`, historic moments, city naming) that cannot affect
-    /// loyalty, amenities, or city yields, avoiding a deep clone of
-    /// `players[pid]` and its fog memory on every forecast.
+    /// founded by `pid` at `site`. Evaluates directly on `&self` without
+    /// cloning the board or copying `TileGrid` on the common pop-1 founding
+    /// path, falling back to `speculative_clone` on rare edge cases (pop-3
+    /// Hic Sunt Dracones, newly connected luxuries, active World Congress
+    /// resolutions, or National Parks).
     pub(crate) fn speculative_settlement_loyalty_per_turn(
         &self,
         pid: usize,
         site: Pos,
         ctx: Option<&LoyaltyEmpireCtx>,
     ) -> f64 {
+        let owned_ctx;
+        let ctx_ref = match ctx {
+            Some(c) => c,
+            None => {
+                owned_ctx = self.loyalty_empire_ctx(pid);
+                &owned_ctx
+            }
+        };
+        if let Some(exact) = self.speculative_settlement_loyalty_clone_free(pid, site, ctx_ref) {
+            return exact;
+        }
         let mut forecast = self.speculative_clone();
         let cid = forecast.found_city_for_loyalty_forecast(pid, site);
         let _memo = forecast.query_memo();
-        forecast.settlement_loyalty_per_turn_with_ctx(&forecast.cities[&cid], ctx)
+        forecast.settlement_loyalty_per_turn_with_ctx(&forecast.cities[&cid], Some(ctx_ref))
+    }
+
+    fn speculative_settlement_loyalty_clone_free(
+        &self,
+        pid: usize,
+        site: Pos,
+        ctx: &LoyaltyEmpireCtx,
+    ) -> Option<f64> {
+        if ctx.trace_policy_reads
+            || self.is_arena()
+            || !self.observed_city_loyalty_per_turn.is_empty()
+            || !self.observed_city_yield_adjustments.is_empty()
+            || !self.observed_tile_yield_adjustments.is_empty()
+            || !self.observed_incoming_route_deltas.is_empty()
+            || (!self.game_modes.is_empty() && self.game_mode("monopolies"))
+        {
+            return None;
+        }
+        let player = &self.players[pid];
+        let next_id = self.next_id;
+        if !player.governor_roster.is_empty() && self.city_governor_active(pid, next_id) {
+            return None;
+        }
+        if self.loyalty_is_wonder_protected(pid, site, Some(ctx)) {
+            return Some(0.0);
+        }
+        let is_minor = player.is_minor;
+        if is_minor && self.cities.palace_city_id(pid).is_none() {
+            return None;
+        }
+        let foreign_continent = self.on_foreign_continent(pid, site);
+        if !is_minor && foreign_continent && self.dedication_active(pid, "hic_sunt_dracones") {
+            // Pop-3 speculative city can starve; fall back to full forecast.
+            return None;
+        }
+        // Guarantee a freshly founded pop-1 city cannot starve: its city center
+        // floors food at 2.0, `pct.food == 0.0`, and every additive food term
+        // is non-negative when these guards hold.
+        if !is_minor
+            && !player.is_barbarian
+            && self
+                .player_civ_spec(pid)
+                .is_some_and(|c| c.effects.get("city_food").copied().unwrap_or(0.0) < 0.0)
+        {
+            return None;
+        }
+        if (!player.policies.is_empty() || !player.attached_modifiers.is_empty())
+            && self.policy_effect(pid, crate::name!("farm_food")) < 0.0
+        {
+            return None;
+        }
+        if player.pantheon.is_some()
+            && self
+                .player_pantheon_spec(pid)
+                .is_some_and(|p| p.effects.get("camp_food").copied().unwrap_or(0.0) < 0.0)
+        {
+            return None;
+        }
+        let site_idx = self.map.tiles.index_of(site)?;
+        let tiles = self.map.tiles.values().as_slice();
+        if tiles[site_idx].disaster_food < 0.0 {
+            return None;
+        }
+        for &nb_idx in self.map.neighbor_indices(site_idx).as_slice() {
+            if tiles[nb_idx as usize].disaster_food < 0.0 {
+                return None;
+            }
+        }
+
+        let is_capital = !is_minor
+            && !self
+                .cities
+                .values()
+                .any(|c| c.original_owner == pid && c.is_capital);
+        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        let surplus = self.speculative_new_city_amenity_surplus(
+            pid,
+            site,
+            is_capital,
+            has_trajan_monument,
+            next_id,
+        )?;
+        let happiness = Self::happiness_loyalty_delta(surplus);
+        match self.speculative_settlement_loyalty_eval(pid, site, ctx, Some(happiness)) {
+            SpeculativeLoyaltyBounds::LockedZero => Some(0.0),
+            SpeculativeLoyaltyBounds::Range { base } => Some(base),
+            SpeculativeLoyaltyBounds::Unknown => None,
+        }
     }
 
     /// Minimal city founding used only by
