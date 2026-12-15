@@ -290,6 +290,17 @@ impl AdvancedAi {
                     )
                 })
                 .collect();
+        // The native city banners still show this frame's opening pressure.
+        // Don't send the whole group to finish the same conversion.
+        if targets.len() > 1 && !pressure_plan.is_empty() {
+            let paid = self.planned_conversions(g, pid, &religion, &pressure_plan);
+            if !paid.is_empty() && targets.iter().any(|(_, _, id, _)| !paid.contains(&id.0)) {
+                targets.retain(|(_, _, id, _)| !paid.contains(&id.0));
+                think!(self.journal(), Faith, Detail,
+                    "Spreader {} leaves {} projected conversions to earlier charges", uid, paid.len();
+                    "planned-spread: an earlier order covers the observed pressure and another target needs us");
+            }
+        }
         targets.sort_by_shared(|left, right| right.cmp(left));
         // See `founder_home_targets` (`founder-converts-its-own-cities`): a
         // founder's spreader converts our own cities before any foreign one.

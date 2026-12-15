@@ -55,6 +55,8 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod planned_spreads;
+
 /// Charges past which a city reads as out of one corps' reach.
 pub(super) const CHARGE_CAP: u32 = 12;
 
