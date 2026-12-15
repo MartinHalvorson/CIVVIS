@@ -20,13 +20,24 @@ pub fn begin_player_turn(
 }
 
 fn has_wounded_war_target(game: &crate::game::Game, pid: usize) -> bool {
+    if game.war_mask_cached(pid) == Some(0) {
+        return false;
+    }
     let mut war = crate::ai::WarMemo::new(game, pid);
-    game.units.values().any(|unit| {
-        unit.owner != pid
-            && unit.hp < 100
-            && war.at_war_with(unit.owner)
-            && game.rules.units[unit.kind].class == "military"
-    })
+    let by_owner = game.units.by_owner_arc();
+    for (owner, ids) in by_owner.iter().enumerate() {
+        if owner == pid || ids.is_empty() || !war.at_war_with(owner) {
+            continue;
+        }
+        for &uid in ids {
+            if let Some(unit) = game.units.get(&uid) {
+                if unit.hp < 100 && game.rules.units[unit.kind].class == "military" {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 #[derive(Default)]
@@ -97,11 +108,17 @@ fn leaves_damaged_capital(
     })
 }
 
+struct ScoredFinishingCandidate {
+    candidate: FinishingCandidate,
+    after: Option<crate::game::Game>,
+}
+
 #[derive(Default)]
 struct FinishingBoardCache {
     eligible_friendlies: Option<Vec<u32>>,
     vision_and_viewers: Option<(std::sync::Arc<crate::world::TileBits>, BTreeSet<usize>)>,
-    reachable: std::collections::HashMap<u32, (i32, Vec<crate::Pos>)>,
+    reachable: std::collections::HashMap<u32, (i32, crate::world::TileBits)>,
+    min_step_cost: Option<f64>,
 }
 
 impl FinishingBoardCache {
@@ -109,6 +126,33 @@ impl FinishingBoardCache {
         self.eligible_friendlies = None;
         self.vision_and_viewers = None;
         self.reachable.clear();
+        self.min_step_cost = None;
+    }
+
+    fn min_step_cost(&mut self, game: &crate::game::Game) -> f64 {
+        *self.min_step_cost.get_or_insert_with(|| {
+            if game
+                .rules
+                .terrains
+                .values()
+                .any(|spec| spec.move_cost < 1.0)
+            {
+                return 0.25;
+            }
+            let ggb = crate::name!("golden_gate_bridge");
+            let mut min_cost = 1.0f64;
+            for tile in game.map.tiles.values().as_slice() {
+                if tile.road >= 5 {
+                    return 0.25;
+                }
+                if tile.road == 4 || tile.wonder == Some(ggb) {
+                    min_cost = min_cost.min(0.5);
+                } else if tile.road == 3 {
+                    min_cost = min_cost.min(0.75);
+                }
+            }
+            min_cost
+        })
     }
 
     fn ensure_friendlies(
@@ -118,11 +162,17 @@ impl FinishingBoardCache {
         mapped: &std::collections::BTreeMap<u32, i64>,
     ) -> &[u32] {
         self.eligible_friendlies.get_or_insert_with(|| {
-            game.units
-                .values()
-                .filter(|friendly| {
-                    friendly.owner == pid
-                        && mapped.contains_key(&friendly.id)
+            let by_owner = game.units.by_owner_arc();
+            let Some(ids) = by_owner.get(pid) else {
+                return Vec::new();
+            };
+            ids.iter()
+                .copied()
+                .filter(|uid| {
+                    let Some(friendly) = game.units.get(uid) else {
+                        return false;
+                    };
+                    mapped.contains_key(uid)
                         && friendly.moves_left > 0.0
                         && friendly.attacks_left > 0
                         && game.rules.units[friendly.kind].class == "military"
@@ -131,7 +181,6 @@ impl FinishingBoardCache {
                             .and_then(|peer| game.units.get(&peer))
                             .is_some_and(|peer| game.rules.units[peer.kind].class != "military")
                 })
-                .map(|friendly| friendly.id)
                 .collect()
         })
     }
@@ -151,21 +200,26 @@ pub fn live_finishing_candidates(
     committed: &std::collections::BTreeSet<u32>,
 ) -> Vec<FinishingCandidate> {
     let mut cache = FinishingBoardCache::default();
-    live_finishing_candidates_with_cache(game, pid, target, mapped, committed, &mut cache)
+    live_finishing_candidates_scored(game, pid, target, mapped, committed, &mut cache, false)
+        .into_iter()
+        .map(|scored| scored.candidate)
+        .collect()
 }
 
-fn live_finishing_candidates_with_cache(
+fn live_finishing_candidates_scored(
     game: &crate::game::Game,
     pid: usize,
     target: u32,
     mapped: &std::collections::BTreeMap<u32, i64>,
     committed: &std::collections::BTreeSet<u32>,
     cache: &mut FinishingBoardCache,
-) -> Vec<FinishingCandidate> {
+    retain_after: bool,
+) -> Vec<ScoredFinishingCandidate> {
     let Some(defender) = game.units.get(&target) else {
         return Vec::new();
     };
     let target_pos = defender.pos;
+    let target_idx = game.map.tiles.index_of(target_pos);
     let target_hp = defender.hp;
     let target_is_water = game
         .map
@@ -176,7 +230,7 @@ fn live_finishing_candidates_with_cache(
     if cache.eligible_friendlies.as_ref().is_none_or(Vec::is_empty) {
         return Vec::new();
     }
-    let mut candidates = Vec::new();
+    let mut candidates: Vec<ScoredFinishingCandidate> = Vec::new();
     let friendly_count = cache.eligible_friendlies.as_ref().map_or(0, Vec::len);
 
     for idx in 0..friendly_count {
@@ -210,10 +264,6 @@ fn live_finishing_candidates_with_cache(
                 modes.push((true, vec![order.clone()], order, None));
             }
         }
-        // Minimum single-tile movement cost is 0.25 MP (Railroad), so a unit
-        // farther than `floor(moves_left * 4) + 2` hexes cannot end adjacent
-        // to `target_pos` this turn even on continuous railroads.
-        let max_approach_distance = (friendly.moves_left * 4.0).floor() as i32 + 2;
         if spec.is_melee_capable() && distance == 1 {
             if !game.strike_blocked(unit, target_pos)
                 && game.unit_can_melee_target_domain(unit, target_pos)
@@ -228,7 +278,7 @@ fn live_finishing_candidates_with_cache(
             }
         } else if spec.is_melee_capable()
             && distance > 1
-            && distance <= max_approach_distance
+            && distance <= (friendly.moves_left / cache.min_step_cost(game)).floor() as i32 + 2
             && !game.strike_blocked(unit, target_pos)
             && game.unit_can_melee_target_domain(unit, target_pos)
             // The approach below clones the whole game and searches a route
@@ -236,17 +286,36 @@ fn live_finishing_candidates_with_cache(
             // this turn walks part of the way, stops, and yields no line; one
             // flood of its movement says so before the clone is paid for.
             && {
-                let (max_reach_dist, reach) = cache.reachable.entry(unit).or_insert_with(|| {
-                    let tiles = game.reachable(unit);
-                    let max_d = tiles
-                        .iter()
-                        .map(|&p| game.wdist(friendly.pos, p))
-                        .max()
-                        .unwrap_or(0);
-                    (max_d, tiles)
-                });
+                let (max_reach_dist, reach_bits) =
+                    cache.reachable.entry(unit).or_insert_with(|| {
+                        let tiles = game.reachable(unit);
+                        let mut bits =
+                            crate::world::TileBits::with_capacity(game.map.tiles.len());
+                        let mut max_d = 0i32;
+                        for &p in &tiles {
+                            let d = game.wdist(friendly.pos, p);
+                            if d > max_d {
+                                max_d = d;
+                            }
+                            if let Some(ti) = game.map.tiles.index_of(p) {
+                                bits.insert(ti);
+                            }
+                        }
+                        (max_d, bits)
+                    });
                 distance <= *max_reach_dist + 1
-                    && reach.iter().any(|pos| game.wdist(*pos, target_pos) <= 1)
+                    && match target_idx {
+                        Some(ti) => {
+                            reach_bits.contains(ti)
+                                || game
+                                    .map
+                                    .neighbor_indices(ti)
+                                    .as_slice()
+                                    .iter()
+                                    .any(|&ni| reach_bits.contains(ni as usize))
+                        }
+                        None => false,
+                    }
             }
         {
             // Civ VI resolves melee through MOVE_TO on the occupied tile, so
@@ -319,14 +388,18 @@ fn live_finishing_candidates_with_cache(
                 continue;
             }
             let attacker_loss = attacker_hp - after.units[&unit].hp;
-            candidates.push(FinishingCandidate {
-                unit,
-                simulation,
-                order,
-                kills: !after.units.contains_key(&target),
-                ranged,
-                damage,
-                attacker_loss,
+            let kills = !after.units.contains_key(&target);
+            candidates.push(ScoredFinishingCandidate {
+                candidate: FinishingCandidate {
+                    unit,
+                    simulation,
+                    order,
+                    kills,
+                    ranged,
+                    damage,
+                    attacker_loss,
+                },
+                after: retain_after.then_some(after),
             });
         }
     }
@@ -337,17 +410,22 @@ fn live_finishing_candidates_with_cache(
         // distinguish otherwise equivalent blows.
         candidates.sort_by_shared(|left, right| {
             right
+                .candidate
                 .kills
-                .cmp(&left.kills)
-                .then_with(|| right.ranged.cmp(&left.ranged))
-                .then_with(|| right.damage.cmp(&left.damage))
-                .then_with(|| left.attacker_loss.cmp(&right.attacker_loss))
-                .then_with(|| left.unit.cmp(&right.unit))
+                .cmp(&left.candidate.kills)
+                .then_with(|| right.candidate.ranged.cmp(&left.candidate.ranged))
+                .then_with(|| right.candidate.damage.cmp(&left.candidate.damage))
+                .then_with(|| {
+                    left.candidate
+                        .attacker_loss
+                        .cmp(&right.candidate.attacker_loss)
+                })
+                .then_with(|| left.candidate.unit.cmp(&right.candidate.unit))
         });
         // A unit with both attack modes still contributes only one seat to the
         // volley. The preferred mode is first after the ordering above.
         let mut seen = std::collections::BTreeSet::new();
-        candidates.retain(|candidate| seen.insert(candidate.unit));
+        candidates.retain(|scored| seen.insert(scored.candidate.unit));
     }
     candidates
 }
@@ -465,21 +543,26 @@ pub fn finish_live_war_units_excluding(
     excluded: &std::collections::BTreeSet<u32>,
     ai: &crate::ai::AdvancedAi,
 ) -> WarFinishingVolley {
-    if mapped.is_empty() {
+    if mapped.is_empty() || planned_game.war_mask_cached(pid) == Some(0) {
         return WarFinishingVolley::default();
     }
     let mut war = crate::ai::WarMemo::new(planned_game, pid);
-    let mut targets = planned_game
-        .units
-        .values()
-        .filter(|unit| {
-            unit.owner != pid
-                && unit.hp < 100
-                && war.at_war_with(unit.owner)
-                && planned_game.rules.units[unit.kind].class == "military"
-        })
-        .map(|unit| (unit.hp, unit.pos, unit.id))
-        .collect::<Vec<_>>();
+    let mut targets = Vec::new();
+    {
+        let by_owner = planned_game.units.by_owner_arc();
+        for (owner, ids) in by_owner.iter().enumerate() {
+            if owner == pid || ids.is_empty() || !war.at_war_with(owner) {
+                continue;
+            }
+            for &uid in ids {
+                if let Some(unit) = planned_game.units.get(&uid) {
+                    if unit.hp < 100 && planned_game.rules.units[unit.kind].class == "military" {
+                        targets.push((unit.hp, unit.pos, unit.id));
+                    }
+                }
+            }
+        }
+    }
     if targets.is_empty() {
         return WarFinishingVolley::default();
     }
@@ -509,54 +592,68 @@ pub fn finish_live_war_units_excluding(
         if !planned_game.units.contains_key(&target) {
             continue;
         }
-        let initial = live_finishing_candidates_with_cache(
+        let mut initial_scored = live_finishing_candidates_scored(
             planned_game,
             pid,
             target,
             mapped,
             &committed,
             &mut board_cache,
+            true,
         );
-        if initial.is_empty() {
+        if initial_scored.is_empty() {
             continue;
         }
         // A lone stationary blow that leaves the target alive cannot open any
         // new tile or reveal any second attacker, so the proof clone would
         // always leave `target` alive and discard the volley.
-        if initial.len() == 1 && !initial[0].kills && initial[0].simulation.len() == 1 {
+        if initial_scored.len() == 1
+            && !initial_scored[0].candidate.kills
+            && initial_scored[0].candidate.simulation.len() == 1
+        {
             continue;
         }
 
         // Prove that a direct volley actually removes the target before taking
         // any unit away from the ordinary AI. Damage-only opportunities remain
-        // the ordinary tactical path's decision.
-        let mut proof = planned_game.speculative_clone();
-        let mut proof_committed = committed.clone();
+        // the ordinary tactical path's decision. Reuse the already-simulated
+        // board from `initial_scored[0]` to avoid a redundant clone + replay of
+        // the opening attacker.
         let mut chosen = Vec::new();
-        while proof.units.contains_key(&target) {
-            let Some(candidate) = (if chosen.is_empty() {
-                initial.first().cloned()
-            } else {
-                live_finishing_candidates(&proof, pid, target, mapped, &proof_committed)
-                    .into_iter()
-                    .next()
-            }) else {
-                break;
-            };
-            let mut legal = true;
-            for action in &candidate.simulation {
-                if proof.apply(pid, action).is_err() {
-                    legal = false;
-                    break;
+        let first_after = initial_scored[0].after.take();
+        if let Some(mut proof) = first_after {
+            let first = initial_scored[0].candidate.clone();
+            let first_unit = first.unit;
+            chosen.push(first);
+            if proof.units.contains_key(&target) {
+                let mut proof_committed = committed.clone();
+                proof_committed.insert(first_unit);
+                while proof.units.contains_key(&target) {
+                    let Some(candidate) =
+                        live_finishing_candidates(&proof, pid, target, mapped, &proof_committed)
+                            .into_iter()
+                            .next()
+                    else {
+                        break;
+                    };
+                    let mut legal = true;
+                    for action in &candidate.simulation {
+                        if proof.apply(pid, action).is_err() {
+                            legal = false;
+                            break;
+                        }
+                    }
+                    if !legal {
+                        break;
+                    }
+                    proof_committed.insert(candidate.unit);
+                    chosen.push(candidate);
                 }
             }
-            if !legal {
-                break;
+            if proof.units.contains_key(&target) {
+                continue;
             }
-            proof_committed.insert(candidate.unit);
-            chosen.push(candidate);
-        }
-        if proof.units.contains_key(&target) {
+        } else {
             continue;
         }
         let capital_guards: BTreeSet<_> = chosen
@@ -584,8 +681,9 @@ pub fn finish_live_war_units_excluding(
         // The host issues a reserve only if the target remains alive. Check
         // its survival on the original board where that defender still exists.
         let backup = if needs_reserve {
-            initial
+            initial_scored
                 .iter()
+                .map(|scored| &scored.candidate)
                 .filter(|candidate| !chosen.iter().any(|primary| primary.unit == candidate.unit))
                 .find(|candidate| {
                     let mut capital_guards = BTreeSet::new();

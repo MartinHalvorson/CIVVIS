@@ -626,6 +626,110 @@ fn replay(before: &Game, pid: usize, actions: &[Action], blocked: &BTreeSet<u32>
     }
 }
 
+fn tile_is_hazard_free(g: &Game, pos: Pos) -> bool {
+    g.map.get(pos).is_none_or(|tile| {
+        tile.fallout_until <= g.turn
+            && !matches!(
+                tile.feature.as_deref(),
+                Some("burning_forest" | "burning_jungle")
+            )
+    })
+}
+
+fn has_any_hostile_unit(g: &Game, pid: usize) -> bool {
+    let by_owner = g.units.by_owner_arc();
+    for (owner, owner_ids) in by_owner.iter().enumerate() {
+        if owner != pid && !owner_ids.is_empty() && g.is_at_war(pid, owner) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_peaceful_safe_action(before: &Game, pid: usize, action: &Action) -> bool {
+    match action {
+        Action::EndTurn
+        | Action::Produce { .. }
+        | Action::Buy { .. }
+        | Action::BuyBuilding { .. }
+        | Action::BuyDistrict { .. }
+        | Action::BuyPlot { .. }
+        | Action::Research { .. }
+        | Action::Civic { .. }
+        | Action::MakePeace { .. }
+        | Action::Denounce { .. }
+        | Action::SendDelegation { .. }
+        | Action::SendEmbassy { .. }
+        | Action::ProposeDefensivePact { .. }
+        | Action::RequestPromise { .. }
+        | Action::DemandGold { .. }
+        | Action::ProposeDeal { .. }
+        | Action::RejectDeal { .. }
+        | Action::Trade { .. }
+        | Action::CongressVote { .. }
+        | Action::AssignSpy { .. }
+        | Action::SpyMission { .. }
+        | Action::PromoteSpy { .. }
+        | Action::ChooseDedication { .. }
+        | Action::Government { .. }
+        | Action::SlotPolicy { .. }
+        | Action::UnslotPolicy { .. }
+        | Action::SendEnvoy { .. }
+        | Action::ChoosePantheon { .. }
+        | Action::ChooseSecretSociety { .. }
+        | Action::AssignGovernor { .. }
+        | Action::PromoteGovernor { .. }
+        | Action::FoundCorporation { .. }
+        | Action::MoveProduct { .. }
+        | Action::Fortify { .. }
+        | Action::Promote { .. }
+        | Action::FoundCity { .. }
+        | Action::Improve { .. }
+        | Action::ContributeProject { .. }
+        | Action::ContributeDistrict { .. }
+        | Action::PerformConcert { .. }
+        | Action::RepairImprovement { .. }
+        | Action::TradeRoute { .. } => true,
+        Action::Move { unit, to } => {
+            !military(before, pid, *unit) || tile_is_hazard_free(before, *to)
+        }
+        _ => false,
+    }
+}
+
+fn peaceful_turn_needs_no_replay(before: &Game, pid: usize, actions: &[Action]) -> bool {
+    let mut has_own_military = false;
+    let mut own_military_safe = true;
+    for uid in before.player_unit_ids(pid) {
+        if military(before, pid, uid) {
+            has_own_military = true;
+            let Some(unit) = before.units.get(&uid) else {
+                own_military_safe = false;
+                break;
+            };
+            if unit.hp <= 0 || !tile_is_hazard_free(before, unit.pos) {
+                own_military_safe = false;
+            }
+        }
+    }
+    if !has_own_military {
+        return true;
+    }
+    if !own_military_safe
+        || !before.storms.is_empty()
+        || has_any_hostile_unit(before, pid)
+        || before
+            .cities
+            .values()
+            .any(|city| city.owner != pid && before.is_at_war(pid, city.owner))
+    {
+        return false;
+    }
+    actions
+        .iter()
+        .all(|action| is_peaceful_safe_action(before, pid, action))
+}
+
 impl AdvancedAi {
     /// A bound, stacked land escort with the same proposed movement endpoint
     /// is one departure. A binding alone does not license rewriting a soldier
@@ -968,6 +1072,16 @@ impl AdvancedAi {
             .collect();
         let mut blocked = self.battle_planner_recovering.clone();
         blocked.retain(|uid| !captures.contains_key(uid));
+        if blocked.is_empty()
+            && captures.is_empty()
+            && peaceful_turn_needs_no_replay(before, pid, actions)
+        {
+            return actions
+                .iter()
+                .filter(|action| !matches!(action, Action::EndTurn))
+                .cloned()
+                .collect();
+        }
         let departures = self.shared_settler_departures(before, pid, actions);
         let affected: BTreeSet<u32> = actions
             .iter()
