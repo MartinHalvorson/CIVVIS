@@ -101,6 +101,98 @@ console.log(JSON.stringify({{ encoderNews, decoderNews, dataViewNews, r1, r2, r3
         self.assertIsNone(out["origTiles"])
         self.assertEqual(out["c1Tiles"], [1])
 
+    def test_worker_gathered_preallocates_and_drops_patch_buffers(self):
+        worker_src = read("worker.js")
+        harness = f"""
+const self = {{ postMessage() {{}}, location: {{ href: "https://civvis.ai/" }} }};
+{worker_src}
+function streamOf(chunks) {{
+  let i = 0;
+  return {{
+    getReader() {{
+      return {{
+        async read() {{
+          if (i >= chunks.length) return {{ done: true, value: undefined }};
+          return {{ done: false, value: new Uint8Array(chunks[i++]) }};
+        }}
+      }};
+    }}
+  }};
+}}
+(async () => {{
+  let heardCalls = 0;
+  const exact = await gathered(streamOf([[1, 2, 3], [4, 5]]), () => heardCalls++, 5);
+  const grown = await gathered(streamOf([[10, 20], [30, 40, 50]]), null, 2);
+  const trimmed = await gathered(streamOf([[7, 8]]), null, 10);
+  const unknown = await gathered(streamOf([[9], [10, 11]]), null, 0);
+
+  // Verify fetchedWhole uses Content-Length only when Content-Encoding is absent.
+  const sizesSeen = [];
+  const origGathered = gathered;
+  globalThis.fetch = async (url) => ({{
+    ok: true,
+    status: 200,
+    headers: new Headers(url.includes("encoded")
+      ? {{ "content-length": "4", "content-encoding": "gzip" }}
+      : url.includes("huge")
+      ? {{ "content-length": String(100 * 1024 * 1024) }}
+      : {{ "content-length": "4" }}),
+    body: streamOf([[1, 2], [3, 4]]),
+  }});
+  const origU8 = globalThis.Uint8Array;
+  const allocs = [];
+  globalThis.Uint8Array = class extends origU8 {{
+    constructor(...args) {{
+      if (typeof args[0] === "number") allocs.push(args[0]);
+      super(...args);
+    }}
+  }};
+  allocs.length = 0;
+  const plainBytes = await fetchedWhole("plain", "https://civvis.ai/plain.wasm", {{}});
+  const plainAllocs = allocs.slice();
+  allocs.length = 0;
+  const encBytes = await fetchedWhole("enc", "https://civvis.ai/encoded.wasm", {{}});
+  const encAllocs = allocs.slice();
+  allocs.length = 0;
+  const hugeBytes = await fetchedWhole("huge", "https://civvis.ai/huge.wasm", {{}});
+  const hugeAllocs = allocs.slice();
+  globalThis.Uint8Array = origU8;
+
+  console.log(JSON.stringify({{
+    heardCalls,
+    exact: Array.from(exact),
+    exactOwned: exact.buffer.byteLength === 5,
+    grown: Array.from(grown),
+    trimmed: Array.from(trimmed),
+    trimmedOwned: trimmed.buffer.byteLength === 2,
+    unknown: Array.from(unknown),
+    plainLen: plainBytes.length,
+    plainAllocs,
+    encLen: encBytes.length,
+    encAllocs,
+    hugeLen: hugeBytes.length,
+    hugeAllocs,
+  }}));
+}})();
+"""
+        out = node(harness)
+        self.assertEqual(out["heardCalls"], 2)
+        self.assertEqual(out["exact"], [1, 2, 3, 4, 5])
+        self.assertTrue(out["exactOwned"])
+        self.assertEqual(out["grown"], [10, 20, 30, 40, 50])
+        self.assertEqual(out["trimmed"], [7, 8])
+        self.assertTrue(out["trimmedOwned"])
+        self.assertEqual(out["unknown"], [9, 10, 11])
+        self.assertEqual(out["plainLen"], 4)
+        self.assertEqual(out["plainAllocs"], [4])  # single preallocation, no second copy
+        self.assertEqual(out["encLen"], 4)
+        self.assertEqual(out["encAllocs"], [4])  # unknown-size path waits until EOF to allocate 4
+        self.assertEqual(out["hugeLen"], 4)
+        self.assertEqual(out["hugeAllocs"], [4])  # rejects > 64 MiB Content-Length
+        # Verify intermediate patch buffers are dropped before digest/instantiate and take uses mem.slice.
+        self.assertIn("sent = null;\n  const bytes = applyEngineDelta(old, delta);\n  old = delta = null;", worker_src)
+        self.assertIn("const bytes = mem.slice(ptr + 4, ptr + 4 + length);", worker_src)
+
 
 if __name__ == "__main__":
     unittest.main()
