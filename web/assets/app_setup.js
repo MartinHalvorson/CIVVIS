@@ -1855,7 +1855,7 @@ const TURN_GAUGE_GLIDE_MS = 450;
 {
   const known = mapSearchKnownCivilizations;
   mapSearchKnownCivilizations = function (st) {
-    if (!st?.map?.tiles || st !== state || !Array.isArray(st.visible)) return known(st);
+    if (!st?.map?.tiles || st !== state || (!st._sightFromTiles && !Array.isArray(st.visible))) return known(st);
     const visible = tileSight().visible;
     const owners = new Set();
     const noteOwner = owner => {

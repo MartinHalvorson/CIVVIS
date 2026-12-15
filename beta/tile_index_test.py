@@ -162,6 +162,106 @@ for(let turn=2;turn<202;turn++) {
         self.assertEqual(APP.count("TMAP = nextTileIndex("), 1)
         self.assertIn("territoryChanges(prev.map.tiles, next.map.tiles, now)", APP)
 
+    def test_lazy_sight_from_tiles_skips_allocation_for_tile_sight_and_materializes_on_read(self):
+        sight_fn = between(APP, "let tileSightState = null", "// The close strategic map")
+        setup_src = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        known_wrap = between(setup_src, "{\n  const known = mapSearchKnownCivilizations;", "hudPaceHeldOpen = function")
+        self.check_js(sight_fn + """
+let mapSearchKnownCivilizations = () => { throw new Error("should use fast wrapper"); };
+""" + known_wrap + """
+const st = frame(1, {tiles: [tile(4, 0), tile(7, 1)], sight_from_tiles: true});
+st.players = [{id: 0, civ: "Rome"}, {id: 1, civ: "Mali"}];
+st.cities = []; st.units = [{pos: [4, 0], owner: 0}];
+assert.equal(typeof Object.getOwnPropertyDescriptor(st, "visible").get, "function");
+assert.equal(typeof Object.getOwnPropertyDescriptor(st, "turn_visible").get, "function");
+draw(st);
+const sight = tileSight();
+assert.equal(sight.visible, TMAP);
+assert.equal(sight.turnVisible, TMAP);
+assert.deepEqual(mapSearchKnownCivilizations(st).map(p => p.civ), ["Rome", "Mali"]);
+// Neither tileSight nor mapSearchKnownCivilizations materialized the lazy arrays.
+assert.equal(typeof Object.getOwnPropertyDescriptor(st, "visible").get, "function");
+assert.equal(typeof Object.getOwnPropertyDescriptor(st, "turn_visible").get, "function");
+// Reading st.visible materializes independently while turn_visible stays untouched.
+assert.deepEqual(st.visible, [[4, 0], [7, 0]]);
+assert.equal(Object.getOwnPropertyDescriptor(st, "visible").get, undefined);
+assert.equal(typeof Object.getOwnPropertyDescriptor(st, "turn_visible").get, "function");
+// Overwriting st.visible clears _sightFromTiles so tileSight builds an explicit Set.
+const st2 = frame(2, {tiles_changed: [], sight_from_tiles: true});
+st2.visible = [[4, 0]];
+assert.equal(st2._sightFromTiles, false);
+draw(st2);
+const sight2 = tileSight();
+assert.notEqual(sight2.visible, TMAP);
+assert.equal(sight2.visible.size, 1);
+assert.equal(sight2.visible.has("4,0"), true);
+""")
+
+    def test_shim_skips_json_parse_for_discarded_opening_and_dropped_read_ahead(self):
+        answered_src = between(SHIM, "  const answered = (event) => {", "  if (worker) {")
+        ahead_src = between(SHIM, "  const READ_AHEAD_MISS_LIMIT", "  function keepsReadAhead(")
+        opening_src = between(SHIM, "  function askOpening(method, target, body) {", "  async function installedSuccessorBuild()")
+        self.check_js("""
+const UTF8_ENCODER = new TextEncoder(), UTF8_DECODER = new TextDecoder();
+const pending = new Map(), meters = new Map();
+let nextId = 1, parseCount = 0;
+const realParse = JSON.parse;
+JSON.parse = (...args) => { parseCount++; return realParse(...args); };
+const worker = { posted: [], postMessage(m) { this.posted.push(m); } };
+const report = { aheadMisses: 0, aheadHits: 0, fullMapFrames: 0, fullMapTiles: 0, fullMapBytes: 0,
+  patchFrames: 0, patchTiles: 0, patchBytes: 0 };
+const READ_AHEAD = true, paused = false, OPENING_SEED = 7, OPENING_CHECK_WHOLE = false;
+const finishLoading = () => {}, engineNoteSoon = () => {};
+function ask(method, path, body, raw = false) {
+  return new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject, path, raw });
+    worker.postMessage({ id, method, path, body: body || "" });
+  });
+}
+""" + answered_src + ahead_src + """
+let baked = { read: null, left: new Set(["state", "rules", "gene_program"]) };
+function bakedAnswerFor(method, target) {
+  if (target === "/rules" && baked.left.delete("rules")) return "rules";
+  if (target === "/state" && baked.left.delete("state")) return "state";
+  return null;
+}
+""" + opening_src + """
+(async () => {
+  // 1. Baked /rules wins first -> pending engine /rules marked raw -> skips JSON.parse on worker reply.
+  baked.read = Promise.resolve({ rules: { baked: true }, state: { seed: 7, turn: 1, spectate: true } });
+  const rulesRes = await askOpening("GET", "/rules", "");
+  assert.deepEqual(rulesRes, { baked: true });
+  const rulesReq = worker.posted.pop();
+  assert.equal(pending.get(rulesReq.id).raw, true);
+  const beforeRulesReply = parseCount;
+  answered({ target: worker, data: { id: rulesReq.id, ok: true, answer: UTF8_ENCODER.encode('{"huge":"rules"}') } });
+  assert.equal(parseCount, beforeRulesReply);
+
+  // 2. Baked /state wins first -> engine /state STILL parsed so report.opening.checked runs.
+  const stateRes = await askOpening("GET", "/state", "");
+  assert.equal(stateRes.seed, 7);
+  const stateReq = worker.posted.pop();
+  assert.equal(pending.get(stateReq.id).raw, false);
+  answered({ target: worker, data: { id: stateReq.id, ok: true, answer: UTF8_ENCODER.encode('{"seed":7,"turn":1,"spectate":true}') } });
+  await Promise.resolve();
+  assert.equal(parseCount, beforeRulesReply + 1);
+  assert.equal(report.opening.checked, true);
+  assert.equal(report.opening.differed, false);
+
+  // 3. Dropped in-flight readAhead marks pending raw -> skips JSON.parse and report.patchFrames.
+  const ans = { seed: 7, turn: 1, frame_sequence: 0, ai_reasoning: { cursor: 2 }, spectate: true, pace: 0 };
+  readAhead(ans, "2", true);
+  const aheadReq = worker.posted.pop();
+  dropAhead(false);
+  assert.equal(pending.get(aheadReq.id).raw, true);
+  const beforeAheadReply = parseCount;
+  answered({ target: worker, data: { id: aheadReq.id, ok: true, answer: UTF8_ENCODER.encode('{"map":{"tiles_changed":[[0,{}]]}}') } });
+  assert.equal(parseCount, beforeAheadReply);
+  assert.equal(report.patchFrames, 0);
+})().catch(e => { console.error(e); process.exit(1); });
+""")
+
 
 if __name__ == "__main__":
     unittest.main()
