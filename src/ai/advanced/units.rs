@@ -215,6 +215,9 @@ impl AdvancedAi {
         if offensive && self.reinforce_fragile_foreign_majority(g, pid, uid, &religion) {
             return true;
         }
+        if offensive && self.convert_before_scouting(g, pid, uid, &religion) {
+            return true;
+        }
         // `religion-seat-seeks-the-unseen-rival`: one spreader for each met
         // rival with no city on our map looks for it. False off. See
         // `advanced/religion_seat_seeks_the_unseen_rival.rs`.
