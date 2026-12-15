@@ -186,7 +186,7 @@ struct CachedHeightField {
 }
 
 thread_local! {
-    static FRESH_VIS_SCRATCH: std::cell::RefCell<Vec<Pos>> = const { std::cell::RefCell::new(Vec::new()) };
+    static FRESH_VIS_SCRATCH: std::cell::RefCell<Vec<(u32, Pos)>> = const { std::cell::RefCell::new(Vec::new()) };
     static IN_SIGHT_SCRATCH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
     static HEIGHT_FIELD_SCRATCH: std::cell::RefCell<Option<CachedHeightField>> =
         const { std::cell::RefCell::new(None) };
@@ -2274,11 +2274,14 @@ impl Game {
         // collecting in a single pass into a reused TLS buffer.
         let mut fresh = FRESH_VIS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         fresh.clear();
-        fresh.extend(
-            self.map
-                .tiles
-                .positions_except(visible, has_reconciled.then_some(&under.covered)),
-        );
+        {
+            let grid_tiles = self.map.tiles.values().as_slice();
+            fresh.extend(
+                visible
+                    .iter_except(has_reconciled.then_some(&under.covered))
+                    .filter_map(|index| grid_tiles.get(index).map(|tile| (index as u32, tile.pos))),
+            );
+        }
         let mutated = if !keeps_memory && fresh.is_empty() {
             false
         } else {
@@ -2739,7 +2742,7 @@ impl Game {
         &mut self,
         pid: usize,
         visible: &TileBits,
-        fresh: &[Pos],
+        fresh: &[(u32, Pos)],
         mark_all_seen: bool,
     ) -> bool {
         // The tiles of `fresh` the seat has not explored, in `fresh`'s own
@@ -2754,8 +2757,8 @@ impl Game {
         } else {
             fresh
                 .iter()
-                .filter(|position| !explored.contains(position))
-                .copied()
+                .filter(|(_, position)| !explored.contains(position))
+                .map(|(_, position)| *position)
                 .collect()
         };
         // The fogged-tile and remembered-city memory is only for
@@ -2775,14 +2778,21 @@ impl Game {
             let mut needs_mark_seen = mark_all_seen;
             if !fresh.is_empty() {
                 let remembered_tiles = &self.players[pid].remembered_tiles;
-                for &position in fresh {
-                    let Some(tile) = self.map.get(position) else {
-                        continue;
+                let grid_tiles = self.map.tiles.values().as_slice();
+                let mut last_cid = u32::MAX;
+                let mut last_owner: Option<usize> = None;
+                for &(index, position) in fresh {
+                    let tile = &grid_tiles[index as usize];
+                    let owner = match tile.owner_city {
+                        None => None,
+                        Some(cid) => {
+                            if cid != last_cid {
+                                last_cid = cid;
+                                last_owner = self.cities.get(&cid).map(|city| city.owner);
+                            }
+                            last_owner
+                        }
                     };
-                    let owner = tile
-                        .owner_city
-                        .and_then(|city| self.cities.get(&city))
-                        .map(|city| city.owner);
                     let is_current = remembered_tiles.get(&position).is_some_and(|remembered| {
                         remembered.owner == owner && &remembered.tile == tile
                     });
@@ -2876,20 +2886,18 @@ impl Game {
                 let grid = &self.map.tiles;
                 let player = self.players.sight_mut(pid).memory();
                 if mark_all_seen {
-                    for position in grid.positions_except(visible.bits, None) {
-                        player.remembered_tiles.mark_seen(position, turn);
-                    }
+                    player
+                        .remembered_tiles
+                        .mark_seen_many(grid.positions_except(visible.bits, None), turn);
                 } else if needs_mark_seen {
-                    for position in fresh {
-                        player.remembered_tiles.mark_seen(*position, turn);
-                    }
+                    player
+                        .remembered_tiles
+                        .mark_seen_many(fresh.iter().map(|&(_, position)| position), turn);
                 }
                 if !newly_explored.is_empty() {
                     player.explored.extend(newly_explored.iter().copied());
                 }
-                for (position, tile) in tiles {
-                    player.remembered_tiles.remember(position, tile, turn);
-                }
+                player.remembered_tiles.remember_many(tiles, turn);
                 if has_removed_city {
                     player.remembered_cities.retain(|city, memory| {
                         !visible.sees_tile(memory.pos) || live_cities.contains_key(city)
