@@ -16,6 +16,60 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::RefCell;
+
+const GW_SLOT_ART: u8 = 0;
+const GW_SLOT_ARTIFACT: u8 = 1;
+const GW_SLOT_MUSIC: u8 = 2;
+const GW_SLOT_RELIC: u8 = 3;
+const GW_SLOT_RELIGIOUS_ART: u8 = 4;
+const GW_SLOT_WRITING: u8 = 5;
+const GW_SLOT_ANY: u8 = 6;
+const GW_SLOT_OTHER: u8 = 7;
+
+#[inline]
+fn gw_slot_tag(slot: &str) -> u8 {
+    match slot {
+        "art" => GW_SLOT_ART,
+        "artifact" => GW_SLOT_ARTIFACT,
+        "music" => GW_SLOT_MUSIC,
+        "relic" => GW_SLOT_RELIC,
+        "religious_art" => GW_SLOT_RELIGIOUS_ART,
+        "writing" => GW_SLOT_WRITING,
+        "any" => GW_SLOT_ANY,
+        _ => GW_SLOT_OTHER,
+    }
+}
+
+#[inline]
+fn gw_work_compatible(work_tag: u8, slot_tag: u8) -> bool {
+    work_tag == slot_tag
+        || ((work_tag == GW_SLOT_ART || work_tag == GW_SLOT_RELIGIOUS_ART)
+            && (slot_tag == GW_SLOT_ART || slot_tag == GW_SLOT_RELIGIOUS_ART))
+}
+
+#[inline]
+fn bump_housed_work(housed: &mut BTreeMap<u32, BTreeMap<String, usize>>, city: u32, work: &str) {
+    let works = housed.entry(city).or_default();
+    if let Some(count) = works.get_mut(work) {
+        *count += 1;
+    } else {
+        works.insert(work.to_owned(), 1);
+    }
+}
+
+#[derive(Default)]
+struct GreatWorkScratch {
+    tags: Vec<u8>,
+    used: Vec<bool>,
+    multiplier: Vec<f64>,
+    candidates: Vec<usize>,
+    any_slots: Vec<usize>,
+}
+
+thread_local! {
+    static GW_SCRATCH: RefCell<GreatWorkScratch> = RefCell::new(GreatWorkScratch::default());
+}
 
 impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
@@ -415,9 +469,11 @@ impl Game {
             .observed_leader_types
             .get(&pid)
             .map_or(0, |leader| Self::native_market_writing_slots(leader));
+        let palace_slots = &self.rules.buildings[crate::name!("palace")].great_work_slots;
+        let market = crate::name!("market");
         for city in self.cities.values().filter(|city| city.owner == pid) {
             if self.city_has_palace(city) {
-                for (kind, count) in &self.rules.buildings["palace"].great_work_slots {
+                for (kind, count) in palace_slots {
                     slots.extend(std::iter::repeat_n(
                         (city.id, kind.clone()),
                         (*count).max(0) as usize,
@@ -428,35 +484,40 @@ impl Game {
             // stands, so it is passed over before its district is asked about:
             // most of a city's buildings hold no Great Work, and that question
             // walks the city's districts.
-            for building in city.buildings.iter().filter(|building| {
-                !self.rules.buildings[*building].great_work_slots.is_empty()
-                    && !city.pillaged_buildings.contains(*building)
-                    && self.building_district_is_active(city, building)
-            }) {
-                for (kind, count) in &self.rules.buildings[building].great_work_slots {
+            if !city.buildings.is_empty() {
+                let has_pillaged = !city.pillaged_buildings.is_empty();
+                for building in city.buildings.iter().filter(|building| {
+                    !self.rules.buildings[*building].great_work_slots.is_empty()
+                        && (!has_pillaged || !city.pillaged_buildings.contains(*building))
+                        && self.building_district_is_active(city, building)
+                }) {
+                    for (kind, count) in &self.rules.buildings[building].great_work_slots {
+                        slots.extend(std::iter::repeat_n(
+                            (city.id, kind.clone()),
+                            (*count).max(0) as usize,
+                        ));
+                    }
+                }
+                if market_writing > 0
+                    && city.buildings.contains(&market)
+                    && (!has_pillaged || !city.pillaged_buildings.contains(&market))
+                    && self.building_district_is_active(city, market)
+                {
                     slots.extend(std::iter::repeat_n(
-                        (city.id, kind.clone()),
-                        (*count).max(0) as usize,
+                        (city.id, "writing".to_owned()),
+                        market_writing as usize,
                     ));
                 }
             }
-            let market = crate::name!("market");
-            if market_writing > 0
-                && city.buildings.contains(&market)
-                && !city.pillaged_buildings.contains(&market)
-                && self.building_district_is_active(city, market)
-            {
-                slots.extend(std::iter::repeat_n(
-                    (city.id, "writing".to_owned()),
-                    market_writing as usize,
-                ));
-            }
             for wonder in city.wonders.keys() {
-                for (kind, count) in &self.rules.wonders[wonder].great_work_slots {
-                    slots.extend(std::iter::repeat_n(
-                        (city.id, kind.clone()),
-                        (*count).max(0) as usize,
-                    ));
+                let wonder_slots = &self.rules.wonders[wonder].great_work_slots;
+                if !wonder_slots.is_empty() {
+                    for (kind, count) in wonder_slots {
+                        slots.extend(std::iter::repeat_n(
+                            (city.id, kind.clone()),
+                            (*count).max(0) as usize,
+                        ));
+                    }
                 }
             }
         }
@@ -598,139 +659,167 @@ impl Game {
             // candidates), and a sort whose candidates all receive a work anyway
             // (`housed` and `used` are keyed, so the order they are filled in is
             // not visible).
-            let mut used = vec![false; slots.len()];
-            let mut multiplier = vec![0.0; slots.len()];
-            let compatible = |work: &str, slot: &str| {
-                work == slot
-                    || (matches!(work, "art" | "religious_art")
-                        && matches!(slot, "art" | "religious_art"))
-            };
-            for work in [
-                "relic",
-                "music",
-                "religious_art",
-                "art",
-                "artifact",
-                "writing",
-            ] {
-                let Ok(avail_idx) = available.binary_search_by_key(&work, |(k, _)| *k) else {
-                    continue;
-                };
-                let count = available[avail_idx].1;
-                if count == 0 {
-                    continue;
-                }
-                let mut candidates: Vec<usize> = slots
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, (_, slot))| !used[*index] && compatible(work, slot))
-                    .map(|(index, _)| index)
-                    .collect();
-                if candidates.len() > count {
-                    for &index in &candidates {
-                        multiplier[index] =
-                            self.great_work_local_multiplier(&self.cities[&slots[index].0], work);
+            GW_SCRATCH.with(|cell| {
+                let mut scratch = cell.borrow_mut();
+                let GreatWorkScratch {
+                    tags,
+                    used,
+                    multiplier,
+                    candidates,
+                    any_slots,
+                } = &mut *scratch;
+                tags.clear();
+                tags.extend(slots.iter().map(|(_, s)| gw_slot_tag(s.as_str())));
+                used.clear();
+                used.resize(slots.len(), false);
+                let modern_or_later = self.world_era >= 5;
+                let slots_sorted_by_city = slots.windows(2).all(|w| w[0].0 <= w[1].0);
+                for (work, work_tag) in [
+                    ("relic", GW_SLOT_RELIC),
+                    ("music", GW_SLOT_MUSIC),
+                    ("religious_art", GW_SLOT_RELIGIOUS_ART),
+                    ("art", GW_SLOT_ART),
+                    ("artifact", GW_SLOT_ARTIFACT),
+                    ("writing", GW_SLOT_WRITING),
+                ] {
+                    let Ok(avail_idx) = available.binary_search_by_key(&work, |(k, _)| *k) else {
+                        continue;
+                    };
+                    let count = available[avail_idx].1;
+                    if count == 0 {
+                        continue;
                     }
-                    candidates.sort_by_shared(|left, right| {
-                        multiplier[*right]
-                            .partial_cmp(&multiplier[*left])
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                            .then_with(|| slots[*left].0.cmp(&slots[*right].0))
-                            .then_with(|| left.cmp(right))
-                    });
-                }
-                for index in candidates.into_iter().take(count) {
-                    used[index] = true;
-                    *housed
-                        .entry(slots[index].0)
-                        .or_default()
-                        .entry(work.to_string())
-                        .or_insert(0) += 1;
-                    available[avail_idx].1 -= 1;
-                    remaining -= 1;
-                }
-            }
-            if remaining == 0 {
-                return housed;
-            }
-
-            let mut any_slots: Vec<usize> = slots
-                .iter()
-                .enumerate()
-                .filter(|(index, (_, slot))| !used[*index] && slot == "any")
-                .map(|(index, _)| index)
-                .collect();
-            if any_slots.is_empty() {
-                return housed;
-            }
-            any_slots.sort_by_key_shared(|index| (slots[*index].0, *index));
-            let mut kind_tourism: Vec<(&str, f64)> = Vec::new();
-            for index in any_slots {
-                if remaining == 0 {
-                    break;
-                }
-                let city = &self.cities[&slots[index].0];
-                let mut live_count = 0usize;
-                let mut only_idx = 0usize;
-                for (idx, (_, count)) in available.iter().enumerate() {
-                    if *count > 0 {
-                        live_count += 1;
-                        only_idx = idx;
-                    }
-                }
-                let best_idx = match live_count {
-                    0 => None,
-                    // One kind left: `max_by` hands it back without comparing.
-                    1 => Some(only_idx),
-                    _ => {
-                        let mut best: Option<(usize, &str, f64)> = None;
-                        for (idx, &(kind, count)) in available.iter().enumerate() {
-                            if count == 0 {
-                                continue;
-                            }
-                            let tourism =
-                                match kind_tourism.iter().find(|(known, _)| *known == kind) {
-                                    Some((_, tourism)) => *tourism,
-                                    None => {
-                                        let tourism = self.great_work_tourism(pid, kind);
-                                        kind_tourism.push((kind, tourism));
-                                        tourism
-                                    }
-                                };
-                            let value = tourism * self.great_work_local_multiplier(city, kind);
-                            let better = match best {
-                                None => true,
-                                Some((_, best_kind, best_value)) => {
-                                    match value
-                                        .partial_cmp(&best_value)
-                                        .unwrap_or(std::cmp::Ordering::Equal)
-                                        .then_with(|| best_kind.cmp(kind))
-                                    {
-                                        std::cmp::Ordering::Greater | std::cmp::Ordering::Equal => {
-                                            true
-                                        }
-                                        std::cmp::Ordering::Less => false,
-                                    }
+                    // Before the Modern era, non-relic local multipliers are
+                    // identically 1.0 in every city, so ascending `(city.id, index)`
+                    // order already matches the ranked slot order.
+                    let uniform_multiplier = !modern_or_later && work_tag != GW_SLOT_RELIC;
+                    if uniform_multiplier && slots_sorted_by_city {
+                        let mut taken = 0usize;
+                        for (index, &tag) in tags.iter().enumerate() {
+                            if !used[index] && gw_work_compatible(work_tag, tag) {
+                                used[index] = true;
+                                bump_housed_work(&mut housed, slots[index].0, work);
+                                taken += 1;
+                                if taken == count {
+                                    break;
                                 }
-                            };
-                            if better {
-                                best = Some((idx, kind, value));
                             }
                         }
-                        best.map(|(idx, _, _)| idx)
+                        available[avail_idx].1 -= taken;
+                        remaining -= taken;
+                        continue;
                     }
-                };
-                let Some(best_idx) = best_idx else { break };
-                let kind = available[best_idx].0;
-                available[best_idx].1 -= 1;
-                remaining -= 1;
-                *housed
-                    .entry(city.id)
-                    .or_default()
-                    .entry(kind.to_string())
-                    .or_insert(0) += 1;
-            }
-            housed
+                    candidates.clear();
+                    for (index, &tag) in tags.iter().enumerate() {
+                        if !used[index] && gw_work_compatible(work_tag, tag) {
+                            candidates.push(index);
+                        }
+                    }
+                    if candidates.len() > count && !uniform_multiplier {
+                        if multiplier.len() < slots.len() {
+                            multiplier.resize(slots.len(), 0.0);
+                        }
+                        for &index in candidates.iter() {
+                            multiplier[index] = self
+                                .great_work_local_multiplier(&self.cities[&slots[index].0], work);
+                        }
+                        candidates.sort_by_shared(|left, right| {
+                            multiplier[*right]
+                                .partial_cmp(&multiplier[*left])
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                                .then_with(|| slots[*left].0.cmp(&slots[*right].0))
+                                .then_with(|| left.cmp(right))
+                        });
+                    } else if candidates.len() > count && !slots_sorted_by_city {
+                        candidates.sort_by_key_shared(|index| (slots[*index].0, *index));
+                    }
+                    let take = candidates.len().min(count);
+                    for &index in &candidates[..take] {
+                        used[index] = true;
+                        bump_housed_work(&mut housed, slots[index].0, work);
+                    }
+                    available[avail_idx].1 -= take;
+                    remaining -= take;
+                }
+                if remaining == 0 {
+                    return housed;
+                }
+
+                any_slots.clear();
+                for (index, &tag) in tags.iter().enumerate() {
+                    if !used[index] && tag == GW_SLOT_ANY {
+                        any_slots.push(index);
+                    }
+                }
+                if any_slots.is_empty() {
+                    return housed;
+                }
+                if !slots_sorted_by_city {
+                    any_slots.sort_by_key_shared(|index| (slots[*index].0, *index));
+                }
+                let mut kind_tourism: Vec<(&str, f64)> = Vec::new();
+                for &index in any_slots.iter() {
+                    if remaining == 0 {
+                        break;
+                    }
+                    let city = &self.cities[&slots[index].0];
+                    let mut live_count = 0usize;
+                    let mut only_idx = 0usize;
+                    for (idx, (_, count)) in available.iter().enumerate() {
+                        if *count > 0 {
+                            live_count += 1;
+                            only_idx = idx;
+                        }
+                    }
+                    let best_idx = match live_count {
+                        0 => None,
+                        // One kind left: `max_by` hands it back without comparing.
+                        1 => Some(only_idx),
+                        _ => {
+                            let mut best: Option<(usize, &str, f64)> = None;
+                            for (idx, &(kind, count)) in available.iter().enumerate() {
+                                if count == 0 {
+                                    continue;
+                                }
+                                let tourism =
+                                    match kind_tourism.iter().find(|(known, _)| *known == kind) {
+                                        Some((_, tourism)) => *tourism,
+                                        None => {
+                                            let tourism = self.great_work_tourism(pid, kind);
+                                            kind_tourism.push((kind, tourism));
+                                            tourism
+                                        }
+                                    };
+                                let value = tourism * self.great_work_local_multiplier(city, kind);
+                                let better = match best {
+                                    None => true,
+                                    Some((_, best_kind, best_value)) => {
+                                        match value
+                                            .partial_cmp(&best_value)
+                                            .unwrap_or(std::cmp::Ordering::Equal)
+                                            .then_with(|| best_kind.cmp(kind))
+                                        {
+                                            std::cmp::Ordering::Greater
+                                            | std::cmp::Ordering::Equal => true,
+                                            std::cmp::Ordering::Less => false,
+                                        }
+                                    }
+                                };
+                                if better {
+                                    best = Some((idx, kind, value));
+                                }
+                            }
+                            best.map(|(idx, _, _)| idx)
+                        }
+                    };
+                    let Some(best_idx) = best_idx else { break };
+                    let kind = available[best_idx].0;
+                    available[best_idx].1 -= 1;
+                    remaining -= 1;
+                    bump_housed_work(&mut housed, city.id, kind);
+                }
+                housed
+            })
         })
     }
 
