@@ -141,7 +141,7 @@ impl AdvancedAi {
             .filter(|_| self.rival_reachable_by_land(g, pid, city.owner));
         let march = match by_land {
             Some(steps) => steps as f64 / WALL_PRICE_MARCH_MOVES,
-            None if self.amphibious_siege_train || self.amphibious_siege_train_2 => {
+            None if self.amphibious_on() => {
                 let reach = g
                     .player_city_ids(pid)
                     .iter()

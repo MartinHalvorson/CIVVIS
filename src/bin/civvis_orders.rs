@@ -58,6 +58,8 @@ mod builder_work_sites;
 mod launch_spy_rescue;
 #[path = "civvis_orders/locked_art.rs"]
 mod locked_art;
+#[path = "civvis_orders/luxury_market.rs"]
+mod luxury_market;
 #[path = "civvis_orders/spent_traders.rs"]
 mod spent_traders;
 #[path = "civvis_orders/trader_origin_coverage.rs"]
@@ -7093,6 +7095,17 @@ fn decide(
     {
         note_bits.push("native_empty_network_ransom=1".to_owned());
     }
+    // Last among the session writers. A spare can fund a purchase but
+    // must never displace the deal, peace or rescue already being asked.
+    if let Some((first, verb)) = luxury_market::sale(state, &orders) {
+        note_bits.push(format!("luxury_market={verb}"));
+        orders.push(Order {
+            kind: "luxury_market",
+            subject: Some(first),
+            verb: Some(verb),
+            pos: Some((LUXURY_BUY_CEILING_MIN, 0)),
+        });
+    }
     if let Some((target, needed)) = envoy_reclaim {
         let submitted = orders
             .iter()
@@ -8885,6 +8898,10 @@ const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
     (
         "favor_market",
         "quote scan may validly make no trade; native quotes and acceptance requests are logged separately",
+    ),
+    (
+        "luxury_market",
+        "a scan can decline every bid; luxury_market_quote records the final bid and acceptance request",
     ),
     // A disappearing or omitted unit doesn't prove the purchase was refused.
     // verification.rs can confirm positive transfers on a newer host export.

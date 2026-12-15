@@ -668,7 +668,8 @@ impl AdvancedAi {
         }
         // Keep a native Science launch's consumable crew for its space
         // projects. A vacant pad does not turn a festival into a launch.
-        let reserves_space_crew = self.native_science_reserves_project_builders(g, pid);
+        let reserves_space_crew = self.native_science_reserves_project_builders(g, pid)
+            || self.royal_society_reserves_space_crew(g, pid);
         let project = g
             .player_city_ids(pid)
             .into_iter()
