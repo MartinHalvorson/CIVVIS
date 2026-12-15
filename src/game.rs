@@ -1509,6 +1509,8 @@ struct PlayerFastEntry {
     era: usize,
     tech_bits: u128,
     civic_bits: u128,
+    techs_snapshot: Vec<Name>,
+    civics_snapshot: Vec<Name>,
     policies_snapshot: Vec<Name>,
     policy_key_mask: u64,
     policy_totals: Option<Vec<(Name, f64)>>,
@@ -2540,6 +2542,14 @@ impl PolicyReadSet {
     pub fn is_opaque(&self) -> bool {
         self.opaque
     }
+
+    pub(crate) fn effects(&self) -> &BTreeSet<String> {
+        &self.effects
+    }
+
+    pub(crate) fn cards(&self) -> &BTreeSet<Name> {
+        &self.cards
+    }
 }
 
 /// Records what the sweep running under it asks the policy deck. Recording
@@ -2837,6 +2847,71 @@ struct NavalMoveTerms {
 pub struct QueryMemo<'a> {
     game: &'a Game,
     outermost: bool,
+}
+
+impl QueryMemo<'_> {
+    #[inline]
+    pub(crate) fn is_outermost(&self) -> bool {
+        self.outermost
+    }
+}
+
+/// Strictly policy-independent `QueryCache` maps shared (moved in/out without
+/// cloning) across candidate policy counterfactuals on an otherwise immutable
+/// board. Every field here has zero dependency on any player's policy deck.
+#[derive(Default)]
+pub(crate) struct PolicyMemoReusable {
+    appeal: crate::fast_map::FastMap<Pos, i32>,
+    lux_names: crate::fast_map::FastMap<usize, BTreeSet<Name>>,
+    national_parks: NationalParksByPlayer,
+    regional_slots: RegionalSlotsByPlayer,
+    wonder_effects: WonderEffectsByPlayer,
+    tree_effects: crate::fast_map::FastMap<(usize, u32), f64>,
+}
+
+/// `shared_reads`-guarded `QueryCache` maps captured right after the
+/// empire-shared pre-warm in `ReadingParts::build`. Cloned into a candidate's
+/// `QueryMemo` only when `shared_inert == true` (proving the candidate card
+/// cannot alter any entry recorded here).
+#[derive(Clone, Default)]
+pub(crate) struct PolicyMemoShared {
+    lux_alloc: crate::fast_map::FastMap<usize, BTreeMap<u32, i64>>,
+    powered: crate::fast_map::FastMap<u32, bool>,
+    regional: crate::fast_map::FastMap<u32, (Yields, f64)>,
+    amenities: crate::fast_map::FastMap<u32, i64>,
+}
+
+pub(crate) struct PolicyMemoReusableGuard<'a> {
+    game: &'a Game,
+    reusable: &'a mut PolicyMemoReusable,
+    active: bool,
+}
+
+impl Drop for PolicyMemoReusableGuard<'_> {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        let memo = &self.game.query_memo;
+        if let Some(map) = memo.appeal.borrow_mut().as_mut() {
+            std::mem::swap(map, &mut self.reusable.appeal);
+        }
+        if let Some(map) = memo.lux_names.borrow_mut().as_mut() {
+            std::mem::swap(map, &mut self.reusable.lux_names);
+        }
+        if let Some(map) = memo.national_parks.borrow_mut().as_mut() {
+            std::mem::swap(map, &mut self.reusable.national_parks);
+        }
+        if let Some(map) = memo.regional_slots.borrow_mut().as_mut() {
+            std::mem::swap(map, &mut self.reusable.regional_slots);
+        }
+        if let Some(map) = memo.wonder_effects.borrow_mut().as_mut() {
+            std::mem::swap(map, &mut self.reusable.wonder_effects);
+        }
+        if let Some(map) = memo.tree_effects.borrow_mut().as_mut() {
+            std::mem::swap(map, &mut self.reusable.tree_effects);
+        }
+    }
 }
 
 impl Drop for QueryMemo<'_> {
@@ -3495,6 +3570,20 @@ impl Players {
             explored, aside, ..
         } = Arc::make_mut(&mut self.0[index].0);
         PlayerSight { explored, aside }
+    }
+
+    /// Mutate ONLY seat `index`'s slotted policy set for a scoped what-if
+    /// (`Game::with_toggled_policy`) that always restores the exact original
+    /// set before returning, keeping `epoch_beyond_sight()` and `seat_epoch`
+    /// warm for unrelated caches (`suzerain_stable`, `player_fast` tech/civic
+    /// bitsets).
+    #[inline]
+    pub(in crate::game) fn mutate_policies_only(
+        &mut self,
+        index: usize,
+        f: impl FnOnce(&mut BTreeSet<Name>),
+    ) {
+        f(&mut Arc::make_mut(&mut self.0[index].0).policies);
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Player> + ExactSizeIterator {
@@ -13050,6 +13139,8 @@ impl Game {
             era,
             tech_bits,
             civic_bits,
+            techs_snapshot: player.techs.iter().copied().collect(),
+            civics_snapshot: player.civics.iter().copied().collect(),
             policies_snapshot: Vec::new(),
             policy_key_mask: 0,
             policy_totals: None,
@@ -13091,11 +13182,188 @@ impl Game {
             entry.policy_totals = None;
             entry.policy_key_mask = 0;
         }
-        let (era, tech_bits, civic_bits) = self.compute_tech_civic_bits_and_era(player);
-        entry.era = era;
-        entry.tech_bits = tech_bits;
-        entry.civic_bits = civic_bits;
+        if entry.techs_snapshot.len() != player.techs.len()
+            || entry.civics_snapshot.len() != player.civics.len()
+            || !entry.techs_snapshot.iter().eq(player.techs.iter())
+            || !entry.civics_snapshot.iter().eq(player.civics.iter())
+        {
+            let (era, tech_bits, civic_bits) = self.compute_tech_civic_bits_and_era(player);
+            entry.era = era;
+            entry.tech_bits = tech_bits;
+            entry.civic_bits = civic_bits;
+            entry.techs_snapshot.clear();
+            entry.techs_snapshot.extend(player.techs.iter().copied());
+            entry.civics_snapshot.clear();
+            entry.civics_snapshot.extend(player.civics.iter().copied());
+        }
         entry.epoch = epoch;
+    }
+
+    /// Snapshot the `shared_reads`-guarded `QueryCache` maps from an active
+    /// `QueryMemo` right after the empire-shared pre-warm completes.
+    pub(crate) fn snapshot_policy_memo_shared(&self) -> PolicyMemoShared {
+        let memo = &self.query_memo;
+        PolicyMemoShared {
+            lux_alloc: memo.lux_alloc.borrow().clone().unwrap_or_default(),
+            powered: memo.powered.borrow().clone().unwrap_or_default(),
+            regional: memo.regional.borrow().clone().unwrap_or_default(),
+            amenities: memo.amenities.borrow().clone().unwrap_or_default(),
+        }
+    }
+
+    /// Take the strictly policy-independent `QueryCache` maps out of an active
+    /// `QueryMemo` before it drops so subsequent candidate counterfactuals can
+    /// reuse them without cloning.
+    pub(crate) fn take_policy_memo_reusable(&self) -> PolicyMemoReusable {
+        let memo = &self.query_memo;
+        PolicyMemoReusable {
+            appeal: memo
+                .appeal
+                .borrow_mut()
+                .as_mut()
+                .map(std::mem::take)
+                .unwrap_or_default(),
+            lux_names: memo
+                .lux_names
+                .borrow_mut()
+                .as_mut()
+                .map(std::mem::take)
+                .unwrap_or_default(),
+            national_parks: memo
+                .national_parks
+                .borrow_mut()
+                .as_mut()
+                .map(std::mem::take)
+                .unwrap_or_default(),
+            regional_slots: memo
+                .regional_slots
+                .borrow_mut()
+                .as_mut()
+                .map(std::mem::take)
+                .unwrap_or_default(),
+            wonder_effects: memo
+                .wonder_effects
+                .borrow_mut()
+                .as_mut()
+                .map(std::mem::take)
+                .unwrap_or_default(),
+            tree_effects: memo
+                .tree_effects
+                .borrow_mut()
+                .as_mut()
+                .map(std::mem::take)
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Seed the active `QueryMemo` with the `shared_reads`-guarded maps when
+    /// the candidate card is proven inert against `shared_reads`.
+    pub(crate) fn seed_policy_memo_shared(&self, shared: &PolicyMemoShared) {
+        let memo = &self.query_memo;
+        if let Some(map) = memo.lux_alloc.borrow_mut().as_mut() {
+            map.clone_from(&shared.lux_alloc);
+        }
+        if let Some(map) = memo.powered.borrow_mut().as_mut() {
+            map.clone_from(&shared.powered);
+        }
+        if let Some(map) = memo.regional.borrow_mut().as_mut() {
+            map.clone_from(&shared.regional);
+        }
+        if let Some(map) = memo.amenities.borrow_mut().as_mut() {
+            map.clone_from(&shared.amenities);
+        }
+    }
+
+    /// Temporarily move `reusable`'s strictly policy-independent maps into the
+    /// active outermost `QueryMemo` and swap them back out when the returned
+    /// guard drops (before the `QueryMemo` itself drops).
+    pub(crate) fn attach_policy_memo_reusable<'a>(
+        &'a self,
+        reusable: &'a mut PolicyMemoReusable,
+        active: bool,
+    ) -> PolicyMemoReusableGuard<'a> {
+        if active {
+            let memo = &self.query_memo;
+            if let Some(map) = memo.appeal.borrow_mut().as_mut() {
+                std::mem::swap(map, &mut reusable.appeal);
+            }
+            if let Some(map) = memo.lux_names.borrow_mut().as_mut() {
+                std::mem::swap(map, &mut reusable.lux_names);
+            }
+            if let Some(map) = memo.national_parks.borrow_mut().as_mut() {
+                std::mem::swap(map, &mut reusable.national_parks);
+            }
+            if let Some(map) = memo.regional_slots.borrow_mut().as_mut() {
+                std::mem::swap(map, &mut reusable.regional_slots);
+            }
+            if let Some(map) = memo.wonder_effects.borrow_mut().as_mut() {
+                std::mem::swap(map, &mut reusable.wonder_effects);
+            }
+            if let Some(map) = memo.tree_effects.borrow_mut().as_mut() {
+                std::mem::swap(map, &mut reusable.tree_effects);
+            }
+        }
+        PolicyMemoReusableGuard {
+            game: self,
+            reusable,
+            active,
+        }
+    }
+
+    /// Temporarily toggle one policy card on `pid`, run read-only `what_if`,
+    /// and restore the exact original deck without bumping
+    /// `players.epoch_beyond_sight()` or recomputing unchanged tech/civic
+    /// bitsets in `player_fast`.
+    pub(crate) fn with_toggled_policy<R>(
+        &mut self,
+        pid: usize,
+        card: Name,
+        remove: bool,
+        what_if: impl FnOnce(&Self) -> R,
+    ) -> R {
+        let saved_policy_cache = {
+            let mut slots = self.query_memo.player_fast.borrow_mut();
+            slots.get_mut(pid).and_then(|slot| {
+                slot.as_mut().map(|entry| {
+                    let totals = entry.policy_totals.take();
+                    let mask = std::mem::replace(&mut entry.policy_key_mask, 0);
+                    let snap = std::mem::take(&mut entry.policies_snapshot);
+                    (totals, mask, snap)
+                })
+            })
+        };
+        self.players.mutate_policies_only(pid, |policies| {
+            if remove {
+                policies.remove(&card);
+            } else {
+                policies.insert(card);
+            }
+        });
+        self.board_written();
+        let result = what_if(self);
+        self.players.mutate_policies_only(pid, |policies| {
+            if remove {
+                policies.insert(card);
+            } else {
+                policies.remove(&card);
+            }
+        });
+        {
+            let mut slots = self.query_memo.player_fast.borrow_mut();
+            if let Some(Some(entry)) = slots.get_mut(pid) {
+                if let Some((totals, mask, snap)) = saved_policy_cache {
+                    entry.policy_totals = totals;
+                    entry.policy_key_mask = mask;
+                    entry.policies_snapshot = snap;
+                } else {
+                    entry.policy_totals = None;
+                    entry.policy_key_mask = 0;
+                    entry.policies_snapshot.clear();
+                }
+            }
+        }
+        self.board_written();
+        result
     }
 
     #[inline]
