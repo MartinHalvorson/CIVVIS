@@ -58,6 +58,8 @@ struct BuildingSpecialistRow {
     bonus_yields: Yields,
 }
 
+const CITIZEN_TABLE_SLOTS: usize = 4;
+
 struct CitizenRuleTables {
     rules: Weak<crate::rules::Rules>,
     district_family: Vec<Option<Name>>,
@@ -65,6 +67,7 @@ struct CitizenRuleTables {
     building_yields: Vec<Yields>,
     building_spec: Vec<BuildingSpecialistRow>,
     building_is_wonder: Vec<bool>,
+    wonder_yields: Vec<Yields>,
     unit_is_military: Vec<bool>,
 }
 
@@ -138,6 +141,15 @@ impl CitizenRuleTables {
             }
         }
 
+        let mut max_w = 0usize;
+        for &w in rules.wonders.keys() {
+            max_w = max_w.max(w.id() as usize + 1);
+        }
+        let mut wonder_yields = vec![Yields::default(); max_w];
+        for (&w, spec) in &rules.wonders {
+            wonder_yields[w.id() as usize] = spec.yields;
+        }
+
         let mut max_u = 0usize;
         for &u in rules.units.keys() {
             max_u = max_u.max(u.id() as usize + 1);
@@ -154,13 +166,14 @@ impl CitizenRuleTables {
             building_yields,
             building_spec,
             building_is_wonder,
+            wonder_yields,
             unit_is_military,
         }
     }
 
     #[inline]
-    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
+    fn matches_ptr(&self, rules_ptr: *const crate::rules::Rules) -> bool {
+        std::ptr::eq(self.rules.as_ptr(), rules_ptr)
     }
 }
 
@@ -169,22 +182,39 @@ fn with_citizen_rule_tables<R>(
     rules: &Arc<crate::rules::Rules>,
     f: impl FnOnce(Option<&CitizenRuleTables>) -> R,
 ) -> R {
-    if Arc::strong_count(rules) <= 1 {
-        return f(None);
-    }
+    let rules_ptr = Arc::as_ptr(rules);
     CITIZEN_RULE_TABLES.with(|cell| {
+        if let Ok(slots) = cell.try_borrow() {
+            if let Some(t) = slots[0].as_ref() {
+                if t.matches_ptr(rules_ptr) {
+                    return f(Some(t));
+                }
+            }
+            for slot in &slots[1..] {
+                if let Some(t) = slot.as_ref() {
+                    if t.matches_ptr(rules_ptr) {
+                        return f(Some(t));
+                    }
+                }
+            }
+        }
+        if Arc::strong_count(rules) <= 1 {
+            return f(None);
+        }
         let Ok(mut slots) = cell.try_borrow_mut() else {
             return f(None);
         };
-        if slots[0].as_ref().is_some_and(|t| t.matches(rules)) {
-            return f(slots[0].as_ref());
-        }
-        if slots[1].as_ref().is_some_and(|t| t.matches(rules)) {
-            slots.swap(0, 1);
+        if let Some(idx) = slots
+            .iter()
+            .position(|s| s.as_ref().is_some_and(|t| t.matches_ptr(rules_ptr)))
+        {
+            if idx != 0 {
+                slots[..=idx].rotate_right(1);
+            }
             return f(slots[0].as_ref());
         }
         let built = CitizenRuleTables::build(rules);
-        slots[1] = slots[0].take();
+        slots.rotate_right(1);
         slots[0] = Some(built);
         f(slots[0].as_ref())
     })
@@ -225,8 +255,8 @@ struct CitizenJob {
 type CitizenPlanSelection = (Vec<Pos>, Vec<String>);
 
 thread_local! {
-    static CITIZEN_RULE_TABLES: RefCell<[Option<CitizenRuleTables>; 2]> =
-        const { RefCell::new([None, None]) };
+    static CITIZEN_RULE_TABLES: RefCell<[Option<CitizenRuleTables>; CITIZEN_TABLE_SLOTS]> =
+        const { RefCell::new([None, None, None, None]) };
     static CITIZEN_CANDS: RefCell<Vec<CitizenJob>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_TILE_IDX: RefCell<Vec<(Pos, u32)>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_SPEC_IDX: RefCell<Vec<(Name, u32)>> = const { RefCell::new(Vec::new()) };
@@ -399,100 +429,146 @@ impl Game {
             specialty.add(dy);
         }
         let mut building_food = 0.0;
-        if !city.buildings.is_empty() {
+        let queue_head = city.queue.first();
+        let need_tables = !city.buildings.is_empty()
+            || matches!(
+                queue_head,
+                Some(
+                    Item::Unit { .. }
+                        | Item::Formation { .. }
+                        | Item::Building { .. }
+                        | Item::Wonder { .. }
+                )
+            );
+        if need_tables {
             with_citizen_rule_tables(&self.rules, |tables| {
-                if let Some(t) = tables {
-                    let b_yields = t.building_yields.as_slice();
-                    for name in &city.buildings {
-                        let by = b_yields
-                            .get(name.id() as usize)
-                            .copied()
-                            .unwrap_or_else(|| self.rules.buildings[name].yields);
-                        building_food += by.food;
-                        specialty.add(by);
+                if !city.buildings.is_empty() {
+                    if let Some(t) = tables {
+                        let b_yields = t.building_yields.as_slice();
+                        for name in &city.buildings {
+                            let by = b_yields
+                                .get(name.id() as usize)
+                                .copied()
+                                .unwrap_or_else(|| self.rules.buildings[name].yields);
+                            building_food += by.food;
+                            specialty.add(by);
+                        }
+                    } else {
+                        for name in &city.buildings {
+                            let by = self.rules.buildings[name].yields;
+                            building_food += by.food;
+                            specialty.add(by);
+                        }
                     }
-                } else {
-                    for name in &city.buildings {
-                        let by = self.rules.buildings[name].yields;
-                        building_food += by.food;
-                        specialty.add(by);
+                }
+                weights.production += specialty.production * 0.12;
+                weights.gold += specialty.gold * 0.12;
+                weights.science += specialty.science * 0.18;
+                weights.culture += specialty.culture * 0.18;
+                weights.faith += specialty.faith * 0.18;
+                if need_focus {
+                    let specialties = [
+                        (specialty.production, "production"),
+                        (specialty.gold, "commerce"),
+                        (specialty.science, "science"),
+                        (specialty.culture, "culture"),
+                        (specialty.faith, "faith"),
+                    ];
+                    if let Some((amount, name)) = specialties
+                        .into_iter()
+                        .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.cmp(b.1)))
+                    {
+                        if amount > 0.0 {
+                            focus = std::borrow::Cow::Borrowed(name);
+                        }
+                    }
+                }
+                if let Some(item) = queue_head {
+                    match item {
+                        Item::Unit { unit } if unit == "settler" => {
+                            focus = std::borrow::Cow::Borrowed("expansion");
+                            if !population_settler {
+                                weights.food += 0.55;
+                            }
+                            weights.production += 1.15;
+                        }
+                        Item::Unit { unit } | Item::Formation { unit, .. } => {
+                            let is_military = tables
+                                .and_then(|t| t.unit_is_military.get(unit.id() as usize).copied())
+                                .unwrap_or_else(|| self.rules.units[unit].class == "military");
+                            focus = std::borrow::Cow::Borrowed(if is_military {
+                                "military"
+                            } else {
+                                "development"
+                            });
+                            weights.production += if is_military { 1.35 } else { 0.85 };
+                        }
+                        Item::Building { building } => {
+                            let (is_wonder, by) = if let Some(t) = tables {
+                                let idx = building.id() as usize;
+                                if idx < t.building_yields.len() {
+                                    (t.building_is_wonder[idx], t.building_yields[idx])
+                                } else {
+                                    let spec = &self.rules.buildings[building];
+                                    (spec.wonder, spec.yields)
+                                }
+                            } else {
+                                let spec = &self.rules.buildings[building];
+                                (spec.wonder, spec.yields)
+                            };
+                            focus = std::borrow::Cow::Borrowed(if is_wonder {
+                                "wonder"
+                            } else {
+                                "infrastructure"
+                            });
+                            weights.production += if is_wonder { 1.75 } else { 0.80 };
+                            weights.food += by.food * 0.10;
+                            weights.gold += by.gold * 0.15;
+                            weights.science += by.science * 0.22;
+                            weights.culture += by.culture * 0.22;
+                            weights.faith += by.faith * 0.22;
+                        }
+                        Item::Wonder { wonder, .. } => {
+                            let wy = tables
+                                .and_then(|t| t.wonder_yields.get(wonder.id() as usize).copied())
+                                .unwrap_or_else(|| self.rules.wonders[wonder].yields);
+                            focus = std::borrow::Cow::Borrowed("wonder");
+                            weights.production += 1.75;
+                            weights.gold += wy.gold * 0.15;
+                            weights.science += wy.science * 0.22;
+                            weights.culture += wy.culture * 0.22;
+                            weights.faith += wy.faith * 0.22;
+                        }
+                        _ => {}
                     }
                 }
             });
-        }
-        weights.production += specialty.production * 0.12;
-        weights.gold += specialty.gold * 0.12;
-        weights.science += specialty.science * 0.18;
-        weights.culture += specialty.culture * 0.18;
-        weights.faith += specialty.faith * 0.18;
-        if need_focus {
-            let specialties = [
-                (specialty.production, "production"),
-                (specialty.gold, "commerce"),
-                (specialty.science, "science"),
-                (specialty.culture, "culture"),
-                (specialty.faith, "faith"),
-            ];
-            if let Some((amount, name)) = specialties
-                .into_iter()
-                .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.cmp(b.1)))
-            {
-                if amount > 0.0 {
-                    focus = std::borrow::Cow::Borrowed(name);
+        } else {
+            weights.production += specialty.production * 0.12;
+            weights.gold += specialty.gold * 0.12;
+            weights.science += specialty.science * 0.18;
+            weights.culture += specialty.culture * 0.18;
+            weights.faith += specialty.faith * 0.18;
+            if need_focus {
+                let specialties = [
+                    (specialty.production, "production"),
+                    (specialty.gold, "commerce"),
+                    (specialty.science, "science"),
+                    (specialty.culture, "culture"),
+                    (specialty.faith, "faith"),
+                ];
+                if let Some((amount, name)) = specialties
+                    .into_iter()
+                    .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.cmp(b.1)))
+                {
+                    if amount > 0.0 {
+                        focus = std::borrow::Cow::Borrowed(name);
+                    }
                 }
             }
         }
-
-        // Production is the immediate city-level plan. Yield-bearing items
-        // also reinforce the specialization they are being built to support.
-        if let Some(item) = city.queue.first() {
+        if let Some(item) = queue_head {
             match item {
-                Item::Unit { unit } if unit == "settler" => {
-                    focus = std::borrow::Cow::Borrowed("expansion");
-                    // A population-consuming Settler gets an exact food budget
-                    // below. Provision Settlers do not shrink their city and
-                    // retain the ordinary growth appetite.
-                    if !population_settler {
-                        weights.food += 0.55;
-                    }
-                    weights.production += 1.15;
-                }
-                Item::Unit { unit } | Item::Formation { unit, .. } => {
-                    let is_military = with_citizen_rule_tables(&self.rules, |tables| {
-                        tables
-                            .and_then(|t| t.unit_is_military.get(unit.id() as usize).copied())
-                            .unwrap_or_else(|| self.rules.units[unit].class == "military")
-                    });
-                    focus = std::borrow::Cow::Borrowed(if is_military {
-                        "military"
-                    } else {
-                        "development"
-                    });
-                    weights.production += if is_military { 1.35 } else { 0.85 };
-                }
-                Item::Building { building } => {
-                    let (is_wonder, by) = with_citizen_rule_tables(&self.rules, |tables| {
-                        if let Some(t) = tables {
-                            let idx = building.id() as usize;
-                            if idx < t.building_yields.len() {
-                                return (t.building_is_wonder[idx], t.building_yields[idx]);
-                            }
-                        }
-                        let spec = &self.rules.buildings[building];
-                        (spec.wonder, spec.yields)
-                    });
-                    focus = std::borrow::Cow::Borrowed(if is_wonder {
-                        "wonder"
-                    } else {
-                        "infrastructure"
-                    });
-                    weights.production += if is_wonder { 1.75 } else { 0.80 };
-                    weights.food += by.food * 0.10;
-                    weights.gold += by.gold * 0.15;
-                    weights.science += by.science * 0.22;
-                    weights.culture += by.culture * 0.22;
-                    weights.faith += by.faith * 0.22;
-                }
                 Item::District { district, pos } => {
                     focus = if need_focus {
                         std::borrow::Cow::Owned(district.replace('_', " "))
@@ -505,15 +581,6 @@ impl Game {
                     weights.science += dy.science * 0.22;
                     weights.culture += dy.culture * 0.22;
                     weights.faith += dy.faith * 0.22;
-                }
-                Item::Wonder { wonder, .. } => {
-                    let spec = &self.rules.wonders[wonder];
-                    focus = std::borrow::Cow::Borrowed("wonder");
-                    weights.production += 1.75;
-                    weights.gold += spec.yields.gold * 0.15;
-                    weights.science += spec.yields.science * 0.22;
-                    weights.culture += spec.yields.culture * 0.22;
-                    weights.faith += spec.yields.faith * 0.22;
                 }
                 Item::Repair { .. } => {
                     focus = std::borrow::Cow::Borrowed("repair");
@@ -534,6 +601,10 @@ impl Game {
                     weights.gold += 0.40;
                     weights.culture += 0.25;
                 }
+                Item::Unit { .. }
+                | Item::Formation { .. }
+                | Item::Building { .. }
+                | Item::Wonder { .. } => {}
             }
         }
 
@@ -593,15 +664,19 @@ impl Game {
             || self.plays_to_the_last_civ()
             || player.is_free_city
             || self.barb_pid == Some(city.owner))
-            && (self.players.iter().any(|other| {
-                !other.is_minor
-                    && other.id != city.owner
-                    && other.alive
-                    && !other.is_barbarian
-                    && self.is_at_war(city.owner, other.id)
+            && (self.at_war.iter().any(|&(a, b)| {
+                let other_id = if a == city.owner {
+                    b
+                } else if b == city.owner {
+                    a
+                } else {
+                    return false;
+                };
+                self.players
+                    .get(other_id)
+                    .is_some_and(|o| o.alive && !o.is_barbarian)
             }) || self.players.iter().any(|other| {
-                other.is_minor
-                    && other.id != city.owner
+                other.id != city.owner
                     && other.alive
                     && !other.is_barbarian
                     && self.is_at_war(city.owner, other.id)
@@ -1502,15 +1577,33 @@ impl Game {
                     }
                     (1u64 << top[0]) | (1u64 << top[1]) | (1u64 << top[2])
                 } else {
-                    let mut order = [0u8; 64];
-                    for (slot, item) in order.iter_mut().enumerate().take(n) {
-                        *item = slot as u8;
+                    // Pack `(fallback_tier, descending IEEE-754 value bits, index)`
+                    // into an L1-resident stack array so `select_nth_unstable_by`
+                    // compares integer registers without touching 88-byte `cands`
+                    // entries except on exact `(tier, value)` ties.
+                    #[inline(always)]
+                    fn f64_desc_key(v: f64) -> u64 {
+                        let norm = if v == 0.0 { 0.0 } else { v };
+                        let bits = norm.to_bits();
+                        let asc = if (bits >> 63) != 0 {
+                            !bits
+                        } else {
+                            bits ^ (1u64 << 63)
+                        };
+                        !asc
                     }
-                    order[..n].select_nth_unstable_by(workers - 1, |&a, &b| {
-                        cmp_citizen_job(&cands[a as usize], &cands[b as usize])
+                    let mut keys = [(0u8, 0u64, 0u8); 64];
+                    for (slot, (idx, job)) in keys.iter_mut().zip(cands.iter().enumerate()).take(n)
+                    {
+                        *slot = (job.fallback_tier, f64_desc_key(job.value), idx as u8);
+                    }
+                    keys[..n].select_nth_unstable_by(workers - 1, |a, b| {
+                        a.0.cmp(&b.0)
+                            .then_with(|| a.1.cmp(&b.1))
+                            .then_with(|| cands[a.2 as usize].key.cmp(&cands[b.2 as usize].key))
                     });
                     let mut m = 0u64;
-                    for &idx in &order[..workers] {
+                    for &(_, _, idx) in &keys[..workers] {
                         m |= 1u64 << idx;
                     }
                     m
