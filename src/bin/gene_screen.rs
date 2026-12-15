@@ -4048,13 +4048,13 @@ fn row_for_seat(
         commit_eta_turns: counter("commit:eta_turns"),
         dvp: game.players[seat].dvp,
         rival_dvp: rival(&|pid| game.players[pid].dvp),
-        dvp_sources: dvp_sources(&game, seat),
+        dvp_sources: dvp_sources(game, seat),
         rival_dvp_sources: majors
             .iter()
             .copied()
             .filter(|&pid| pid != seat)
             .max_by_key(|&pid| (game.players[pid].dvp, std::cmp::Reverse(pid)))
-            .map(|pid| dvp_sources(&game, pid))
+            .map(|pid| dvp_sources(game, pid))
             .unwrap_or_default(),
         tourists: game.foreign_tourists(seat),
         rival_tourists: rival(&|pid| game.foreign_tourists(pid)),
