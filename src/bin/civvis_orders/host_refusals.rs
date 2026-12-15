@@ -612,12 +612,21 @@ pub(super) const ORDER_REFUSAL_COOLDOWN_TURNS: u32 = 10;
 /// identity are the same request; anything else is a new one.
 pub(super) type OrderIdentity = (String, Option<String>, Option<i64>, Option<(i32, i32)>);
 
+// The rate limit authorizes a reply only. The outgoing proposal is the
+// same white peace and keeps all its existing strikes and cooldowns.
+fn refusal_pos(kind: &str, pos: Option<(i32, i32)>) -> Option<(i32, i32)> {
+    match (kind, pos) {
+        ("peace", Some((0, 2..=5))) => Some((0, 0)),
+        _ => pos,
+    }
+}
+
 pub(super) fn order_identity(order: &IssuedOrder) -> OrderIdentity {
     (
         order.kind.clone(),
         order.verb.clone(),
         order.subject,
-        order.pos,
+        refusal_pos(&order.kind, order.pos),
     )
 }
 
@@ -759,7 +768,7 @@ impl HostOrderRefusals {
             order.kind.to_string(),
             order.verb.clone(),
             order.subject,
-            order.pos,
+            refusal_pos(order.kind, order.pos),
         );
         self.seen
             .get(&identity)

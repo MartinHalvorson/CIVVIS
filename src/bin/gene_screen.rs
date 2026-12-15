@@ -1141,6 +1141,10 @@ fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> 
     // The live Deity field leaves the Statue of Liberty to us; see
     // `AdvancedAi::rival_leaves_the_statue`.
     ai.set_rival_leaves_the_statue();
+    // ...and votes on World Leader the way the live field does: `A` on
+    // itself until a rival holds 16 points. See
+    // `AdvancedAi::set_rival_votes_host_world_leader`.
+    ai.set_rival_votes_host_world_leader();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }
