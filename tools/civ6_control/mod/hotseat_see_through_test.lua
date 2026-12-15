@@ -1452,6 +1452,30 @@ do
 	assert(env.ExposedMembers.CivvisView.seat == 0 and table.concat(views, " ") == "0 nil 0")
 end
 
+-- Panels hidden when the person ended their turn that flash visible on a CIVVIS
+-- turn are NOT force-shown by glassDown, and custom offsets are preserved.
+do
+	local cover, world, did, handlers, env = load(config({ HotseatSeeThrough = true }))
+	start(handlers, world)
+	world.hidden["/InGame/SelectedUnit"] = true
+	local hud = env.ContextPtr:LookUpControl("/InGame/HUD")
+	local savedOx, savedOy = 12, 34
+	hud.GetOffsetX = function() return savedOx end
+	hud.GetOffsetY = function() return savedOy end
+	local lastOx, lastOy = nil, nil
+	local origSetOffset = hud.SetOffsetVal
+	hud.SetOffsetVal = function(self, x, y) lastOx, lastOy = x, y; return origSetOffset(self, x, y) end
+	personEnds(handlers, world)
+	-- Simulate SelectedUnit flashing visible mid-wait on a CIVVIS turn.
+	world.hidden["/InGame/SelectedUnit"] = false
+	cover.glassEnforce()
+	assert(world.hidden["/InGame/SelectedUnit"] == true, "hidden again during CIVVIS turn")
+	cover.glassDown("person_start")
+	assert(world.hidden["/InGame/SelectedUnit"] == true,
+		"panel hidden at wait start is not force-shown when person turn resumes")
+	assert(lastOx == 12 and lastOy == 34, "original staged control offset is restored")
+end
+
 -- 7. glassUp syncs the hold BEFORE glassEnforce so armed map layers and the
 -- minimap stay up even when a wait is entered with holding == nil (e.g. first
 -- turn before harness/hold latched, or resumed session).

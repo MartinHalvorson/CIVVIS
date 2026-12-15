@@ -915,9 +915,13 @@ impl AdvancedAi {
         // previous origin already derived (`SettlementScanShared`); a lone
         // scan derives its own, exactly as before.
         let mut own_exclusions = None;
-        let (exclusions, mut prefilter_cache) = match shared {
-            Some(shared) => (&mut shared.exclusions, Some(&mut shared.prefilter)),
-            None => (&mut own_exclusions, None),
+        let (exclusions, mut prefilter_cache, shared_border_counts) = match shared {
+            Some(shared) => (
+                &mut shared.exclusions,
+                Some(&mut shared.prefilter),
+                Some(&shared.foreign_border_counts),
+            ),
+            None => (&mut own_exclusions, None, None),
         };
         let (city_exclusion, city_state_exclusion) = exclusions.get_or_insert_with(|| {
             (
@@ -950,74 +954,16 @@ impl AdvancedAi {
             && radius >= g.map.width.saturating_add(g.map.height)
             && g.map.tiles.index_of(from).is_some();
         let lazy_full_map = stop_at_first && prefilter_limit.is_none() && full_flat_scan;
-        let eligible_positions: Vec<Pos> = if radius < 0 || lazy_full_map {
-            Vec::new()
-        } else if full_flat_scan {
-            (0..tiles.len())
-                .filter(|&index| is_eligible_index(index))
-                .map(|index| tiles[index].pos)
-                .collect()
-        } else {
-            thread_local! {
-                static SETTLE_ELIGIBLE_WORDS: std::cell::RefCell<Vec<u64>> =
-                    const { std::cell::RefCell::new(Vec::new()) };
-            }
-            let word_count = tiles.len().div_ceil(64);
-            SETTLE_ELIGIBLE_WORDS.with(|cell| {
-                let mut words = cell.borrow_mut();
-                if words.len() < word_count {
-                    words.resize(word_count, 0);
-                }
-                let mut min_word = word_count;
-                let mut max_word = 0usize;
-                g.map.for_each_disk(from, radius, |pos| {
-                    let Some(index) = g.map.tiles.index_of(pos) else {
-                        return;
-                    };
-                    let w = index >> 6;
-                    let bit = 1u64 << (index & 63);
-                    if (words[w] & bit) != 0 {
-                        return;
-                    }
-                    if is_eligible_index(index) {
-                        words[w] |= bit;
-                        if w < min_word {
-                            min_word = w;
-                        }
-                        if w > max_word {
-                            max_word = w;
-                        }
-                    }
-                });
-                if min_word > max_word {
-                    return Vec::new();
-                }
-                let mut out = Vec::new();
-                for (word_idx, word) in words
-                    .iter_mut()
-                    .enumerate()
-                    .take(max_word + 1)
-                    .skip(min_word)
-                {
-                    let mut bits = *word;
-                    if bits == 0 {
-                        continue;
-                    }
-                    *word = 0;
-                    let base = word_idx << 6;
-                    while bits != 0 {
-                        let tz = bits.trailing_zeros() as usize;
-                        out.push(tiles[base + tz].pos);
-                        bits &= bits - 1;
-                    }
-                }
-                out
-            })
-        };
-        let mut eligible = eligible_positions.into_iter();
+        let skip_ranking = stop_at_first && prefilter_limit.is_none();
         // The seat's kept prefilter scores, valid for this board and economy;
         // see `settlement_prefilter_memo`. Released before any site is valued.
         let mut kept_prefilter = prefilter_limit.map(|_| self.settlement_prefilter_memo(g, pid));
+        if let Some(memo) = kept_prefilter.as_deref_mut() {
+            memo.scores.ensure_map(&g.map);
+        }
+        if let Some(cache) = prefilter_cache.as_deref_mut() {
+            cache.ensure_map(&g.map);
+        }
         // An existence check without a prefilter reads eligible plots
         // directly in disk order until one qualifies.
         let is_menelik = prefilter_limit.is_some()
@@ -1029,55 +975,124 @@ impl AdvancedAi {
                 .is_some_and(|leader| leader == "LEADER_MENELIK")
             && g.cities.values().any(|city| city.owner == pid);
         let check_contested = prefilter_limit.is_some() && self.contested_land_first();
-        let mut ranked = if stop_at_first && prefilter_limit.is_none() {
-            Vec::new()
-        } else {
-            eligible
-                .by_ref()
-                .map(|pos| {
-                    let prefilter_score = prefilter_limit
-                        .map(|_| {
-                            if let Some(cached) = prefilter_cache
-                                .as_deref()
-                                .and_then(|cache| cache.get(&pos).copied())
-                            {
-                                return cached;
-                            }
-                            // `contested_land_first`: a contested site is never
-                            // cut before it is priced. Its credit reads this
-                            // turn's fronts and is asked live; the rest is kept.
-                            let base = match kept_prefilter.as_deref_mut() {
-                                Some(memo) => {
-                                    self.kept_settlement_prefilter_score(g, pid, pos, memo)
-                                }
-                                None => self.settlement_prefilter_score_with_water_science_wonder(
-                                    g, pid, pos,
-                                ),
-                            };
-                            // The cheaper shortlist must see the same native
-                            // site bonus that the full settlement score reads.
-                            let contested = if check_contested {
-                                self.contested_land_credit(g, pid, pos)
-                            } else {
-                                0.0
-                            };
-                            let menelik = if is_menelik {
-                                Self::menelik_hill_site_credit(g, pid, pos)
-                            } else {
-                                0.0
-                            };
-                            let score = base + contested + menelik;
-                            if let Some(cache) = prefilter_cache.as_deref_mut() {
-                                cache.insert(pos, score);
-                            }
-                            score
-                        })
-                        .unwrap_or(0.0);
-                    (pos, prefilter_score)
-                })
-                .collect()
+        let mut prefilter_for_slot = |index: usize, pos: Pos| -> f64 {
+            if prefilter_limit.is_none() {
+                return 0.0;
+            }
+            if let Some(cached) = prefilter_cache
+                .as_deref()
+                .and_then(|cache| cache.get_slot(&g.map.tiles, index, pos))
+            {
+                return cached;
+            }
+            // `contested_land_first`: a contested site is never
+            // cut before it is priced. Its credit reads this
+            // turn's fronts and is asked live; the rest is kept.
+            let base = match kept_prefilter.as_deref_mut() {
+                Some(memo) => {
+                    self.kept_settlement_prefilter_score_indexed(g, pid, index, pos, memo)
+                }
+                None => self.settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
+            };
+            // The cheaper shortlist must see the same native
+            // site bonus that the full settlement score reads.
+            let contested = if check_contested {
+                self.contested_land_credit(g, pid, pos)
+            } else {
+                0.0
+            };
+            let menelik = if is_menelik {
+                Self::menelik_hill_site_credit(g, pid, pos)
+            } else {
+                0.0
+            };
+            let score = base + contested + menelik;
+            if let Some(cache) = prefilter_cache.as_deref_mut() {
+                cache.insert_slot(&g.map, index, pos, score);
+            }
+            score
         };
+        let mut eligible_positions: Vec<Pos> = Vec::new();
+        let mut ranked: Vec<(Pos, f64)> = Vec::new();
+        if radius >= 0 && !lazy_full_map {
+            if full_flat_scan {
+                for (index, tile) in tiles.iter().enumerate() {
+                    if !is_eligible_index(index) {
+                        continue;
+                    }
+                    let pos = tile.pos;
+                    if skip_ranking {
+                        eligible_positions.push(pos);
+                    } else {
+                        let score = prefilter_for_slot(index, pos);
+                        ranked.push((pos, score));
+                    }
+                }
+            } else {
+                thread_local! {
+                    static SETTLE_ELIGIBLE_WORDS: std::cell::RefCell<Vec<u64>> =
+                        const { std::cell::RefCell::new(Vec::new()) };
+                }
+                let word_count = tiles.len().div_ceil(64);
+                SETTLE_ELIGIBLE_WORDS.with(|cell| {
+                    let mut words = cell.borrow_mut();
+                    if words.len() < word_count {
+                        words.resize(word_count, 0);
+                    }
+                    let mut min_word = word_count;
+                    let mut max_word = 0usize;
+                    g.map.for_each_disk(from, radius, |pos| {
+                        let Some(index) = g.map.tiles.index_of(pos) else {
+                            return;
+                        };
+                        let w = index >> 6;
+                        let bit = 1u64 << (index & 63);
+                        if (words[w] & bit) != 0 {
+                            return;
+                        }
+                        if is_eligible_index(index) {
+                            words[w] |= bit;
+                            if w < min_word {
+                                min_word = w;
+                            }
+                            if w > max_word {
+                                max_word = w;
+                            }
+                        }
+                    });
+                    if min_word > max_word {
+                        return;
+                    }
+                    for (word_idx, word) in words
+                        .iter_mut()
+                        .enumerate()
+                        .take(max_word + 1)
+                        .skip(min_word)
+                    {
+                        let mut bits = *word;
+                        if bits == 0 {
+                            continue;
+                        }
+                        *word = 0;
+                        let base = word_idx << 6;
+                        while bits != 0 {
+                            let tz = bits.trailing_zeros() as usize;
+                            let idx = base + tz;
+                            let pos = tiles[idx].pos;
+                            if skip_ranking {
+                                eligible_positions.push(pos);
+                            } else {
+                                let score = prefilter_for_slot(idx, pos);
+                                ranked.push((pos, score));
+                            }
+                            bits &= bits - 1;
+                        }
+                    }
+                });
+            }
+        }
         drop(kept_prefilter);
+        let eligible = eligible_positions.into_iter();
         let first = settlement_shortlist(&mut ranked, prefilter_limit);
         let (candidates, overflow) = ranked.split_at_mut(first);
         // ⚠ The batch prefill, not the scoring loop, is what a ranking scan
@@ -1111,7 +1126,9 @@ impl AdvancedAi {
                 self.settlement_atlas_values(g, pid, &atlas_positions);
             }
         }
-        let score_visible = self.settlement_scan_scorer(g, pid, visible);
+        let score_visible =
+            self.settlement_scan_scorer_with_shared(g, pid, visible, shared_border_counts);
+        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
         let mut stop_at_first_scored = 0u32;
         let mut score_site = |pos| {
             // The local and global radius passes in `best_settler_target` can
@@ -1142,7 +1159,7 @@ impl AdvancedAi {
                 }
                 value
             };
-            let distance = g.wdist(from, pos);
+            let distance = flat_dist.dist(g, from, pos);
             let overreach = if self.settlement_safety {
                 distance.saturating_sub(8) as f64 * SETTLE_DISTANCE_PENALTY
             } else {
