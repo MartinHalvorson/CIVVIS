@@ -28,6 +28,10 @@
 #   ./beta/publish.sh                  build from the working tree
 #   ./beta/publish.sh --commit <ref>   build from a pinned revision
 #   ./beta/publish.sh --symbols-out <dir>   retain a separate profiling sidecar
+#   ./beta/publish.sh --commit <ref> --engine-cache <dir>
+#                                      build that revision's engine once: take
+#                                      it from <dir> when this build was made
+#                                      before, and keep it there when not
 #
 # Nothing in `web/` or `src/` is edited. The viewer is *copied* and the copy is
 # adjusted for living in a lane; if any of those adjustments stops matching,
@@ -39,12 +43,14 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="$repo_root/beta/dist"
 commit_ref=""
 symbols_out=""
+engine_cache=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --commit) commit_ref="${2:?--commit needs a revision}"; shift 2 ;;
     --out) out="${2:?--out needs a directory}"; shift 2 ;;
     --symbols-out) symbols_out="${2:?--symbols-out needs a directory}"; shift 2 ;;
+    --engine-cache) engine_cache="${2:?--engine-cache needs a directory}"; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -152,15 +158,28 @@ if [ "$inline_scale" != 1 ]; then
 fi
 
 echo "==> building the engine for wasm32 from $short (inline cost scale $inline_scale)"
-(
-  cd "$engine_tree"
-  CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" \
-    cargo rustc --lib \
-    --target wasm32-unknown-unknown --release --crate-type cdylib \
-    ${inline_args[@]+-- "${inline_args[@]}"}
-)
-
+engine_build=(cargo rustc --lib
+  --target wasm32-unknown-unknown --release --crate-type cdylib
+  ${inline_args[@]+-- "${inline_args[@]}"})
 raw_wasm="${CARGO_TARGET_DIR:-$engine_tree/target}/wasm32-unknown-unknown/release/civvis.wasm"
+if [ -n "$engine_cache" ] && [ -n "$commit_ref" ]; then
+  # A pinned revision's engine is the same file every time it is built (the
+  # stamp is the revision and not the hour, above), and the promoted lane is
+  # built from one revision for hours of half-hourly publishes. So it is
+  # built once: tools/engine_cache.py runs the same command when no build of
+  # exactly this (the revision, the pruned tree, the compiler, the command
+  # and its environment) was kept, and names the kept engine when one was.
+  # Only a pinned revision: a working tree is whatever is in it.
+  mkdir -p "$engine_cache"
+  raw_wasm="$(CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" \
+    python3 "$repo_root/tools/engine_cache.py" --tree "$engine_tree" --commit "$commit" \
+      --cache "$(cd "$engine_cache" && pwd)" --built "$raw_wasm" -- "${engine_build[@]}")"
+else
+  (
+    cd "$engine_tree"
+    CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}"
+  )
+fi
 [ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }
 
 rm -rf "$out"

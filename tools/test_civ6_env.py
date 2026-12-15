@@ -603,3 +603,31 @@ class WindowsProcesses(unittest.TestCase):
                                   side_effect=AssertionError("killed the game")), \
                 mock.patch("sys.stderr"):
             self.assertFalse(civ6_env.quit_game(timeout_s=1.0))
+
+    def test_windows_launch_game_uses_startfile(self):
+        opened: list[str] = []
+        with mock.patch.object(civ6_env, "on_windows", return_value=True), \
+                mock.patch.object(civ6_env.os, "startfile", opened.append, create=True), \
+                mock.patch.object(civ6_env.subprocess, "run",
+                                  side_effect=AssertionError("called open")):
+            civ6_env.launch_game()
+        self.assertEqual(opened, [f"steam://rungameid/{civ6_env.STEAM_APP_ID}"])
+
+    def test_windows_command_lines_fast_avoids_powershell_when_toolhelp_works(self):
+        with mock.patch.object(civ6_env, "windows_processes",
+                               return_value=[(10, "python.exe"), (20, "System")]), \
+                mock.patch.object(civ6_env, "windows_command_line",
+                                  side_effect=["python civ6_hotseat.py", None]), \
+                mock.patch.object(civ6_env, "windows_command_lines",
+                                  side_effect=AssertionError("started PowerShell")):
+            rows = civ6_env.windows_command_lines_fast()
+        self.assertEqual(rows, [(10, "python civ6_hotseat.py"), (20, "System")])
+
+    def test_macos_saves_dir_uses_documents_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            docs = Path(tmp) / "Sid Meier's Civilization VI"
+            with mock.patch.object(civ6_env, "on_windows", return_value=False), \
+                    mock.patch.object(civ6_env.sys, "platform", "darwin"), \
+                    mock.patch.object(civ6_env, "MACOS_DOCUMENTS_DIR", docs), \
+                    mock.patch.dict(os.environ, {"CIV6_USER_DIR": ""}):
+                self.assertEqual(civ6_env.saves_dir(), docs / "Saves")

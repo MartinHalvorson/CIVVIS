@@ -157,6 +157,7 @@ local function game(name, opts)
 				G.OnLocalPlayerChanged = function(now, previous) seen.lpc = seen.lpc + 1 end
 				G.Reload = function() seen.reloads = seen.reloads + 1 end
 				G.Events.CityVisibilityChanged.Add(G.OnCityVisibilityChanged)
+				G.Events.DistrictVisibilityChanged.Add(G.OnDistrictVisibilityChanged)
 				G.Events.LocalPlayerChanged.Add(G.OnLocalPlayerChanged)
 			elseif name == "WorldViewIconsManager" then
 				G.Rebuild = function()
@@ -503,6 +504,210 @@ do
 	fire("LocalPlayerChanged", 2, 1)
 	fire("UnitVisibilityChanged", 1, 7, VISIBLE)
 	assert(table.concat(did.shipped.unitVis, " ") == "1:7=2 1:7=2" and did.shipped.lpc == 1)
+end
+
+-- 5. Own units, banners and visible territory stay steady through temporary
+-- foreign observer HIDDEN reports, including the LocalPlayerTurnEnd ->
+-- LocalPlayerChanged gap while CivvisCoverGlass is already true.
+do
+	local env, world, did, fire, view = game("UnitFlagManager", { pid = 0 })
+	world.units[0] = { [1] = { 5, 5 } }
+	world.units[1] = { [7] = { 9, 9 }, [8] = { 6, 6 } }
+	world.seen[0] = { ["5,5"] = true, ["6,6"] = true }
+	view(0)
+	-- Cover glass is already up while world.pid is still 0: heldAway() is active.
+	env.ExposedMembers.CivvisCoverGlass = true
+	fire("UnitVisibilityChanged", 1, 7, VISIBLE)
+	assert(did.shipped.unitVis[#did.shipped.unitVis] == "1:7=0", "fogged rival blocked during turn-end glass gap")
+	fire("UnitVisibilityChanged", 0, 1, HIDDEN)
+	assert(did.shipped.unitVis[#did.shipped.unitVis] == "0:1=2", "own live unit held visible during turn-end glass gap")
+	-- Another seat playing: own live unit stays visible even on HIDDEN/REVEALED;
+	-- dead, delayed-death, or missing own units still hide immediately.
+	world.pid = 1
+	fire("LocalPlayerChanged", 1, 0)
+	fire("UnitVisibilityChanged", 0, 1, HIDDEN)
+	fire("UnitVisibilityChanged", 0, 1, REVEALED)
+	assert(did.shipped.unitVis[#did.shipped.unitVis - 1] == "0:1=2"
+		and did.shipped.unitVis[#did.shipped.unitVis] == "0:1=2", "own live unit never hidden by foreign observer")
+	local realGet = env.UnitManager.GetUnit
+	for _, method in ipairs({ "IsDead", "IsDelayedDeath" }) do
+		env.UnitManager.GetUnit = function(owner, id)
+			local u = realGet(owner, id)
+			if u and owner == 0 and id == 1 then u[method] = function() return true end end
+			return u
+		end
+		fire("UnitVisibilityChanged", 0, 1, HIDDEN)
+		assert(did.shipped.unitVis[#did.shipped.unitVis] == "0:1=0", "own " .. method .. " unit hides")
+		env.UnitManager.GetUnit = realGet
+	end
+	fire("UnitVisibilityChanged", 0, 999, HIDDEN)
+	assert(did.shipped.unitVis[#did.shipped.unitVis] == "0:999=0", "removed own unit hides")
+	-- Foreign wonder reveal and lens changes are dropped while held away,
+	-- and pass through during the person's own active turn.
+	local wonders, lenses = 0, 0
+	env.Events.BeginWonderReveal.Add(function() wonders = wonders + 1 end)
+	env.Events.EndWonderReveal.Add(function() wonders = wonders + 1 end)
+	env.Events.LensLayerOn.Add(function() lenses = lenses + 1 end)
+	env.Events.LensLayerOff.Add(function() lenses = lenses + 1 end)
+	fire("BeginWonderReveal")
+	fire("EndWonderReveal")
+	fire("LensLayerOn", 1)
+	fire("LensLayerOff", 1)
+	assert(wonders == 0 and lenses == 0, "foreign wonder/lens events dropped during wait")
+	-- CombatVisBegin / CombatVisEnd strip unseen rival combatants so fogged
+	-- flags never flash via SetForceHide(false), while preserving visible/own
+	-- combatants and quietly clearing m_IsForceHide on a unit that retreated into fog.
+	env.ComponentType = { UNIT = 1 }
+	local combatSeen = {}
+	local flagObjs = {
+		["0:1"] = { m_eVisibility = VISIBLE, m_IsCurrentlyVisible = true, m_IsForceHide = false },
+		["1:7"] = { m_eVisibility = HIDDEN, m_IsCurrentlyVisible = false, m_IsForceHide = false },
+		["1:8"] = { m_eVisibility = VISIBLE, m_IsCurrentlyVisible = true, m_IsForceHide = false },
+	}
+	env.GetUnitFlag = function(owner, id) return flagObjs[owner .. ":" .. id] end
+	env.Events.CombatVisBegin.Add(function(data)
+		combatSeen[#combatSeen + 1] = { kind = "begin", data = data }
+		for _, m in pairs(data) do
+			local f = flagObjs[m.playerID .. ":" .. m.componentID]
+			if f then f.m_IsForceHide = true end
+		end
+	end)
+	env.Events.CombatVisEnd.Add(function(data)
+		combatSeen[#combatSeen + 1] = { kind = "end", data = data }
+		for _, m in pairs(data) do
+			local f = flagObjs[m.playerID .. ":" .. m.componentID]
+			if f then f.m_IsForceHide = false end
+		end
+	end)
+	-- Combat strictly in fog: dropped completely.
+	fire("CombatVisBegin", { [0] = { playerID = 1, componentID = 7, componentType = 1 } })
+	fire("CombatVisEnd", { [0] = { playerID = 1, componentID = 7, componentType = 1 } })
+	assert(#combatSeen == 0, "fog-only combat vis dropped")
+	-- Mixed combat (unseen shooter vs own unit): unseen shooter stripped, own kept.
+	fire("CombatVisBegin", {
+		[0] = { playerID = 1, componentID = 7, componentType = 1 },
+		[1] = { playerID = 0, componentID = 1, componentType = 1 },
+	})
+	assert(#combatSeen == 1 and combatSeen[1].data[0] == nil and combatSeen[1].data[1].playerID == 0,
+		"mixed combat keeps own unit and strips unseen rival")
+	-- Visible rival begins combat (m_IsForceHide=true), then steps into fog before CombatVisEnd.
+	fire("CombatVisBegin", { [0] = { playerID = 1, componentID = 8, componentType = 1 } })
+	assert(flagObjs["1:8"].m_IsForceHide == true)
+	world.units[1][8] = { 9, 8 } -- moved into fog
+	local beforeEnd = #combatSeen
+	fire("CombatVisEnd", { [0] = { playerID = 1, componentID = 8, componentType = 1 } })
+	assert(#combatSeen == beforeEnd and flagObjs["1:8"].m_IsForceHide == false,
+		"retreated combatant stripped without flash and m_IsForceHide cleared")
+	-- Return to active turn (glass off): wonder/lens pass through.
+	world.pid = 0
+	env.ExposedMembers.CivvisCoverGlass = false
+	fire("BeginWonderReveal")
+	fire("LensLayerOn", 1)
+	assert(wonders == 1 and lenses == 1, "active turn keeps wonder/lens events")
+end
+
+-- 6. CityBannerManager & WorldViewIconsManager clamp both ways: own/revealed
+-- territory stays up through temporary foreign observer HIDDEN reports.
+do
+	local env, world, did, fire, view = game("CityBannerManager", { pid = 0 })
+	world.cities[0] = { [1] = { 5, 5 } }
+	world.cities[1] = { [2] = { 10, 10 }, [3] = { 20, 20 } }
+	world.districts[0] = { [11] = { 5, 6 } }
+	world.districts[1] = { [12] = { 10, 11 }, [13] = { 20, 21 } }
+	world.seen[0] = { ["5,5"] = true, ["5,6"] = true }
+	world.revealed[0] = { ["10,10"] = true, ["10,11"] = true }
+	view(0)
+	world.pid = 1
+	fire("LocalPlayerChanged", 1, 0)
+	fire("CityVisibilityChanged", 0, 1, HIDDEN)
+	fire("CityVisibilityChanged", 1, 2, HIDDEN)
+	fire("CityVisibilityChanged", 1, 3, VISIBLE)
+	fire("CityVisibilityChanged", 1, 404, VISIBLE)
+	fire("CityVisibilityChanged", 1, 404, HIDDEN)
+	fire("DistrictVisibilityChanged", 0, 11, HIDDEN)
+	fire("DistrictVisibilityChanged", 1, 12, HIDDEN)
+	fire("DistrictVisibilityChanged", 1, 13, VISIBLE)
+	assert(table.concat(did.shipped.cityVis, " ")
+		== "0:1=2 1:2=1 1:3=0 1:404=0 1:404=0 d0:11=2 d1:12=1 d1:13=0",
+		table.concat(did.shipped.cityVis, " "))
+end
+do
+	local env, world, did, fire, view = game("WorldViewIconsManager", { pid = 0 })
+	world.seen[0] = { ["1,1"] = true }
+	world.revealed[0] = { ["2,2"] = true }
+	view(0)
+	world.pid = 1
+	fire("LocalPlayerChanged", 1, 0)
+	fire("PlotVisibilityChanged", 1, 1, HIDDEN)
+	fire("PlotVisibilityChanged", 2, 2, HIDDEN)
+	fire("PlotVisibilityChanged", 3, 3, VISIBLE)
+	fire("ResourceVisibilityChanged", 1, 1, 9, HIDDEN)
+	fire("ResourceVisibilityChanged", 2, 2, 9, HIDDEN)
+	fire("ResourceVisibilityChanged", 3, 3, 9, VISIBLE)
+	assert(table.concat(did.shipped.plotVis, " ")
+		== "1,1=2 2,2=1 3,3=0 r1,1=2 r2,2=1 r3,3=0",
+		table.concat(did.shipped.plotVis, " "))
+end
+
+-- 7. UnitFlagManager reload skips CreateUnitFlag for existing flags and hides
+-- unseen ones; LuaEvents.CivvisCoverGlass(false) reconciles only mismatches.
+do
+	local env, world, did, fire, view = game("UnitFlagManager", { pid = 0 })
+	world.units[0] = { [1] = { 5, 5 }, [2] = { 5, 6 } }
+	world.units[1] = { [7] = { 9, 9 }, [8] = { 6, 6 } }
+	world.seen[0] = { ["5,5"] = true, ["5,6"] = true, ["6,6"] = true }
+	local created, existing = {}, {
+		["0:1"] = { m_eVisibility = VISIBLE },
+		["1:7"] = { m_eVisibility = VISIBLE }, -- leaked fogged enemy
+		["1:8"] = { m_eVisibility = VISIBLE }, -- already accurate
+	}
+	env.CreateUnitFlag = function(owner, id)
+		local k = owner .. ":" .. id
+		created[#created + 1] = k
+		existing[k] = { m_eVisibility = HIDDEN }
+	end
+	env.GetUnitFlag = function(owner, id) return existing[owner .. ":" .. id] end
+	view(0)
+	did.shipped.unitVis = {}
+	-- Reconcile at end of wait: leaves accurate 0:1 and 1:8 untouched,
+	-- creates and shows missing own 0:2, and hides leaked fogged 1:7.
+	fire("Lua.CivvisCoverGlass", false)
+	assert(table.concat(created, " ") == "0:2", "only missing own flag created: " .. table.concat(created, " "))
+	assert(table.concat(did.shipped.unitVis, " ") == "0:2=2 1:7=0",
+		"only mismatches touched: " .. table.concat(did.shipped.unitVis, " "))
+	-- Reload does not recreate existing flags and explicitly hides unseen ones.
+	created, did.shipped.unitVis = {}, {}
+	existing["0:2"].m_eVisibility = VISIBLE
+	existing["1:7"].m_eVisibility = VISIBLE
+	env.CivvisView.reload(0)
+	assert(#created == 0, "reload skipped CreateUnitFlag for existing flags")
+	assert(table.concat(did.shipped.unitVis, " ") == "0:1=2 0:2=2 1:7=0 1:8=2",
+		"reload restored visible and hid unseen: " .. table.concat(did.shipped.unitVis, " "))
+end
+do
+	local env, world, did, fire, view = game("CityBannerManager", { pid = 0 })
+	world.cities[0] = { [1] = { 5, 5 } }
+	world.cities[1] = { [2] = { 10, 10 }, [3] = { 20, 20 } }
+	world.districts[0] = { [11] = { 5, 6 } }
+	world.districts[1] = { [13] = { 20, 21 } }
+	world.seen[0] = { ["5,5"] = true, ["5,6"] = true }
+	world.revealed[0] = { ["10,10"] = true }
+	local cityBanners = {
+		["0:1"] = { m_FogState = HIDDEN },   -- wrongly hidden own city
+		["1:2"] = { m_FogState = REVEALED }, -- already accurate
+		["1:3"] = { m_FogState = VISIBLE },  -- leaked unseen rival city
+	}
+	local miniBanners = {
+		["0:11"] = { m_FogState = HIDDEN },  -- wrongly hidden own district
+		["1:13"] = { m_FogState = VISIBLE }, -- leaked unseen rival district
+	}
+	env.GetCityBanner = function(owner, id) return cityBanners[owner .. ":" .. id] end
+	env.GetMiniBanner = function(owner, id) return miniBanners[owner .. ":" .. id] end
+	view(0)
+	did.shipped.cityVis = {}
+	fire("Lua.CivvisCoverGlass", false)
+	assert(table.concat(did.shipped.cityVis, " ") == "0:1=2 d0:11=2 1:3=0 d1:13=0",
+		"banner reconcile fixed mismatches only: " .. table.concat(did.shipped.cityVis, " "))
 end
 
 print("hotseat_view_test: ok")

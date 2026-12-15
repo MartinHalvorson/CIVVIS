@@ -1435,6 +1435,14 @@ function CivvisHotseatCover.observeHold(pid)
 	pcall(function() ok = ExposedMembers.CivvisObserver.hold(pid) == true; end);
 	return ok;
 end
+function CivvisHotseatCover.observeWaiting(on)
+	pcall(function() ExposedMembers.CivvisObserver.waiting(on == true); end);
+end
+function CivvisHotseatCover.observeSweep(force)
+	local swept = false;
+	pcall(function() swept = ExposedMembers.CivvisObserver.sweep(force == true) == true; end);
+	return swept;
+end
 -- How often it had to put the seat back, and at which moment last.
 function CivvisHotseatCover.observeKept()
 	local count, last, heard, refreshed, marks, echoes, capped = nil, nil, nil, nil, nil, nil, nil;
@@ -1601,17 +1609,16 @@ function CivvisHotseatCover.glassUp(seat)
 	-- For the screens a CIVVIS seat queues from here on, and the hand-over
 	-- (CivvisControlAutoClose.lua reads it as each is queued or gets input).
 	pcall(function() ExposedMembers.CivvisCoverGlass = true; end);
+	-- The gameplay side keeps the fog theirs by itself, at every moment of a
+	-- turn it hears (CivvisHotseatObserver.lua `hold`): sync the hold BEFORE
+	-- `glassEnforce` so `viewHeld()` is already true and armed layers stay up.
+	g.requeued = c.requeued;
+	local keptBefore, _, refreshed, marks, echoes, capped = c.observeKept();
+	g.kept, g.refreshed, g.marks, g.echoes, g.capped = keptBefore, refreshed, marks, echoes, capped;
+	g.hold = c.holdSync() == seat;
+	c.observeWaiting(true);
 	c.glassEnforce();
 	c.glassText();
-	-- The gameplay side keeps the fog theirs by itself, at every moment of a
-	-- turn it hears (CivvisHotseatObserver.lua `hold`): it is told of a seat
-	-- change before any frame is drawn for it, this side after. Held since
-	-- their own turn began (`holdSync`); here for a wait joined without one.
-	g.requeued = c.requeued;
-	local _, _, refreshed, marks, echoes, capped = c.observeKept();
-	g.refreshed, g.marks, g.echoes, g.capped = refreshed, marks, echoes, capped;
-	g.kept = c.observeKept();
-	g.hold = c.holdSync() == seat;
 	-- The engine has made the next seat the observer by now (seen live: the
 	-- gameplay side reads the next seat as `LocalPlayerTurnEnd` is raised).
 	-- And the camera settles on the plot under their view.
@@ -1630,8 +1637,10 @@ function CivvisHotseatCover.glassDown(reason)
 	if g == nil then return nil; end
 	c.glass = nil;
 	c.glassCycle(g, true);
+	c.observeWaiting(false);
 	pcall(function() ExposedMembers.CivvisCoverGlass = false; end);
-	-- Every screen drawn out of sight comes back where it belongs.
+	-- Every screen drawn out of sight comes back where it belongs, and armed
+	-- map layers reconcile any flag/banner mismatch before control returns.
 	pcall(function() LuaEvents.CivvisCoverGlass(false); end);
 	local shown = 0;
 	for key, control in pairs(g.hidden) do
@@ -2187,8 +2196,14 @@ function CivvisHotseatCover.onTurnBegin()
 	local pid = CivvisHotseatCover.localPlayer();
 	CivvisHotseatCover.theirTurn = CivvisHotseatCover.person(pid);
 	-- (See-through: the fog is the person's for this seat's turn too, and
-	-- held for them from the start of their own.)
+	-- held for them from the start of their own. If any fogged opponent unit
+	-- remained pending, capped, or slipped during the wait, sweep once while
+	-- the cover is still up and holding the camera.)
 	CivvisHotseatCover.holdSync();
+	if CivvisHotseatCover.person(pid) and CivvisHotseatCover.glass ~= nil then
+		local slips = CivvisHotseatCover.glass.slips;
+		CivvisHotseatCover.observeSweep(slips ~= nil and (slips.frame or 0) > 0);
+	end
 	CivvisHotseatCover.glassSeat();
 	local back = CivvisHotseatCover.handedBack(pid);
 	-- A person's turn begins at scale 1 (a test stub's too: it stands in for them).
