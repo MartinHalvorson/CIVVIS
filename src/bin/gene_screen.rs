@@ -1062,19 +1062,29 @@ const FAITHFUL_KIND: &str = "firaxis-faithful";
 /// chairs.
 const OLDGUARD_KIND: &str = "oldguard";
 
-/// ⭐ THE LANES A `firaxis-faithful` CHAIR PURSUES, weighted by what beat the
-/// live Lv 7 seat: the 53 Immortal Pericles seats of 2026-10-30 (12:26Z on)
-/// finished 19 games to a rival — technology 9, culture 6, religious 4,
-/// diplomatic 0 (`summary.json` `outcome.victory_type` under
-/// `~/civvis-civ6-runs/control/`). `None` is an untargeted chair: no
-/// `retarget`, so the deployment genome picks its own lane as a `random`
-/// rival does. A named constant so it can be re-fit as the six-player Small
-/// corpus accumulates.
+/// ⭐ THE LANES A `firaxis-faithful` CHAIR PURSUES, weighted by what beats the
+/// live seat. Re-fit 2026-12-15 to the six-player Small Deity corpus, the
+/// live lane's own shape: of the 639 games with every victory on that
+/// finished from 2026-11-20 (`civvis_ladder.jsonl`), a rival won 455 —
+/// technology 390, culture 59, religious 6, diplomatic 0. `None` is an
+/// untargeted chair: no `retarget`, so the deployment genome picks its own
+/// lane as a `random` rival does; it keeps the tenth of the draw it had.
+///
+/// Why re-fit: the first fit (2026-10-30, 53 Immortal Pericles seats on
+/// four-player Tiny maps: technology 9, culture 6, religious 4 of 19 rival
+/// wins) sent a fifth of the chairs down the religion lane, and on the
+/// calibrated Deity proxy those chairs won by religion in 6 to 9 of 30 games
+/// where live Deity rivals do in 1% (6 of 639). A Religion chair is our own
+/// religion strategy, which converts founders the live AIs keep: live rival
+/// founders hold their own faith in 75% of the games past turn 120 (210 of
+/// 279, 117 logs of 2026-12) and one faith never held every rival met (0 of
+/// 117), where the proxy's held all five in 7 of 30.
+/// A named constant so it can be re-fit as the corpus accumulates.
 const LIVE_IMMORTAL_LANES: [(Option<VictoryTarget>, u64); 4] = [
-    (Some(VictoryTarget::Science), 9),
-    (Some(VictoryTarget::Culture), 6),
-    (Some(VictoryTarget::Religion), 4),
-    (None, 2),
+    (Some(VictoryTarget::Science), 390),
+    (Some(VictoryTarget::Culture), 59),
+    (Some(VictoryTarget::Religion), 6),
+    (None, 50),
 ];
 
 /// Salt for [`faithful_lane`]'s hash, so it shares no stream with
@@ -7640,8 +7650,8 @@ fn rivals_line(header: &Header) -> String {
     if header.rivals == FAITHFUL_KIND {
         return format!(
             "rivals: ⭐ {} — {} per game play the deployment genome, each on a lane drawn \
-             per chair from the live Immortal census (science 9 : culture 6 : religious 4 : \
-             own choice 2); those seats are not measured · handicap: {} · calibration: {}",
+             per chair from the live Deity census (science 390 : culture 59 : religious 6 : \
+             own choice 50); those seats are not measured · handicap: {} · calibration: {}",
             header.rivals,
             match header.rival_chairs {
                 0 | 1 => "one chair".to_string(),
@@ -8422,7 +8432,7 @@ fn usage() -> ! {
          random genome, in turn — that is not measured\n       \
          the faithful field: [--rivals firaxis-faithful] seats the deployment genome in EVERY rival chair \
          (no rotation), built from the ledger alone so no arm's draw or --live-genome reaches it, each chair \
-         on a lane hashed from (seed, chair) over science 9 : culture 6 : religious 4 : own choice 2; the live \
+         on a lane hashed from (seed, chair) over science 390 : culture 59 : religious 6 : own choice 50; the live \
          shape since 2026-10-31 is the screen's own default board (6p 74x46 continents, 9 city-states = Small), \
          so add only --difficulty immortal|deity --handicap rivals --rival-chairs 5 \
          (the Lv 7 corpus of 2026-10-30 was 4p Tiny: --players 4 --width 60 --height 38 --city-states 6 --map pangaea)\n       \
