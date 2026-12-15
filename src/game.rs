@@ -2482,6 +2482,10 @@ pub struct QueryCache {
     /// Bitset marking tile indices adjacent to any feature with `adjacent_yields`
     /// or any `nazca_line` improvement, keyed by `(epoch, write_chain, tile_count, rules)`.
     adj_yield_neighbors: std::cell::RefCell<Option<Arc<city::AdjYieldNeighborMask>>>,
+    /// Per-owner cached city `(science, culture)` rates for authoritative
+    /// `player_decision_view_inner` readbacks, kept across turns while nothing
+    /// affecting that owner's cities has changed. Starts empty on clone.
+    pub(in crate::game) public_city_rates: std::cell::RefCell<player_view::PublicCityRatesCache>,
 }
 
 /// What one read-only sweep asked a seat's policy deck — see
@@ -3525,7 +3529,7 @@ impl Players {
     /// Per-seat non-sight write epoch: only changes when `index` itself is
     /// mutably accessed outside [`Self::sight_mut`].
     #[inline]
-    fn seat_epoch(&self, index: usize) -> Option<u64> {
+    pub(in crate::game) fn seat_epoch(&self, index: usize) -> Option<u64> {
         self.0.get(index).map(|(_, epoch)| *epoch)
     }
 }
@@ -4604,19 +4608,31 @@ mod city_roster {
         /// mutable access invalidates it.
         #[inline]
         pub(super) fn ids_for_owner(&self, pid: usize) -> Vec<u32> {
-            if let Some(by_owner) = self.ids_by_owner.borrow().as_deref() {
-                return by_owner.get(pid).cloned().unwrap_or_default();
-            }
-            let mut by_owner: Vec<Vec<u32>> = Vec::new();
-            for city in self.map.values() {
-                if city.owner >= by_owner.len() {
-                    by_owner.resize_with(city.owner + 1, Vec::new);
+            self.with_ids_for_owner(pid, <[u32]>::to_vec)
+        }
+
+        /// Borrow the cached ascending city ids owned by `pid` without copying
+        /// into a fresh `Vec`. Releases the internal borrow before invoking `f`.
+        #[inline]
+        pub(super) fn with_ids_for_owner<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
+            let cached = self.ids_by_owner.borrow().as_ref().map(Arc::clone);
+            let arc = match cached {
+                Some(arc) => arc,
+                None => {
+                    let mut by_owner: Vec<Vec<u32>> = Vec::new();
+                    for city in self.map.values() {
+                        if city.owner >= by_owner.len() {
+                            by_owner.resize_with(city.owner + 1, Vec::new);
+                        }
+                        by_owner[city.owner].push(city.id);
+                    }
+                    let built = Arc::new(by_owner);
+                    *self.ids_by_owner.borrow_mut() = Some(Arc::clone(&built));
+                    built
                 }
-                by_owner[city.owner].push(city.id);
-            }
-            let out = by_owner.get(pid).cloned().unwrap_or_default();
-            *self.ids_by_owner.borrow_mut() = Some(Arc::new(by_owner));
-            out
+            };
+            let slice = arc.get(pid).map(Vec::as_slice).unwrap_or(&[]);
+            f(slice)
         }
 
         /// See the `generation` field doc: a cheap "did any city change"

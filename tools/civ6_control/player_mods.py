@@ -102,6 +102,7 @@ STANDARD_UI_MODS: tuple[PlayerMod, ...] = (
         title="Extended Policy Cards",
         short_title="Extended Policy Cards",
         workshop_id=2266952591,
+        mod_id="382a187f-c8ba-4094-a6a7-0d5315661f33",
         blurb="Exact yield preview on every policy card",
     ),
     PlayerMod(
@@ -125,6 +126,7 @@ STANDARD_UI_MODS: tuple[PlayerMod, ...] = (
         title="Better Builder Charges Tracking",
         short_title="Builder Charges",
         workshop_id=2409116842,
+        mod_id="c6477d9f-6bad-4d24-9e76-49cda4f0a966",
         blurb="Builder charges shown on unit flags",
     ),
     PlayerMod(
@@ -156,6 +158,25 @@ BBS_NAME = BBS_MOD.name
 _MOD_ID = re.compile(r'<Mod\s+[^>]*\bid="([^"]+)"', re.I)
 _PROPERTIES = re.compile(r"<Properties>", re.I)
 _ENABLED = re.compile(r"\s*<EnabledByDefault>[^<]*</EnabledByDefault>", re.I)
+_INGAME_END = re.compile(r"</InGameActions>", re.I)
+
+#: Sukritact's Simple UI Adjustments replaces `CityBannerManager` and
+#: `WonderBuiltPopup` via `<ReplaceUIScript>` without putting those two files in
+#: `<ImportFiles>`, so a higher-LoadOrder wrapper (`CivvisHotseatView.lua`,
+#: `CivvisControlAutoClose.lua`) cannot chain `include(...)` on them unless our
+#: temporary `CivvisMod_SukritactSimpleUi` copy exports them into VFS.
+SUKRITACT_VFS_FILES: tuple[str, ...] = (
+    "UI/Common/CityBannerManager_Suk_UI.lua",
+    "UI/Common/Suk_WonderBuiltPopup.lua",
+)
+SUKRITACT_IMPORT_ACTION = (
+    '    <ImportFiles id="Civvis_Suk_ImportFiles">\n'
+    '      <Properties>\n'
+    '        <LoadOrder>10</LoadOrder>\n'
+    '      </Properties>\n'
+    + "".join(f"      <File>{path}</File>\n" for path in SUKRITACT_VFS_FILES)
+    + '    </ImportFiles>\n'
+)
 
 
 def parse_names(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
@@ -205,7 +226,20 @@ def workshop_content_dirs() -> list[Path]:
                     seen.add(key)
                     dirs.append(candidate)
         return dirs
-    return [env.macos_workshop_dir()]
+    primary = env.macos_workshop_dir()
+    dirs = [primary]
+    seen = {str(primary)}
+    # Scan secondary Steam libraries on macOS (e.g., external drives listed in
+    # Steam/steamapps/libraryfolders.vdf) in addition to the default location.
+    if len(primary.parents) >= 4:
+        steam_root = primary.parents[3]
+        for library in env.steam_libraries(steam_root):
+            candidate = library / "steamapps" / "workshop" / "content" / env.STEAM_APP_ID
+            key = str(candidate)
+            if key not in seen:
+                seen.add(key)
+                dirs.append(candidate)
+    return dirs
 
 
 def find_modinfo(root: Path) -> Path | None:
@@ -242,6 +276,22 @@ def enabled_by_default(modinfo: str) -> str:
             + text[match.end():])
 
 
+def prepare_modinfo(name: str, modinfo: str) -> str:
+    """Prepare a copied companion `.modinfo` for automatic Hot Seat loading.
+
+    Sets `<EnabledByDefault>1</EnabledByDefault>` and, for our temporary copy of
+    Sukritact's Simple UI Adjustments, adds VFS `<ImportFiles>` entries for
+    `CityBannerManager_Suk_UI.lua` and `Suk_WonderBuiltPopup.lua` so
+    `CivvisHotseatView.lua` and `CivvisControlAutoClose.lua` can chain them.
+    """
+    text = enabled_by_default(modinfo)
+    if name == "sukritact-simple-ui" and "Civvis_Suk_ImportFiles" not in text:
+        match = _INGAME_END.search(text)
+        if match is not None:
+            text = text[:match.start()] + SUKRITACT_IMPORT_ACTION + text[match.start():]
+    return text
+
+
 def content_digest(root: Path) -> str:
     """Stable sha256 over relative path and file digests."""
     digest = hashlib.sha256()
@@ -253,12 +303,21 @@ def content_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
+def _is_civvis_managed_path(path: str) -> bool:
+    parts = [part.lower() for part in str(path or "").replace("\\", "/").split("/") if part]
+    return any(part.startswith(INSTALLED_PREFIX.lower()) for part in parts)
+
+
 def subscribed_workshop_mod_ids(mods_db: Path | None = None) -> set[str]:
     """Uppercase ModIds already enabled from Steam Workshop in `Mods.sqlite`.
 
     Read-only best effort: returns an empty set if `Mods.sqlite` does not exist
     yet or cannot be read. Used so CIVVIS never installs a duplicate ModId
     beside a player's already-active Steam Workshop subscription.
+
+    In Civ VI's `Mods.sqlite`, active mods in a `ModGroup` carry an explicit
+    `ModGroupItems` row with `Disabled = 0`; mods absent from `ModGroupItems`
+    are NOT loaded in that group, so an INNER JOIN is required.
     """
     db_path = mods_db if mods_db is not None else (env.user_dir() / "Mods.sqlite")
     if not db_path.is_file():
@@ -272,25 +331,75 @@ def subscribed_workshop_mod_ids(mods_db: Path | None = None) -> set[str]:
                 group = con.execute(
                     "SELECT ModGroupRowId FROM ModGroups ORDER BY SortIndex, ModGroupRowId LIMIT 1"
                 ).fetchone()
-            group_id = group[0] if group else None
+            if group is None:
+                return set()
+            group_id = group[0]
             rows = con.execute(
                 """
-                SELECT m.ModId, sf.Path, COALESCE(mgi.Disabled, 0)
+                SELECT m.ModId, sf.Path
                 FROM Mods m
                 JOIN ScannedFiles sf ON sf.ScannedFileRowId = m.ScannedFileRowId
-                LEFT JOIN ModGroupItems mgi
+                JOIN ModGroupItems mgi
                     ON mgi.ModRowId = m.ModRowId AND mgi.ModGroupRowId = ?
+                WHERE COALESCE(mgi.Disabled, 0) = 0
                 """,
                 (group_id,),
             ).fetchall()
     except sqlite3.Error:
         return set()
     active: set[str] = set()
-    for mod_id, path, disabled in rows:
+    for mod_id, path in rows:
         norm = str(path or "").replace("\\", "/").lower()
-        if f"/workshop/content/{env.STEAM_APP_ID}/" in norm and not disabled and mod_id:
+        if f"/workshop/content/{env.STEAM_APP_ID}/" in norm and mod_id:
             active.add(str(mod_id).upper())
     return active
+
+
+def manual_installed_mod_ids(parent: Path | None = None,
+                             mods_db: Path | None = None) -> set[str]:
+    """Uppercase ModIds already present outside CIVVIS-managed `CivvisMod_*` folders.
+
+    Covers mods the player manually extracted into their `Mods` folder (or
+    enabled outside Steam Workshop in `Mods.sqlite`) so `sync()` never creates a
+    duplicate `ModId` copy beside them.
+    """
+    found: set[str] = set()
+    if parent is not None and parent.is_dir():
+        for folder in sorted(parent.iterdir()):
+            if not folder.is_dir() or folder.name.startswith(INSTALLED_PREFIX):
+                continue
+            mod_id = read_mod_id(folder)
+            if mod_id:
+                found.add(mod_id.upper())
+    db_path = mods_db if mods_db is not None else (env.user_dir() / "Mods.sqlite")
+    if db_path.is_file():
+        try:
+            with contextlib.closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as con:
+                group = con.execute(
+                    "SELECT ModGroupRowId FROM ModGroups WHERE Selected = 1 LIMIT 1"
+                ).fetchone()
+                if group is None:
+                    group = con.execute(
+                        "SELECT ModGroupRowId FROM ModGroups ORDER BY SortIndex, ModGroupRowId LIMIT 1"
+                    ).fetchone()
+                if group is not None:
+                    rows = con.execute(
+                        """
+                        SELECT m.ModId, sf.Path
+                        FROM Mods m
+                        JOIN ScannedFiles sf ON sf.ScannedFileRowId = m.ScannedFileRowId
+                        JOIN ModGroupItems mgi
+                            ON mgi.ModRowId = m.ModRowId AND mgi.ModGroupRowId = ?
+                        WHERE COALESCE(mgi.Disabled, 0) = 0
+                        """,
+                        (group[0],),
+                    ).fetchall()
+                    for mod_id, path in rows:
+                        if mod_id and not _is_civvis_managed_path(path):
+                            found.add(str(mod_id).upper())
+        except sqlite3.Error:
+            pass
+    return found
 
 
 def find_local_source(name: str, *, workshop_dirs: list[Path] | None = None,
@@ -370,7 +479,7 @@ def _copy_payload(source: Path, dest: Path) -> None:
 def ensure_fetched(names: list[str] | tuple[str, ...], *,
                    downloader=None,
                    lock=None,
-                   timeout_s: float = 45.0,
+                   timeout_s: float | None = None,
                    workshop_dirs: list[Path] | None = None,
                    mods_db: Path | None = None) -> tuple[list[str], dict[str, str]]:
     """Ensure every mod in `names` is available locally (subscribed, cached, or
@@ -397,8 +506,14 @@ def ensure_fetched(names: list[str] | tuple[str, ...], *,
 
     from civ6_control import steam_workshop  # noqa: PLC0415
 
+    effective_timeout = timeout_s
+    if effective_timeout is None:
+        # BBS carries ~200 art/map files and needs a wider window than UI-only
+        # downloads on slower connections.
+        effective_timeout = 90.0 if any(mod.name == BBS_NAME for mod in missing) else 60.0
+
     errors: dict[str, str] = {}
-    kwargs: dict = {"timeout_s": timeout_s}
+    kwargs: dict = {"timeout_s": effective_timeout}
     if lock is not None:
         kwargs["lock"] = lock
     try:
@@ -446,30 +561,36 @@ def ensure_fetched(names: list[str] | tuple[str, ...], *,
 def sync(parent: Path, names: list[str] | tuple[str, ...], *,
          skip_subscribed: bool = True,
          workshop_dirs: list[Path] | None = None,
-         mods_db: Path | None = None) -> tuple[bool, list[str], list[str]]:
+         mods_db: Path | None = None,
+         remove_dir=None,
+         replace_dir=None) -> tuple[bool, list[str], list[str]]:
     """Make `parent` hold `CivvisMod_*` copies for each available mod in `names`
-    that is not already active via Steam Workshop.
+    that is not already active via Steam Workshop or a manual copy in `parent`.
 
     Returns `(changed, installed_names, subscribed_names)`.
     """
     selected = parse_names(list(names))
     active = subscribed_workshop_mod_ids(mods_db) if skip_subscribed else set()
+    existing = manual_installed_mod_ids(parent, mods_db) if skip_subscribed else set()
+    active_or_existing = active | existing
     ws_dirs = workshop_dirs if workshop_dirs is not None else workshop_content_dirs()
     wanted: dict[str, tuple[str, Path]] = {}
     subscribed: list[str] = []
     for name in selected:
-        state, path = find_local_source(name, workshop_dirs=ws_dirs, active_workshop_ids=active)
+        state, path = find_local_source(name, workshop_dirs=ws_dirs,
+                                        active_workshop_ids=active_or_existing)
         if state == "subscribed":
             subscribed.append(name)
             continue
         if path is not None:
             wanted[installed_folder(name)] = (name, path)
 
+    do_remove = remove_dir or shutil.rmtree
     changed = False
     if parent.is_dir():
         for folder in sorted(parent.iterdir()):
             if folder.name.startswith(INSTALLED_PREFIX) and folder.name not in wanted:
-                shutil.rmtree(folder)
+                do_remove(folder)
                 changed = True
 
     installed: list[str] = []
@@ -483,16 +604,19 @@ def sync(parent: Path, names: list[str] | tuple[str, ...], *,
             if modinfo is None:
                 continue
             modinfo.write_text(
-                enabled_by_default(modinfo.read_text(encoding="utf-8-sig", errors="replace")),
+                prepare_modinfo(name, modinfo.read_text(encoding="utf-8-sig", errors="replace")),
                 encoding="utf-8",
             )
             if target.is_dir() and content_digest(target) == content_digest(copy):
                 installed.append(name)
                 continue
             parent.mkdir(parents=True, exist_ok=True)
-            if target.exists():
-                shutil.rmtree(target)
-            shutil.copytree(copy, target)
+            if replace_dir is not None:
+                replace_dir(copy, target)
+            else:
+                if target.exists():
+                    do_remove(target)
+                shutil.copytree(copy, target)
             changed = True
             installed.append(name)
         finally:
@@ -500,14 +624,15 @@ def sync(parent: Path, names: list[str] | tuple[str, ...], *,
     return changed, installed, subscribed
 
 
-def uninstall(parent: Path) -> bool:
+def uninstall(parent: Path, *, remove_dir=None) -> bool:
     """Remove every `CivvisMod_*` folder from `parent`; True if anything went."""
     changed = False
     if not parent.is_dir():
         return False
+    do_remove = remove_dir or shutil.rmtree
     for folder in sorted(parent.iterdir()):
         if folder.name.startswith(INSTALLED_PREFIX):
-            shutil.rmtree(folder)
+            do_remove(folder)
             changed = True
     return changed
 

@@ -1794,8 +1794,19 @@ impl Game {
             items.push(it);
         }
 
+        // Build the shared single-pass city tile & neighborhood scan lazily when
+        // either wonders or districts need placement evaluation on a full grid.
+        let mut city_site_scan: Option<super::district_sites::CitySiteScan> = None;
+        let has_host_wonder_sites = !self.host_wonder_sites.is_empty();
+        let no_host_district_sites = self.host_district_sites.is_empty();
+        let no_host_district_plots = self.host_district_plots.is_empty();
+        let city_bits = if city.owner == pid {
+            tech_civic_bits
+        } else {
+            self.player_tech_civic_bits(city.owner)
+        };
+
         if !player.is_minor && city_owned {
-            let has_host_wonder_sites = !self.host_wonder_sites.is_empty();
             let mut wonder_candidates: Vec<(Name, &crate::rules::WonderSpec)> = Vec::new();
             for (&name, spec) in &self.rules.wonders {
                 if !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic) {
@@ -1845,17 +1856,38 @@ impl Game {
                     });
                     wonder_candidates.retain(|(name, _)| !built.contains(name));
                 }
-                for (name, spec) in wonder_candidates {
-                    // `wonder_sites_for` returns sites already sorted by `Pos`.
-                    let sites = self.wonder_sites_for(cid, name, spec, !has_host_wonder_sites);
-                    if sites.is_empty() {
-                        continue;
-                    }
-                    for pos in sites.into_iter().take(2) {
-                        // `wonder_sites` plus the unlock/world-unique/host gates
-                        // above are the complete `Item::Wonder` validation from
-                        // `can_produce`.
-                        items.push(Item::Wonder { wonder: name, pos });
+                if !wonder_candidates.is_empty() {
+                    if !has_host_wonder_sites {
+                        let scan = city_site_scan
+                            .get_or_insert_with(|| self.build_city_site_scan(city, city_bits));
+                        if !scan.has_offgrid {
+                            for (name, spec) in wonder_candidates {
+                                self.push_producible_wonders_from_scan(
+                                    city, scan, name, spec, &mut items,
+                                );
+                            }
+                        } else {
+                            for (name, spec) in wonder_candidates {
+                                let sites = self.wonder_sites_for(cid, name, spec, true);
+                                for pos in sites.into_iter().take(2) {
+                                    items.push(Item::Wonder { wonder: name, pos });
+                                }
+                            }
+                        }
+                    } else {
+                        for (name, spec) in wonder_candidates {
+                            // `wonder_sites_for` returns sites already sorted by `Pos`.
+                            let sites = self.wonder_sites_for(cid, name, spec, false);
+                            if sites.is_empty() {
+                                continue;
+                            }
+                            for pos in sites.into_iter().take(2) {
+                                // `wonder_sites` plus the unlock/world-unique/host gates
+                                // above are the complete `Item::Wonder` validation from
+                                // `can_produce`.
+                                items.push(Item::Wonder { wonder: name, pos });
+                            }
+                        }
                     }
                 }
             }
@@ -1978,11 +2010,10 @@ impl Game {
                 }
             }
         }
-        // Precompute city district families and existing foundations in ONE pass
+        // Precompute city district families and reuse the single-pass site scan
         // so districts blocked by specialty cap, per-city limit, or exclusions
-        // skip `district_sites` (and its per-district `owned_tiles` scans) when
-        // no host override or matching foundation exists.
-        let no_host_district_sites = self.host_district_sites.is_empty();
+        // skip site evaluation and eligible districts avoid per-district
+        // `owned_tiles` scans, `Vec<Pos>` allocations, and full-site sorts.
         let mut all_city_district_families: Vec<Name> = Vec::with_capacity(city.districts.len());
         let mut built_specialty_count = 0usize;
         for &built in city.districts.keys() {
@@ -1991,26 +2022,24 @@ impl Game {
                 built_specialty_count += 1;
             }
         }
-        let mut foundation_entries: Vec<(Name, Name)> = Vec::new();
-        let mut foundation_specialty_count = 0usize;
-        if no_host_district_sites {
-            for pos in &city.owned_tiles {
-                if let Some(ref foundation) = self.map.tiles[pos].district_foundation {
-                    let d = foundation.district;
-                    let fam = self.district_family(d);
-                    foundation_entries.push((d, fam));
-                    if self.rules.districts[d].specialty {
-                        foundation_specialty_count += 1;
-                    }
-                }
-            }
-        }
+        let scan_for_districts = if no_host_district_sites {
+            Some(city_site_scan.get_or_insert_with(|| self.build_city_site_scan(city, city_bits)))
+        } else {
+            None
+        };
+        let foundation_specialty_count = scan_for_districts
+            .as_ref()
+            .map_or(0, |scan| scan.foundation_specialty_count);
         let specialty_used = built_specialty_count + foundation_specialty_count;
         let specialty_cap = if no_host_district_sites {
             self.city_specialty_district_capacity(city)
         } else {
             usize::MAX
         };
+        let spaceport_wants_dry = self.host_observed.is_empty()
+            && self.victory_conditions.science
+            && !(city.buildings.contains(&names.flood_barrier)
+                && !city.pillaged_buildings.contains(&names.flood_barrier));
         for (name, spec) in &self.rules.districts {
             if !spec.buildable
                 || !self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
@@ -2022,31 +2051,51 @@ impl Game {
             {
                 continue;
             }
-            if no_host_district_sites && !foundation_entries.iter().any(|&(fd, _)| fd == *name) {
+            if let Some(scan) = scan_for_districts.as_deref() {
+                let has_foundation = scan.foundations.iter().any(|&(_, fd, _)| fd == *name);
+                let mut accepts_new_city_gates = true;
                 if spec.specialty && specialty_used >= specialty_cap {
-                    continue;
-                }
-                let family = self.district_family(*name);
-                if let Some(limit) = spec.max_per_city {
-                    let count = all_city_district_families
-                        .iter()
-                        .filter(|&&fam| fam == family)
-                        .count()
-                        + foundation_entries
+                    accepts_new_city_gates = false;
+                } else {
+                    let family = self.district_family(*name);
+                    if let Some(limit) = spec.max_per_city {
+                        let count = all_city_district_families
                             .iter()
-                            .filter(|&&(_, fam)| fam == family)
-                            .count();
-                    if count >= limit {
-                        continue;
+                            .filter(|&&fam| fam == family)
+                            .count()
+                            + scan
+                                .foundations
+                                .iter()
+                                .filter(|&&(_, _, fam)| fam == family)
+                                .count();
+                        if count >= limit {
+                            accepts_new_city_gates = false;
+                        }
+                    }
+                    if accepts_new_city_gates
+                        && !spec.excludes.is_empty()
+                        && spec.excludes.iter().any(|excluded| {
+                            let ex_fam = self.district_family(*excluded);
+                            all_city_district_families.contains(&ex_fam)
+                                || scan.foundations.iter().any(|&(_, _, fam)| fam == ex_fam)
+                        })
+                    {
+                        accepts_new_city_gates = false;
                     }
                 }
-                if !spec.excludes.is_empty()
-                    && spec.excludes.iter().any(|excluded| {
-                        let ex_fam = self.district_family(*excluded);
-                        all_city_district_families.contains(&ex_fam)
-                            || foundation_entries.iter().any(|&(_, fam)| fam == ex_fam)
-                    })
-                {
+                if !accepts_new_city_gates && !has_foundation {
+                    continue;
+                }
+                if no_host_district_plots && !scan.has_offgrid {
+                    self.push_producible_district_from_scan(
+                        city,
+                        scan,
+                        *name,
+                        spec,
+                        accepts_new_city_gates,
+                        *name == names.spaceport && spaceport_wants_dry,
+                        &mut items,
+                    );
                     continue;
                 }
             }
@@ -2086,13 +2135,7 @@ impl Game {
             // Leave the usual two fresh options in place. In the model,
             // also expose one legal dry Spaceport option to the selectors
             // when the city's unprotected top sites might later flood.
-            let barrier = names.flood_barrier;
-            let extra_dry_pad = if *name == names.spaceport
-                && self.host_observed.is_empty()
-                && self.victory_conditions.science
-                && !(city.buildings.contains(&barrier)
-                    && !city.pillaged_buildings.contains(&barrier))
-            {
+            let extra_dry_pad = if *name == names.spaceport && spaceport_wants_dry {
                 ranked.iter().find_map(|&(foundation, _, pos)| {
                     let tile = &self.map.tiles[&pos];
                     (!foundation && tile.coastal_lowland == 0 && !tile.flooded && !tile.submerged)
@@ -2188,6 +2231,97 @@ mod fast_menu_parity_tests {
             .filter(|item| !matches!(item, Item::District { .. }))
             .collect();
         assert_eq!(actual, expected, "{label}: seat {pid} city {cid}");
+
+        // Also assert exact district menu parity (including ranking order,
+        // foundations first, top-2 fresh sites, and dry Spaceport extra option).
+        let city = &g.cities[&cid];
+        let mut expected_districts = Vec::new();
+        let barrier = crate::name!("flood_barrier");
+        let spaceport = crate::name!("spaceport");
+        let spaceport_wants_dry = g.host_observed.is_empty()
+            && g.victory_conditions.science
+            && !(city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier));
+        let mut replaced_districts = Vec::new();
+        if !g.players[pid].is_minor && !g.players[pid].is_barbarian {
+            for candidate in g.rules.districts.values() {
+                if let Some(base) = candidate.replaces {
+                    if candidate
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(|civ| g.owns_civ_unique(pid, civ))
+                    {
+                        replaced_districts.push(base);
+                    }
+                }
+            }
+        }
+        for (name, spec) in &g.rules.districts {
+            if !spec.buildable
+                || !g.unlocked(pid, &spec.tech, &spec.civic)
+                || spec
+                    .unique_to
+                    .as_deref()
+                    .is_some_and(|civ| !g.owns_civ_unique(pid, civ))
+                || replaced_districts.contains(name)
+            {
+                continue;
+            }
+            let sites = g.district_sites(cid, *name);
+            if sites.is_empty() {
+                continue;
+            }
+            if sites.len() == 1 {
+                expected_districts.push(Item::District {
+                    district: *name,
+                    pos: sites[0],
+                });
+                continue;
+            }
+            let mut ranked: Vec<(bool, f64, Pos)> = sites
+                .into_iter()
+                .map(|site| {
+                    (
+                        g.map.tiles[&site].district_foundation.is_some(),
+                        g.district_site_yields(name, site).total(),
+                        site,
+                    )
+                })
+                .collect();
+            ranked.sort_by_shared(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| b.1.partial_cmp(&a.1).unwrap())
+                    .then(a.2.cmp(&b.2))
+            });
+            let extra_dry_pad = if *name == spaceport && spaceport_wants_dry {
+                ranked.iter().find_map(|&(foundation, _, pos)| {
+                    let tile = &g.map.tiles[&pos];
+                    (!foundation && tile.coastal_lowland == 0 && !tile.flooded && !tile.submerged)
+                        .then_some(pos)
+                })
+            } else {
+                None
+            };
+            let mut fresh = 0usize;
+            for (foundation, _, pos) in ranked {
+                if !foundation && fresh >= 2 && Some(pos) != extra_dry_pad {
+                    continue;
+                }
+                expected_districts.push(Item::District {
+                    district: *name,
+                    pos,
+                });
+                fresh += usize::from(!foundation);
+            }
+        }
+        let actual_districts: Vec<Item> = g
+            .producible_items(pid, cid)
+            .into_iter()
+            .filter(|item| matches!(item, Item::District { .. }))
+            .collect();
+        assert_eq!(
+            actual_districts, expected_districts,
+            "{label} districts: seat {pid} city {cid}"
+        );
     }
 
     #[test]
@@ -2238,5 +2372,21 @@ mod fast_menu_parity_tests {
         blocked.insert(c0, set);
         g.replace_blocked_production(blocked);
         assert_full_menu_parity(&g, 0, c0, "host blocked");
+
+        // Verify civ-specific district placement rules (Vietnam & Gaul) and
+        // coastal-lowland Spaceport extra_dry_pad parity.
+        g.players[0].civ = "Vietnam".to_string();
+        g.query_memo.producible.borrow_mut().clear();
+        assert_full_menu_parity(&g, 0, c0, "vietnam districts and wonders");
+
+        g.players[0].civ = "Gaul".to_string();
+        g.cities.get_mut(&c0).unwrap().owned_tiles.reverse();
+        g.query_memo.producible.borrow_mut().clear();
+        assert_full_menu_parity(
+            &g,
+            0,
+            c0,
+            "gaul districts and wonders (unsorted owned_tiles)",
+        );
     }
 }
