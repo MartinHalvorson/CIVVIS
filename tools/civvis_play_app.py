@@ -723,65 +723,79 @@ class Options:
             plan[0] = top_civvis_agents(1, ratings)[0]
         return plan
 
+    def _crowded_flags(self) -> list[str]:
+        """Harness options after `--manual-lobby` for Crowded 7/4P Pangaea."""
+        flags: list[str] = [FRONT_LOBBY, QUICK_GAME]
+        if self.leader != QUICK_DEFAULTS["leader"]:
+            flags += ["--quick-leader", self.leader]
+        flags += ["--quick-difficulty", CROWDED_DIFFICULTY]
+        if self.speed != QUICK_DEFAULTS["speed"]:
+            flags += ["--quick-speed", self.speed]
+        flags += ["--quick-map", CROWDED_MAP,
+                  "--quick-map-size", CROWDED_MAP_SIZE,
+                  "--quick-players", str(CROWDED_PLAYERS)]
+        plan = self.crowded_plan()
+        seat_diffs = [
+            f"{row}={FIRAXIS_CROWDED_DIFFICULTIES[seat]}"
+            for row, seat in enumerate(plan, start=1)
+            if seat in FIRAXIS_CROWDED_DIFFICULTIES
+        ]
+        if seat_diffs:
+            flags += ["--quick-seat-difficulties", ",".join(seat_diffs)]
+        agents = [seat if seat in AGENTS else "jack" for seat in plan[:SEATS]]
+        if any(agent != "jack" for agent in agents):
+            flags += ["--agents", ",".join(agents)]
+        civvis = [row for row, seat in enumerate(plan[:SEATS], start=1) if seat in AGENTS]
+        if len(civvis) < SEATS:
+            flags += ["--front-seats", ",".join(str(row) for row in civvis)]
+        if self.wait == "cover":
+            flags.append("--no-see-through")
+        if self.sound in {key for key, _label in SOUNDS} and self.sound != SOUNDS[0][0]:
+            flags += ["--cover-sound", self.sound]
+        if self.fast:
+            flags += ["--fast-turns", "--fast-animations"]
+        if self.standard_mods:
+            flags.append(STANDARD_MODS_FLAG)
+        if self.bbs:
+            flags.append(BBS_FLAG)
+        return flags
+
     def flags(self) -> list[str]:
         """The harness options after `--manual-lobby`."""
-        flags: list[str] = [FRONT_LOBBY]
         if self.setup == CROWDED_SETUP:
+            return self._crowded_flags()
+        flags: list[str] = [FRONT_LOBBY]
+        if self.setup == SETUPS[0][0]:
             flags.append(QUICK_GAME)
             if self.leader != QUICK_DEFAULTS["leader"]:
                 flags += ["--quick-leader", self.leader]
-            flags += ["--quick-difficulty", CROWDED_DIFFICULTY]
+            if self.difficulty != QUICK_DEFAULTS["difficulty"]:
+                flags += ["--quick-difficulty", self.difficulty]
             if self.speed != QUICK_DEFAULTS["speed"]:
                 flags += ["--quick-speed", self.speed]
-            flags += ["--quick-map", CROWDED_MAP,
-                      "--quick-map-size", CROWDED_MAP_SIZE,
-                      "--quick-players", str(CROWDED_PLAYERS)]
-            plan = self.crowded_plan()
-            seat_diffs = [
-                f"{row}={FIRAXIS_CROWDED_DIFFICULTIES[seat]}"
-                for row, seat in enumerate(plan, start=1)
-                if seat in FIRAXIS_CROWDED_DIFFICULTIES
-            ]
-            if seat_diffs:
-                flags += ["--quick-seat-difficulties", ",".join(seat_diffs)]
-            agents = [seat if seat in AGENTS else "jack" for seat in plan[:SEATS]]
-            if any(agent != "jack" for agent in agents):
-                flags += ["--agents", ",".join(agents)]
-            civvis = [row for row, seat in enumerate(plan[:SEATS], start=1) if seat in AGENTS]
-            if len(civvis) < SEATS:
+            if self.map_script != QUICK_DEFAULTS["map_script"]:
+                flags += ["--quick-map", self.map_script]
+            if self.map_size != QUICK_DEFAULTS["map_size"]:
+                flags += ["--quick-map-size", self.map_size]
+        plan = self.seat_plan()
+        # Prevent a Duel/Tiny quick game from launching with 0 active CIVVIS seats
+        # when the player chose "Choose each seat" and left active rows as Firaxis AI.
+        if self.setup == SETUPS[0][0] and self.opponents == EACH:
+            active = self.active_seats()
+            if all(seat == FIRAXIS for seat in plan[:active]):
+                fallback = next((seat for seat in plan if seat != FIRAXIS), "jack")
+                plan[0] = fallback
+        # A row left to Civ VI still holds a place in `--agents`, which names
+        # the five rows in order (`manual_seat_agents`): jack, never played.
+        agents = ["jack" if seat == FIRAXIS else seat for seat in plan]
+        if any(agent != "jack" for agent in agents):
+            flags += ["--agents", ",".join(agents)]
+        # Saved games already carry their Human/AI seat configuration; do not pass
+        # `--front-seats` when resuming.
+        if self.setup != "resume":
+            civvis = [row for row, seat in enumerate(plan, start=1) if seat != FIRAXIS]
+            if len(civvis) < len(plan):
                 flags += ["--front-seats", ",".join(str(row) for row in civvis)]
-        else:
-            if self.setup == SETUPS[0][0]:
-                flags.append(QUICK_GAME)
-                if self.leader != QUICK_DEFAULTS["leader"]:
-                    flags += ["--quick-leader", self.leader]
-                if self.difficulty != QUICK_DEFAULTS["difficulty"]:
-                    flags += ["--quick-difficulty", self.difficulty]
-                if self.speed != QUICK_DEFAULTS["speed"]:
-                    flags += ["--quick-speed", self.speed]
-                if self.map_script != QUICK_DEFAULTS["map_script"]:
-                    flags += ["--quick-map", self.map_script]
-                if self.map_size != QUICK_DEFAULTS["map_size"]:
-                    flags += ["--quick-map-size", self.map_size]
-            plan = self.seat_plan()
-            # Prevent a Duel/Tiny quick game from launching with 0 active CIVVIS seats
-            # when the player chose "Choose each seat" and left active rows as Firaxis AI.
-            if self.setup == SETUPS[0][0] and self.opponents == EACH:
-                active = self.active_seats()
-                if all(seat == FIRAXIS for seat in plan[:active]):
-                    fallback = next((seat for seat in plan if seat != FIRAXIS), "jack")
-                    plan[0] = fallback
-            # A row left to Civ VI still holds a place in `--agents`, which names
-            # the five rows in order (`manual_seat_agents`): jack, never played.
-            agents = ["jack" if seat == FIRAXIS else seat for seat in plan]
-            if any(agent != "jack" for agent in agents):
-                flags += ["--agents", ",".join(agents)]
-            # Saved games already carry their Human/AI seat configuration; do not pass
-            # `--front-seats` when resuming.
-            if self.setup != "resume":
-                civvis = [row for row, seat in enumerate(plan, start=1) if seat != FIRAXIS]
-                if len(civvis) < len(plan):
-                    flags += ["--front-seats", ",".join(str(row) for row in civvis)]
         if self.wait == "cover":
             flags.append("--no-see-through")
         if self.sound in {key for key, _label in SOUNDS} and self.sound != SOUNDS[0][0]:
@@ -2581,38 +2595,6 @@ class App:
             self.resume_frame.pack_forget()
             self.fit()
 
-    def _make_picker(self, container, label: str, var_name: str, items, opener,
-                     registry: dict[str, tuple]):
-        tk = self.tk
-        col = tk.Frame(container, bg=INK)
-        tk.Label(col, text=label, bg=INK, fg=MUTED, font=self.fonts["small"],
-                 anchor="w").pack(fill="x", pady=(0, 2))
-        box = tk.Frame(col, bg=PANEL, highlightbackground=LINE, highlightthickness=1,
-                       cursor="hand2")
-        box.pack(fill="x")
-        shown = tk.Label(box, text="", bg=PANEL, fg=GOLD, font=self.fonts["body"],
-                         anchor="w", padx=8, pady=2)
-        shown.pack(side="left", fill="x", expand=True)
-        arrow = tk.Label(box, text="▾", bg=PANEL, fg=MUTED, font=self.fonts["small"],
-                         padx=6, pady=2)
-        arrow.pack(side="right")
-
-        def enter(_e=None):
-            box.configure(highlightbackground=GOLD)
-
-        def leave(_e=None):
-            box.configure(highlightbackground=LINE)
-
-        def open_it(_e=None):
-            opener(box, var_name, items)
-
-        for widget in (box, shown, arrow):
-            widget.bind("<Enter>", enter)
-            widget.bind("<Leave>", leave)
-            widget.bind("<Button-1>", open_it)
-        registry[var_name] = (shown, dict(items))
-        return col
-
     def build_quick_setup(self, parent) -> None:
         """The top selections of Civ VI's Create Game screen (Leader/Civ,
         Difficulty, Game Speed, Map Type, Map Size), shown under Quick game."""
@@ -2622,31 +2604,60 @@ class App:
         self.quick_frame = tk.Frame(parent, bg=INK)
         self.quick_pickers: dict[str, tuple] = {}
 
+        def make_picker(container, label: str, var_name: str, items, opener,
+                        registry: dict[str, tuple] | None = None):
+            col = tk.Frame(container, bg=INK)
+            tk.Label(col, text=label, bg=INK, fg=MUTED, font=self.fonts["small"],
+                     anchor="w").pack(fill="x", pady=(0, 2))
+            box = tk.Frame(col, bg=PANEL, highlightbackground=LINE, highlightthickness=1,
+                           cursor="hand2")
+            box.pack(fill="x")
+            shown = tk.Label(box, text="", bg=PANEL, fg=GOLD, font=self.fonts["body"],
+                             anchor="w", padx=8, pady=2)
+            shown.pack(side="left", fill="x", expand=True)
+            arrow = tk.Label(box, text="▾", bg=PANEL, fg=MUTED, font=self.fonts["small"],
+                             padx=6, pady=2)
+            arrow.pack(side="right")
+
+            def enter(_e=None):
+                box.configure(highlightbackground=GOLD)
+
+            def leave(_e=None):
+                box.configure(highlightbackground=LINE)
+
+            def open_it(_e=None):
+                opener(box, var_name, items)
+
+            for widget in (box, shown, arrow):
+                widget.bind("<Enter>", enter)
+                widget.bind("<Leave>", leave)
+                widget.bind("<Button-1>", open_it)
+            target = self.quick_pickers if registry is None else registry
+            target[var_name] = (shown, dict(items))
+            return col
+
+        self._make_picker = make_picker
+
         row1 = tk.Frame(self.quick_frame, bg=INK)
         row1.pack(fill="x", padx=(25, 0), pady=(2, 4))
         row1.columnconfigure(0, weight=3, uniform="quick1")
         row1.columnconfigure(1, weight=2, uniform="quick1")
-        self._make_picker(row1, "Leader / Civ", "leader", self.leader_options,
-                          self.open_leader_picker, self.quick_pickers).grid(
-            row=0, column=0, sticky="ew", padx=(0, 5))
-        self._make_picker(row1, "Difficulty", "difficulty", DIFFICULTIES,
-                          self.open_menu_picker, self.quick_pickers).grid(
-            row=0, column=1, sticky="ew", padx=(5, 0))
+        make_picker(row1, "Leader / Civ", "leader", self.leader_options,
+                    self.open_leader_picker).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        make_picker(row1, "Difficulty", "difficulty", DIFFICULTIES,
+                    self.open_menu_picker).grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
         row2 = tk.Frame(self.quick_frame, bg=INK)
         row2.pack(fill="x", padx=(25, 0), pady=(0, 4))
         row2.columnconfigure(0, weight=2, uniform="quick2")
         row2.columnconfigure(1, weight=3, uniform="quick2")
         row2.columnconfigure(2, weight=3, uniform="quick2")
-        self._make_picker(row2, "Game speed", "speed", GAME_SPEEDS,
-                          self.open_menu_picker, self.quick_pickers).grid(
-            row=0, column=0, sticky="ew", padx=(0, 5))
-        self._make_picker(row2, "Map", "map_script", MAPS,
-                          self.open_menu_picker, self.quick_pickers).grid(
-            row=0, column=1, sticky="ew", padx=(5, 5))
-        self._make_picker(row2, "Map size", "map_size", MAP_SIZES,
-                          self.open_menu_picker, self.quick_pickers).grid(
-            row=0, column=2, sticky="ew", padx=(5, 0))
+        make_picker(row2, "Game speed", "speed", GAME_SPEEDS,
+                    self.open_menu_picker).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        make_picker(row2, "Map", "map_script", MAPS,
+                    self.open_menu_picker).grid(row=0, column=1, sticky="ew", padx=(5, 5))
+        make_picker(row2, "Map size", "map_size", MAP_SIZES,
+                    self.open_menu_picker).grid(row=0, column=2, sticky="ew", padx=(5, 0))
 
         self.quick_note_label = tk.Label(self.quick_frame, text=QUICK_NOTE, bg=INK, fg=MUTED,
                                          font=self.fonts["small"], anchor="w", justify="left",
