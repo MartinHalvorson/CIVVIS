@@ -1,0 +1,104 @@
+name: exp-history-fetch
+
+# Throwaway, not for merge. Three daily jobs check out every branch and tag
+# with every file (`fetch-depth: 0`), which since the ledger's game logs is
+# 38 GB and five to ten minutes; on 2026-12-13 the daily release's `pick` job
+# ran out of its ten minutes inside that checkout. This measures what the
+# same three jobs read from a checkout that leaves files out until they are
+# asked for, against the full one, on one runner. It writes nothing anywhere.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-history-fetch.yml
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: exp-history-fetch
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Disk before
+        run: df -h / | tail -1
+      - name: Checkout without files (blob:none)
+        uses: actions/checkout@v4
+        with:
+          path: none
+          fetch-depth: 0
+          filter: blob:none
+      - name: Checkout without files of 3 MB or more (blob:limit=3m)
+        uses: actions/checkout@v4
+        with:
+          path: limit
+          fetch-depth: 0
+          filter: blob:limit=3m
+      - name: Checkout of everything
+        uses: actions/checkout@v4
+        with:
+          path: full
+          fetch-depth: 0
+      - name: What each holds
+        run: |
+          df -h / | tail -1
+          for d in none limit full; do
+            echo "HOLDS $d: $(du -sm "$d/.git" | cut -f1) MB in .git; $(git -C "$d" for-each-ref | wc -l) refs; $(git -C "$d" rev-list --all --count) commits; $(git -C "$d" count-objects -v | awk '/^in-pack/ {print $2}') objects"
+          done
+      - name: The three jobs' readings in each
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          front="$(curl -fsS --max-time 10 "https://civvis.pages.dev/build.json" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])')"
+          now() { date +%s.%N; }
+          took() { python3 -c "import sys; print(f'{float(sys.argv[2]) - float(sys.argv[1]):.1f}')" "$1" "$2"; }
+          fetches() { grep -c '"event":"cmd_name".*"name":"fetch"' "$1" 2>/dev/null || true; }
+          pick() {
+            # What release-auto-daily's `pick` job reads, and nothing it writes.
+            git cat-file -e "$front^{commit}" && echo "front $front is known"
+            git merge-base --is-ancestor "$front" origin/main && echo "front is on main"
+            latest="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+            held="$(git rev-parse "$latest^{commit}")"
+            echo "latest $latest holds $held; tags $(git tag --list 'v*' | wc -l)"
+            git merge-base --is-ancestor "$held" "$front" && echo "front contains the latest release"
+          }
+          for d in none limit full; do
+            out="$RUNNER_TEMP/$d"; mkdir -p "$out"
+            pushd "$d" > /dev/null
+            for job in pick hotspots stranded; do
+              export GIT_TRACE2_EVENT="$out/trace-$job.jsonl"
+              a=$(now)
+              case "$job" in
+                pick)     pick > "$out/$job.txt" 2>&1; status=$? ;;
+                hotspots) python3 tools/conflict_hotspots.py --check > "$out/$job.txt" 2>&1; status=$? ;;
+                stranded) ./tools/stranded_work_report.py --dry-run > "$out/$job.txt" 2>&1; status=$? ;;
+              esac
+              b=$(now)
+              unset GIT_TRACE2_EVENT
+              echo "READ $d $job: exit $status in $(took "$a" "$b") s; $(wc -l < "$out/$job.txt") lines; $(fetches "$out/trace-$job.jsonl") fetches of files left out; $(grep -c '"event":"cmd_name"' "$out/trace-$job.jsonl" || true) git commands"
+              rm -f "$out/trace-$job.jsonl"
+            done
+            popd > /dev/null
+            echo "HOLDS $d after: $(du -sm "$d/.git" | cut -f1) MB in .git"
+          done
+          for job in pick hotspots stranded; do
+            for d in none limit; do
+              if cmp -s "$RUNNER_TEMP/$d/$job.txt" "$RUNNER_TEMP/full/$job.txt"; then
+                echo "SAME $job: $d reads what the full checkout reads ($(sha256sum "$RUNNER_TEMP/$d/$job.txt" | cut -c1-12))"
+              else
+                echo "DIFFERS $job: $d against full"
+                diff "$RUNNER_TEMP/full/$job.txt" "$RUNNER_TEMP/$d/$job.txt" | head -20 | cut -c1-220
+              fi
+            done
+          done
+          echo "--- pick (full)"; cat "$RUNNER_TEMP/full/pick.txt"
+          echo "--- hotspots (full), last lines"; tail -6 "$RUNNER_TEMP/full/hotspots.txt" | cut -c1-200
+          echo "--- stranded (full), first lines"; head -12 "$RUNNER_TEMP/full/stranded.txt" | cut -c1-200
