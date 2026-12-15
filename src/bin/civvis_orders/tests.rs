@@ -3260,13 +3260,28 @@ fn dialogue_never_declares_war_rides_every_bridge_reply_only_when_selected() {
         } else {
             ai.disable_dialogue_never_declares_war();
         }
+        // `decide` re-applies the deployed genome every turn, so a disable
+        // here does not survive it; the arm's withholds do.
+        let withheld: Vec<String> = if !enable
+            && civvis::ai::GENES
+                .iter()
+                .any(|gene| gene.tag == "dialogue-never-declares-war" && withholdable(gene))
+        {
+            vec!["dialogue-never-declares-war".to_string()]
+        } else {
+            Vec::new()
+        };
         let mut continuation = air_assault_continuation::Continuation::default();
         let reply: serde_json::Value = serde_json::from_str(&decide(
             &mut mirror,
             &mut ai,
             &snapshot,
             &state,
-            default_decision_arm(),
+            DecisionArm {
+                war_from_plan: false,
+                forced_on: &[],
+                withheld: &withheld,
+            },
             DecisionMemory {
                 ours: &mut std::collections::BTreeMap::new(),
                 host_peace_retries: &mut HostPeaceRetries::default(),
