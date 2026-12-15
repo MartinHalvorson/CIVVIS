@@ -269,7 +269,7 @@ impl GpKindIndex {
 
     #[inline]
     fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
+        std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules)) && self.rules.strong_count() > 0
     }
 }
 
@@ -283,10 +283,19 @@ fn with_gp_kind_index<R>(
     rules: &Arc<crate::rules::Rules>,
     f: impl FnOnce(Option<&GpKindIndex>) -> R,
 ) -> R {
-    if Arc::strong_count(rules) <= 1 {
-        return f(None);
-    }
     GP_KIND_INDEX.with(|cell| {
+        if let Ok(slots) = cell.try_borrow() {
+            for slot in slots.iter() {
+                if let Some(t) = slot.as_ref() {
+                    if t.matches(rules) {
+                        return f(Some(t));
+                    }
+                }
+            }
+        }
+        if Arc::strong_count(rules) <= 1 {
+            return f(None);
+        }
         let Ok(mut slots) = cell.try_borrow_mut() else {
             return f(None);
         };
@@ -648,11 +657,13 @@ impl Game {
         let scottish_sci = self.civ_effect(pid, crate::name!("happy_campus_scientist_gpp"));
         let scottish_eng = self.civ_effect(pid, crate::name!("happy_industrial_engineer_gpp"));
         let has_scottish = scottish_sci != 0.0 || scottish_eng != 0.0;
-        let has_stockholm_or_bologna = self.city_yield_cs_bonus_mask(
-            pid,
-            super::city::CS_BONUS_STOCKHOLM | super::city::CS_BONUS_BOLOGNA,
-        ) != 0;
+        let has_stockholm_or_bologna = self.player_can_have_cs_bonus(pid)
+            && self.city_yield_cs_bonus_mask(
+                pid,
+                super::city::CS_BONUS_STOCKHOLM | super::city::CS_BONUS_BOLOGNA,
+            ) != 0;
         let has_cultural_alliance = !self.routes.is_empty()
+            && !player.alliances.is_empty()
             && player.alliances.values().any(|alliance| {
                 alliance.ends > self.turn && alliance.kind == "cultural" && alliance.level >= 2
             });
@@ -663,12 +674,15 @@ impl Game {
         let fast_policies_ok =
             has_policies && player.attached_modifiers.is_empty() && !trace_policy_reads;
         let has_governors = !player.governor_roster.is_empty();
-        let oracle_district_gpp = self
-            .rules
-            .wonders
-            .get_interned(oracle_name)
-            .and_then(|w| w.effects.get("city_district_gpp").copied())
-            .unwrap_or(0.0);
+        let oracle_district_gpp = if self.cities.player_has_any_wonder(pid) {
+            self.rules
+                .wonders
+                .get_interned(oracle_name)
+                .and_then(|w| w.effects.get("city_district_gpp").copied())
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
         let mut bldg_policy_cache: [Option<f64>; GP_BLDG_POLICY_COUNT] =
             [None; GP_BLDG_POLICY_COUNT];
         let mut fast_policy_slot_totals: Option<[f64; 9]> = None;
@@ -706,6 +720,13 @@ impl Game {
             self.cities.with_ids_for_owner(pid, |cids| {
                 for &cid in cids {
                     let c = &self.cities[&cid];
+                    if c.districts.is_empty()
+                        && c.buildings.is_empty()
+                        && c.wonders.is_empty()
+                        && !monopolies
+                    {
+                        continue;
+                    }
                     let mut city_slots = [0.0_f64; 9];
                     let mut city_present = [false; 9];
                     let mut city_extra: Vec<(String, f64)> = Vec::new();
@@ -1019,6 +1040,11 @@ impl Game {
                                 }
                             }
                         }
+                    }
+                    let any_city_gpp =
+                        city_present.iter().any(|&present| present) || !city_extra.is_empty();
+                    if !any_city_gpp {
+                        continue;
                     }
                     let city_multiplier = if has_governors {
                         1.0 + self.governor_effect(pid, c.id, great_people_pct_name) / 100.0
