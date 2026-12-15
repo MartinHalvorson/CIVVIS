@@ -1715,18 +1715,23 @@ impl AdvancedAi {
         // deployment genome and the live seat carry and `legacy()` does not,
         // so the Elo anchor's play is untouched
         // (`advanced_v1_plays_the_same_game_it_always_did`).
-        if self.settle_sooner
+        let opening = self.settle_sooner
             && !g.cities.values().any(|city| city.owner == pid)
-            && g.can_found_city(uid)
-        {
+            && g.can_found_city(uid);
+        if opening {
             let stand = self.settle_value(g, pid, from);
             let costs = Self::settler_walk_costs_cached(g, uid, radius, walk_costs);
             let (budget, per_turn) = Self::opening_walk_budget(g.game_speed);
             // Priced on `settle_value` itself — the number the journal prints —
             // not on the scan's ranking score, which carries its own terms.
             candidates.retain(|(position, _)| {
-                *position == from
-                    || Self::opening_walk_pays(
+                if *position == from {
+                    return true;
+                }
+                // A nearby Oasis can score well and take a single step,
+                // then force the Settler to abandon it on arrival.
+                g.terrain_allows_founding(&g.map.tiles[position])
+                    && Self::opening_walk_pays(
                         stand,
                         self.settle_value(g, pid, *position),
                         Self::opening_walk_turns(g, uid, from, *position, costs),
@@ -1746,6 +1751,9 @@ impl AdvancedAi {
         if let Some((_, moves)) = turn_price {
             let costs = Self::settler_walk_costs_cached(g, uid, radius, walk_costs);
             for (position, value) in candidates.iter_mut() {
+                if opening && Self::capital_can_settle_this_turn(g, uid, from, *position) {
+                    continue;
+                }
                 let movement_cost = costs
                     .get(g, *position)
                     .unwrap_or_else(|| g.wdist(from, *position) as f64 * moves.max(1.0) / 2.0);
@@ -2021,8 +2029,33 @@ impl AdvancedAi {
         turn_price.map_or(0.0, |(price, moves)| (movement_cost / moves).ceil() * price)
     }
 
-    /// How many turns the first Settler spends reaching `target`: the flood's
-    /// movement cost in turns, floored at the hex distance. The floor is
+    /// A single legal step that leaves movement for the founding costs no
+    /// turns of capital output. Live 20261215T013358Z moved onto Rice and
+    /// founded on turn one. Keep the old price on longer routes, including
+    /// the two-hex floodplain walk below. The ranked site must still beat
+    /// founding in place after the route risk and movement deductions.
+    /// On frozen ground `frost_capital_look` may spend the remaining
+    /// movement looking for warmer land, so keep the full price there.
+    /// Keep the more conservative walk in duels. In paired games the
+    /// better early yields there did not translate into more wins.
+    fn capital_can_settle_this_turn(g: &Game, uid: u32, from: Pos, target: Pos) -> bool {
+        g.turn == 1
+            && g.wdist(from, target) == 1
+            && g.units[&uid].linked_to.is_none()
+            && g.step_cost_for(uid, from, target) < g.units[&uid].moves_left
+            && g.players
+                .iter()
+                .filter(|p| !p.is_minor && !p.is_barbarian)
+                .nth(2)
+                .is_some()
+            && g.can_move(uid, target)
+            && !g.in_enemy_zoc(g.units[&uid].owner, target)
+            && !Self::frozen_stand(g, target)
+    }
+
+    /// How many turns the first Settler spends reaching `target`. Apart
+    /// from an immediate first-turn founding, use the flood's movement
+    /// cost in turns, floored at the hex distance. The floor is
     /// deliberate: the sites the scorer likes sit on rivers, the host charges a
     /// river crossing the unit's whole turn, and the board's river edges are
     /// read off a mask that has been wrong before (`rv` in `mirror.rs`). On
@@ -2036,10 +2069,12 @@ impl AdvancedAi {
         target: Pos,
         costs: &WalkCosts,
     ) -> Option<u32> {
+        let cost = costs.get(g, target)?;
+        if Self::capital_can_settle_this_turn(g, uid, from, target) {
+            return Some(0);
+        }
         let moves = g.unit_max_moves(uid).max(1.0);
-        let by_cost = costs
-            .get(g, target)
-            .map(|cost| (cost / moves).ceil() as u32)?;
+        let by_cost = (cost / moves).ceil() as u32;
         Some(by_cost.max(g.wdist(from, target).max(0) as u32))
     }
 
