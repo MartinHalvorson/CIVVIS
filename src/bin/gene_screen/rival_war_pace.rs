@@ -34,6 +34,20 @@
 //! `Action::DeclareWar`, which the engine may refuse (unmet, a peace treaty
 //! still running). After that the rival chair's own AI fights the war.
 //!
+//! **The Deity opening (2026-12-15).** The fit came from Immortal games and
+//! misses the Deity AI's early rush. In the live 6-player Continents Deity
+//! ladder (12-08..15, 178 games; first turn a major rival is `at_war` with
+//! us on the export), a rival was at war with our seat by turn 30 in 7% of
+//! games, by 45 in 21%, by 60 in 26%, by 100 in 42% and by 150 in 57%. The
+//! calibrated Deity proxy at PCT 100 (150 games) stood at 1%, 3%, 9%, 29%
+//! and 49%. Its cumulative hazard trails by 0.21 at turn 45. From there to
+//! turn 150 it grows as fast as the live one. Those early wars carry the
+//! eliminations: live seats with three or fewer cities at turn 60 were
+//! invaded at a median turn 40, won 0 of 25 and were eliminated in 11. So at
+//! Deity ([`Pace::opening`]), through raw turn [`OPENING_RAW_TURN`], the
+//! logit gains [`OPENING`]. That is the odds of an opening war, sized from
+//! the census, and later turns are untouched. Off Deity nothing changes.
+//!
 //! **No friendships.** A chair turns down a measured seat's friendship,
 //! alliance or defensive pact, and its own such offers to one are withdrawn.
 //! The live Immortal AI almost never befriends our seat (91% of rivals were
@@ -63,6 +77,13 @@ const LATE: f64 = 0.79;
 const LATE_STANDARD_TURN: u32 = 320;
 /// The fitted window, in turns.
 const WINDOW: f64 = 10.0;
+/// The Deity opening's extra log-odds (see the module): about eight times
+/// the fitted odds, which lifts the proxy's wars by turn 45 from 3% of games
+/// toward the live 21%.
+pub const OPENING: f64 = 2.1;
+/// The last raw turn of the Deity opening. Live wars by turn 45 are 21% of
+/// games and by turn 60 26%; the proxy's own hazard keeps pace from here.
+pub const OPENING_RAW_TURN: u32 = 45;
 
 /// One declaration the knob made: `(turn, rival, target)`.
 pub type Declaration = (u32, usize, usize);
@@ -79,6 +100,9 @@ pub struct Pace {
     pub seed: u64,
     /// The measured seats this chair may declare on.
     pub targets: Vec<usize>,
+    /// The game is at Deity: through [`OPENING_RAW_TURN`] the logit gains
+    /// [`OPENING`]. See the module.
+    pub opening: bool,
 }
 
 /// A seat's AI, with the knob's roll ahead of its turn when `pace` is set.
@@ -142,7 +166,7 @@ impl Ai for PacedSeat {
                 if g.winner.is_some() {
                     break;
                 }
-                let Some(chance) = turn_chance(g, pid, target, pace.pct) else {
+                let Some(chance) = turn_chance(g, pid, target, pace.pct, pace.opening) else {
                     continue;
                 };
                 if roll(pace.seed, g.turn, pid, target) < chance
@@ -269,7 +293,8 @@ fn binds(deal: &DiplomaticDeal) -> bool {
 
 /// This turn's chance that `rival` declares on `target`, or `None` when a
 /// declaration is not on the table at all (same seat, dead, unmet, at war).
-pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32) -> Option<f64> {
+/// `opening`: the game is at Deity (see [`opening_logit`]).
+pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: bool) -> Option<f64> {
     if rival == target || pct == 0 {
         return None;
     }
@@ -324,8 +349,19 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32) -> Option<f6
         g.are_friends(rival, target),
         ratio,
         g.turn >= g.standard_duration(LATE_STANDARD_TURN),
-    ) + (pct as f64 / 100.0).ln();
+    ) + opening_logit(opening, g.turn)
+        + (pct as f64 / 100.0).ln();
     Some(per_turn(logit))
+}
+
+/// The Deity opening's extra log-odds on raw `turn`: [`OPENING`] through
+/// [`OPENING_RAW_TURN`] at Deity, else nothing. See the module.
+pub fn opening_logit(opening: bool, turn: u32) -> f64 {
+    if opening && turn <= OPENING_RAW_TURN {
+        OPENING
+    } else {
+        0.0
+    }
 }
 
 /// The fitted 10-turn logit for one rival and one target.
@@ -397,6 +433,29 @@ mod tests {
         // Friendship cuts it by about four.
         let friends = per_turn(hazard_logit(Some(6), 4, false, true, 0.0, false));
         assert!(friends < crowded / 3.0, "{friends} against {crowded}");
+    }
+
+    #[test]
+    fn the_deity_opening_lifts_only_the_first_turns() {
+        let base = hazard_logit(Some(12), 0, false, false, 0.0, false);
+        let plain = per_turn(base + opening_logit(false, 30));
+        let deity = per_turn(base + opening_logit(true, 30));
+        assert!(
+            deity > 7.0 * plain && deity < 9.0 * plain,
+            "{deity} vs {plain}"
+        );
+        assert_eq!(opening_logit(true, OPENING_RAW_TURN), OPENING);
+        assert_eq!(opening_logit(true, OPENING_RAW_TURN + 1), 0.0);
+        assert_eq!(opening_logit(false, 1), 0.0);
+        // One met neighbour through the opening at the bare baseline: about
+        // one game in five sees its war, against one in thirty without it.
+        let over = |p: f64| 1.0 - (1.0 - p).powi(OPENING_RAW_TURN as i32);
+        let with = over(per_turn(
+            hazard_logit(None, 0, false, false, 0.0, false) + OPENING,
+        ));
+        let without = over(per_turn(hazard_logit(None, 0, false, false, 0.0, false)));
+        assert!((0.15..0.30).contains(&with), "{with}");
+        assert!((0.02..0.05).contains(&without), "{without}");
     }
 
     #[test]

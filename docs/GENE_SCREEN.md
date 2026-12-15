@@ -3588,3 +3588,9 @@ at PCT percent. The draws come from a keyed hash rather than the game's RNG.
 The rows gain `war_starts`, `rival_war_turns`, `cities_lost_100` and
 `cities_taken_100` (also with `--trace`). See
 [gene_screens/rival_war_pace.md](gene_screens/rival_war_pace.md).
+
+At `--difficulty deity` the chairs add the Deity opening rush (2026-12-15).
+The logit gains `OPENING` (+2.1, about eight times the odds) through raw
+turn 45. The live 6-player Deity ladder had a rival at war with our seat by
+turn 45 in 21% of games, against 3% in the proxy without the term. Later
+turns were already in step. See `src/bin/gene_screen/rival_war_pace.rs`.
