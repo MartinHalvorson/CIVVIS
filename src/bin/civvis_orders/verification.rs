@@ -341,6 +341,7 @@ fn verify_order_with_context(
                 failed("not_bought".to_string())
             }
         }
+        "swap_plot" => native_plot_swap::verify(order, before, after, tiles),
         "buy_plot" => {
             let Some(pos) = order.pos else {
                 return failed("no_plot".to_string());

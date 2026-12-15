@@ -17,6 +17,121 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+/// Per-`Rules` dense flags for settler reachability & room checks, kept in a
+/// 4-slot MRU TLS ring so alternating world `Rules` and view `Rules` never thrash.
+struct SettlerRulesFlags {
+    rules_ptr: usize,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    /// `bit 0 = passable`, `bit 1 = unknown`, `bit 2 = water`.
+    terrain_flags: Vec<u8>,
+    /// `bit 0 = impassable`, `bit 1 = natural_wonder`.
+    feature_flags: Vec<u8>,
+}
+
+impl SettlerRulesFlags {
+    fn build(rules: &std::sync::Arc<crate::rules::Rules>) -> Self {
+        let mut terrain_flags = Vec::new();
+        for (name, spec) in &rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
+            }
+            terrain_flags[id] = u8::from(spec.passable)
+                | (u8::from(spec.unknown) << 1)
+                | (u8::from(spec.water) << 2);
+        }
+        let mut feature_flags = Vec::new();
+        for (name, spec) in &rules.features {
+            let id = name.id() as usize;
+            if id >= feature_flags.len() {
+                feature_flags.resize(id + 1, 0);
+            }
+            feature_flags[id] = u8::from(spec.impassable) | (u8::from(spec.natural_wonder) << 1);
+        }
+        Self {
+            rules_ptr: std::sync::Arc::as_ptr(rules) as usize,
+            rules_weak: std::sync::Arc::downgrade(rules),
+            terrain_flags,
+            feature_flags,
+        }
+    }
+
+    fn with_rules<R>(rules: &std::sync::Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
+        thread_local! {
+            static TABLES: std::cell::RefCell<[Option<SettlerRulesFlags>; 4]> =
+                const { std::cell::RefCell::new([None, None, None, None]) };
+        }
+        let rules_ptr = std::sync::Arc::as_ptr(rules) as usize;
+        TABLES.with(|cell| {
+            {
+                let mut slots = cell.borrow_mut();
+                if let Some(pos) = slots.iter().position(|slot| {
+                    slot.as_ref().is_some_and(|cached| {
+                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
+                    })
+                }) {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                } else {
+                    slots.rotate_right(1);
+                    slots[0] = Some(Self::build(rules));
+                }
+            }
+            let slots = cell.borrow();
+            f(slots[0].as_ref().expect("settler rules flags initialized"))
+        })
+    }
+
+    #[inline]
+    fn is_passable(&self, tile: &crate::world::Tile) -> bool {
+        if let Some(f) = tile.feature {
+            if (self
+                .feature_flags
+                .get(f.id() as usize)
+                .copied()
+                .unwrap_or(0)
+                & 1)
+                != 0
+            {
+                return false;
+            }
+        }
+        let tf = self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if (tf & 2) != 0 {
+            tile.assumed_traversable
+        } else {
+            (tf & 1) != 0
+        }
+    }
+
+    #[inline]
+    fn is_water(&self, tile: &crate::world::Tile) -> bool {
+        (self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0)
+            & 4)
+            != 0
+    }
+
+    #[inline]
+    fn is_natural_wonder(&self, feature: crate::name::Name) -> bool {
+        (self
+            .feature_flags
+            .get(feature.id() as usize)
+            .copied()
+            .unwrap_or(0)
+            & 2)
+            != 0
+    }
+}
+
 impl BasicAi {
     /// Whether the opening book's Settler slot is still waiting for the
     /// capital to reach the host's population floor. See
@@ -379,35 +494,68 @@ impl BasicAi {
             }
         }
         let mut sites = Vec::with_capacity(wanted);
-        for index in landmass.iter() {
-            if city_excluded.contains(index) {
-                continue;
-            }
-            let tile = &tiles[index];
-            if tile
-                .owner_city
-                .is_some_and(|cid| !g.cities.get(&cid).is_some_and(|city| city.owner == pid))
-            {
-                continue;
-            }
-            if !g.rules.is_passable(tile) || g.tile_is_natural_wonder(tile) {
-                continue;
-            }
-            let pos = tile.pos;
-            if sites
-                .iter()
-                .all(|taken| g.wdist_capped(*taken, pos, cap) as f64 >= min_dist)
-            {
-                sites.push(pos);
-                if sites.len() >= wanted {
-                    break;
+        SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
+            for index in landmass.iter() {
+                if city_excluded.contains(index) {
+                    continue;
+                }
+                let tile = &tiles[index];
+                if tile
+                    .owner_city
+                    .is_some_and(|cid| !g.cities.get(&cid).is_some_and(|city| city.owner == pid))
+                {
+                    continue;
+                }
+                if !rules_flags.is_passable(tile)
+                    || tile
+                        .feature
+                        .is_some_and(|f| rules_flags.is_natural_wonder(f))
+                {
+                    continue;
+                }
+                let pos = tile.pos;
+                if sites
+                    .iter()
+                    .all(|taken| g.wdist_capped(*taken, pos, cap) as f64 >= min_dist)
+                {
+                    sites.push(pos);
+                    if sites.len() >= wanted {
+                        break;
+                    }
                 }
             }
-        }
+        });
         sites.len()
     }
 
     pub fn has_practical_settle_site(&self, g: &Game, pid: usize) -> bool {
+        let mut own_cids_stack = [0u32; 32];
+        let mut own_cids_len = 0usize;
+        let mut own_cids_overflow = false;
+        let mut any_own_city = false;
+        for city in g.cities.values() {
+            if city.owner == pid {
+                any_own_city = true;
+                if own_cids_len < own_cids_stack.len() {
+                    own_cids_stack[own_cids_len] = city.id;
+                    own_cids_len += 1;
+                } else {
+                    own_cids_overflow = true;
+                }
+            }
+        }
+        if !any_own_city {
+            return false;
+        }
+        let own_cids = &own_cids_stack[..own_cids_len];
+        let is_own_city = |cid: u32| -> bool {
+            if !own_cids_overflow {
+                own_cids.contains(&cid)
+            } else {
+                g.cities.get(&cid).is_some_and(|city| city.owner == pid)
+            }
+        };
+
         let shipbuilding = g.players[pid].techs.contains(&crate::name!("shipbuilding"));
         let cartography = g.players[pid].techs.contains(&crate::name!("cartography"));
         // Before embarkation, a city only commits to a site close enough to
@@ -422,6 +570,114 @@ impl BasicAi {
         // The observed native seat needs shortest routes for its walking budget.
         // Headless reference games keep their recorded depth-first traversal.
         let shortest_routes = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+
+        let tiles = g.map.tiles.values().as_slice();
+        let all_cities_indexed = g
+            .cities
+            .values()
+            .all(|city| g.map.tiles.index_of(city.pos).is_some());
+        if all_cities_indexed {
+            let min_dist = self.w.min_city_dist;
+            let cap = min_dist.ceil() as i32;
+            let excl_radius = cap - 1;
+            let mut city_excluded = crate::world::TileBits::with_capacity(tiles.len());
+            let mut foreign_cities = crate::world::TileBits::with_capacity(tiles.len());
+            for city in g.cities.values() {
+                if city.owner != pid {
+                    if let Some(idx) = g.map.tiles.index_of(city.pos) {
+                        foreign_cities.insert(idx);
+                    }
+                }
+                if excl_radius >= 0 && min_dist > 0.0 {
+                    g.map.for_each_disk(city.pos, excl_radius, |p| {
+                        if let Some(idx) = g.map.tiles.index_of(p) {
+                            city_excluded.insert(idx);
+                        }
+                    });
+                }
+            }
+
+            struct PracticalFloodScratch {
+                seen_gen: Vec<u32>,
+                gen: u32,
+                frontier: VecDeque<(usize, i32)>,
+            }
+            thread_local! {
+                static PRACTICAL_FLOOD_SCRATCH: std::cell::RefCell<PracticalFloodScratch> =
+                    const {
+                        std::cell::RefCell::new(PracticalFloodScratch {
+                            seen_gen: Vec::new(),
+                            gen: 0,
+                            frontier: VecDeque::new(),
+                        })
+                    };
+            }
+
+            let ocean = crate::name!("ocean");
+            return SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
+                PRACTICAL_FLOOD_SCRATCH.with(|cell| {
+                    let mut scratch = cell.borrow_mut();
+                    let n = tiles.len();
+                    if scratch.seen_gen.len() < n {
+                        scratch.seen_gen.resize(n, 0);
+                    }
+                    scratch.gen = scratch.gen.wrapping_add(1);
+                    if scratch.gen == 0 {
+                        scratch.seen_gen.fill(0);
+                        scratch.gen = 1;
+                    }
+                    let gen = scratch.gen;
+                    scratch.frontier.clear();
+                    for city in g.cities.values() {
+                        if city.owner == pid {
+                            if let Some(idx) = g.map.tiles.index_of(city.pos) {
+                                scratch.seen_gen[idx] = gen;
+                                scratch.frontier.push_back((idx, 0));
+                            }
+                        }
+                    }
+                    while let Some((idx, steps)) = if shortest_routes {
+                        scratch.frontier.pop_front()
+                    } else {
+                        scratch.frontier.pop_back()
+                    } {
+                        if !city_excluded.contains(idx) {
+                            let tile = &tiles[idx];
+                            if !rules_flags.is_water(tile)
+                                && tile.owner_city.is_none_or(is_own_city)
+                                && rules_flags.is_passable(tile)
+                                && !tile
+                                    .feature
+                                    .is_some_and(|f| rules_flags.is_natural_wonder(f))
+                            {
+                                return true;
+                            }
+                        }
+                        if steps >= max_steps {
+                            continue;
+                        }
+                        for &ni in g.map.neighbor_indices(idx).as_slice() {
+                            let next_idx = ni as usize;
+                            if scratch.seen_gen[next_idx] == gen {
+                                continue;
+                            }
+                            let tile = &tiles[next_idx];
+                            if !rules_flags.is_passable(tile)
+                                || (rules_flags.is_water(tile) && !shipbuilding)
+                                || (tile.terrain == ocean && !cartography)
+                                || foreign_cities.contains(next_idx)
+                            {
+                                continue;
+                            }
+                            scratch.seen_gen[next_idx] = gen;
+                            scratch.frontier.push_back((next_idx, steps + 1));
+                        }
+                    }
+                    false
+                })
+            });
+        }
+
         let mut frontier: VecDeque<(Pos, i32)> = g
             .player_city_ids(pid)
             .into_iter()

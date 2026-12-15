@@ -60,7 +60,9 @@ pub(crate) struct MovementTables {
     promo_move_after_attack: Vec<f64>,
     promo_scale_cliffs: Vec<f64>,
     strictly_positive_moves_and_costs: bool,
-    golden_gate_bridge: Name,
+    pub(super) min_non_road_step_cost: f64,
+    pub(super) min_road_step_cost: f64,
+    pub(super) golden_gate_bridge: Name,
 }
 
 impl MovementTables {
@@ -69,6 +71,7 @@ impl MovementTables {
         let city_center = crate::name!("city_center");
 
         let mut strictly_positive_moves_and_costs = true;
+        let mut min_terrain_cost = f64::INFINITY;
 
         let mut terrain_flags = Vec::new();
         let mut terrain_move_cost = Vec::new();
@@ -98,6 +101,8 @@ impl MovementTables {
             terrain_move_cost[id] = spec.move_cost;
             if spec.move_cost <= 0.0 || spec.move_cost.is_nan() {
                 strictly_positive_moves_and_costs = false;
+            } else if spec.move_cost < min_terrain_cost {
+                min_terrain_cost = spec.move_cost;
             }
         }
 
@@ -307,6 +312,14 @@ impl MovementTables {
             }
         }
 
+        let (min_non_road_step_cost, min_road_step_cost) =
+            if strictly_positive_moves_and_costs && min_terrain_cost.is_finite() {
+                let non_road = min_terrain_cost.min(1.0);
+                (non_road, non_road.min(0.25))
+            } else {
+                (0.0, 0.0)
+            };
+
         Self {
             terrain_flags,
             terrain_move_cost,
@@ -328,6 +341,8 @@ impl MovementTables {
             promo_move_after_attack,
             promo_scale_cliffs,
             strictly_positive_moves_and_costs,
+            min_non_road_step_cost,
+            min_road_step_cost,
             golden_gate_bridge: names.golden_gate_bridge,
         }
     }
@@ -388,7 +403,7 @@ impl MovementTables {
     }
 
     #[inline]
-    fn unit_flags(&self, kind: Name) -> u8 {
+    pub(super) fn unit_flags(&self, kind: Name) -> u8 {
         self.unit_class_flags
             .get(kind.id() as usize)
             .copied()
@@ -590,6 +605,19 @@ impl MovementTables {
         city_slots: &[u32],
     ) -> Vec<u8> {
         let mut out = Vec::with_capacity(tiles.len());
+        self.fill_traversable_slice_into(class, tiles, city_slots, &mut out);
+        out
+    }
+
+    pub(super) fn fill_traversable_slice_into(
+        &self,
+        class: TraversalClass,
+        tiles: &[Tile],
+        city_slots: &[u32],
+        out: &mut Vec<u8>,
+    ) {
+        out.clear();
+        out.reserve(tiles.len().saturating_sub(out.capacity()));
         let terrain_flags = self.terrain_flags.as_slice();
         let feature_impassable = self.feature_impassable.as_slice();
         let passage_improvement = self.passage_improvement.as_slice();
@@ -690,7 +718,6 @@ impl MovementTables {
                 out.push(ok as u8);
             }
         }
-        out
     }
 }
 
@@ -792,7 +819,7 @@ mod flood_tests;
 #[derive(Clone, Copy)]
 pub(super) struct StepPosition<'a> {
     tile: &'a Tile,
-    embarked: bool,
+    pub(super) embarked: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1063,8 +1090,10 @@ impl Game {
                             .any(|&neighbor| has_guru(neighbor as usize))
                 }),
             monumentality_builder: unit.kind == names.builder
+                && !self.players[unit.owner].dedications.is_empty()
                 && self.dedication_active(unit.owner, "monumentality"),
             exodus_religious: is_religious
+                && !self.players[unit.owner].dedications.is_empty()
                 && self.dedication_active(unit.owner, "exodus_of_the_evangelists"),
             adjacent_movement: self.adjacent_support_effect(unit, "adjacent_movement"),
         };
@@ -1337,6 +1366,94 @@ impl Game {
         cost.max(0.0)
     }
 
+    /// Flood-specialized twin of [`Self::price_step_with_tables`] that reuses
+    /// per-source invariants (`cur_road`, `cur_river_check`, `cur_is_ggb`, and
+    /// lazily evaluated `cur_embark_fac`) across all 6 outgoing edges of a
+    /// popped tile and fast-skips `embarkation_facility_at` on tiles with no
+    /// city and no district.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn price_step_for_flood(
+        &self,
+        terms: &StepTerms,
+        tables: &MovementTables,
+        source: StepPosition<'_>,
+        source_index: usize,
+        cur_road: u8,
+        cur_river_check: bool,
+        cur_is_ggb: bool,
+        cur_embark_fac: &mut Option<bool>,
+        destination: StepPosition<'_>,
+        dest_index: usize,
+        city_slots: &[u32],
+    ) -> f64 {
+        let (origin, tile) = (source.tile, destination.tile);
+        let mut cost = if terms.ignores_terrain_movement_cost {
+            1.0
+        } else {
+            tables.move_cost(&self.rules, tile)
+        };
+        if cur_river_check
+            && !(cur_road >= 2 && tile.road >= 2)
+            && !tables.is_water(tile)
+            && self
+                .map
+                .direction_to(origin.pos, tile.pos)
+                .is_some_and(|d| origin.river_edges[d])
+        {
+            cost += 2.0;
+        }
+        if cur_road > 0 && tile.road > 0 {
+            let mut route: f64 = match tile.road {
+                5 => 0.25,
+                4 => 0.5,
+                3 => 0.75,
+                _ => 1.0,
+            };
+            if cur_is_ggb || tile.wonder == Some(tables.golden_gate_bridge) {
+                route = route.min(0.5);
+            }
+            cost = cost.min(route);
+        }
+        if terms.religious_flat_movement {
+            cost = 1.0;
+        }
+        if terms.woods_move_cost > 0.0 {
+            let names = movement_names();
+            if tile
+                .feature
+                .is_some_and(|f| f == names.forest || f == names.jungle)
+            {
+                cost = 1.0;
+            }
+        }
+        if terms.hills_move_cost > 0.0 && tile.hills {
+            cost = 1.0;
+        }
+        if source.embarked != destination.embarked && terms.amphibious <= 0.0 && !terms.has_knarr {
+            let from_fac = *cur_embark_fac.get_or_insert_with(|| {
+                (origin.district.is_some()
+                    || pos_map::CityIndex::names_a_city(city_slots.get(source_index)))
+                    && self.embarkation_facility_at(origin.pos)
+            });
+            if !from_fac {
+                let to_fac = (tile.district.is_some()
+                    || pos_map::CityIndex::names_a_city(city_slots.get(dest_index)))
+                    && self.embarkation_facility_at(tile.pos);
+                if !to_fac {
+                    cost += 2.0;
+                }
+            }
+        }
+        debug_assert!(
+            cost >= 0.0,
+            "step {:?} -> {:?} costs {cost}, which would grant movement",
+            origin.pos,
+            tile.pos
+        );
+        cost.max(0.0)
+    }
+
     pub(super) fn crosses_river(&self, from: Pos, to: Pos) -> bool {
         let Some(a) = self.map.get(from) else {
             return false;
@@ -1560,6 +1677,30 @@ impl Game {
         }
     }
 
+    /// When a flood's unembarked non-emergency allowance is identical to the
+    /// unit's already-computed `max_moves`, return it so `relax_movement_indexed_core`
+    /// can clamp unembarked destinations directly without calling `allowance_conditions`.
+    #[inline]
+    pub(super) fn flood_ordinary_allowance_for(
+        &self,
+        unit: &Unit,
+        max_moves: f64,
+        start_embarked: bool,
+    ) -> Option<f64> {
+        if unit.linked_to.is_some()
+            || !self.host_unit_facts.is_empty()
+            || !self.active_emergencies.is_empty()
+            || start_embarked
+        {
+            return None;
+        }
+        let names = movement_names();
+        if unit.kind == names.war_cart || unit.kind == names.maryannu_chariot_archer {
+            return None;
+        }
+        Some(max_moves)
+    }
+
     /// Reuse the allowance only while the formation and board are fixed.
     /// A peer can have different embarkation or terrain bonuses at this very
     /// destination, so linked caps that read it still use the full rule.
@@ -1569,13 +1710,40 @@ impl Game {
     ) -> impl FnMut(StepPosition<'_>) -> f64 + 'a {
         let uid = unit.id;
         let cap = self.unit_moves_cap_for(unit);
+        let names = movement_names();
+        let is_chariot = unit.kind == names.war_cart || unit.kind == names.maryannu_chariot_archer;
+        let has_emergencies = !self.active_emergencies.is_empty();
         let mut allowances = [[None; 3]; 2];
         move |at| {
             if !matches!(cap, MovesCap::Own) {
                 return self.capped_moves_at(uid, &cap, at.tile.pos);
             }
-            let conditions = self.allowance_conditions(unit, at);
-            let slot = &mut allowances[conditions.emergency as usize][conditions.terrain as usize];
+            let terrain = if at.embarked {
+                AllowanceTerrain::Embarked
+            } else if is_chariot
+                && !at.tile.hills
+                && !at
+                    .tile
+                    .feature
+                    .is_some_and(|f| f == names.forest || f == names.jungle)
+            {
+                AllowanceTerrain::ClearChariot
+            } else {
+                AllowanceTerrain::Ordinary
+            };
+            let emergency = has_emergencies && {
+                let territory_owner = at
+                    .tile
+                    .owner_city
+                    .and_then(|city| self.cities.owner_of(city));
+                self.active_emergencies.iter().any(|emergency| {
+                    emergency.ends > self.turn
+                        && emergency.members.contains(&unit.owner)
+                        && territory_owner == Some(emergency.target)
+                })
+            };
+            let conditions = AllowanceConditions { terrain, emergency };
+            let slot = &mut allowances[emergency as usize][terrain as usize];
             *slot.get_or_insert_with(|| self.unit_allowance(unit, conditions))
         }
     }
@@ -1729,6 +1897,9 @@ impl Game {
         if u.linked_to.is_some() && !self.is_linked_leader(uid) {
             return false;
         }
+        if self.wdist(u.pos, pos) != 1 {
+            return false;
+        }
         if self.formation_movement_locked_by_zoc(uid) {
             return false;
         }
@@ -1741,15 +1912,15 @@ impl Game {
         {
             return false;
         }
-        if self.wdist(u.pos, pos) != 1 {
-            return false;
-        }
         let Some(to_index) = self.map.tiles.index_of(pos) else {
             return false;
         };
         let tiles_slice = self.map.tiles.values().as_slice();
         let to_tile = &tiles_slice[to_index];
-        let from_tile = &self.map.tiles[&u.pos];
+        let from_tile = match self.map.tiles.index_of(u.pos) {
+            Some(from_index) => &tiles_slice[from_index],
+            None => &self.map.tiles[&u.pos],
+        };
         let entry = self.entry_at_neighbor_resolved(
             u,
             self.unit_traversal(uid),
@@ -2327,12 +2498,36 @@ impl Game {
         index: usize,
         pos: Pos,
     ) -> bool {
+        let tables = movement_tables(&self.rules);
+        self.can_stop_indexed_with_tables(
+            u,
+            Some(spec),
+            tables,
+            tables.unit_flags(u.kind),
+            war_mask,
+            has_gp_plots,
+            index,
+            pos,
+        )
+    }
+
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn can_stop_indexed_with_tables(
+        &self,
+        u: &Unit,
+        spec: Option<&crate::rules::UnitSpec>,
+        tables: &MovementTables,
+        uflags: u8,
+        war_mask: Option<u64>,
+        has_gp_plots: bool,
+        index: usize,
+        pos: Pos,
+    ) -> bool {
         let occupants = self.occ.get_index(index);
         if !has_gp_plots && occupants.is_empty() {
             return true;
         }
-        let tables = movement_tables(&self.rules);
-        let uflags = tables.unit_flags(u.kind);
         let u_religious = (uflags & MOV_U_RELIGIOUS) != 0;
         if has_gp_plots
             && self
@@ -2363,7 +2558,10 @@ impl Game {
             }
             let stacked = tables
                 .shares_stacking_layer_kinds(u.kind, o.kind)
-                .unwrap_or_else(|| self.shares_stacking_layer(spec, &self.rules.units[o.kind]));
+                .unwrap_or_else(|| {
+                    let uspec = spec.unwrap_or_else(|| &self.rules.units[u.kind]);
+                    self.shares_stacking_layer(uspec, &self.rules.units[o.kind])
+                });
             if stacked {
                 return false;
             }

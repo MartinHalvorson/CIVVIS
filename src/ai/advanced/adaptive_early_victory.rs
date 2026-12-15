@@ -3,8 +3,10 @@
 //! Early Diplomatic points and a Prophet are both scarce. A strategy chosen
 //! only after points or conversions appear misses the decisions that earn
 //! them. Use the ordinary targeted player for the chosen race so its research,
-//! city queues and spending all follow the same plan. Once assigned, leave
-//! changes to the existing handovers, including a lost Prophet race.
+//! city queues and spending all follow the same plan. When a duel must end
+//! by capital capture or a count of points, open for Score and let the
+//! existing duel planner take a winning offensive when it has the lead.
+//! Once assigned, leave changes to the existing handovers.
 
 use super::*;
 
@@ -43,12 +45,21 @@ impl AdvancedAi {
             }
             majors += 1;
         }
-        if majors < 4 {
+        let rules = &g.victory_conditions;
+        // In 20261214T203212Z and 20261215T072031Z there was no enabled
+        // assignment. Both games lasted to the score count. Give the
+        // cities an expansion plan while there is time for it to pay off.
+        let target = if majors == 2
+            && rules.score
+            && rules.domination
+            && !(rules.religious || rules.diplomatic || rules.science || rules.culture)
+        {
+            VictoryTarget::Score
+        } else if majors < 4 {
             return;
-        }
-        let target = if g.victory_conditions.diplomatic {
+        } else if rules.diplomatic {
             VictoryTarget::Diplomacy
-        } else if g.victory_conditions.religious
+        } else if rules.religious
             && (us.religion.is_some()
                 || us.prophet_pending
                 || (self.religion_lane_hands_over

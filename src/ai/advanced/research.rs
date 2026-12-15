@@ -584,6 +584,9 @@ impl AdvancedAi {
                 (ground, ground.map(Name::as_str).or(air))
             };
             let native_line_defense = self.native_three_seat_defender_goal(g, pid);
+            let religious_crossing = plan.strategy != GrandStrategy::Recovery
+                && plan.threatened_city.is_none()
+                && self.religion_corps_needs_ocean(g, pid);
             let forced_goal = match objective {
                 // `city-state-before-the-first-capital`: Mining, then Masonry
                 // for the stepping stone's Battering Ram, ahead of every other
@@ -813,6 +816,7 @@ impl AdvancedAi {
                 // most two short of it) takes the modernization's slot, behind
                 // every arm above. See `research/domination_education.rs`.
                 _ if education_before_modernization.is_some() => education_before_modernization,
+                _ if religious_crossing => Some("cartography"),
                 _ if wartime_modernization_goal.is_some() => wartime_modernization_goal.as_deref(),
                 _ if domination_siege_goal.is_some() => domination_siege_goal.as_deref(),
                 // Once the late launch chain is committed, finish its remaining
@@ -1378,6 +1382,8 @@ impl AdvancedAi {
                                 self.rocketry_before_the_landing_reason(g, pid, step)
                             } else if rival_launch_goal == Some(goal) {
                                 self.rival_launch_research_reason(g, pid, step)
+                            } else if religious_crossing && goal == "cartography" {
+                                format!("religion-seat-charts-the-rivals: the {step} step toward Cartography, with a major still unmet and spreaders ready to cross the ocean")
                             } else if let Some(reason) = wartime_modernization_goal
                                 .as_deref()
                                 .filter(|tech| *tech == goal)
