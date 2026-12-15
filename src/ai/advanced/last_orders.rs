@@ -478,16 +478,26 @@ impl AdvancedAi {
         self.unit_orders.ladder = Some((uid, owner));
         // `one-owner-per-unit`: a pass that would cross the claim is refused
         // and the owner's step keeps the unit. See `advanced/unit_owner.rs`.
+        let mut already_credited = false;
         let acted = match owner.filter(|_| self.one_owner_per_unit) {
-            Some(owner) => self
-                .owned_ladder_pass(g, pid, uid, owner, plan, decline_settlers)
-                .unwrap_or_else(|| {
+            Some(owner) => match self.owned_ladder_pass(g, pid, uid, owner, plan, decline_settlers)
+            {
+                Some((acted, credited)) => {
+                    already_credited = credited;
+                    acted
+                }
+                None => {
                     self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers)
-                }),
+                }
+            },
             None => self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers),
         };
-        let step = self.unit_orders.naming.take().unwrap_or(OrderStep::Other);
-        self.credit_orders(g, step);
+        if already_credited {
+            self.unit_orders.naming = None;
+        } else {
+            let step = self.unit_orders.naming.take().unwrap_or(OrderStep::Other);
+            self.credit_orders(g, step);
+        }
         self.unit_orders.ladder = None;
         acted
     }
@@ -508,6 +518,11 @@ impl AdvancedAi {
 
     pub(super) fn watched_crossings(&self) -> Vec<(u32, unit_owner::Owner, OrderStep)> {
         self.unit_orders.crossings.clone()
+    }
+
+    pub(super) fn take_watched_crossings(&mut self) -> Vec<(u32, unit_owner::Owner, OrderStep)> {
+        self.unit_orders.watching = false;
+        std::mem::take(&mut self.unit_orders.crossings)
     }
 
     pub(super) fn note_crossing_for_the_gene(
