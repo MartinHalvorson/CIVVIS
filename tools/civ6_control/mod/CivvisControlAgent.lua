@@ -14272,17 +14272,28 @@ end;
 -- session while the rival's counter was still pending in the first one.
 -- The deal view checks the session and pending deal before refusing an AI
 -- (Expansion2/UI/Replacements/DiplomacyDealView.lua, OnRefuseDeal).
--- Leave enough time for a real answer. Of 513 answered peace requests in
--- the same local sample, none accepted after three seconds.
-CivvisTrade.SILENT_PROPOSAL_SECONDS = 4;
+-- Two sessions closed before the old four-second check (3.01 and 3.75 s).
+-- In 626 peace and 86 alliance asks the latest acceptance was at 1.25 s.
+-- The 30-second answer hold remains in force when these checks don't pass.
+CivvisTrade.SILENT_PROPOSAL_SECONDS = 2;
 CivvisTrade.withdrawSilentProposal = function(subject, session)
+	local wait = session.counter_wait;
 	if cfg.UnansweredProposalWithdraw ~= true or cfg.Hotseat == true
 			or (session.kind ~= "peace" and session.kind ~= "alliance")
 			or session.action ~= "PROPOSED" or not session.sent
 			or session.unasked or session.end_turn_hold_expired or session.refusal_dialogue
-			or session.counter_wait or session.peace_pending or session.peace_adjusted
+			or session.peace_pending or session.peace_adjusted
 			or session.withdraw_attempted or type(session.sessionID) ~= "number"
 			or type(session.reply_at) ~= "number" then return false; end
+	-- 20261215T160525Z t148: REJECTED came, the following statement
+	-- never did. The two-item peace had grown to three on both sides by
+	-- the stall. Allow the normal counter window first (clock restarted
+	-- on REJECTED), then require evidence of a new package below.
+	if wait and (session.kind ~= "peace" or session.asked_items ~= 2
+			or wait.refusal ~= DealProposalAction.REJECTED or wait.turn ~= session.turn
+			or wait.refused or wait.answering or wait.refuse_failed or wait.silent) then
+		return false;
+	end
 	local now = CivvisClock.now();
 	if type(now) ~= "number" or not (now - session.reply_at >= CivvisTrade.SILENT_PROPOSAL_SECONDS)
 			or (session.withdraw_checked and now - session.withdraw_checked < 0.25) then
@@ -14302,6 +14313,10 @@ CivvisTrade.withdrawSilentProposal = function(subject, session)
 		and (before.incoming or 0) > 0 and (before.outgoing or 0) > 0;
 	if ready and session.kind == "peace" then
 		ready = trade.peaceAtWar(pid, subject) == true;
+		if ready and wait then
+			ready = before.outgoing > session.asked_items and before.incoming == before.outgoing
+				and try(function() return DealManager.AreWorkingDealsEqual(pid, subject); end, nil) == true;
+		end
 	elseif ready then
 		ready = try(function()
 			return Players[pid]:GetDiplomacy():GetAllianceType(subject);
@@ -14310,15 +14325,15 @@ CivvisTrade.withdrawSilentProposal = function(subject, session)
 	if not session.withdraw_reported or ready then
 		session.withdraw_reported = true;
 		emit("deal_session", { turn = turn, target = subject, ask = session.kind,
-			phase = "withdraw_check", state = before, ready = ready,
+			phase = "withdraw_check", state = before, ready = ready, after_refusal = wait and true,
 			waited = math.floor((now - session.reply_at) * 100 + 0.5) / 100 });
 	end
 	if not ready or trade.sessions[subject] ~= session then return false; end
 	-- Register before sending. A synchronous close or a late counter can
 	-- arrive inside SendWorkingDeal, just as for a refusal on the deal view.
 	session.withdraw_attempted = true;
-	session.counter_wait = { silent = true };
-	trade.refuseInSession(pid, subject, session, turn, "open_session", nil);
+	if wait == nil then session.counter_wait = { silent = true }; end
+	trade.refuseInSession(pid, subject, session, turn, wait and "changed_package" or "open_session", nil);
 	return true;
 end;
 -- Backstop for the close above: a declined session the game has closed
@@ -15044,6 +15059,12 @@ end;
 CivvisTrade.putQuestion = function(pid, other, session, sessionID, turn)
 	local trade = CivvisTrade;
 	local pending = trade.pending[other];
+	if cfg.UnansweredProposalWithdraw == true and cfg.DealCounterRefuse == true
+			and session.kind == "peace" and session.action == "PROPOSED" then
+		session.asked_items = try(function()
+			return DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other):GetItemCount();
+		end, nil);
+	end
 	session.sent = true;
 	session.reply_at = try(function() return CivvisClock.now(); end, nil);
 	session.end_turn_hold_expired = nil;
@@ -15307,7 +15328,7 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		-- A withdrawal can echo the old decision or its own REJECTED.
 		-- Only a distinct counter may need an answer. Never submit a late
 		-- acceptance after abandoning the question.
-		if session.counter_wait.silent then
+		if session.counter_wait.silent or (session.withdraw_attempted and session.counter_wait.refused) then
 			if session.counter_wait.answering or (kVariants.DealAction ~= DealProposalAction.ADJUSTED
 					and kVariants.DealAction ~= DealProposalAction.PROPOSED) then return; end
 			local live = trade.dealState(pid, other, sessionID);

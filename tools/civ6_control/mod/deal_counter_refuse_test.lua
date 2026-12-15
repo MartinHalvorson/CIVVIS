@@ -409,7 +409,7 @@ do
 		return state, trade.sessions[other]
 	end
 	local state = silent("peace")
-	now = now + 3.99
+	now = now + 1.99
 	trade.settleRefused()
 	check("silent peace preserves the normal answer window", #state.sends, 1)
 	now = now + 0.02
@@ -473,6 +473,54 @@ do
 	state.atWar = false
 	trade.pollPeace()
 	check("the host's peace ends the session", trade.sessions[other], nil)
+
+	local function missingCounter()
+		local trial, session = silent("peace")
+		now = now + 0.47
+		onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+			StatementSubType = "AI_REFUSE_DEAL", DealAction = DealProposalAction.REJECTED })
+		trial.incoming, trial.outgoing = 3, 3
+		return trial, session
+	end
+	state = missingCounter()
+	now = now + 1.99
+	trade.settleRefused()
+	check("refusal restarts the counter window", #state.sends, 1)
+	now = now + 0.02
+	trade.settleRefused()
+	check("a changed package without a counter statement is declined", state.sends[2] and state.sends[2].action, "rejected")
+	check("the changed package has its own trace", eventField(lastEvent("deal_session"), "screen"), "changed_package")
+	trade.settleRefused()
+	onStatement(other, 7, { StatementType = "MAKE_DEAL", SessionID = sid,
+		StatementSubType = "AI_REFUSE_DEAL", DealAction = DealProposalAction.REJECTED })
+	check("a repeated tick and refusal echo cannot answer twice", #state.sends, 2)
+	onClosed(sid)
+	check("the changed package releases ownership", trade.sessions[other], nil)
+
+	for _, case in ipairs({
+		{ "unchanged terms", function(s) s.outgoing, s.incoming = 2, 2 end },
+		{ "one copy", function(s) s.outgoing = 2 end },
+		{ "different terms", function() DealManager.AreWorkingDealsEqual = function() return false end end },
+		{ "unreadable copies", function() DealManager.AreWorkingDealsEqual = nil end },
+		{ "not white peace", function(_, s) s.asked_items = 3 end },
+		{ "unknown ask", function(_, s) s.asked_items = nil end },
+		{ "counter arriving", function(_, s) s.counter_wait.answering = true end },
+		{ "adjusted", function(_, s) s.counter_wait.refusal = DealProposalAction.ADJUSTED end },
+		{ "dialogue", function(_, s) s.refusal_dialogue = true end },
+		{ "pending", function(s) s.pending = true end },
+		{ "treaty pending", function(_, s) s.peace_pending = {} end },
+		{ "other session", function(s) s.open = sid + 1 end },
+		{ "peace", function(s) s.atWar = false end },
+		{ "human", function(s) s.human = true end },
+		{ "expired", function(_, s) s.end_turn_hold_expired = true end },
+	}) do
+		local trial, session = missingCounter()
+		case[2](trial, session)
+		now = now + 2.4
+		trade.settleRefused()
+		check("changed package guard " .. case[1], #trial.sends, 1)
+		trade.sessions[other] = nil
+	end
 
 	for _, case in ipairs({
 		{ "off", function() cfg.UnansweredProposalWithdraw = false end },
