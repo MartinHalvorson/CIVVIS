@@ -438,11 +438,12 @@ impl Game {
             .unwrap_or(0)
             & ZOC_U_PASSENGER)
             != 0;
-        let unit = self.units.get_mut(&uid).unwrap();
-        unit.zoc_stopped = true;
-        if loses_all_movement {
-            unit.moves_left = 0.0;
-        }
+        self.units.update_in_place(&uid, |unit| {
+            unit.zoc_stopped = true;
+            if loses_all_movement {
+                unit.moves_left = 0.0;
+            }
+        });
     }
 
     pub(super) fn noncombat_action_blocked_by_zoc(&self, uid: u32) -> bool {

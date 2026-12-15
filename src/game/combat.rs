@@ -810,18 +810,18 @@ impl Game {
                     grid.index_of(hex::canon((q, r), width))
                 }
             };
-            // Any non-start land tile reached by `flow_past_into` with
+            // Any non-start tile reached by `flow_past_into` with
             // `remaining > 0.0` was entered from a flooded predecessor with
             // strictly more remaining movement than `price_step_for_flood` and
             // a legal cliff/domain crossing. Pre-marking these interior tiles
             // lets the melee neighbor loop skip redundant `price_step_for_flood`
             // calls on interior edges and price only the outer frontier ring.
-            if let Some((true, _, _, _)) = &melee {
+            if let Some((land_only, _, _, _)) = &melee {
                 for &(raw_idx, pos, remaining) in &positions {
                     if remaining > 0.0
                         && pos != start
                         && raw_idx != usize::MAX
-                        && !tables.is_water(&tiles[raw_idx])
+                        && (!*land_only || !tables.is_water(&tiles[raw_idx]))
                     {
                         mark_word(&mut words, &mut min_word, &mut max_word, raw_idx);
                     }
@@ -1090,9 +1090,9 @@ impl Game {
                             if tables.is_water(tile) {
                                 continue;
                             }
-                        } else if !traversal
-                            .is_some_and(|class| self.class_can_traverse(class, tile))
-                        {
+                        } else if !traversal.is_some_and(|class| {
+                            tables.can_traverse_indexed(class, index, tile, city_slots)
+                        }) {
                             continue;
                         }
                         if origin_has_cliff
