@@ -2346,13 +2346,13 @@ function wipeCityBadgeSheet() {
   sheet.context.setTransform(1, 0, 0, 1, 0, 0);
   sheet.context.clearRect(0, 0, CITY_BADGE_SHEET_SIDE, CITY_BADGE_SHEET_SIDE);
 }
-function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, withAura) {
+function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, withAura, badge = true) {
   if (!leanEffects() || !(radius > 0)) return false;
   const m = context.getTransform();
   const scale = Math.hypot(m.a, m.b) || 1;
   const r = Math.max(.75, radius);
   const step = Math.max(.5, Math.round(r * scale * 2) / 2);
-  const key = `${withAura ? "b" : "m"}|${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}`;
+  const key = `${withAura ? "b" : (badge ? "m" : "s")}|${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}`;
   const sheet = cityBadgeSheet;
   let picture = sheet.places.get(key);
   if (!picture) {
@@ -2382,10 +2382,10 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
       g.shadowColor = color;
       g.shadowBlur = CITY_GLOW_BLUR;
       g.shadowOffsetX = away;
-      drawCityIcon(g, -away / bakeScale, 0, r0, color, outline, false, capital);
+      drawCityIcon(g, -away / bakeScale, 0, r0, color, outline, false, capital, badge);
       g.restore();
     }
-    drawCityIcon(g, 0, 0, r0, color, outline, cityState, capital);
+    drawCityIcon(g, 0, 0, r0, color, outline, cityState, capital, badge);
     if (withAura && !cityState) {
       g.strokeStyle = color; g.lineWidth = 1.2;
       g.beginPath(); g.arc(0, 0, r0 + 3, 0, 7); g.stroke();
@@ -2402,8 +2402,8 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
 drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState, capital) {
   return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, true);
 };
-drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityState, capital) {
-  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, false);
+drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityState, capital, badge = true) {
+  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, false, badge);
 };
 
 // ---- Active movement tails resolve their planet cells once per turn
@@ -2601,6 +2601,165 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
       if (entry.cell && wonderCells.has(entry.cell)) filtered.push(entry);
     }
     if (filtered.length) paintPlanetWonders(filtered);
+  };
+}
+
+// ---- Flat map, flat minimap, and flat movement-tail batching
+//
+// Simulator views (/debugger, /doctor-strange, /edge-of-tomorrow, /moneyball,
+// flat Tactics) spend thousands of individual Canvas 2D stroke/fill calls on
+// tile outlines, grid lines, territory washes, and the 3,242-tile flat minimap.
+// Chunk-batching in 48-hex runs keeps every path small across all browser 2D
+// backends (Skia/D3D11, Metal, Cairo, CoreGraphics) while cutting draw calls
+// ~40x, and flat movement tails pre-filter once per turn and batch on lean pages.
+const FLAT_HEX_BATCH_CHUNK = 48;
+function strokeFlatHexBatch(onscreen, color) {
+  if (!onscreen.length) return;
+  cx.strokeStyle = color;
+  cx.lineWidth = 1;
+  for (let start = 0; start < onscreen.length; start += FLAT_HEX_BATCH_CHUNK) {
+    const end = Math.min(onscreen.length, start + FLAT_HEX_BATCH_CHUNK);
+    cx.beginPath();
+    for (let i = start; i < end; i++) {
+      const entry = onscreen[i];
+      appendHexPath(entry[1], entry[0] - elev(entry[2]), S);
+    }
+    cx.stroke();
+  }
+}
+function drawFlatTerritoryWashes(onscreen) {
+  const byOwner = new Map();
+  for (let i = 0; i < onscreen.length; i++) {
+    const entry = onscreen[i], t = entry[2];
+    if (t.owner === null || t.owner === undefined) continue;
+    let coords = byOwner.get(t.owner);
+    if (!coords) { coords = []; byOwner.set(t.owner, coords); }
+    coords.push(entry[1], entry[0] - elev(t));
+  }
+  if (!byOwner.size) return;
+  const chunk = FLAT_HEX_BATCH_CHUNK * 2;
+  cx.globalAlpha = TERRITORY_TINT_SCALE * 0.11;
+  for (const [owner, coords] of byOwner) {
+    cx.fillStyle = pcol(owner);
+    for (let start = 0; start < coords.length; start += chunk) {
+      const end = Math.min(coords.length, start + chunk);
+      cx.beginPath();
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S + 0.15);
+      cx.fill();
+    }
+  }
+  for (const [owner, coords] of byOwner) {
+    cx.fillStyle = pcol(owner);
+    cx.globalAlpha = TERRITORY_TINT_SCALE * (ownerIsCityState(owner)
+      ? MAP_CIV_HIERARCHY.flatWashCityState
+      : MAP_CIV_HIERARCHY.flatWashMajorStrategic);
+    for (let start = 0; start < coords.length; start += chunk) {
+      const end = Math.min(coords.length, start + chunk);
+      cx.beginPath();
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S - 0.5);
+      cx.fill();
+    }
+  }
+  cx.globalAlpha = 1;
+}
+function drawFlatMiniTiles(tiles, layout, visible) {
+  const terrainBatches = new Map();
+  const ownerBatches = new Map();
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    const [x, y] = miniHexCenter(t.pos, layout);
+    const terrainColor = tileGroundColor(t);
+    const color = visible.has(key(t.pos)) ? terrainColor : shade(terrainColor, 0.42);
+    let coords = terrainBatches.get(color);
+    if (!coords) { coords = []; terrainBatches.set(color, coords); }
+    coords.push(x, y);
+    if (t.owner !== null && t.owner !== undefined) {
+      let own = ownerBatches.get(t.owner);
+      if (!own) { own = []; ownerBatches.set(t.owner, own); }
+      own.push(x, y);
+    }
+  }
+  const size = layout.size + 0.12;
+  const chunk = FLAT_HEX_BATCH_CHUNK * 2;
+  for (const [color, coords] of terrainBatches) {
+    mx2.fillStyle = color;
+    for (let start = 0; start < coords.length; start += chunk) {
+      const end = Math.min(coords.length, start + chunk);
+      mx2.beginPath();
+      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size);
+      mx2.fill();
+    }
+  }
+  for (const [owner, coords] of ownerBatches) {
+    mx2.fillStyle = cityBannerColor(owner);
+    mx2.globalAlpha = TERRITORY_TINT_SCALE * (ownerIsCityState(owner)
+      ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor);
+    for (let start = 0; start < coords.length; start += chunk) {
+      const end = Math.min(coords.length, start + chunk);
+      mx2.beginPath();
+      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size);
+      mx2.fill();
+    }
+  }
+  mx2.globalAlpha = 1;
+}
+{
+  let keptFlat = null;
+  drawUnitMovementTails = function (unitAlpha) {
+    if (UNIT_TAIL_TURNS <= 0) return;
+    const trails = state.unit_move_trails;
+    if (!Array.isArray(trails) || !trails.length) return;
+    if (!keptFlat || keptFlat.trails !== trails || keptFlat.turn !== state.turn ||
+        keptFlat.span !== UNIT_TAIL_TURNS) {
+      const active = [];
+      const groupMap = new Map();
+      for (const trail of trails) {
+        const age = state.turn - trail.turn;
+        if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
+        const path = trail.path;
+        if (!Array.isArray(path) || path.length < 2) continue;
+        const alpha = 0.6 * (1 - age / UNIT_TAIL_TURNS);
+        const color = pcol(trail.owner), trim = pcol2(trail.owner);
+        active.push({path, alpha, color, trim});
+        const gk = `${trail.owner}|${age}`;
+        let group = groupMap.get(gk);
+        if (!group) { group = {color, trim, alpha, paths: []}; groupMap.set(gk, group); }
+        group.paths.push(path);
+      }
+      keptFlat = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, active, groups: [...groupMap.values()]};
+    }
+    if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
+      let opened = false;
+      for (const group of keptFlat.groups) {
+        const alpha = unitAlpha * group.alpha * 0.78;
+        if (!(alpha > 0)) continue;
+        if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
+        cx.beginPath();
+        for (const path of group.paths) {
+          let nearX = cam.x, nearY = cam.y;
+          for (let i = 0; i < path.length; i++) {
+            const point = unitMapPoint(path[i], nearX, nearY);
+            nearX = point.x; nearY = point.y;
+            const [px, py] = mapPointToView(point);
+            if (i) cx.lineTo(px, py + 7); else cx.moveTo(px, py + 7);
+          }
+        }
+        cx.globalAlpha = alpha;
+        cx.strokeStyle = group.trim; cx.lineWidth = 2.4; cx.stroke();
+        cx.strokeStyle = group.color; cx.lineWidth = 1.2; cx.stroke();
+      }
+      if (opened) cx.restore();
+      return;
+    }
+    for (const trail of keptFlat.active) {
+      let nearX = cam.x, nearY = cam.y;
+      const points = trail.path.map(pos => {
+        const point = unitMapPoint(pos, nearX, nearY);
+        nearX = point.x; nearY = point.y;
+        return mapPointToView(point);
+      });
+      strokeUnitTailRoute(points, trail.color, trail.trim, unitAlpha * trail.alpha);
+    }
   };
 }
 

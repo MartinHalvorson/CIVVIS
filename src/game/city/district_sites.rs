@@ -387,6 +387,10 @@ impl Game {
             any_vietnam_feature: false,
         };
 
+        let flat_cylinder_width = (self.map.sphere().is_none()
+            && self.map.topology == crate::world::Topology::Cylinder)
+            .then_some(self.map.width);
+
         for &pos in &city.owned_tiles {
             let Some(pos_idx) = self.map.tiles.index_of(pos) else {
                 scan.has_offgrid = true;
@@ -413,7 +417,10 @@ impl Game {
             if pos == city.pos {
                 continue;
             }
-            let dist = self.wdist(pos, city.pos);
+            let dist = match flat_cylinder_width {
+                Some(width) => crate::hex::wdistance(pos, city.pos, width),
+                None => self.wdist(pos, city.pos),
+            };
             if dist > 3 {
                 continue;
             }
@@ -860,6 +867,22 @@ impl Game {
                 true
             });
 
+        // Districts with no adjacency bonuses, no foreign-continent gold effect,
+        // no active Nusantara coast term, and no Nan Madol bonus have identical
+        // `district_site_yields(dname, pos).total()` across every on-grid tile
+        // owned by `city`. Because `scan.tiles` and `scan.foundations` are
+        // already sorted ascending by `Pos` (the exact tie-break), we can pick
+        // the first two valid sites (+ first dry pad if requested) and stop
+        // without calling `district_site_yields` at all.
+        let uniform_yields = spec.adjacency.is_empty()
+            && self.nusantara_site_planner != Some(city.owner)
+            && (spec.effects.is_empty()
+                || spec
+                    .effects
+                    .get("foreign_continent_gold")
+                    .is_none_or(|&gold| gold == 0.0))
+            && !self.grants_city_state_unique_bonus(city.owner, "Nan Madol");
+
         let mut foundations: Vec<Pos> = Vec::new();
         for &(pos, fd, _) in &scan.foundations {
             if fd == dname {
@@ -870,11 +893,13 @@ impl Game {
             if foundations.is_empty() {
                 return;
             }
-            if foundations.len() == 1 {
-                items.push(Item::District {
-                    district: dname,
-                    pos: foundations[0],
-                });
+            if foundations.len() == 1 || uniform_yields {
+                for pos in foundations {
+                    items.push(Item::District {
+                        district: dname,
+                        pos,
+                    });
+                }
                 return;
             }
             let mut ranked: Vec<(f64, Pos)> = foundations
@@ -932,10 +957,24 @@ impl Game {
                     .is_gt()
             }
 
-            let mut consider_fresh = |pos: Pos, idx: usize| {
+            let mut consider_fresh = |pos: Pos, idx: usize| -> bool {
+                if uniform_yields {
+                    if best1.is_none() {
+                        best1 = Some((0.0, pos));
+                    } else if best2.is_none() {
+                        best2 = Some((0.0, pos));
+                    }
+                    if want_extra_dry_pad && best_dry.is_none() {
+                        let t = &tiles_slice[idx];
+                        if t.coastal_lowland == 0 && !t.flooded && !t.submerged {
+                            best_dry = Some((0.0, pos));
+                        }
+                    }
+                    return best2.is_some() && (!want_extra_dry_pad || best_dry.is_some());
+                }
                 if !has_foundations && best1.is_none() && first_fresh.is_none() {
                     first_fresh = Some(pos);
-                    return;
+                    return false;
                 }
                 if let Some(prev) = first_fresh.take() {
                     let prev_y = self.district_site_yields(dname, prev).total();
@@ -966,6 +1005,7 @@ impl Game {
                         best_dry = Some(cand);
                     }
                 }
+                false
             };
 
             for st in &scan.tiles {
@@ -1066,19 +1106,21 @@ impl Game {
                     }
                     _ => true,
                 };
-                if valid {
-                    consider_fresh(st.pos, st.idx as usize);
+                if valid && consider_fresh(st.pos, st.idx as usize) {
+                    break;
                 }
             }
         }
 
         // Emit foundations first (matching `b.0.cmp(&a.0)`), then top 2 fresh sites,
         // then `best_dry` if distinct from both.
-        if foundations.len() == 1 {
-            items.push(Item::District {
-                district: dname,
-                pos: foundations[0],
-            });
+        if foundations.len() == 1 || (uniform_yields && !foundations.is_empty()) {
+            for pos in foundations {
+                items.push(Item::District {
+                    district: dname,
+                    pos,
+                });
+            }
         } else if foundations.len() > 1 {
             let mut ranked_f: Vec<(f64, Pos)> = foundations
                 .into_iter()

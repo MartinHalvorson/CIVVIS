@@ -154,6 +154,66 @@ impl Game {
     /// it, city by city in the order `citizen_pressures` sums them, so the
     /// cost is the cities times one disk rather than every plot times every
     /// city.
+    /// Whether `pid` currently owns at least one Settler, without allocating a
+    /// unit-id vector.
+    #[inline]
+    pub(crate) fn player_has_settler(&self, pid: usize) -> bool {
+        let settler = crate::name!("settler");
+        let by_owner = self.units.by_owner_arc();
+        by_owner.get(pid).is_some_and(|uids| {
+            uids.iter()
+                .any(|uid| self.units.get(uid).is_some_and(|u| u.kind == settler))
+        })
+    }
+
+    /// Stamp covering every input read by [`Self::board_settler_lens`] for
+    /// `pid`, or `None` when live-mirror palace overrides are present. Used
+    /// within one turn to reuse the computed lens across unchanged replan
+    /// frames.
+    pub(crate) fn settler_lens_stamp(&self, pid: usize) -> Option<u64> {
+        if !self.observed_city_palaces.is_empty() {
+            return None;
+        }
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut mix = |v: u64| {
+            h ^= v;
+            h = h.wrapping_mul(0x100000001b3);
+        };
+        mix(pid as u64);
+        mix(self.turn as u64);
+        mix(self.cities.generation());
+        mix(self.map.tiles.epoch());
+        mix(self.map.tiles.write_chain());
+        let explored = &self.players[pid].explored;
+        mix(explored.len() as u64);
+        if let Some(&first) = explored.iter().next() {
+            mix((u64::from(first.0 as u32) << 32) | u64::from(first.1 as u32));
+        }
+        if let Some(&last) = explored.iter().next_back() {
+            mix((u64::from(last.0 as u32) << 32) | u64::from(last.1 as u32));
+        }
+        mix(self.players.len() as u64);
+        for player in self.players.iter() {
+            let age_code = match player.age.as_str() {
+                "golden" | "heroic" => 2u64,
+                "dark" => 1u64,
+                _ => 0u64,
+            };
+            let flags = age_code
+                | (u64::from(player.is_minor) << 2)
+                | (u64::from(player.is_free_city) << 3)
+                | (u64::from(player.is_barbarian) << 4)
+                | (player.team.map_or(u64::MAX >> 8, |t| t as u64) << 8);
+            mix(flags);
+        }
+        for (&partner, alliance) in &self.players[pid].alliances {
+            if alliance.kind == "cultural" {
+                mix((partner as u64) ^ ((alliance.ends as u64) << 32));
+            }
+        }
+        Some(h)
+    }
+
     pub(crate) fn board_settler_lens(&self, pid: usize) -> NativeSettlementPressure {
         let _memo = self.query_memo();
         let explored = &self.players[pid].explored;
