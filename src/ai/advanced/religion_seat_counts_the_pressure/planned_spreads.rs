@@ -4,7 +4,52 @@
 
 use super::*;
 
+impl FlipRows {
+    fn covers_incoming(&self, g: &Game, cid: u32, faith: &str) -> bool {
+        let incoming: f64 = g.observed_city_faiths[&cid]
+            .iter()
+            .filter(|r| r.religion.as_deref() != Some(faith))
+            .map(|r| r.per_turn.max(0.0))
+            .sum();
+        self.own > self.none + self.others.iter().sum::<f64>() + incoming
+    }
+}
+
 impl AdvancedAi {
+    /// Korea 20261215T205415Z, turn 46. A Missionary with all three
+    /// charges left walked away from Memphis to look for an unseen rival.
+    /// Keep the last charge for its existing duties. With charges to spare,
+    /// convert a city here before walking off to chart or find another.
+    pub(in crate::ai::advanced) fn convert_before_scouting(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        faith: &str,
+    ) -> bool {
+        let unit = &g.units[&uid];
+        if unit.charges <= 1 || g.host_observed.is_empty() {
+            return false;
+        }
+        let Some((cid, rows)) = self.adjacent_one_charge_conversion(g, pid, uid, true) else {
+            return false;
+        };
+        if spread_target(g, unit.pos) != Some(cid)
+            || !g.observed_city_religion_markers.contains(&cid)
+            || !rows.covers_incoming(g, cid, faith)
+            || self
+                .planned_conversions(g, pid, faith, &BTreeMap::from([(cid, 0)]))
+                .contains(&cid)
+            || g.apply(pid, &Action::Spread { unit: uid }).is_err()
+        {
+            return false;
+        }
+        think!(self.journal(), Faith, Decision,
+            "Converting {} before scouting", g.cities[&cid].name;
+            "one charge here outweighs the observed rival pressure through next turn and leaves a charge in hand");
+        true
+    }
+
     /// Only cities in the pressure plan are eligible. A projected conversion
     /// must have a majority even after one more turn of rival pressure. Keep
     /// the ordinary ranking available if there is nowhere else to spread.
@@ -76,29 +121,19 @@ impl AdvancedAi {
             };
             // The order of the spreads doesn't matter. Each adds to our
             // pressure and multiplies only the other faiths' pressures.
-            let (added, removed) = Self::spreader_strength(g, *uid);
-            rows.own += added;
-            for other in &mut rows.others {
-                *other *= 1.0 - removed;
-            }
+            rows.add_spread(Self::spreader_strength(g, *uid));
         }
         projected
             .into_iter()
             .filter_map(|(cid, rows)| {
-                let incoming: f64 = g.observed_city_faiths[&cid]
-                    .iter()
-                    .filter(|r| r.religion.as_deref() != Some(faith))
-                    .map(|r| r.per_turn.max(0.0))
-                    .sum();
-                (rows.holds() && rows.own > rows.none + rows.others.iter().sum::<f64>() + incoming)
-                    .then_some(cid)
+                (rows.holds() && rows.covers_incoming(g, cid, faith)).then_some(cid)
             })
             .collect()
     }
 }
 
 // The host spread order has no city id. Require an unambiguous destination.
-fn spread_target(g: &Game, pos: Pos) -> Option<u32> {
+pub(super) fn spread_target(g: &Game, pos: Pos) -> Option<u32> {
     g.city_at(pos).or_else(|| {
         let mut adjacent = g.nbrs(pos).into_iter().filter_map(|p| g.city_at(p));
         let cid = adjacent.next()?;

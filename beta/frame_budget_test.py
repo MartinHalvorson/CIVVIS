@@ -1974,6 +1974,106 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["flatGrid"], {"strokes": 1, "segs": 8, "style": "rgba(214,235,231,.144)"})
         self.assertEqual(out["bucketGrid"], {"strokes": 2, "segs": 8, "widths": 2})
 
+    def test_wave17_sparse_overlays_neighbor_pick_ledger_index_rim_and_tail_cull(self):
+        setup_src = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        tail_start = setup_src.index("{\n  const fallback = drawPlanetUnitMovementTails;")
+        tail_end = setup_src.index("// ---- Lean small health bars", tail_start)
+        tail_block = setup_src[tail_start:tail_end]
+        out = node(
+            # 1. ledgerRouteBetween O(1) index & looped-route semantics
+            function("app.js", "ledgerRouteBetween") + "\n}\n"
+            "const trails = [\n"
+            "  {unit: 1, path: [[0,0],[1,0],[2,0]]},\n"
+            "  {unit: 2, path: [[5,5],[6,5],[7,5]]},\n"
+            "  {unit: 1, path: [[1,0],[2,0],[1,0],[3,0]]},\n"
+            "];\n"
+            "const stL = { unit_move_trails: trails };\n"
+            "const r1 = ledgerRouteBetween(stL, 1, [1,0], [3,0]);\n"  # looped: latest [1,0] -> [3,0]
+            "const r1Old = ledgerRouteBetween(stL, 1, [0,0], [2,0]);\n"  # superseded by newer trail -> null
+            "const r2 = ledgerRouteBetween(stL, 2, [5,5], [7,5]);\n"
+            "const cacheSame = ledgerRouteBetween._c.get(trails).size === 2;\n"
+            # 2. Sparse GPU overlays
+            "const key = p => p[0] + ',' + p[1];\n"
+            "let SHOW_YIELDS = false, cityY = false, intel = [];\n"
+            "const cityYieldsShowing = () => cityY, unitIntelLayers = () => intel;\n"
+            "const sel = { id: 9, pos: [0,0], reachable: [[1,0]] };\n"
+            "const anim = { blasts: [{pos: [4,0], from: [5,0]}] };\n"
+            "const searchSet = new Set(['6,0']);\n"
+            "const mapSearchMatches = () => searchSet;\n"
+            "let state = { legal_actions: [{unit: 9, type: 'attack', target: [2,0]}], arena_flags: [] };\n"
+            "const baseSet = new Set(['7,0']);\n"
+            "const PLANET_GPU = { map: {} };\n"
+            "const planetGpuMapOverlayKeys = () => baseSet;\n"
+            "const TMAP = new Map(Array.from({length: 10}, (_, i) => [i + ',0', {pos: [i, 0]}]));\n"
+            "const projected = [];\n"
+            "const planetCellEntry = t => { projected.push(key(t.pos)); return {tile: t, center: {z: 0.5}}; };\n"
+            + function("app.js", "planetGpuMapOverlayWalksCells") + "\n}\n"
+            + function("app.js", "planetGpuMapOverlayCells") + "\n}\n"
+            "const walksSparse = planetGpuMapOverlayWalksCells();\n"
+            "SHOW_YIELDS = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = false;\n"
+            "const overlayEntries = planetGpuMapOverlayCells({}, 1, 0, 0, 100, new Set(), true);\n"
+            "const baseUnmutated = baseSet.size === 1;\n"
+            # 3. Neighbor-walk globe pointer picking (chain of 20 cells along x->z arc)
+            "let dotCalls = 0;\n"
+            "const dot3 = (a, b) => { dotCalls++; return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; };\n"
+            "const chainCells = new Map();\n"
+            "for (let i = 0; i < 20; i++) {\n"
+            "  const ang = i * 0.05;\n"
+            "  const nbrs = []; if (i > 0) nbrs.push((i-1)+',0'); if (i < 19) nbrs.push((i+1)+',0');\n"
+            "  chainCells.set(i+',0', {pos: [i,0], center: [Math.sin(ang), 0, Math.cos(ang)], nbrs});\n"
+            "  TMAP.set(i+',0', {pos: [i,0]});\n"
+            "}\n"
+            "const PLANET = { cells: chainCells };\n"
+            "const cam = { scale: 1 }, planetCamera = () => ({radius: 100, chart: false, solid: false});\n"
+            "const planetEarthCenter = () => [200, 200], planetGroundInputY = y => y, planetGroundPoint = p => p;\n"
+            "const planetViewBasis = () => ({right: [1,0,0], up: [0,1,0], out: [0,0,1]});\n"
+            "const pointInsidePlanetCell = (sx, sy, pts) => pts[0].id === 10;\n"
+            "const planetCellEntryOld = planetCellEntry;\n"
+            "const planetCellEntryHit = t => ({tile: t, center: {z: 0.9}, points: [{id: t.pos[0]}]});\n"
+            "let fullScans = 0; const planetCells = () => { fullScans++; return []; };\n"
+            + function("app.js", "planetHitCellAt").replace("planetCellEntry(", "planetCellEntryHit(") + "\n}\n"
+            "const targetU = Math.sin(10 * 0.05);\n"
+            "const hit1 = planetHitCellAt(200 + targetU * 100, 200);\n"
+            "const dots1 = dotCalls; dotCalls = 0;\n"
+            "const hit2 = planetHitCellAt(200 + targetU * 100, 200);\n"  # warm cache: starts right on cell 10!
+            "const dots2 = dotCalls;\n"
+            # 4. Planet movement tail screen-bounds culling (lean and full)
+            "const UNIT_TAIL_TURNS = 2, MAPW = 400, MAPH = 300;\n"
+            "const planetGroundProjection = () => 1;\n"
+            "let lean = true, leanStrokes = 0, fullStrokes = 0;\n"
+            "const leanEffects = () => lean, pcol = () => '#f00', pcol2 = () => '#fff';\n"
+            "const cx = { save(){}, restore(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){ leanStrokes++; } };\n"
+            "const strokePlanetTailRoute = () => { fullStrokes++; };\n"
+            "let drawPlanetUnitMovementTails = () => {};\n"
+            + tail_block + "\n"
+            "const cOffA = {center: {x: -100, y: 50, z: 0.8}}, cOffB = {center: {x: -50, y: 50, z: 0.8}};\n"
+            "const cOnA = {center: {x: 100, y: 50, z: 0.8}}, cOnB = {center: {x: 150, y: 50, z: 0.8}};\n"
+            "PLANET.cells = new Map([['0,0', cOffA], ['1,0', cOffB], ['2,0', cOnA], ['3,0', cOnB]]);\n"
+            "state = { turn: 5, unit_move_trails: [{owner: 0, turn: 5, path: [[0,0],[1,0]]}, {owner: 1, turn: 5, path: [[2,0],[3,0]]}] };\n"
+            "const cellByKey = { centerOf: c => c.center };\n"
+            "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
+            "lean = false; drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
+            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields,\n"
+            "  projectedCount: projected.length, baseUnmutated, hit1, hit2, dots1, dots2, fullScans, leanStrokes, fullStrokes}));\n"
+        )
+        self.assertEqual(out["r1"], [[1, 0], [3, 0]])
+        self.assertIsNone(out["r1Old"])
+        self.assertEqual(out["r2"], [[5, 5], [6, 5], [7, 5]])
+        self.assertTrue(out["cacheSame"])
+        self.assertFalse(out["walksSparse"])
+        self.assertTrue(out["walksYields"])
+        self.assertEqual(out["projectedCount"], 7)  # 1 base + 6 sparse overlay keys, NOT whole hemisphere
+        self.assertTrue(out["baseUnmutated"])
+        self.assertEqual(out["hit1"], [10, 0])
+        self.assertEqual(out["hit2"], [10, 0])
+        self.assertLessEqual(out["dots2"], 4)  # starts on cell 10 and checks only its 2 neighbors!
+        self.assertEqual(out["fullScans"], 0)
+        # Off-screen trail (owner 0) culled; only on-screen trail (owner 1) strokes (2 strokes = trim+fill on lean, 1 call on full).
+        self.assertEqual((out["leanStrokes"], out["fullStrokes"]), (2, 1))
+        planet = function("app.js", "drawPlanetMap")
+        self.assertIn('cx.fill("evenodd");', planet)
+        self.assertIn("const rimOff = cullScreen &&", planet)
+
 
 if __name__ == "__main__":
     unittest.main()

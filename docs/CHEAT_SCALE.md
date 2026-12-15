@@ -106,3 +106,29 @@ The Elo table's Scale of Cheating column shows a row's level in stars, a
 star a step (operator 2026-12-10: "lets use stars to denote cheat level"):
 none at Prince, ★★★★ at Deity. Lv 9 (★★★★★) and Lv 10 (★★★★★★) each keep a
 row above Mods. Neither is rated yet: no game has been played against them.
+
+## AI mods on the scale
+
+An AI mod that changes only how the rivals think keeps the game's own difficulty
+step (`0` at Prince to `4` at Deity). An AI mod that adds AI-only discounts,
+yields, free units or combat mechanics of its own carries those extra steps in
+`elo_page.MOD_CHEAT_LEVELS`, so a mod that cheats even at Prince stands under
+**Cheating** rather than **Non-cheating** on the scoreboard.
+
+### RHAI v5.222 Beta (`rhai-5`)
+
+Audited against the pinned Workshop files (`RHAI_V5_Beta.modinfo`, default
+single-player Gathering Storm settings from `core/GameSetup/RH_Parameter_Setup.sql`:
+`RH_AI_CONFIG_MP_COMPAT=0`, `RH_AI_CONFIG_LATE_STRATEGICS=1`,
+`RH_AI_CONFIG_SIEGE_MOVE_SHOOT=1`; default-off difficulty modes such as
+`RH_AI_CONFIG_STARTING_UNITS=0` remain inactive, and stripped SQL blocks such as
+`RH_FreeAntiAir_Strip.sql` and impossible valuation-dummy `RequirementSets` such
+as `RH_POLV_AUX_REQ_S` are excluded):
+
+| Difficulty | Vanilla step | Assigned cheat level | Stars | Audited RHAI v5 AI-only bonuses on top of Firaxis |
+| --- | ---: | ---: | --- | --- |
+| Lv 4 Prince | 0 | 1 | ★ | Always-on mod base (+1 step): `RH_m023.lua` unit gold discounts (50% cost on first 2 Settlers, 65% after; 65–80% Builders; 30% off all bought units Medieval–Industrial and 50% off Modern+, stacking with 94–97% off AA/SAM and 90–95% off Nuclear Subs, plus anytime Faith-buying of Settlers/Builders without Monumentality); -1 to -4 unit maintenance; 45% permanent gold / 35% resource upgrade discount plus +50%/+50% with military production cards; ~25–40% Corps/Army production discounts and +30–100% Aqueduct/Spaceport/Canal/Nuclear production; +1 extra Amenity per Luxury; free per-city strategic resources; Siege Move-and-Shoot (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`); +1–3 spy op levels, +2 spy escape and +1 permanent Diplomatic Visibility (+3 Combat Strength); free permanent Rationalism at Ideology; auto-themed museums/wonders; +10 captured-city Loyalty; 0%-interest credit-buying of Encampment/Barracks/Armory (`RH_m019.lua`); free Settler on Monumentality |
+| Lv 5 King | 1 | 2 | ★★ | Base mod cheats (+1 step) plus +8% Tourism (`HIGH_DIFFICULTY_SLIGHT_TOURISM`) and Classical +2 Oil/city (+10 cap) |
+| Lv 6 Emperor | 2 | 3 | ★★★ | Base mod cheats (+1 step) plus +16% Tourism, Classical +1–2/city all strategics (+20 cap), early building-triggered Builders (Library/Shrine/Amphitheater/Barracks/Stable pre-Construction), 2 free tech Builders, and +2 Military Engineer charges |
+| Lv 7 Immortal | 3 | 5 | ★★★★★ | Base mod cheats plus major Immortal tier (+2 steps): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), 2nd extra Amenity per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7/city all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
+| Lv 8 Deity | 4 | 6 | ★★★★★★ | Immortal mod tier (+2 steps) plus +42% Tourism, extra Apprenticeship free Builder, and +2 free Supply Convoys per Spaceport |
