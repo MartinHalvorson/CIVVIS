@@ -72,6 +72,73 @@ fn board() -> (Game, AdvancedAi, u32, u32) {
 }
 
 #[test]
+fn a_spare_apostle_can_reinforce_an_uncovered_rival() {
+    let (mut g, ai, uid, _) = board();
+    g.units.get_mut(&uid).unwrap().charges = 4;
+    for owner in [1, 2] {
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(owner)
+            .or_default()
+            .city_count = Some(1);
+    }
+    let far = g.city_at(AWAY).unwrap();
+    assert!(!g.host_observed.contains(&AWAY));
+    Arc::make_mut(&mut g.observed_city_religion_markers).insert(far);
+    Arc::make_mut(&mut g.observed_city_faiths).insert(
+        far,
+        vec![ObservedCityFaith {
+            religion: Some("Taoism".into()),
+            pressure: 900.0,
+            ..ObservedCityFaith::default()
+        }],
+    );
+    let pick = |g: &Game, actor| ai.native_apostle_foothold(g, 0, actor, FAITH, [LOCAL, AWAY]);
+    assert_eq!(pick(&g, uid), None);
+    let add = |g: &mut Game, pos| {
+        let id = g.spawn_test_unit("apostle", 0, pos);
+        let unit = g.units.get_mut(&id).unwrap();
+        unit.religion = Some(FAITH.into());
+        unit.charges = 4;
+        unit.hp = 100;
+        unit.moves_left = 4.0;
+        id
+    };
+    let close = add(&mut g, (12, 7));
+    for pos in [(12, 9), (13, 7), (13, 8), (11, 9), (11, 7)] {
+        add(&mut g, pos);
+    }
+    assert_eq!(pick(&g, uid), None, "still near the front");
+    let uid = add(&mut g, (6, 8));
+    assert_eq!(pick(&g, uid), Some(1));
+    assert_eq!(pick(&g, close), None, "the closest group stays");
+    let mut threatened = g.clone();
+    let rival = threatened.spawn_test_unit("apostle", 1, (7, 7));
+    threatened.units.get_mut(&rival).unwrap().religion = Some("Shinto".into());
+    assert_eq!(pick(&threatened, uid), None, "stay for a nearby opponent");
+    let mut short = g.clone();
+    short.units.get_mut(&uid).unwrap().charges = 2;
+    assert_eq!(pick(&short, uid), None, "only one spare charge");
+    let mut at_war = g.clone();
+    at_war.at_war.insert((0, 2));
+    assert_eq!(pick(&at_war, uid), None, "at war with the destination");
+    let mut incomplete = g.clone();
+    Arc::make_mut(&mut incomplete.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .city_count = Some(5);
+    assert_eq!(
+        pick(&incomplete, uid),
+        None,
+        "the local majority is not priced"
+    );
+    let mut covered = g.clone();
+    add(&mut covered, (22, 7));
+    assert_eq!(pick(&covered, uid), None, "already covered");
+    Arc::make_mut(&mut g.observed_city_religion_markers).remove(&far);
+    assert_eq!(pick(&g, uid), None, "unsupported destination");
+}
+
+#[test]
 fn native_foothold_keeps_a_translator_on_its_two_charge_flip() {
     let (g, ai, uid, local) = board();
     let (spread, eviction) = AdvancedAi::spreader_strength(&g, uid);

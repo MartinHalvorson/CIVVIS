@@ -733,11 +733,15 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(r["id"], r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod"],
                          [(mod, level, elo_page.mod_cheat(mod, level))
                           for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
+        self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai"],
+                         [(4, 1), (5, 2), (6, 3), (7, 4), (8, 5)])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai-5"],
-                         [(4, 1), (5, 2), (6, 3), (7, 5), (8, 6)])
+                         [(4, 2), (5, 3), (6, 4), (7, 5), (8, 6)])
+        self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "real-strategy"],
+                         [(4, 0), (5, 1), (6, 2), (7, 3), (8, 4)])
         for r in board["rows"]:
-            if r["kind"] == "mod" and r["id"] == "rhai-5":
-                self.assertIn("RHAI v5", r.get("cheat_note") or "")
+            if r["kind"] == "mod":
+                self.assertTrue(r.get("cheat_note"), r)
             else:
                 self.assertNotIn("cheat_note", r)
         self.assertEqual({r["name"] for r in board["rows"] if r["kind"] == "level"}, {"Firaxis AI"})
@@ -753,7 +757,7 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(rows["level", 4, 0]["elo"]["pangaea2_domination"]["elo"], 1000.0)
         self.assertIsNone(rows["level", 4, 0]["elo"]["continents6_no_diplo_religion"])
         self.assertEqual(sorted(rows["mod", "ai-plus", 4]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
-        self.assertEqual(sorted(rows["mod", "rhai-5", 1]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
+        self.assertEqual(sorted(rows["mod", "rhai-5", 2]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
         # A strategy given AI bonuses is a row of its own, beside itself with none.
         self.assertGreater(rows["agent", "siege", 1]["elo"]["pangaea2_domination"]["elo"],
                            rows["agent", "siege", 0]["elo"]["pangaea2_domination"]["elo"])
@@ -911,7 +915,7 @@ class Scoreboard(unittest.TestCase):
         self.assertNotIn("baseline", rows["level", 8, 4]["self"]["continents6"])
         self.assertIsNone(rows["level", 5, 1]["self"]["continents6"])
         # The players who play no self-play keep their rows, with dashes there.
-        for key in (("person", "dev", 0), ("mod", "rhai", 0), ("agent", "siege", 0)):
+        for key in (("person", "dev", 0), ("mod", "rhai", 1), ("mod", "real-strategy", 0), ("agent", "siege", 0)):
             self.assertEqual(rows[key]["self"], dict.fromkeys(elo_page.SCOREBOARD), key)
         # No setup published: every column's self-play is empty, the board as before.
         bare = elo_page.scoreboard(elo_page.verified(games, self.NAMES), self.NAMES)
