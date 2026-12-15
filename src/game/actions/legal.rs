@@ -110,7 +110,26 @@ impl PurchaseNames {
 #[cfg(test)]
 mod building_quote_tests;
 
-struct PurchasePrefilter {
+struct GoldBuildingPrefilter<'a> {
+    building: Name,
+    req_family: Option<Name>,
+    spec: &'a crate::rules::BuildingSpec,
+}
+
+struct UnitPrefilter<'a> {
+    unit: Name,
+    spec: &'a crate::rules::UnitSpec,
+    can_gold: bool,
+    can_faith: bool,
+    religious: bool,
+    is_nihang: bool,
+    special_faith: bool,
+    is_land_military: bool,
+    is_sea: bool,
+    is_air: bool,
+}
+
+struct PurchasePrefilter<'a> {
     tech_civic_bits: Option<(u128, u128)>,
     annexes_tiles: bool,
     plot_r12_cost: f64,
@@ -141,18 +160,18 @@ struct PurchasePrefilter {
     guru_wonder_discount: f64,
     /// Player-level unlocked gold-purchasable buildings in ruleset order,
     /// paired with their pre-resolved district family (`None` for city-center
-    /// or district-less buildings). Used on non-host cities so each city skips
-    /// scanning the full building catalog.
-    gold_buildings: Vec<(Name, Option<Name>)>,
+    /// or district-less buildings) and borrowed spec. Used on non-host cities
+    /// so each city skips scanning the full building catalog.
+    gold_buildings: Vec<GoldBuildingPrefilter<'a>>,
     /// Player-level unlocked faith-purchasable building candidates in ruleset
     /// order: `(building, district_family, is_worship)`.
     faith_buildings: Vec<(Name, Option<Name>, bool)>,
-    /// Player-level candidate units in ruleset order for non-host cities:
-    /// `(unit, can_gold, can_faith)`.
-    units: Vec<(Name, bool, bool)>,
+    /// Player-level candidate units in ruleset order for non-host cities,
+    /// carrying pre-decoded flags and borrowed spec.
+    units: Vec<UnitPrefilter<'a>>,
 }
 
-impl PurchasePrefilter {
+impl PurchasePrefilter<'_> {
     #[inline]
     fn formation_unlocked(&self, is_sea: bool, formation: u8) -> bool {
         match formation {
@@ -701,7 +720,7 @@ impl Game {
         self.legal_purchase_actions_for_city_with_price_memo(pid, cid, true, &prefilter)
     }
 
-    fn purchase_prefilter(&self, pid: usize) -> PurchasePrefilter {
+    fn purchase_prefilter(&self, pid: usize) -> PurchasePrefilter<'_> {
         let names = PurchaseNames::get();
         let p = &self.players[pid];
         let tech_civic_bits = self.player_tech_civic_bits(pid);
@@ -719,11 +738,12 @@ impl Game {
         let has_warrior_monks = self.player_has_warrior_monks_belief(pid);
         let has_monumentality = self.dedication_active(pid, "monumentality");
         let has_faith_land_combat = p.government.as_deref() == Some("theocracy")
-            || self
-                .cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .any(|city| self.city_building_effect(city, names.faith_purchase_land_units) > 0.0);
+            || self.cities.with_ids_for_owner(pid, |cids| {
+                cids.iter().any(|cid| {
+                    self.city_building_effect(&self.cities[cid], names.faith_purchase_land_units)
+                        > 0.0
+                })
+            });
         let has_corps_std = self.tree_effect(pid, names.corps_fleets) > 0.0;
         let has_armies_std = self.tree_effect(pid, names.armies_armadas) > 0.0;
         let has_naval_fleet_civic = self.civ_effect(pid, names.naval_formation_civic_mercantilism)
@@ -784,7 +804,11 @@ impl Game {
                 && spec.district != Some(names.government_plaza)
             {
                 let req_family = family.filter(|&f| f != names.city_center);
-                gold_buildings.push((building, req_family));
+                gold_buildings.push(GoldBuildingPrefilter {
+                    building,
+                    req_family,
+                    spec,
+                });
             }
             if !p.is_minor {
                 let is_worship = spec.worship_belief.is_some();
@@ -797,6 +821,9 @@ impl Game {
                 }
             }
         }
+        let fast_unit_production_gate = !self.is_arena()
+            && self.blocked_production.is_empty()
+            && self.host_buildable.is_empty();
         let mut units = Vec::with_capacity(24);
         for (&unit, spec) in &self.rules.units {
             if unit == names.spy {
@@ -822,7 +849,26 @@ impl Game {
                 if religious && unit == names.inquisitor && !has_inquisition {
                     continue;
                 }
+                if !special_faith && fast_unit_production_gate {
+                    if !spec.buildable {
+                        continue;
+                    }
+                    if spec
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
+                    {
+                        continue;
+                    }
+                    if unit == names.settler && p.is_minor {
+                        continue;
+                    }
+                }
             }
+            let is_sea = spec.domain.as_deref() == Some("sea");
+            let is_air = spec.domain.as_deref() == Some("air");
+            let is_military = spec.class == "military";
+            let is_land_military = is_military && !is_sea && !is_air;
             let can_gold = !special_faith && !is_nihang;
             let can_faith = special_faith
                 || (is_nihang && has_lahore)
@@ -831,15 +877,21 @@ impl Game {
                         || unit == names.settler
                         || unit == names.trader
                         || unit == names.archaeologist))
-                || (has_faith_land_combat
-                    && spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && spec.faith_purchasable)
-                || (is_indonesia
-                    && spec.class == "military"
-                    && spec.domain.as_deref() == Some("sea"));
+                || (has_faith_land_combat && is_land_military && spec.faith_purchasable)
+                || (is_indonesia && is_military && is_sea);
             if can_gold || can_faith {
-                units.push((unit, can_gold, can_faith));
+                units.push(UnitPrefilter {
+                    unit,
+                    spec,
+                    can_gold,
+                    can_faith,
+                    religious,
+                    is_nihang,
+                    special_faith,
+                    is_land_military,
+                    is_sea,
+                    is_air,
+                });
             }
         }
         PurchasePrefilter {
@@ -863,9 +915,7 @@ impl Game {
             blocked_purchases_empty: self.blocked_purchases.is_empty(),
             host_purchasable_empty: self.host_purchasable.is_empty(),
             host_plot_purchases_empty: self.host_plot_purchases.is_empty(),
-            fast_unit_production_gate: !self.is_arena()
-                && self.blocked_production.is_empty()
-                && self.host_buildable.is_empty(),
+            fast_unit_production_gate,
             has_ngazargamu,
             gold_gov_discount: gov.gold_purchase_discount_pct,
             faith_gov_discount: gov.faith_purchase_discount_pct,
@@ -893,7 +943,7 @@ impl Game {
         pid: usize,
         cid: u32,
         cache_unit_prices: bool,
-        prefilter: &PurchasePrefilter,
+        prefilter: &PurchasePrefilter<'_>,
     ) -> (Vec<Action>, Vec<Action>) {
         let names = PurchaseNames::get();
         let p = &self.players[pid];
@@ -931,29 +981,48 @@ impl Game {
             !prefilter.host_purchasable_empty && self.host_purchasable.contains_key(&cid);
         if !host_menu {
             if !prefilter.gold_buildings.is_empty() {
-                let mut built_building_families: Vec<Name> =
-                    Vec::with_capacity(city.buildings.len() * 2);
+                let mut built_stack = [names.city_center; 32];
+                let mut built_len = 0usize;
+                let mut built_heap: Vec<Name> = Vec::new();
+                let mut push_built = |name: Name| {
+                    if !built_heap.is_empty() {
+                        built_heap.push(name);
+                    } else if built_len < built_stack.len() {
+                        built_stack[built_len] = name;
+                        built_len += 1;
+                    } else {
+                        built_heap.reserve(built_len + 16);
+                        built_heap.extend_from_slice(&built_stack);
+                        built_heap.push(name);
+                    }
+                };
                 for &built in &city.buildings {
-                    built_building_families.push(built);
+                    push_built(built);
                     if let Some(replaces) = self
                         .rules
                         .buildings
                         .get_interned(built)
                         .and_then(|s| s.replaces)
                     {
-                        built_building_families.push(replaces);
+                        push_built(replaces);
                     }
                 }
-                for &(building, req_family) in &prefilter.gold_buildings {
-                    if let Some(family) = req_family {
+                let built_building_families: &[Name] = if built_heap.is_empty() {
+                    &built_stack[..built_len]
+                } else {
+                    built_heap.as_slice()
+                };
+                for entry in &prefilter.gold_buildings {
+                    if let Some(family) = entry.req_family {
                         if !city_district_families.contains(&family) {
                             continue;
                         }
                     }
+                    let building = entry.building;
                     if city.buildings.contains(&building) {
                         continue;
                     }
-                    let spec = &self.rules.buildings[building];
+                    let spec = entry.spec;
                     if !spec
                         .requires
                         .iter()
@@ -1124,34 +1193,29 @@ impl Game {
         if !host_menu {
             if let Some(unit_purchase_ctx) = unit_purchase_ctx.as_ref() {
                 let land_combat_slot_open = unit_purchase_ctx.land_combat_slot_open;
-                for &(unit, can_gold, can_faith) in &prefilter.units {
-                    let spec = &self.rules.units[unit];
-                    let religious = spec.class == "religious";
-                    let warrior_monk = unit == names.warrior_monk;
-                    let rock_band = unit == names.rock_band;
-                    let naturalist = unit == names.naturalist;
-                    let is_nihang = unit == names.nihang;
-                    let special_faith = religious || warrior_monk || rock_band || naturalist;
+                for entry in &prefilter.units {
+                    let unit = entry.unit;
+                    let spec = entry.spec;
+                    let can_gold = entry.can_gold;
+                    let can_faith = entry.can_faith;
+                    let is_nihang = entry.is_nihang;
+                    let special_faith = entry.special_faith;
                     let mut verified_unit_producible = false;
                     if !is_nihang {
-                        if religious && !has_city_religion {
+                        if entry.religious && !has_city_religion {
                             continue;
                         }
                         if unit == names.settler && city.pop < 2 {
                             continue;
                         }
-                        let is_land_military = spec.class == "military"
-                            && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
-                        if is_land_military && !land_combat_slot_open {
+                        if entry.is_land_military && !land_combat_slot_open {
                             continue;
                         }
                         if !special_faith {
                             let ok = if prefilter.fast_unit_production_gate && city_owned {
-                                let coastal_hint =
-                                    (spec.domain.as_deref() == Some("sea")).then(|| {
-                                        *coastal_cache
-                                            .get_or_insert_with(|| self.city_is_coastal(city))
-                                    });
+                                let coastal_hint = entry.is_sea.then(|| {
+                                    *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city))
+                                });
                                 self.can_produce_unit_spec_with_bits(
                                     pid,
                                     cid,
@@ -1172,23 +1236,20 @@ impl Game {
                             verified_unit_producible = true;
                         }
                     }
-                    let is_sea = spec.domain.as_deref() == Some("sea");
-                    let is_air = spec.domain.as_deref() == Some("air");
+                    let is_sea = entry.is_sea;
                     let allow_formations = !special_faith
                         && !is_nihang
                         && spec.can_formations
-                        && spec.class == "military"
-                        && !is_air
+                        && !entry.is_air
+                        && (entry.is_land_military || (is_sea && spec.class == "military"))
                         && if is_sea {
                             formations_sea
                         } else {
                             formations_land
                         };
-                    for formation in 0..=2 {
-                        if formation > 0
-                            && (!allow_formations
-                                || !prefilter.formation_unlocked(is_sea, formation))
-                        {
+                    let max_formation = if allow_formations { 2 } else { 0 };
+                    for formation in 0..=max_formation {
+                        if formation > 0 && !prefilter.formation_unlocked(is_sea, formation) {
                             continue;
                         }
                         if can_gold && (formation == 0 || !special_faith) {
@@ -1646,7 +1707,7 @@ impl Game {
         &self,
         pid: usize,
         cid: u32,
-        prefilter: &PurchasePrefilter,
+        prefilter: &PurchasePrefilter<'_>,
         purchases: &mut Vec<Action>,
     ) {
         if !prefilter.annexes_tiles {

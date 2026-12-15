@@ -162,10 +162,22 @@ const compressedEnv = {
 // asset layer that says 404 and sends no page with it. A file has a
 // validator, and a request that names it is told its copy is still good, as
 // Pages tells it: the asset layer answers a conditional request itself.
-const deployedEnv = (files, bare) => ({
+//
+// `retained` is what Pages goes on serving from an earlier deployment: for up
+// to a week, an address it has served a file at is answered with that file
+// after a deployment has dropped it, with a 200 and nothing to tell it by
+// ("asset retention"; seen on civvis.ai on 2026-12-15, the first day a lane's
+// engine was left out of the upload). It is kept by the whole address, so
+// the same path with another query is answered as this deployment has it.
+const deployedEnv = (files, bare, retained = []) => ({
   ASSETS: {
     fetch: (request) => {
-      const path = new URL(request.url).pathname;
+      const asked = new URL(request.url);
+      const path = asked.pathname;
+      if (!files.includes(path) && retained.includes(path + asked.search)) {
+        return new Response(request.method === "HEAD" ? null : "retained:" + path,
+          { status: 200, headers: { "Content-Type": "application/wasm", ETag: `"retained:${path}"` } });
+      }
       if (!files.includes(path)) {
         // "root": a deployment with no 404 page, where Pages sends the root
         // page, as found, for an address with nothing at it.
@@ -232,7 +244,7 @@ const listingEnv = (listed, simulator = {}) => ({
   },
 });
 
-window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, listed, simulator, ask, linked, deployed, bare }) => {
+window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, listed, simulator, ask, linked, deployed, bare, retained }) => {
   const init = { method, redirect: "manual" };
   if (body) init.body = new URLSearchParams(body);
   if (json !== undefined) init.body = JSON.stringify(json);
@@ -242,7 +254,7 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
   const response = await worker.fetch(
     request,
     { ...env, ...(compressed ? compressedEnv : {}), ...(listed ? listingEnv(listed, simulator) : {}),
-      ...(linked ? linkedEnv : {}), ...(deployed ? deployedEnv(deployed, bare) : {}), ...(overrides || {}) },
+      ...(linked ? linkedEnv : {}), ...(deployed ? deployedEnv(deployed, bare, retained || []) : {}), ...(overrides || {}) },
   );
   return {
     status: response.status,
@@ -611,10 +623,17 @@ def main(argv: list[str] | None = None) -> int:
             check(problems, f"{engine}: its gzip copy to one that reads gzip and not brotli",
                   served(got, "asset:" + gz, "gzip") and got["vary"] == "Accept-Encoding"
                   and "immutable" in (got["cacheControl"] or ""), said(got) + f" {got['vary']!r} {got['cacheControl']!r}")
+            # The file itself is not what such a deployment is asked for,
+            # though it has it: what Pages says of the file cannot be told
+            # from what it retains of an earlier deployment (below).
             for accepts in (None, "identity", "deflate"):
                 got = hit(path=asked, accepts=accepts, deployed=whole)
-                check(problems, f"{engine}: the file itself to a request for {accepts or 'no encoding'}",
-                      served(got, "asset:" + engine, None), said(got))
+                check(problems, f"{engine}: its gzip copy, and said to be, to a request for {accepts or 'no encoding'}",
+                      served(got, "asset:" + gz, "gzip") and got["vary"] == "Accept-Encoding", said(got))
+            got = hit(path=asked, method="HEAD", accepts=every, deployed=whole)
+            check(problems, f"{engine}: HEAD is answered from the gzip copy and has no body",
+                  got["status"] == 200 and got["body"] == "" and got["contentEncoding"] == "gzip"
+                  and got["contentType"] == "application/wasm" and got["etag"] == f'"of:{gz}"', said(got) + f" {got['etag']!r}")
 
             # The deployments of before this copy existed.
             got = hit(path=asked, accepts="gzip", deployed=[engine, br])
@@ -663,21 +682,40 @@ def main(argv: list[str] | None = None) -> int:
                       got["status"] == 200 and "immutable" in (got["cacheControl"] or ""),
                       f"got {got['status']} {got['cacheControl']!r}")
             # The asset layer answers a conditional request itself, and what
-            # it says of a file it has is passed on: a browser whose copy is
-            # still good is told so, and told again to keep it.
+            # it says of a file it is asked for is passed on: a browser whose
+            # copy is still good is told so, and told again to keep it. The
+            # engine is asked for of a deployment with no gzip copy.
             held = {"If-None-Match": f'"of:{engine}"'}
+            older = [engine, br]
             for accepts in (None, "identity"):
-                got = hit(path=asked, accepts=accepts, deployed=whole, ask=held)
-                check(problems, f"{engine}: a copy that is still good is told so and kept ({accepts or 'no encoding'})",
+                got = hit(path=asked, accepts=accepts, deployed=older, ask=held)
+                check(problems, f"{engine}, no gzip copy: a copy that is still good is told so and kept ({accepts or 'no encoding'})",
                       got["status"] == 304 and got["body"] == "" and got["contentEncoding"] is None
                       and "immutable" in (got["cacheControl"] or ""), said(got) + f" {got['cacheControl']!r}")
-            got = hit(path=engine, accepts=None, deployed=whole, ask=held)
-            check(problems, f"{engine}: and at the address with no version, asked about again",
+            got = hit(path=engine, accepts=None, deployed=older, ask=held)
+            check(problems, f"{engine}, no gzip copy: and at the address with no version, asked about again",
                   got["status"] == 304 and "must-revalidate" in (got["cacheControl"] or ""),
                   f"got {got['status']} {got['cacheControl']!r}")
-            # A deployment without the engine has no such copy to speak for.
-            got = hit(path=asked, accepts=None, deployed=copies, ask=held)
-            check(problems, f"{engine}, copies alone: a conditional request is sent the gzip copy",
+            # Where the gzip copy answers, the file's validator is nobody's.
+            for kept in (whole, copies):
+                got = hit(path=asked, accepts=None, deployed=kept, ask=held)
+                check(problems, f"{engine}, {len(kept)} files: a conditional request is sent the gzip copy",
+                      served(got, "asset:" + gz, "gzip"), said(got))
+            # Pages goes on serving a file at an address it has served it at
+            # after a deployment drops it. An engine left out of the upload is
+            # such a file, and the engine of an earlier deployment is never
+            # what a request for this one's is sent.
+            for accepts in (None, "identity", "deflate", "gzip", every):
+                got = hit(path=engine, accepts=accepts, deployed=copies, retained=[engine])
+                check(problems, f"{engine}, copies alone: an earlier deployment's engine is not sent ({accepts or 'no encoding'})",
+                      served(got, "asset:" + (br if accepts == every else gz), "br" if accepts == every else "gzip"), said(got))
+            got = hit(path=engine, method="HEAD", accepts=None, deployed=copies, retained=[engine])
+            check(problems, f"{engine}, copies alone: nor is it what HEAD is told of",
+                  got["status"] == 200 and got["contentEncoding"] == "gzip" and got["etag"] == f'"of:{gz}"',
+                  said(got) + f" {got['etag']!r}")
+            got = hit(path=engine, accepts=None, deployed=copies, retained=[engine],
+                      ask={"If-None-Match": f'"retained:{engine}"'})
+            check(problems, f"{engine}, copies alone: nor is a browser that holds the earlier one told to keep it",
                   served(got, "asset:" + gz, "gzip"), said(got))
             # Nor has one with no 404 page, which answers with its root page.
             got = hit(path=asked, accepts=None, deployed=copies, bare="root")
@@ -686,10 +724,10 @@ def main(argv: list[str] | None = None) -> int:
             got = hit(path=asked, accepts="gzip", deployed=[br], bare="root")
             check(problems, f"{engine}: and with no copy to send, that deployment's answer stands",
                   got["body"] == "asset:/" and got["contentEncoding"] is None, said(got))
-            # An asset layer that fails has not said the engine is missing:
-            # its answer goes out as it is, and is not one to keep.
-            got = hit(path=asked, accepts=None, deployed=copies, bare="down")
-            check(problems, f"{engine}: a failing asset layer's answer is passed on, not replaced",
+            # An asset layer that fails has sent no copy: what it says of the
+            # file goes out as it is, and is not an answer to keep.
+            got = hit(path=asked, accepts=None, deployed=[br], bare="down")
+            check(problems, f"{engine}: a failing asset layer's answer is passed on",
                   got["status"] == 503 and got["contentEncoding"] is None
                   and "immutable" not in (got["cacheControl"] or ""), said(got) + f" {got['cacheControl']!r}")
             # A 404 is no file, with a page or without one.
@@ -697,7 +735,7 @@ def main(argv: list[str] | None = None) -> int:
             check(problems, f"{engine}: a bare 404 is not a copy of the engine",
                   got["status"] == 404 and got["contentEncoding"] is None, said(got))
             got = hit(path=asked, accepts=None, deployed=[], bare=True)
-            check(problems, f"{engine}: nor its last resort",
+            check(problems, f"{engine}: to a request for no encoding either",
                   got["status"] == 404 and got["contentEncoding"] is None, said(got))
             got = hit(path=asked, accepts="gzip", deployed=[br], bare=True)
             check(problems, f"{engine}: nor is a bare 404 where the gzip copy would be",
@@ -712,7 +750,7 @@ def main(argv: list[str] | None = None) -> int:
               got["body"] == "asset:" + script and got["contentEncoding"] is None,
               f"got {got['body']!r} {got['contentEncoding']!r}")
         got = hit(path=script + "?v=abc", accepts=None, deployed=[script + ".gz"])
-        check(problems, "nor is one its last resort", got["status"] == 404 and got["contentEncoding"] is None,
+        check(problems, "nor is one sent in a missing script's place", got["status"] == 404 and got["contentEncoding"] is None,
               f"got {got['status']} {got['contentEncoding']!r}")
         check(problems, "and a versioned script that is not there is asked for again",
               "immutable" not in (got["cacheControl"] or "") and "must-revalidate" in (got["cacheControl"] or ""),
