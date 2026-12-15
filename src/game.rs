@@ -1926,6 +1926,7 @@ type WonderEffectsByPlayer =
     crate::fast_map::FastMap<usize, crate::fast_map::FastMap<crate::name::Name, f64>>;
 type NationalParksByPlayer = crate::fast_map::FastMap<usize, Vec<(u32, [Pos; 4])>>;
 type RegionalSlotsByPlayer = crate::fast_map::FastMap<usize, Arc<Vec<RegionalSlot>>>;
+type TerritoryAccessByClass = crate::fast_map::FastMap<(usize, u8), Arc<Vec<bool>>>;
 
 /// One active regional building of an empire and the ground it reaches, in
 /// the empire's city then building order. What it sends is still read per
@@ -2321,11 +2322,11 @@ pub struct QueryCache {
     /// cities asks it once per city of the same empire. Policy tracing
     /// bypasses it, as it does `worked_backlog`.
     production_backlog: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, (usize, usize)>>>,
-    // Territory access is a unit-level route predicate. Cache it by unit id
-    // while a route call runs, because the same access gates both local and
-    // cached planning steps.
-    unit_territory_access:
-        std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Arc<Vec<bool>>>>>,
+    // Territory access depends only on `(unit.owner, access_class)` (normal,
+    // ignores-closed-borders, or Rock Band), not on `unit.id`. Sharing one
+    // entry per equivalence class avoids rebuilding identical access tables
+    // for every unit of the same seat within a query scope.
+    unit_territory_access: std::cell::RefCell<Option<TerritoryAccessByClass>>,
     // Four empire-wide derivations that callers reach for one city at a
     // time. Each is keyed by player, because that is the scope it is
     // computed over, not the scope it is read at.
@@ -3178,6 +3179,11 @@ trait MovementFloodOutput<V> {
 
     fn reserve_reached(&mut self, count: usize);
     fn push_reached(&mut self, pos: Pos, value: V);
+
+    #[inline]
+    fn push_reached_indexed(&mut self, _index: usize, pos: Pos, value: V) {
+        self.push_reached(pos, value);
+    }
 }
 
 impl<V> MovementFloodOutput<V> for BTreeMap<Pos, V> {
@@ -3314,6 +3320,9 @@ struct RouteScratch {
     /// Negative infinity until reached. A spent arrival has a real score
     /// of zero, and may still get a better route later in the same flood.
     movement_score: Vec<f64>,
+    /// Highest movement score already expanded from each tile in this flood,
+    /// kept alongside `movement_score` and reset in the same touched pass.
+    movement_expanded: Vec<f64>,
     /// The formation and board stay fixed throughout one movement flood.
     /// An arrival can improve a tile repeatedly; its ZOC answer cannot.
     /// Reset with `movement_touched` before the next flood, even for another
@@ -12352,22 +12361,50 @@ impl Game {
     }
 
     fn unit_territory_access(&self, unit: &Unit) -> Arc<Vec<bool>> {
+        let key = (unit.owner, self.unit_territory_access_class(unit));
         if let Some(access) = self
             .query_memo
             .unit_territory_access
             .borrow()
             .as_ref()
-            .and_then(|memo| memo.get(&unit.id))
+            .and_then(|memo| memo.get(&key))
         {
             return access.clone();
         }
-        let access: Arc<Vec<bool>> = Arc::new(
-            (0..self.players.len())
-                .map(|owner| self.unit_has_territory_access(unit, owner))
-                .collect(),
-        );
+        let n = self.players.len();
+        let access: Arc<Vec<bool>> = match key.1 {
+            // Non-Rock-Band units that ignore closed borders can enter every
+            // player's territory unconditionally.
+            1 => Arc::new(vec![true; n]),
+            2 => Arc::new(
+                (0..n)
+                    .map(|owner| {
+                        owner == unit.owner || !self.bars_foreign_rock_bands(owner, unit.owner)
+                    })
+                    .collect(),
+            ),
+            _ => {
+                let war_mask = self.war_mask_for(unit.owner);
+                Arc::new(
+                    (0..n)
+                        .map(|owner| {
+                            owner == unit.owner
+                                || match war_mask {
+                                    Some(mask) => (mask & (1u64 << owner)) != 0,
+                                    None => self.is_at_war(unit.owner, owner),
+                                }
+                                || self.has_open_borders(unit.owner, owner)
+                        })
+                        .collect(),
+                )
+            }
+        };
+        #[cfg(debug_assertions)]
+        for (owner, &ok) in access.iter().enumerate() {
+            debug_assert_eq!(ok, self.unit_has_territory_access(unit, owner));
+        }
         if let Some(memo) = self.query_memo.unit_territory_access.borrow_mut().as_mut() {
-            memo.insert(unit.id, access.clone());
+            memo.insert(key, access.clone());
         }
         access
     }

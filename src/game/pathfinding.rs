@@ -39,8 +39,26 @@ struct ZoneCacheKey {
 struct CachedZoneEntry {
     key: ZoneCacheKey,
     traversable: Vec<u8>,
-    slot: Vec<u32>,
+    slot: Arc<Vec<u32>>,
     zones: Arc<Vec<u32>>,
+}
+
+struct FloodRegionScratch {
+    gen: u32,
+    seen_gen: Vec<u32>,
+    touched: Vec<u32>,
+    edge: Vec<u32>,
+}
+
+impl FloodRegionScratch {
+    const fn new() -> Self {
+        Self {
+            gen: 0,
+            seen_gen: Vec::new(),
+            touched: Vec::new(),
+            edge: Vec::new(),
+        }
+    }
 }
 
 #[inline]
@@ -61,6 +79,8 @@ const ZONE_CACHE_CAPACITY: usize = 32;
 
 thread_local! {
     static ZONE_CACHE: RefCell<Vec<CachedZoneEntry>> = const { RefCell::new(Vec::new()) };
+    static FLOOD_REGION_SCRATCH: RefCell<FloodRegionScratch> =
+        const { RefCell::new(FloodRegionScratch::new()) };
 }
 
 mod hidden_routes;
@@ -157,6 +177,11 @@ impl Game {
     /// minimum. The returned step is still validated against the current
     /// turn by the caller's normal Move action.
     pub fn route_step(&self, uid: u32, to: Pos, stop_range: i32) -> Option<Pos> {
+        self.route_step_and_len(uid, to, stop_range)
+            .map(|(step, _)| step)
+    }
+
+    fn route_step_and_len(&self, uid: u32, to: Pos, stop_range: i32) -> Option<(Pos, usize)> {
         let unit = self.units.get(&uid)?;
         let start = unit.pos;
         let range = stop_range.max(0);
@@ -176,15 +201,15 @@ impl Game {
         // still dropping paths after a map write, turn change, or city-count
         // change.
         self.refresh_routing_cache_stamp();
-        let has_path = {
+        let cached_idx = {
             let routing = self.routing.borrow();
             routing
                 .paths
                 .iter()
-                .any(|route| route.unit == uid && route.target == to && route.range == range)
+                .position(|route| route.unit == uid && route.target == to && route.range == range)
         };
         let mut cached_access = None;
-        if has_path {
+        if let Some(route_idx) = cached_idx {
             let territory_access = self.unit_territory_access(unit);
             if range == 0
                 && self
@@ -194,27 +219,34 @@ impl Game {
                 return None;
             }
             let access_key = self.route_access_key(unit, territory_access.as_slice());
-            let cached_step = {
-                let routing = self.routing.borrow();
-                routing
-                    .paths
-                    .iter()
-                    .find(|route| {
-                        route.unit == unit.id
-                            && route.target == to
-                            && route.range == range
-                            && route.access_key == access_key
-                    })
-                    .and_then(|route| {
-                        route
-                            .path
-                            .iter()
-                            .position(|position| *position == start)
-                            .and_then(|index| route.path.get(index + 1).copied())
-                    })
-            };
-            if let Some(step) = cached_step.filter(|next| self.can_enter(unit.id, start, *next)) {
-                return Some(step);
+            let cached_step =
+                {
+                    let routing = self.routing.borrow();
+                    routing
+                        .paths
+                        .get(route_idx)
+                        .filter(|route| {
+                            route.unit == unit.id
+                                && route.target == to
+                                && route.range == range
+                                && route.access_key == access_key
+                        })
+                        .and_then(|route| {
+                            route
+                                .path
+                                .iter()
+                                .position(|position| *position == start)
+                                .and_then(|index| {
+                                    route.path.get(index + 1).copied().map(|step| {
+                                        (step, route.path.len().saturating_sub(index + 1))
+                                    })
+                                })
+                        })
+                };
+            if let Some((step, remaining)) =
+                cached_step.filter(|(next, _)| self.can_enter(unit.id, start, *next))
+            {
+                return Some((step, remaining));
             }
             cached_access = Some((territory_access, access_key));
         }
@@ -283,11 +315,20 @@ impl Game {
         let city_slots = self.city_by_pos.slots().as_slice();
         let any_territory_denied = territory_access.iter().any(|&ok| !ok);
         // Every tile queued is measured against `to`. On a globe whose shared
-        // table already holds the target's row, that is one read a tile.
+        // table already holds the target's row, that is one read a tile; on a
+        // planar cylinder map, hoist the width so the inner loop skips
+        // topology dispatch on every edge.
         let toward = self
             .map
             .sphere()
             .and_then(|sphere| sphere.cached_row_to(to));
+        let flat_cylinder_width = (toward.is_none()
+            && self.map.sphere().is_none()
+            && self.map.topology == crate::world::Topology::Cylinder)
+            .then_some(self.map.width);
+        let flat_rectangle = toward.is_none()
+            && self.map.sphere().is_none()
+            && self.map.topology == crate::world::Topology::Rectangle;
         while let Some((estimate, traveled, cur_index)) = scratch.astar_frontier.pop() {
             // The start is queued under the caller's own position; every
             // other entry is a tile the grid handed out.
@@ -357,10 +398,16 @@ impl Game {
                 }
                 scratch.distance[index] = next_distance;
                 scratch.parent[index] = cur_index as u32;
-                let to_go = toward
-                    .as_ref()
-                    .and_then(|row| row.distance_from(n))
-                    .unwrap_or_else(|| self.wdist(n, to));
+                let to_go = if let Some(width) = flat_cylinder_width {
+                    crate::hex::wdistance(n, to, width)
+                } else if flat_rectangle {
+                    crate::hex::distance(n, to)
+                } else {
+                    toward
+                        .as_ref()
+                        .and_then(|row| row.distance_from(n))
+                        .unwrap_or_else(|| self.wdist(n, to))
+                };
                 let estimate = next_distance + (to_go - range).max(0);
                 scratch.astar_frontier.push(estimate, next_distance, index);
             }
@@ -377,6 +424,7 @@ impl Game {
         }
         scratch.path.reverse();
         let step = *scratch.path.get(1)?;
+        let remaining = scratch.path.len().saturating_sub(1);
         let mut routing = self.routing.borrow_mut();
         routing.paths.retain(|route| route.unit != uid);
         routing.paths.push(PlannedRoute {
@@ -386,7 +434,7 @@ impl Game {
             access_key,
             path: std::mem::take(&mut scratch.path),
         });
-        Some(step)
+        Some((step, remaining))
     }
 
     /// Exact number of hex steps in the deterministic long-range route used by
@@ -402,26 +450,7 @@ impl Game {
         if self.wdist_capped(start, to, range) <= range {
             return Some(0);
         }
-        self.route_step(uid, to, range)?;
-        let territory_access = self.unit_territory_access(unit);
-        let access_key = self.route_access_key(unit, territory_access.as_slice());
-        self.routing
-            .borrow()
-            .paths
-            .iter()
-            .find(|route| {
-                route.unit == uid
-                    && route.target == to
-                    && route.range == range
-                    && route.access_key == access_key
-            })
-            .and_then(|route| {
-                route
-                    .path
-                    .iter()
-                    .position(|position| *position == start)
-                    .map(|index| route.path.len().saturating_sub(index + 1))
-            })
+        self.route_step_and_len(uid, to, range).map(|(_, len)| len)
     }
 
     /// The whole walk behind [`Game::route_step`], with the turn each tile is
@@ -877,31 +906,28 @@ impl Game {
         let unit = &self.units[&uid];
         let max_moves = self.unit_max_moves_for(unit);
         let terms = self.step_terms(unit);
+        let tables = movement::movement_tables(&self.rules);
         let position = self.step_on_tile(unit);
         let mut allowance = self.flood_allowance_for(unit);
         let zoc = self.formation_zoc_test(uid);
         const UNSEEN: f64 = f64::NEG_INFINITY;
         let tile_count = self.map.tiles.len();
-        thread_local! {
-            static MOVEMENT_EXPANDED: std::cell::RefCell<Vec<f64>> =
-                const { std::cell::RefCell::new(Vec::new()) };
-        }
-        let mut expanded = MOVEMENT_EXPANDED.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-        if expanded.len() < tile_count {
-            expanded.resize(tile_count, UNSEEN);
-        }
         let mut scratch = self.route_scratch.borrow_mut();
         if scratch.movement_score.len() < tile_count {
             scratch.movement_score.resize(tile_count, UNSEEN);
+            scratch.movement_expanded.resize(tile_count, UNSEEN);
             scratch.movement_zoc.resize(tile_count, None);
         }
-        let touched = scratch.movement_touched.len();
-        for index in 0..touched {
-            let slot = scratch.movement_touched[index];
-            scratch.movement_score[slot] = UNSEEN;
-            scratch.movement_zoc[slot] = None;
+        if !scratch.movement_touched.is_empty() {
+            let touched = scratch.movement_touched.len();
+            for index in 0..touched {
+                let slot = scratch.movement_touched[index];
+                scratch.movement_score[slot] = UNSEEN;
+                scratch.movement_expanded[slot] = UNSEEN;
+                scratch.movement_zoc[slot] = None;
+            }
+            scratch.movement_touched.clear();
         }
-        scratch.movement_touched.clear();
         scratch.movement_frontier.clear();
         let start_index =
             self.map.tiles.index_of(start).unwrap_or_else(|| {
@@ -918,13 +944,14 @@ impl Game {
             // A tile improved twice can sit on the LIFO stack twice; once it
             // has been expanded at `rem`, any older duplicate entry pops with
             // the same score and cannot improve any neighbor.
-            if expanded[cur_index] >= rem {
+            if scratch.movement_expanded[cur_index] >= rem {
                 continue;
             }
-            expanded[cur_index] = rem;
+            scratch.movement_expanded[cur_index] = rem;
             let cur_tile = &map_tiles[cur_index];
             debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
             let source = position(cur_tile);
+            let source_is_water = tables.is_water(cur_tile);
             let fresh = cur_index == start_index && rem >= max_moves;
             let neighbors = self.map.neighbor_indices(cur_index);
             for &neighbor_index in neighbors.as_slice() {
@@ -936,7 +963,14 @@ impl Game {
                 }
                 let dest_tile = &map_tiles[index];
                 let destination = position(dest_tile);
-                let cost = self.price_step(unit, &terms, source, destination);
+                let cost = self.price_step_with_tables(
+                    unit,
+                    &terms,
+                    tables,
+                    source,
+                    source_is_water,
+                    destination,
+                );
                 if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
                     continue;
                 }
@@ -1010,7 +1044,6 @@ impl Game {
         }
         output.reserve_reached(scratch.movement_touched.len());
         for &index in &scratch.movement_touched {
-            expanded[index] = UNSEEN;
             let value = if index == start_index {
                 V::start(moves)
             } else {
@@ -1021,14 +1054,8 @@ impl Game {
                     scratch.movement_zoc[index] == Some(true),
                 )
             };
-            output.push_reached(map_tiles[index].pos, value);
+            output.push_reached_indexed(index, map_tiles[index].pos, value);
         }
-        MOVEMENT_EXPANDED.with(|cell| {
-            let mut slot = cell.borrow_mut();
-            if expanded.capacity() > slot.capacity() {
-                *slot = expanded;
-            }
-        });
     }
 
     #[cfg(test)]
@@ -1323,6 +1350,10 @@ impl Game {
         let Some((start, moves)) = self.fresh_turn_approach(uid) else {
             return;
         };
+        let unit = &self.units[&uid];
+        let spec = &self.rules.units[unit.kind];
+        let war_mask = self.war_mask_for(unit.owner);
+        let has_gp_plots = !self.great_person_plots.is_empty();
         let _memo = self.query_memo();
         self.relax_movement_indexed_into(
             uid,
@@ -1332,7 +1363,10 @@ impl Game {
             |_, _| {},
             &mut StrikeStands {
                 game: self,
-                uid,
+                unit,
+                spec,
+                war_mask,
+                has_gp_plots,
                 start,
                 stands,
             },
@@ -1353,10 +1387,16 @@ impl Game {
         let Some((start, moves)) = self.fresh_turn_approach(uid) else {
             return (Vec::new(), vec![unit.pos]);
         };
+        let spec = &self.rules.units[unit.kind];
+        let war_mask = self.war_mask_for(unit.owner);
+        let has_gp_plots = !self.great_person_plots.is_empty();
         let _memo = self.query_memo();
         let mut sink = ApproachWithFloodSink {
             game: self,
-            uid,
+            unit,
+            spec,
+            war_mask,
+            has_gp_plots,
             start,
             stops: Vec::new(),
             relaxed: Vec::new(),
@@ -1377,7 +1417,7 @@ impl Game {
     /// `None` when it cannot move at all (no movement, or locked in place).
     fn fresh_turn_approach(&self, uid: u32) -> Option<(Pos, f64)> {
         let unit = self.units.get(&uid)?;
-        let (start, moves) = (unit.pos, self.unit_max_moves(uid));
+        let (start, moves) = (unit.pos, self.unit_max_moves_for(unit));
         (moves > 0.0 && !self.formation_movement_locked_on_a_fresh_turn(uid))
             .then_some((start, moves))
     }
@@ -1385,10 +1425,17 @@ impl Game {
     /// The flood both of the above run, once each has settled where the unit
     /// starts and with how much movement.
     fn approach_arrivals_with(&self, uid: u32, start: Pos, moves: f64) -> Vec<(Pos, f64)> {
+        let unit = &self.units[&uid];
+        let spec = &self.rules.units[unit.kind];
+        let war_mask = self.war_mask_for(unit.owner);
+        let has_gp_plots = !self.great_person_plots.is_empty();
         let _memo = self.query_memo();
         let mut sink = ApproachStopsSink {
             game: self,
-            uid,
+            unit,
+            spec,
+            war_mask,
+            has_gp_plots,
             start,
             stops: Vec::new(),
         };
@@ -1614,9 +1661,10 @@ impl Game {
 
     /// [`Self::reachable`]'s answer from `flow`'s flood `best`, kept.
     fn keep_stops(&self, uid: u32, start: Pos, best: Vec<(Pos, f64)>) -> Vec<Pos> {
-        let region = self.flood_region(start, best.iter().map(|(pos, _)| *pos));
+        let (region, occupants) =
+            self.flood_region_and_occupants(start, best.iter().map(|(pos, _)| *pos));
         let stops = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
-        let entry = self.kept_flood(uid, &stops, region);
+        let entry = self.kept_flood_with_occupants(uid, &stops, region, occupants);
         self.keep_flood(uid, KeptFloodKind::Stops, entry);
         stops
     }
@@ -1637,8 +1685,23 @@ impl Game {
     }
 
     fn stops_in(&self, uid: u32, start: Pos, tiles: impl Iterator<Item = Pos>) -> Vec<Pos> {
+        let Some(u) = self.units.get(&uid) else {
+            return Vec::new();
+        };
+        let spec = &self.rules.units[u.kind];
+        let war_mask = self.war_mask_for(u.owner);
+        let has_gp_plots = !self.great_person_plots.is_empty();
+        let grid = &self.map.tiles;
         tiles
-            .filter(|p| *p != start && self.can_stop(uid, *p))
+            .filter(|&p| {
+                p != start
+                    && match grid.index_of(p) {
+                        Some(index) => {
+                            self.can_stop_indexed_for(u, spec, war_mask, has_gp_plots, index, p)
+                        }
+                        None => self.can_stop(uid, p),
+                    }
+            })
             .collect()
     }
 
@@ -1682,8 +1745,8 @@ impl Game {
             return reach;
         }
         let reach = self.threat_reach_flood(uid, start);
-        let region = self.flood_region(start, reach.iter().copied());
-        let entry = self.kept_flood(uid, &reach, region);
+        let (region, occupants) = self.flood_region_and_occupants(start, reach.iter().copied());
+        let entry = self.kept_flood_with_occupants(uid, &reach, region, occupants);
         self.keep_flood(uid, KeptFloodKind::Threat, entry);
         reach
     }
@@ -1752,46 +1815,112 @@ impl Game {
 
     /// The flood reads two rings around every tile it relaxed, including
     /// tiles the mover cannot stop on. Only the first ring needs a worklist.
-    fn flood_region(&self, start: Pos, flooded: impl Iterator<Item = Pos> + Clone) -> Box<[Pos]> {
+    #[cfg(test)]
+    fn flood_region(&self, start: Pos, flooded: impl Iterator<Item = Pos>) -> Box<[Pos]> {
+        self.flood_region_and_occupants(start, flooded).0
+    }
+
+    /// The flood reads two rings around every tile it relaxed, including
+    /// tiles the mover cannot stop on. Only the first ring needs a worklist.
+    /// Uses generation-stamped TLS buffers to avoid per-call bitset and edge
+    /// allocations, and collects region occupants by tile index in the same
+    /// ascending-index pass.
+    fn flood_region_and_occupants(
+        &self,
+        start: Pos,
+        flooded: impl Iterator<Item = Pos>,
+    ) -> (Box<[Pos]>, Vec<Arc<Unit>>) {
         let tiles = &self.map.tiles;
-        let mut region = TileBits::with_capacity(tiles.len());
-        let reached = std::iter::once(start).chain(flooded);
-        for position in reached.clone() {
-            if let Some(index) = tiles.index_of(position) {
-                region.insert(index);
+        let tiles_slice = tiles.values().as_slice();
+        let len = tiles_slice.len();
+        FLOOD_REGION_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.seen_gen.len() < len {
+                scratch.seen_gen.resize(len, 0);
             }
-        }
-        let mut edge = Vec::with_capacity(reached.size_hint().0);
-        let mut visit = |index| {
-            if !region.contains(index) {
-                region.insert(index);
-                edge.push(index);
+            scratch.gen = scratch.gen.wrapping_add(1);
+            if scratch.gen == 0 {
+                scratch.seen_gen.fill(0);
+                scratch.gen = 1;
             }
-        };
-        for position in reached {
-            if let Some(index) = tiles.index_of(position) {
-                for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                    visit(neighbor as usize);
+            let cur_gen = scratch.gen;
+            scratch.touched.clear();
+            scratch.edge.clear();
+            let FloodRegionScratch {
+                seen_gen,
+                touched,
+                edge,
+                ..
+            } = &mut *scratch;
+            let mut off_grid = Vec::new();
+            for position in std::iter::once(start).chain(flooded) {
+                if let Some(index) = tiles.index_of(position) {
+                    if seen_gen[index] != cur_gen {
+                        seen_gen[index] = cur_gen;
+                        touched.push(index as u32);
+                    }
+                } else {
+                    off_grid.push(position);
                 }
-            } else {
-                // A position outside a hand-built grid can still border it.
-                for neighbor in self.nbrs(position) {
-                    if let Some(index) = tiles.index_of(neighbor) {
-                        visit(index);
+            }
+            let base_len = touched.len();
+            for i in 0..base_len {
+                let index = touched[i] as usize;
+                for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                    let nb = neighbor as usize;
+                    if seen_gen[nb] != cur_gen {
+                        seen_gen[nb] = cur_gen;
+                        touched.push(neighbor);
+                        edge.push(neighbor);
                     }
                 }
             }
-        }
-        for index in edge {
-            for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                region.insert(neighbor as usize);
+            for position in off_grid {
+                // A position outside a hand-built grid can still border it.
+                for neighbor in self.nbrs(position) {
+                    if let Some(nb) = tiles.index_of(neighbor) {
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(nb as u32);
+                            edge.push(nb as u32);
+                        }
+                    }
+                }
             }
-        }
-        tiles.positions(&region).collect()
+            for &edge_idx in edge.iter() {
+                let index = edge_idx as usize;
+                for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                    let nb = neighbor as usize;
+                    if seen_gen[nb] != cur_gen {
+                        seen_gen[nb] = cur_gen;
+                        touched.push(neighbor);
+                    }
+                }
+            }
+            touched.sort_unstable();
+            let mut region = Vec::with_capacity(touched.len());
+            let mut occupants = Vec::new();
+            for &idx_u32 in touched.iter() {
+                let idx = idx_u32 as usize;
+                region.push(tiles_slice[idx].pos);
+                for id in self.occ.get_index(idx) {
+                    if let Some(u) = self.units.get_shared(id) {
+                        occupants.push(Arc::clone(u));
+                    }
+                }
+            }
+            (region.into_boxed_slice(), occupants)
+        })
     }
 
     /// Keep the answer and every unit the flood read (see `KeptThreatReach`).
-    fn kept_flood(&self, uid: u32, answer: &[Pos], region: Box<[Pos]>) -> Option<KeptThreatReach> {
+    fn kept_flood_with_occupants(
+        &self,
+        uid: u32,
+        answer: &[Pos],
+        region: Box<[Pos]>,
+        occupants: Vec<Arc<Unit>>,
+    ) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
         let mut movers = vec![Arc::clone(mover)];
         if let Some(peer) = mover
@@ -1800,11 +1929,6 @@ impl Game {
         {
             movers.push(Arc::clone(peer));
         }
-        let occupants = region
-            .iter()
-            .flat_map(|position| self.unit_ids_at(*position))
-            .filter_map(|id| self.units.get_shared(id).map(Arc::clone))
-            .collect();
         Some(KeptThreatReach {
             reach: Arc::from(answer),
             units_epoch: self.units.vision_epoch(),
@@ -2077,12 +2201,7 @@ impl Game {
     fn routing_traversable(&self, class: TraversalClass) -> Vec<u8> {
         let city_slots = self.city_by_pos.slots().as_slice();
         let tiles = self.map.tiles.values().as_slice();
-        let tables = movement::movement_tables(&self.rules);
-        let mut out = Vec::with_capacity(tiles.len());
-        for (index, tile) in tiles.iter().enumerate() {
-            out.push(tables.can_traverse_indexed(class, index, tile, city_slots) as u8);
-        }
-        out
+        movement::movement_tables(&self.rules).fill_traversable_slice(class, tiles, city_slots)
     }
 
     /// Cached region labeling for dense maps with exact byte-for-byte
@@ -2093,7 +2212,8 @@ impl Game {
         if !self.map.tiles.is_complete_dense() {
             return Arc::new(self.label_routing_zones(traversable));
         }
-        let slot = self.map.tiles.slot_slice();
+        let slot_arc = self.map.tiles.slot_arc();
+        let slot = slot_arc.as_slice();
         let key = ZoneCacheKey {
             topology: self.map.topology,
             width: self.map.width,
@@ -2104,7 +2224,9 @@ impl Game {
         if let Some(hit) = ZONE_CACHE.with(|cell| {
             let mut cache = cell.borrow_mut();
             if let Some(pos) = cache.iter().position(|e| {
-                e.key == key && e.traversable.as_slice() == traversable && e.slot.as_slice() == slot
+                e.key == key
+                    && (Arc::ptr_eq(&e.slot, slot_arc) || e.slot.as_slice() == slot)
+                    && e.traversable.as_slice() == traversable
             }) {
                 let zones = Arc::clone(&cache[pos].zones);
                 if pos > 0 {
@@ -2127,7 +2249,7 @@ impl Game {
                 CachedZoneEntry {
                     key,
                     traversable: traversable.to_vec(),
-                    slot: slot.to_vec(),
+                    slot: Arc::clone(slot_arc),
                     zones: Arc::clone(&zones),
                 },
             );
@@ -2429,7 +2551,10 @@ impl Game {
 /// zone of control still keeps its remaining movement for a blow.
 struct StrikeStands<'a> {
     game: &'a Game,
-    uid: u32,
+    unit: &'a Unit,
+    spec: &'a crate::rules::UnitSpec,
+    war_mask: Option<u64>,
+    has_gp_plots: bool,
     start: Pos,
     stands: &'a mut Vec<(Pos, f64)>,
 }
@@ -2442,7 +2567,24 @@ impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
     }
 
     fn push_reached(&mut self, pos: Pos, (kept, _): (f64, bool)) {
-        if pos != self.start && kept > 0.0 && self.game.can_stop(self.uid, pos) {
+        if pos != self.start && kept > 0.0 && self.game.can_stop(self.unit.id, pos) {
+            self.stands.push((pos, kept));
+        }
+    }
+
+    #[inline]
+    fn push_reached_indexed(&mut self, index: usize, pos: Pos, (kept, _): (f64, bool)) {
+        if pos != self.start
+            && kept > 0.0
+            && self.game.can_stop_indexed_for(
+                self.unit,
+                self.spec,
+                self.war_mask,
+                self.has_gp_plots,
+                index,
+                pos,
+            )
+        {
             self.stands.push((pos, kept));
         }
     }
@@ -2450,7 +2592,10 @@ impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
 
 struct ApproachWithFloodSink<'a> {
     game: &'a Game,
-    uid: u32,
+    unit: &'a Unit,
+    spec: &'a crate::rules::UnitSpec,
+    war_mask: Option<u64>,
+    has_gp_plots: bool,
     start: Pos,
     stops: Vec<(Pos, f64)>,
     relaxed: Vec<Pos>,
@@ -2464,7 +2609,24 @@ impl MovementFloodOutput<(f64, bool)> for ApproachWithFloodSink<'_> {
 
     fn push_reached(&mut self, pos: Pos, (kept, _): (f64, bool)) {
         self.relaxed.push(pos);
-        if pos != self.start && self.game.can_stop(self.uid, pos) {
+        if pos != self.start && self.game.can_stop(self.unit.id, pos) {
+            self.stops.push((pos, kept));
+        }
+    }
+
+    #[inline]
+    fn push_reached_indexed(&mut self, index: usize, pos: Pos, (kept, _): (f64, bool)) {
+        self.relaxed.push(pos);
+        if pos != self.start
+            && self.game.can_stop_indexed_for(
+                self.unit,
+                self.spec,
+                self.war_mask,
+                self.has_gp_plots,
+                index,
+                pos,
+            )
+        {
             self.stops.push((pos, kept));
         }
     }
@@ -2472,7 +2634,10 @@ impl MovementFloodOutput<(f64, bool)> for ApproachWithFloodSink<'_> {
 
 struct ApproachStopsSink<'a> {
     game: &'a Game,
-    uid: u32,
+    unit: &'a Unit,
+    spec: &'a crate::rules::UnitSpec,
+    war_mask: Option<u64>,
+    has_gp_plots: bool,
     start: Pos,
     stops: Vec<(Pos, f64)>,
 }
@@ -2483,7 +2648,23 @@ impl MovementFloodOutput<(f64, bool)> for ApproachStopsSink<'_> {
     }
 
     fn push_reached(&mut self, pos: Pos, (kept, _): (f64, bool)) {
-        if pos != self.start && self.game.can_stop(self.uid, pos) {
+        if pos != self.start && self.game.can_stop(self.unit.id, pos) {
+            self.stops.push((pos, kept));
+        }
+    }
+
+    #[inline]
+    fn push_reached_indexed(&mut self, index: usize, pos: Pos, (kept, _): (f64, bool)) {
+        if pos != self.start
+            && self.game.can_stop_indexed_for(
+                self.unit,
+                self.spec,
+                self.war_mask,
+                self.has_gp_plots,
+                index,
+                pos,
+            )
+        {
             self.stops.push((pos, kept));
         }
     }
