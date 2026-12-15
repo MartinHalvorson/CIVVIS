@@ -77,7 +77,6 @@ impl SafeHealingTargets {
                     || (has_struck && self.struck_tiles.contains(&position))
             };
             let tiles_slice = g.map.tiles.values().as_slice();
-            let dense = g.map.tiles.is_complete_dense();
             let mut neutral_tiles = crate::fast_map::FastSet::default();
             neutral_tiles.reserve(tiles_slice.len().saturating_sub(covered.len()));
             let has_blocked = has_covered || has_struck;
@@ -112,7 +111,7 @@ impl SafeHealingTargets {
             };
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
                 let position = raw_tile.pos;
-                let aligned = dense || g.map.tiles.index_of(position) == Some(index);
+                let aligned = g.map.tiles.index_of(position) == Some(index);
                 let (tile, city_here) = if aligned {
                     (raw_tile, g.city_id_at_index(index))
                 } else {
@@ -530,13 +529,9 @@ impl BasicAi {
                         && g.suzerain_of(owner) == Some(pid))
             }
         };
-        let dense = g.map.tiles.is_complete_dense();
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
-            if dense && raw_tile.owner_city.is_none() {
-                continue;
-            }
             let position = raw_tile.pos;
-            let aligned = dense || g.map.tiles.index_of(position) == Some(index);
+            let aligned = g.map.tiles.index_of(position) == Some(index);
             if aligned && raw_tile.owner_city.is_none() {
                 continue;
             }
