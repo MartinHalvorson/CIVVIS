@@ -170,7 +170,32 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(code, update.BUILD)
         self.assertEqual(copy.head(), old)
         self.assertEqual((copy.play / "tools/civ6_hotseat.py").read_text(), FIX)
+        self.assertFalse(copy.patches.exists(), "dry-run must not write patch files to disk")
         self.assertTrue(any(f"would move {old[:8]} -> {new[:8]}" in line for line in said), said)
+
+    def test_dry_run_does_not_falsely_demand_build_for_python_only_local_changes(self) -> None:
+        copy = self.copy
+        copy.update()
+        copy.build()
+        (copy.play / "tools/civ6_hotseat.py").write_text(FIX)
+        copy.commit({"docs/notes.md": "more notes\n"}, "Docs")
+        code, said = copy.update(dry_run=True)
+        self.assertEqual(code, update.DONE, said)
+        self.assertFalse(copy.patches.exists())
+
+    def test_multiline_include_macros_are_detected_as_compiled_inputs(self) -> None:
+        copy = self.copy
+        rev = copy.commit({
+            "src/genes.rs": 'const L: &str = include_str!(\n    "../docs/gene_ledger.json"\n);\n'
+                            'const B: &[u8] = include_bytes!(\n    "../deploy/data.bin"\n);\n',
+            "deploy/data.bin": "abc",
+        }, "Multiline includes")
+        copy.run(copy.play, "fetch", "-q")
+        inputs = update.compiled_inputs(copy.play, rev)
+        self.assertIn("docs/gene_ledger.json", inputs)
+        self.assertIn("deploy/data.bin", inputs)
+        for path in ("tools/civvis_play_app.py", "tools/package_hotseat.py", "tools/hotseat_wait.py"):
+            self.assertIn(path, update.HOTSEAT_PATHS)
 
     def test_what_changed_puts_the_hotseat_first(self) -> None:
         copy = self.copy
