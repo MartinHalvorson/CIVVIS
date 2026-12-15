@@ -137,9 +137,17 @@ impl Game {
         // civilizations hung in setup, before turn one, because a third of the
         // camp target is placed there. A disk of radius 3 or 6 stays inside
         // the sphere's precomputed rings, so it is a table lookup either way.
-        let mut blocked: HashSet<Pos> = HashSet::new();
+        let tiles = self.map.tiles.values().as_slice();
+        let tile_count = tiles.len();
+        let mut blocked = TileBits::with_capacity(tile_count);
+        blocked.union_with(watched);
         for city in self.cities.values() {
-            blocked.extend(self.wdisk(city.pos, BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY - 1));
+            self.map
+                .for_each_disk(city.pos, BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY - 1, |pos| {
+                    if let Some(idx) = self.map.tiles.index_of(pos) {
+                        blocked.insert(idx);
+                    }
+                });
         }
         // A civilization that has not founded yet is still a civilization. At
         // setup every major is a Settler standing on the plot that becomes its
@@ -149,13 +157,27 @@ impl Game {
         // sight, and opening camps duly landed three tiles off them. A Settler
         // in the field is a city that has not happened yet, and it clears the
         // same four tiles.
+        let settler = crate::name!("settler");
         for unit in self.units.values() {
-            if unit.kind == "settler" && !self.players[unit.owner].is_barbarian {
-                blocked.extend(self.wdisk(unit.pos, BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY - 1));
+            if unit.kind == settler && !self.players[unit.owner].is_barbarian {
+                self.map
+                    .for_each_disk(unit.pos, BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY - 1, |pos| {
+                        if let Some(idx) = self.map.tiles.index_of(pos) {
+                            blocked.insert(idx);
+                        }
+                    });
             }
         }
-        for camp in self.barb_camps.keys() {
-            blocked.extend(self.wdisk(*camp, BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP - 1));
+        for &camp in self.barb_camps.keys() {
+            self.map.for_each_disk(
+                camp,
+                BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP - 1,
+                |pos| {
+                    if let Some(idx) = self.map.tiles.index_of(pos) {
+                        blocked.insert(idx);
+                    }
+                },
+            );
         }
         // And the rule that decides where a camp may be at all: nowhere any
         // non-Barbarian unit or city is looking. A camp is seated in the fog
@@ -165,22 +187,56 @@ impl Game {
         // world's camp count honest as the map fills — Civ VI seats fewer
         // camps late not because it wants to but because there is less dark
         // ground left to seat them on.
+        let flags = super::player_view::TerrainFlagsTable::get(&self.rules);
+        let terrain_flags = &flags.terrain_flags;
+        let impassable_feature = &flags.impassable_feature;
         let mut cands: Vec<Pos> = Vec::new();
-        for (pos, t) in &self.map.tiles {
-            if self.rules.is_water(t) || !self.rules.is_passable(t) {
-                continue;
+        for (w_idx, &b_word) in blocked.words().iter().enumerate() {
+            let base = w_idx << 6;
+            if base >= tile_count {
+                break;
             }
-            if t.owner_city.is_some()
-                || t.improvement.is_some()
-                || self.city_at(*pos).is_some()
-                || !self.unit_ids_at(*pos).is_empty()
-            {
-                continue;
+            let mut open = !b_word;
+            if base + 64 > tile_count {
+                open &= (1u64 << (tile_count - base)) - 1;
             }
-            if blocked.contains(pos) || self.sees(watched, *pos) {
-                continue;
+            while open != 0 {
+                let tz = open.trailing_zeros() as usize;
+                open &= open - 1;
+                let idx = base + tz;
+                let t = &tiles[idx];
+                if t.owner_city.is_some()
+                    || t.improvement.is_some()
+                    || self.city_by_pos.get_index(idx).is_some()
+                    || !self.occ.get_index(idx).is_empty()
+                {
+                    continue;
+                }
+                let tf = terrain_flags
+                    .get(t.terrain.id() as usize)
+                    .copied()
+                    .unwrap_or(0);
+                if (tf & super::player_view::VIEW_T_WATER) != 0 {
+                    continue;
+                }
+                if t.feature.is_some_and(|f| {
+                    impassable_feature
+                        .get(f.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                }) {
+                    continue;
+                }
+                let passable = if (tf & super::player_view::VIEW_T_UNKNOWN) != 0 {
+                    t.assumed_traversable
+                } else {
+                    (tf & super::player_view::VIEW_T_PASSABLE) != 0
+                };
+                if !passable {
+                    continue;
+                }
+                cands.push(t.pos);
             }
-            cands.push(*pos);
         }
         if cands.is_empty() {
             return;

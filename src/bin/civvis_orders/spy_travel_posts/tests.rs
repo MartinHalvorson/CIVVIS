@@ -9,11 +9,12 @@ const DEPARTING: i64 = 12517418;
 const SEAT: usize = 4;
 
 fn ledger(lines: &str) -> SpyLossLedger {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!("civvis-spy-post-{}-{stamp}", std::process::id()));
+    // Parallel tests can observe the very same wall-clock timestamp.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+    let path =
+        std::env::temp_dir().join(format!("civvis-spy-post-{}-{serial}", std::process::id()));
     std::fs::write(&path, lines).unwrap();
     let mut ledger = SpyLossLedger::default();
     ledger.refresh(&path);

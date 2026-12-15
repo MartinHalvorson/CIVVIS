@@ -212,7 +212,7 @@ fn the_bonus_pays_the_walk_and_earns_the_distance_from_home() {
     let (g, _scout, origin) = board(2);
     let near = g.wring(origin, 3)[0];
     let far = g.wring(origin, 6)[0];
-    let frontier: HashMap<Pos, i32> = [(near, 3), (far, 9)].into_iter().collect();
+    let frontier: crate::fast_map::FastMap<Pos, i32> = [(near, 3), (far, 9)].into_iter().collect();
     assert_eq!(
         BasicAi::charted_fog_bonus(&g, Some(&frontier), Some(origin), near),
         3 * CHARTED_OUTWARD_WEIGHT - 3 * CHARTED_WALK_STEP_PRICE

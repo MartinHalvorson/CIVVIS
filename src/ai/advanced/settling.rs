@@ -4316,7 +4316,20 @@ impl AdvancedAi {
         // from the same Settler.
         let mut walk_costs = SettlerWalkCosts::new();
         let mut decision_cache = SettlerDecisionCache::with_visible(Arc::clone(&visible));
-        let target = overseas_target.or(valid_target).or_else(|| {
+        let mut carried = overseas_target.or(valid_target);
+        if let Some(site) = carried.and_then(|target| {
+            self.revealed_alternative_to_fog(g, pid, uid, target, avoid, &mut decision_cache)
+        }) {
+            self.settler_targets.insert(uid, site);
+            self.settler_relaxed_targets.insert(uid, site);
+            self.settler_stalls.remove(&uid);
+            self.settler_closest.remove(&uid);
+            carried = Some(site);
+            think!(self.journal(), Expansion, Detail,
+                   "Settler switches to confirmed ground at {site:?}";
+                   "the fallback destination is still unseen and a nearby known site now passes the same checks"; site);
+        }
+        let target = carried.or_else(|| {
             if let Some(site) = self.air_resource_colony_settler_target(g, pid, uid, avoid) {
                 self.air_resource_colony_target = Some((uid, site));
                 self.settler_targets.insert(uid, site);

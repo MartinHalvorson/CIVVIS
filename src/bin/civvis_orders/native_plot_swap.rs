@@ -112,9 +112,14 @@ pub(super) fn choose(
         if city.pop > 6 || !stable(city, orders) {
             continue;
         }
+        let offered = city.swap_plots.as_deref();
+        if offered == Some(&[]) {
+            continue;
+        }
         let options = idle(city, snapshot, state, orders);
         for &(pos, from, new) in &options {
             if from == city.id
+                || offered.is_some_and(|plots| !plots.contains(&pos))
                 || options
                     .iter()
                     .any(|&(_, id, y)| id == city.id && covers(y, new))
