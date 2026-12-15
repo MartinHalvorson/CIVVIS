@@ -292,10 +292,11 @@ pub(super) const RING1_DIRS: [Pos; 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1,
 
 struct CachedHeightField {
     heights: HeightField,
-    rules: Arc<Rules>,
+    rules: std::sync::Weak<Rules>,
 }
 
 const UNIT_VISION_BUCKET_COUNT: usize = 8;
+const VIS_TLS_CACHE_SLOTS: usize = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct UnitVisionSig {
@@ -319,9 +320,8 @@ struct UnitBucketPair {
     next_way: u8,
 }
 
-#[derive(Default)]
 struct UnitVisionBucketCache {
-    rules: Option<Arc<Rules>>,
+    rules: std::sync::Weak<Rules>,
     seats: Vec<[UnitBucketPair; UNIT_VISION_BUCKET_COUNT]>,
 }
 
@@ -330,10 +330,10 @@ thread_local! {
     static NEWLY_EXPLORED_SCRATCH: std::cell::RefCell<Vec<(u32, Pos)>> = const { std::cell::RefCell::new(Vec::new()) };
     static NEWLY_EXPLORED_POS_SCRATCH: std::cell::RefCell<Vec<Pos>> = const { std::cell::RefCell::new(Vec::new()) };
     static IN_SIGHT_SCRATCH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
-    static HEIGHT_FIELD_SCRATCH: std::cell::RefCell<Option<CachedHeightField>> =
-        const { std::cell::RefCell::new(None) };
-    static UNIT_VISION_BUCKETS: std::cell::RefCell<UnitVisionBucketCache> =
-        std::cell::RefCell::new(UnitVisionBucketCache::default());
+    static HEIGHT_FIELD_SCRATCH: std::cell::RefCell<[Option<CachedHeightField>; VIS_TLS_CACHE_SLOTS]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
+    static UNIT_VISION_BUCKETS: std::cell::RefCell<[Option<UnitVisionBucketCache>; VIS_TLS_CACHE_SLOTS]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
     static UNIT_VISION_BUCKET_SCRATCH: std::cell::RefCell<[Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT]> =
         const {
             std::cell::RefCell::new([
@@ -541,9 +541,10 @@ impl Game {
     }
 
     /// Borrow a warm thread-local [`HeightField`] keyed on `(vision_geometry_stamp,
-    /// tile_count, rules)`. Reuses already-populated `sight`/`open`/`wooded` tables
-    /// across sweeps while the map's sight geometry has not moved, and retains their
-    /// backing allocations when geometry changes.
+    /// tile_count, rules)`. Uses a 4-slot MRU ring so alternating between an
+    /// authoritative board and a redacted decision view (`rules_with_unknown_terrain`)
+    /// keeps both `HeightField` tables warm without clearing and rebuilding on
+    /// every view transition.
     pub(super) fn with_tls_height_field<R>(
         &self,
         geometry_stamp: Option<u64>,
@@ -551,27 +552,55 @@ impl Game {
     ) -> R {
         let stamp = geometry_stamp.unwrap_or_else(|| self.vision_geometry_stamp());
         let tiles = self.map.tiles.len();
-        let mut cached = HEIGHT_FIELD_SCRATCH.with(|cell| cell.borrow_mut().take());
+        let rules_ptr = Arc::as_ptr(&self.rules);
+        let mut cached = HEIGHT_FIELD_SCRATCH.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            // 1. Exact `(stamp, tiles, rules)` match.
+            if let Some(idx) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|e| {
+                    e.heights.stamp == stamp
+                        && e.heights.tiles == tiles
+                        && std::ptr::eq(e.rules.as_ptr(), rules_ptr)
+                })
+            }) {
+                return slots[idx].take();
+            }
+            // 2. Same `rules` entry whose geometry moved — reuse its backing
+            //    vectors without evicting a different `Rules` variant.
+            if let Some(idx) = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|e| std::ptr::eq(e.rules.as_ptr(), rules_ptr))
+            }) {
+                return slots[idx].take();
+            }
+            // 3. If an empty slot remains, allocate a fresh entry so all live
+            //    `Rules` variants stay warm; otherwise recycle the LRU slot.
+            if slots.iter().any(Option::is_none) {
+                None
+            } else {
+                slots[VIS_TLS_CACHE_SLOTS - 1].take()
+            }
+        });
         match cached.as_mut() {
             Some(entry) => {
-                let valid = entry.heights.stamp == stamp
-                    && entry.heights.tiles == tiles
-                    && Arc::ptr_eq(&entry.rules, &self.rules);
+                let rules_same = std::ptr::eq(entry.rules.as_ptr(), rules_ptr);
+                let valid =
+                    entry.heights.stamp == stamp && entry.heights.tiles == tiles && rules_same;
                 if !valid {
                     entry.heights.stamp = stamp;
                     entry.heights.tiles = tiles;
                     entry.heights.sight.clear();
                     entry.heights.open.clear();
                     entry.heights.wooded.clear();
-                    if !Arc::ptr_eq(&entry.rules, &self.rules) {
-                        entry.rules = Arc::clone(&self.rules);
+                    if !rules_same {
+                        entry.rules = Arc::downgrade(&self.rules);
                     }
                 }
             }
             None => {
                 cached = Some(CachedHeightField {
                     heights: HeightField::for_map(stamp, tiles),
-                    rules: Arc::clone(&self.rules),
+                    rules: Arc::downgrade(&self.rules),
                 });
             }
         }
@@ -580,7 +609,14 @@ impl Game {
             fn drop(&mut self) {
                 if let Some(entry) = self.0.take() {
                     HEIGHT_FIELD_SCRATCH.with(|cell| {
-                        *cell.borrow_mut() = Some(entry);
+                        let mut slots = cell.borrow_mut();
+                        if let Some(empty) = slots.iter().position(Option::is_none) {
+                            slots[..=empty].rotate_right(1);
+                            slots[0] = Some(entry);
+                        } else {
+                            slots.rotate_right(1);
+                            slots[0] = Some(entry);
+                        }
                     });
                 }
             }
@@ -1848,17 +1884,26 @@ impl Game {
                 });
             }
             let tiles_len = tiles.len();
+            let rules_ptr = Arc::as_ptr(&self.rules);
             let mut missed_mask = 0u8;
             UNIT_VISION_BUCKETS.with(|cell| {
-                let mut bcache = cell.borrow_mut();
-                let rules_match = bcache
-                    .rules
-                    .as_ref()
-                    .is_some_and(|r| Arc::ptr_eq(r, &self.rules));
-                if !rules_match {
-                    bcache.rules = Some(Arc::clone(&self.rules));
-                    bcache.seats.clear();
-                }
+                let mut slots = cell.borrow_mut();
+                let bcache = if let Some(idx) = slots.iter().position(|s| {
+                    s.as_ref()
+                        .is_some_and(|c| std::ptr::eq(c.rules.as_ptr(), rules_ptr))
+                }) {
+                    if idx != 0 {
+                        slots[..=idx].rotate_right(1);
+                    }
+                    slots[0].as_mut().unwrap()
+                } else {
+                    slots.rotate_right(1);
+                    slots[0] = Some(UnitVisionBucketCache {
+                        rules: Arc::downgrade(&self.rules),
+                        seats: Vec::new(),
+                    });
+                    slots[0].as_mut().unwrap()
+                };
                 if bcache.seats.len() <= pid {
                     bcache.seats.resize_with(pid + 1, || {
                         std::array::from_fn(|_| UnitBucketPair::default())
@@ -1918,25 +1963,29 @@ impl Game {
                 }
                 drop(cache);
                 UNIT_VISION_BUCKETS.with(|cell| {
-                    let mut bcache = cell.borrow_mut();
-                    if bcache
-                        .rules
-                        .as_ref()
-                        .is_some_and(|r| Arc::ptr_eq(r, &self.rules))
-                        && pid < bcache.seats.len()
-                    {
-                        let seat_buckets = &mut bcache.seats[pid];
-                        for b in 0..UNIT_VISION_BUCKET_COUNT {
-                            if let Some(shared) = built[b].take() {
-                                let pair = &mut seat_buckets[b];
-                                let way = usize::from(pair.next_way & 1);
-                                pair.next_way ^= 1;
-                                let slot = &mut pair.ways[way];
-                                slot.stamp = stamp;
-                                slot.tiles_len = tiles_len;
-                                slot.sigs.clear();
-                                slot.sigs.extend_from_slice(&bucket_sigs[b]);
-                                slot.sight = Some(shared);
+                    let mut slots = cell.borrow_mut();
+                    if let Some(idx) = slots.iter().position(|s| {
+                        s.as_ref()
+                            .is_some_and(|c| std::ptr::eq(c.rules.as_ptr(), rules_ptr))
+                    }) {
+                        if idx != 0 {
+                            slots[..=idx].rotate_right(1);
+                        }
+                        let bcache = slots[0].as_mut().unwrap();
+                        if pid < bcache.seats.len() {
+                            let seat_buckets = &mut bcache.seats[pid];
+                            for b in 0..UNIT_VISION_BUCKET_COUNT {
+                                if let Some(shared) = built[b].take() {
+                                    let pair = &mut seat_buckets[b];
+                                    let way = usize::from(pair.next_way & 1);
+                                    pair.next_way ^= 1;
+                                    let slot = &mut pair.ways[way];
+                                    slot.stamp = stamp;
+                                    slot.tiles_len = tiles_len;
+                                    slot.sigs.clear();
+                                    slot.sigs.extend_from_slice(&bucket_sigs[b]);
+                                    slot.sight = Some(shared);
+                                }
                             }
                         }
                     }
@@ -2885,16 +2934,38 @@ impl Game {
         in_sight.clear();
         let mut changed: Vec<Unit> = Vec::new();
         let tiles = &self.map.tiles;
+        let width = self.map.width;
+        let height = self.map.height;
+        let slot_slice = tiles.slot_slice();
+        let dense_flat = tiles.is_complete_dense()
+            && width > 0
+            && height > 0
+            && slot_slice.len() == (width * height) as usize;
+        let vis_words = visible.words();
+        let pos_visible = |pos: Pos| -> bool {
+            let idx = if dense_flat {
+                let col = pos.0 + (pos.1 >> 1);
+                if (col as u32) < (width as u32) && (pos.1 as u32) < (height as u32) {
+                    slot_slice[(pos.1 * width + col) as usize] as usize
+                } else {
+                    return false;
+                }
+            } else {
+                match tiles.index_of(pos) {
+                    Some(i) => i,
+                    None => return false,
+                }
+            };
+            let word = idx >> 6;
+            word < vis_words.len() && (vis_words[word] & (1u64 << (idx & 63))) != 0
+        };
         let unit_vis = UnitVisionTable::get(&self.rules);
         for unit in self.units.values() {
             if unit.owner == pid {
                 continue;
             }
             let position = unit.air_patrol_pos.unwrap_or(unit.pos);
-            if !tiles
-                .index_of(position)
-                .is_some_and(|index| visible.contains(index))
-            {
+            if !pos_visible(position) {
                 continue;
             }
             let stealth_check =
@@ -2920,10 +2991,7 @@ impl Game {
                     rec_iter.next();
                     if !needs_retain {
                         let rpos = rec_unit.air_patrol_pos.unwrap_or(rec_unit.pos);
-                        if tiles
-                            .index_of(rpos)
-                            .is_some_and(|index| visible.contains(index))
-                        {
+                        if pos_visible(rpos) {
                             needs_retain = true;
                         }
                     }
@@ -2944,10 +3012,7 @@ impl Game {
         if track_in_sight && !needs_retain {
             for (_, rec_unit) in rec_iter {
                 let rpos = rec_unit.air_patrol_pos.unwrap_or(rec_unit.pos);
-                if tiles
-                    .index_of(rpos)
-                    .is_some_and(|index| visible.contains(index))
-                {
+                if pos_visible(rpos) {
                     needs_retain = true;
                     break;
                 }
@@ -3371,6 +3436,25 @@ impl Game {
     /// of what a full visibility refresh cost on a world with hundreds of seats.
     fn contact_roster(&self) -> ContactRoster {
         let tiles = &self.map.tiles;
+        let width = self.map.width;
+        let height = self.map.height;
+        let slot_slice = tiles.slot_slice();
+        let dense_flat = tiles.is_complete_dense()
+            && width > 0
+            && height > 0
+            && slot_slice.len() == (width * height) as usize;
+        let index_fast = |pos: Pos| -> Option<usize> {
+            if dense_flat {
+                let col = pos.0 + (pos.1 >> 1);
+                if (col as u32) < (width as u32) && (pos.1 as u32) < (height as u32) {
+                    Some(slot_slice[(pos.1 * width + col) as usize] as usize)
+                } else {
+                    None
+                }
+            } else {
+                tiles.index_of(pos)
+            }
+        };
         let is_meetable = |owner: usize| {
             self.players
                 .get(owner)
@@ -3381,7 +3465,7 @@ impl Game {
             if !is_meetable(city.owner) {
                 return None;
             }
-            let tile = tiles.index_of(city.pos)?;
+            let tile = index_fast(city.pos)?;
             Some((city.owner as u32, tile as u32))
         }));
         let cities = entries.len();
@@ -3389,7 +3473,7 @@ impl Game {
             if !is_meetable(unit.owner) {
                 return None;
             }
-            let tile = tiles.index_of(unit.pos)?;
+            let tile = index_fast(unit.pos)?;
             Some((unit.owner as u32, tile as u32))
         }));
         ContactRoster { entries, cities }
