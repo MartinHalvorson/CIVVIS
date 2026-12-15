@@ -4367,6 +4367,71 @@ fn a_competition_is_offered_only_where_its_project_could_be_built() {
     );
 }
 
+/// `CLIMATE_ACCORDS_SCORE_CO2`: every turn a member scores the CO2 the
+/// biggest polluter emitted over its own, and the polluter scores nothing. An
+/// empire under a polluter can enter without a power plant to decommission,
+/// which is how our live seat took the gold in every Climate Accords of 18
+/// Deity games (2026-12-15).
+#[test]
+fn the_climate_accords_score_co2_under_the_biggest_polluter() {
+    let mut game = game_with_capitals(3, 64_000, 400);
+    game.native_competitions = true;
+    game.world_era = 7;
+    let members: Vec<usize> = (0..game.players.len())
+        .filter(|&pid| game.victory_eligible(pid))
+        .collect();
+    assert!(members.len() >= 3, "the fixture seats three majors");
+    let (polluter, light, clean) = (members[0], members[1], members[2]);
+    assert!(
+        members
+            .iter()
+            .all(|&pid| !game.can_score_competition(pid, "EMERGENCY_CLIMATE_ACCORDS")),
+        "with nobody emitting there is no polluter to be under"
+    );
+
+    game.players[polluter].co2_this_turn = 50.0;
+    game.players[light].co2_this_turn = 7.0;
+    assert!(game.can_score_competition(light, "EMERGENCY_CLIMATE_ACCORDS"));
+    assert!(!game.can_score_competition(polluter, "EMERGENCY_CLIMATE_ACCORDS"));
+    game.open_native_competition();
+    assert_eq!(
+        game.competition.as_ref().map(|c| c.kind.as_str()),
+        Some("EMERGENCY_CLIMATE_ACCORDS"),
+        "a member under the polluter can score, so the congress seats it"
+    );
+
+    for _ in 0..2 {
+        for &pid in &members {
+            game.score_competition_holdings(pid);
+        }
+    }
+    let scores = game.competition.as_ref().unwrap().scores.clone();
+    assert_eq!(
+        scores.get(&clean).copied(),
+        Some(100.0),
+        "50 a turn under 50"
+    );
+    assert_eq!(
+        scores.get(&light).copied(),
+        Some(86.0),
+        "43 a turn under 50"
+    );
+    assert_eq!(
+        scores.get(&polluter).copied(),
+        None,
+        "the polluter scores nothing"
+    );
+
+    let dvp = game.players[clean].dvp;
+    game.turn = game.competition.as_ref().unwrap().ends;
+    game.close_native_competition();
+    assert_eq!(
+        game.players[clean].dvp - dvp,
+        2,
+        "Gathering Storm pays the Climate Accords winner two Diplomatic Victory Points"
+    );
+}
+
 /// The World's Fair counts Great Person **Points**, and it is the one an empire
 /// can always enter.
 ///
