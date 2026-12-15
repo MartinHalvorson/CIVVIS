@@ -678,6 +678,9 @@ impl Game {
         let _memo = self.movement_query_memo();
         let start = unit.pos;
         let max_moves = self.unit_max_moves_for(unit);
+        let has_ranged = spec.has_ranged_attack();
+        let is_melee = spec.is_melee_capable();
+        let siege_after_move = !spec.siege || self.siege_may_attack_after_moving(unit);
         // `targets` is sorted below and the sensitivity cache turns `flood`
         // into a set, so neither consumer observes the ordered-map contract of
         // `flow_past`. Reuse a TLS scratch buffer across calls to avoid
@@ -685,7 +688,23 @@ impl Game {
         let mut scratch_buf =
             ATTACK_FLOOD_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         scratch_buf.clear();
-        let positions = if for_cache {
+        let positions = if !for_cache && !need_flood && !is_melee && has_ranged && !siege_after_move
+        {
+            // A siege unit that cannot attack after moving can only fire from
+            // `start`; skip the full movement flood when the caller does not
+            // ask for the footprint.
+            if max_moves > 0.0 && !self.formation_movement_locked_by_zoc(uid) {
+                scratch_buf.push((
+                    self.map.tiles.index_of(start).unwrap_or(usize::MAX),
+                    start,
+                    max_moves,
+                ));
+            }
+            scratch_buf
+        } else if for_cache || !need_flood {
+            // `AttackFootprintIndexed` sets `NEEDS_MOVEMENT_LEFT = true`,
+            // pruning terrain-exhausted `remaining == 0.0` tiles inside the
+            // Dijkstra core that the attack loop below immediately skips.
             let mut footprint = AttackFootprintIndexed(scratch_buf);
             self.flow_past_into(uid, start, max_moves, true, &mut footprint);
             footprint.0
@@ -712,9 +731,7 @@ impl Game {
         // tile only after a legal hit so a blocked line or costly step from
         // one position never rules it out from another. TileGrid indices
         // already have the ascending Pos order the envelope promises.
-        let has_ranged = spec.has_ranged_attack();
         let embarked_test = has_ranged.then(|| self.embarkation_test(unit));
-        let siege_after_move = !spec.siege || self.siege_may_attack_after_moving(unit);
         let see_through_woods =
             has_ranged && attack_range >= 2 && self.unit_effect(unit, "see_through_woods") > 0.0;
         let tables = movement::movement_tables(&self.rules);
@@ -723,7 +740,7 @@ impl Game {
         let city_slots = self.city_by_pos.slots().as_slice();
         // Each melee edge is priced for the same unit on the same board.
         // Share its movement terms and attack domain across the whole flood.
-        let melee = spec.is_melee_capable().then(|| {
+        let melee = is_melee.then(|| {
             let land_only =
                 spec.domain.as_deref() != Some("sea") && unit.kind != "giant_death_robot";
             let traversal = if land_only {
@@ -793,6 +810,23 @@ impl Game {
                     grid.index_of(hex::canon((q, r), width))
                 }
             };
+            // Any non-start land tile reached by `flow_past_into` with
+            // `remaining > 0.0` was entered from a flooded predecessor with
+            // strictly more remaining movement than `price_step_for_flood` and
+            // a legal cliff/domain crossing. Pre-marking these interior tiles
+            // lets the melee neighbor loop skip redundant `price_step_for_flood`
+            // calls on interior edges and price only the outer frontier ring.
+            if let Some((true, _, _, _)) = &melee {
+                for &(raw_idx, pos, remaining) in &positions {
+                    if remaining > 0.0
+                        && pos != start
+                        && raw_idx != usize::MAX
+                        && !tables.is_water(&tiles[raw_idx])
+                    {
+                        mark_word(&mut words, &mut min_word, &mut max_word, raw_idx);
+                    }
+                }
+            }
             for &(raw_idx, from, remaining) in &positions {
                 if remaining <= 0.0 {
                     continue;

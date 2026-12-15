@@ -406,7 +406,9 @@ impl Game {
                 }
             })
             .collect();
-        spots.sort_unstable_by_key_shared(|spots| spots.city);
+        if spots.windows(2).any(|w| w[0].city > w[1].city) {
+            spots.sort_unstable_by_key_shared(|spots| spots.city);
+        }
         Arc::new(spots)
     }
 
@@ -431,11 +433,13 @@ impl Game {
         // A suzerain's city-state ring is a sight source.  Hash only the
         // relationships that actually reveal ground; changes to envoys that
         // leave the same city-state under the same suzerain do not force a
-        // ray walk.  The surrounding refresh installs the suzerain memo, so
-        // this poll is one cheap lookup per minor in the common path.
-        for (&minor_id, &suzerain) in suzerains {
-            if suzerain == Some(viewer) && self.players[minor_id].alive {
-                stamp = vision_key(&[stamp, 4, minor_id as u64, city_stamps.centres(minor_id)]);
+        // ray walk.  Minor civs and barbarians can never be a suzerain.
+        let viewer_seat = &self.players[viewer];
+        if !viewer_seat.is_minor && !viewer_seat.is_barbarian {
+            for (&minor_id, &suzerain) in suzerains {
+                if suzerain == Some(viewer) && self.players[minor_id].alive {
+                    stamp = vision_key(&[stamp, 4, minor_id as u64, city_stamps.centres(minor_id)]);
+                }
             }
         }
         if !self.spies.is_empty() {
@@ -714,7 +718,14 @@ impl Game {
                 }
                 stamps[pid] = Some(stamp);
             }
-            _ => {
+            Some((cached_key, stamps)) => {
+                let need = self.players.len().max(pid + 1);
+                stamps.clear();
+                stamps.resize(need, None);
+                stamps[pid] = Some(stamp);
+                *cached_key = key;
+            }
+            None => {
                 let mut stamps = vec![None; self.players.len().max(pid + 1)];
                 stamps[pid] = Some(stamp);
                 *cache = Some((key, stamps));
