@@ -1485,6 +1485,7 @@ impl Game {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn push_faith_building_purchases_with(
         &self,
         pid: usize,

@@ -460,7 +460,7 @@ impl Game {
         }
         let Some(mut cursor) = goal else {
             if range == 0 {
-                if let Some(slot) = reachable_component.as_deref_mut() {
+                if let Some(slot) = reachable_component {
                     let mut bits = TileBits::with_capacity(tile_count);
                     for &index in &scratch.astar_touched {
                         bits.insert(index);
