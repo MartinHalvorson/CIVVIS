@@ -10817,6 +10817,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- `Some([])` is a real no-stock answer; the outer `try` leaves the
 				-- field nil when this build cannot query a working deal.
 				tradeable_luxuries = theirLuxuries,
+				luxury_asks_unpriced = CivvisTrade.allLuxuriesUnpriced(otherId, theirLuxuries, turn),
 				-- Imports can appear in our stock without being transferable.
 				-- Read our column for the swap and the following turn's
 				-- surplus sale. A buyer need not have a luxury to barter.
@@ -13983,6 +13984,24 @@ end
 -- the offline regression (`deal_sale_test.lua`) reads them.
 CivvisTrade = { pending = {}, asked = {}, sessions = {}, unanswered = 0, disabled = false };
 
+-- A seller can decline Silk and still put a price on Amber. Keep the
+-- unanswered item behind the others for the next two six-turn shopping
+-- rounds. Neither the catalogue nor the deal's payment limits change.
+CivvisTrade.unpriced = {};
+CivvisTrade.unpricedLuxury = function(seller, resource, turn)
+	local byName = CivvisTrade.unpriced[seller];
+	local at = byName and byName[resource];
+	return at ~= nil and at <= turn and turn - at <= 12;
+end;
+
+CivvisTrade.allLuxuriesUnpriced = function(seller, names, turn)
+	if names == nil or #names == 0 then return nil; end
+	for _, name in ipairs(names) do
+		if not CivvisTrade.unpricedLuxury(seller, name, turn) then return nil; end
+	end
+	return true;
+end;
+
 -- ★★★★★ THE ANSWER ONLY EVER COMES INSIDE A SESSION. Over 42 live runs this
 -- lane sent 636 EQUALIZE asks and the peace arm 253 proposals, and not ONE
 -- `DiplomacyIncomingDeal` arrived — the handler above never ran. The shipped
@@ -16555,6 +16574,19 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	-- proposal while the engine still holds one.
 	local activeSession = trade.sessions[fromPlayer];
 	-- A luxury's priced refusal, under `LuxuryQuoteProposals` (see above).
+	-- Only the host's actual answer to a matched luxury request counts.
+	-- A counteroffer with a price is a quote even if we decline it.
+	if buying and pending.luxury ~= nil and matches and foreign == 0 and worth == 0 then
+		if closable or pay > 0 then
+			if trade.unpriced[fromPlayer] ~= nil then
+				trade.unpriced[fromPlayer][pending.luxury] = nil;
+			end
+		elseif action == DealProposalAction.REJECTED and pay == 0
+				and not pending.purchase_quote_proposed then
+			trade.unpriced[fromPlayer] = trade.unpriced[fromPlayer] or {};
+			trade.unpriced[fromPlayer][pending.luxury] = turn;
+		end
+	end
 	local luxuryQuote = buying and trade.luxuryQuote(pending, worth);
 	local proposalQuote = buying and type(pending.want) == "string"
 		and (string.find(pending.want, "^GREATWORK:") ~= nil
@@ -19374,9 +19406,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				local resources = try(function() return player:GetResources(); end, nil);
 				-- The copy the rival holds most of: a spare costs it no
 				-- Amenity, its last copy does (ties keep the table's order).
-				local forType, most = nil, 0;
+				local forType, most, fresh = nil, 0, false;
 				for _, entry in ipairs(possible) do
-					if (tonumber(entry.MaxAmount) or 0) > most and entry.IsValid ~= false then
+					local copies = tonumber(entry.MaxAmount) or 0;
+					if copies > 0 and entry.IsValid ~= false and (not fresh or copies > most) then
 						local row = try(function() return GameInfo.Resources[entry.ForType]; end, nil);
 						if row ~= nil and row.ResourceClassType == "RESOURCECLASS_LUXURY"
 								and (verb == "LUXURY_ANY" or row.ResourceType == verb) then
@@ -19390,8 +19423,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 							for _, other in pairs(trade.pending) do
 								if other.gave ~= nil and other.gave[key] ~= nil then selling = true; end
 							end
-							if owned == 0 and not selling then
-								forType, name, most = entry.ForType, row.ResourceType, tonumber(entry.MaxAmount);
+							local untried = not trade.unpricedLuxury(subject, row.ResourceType, turn);
+							if owned == 0 and not selling and ((untried and not fresh)
+									or (fresh == untried and copies > most)) then
+								forType, name, most, fresh = entry.ForType, row.ResourceType, copies, untried;
 							end
 						end
 					end
@@ -19457,6 +19492,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- `want` is the key the handler matches their side against.
 			trade.pending[subject] = {
 				turn = turn, ceiling = ceiling, direction = "buy", verb = name, want = want,
+				luxury = luxury and string.match(name, "^([^;]+)") or nil,
 				want_amount = wantAmount, strategic = strategicAsk ~= nil or nil,
 				gave = type(barter) == "table" and barter or nil,
 				gold_cap = workGoldCap, gpt_cap = workGptCap,

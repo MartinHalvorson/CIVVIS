@@ -256,6 +256,25 @@ end
 
 local function onFlag(on) CivvisControlConfig.LuxuryQuoteProposals = on end
 
+-- An empty price applies to the actual copy requested, irrespective of
+-- whether a spare was offered in payment. A real price clears that history.
+do
+	local jade = { "RESOURCE_JADE" }
+	local both = { "RESOURCE_JADE", "RESOURCE_AMBER" }
+	luxurySession({ incoming = quote(nil, 0) })
+	answer(DealProposalAction.REJECTED)
+	check("two shopping rounds remember the unpriced copy",
+		trade.allLuxuriesUnpriced(3, jade, TURN + 12), true)
+	check("a different seller is fresh", trade.allLuxuriesUnpriced(4, jade, TURN + 6), nil)
+	check("another listing keeps a seller fresh", trade.allLuxuriesUnpriced(3, both, TURN + 6), nil)
+	check("a missing catalogue is unknown", trade.allLuxuriesUnpriced(3, nil, TURN), nil)
+	check("a refusal expires", trade.allLuxuriesUnpriced(3, jade, TURN + 13), nil)
+	check("a future refusal has no effect", trade.allLuxuriesUnpriced(3, jade, TURN - 1), nil)
+	luxurySession({ incoming = quote(nil, 10) })
+	answer(DealProposalAction.REJECTED)
+	check("even an expensive quote is a price", trade.allLuxuriesUnpriced(3, jade, TURN), nil)
+end
+
 -- ─── off (the default): today's behaviour, walked away from ────────────────
 onFlag(nil)
 local off = luxurySession()
