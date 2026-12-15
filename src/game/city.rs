@@ -1070,6 +1070,22 @@ pub(super) struct CityTileYieldContext {
 impl Game {
     // -------------------------------------------------------- city helpers
 
+    /// Shared by the Settler's opening scan and the actual founding. Natural
+    /// wonders and Oasis block settlement (`Features.Settlement=false`).
+    /// The four fire features in `GranColombia_Maya_Expansion2.xml` also
+    /// prevent founding until the forest or jungle regrows.
+    pub(crate) fn terrain_allows_founding(&self, tile: &crate::world::Tile) -> bool {
+        !self.rules.is_water(tile)
+            && self.rules.is_passable(tile)
+            && !self.tile_is_natural_wonder(tile)
+            && !matches!(
+                tile.feature.as_deref(),
+                Some(
+                    "oasis" | "burning_forest" | "burnt_forest" | "burning_jungle" | "burnt_jungle"
+                )
+            )
+    }
+
     pub fn can_found_city(&self, uid: u32) -> bool {
         let u = &self.units[&uid];
         if self.players[u.owner].is_minor {
@@ -1081,20 +1097,7 @@ impl Game {
             return false;
         }
         let t = &self.map.tiles[&u.pos];
-        // Natural wonders and Oasis block settlement outright
-        // (`Features.Settlement=false`). So do the four
-        // fire features (`GranColombia_Maya_Expansion2.xml`, `Features`): no
-        // city on burning or burnt ground until it has regrown.
-        if self.rules.is_water(t)
-            || !self.rules.is_passable(t)
-            || self.tile_is_natural_wonder(t)
-            || matches!(
-                t.feature.as_deref(),
-                Some(
-                    "oasis" | "burning_forest" | "burnt_forest" | "burning_jungle" | "burnt_jungle"
-                )
-            )
-        {
+        if !self.terrain_allows_founding(t) {
             return false;
         }
         for c in self.cities.values() {
