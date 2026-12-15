@@ -712,6 +712,7 @@ class Scoreboard(unittest.TestCase):
         games = sorted(
             self.games("holy", 4, 20, 60, table="on") + self.games("holy", 8, 10, 60, table="on")
             + [{**g, "mod": "ai-plus"} for g in self.games("holy", 8, 5, 30, table="on")]
+            + [{**g, "mod": "rhai-5"} for g in self.games("holy", 4, 15, 30, table="on")]
             + [{**g, "cheat": 1} for g in self.games("siege", 4, 20, 30, rivals=1, table="duel")]
             + self.games("siege", 4, 10, 30, rivals=1, table="duel")
             + [{**g, "person": "dev", "closer": "holy", "handover": 54} for g in self.games("holy", 4, 9, 30, table="off")]
@@ -719,7 +720,7 @@ class Scoreboard(unittest.TestCase):
             key=lambda g: g["at"])
         board = elo_page.scoreboard(elo_page.verified(games, self.NAMES), self.NAMES)
         self.assertEqual([c["key"] for c in board["columns"]], list(elo_page.SCOREBOARD))
-        self.assertEqual([(c["games"], c["rated"]) for c in board["columns"]], [(150, 150), (60, 60), (0, 0), (60, 60)])
+        self.assertEqual([(c["games"], c["rated"]) for c in board["columns"]], [(180, 180), (60, 60), (0, 0), (60, 60)])
         self.assertEqual((board["baseline"], board["days"]), (4, 30))
         rows = {(r["kind"], r.get("id", r.get("level")), r["cheat"]): r for r in board["rows"]}
         self.assertEqual(len(rows), len(board["rows"]))
@@ -730,12 +731,20 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(r["level"], r["cheat"], r["note"]) for r in board["rows"] if r["kind"] == "level"],
                          [(4, 0, "Lv 4 Prince"), (5, 1, "Lv 5 King"), (6, 2, "Lv 6 Emperor"), (7, 3, "Lv 7 Immortal"), (8, 4, "Lv 8 Deity")])
         self.assertEqual([(r["id"], r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod"],
-                         [(mod, level, level - 4) for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
+                         [(mod, level, elo_page.mod_cheat(mod, level))
+                          for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
+        self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai-5"],
+                         [(4, 1), (5, 2), (6, 3), (7, 5), (8, 6)])
+        for r in board["rows"]:
+            if r["kind"] == "mod" and r["id"] == "rhai-5":
+                self.assertIn("RHAI v5", r.get("cheat_note") or "")
+            else:
+                self.assertNotIn("cheat_note", r)
         self.assertEqual({r["name"] for r in board["rows"] if r["kind"] == "level"}, {"Firaxis AI"})
         # A figure where the player's games in the category lead to Prince's, and nowhere else.
         holy = rows["agent", "holy", 0]
         self.assertEqual((holy["name"], holy["note"], holy["elo"]["continents6"]["games"], holy["elo"]["continents6"]["wins"]),
-                         ("HolyRoller", "Religion", 150, 35))
+                         ("HolyRoller", "Religion", 180, 50))
         self.assertEqual([holy["elo"][key] for key in elo_page.SCOREBOARD[1:]], [None, None, None])
         self.assertEqual(rows["agent", "tourist", 0]["elo"], dict.fromkeys(elo_page.SCOREBOARD))
         self.assertEqual(rows["person", "dev", 0]["elo"], dict.fromkeys(elo_page.SCOREBOARD))
@@ -744,6 +753,7 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(rows["level", 4, 0]["elo"]["pangaea2_domination"]["elo"], 1000.0)
         self.assertIsNone(rows["level", 4, 0]["elo"]["continents6_no_diplo_religion"])
         self.assertEqual(sorted(rows["mod", "ai-plus", 4]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
+        self.assertEqual(sorted(rows["mod", "rhai-5", 1]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
         # A strategy given AI bonuses is a row of its own, beside itself with none.
         self.assertGreater(rows["agent", "siege", 1]["elo"]["pangaea2_domination"]["elo"],
                            rows["agent", "siege", 0]["elo"]["pangaea2_domination"]["elo"])

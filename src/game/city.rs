@@ -560,6 +560,23 @@ pub(in crate::game) const CS_BONUS_KUMASI: u16 = 1 << 7;
 pub(in crate::game) const CS_BONUS_VENICE: u16 = 1 << 8;
 pub(in crate::game) const CS_BONUS_STOCKHOLM: u16 = 1 << 9;
 pub(in crate::game) const CS_BONUS_BOLOGNA: u16 = 1 << 10;
+pub(in crate::game) const CS_BONUS_AUCKLAND: u16 = 1 << 11;
+pub(in crate::game) const CS_BONUS_GENEVA: u16 = 1 << 12;
+pub(in crate::game) const CS_BONUS_ANTANANARIVO: u16 = 1 << 13;
+pub(in crate::game) const CS_BONUS_TARUGA: u16 = 1 << 14;
+const CS_BONUS_ALL_CITY_YIELDS: u16 = CS_BONUS_NAN_MADOL
+    | CS_BONUS_ANSHAN
+    | CS_BONUS_KANDY
+    | CS_BONUS_JOHANNESBURG
+    | CS_BONUS_SINGAPORE
+    | CS_BONUS_CHINGUETTI
+    | CS_BONUS_HUNZA
+    | CS_BONUS_KUMASI
+    | CS_BONUS_VENICE
+    | CS_BONUS_AUCKLAND
+    | CS_BONUS_GENEVA
+    | CS_BONUS_ANTANANARIVO
+    | CS_BONUS_TARUGA;
 
 #[derive(Clone, Copy, Default)]
 struct ImpTreeBonusRow {
@@ -825,6 +842,9 @@ pub(crate) struct WorkedYieldTables {
     governor_yields: Vec<Option<GovernorYieldEntry>>,
     /// Indexed by governor `Name::id()`.
     governor_tile_yields: Vec<Option<GovernorTileYieldEntry>>,
+    /// True when any rule modifier in `rules.effect_index.granted_abilities`
+    /// can grant `platos_republic` outside a civilization's innate ability.
+    rules_grant_platos_republic: bool,
 }
 
 impl WorkedYieldTables {
@@ -1497,6 +1517,10 @@ impl WorkedYieldTables {
             civ_city_yields,
             governor_yields,
             governor_tile_yields,
+            rules_grant_platos_republic: rules
+                .effect_index
+                .granted_abilities
+                .contains_key("platos_republic"),
         }
     }
 
@@ -1669,6 +1693,23 @@ impl AdjYieldMaskData {
     fn triggers(&self, index: usize) -> bool {
         self.has_any && self.triggers.binary_search(&(index as u32)).is_ok()
     }
+}
+
+/// Cross-view TLS LRU entry for [`AdjYieldMaskData`], keyed by the exact
+/// `TileGrid::state_id()` and `Weak<Rules>` so fresh `player_decision_view`
+/// and `speculative_clone` boards reuse the bitset (or update it incrementally
+/// via `writes_since_state`) instead of rescanning the full map.
+const ADJ_YIELD_MASK_TLS_CAP: usize = 32;
+
+struct AdjYieldMaskTlsEntry {
+    state_id: u64,
+    rules: std::sync::Weak<crate::rules::Rules>,
+    data: Arc<AdjYieldMaskData>,
+}
+
+thread_local! {
+    static ADJ_YIELD_MASK_TLS: std::cell::RefCell<Vec<AdjYieldMaskTlsEntry>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Bitset marking every tile index adjacent to at least one feature with
@@ -2096,13 +2137,30 @@ impl Game {
     fn adj_yield_neighbor_mask(&self, tables: &WorkedYieldTables) -> Arc<AdjYieldNeighborMask> {
         let epoch = self.map.tiles.epoch();
         let write_chain = self.map.tiles.write_chain();
+        let state_id = self.map.tiles.state_id();
         let tiles = self.map.tiles.values().as_slice();
         let tile_count = tiles.len();
         let names = CityYieldNames::get();
         let nazca_line = names.nazca_line;
         let hacienda = names.hacienda;
         let seastead = names.seastead;
-        let reused_data = {
+        let rules_ptr = Arc::as_ptr(&self.rules);
+        let written_unchanged = |written: &[Pos], data: &AdjYieldMaskData| -> bool {
+            for &pos in written {
+                if let Some(idx) = self.map.tiles.index_of(pos) {
+                    let tile = &tiles[idx];
+                    let imp = tile.improvement;
+                    if Self::tile_triggers_adj_yield(tile, tables, nazca_line) != data.triggers(idx)
+                        || (!data.has_any_hacienda && imp == Some(hacienda))
+                        || (!data.has_any_seastead && imp == Some(seastead))
+                    {
+                        return false;
+                    }
+                }
+            }
+            true
+        };
+        let mut reused_data = {
             let borrowed = self.query_memo.adj_yield_neighbors.borrow();
             if let Some(cached) = borrowed.as_ref() {
                 if cached.data.tile_count == tile_count
@@ -2116,22 +2174,7 @@ impl Game {
                     // `nazca_line`, `hacienda`, or `seastead`, reuse the existing
                     // bitset without scanning the whole map.
                     if let Some(written) = self.map.tiles.writes_since(cached.write_chain) {
-                        let mut changed = false;
-                        for pos in written {
-                            if let Some(idx) = self.map.tiles.index_of(pos) {
-                                let tile = &tiles[idx];
-                                let imp = tile.improvement;
-                                if Self::tile_triggers_adj_yield(tile, tables, nazca_line)
-                                    != cached.data.triggers(idx)
-                                    || (!cached.data.has_any_hacienda && imp == Some(hacienda))
-                                    || (!cached.data.has_any_seastead && imp == Some(seastead))
-                                {
-                                    changed = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if !changed {
+                        if written_unchanged(&written, &cached.data) {
                             Some(Arc::clone(&cached.data))
                         } else {
                             None
@@ -2146,6 +2189,40 @@ impl Game {
                 None
             }
         };
+        let mut tls_hit_exact = false;
+        if reused_data.is_none() && state_id != 0 {
+            reused_data = ADJ_YIELD_MASK_TLS.with(|cell| {
+                let mut lru = cell.borrow_mut();
+                if let Some(pos) = lru.iter().position(|e| {
+                    e.state_id == state_id
+                        && e.data.tile_count == tile_count
+                        && e.rules.as_ptr() == rules_ptr
+                        && e.rules.strong_count() > 0
+                }) {
+                    if pos != 0 {
+                        let entry = lru.remove(pos);
+                        lru.insert(0, entry);
+                    }
+                    tls_hit_exact = true;
+                    return Some(Arc::clone(&lru[0].data));
+                }
+                for entry in lru.iter() {
+                    if entry.state_id == 0
+                        || entry.data.tile_count != tile_count
+                        || entry.rules.as_ptr() != rules_ptr
+                        || entry.rules.strong_count() == 0
+                    {
+                        continue;
+                    }
+                    if let Some(written) = self.map.tiles.writes_since_state(entry.state_id) {
+                        if written_unchanged(&written, &entry.data) {
+                            return Some(Arc::clone(&entry.data));
+                        }
+                    }
+                }
+                None
+            });
+        }
         let data = match reused_data {
             Some(data) => data,
             None => {
@@ -2192,6 +2269,35 @@ impl Game {
                 })
             }
         };
+        if state_id != 0 && !tls_hit_exact {
+            ADJ_YIELD_MASK_TLS.with(|cell| {
+                let mut lru = cell.borrow_mut();
+                if let Some(pos) = lru.iter().position(|e| {
+                    e.state_id == state_id
+                        && e.data.tile_count == tile_count
+                        && e.rules.as_ptr() == rules_ptr
+                        && e.rules.strong_count() > 0
+                }) {
+                    lru[pos].data = Arc::clone(&data);
+                    if pos != 0 {
+                        let entry = lru.remove(pos);
+                        lru.insert(0, entry);
+                    }
+                } else {
+                    if lru.len() >= ADJ_YIELD_MASK_TLS_CAP {
+                        lru.pop();
+                    }
+                    lru.insert(
+                        0,
+                        AdjYieldMaskTlsEntry {
+                            state_id,
+                            rules: Arc::downgrade(&self.rules),
+                            data: Arc::clone(&data),
+                        },
+                    );
+                }
+            });
+        }
         let mask = Arc::new(AdjYieldNeighborMask {
             epoch,
             write_chain,
@@ -2310,7 +2416,11 @@ impl Game {
                                 })))))
     }
 
-    pub(super) fn city_tile_yield_context(&self, city: &City) -> CityTileYieldContext {
+    pub(super) fn city_tile_yield_context(
+        &self,
+        city: &City,
+        cs_mask: Option<u16>,
+    ) -> CityTileYieldContext {
         let pid = city.owner;
         let player = &self.players[pid];
         let mut ctx = CityTileYieldContext::default();
@@ -2353,9 +2463,13 @@ impl Game {
                 }
             }
         }
-        if self.player_can_have_cs_bonus(pid)
-            && self.grants_city_state_unique_bonus(pid, "Auckland")
-        {
+        let has_auckland = match cs_mask {
+            Some(mask) => (mask & CS_BONUS_AUCKLAND) != 0,
+            None => {
+                (self.city_yield_cs_bonus_mask(pid, CS_BONUS_AUCKLAND) & CS_BONUS_AUCKLAND) != 0
+            }
+        };
+        if has_auckland {
             ctx.auckland_production = if self.player_era(pid) >= 4 { 2.0 } else { 1.0 };
         }
         if !player.governor_roster.is_empty() {
@@ -2498,18 +2612,20 @@ impl Game {
         ctx: &mut Option<CityTileYieldContext>,
         tile_memo: Option<&mut crate::fast_map::FastMap<Pos, Yields>>,
         has_tile_adj: bool,
+        cs_mask: Option<u16>,
     ) -> Yields {
         let modeled = if let Some(memo) = tile_memo {
             if let Some(&cached) = memo.get(&pos) {
                 cached
             } else {
-                let value =
-                    self.compute_workable_tile_yields(city, pos, tile_index, tile, tables, ctx);
+                let value = self.compute_workable_tile_yields(
+                    city, pos, tile_index, tile, tables, ctx, cs_mask,
+                );
                 memo.insert(pos, value);
                 value
             }
         } else {
-            self.compute_workable_tile_yields(city, pos, tile_index, tile, tables, ctx)
+            self.compute_workable_tile_yields(city, pos, tile_index, tile, tables, ctx, cs_mask)
         };
         if has_tile_adj {
             self.corrected_tile_yields(pos, modeled)
@@ -2518,6 +2634,7 @@ impl Game {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[inline(never)]
     fn compute_workable_tile_yields(
         &self,
@@ -2527,9 +2644,10 @@ impl Game {
         tile: &crate::world::Tile,
         tables: &WorkedYieldTables,
         ctx: &mut Option<CityTileYieldContext>,
+        cs_mask: Option<u16>,
     ) -> Yields {
         if tile.owner_city == Some(city.id) {
-            let ctx = ctx.get_or_insert_with(|| self.city_tile_yield_context(city));
+            let ctx = ctx.get_or_insert_with(|| self.city_tile_yield_context(city, cs_mask));
             let unworked;
             let eff_tile = if tile.pillaged && tile.improvement.is_some() {
                 unworked = crate::world::Tile {
@@ -2553,24 +2671,28 @@ impl Game {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn workable_tile_yields_for_city_lazy(
         &self,
         city: &City,
         pos: Pos,
+        tile_index: Option<usize>,
         tile: &crate::world::Tile,
         ctx: &mut Option<CityTileYieldContext>,
+        cs_mask: Option<u16>,
     ) -> Yields {
         let tables = worked_yield_tables(&self.rules);
         let mut memo_guard = self.query_memo.tile_yields.borrow_mut();
         self.workable_tile_yields_for_city_with_memo(
             city,
             pos,
-            None,
+            tile_index,
             tile,
             tables,
             ctx,
             memo_guard.as_mut(),
             !self.observed_tile_yield_adjustments.is_empty(),
+            cs_mask,
         )
     }
 
@@ -4671,6 +4793,18 @@ impl Game {
         }
     }
 
+    #[inline]
+    fn park_tile_yields_memo_to_spares(&self) {
+        if let Some(map) = self.query_memo.tile_yields.borrow_mut().take() {
+            QUERY_MEMO_SPARES.with(|cell| {
+                let mut spares = cell.borrow_mut();
+                if spares.tile_yields.capacity() < map.capacity() {
+                    spares.tile_yields = map;
+                }
+            });
+        }
+    }
+
     pub fn city_yields(&self, cid: u32) -> Yields {
         if let Some(memo) = self.query_memo.yields.borrow().as_ref() {
             if let Some(yields) = memo.get(&cid) {
@@ -4683,11 +4817,16 @@ impl Game {
                 return yields;
             }
         }
-        // One derivation prices every owned plot to plan the citizens and
-        // the worked plots again to sum them, and asks the city's amenities
-        // more than once. A caller with no memo open still shares those
-        // answers within this one derivation; a caller with one open nests.
-        let _memo = self.query_memo();
+        // One derivation prices every owned plot once in the citizen plan, and
+        // asks the city's amenities and districts more than once. A caller with
+        // no memo open still shares those answers within this one derivation;
+        // a caller with one open nests. Leave `tile_yields` disabled when this
+        // standalone call opened the outermost scope so we do not hash-insert
+        // and immediately discard a one-shot tile-yield map for a single city.
+        let memo = self.query_memo();
+        if memo.outermost {
+            self.park_tile_yields_memo_to_spares();
+        }
         let yields = self.city_yields_uncached(cid);
         if let Some(memo) = self.query_memo.yields.borrow_mut().as_mut() {
             memo.insert(cid, yields);
@@ -5363,10 +5502,13 @@ impl Game {
         // and immediately discard a one-shot tile-yield map.
         let amenity_memo = self.query_memo();
         if amenity_memo.outermost {
-            *self.query_memo.tile_yields.borrow_mut() = None;
+            self.park_tile_yields_memo_to_spares();
         }
-        let base = self.city_yields_before_palace(cid, weights);
-        self.city_yields_from_palace(cid, base, apply_observation)
+        let owner = self.cities[&cid].owner;
+        let cs_mask = self.city_yield_cs_bonus_mask(owner, CS_BONUS_ALL_CITY_YIELDS);
+        let ys = self.city_yields_before_districts_with_cs(cid, weights, Some(cs_mask));
+        let base = self.city_yields_from_districts_to_palace_with_cs(cid, ys, Some(cs_mask));
+        self.city_yields_for_training_with_cs(cid, base, apply_observation, None, Some(cs_mask))
     }
 
     /// The running total through worked tiles, specialists, districts,
@@ -5380,14 +5522,33 @@ impl Game {
     /// First half of [`Self::city_yields_before_palace`]: city center,
     /// worked-tile & specialist citizen plan, and unemployed citizen Gold.
     pub(crate) fn city_yields_before_districts(&self, cid: u32, weights: Option<Yields>) -> Yields {
+        self.city_yields_before_districts_with_cs(cid, weights, None)
+    }
+
+    fn city_yields_before_districts_with_cs(
+        &self,
+        cid: u32,
+        weights: Option<Yields>,
+        cs_mask: Option<u16>,
+    ) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
         let is_major = !player.is_minor && !player.is_barbarian;
         let mut city_ctx: Option<CityTileYieldContext> = None;
         let mut ys = Yields::default();
-        let center_tile = &self.map.tiles[&city.pos];
-        let mut center =
-            self.workable_tile_yields_for_city_lazy(city, city.pos, center_tile, &mut city_ctx);
+        let center_idx = self.map.tiles.index_of(city.pos);
+        let center_tile = match center_idx {
+            Some(idx) => &self.map.tiles.values().as_slice()[idx],
+            None => &self.map.tiles[&city.pos],
+        };
+        let mut center = self.workable_tile_yields_for_city_lazy(
+            city,
+            city.pos,
+            center_idx,
+            center_tile,
+            &mut city_ctx,
+            cs_mask,
+        );
         center.food = center.food.max(2.0);
         center.production = center.production.max(1.0);
         ys.add(center);
@@ -5415,7 +5576,15 @@ impl Game {
         {
             0
         } else {
-            self.add_citizen_plan_yields(cid, center, weights, farm_food, &mut city_ctx, &mut ys)
+            self.add_citizen_plan_yields(
+                cid,
+                center,
+                weights,
+                farm_food,
+                &mut city_ctx,
+                cs_mask,
+                &mut ys,
+            )
         };
         // A citizen with no tile and no slot still pays half a Gold. Measured
         // on live Rome (run civvis-20260816T200454Z): with every workable plot
@@ -5437,6 +5606,10 @@ impl Game {
         if wanted_mask == 0 || !self.player_can_have_cs_bonus(pid) {
             return 0;
         }
+        let player = &self.players[pid];
+        let has_alliances = !player.alliances.is_empty();
+        let has_congress = !self.active_congress_effects.is_empty();
+        let mut economic_partner: Option<Option<usize>> = None;
         let mut found = 0u16;
         for minor in &self.players {
             if !minor.is_minor || !minor.alive || minor.is_barbarian {
@@ -5454,25 +5627,64 @@ impl Game {
                 "Venice" => CS_BONUS_VENICE,
                 "Stockholm" => CS_BONUS_STOCKHOLM,
                 "Bologna" => CS_BONUS_BOLOGNA,
+                "Auckland" => CS_BONUS_AUCKLAND,
+                "Geneva" => CS_BONUS_GENEVA,
+                "Antananarivo" => CS_BONUS_ANTANANARIVO,
+                "Taruga" => CS_BONUS_TARUGA,
                 _ => 0,
             };
-            if (wanted_mask & bit) != 0
-                && (found & bit) == 0
-                && self.grants_city_state_unique_bonus(pid, minor.civ.as_str())
-            {
-                found |= bit;
-                if found == wanted_mask {
-                    break;
-                }
+            if (wanted_mask & bit) == 0 || (found & bit) != 0 {
+                continue;
+            }
+            if !has_alliances && self.envoys_at(pid, minor.id) < 3 {
+                continue;
+            }
+            let suzerain = self.suzerain_of(minor.id);
+            let matched = if suzerain == Some(pid) {
+                true
+            } else if has_alliances && suzerain.is_some() {
+                let partner = *economic_partner
+                    .get_or_insert_with(|| self.alliance_partner(pid, "economic", 3));
+                partner.is_some() && suzerain == partner
+            } else {
+                false
+            };
+            if !matched {
+                continue;
+            }
+            let Some(seat) = self
+                .rules
+                .city_states
+                .roster
+                .iter()
+                .find(|seat| seat.name == minor.civ.as_str())
+                .filter(|seat| seat.implemented && seat.bonus.is_some())
+            else {
+                continue;
+            };
+            if has_congress && self.congress_effect_active("sovereignty", "B", &seat.kind) {
+                continue;
+            }
+            found |= bit;
+            if found == wanted_mask {
+                break;
             }
         }
         found
     }
 
-    pub(crate) fn city_yields_from_districts_to_palace(&self, cid: u32, mut ys: Yields) -> Yields {
+    pub(crate) fn city_yields_from_districts_to_palace(&self, cid: u32, ys: Yields) -> Yields {
+        self.city_yields_from_districts_to_palace_with_cs(cid, ys, None)
+    }
+
+    fn city_yields_from_districts_to_palace_with_cs(
+        &self,
+        cid: u32,
+        mut ys: Yields,
+        precomputed_cs_mask: Option<u16>,
+    ) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
-        let can_have_cs_bonus = self.player_can_have_cs_bonus(city.owner);
         let names = CityYieldNames::get();
         let observed_works = city.owner == 0 && self.observed_great_work_housing.is_some();
         let may_have_great_works = observed_works
@@ -5480,14 +5692,19 @@ impl Game {
                 || !city.wonders.is_empty()
                 || self.city_has_palace(city))
                 && (!player.gp_claimed.is_empty() || !player.counters.rules().is_empty()));
-        let cs_mask = if can_have_cs_bonus {
-            let mut wanted = CS_BONUS_NAN_MADOL;
-            if may_have_great_works {
-                wanted |= CS_BONUS_ANSHAN | CS_BONUS_KANDY;
+        let cs_mask = match precomputed_cs_mask {
+            Some(mask) => mask,
+            None => {
+                if self.player_can_have_cs_bonus(city.owner) {
+                    let mut wanted = CS_BONUS_NAN_MADOL;
+                    if may_have_great_works {
+                        wanted |= CS_BONUS_ANSHAN | CS_BONUS_KANDY;
+                    }
+                    self.city_yield_cs_bonus_mask(city.owner, wanted)
+                } else {
+                    0
+                }
             }
-            self.city_yield_cs_bonus_mask(city.owner, wanted)
-        } else {
-            0
         };
         if !city.districts.is_empty() {
             let map_tiles = self.map.tiles.values().as_slice();
@@ -5692,16 +5909,26 @@ impl Game {
     fn city_yields_for_training(
         &self,
         cid: u32,
+        ys: Yields,
+        apply_observation: bool,
+        training: Option<bool>,
+    ) -> Yields {
+        self.city_yields_for_training_with_cs(cid, ys, apply_observation, training, None)
+    }
+
+    fn city_yields_for_training_with_cs(
+        &self,
+        cid: u32,
         mut ys: Yields,
         apply_observation: bool,
         training: Option<bool>,
+        precomputed_cs_mask: Option<u16>,
     ) -> Yields {
         let names = CityYieldNames::get();
         let tables = worked_yield_tables(&self.rules);
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
         let is_major = !player.is_minor && !player.is_barbarian;
-        let can_have_cs_bonus = self.player_can_have_cs_bonus(city.owner);
         let (civ_idx, pantheon_idx) = if is_major || player.pantheon.is_some() {
             self.player_civ_and_pantheon_idx(city.owner)
                 .unwrap_or((None, None))
@@ -5752,6 +5979,7 @@ impl Game {
         let mut happy_science = 0.0;
         let mut happy_production = 0.0;
         let mut civ_platos_republic = false;
+        let mut civ_is_mali = false;
         if is_major {
             if let Some(Some(cy)) = civ_idx.and_then(|idx| tables.civ_city_yields.get(idx)) {
                 if self.uses_civ6_content(city.owner) {
@@ -5764,21 +5992,28 @@ impl Game {
                     happy_science = cy.happy_science_pct;
                     happy_production = cy.happy_production_pct;
                     civ_platos_republic = cy.has_platos_republic;
+                    civ_is_mali = cy.is_mali;
                 }
             }
         }
-        let cs_train_mask = if can_have_cs_bonus {
-            let wanted = CS_BONUS_JOHANNESBURG
-                | if self.routes.is_empty() {
-                    0
-                } else {
-                    CS_BONUS_SINGAPORE
-                };
-            self.city_yield_cs_bonus_mask(city.owner, wanted)
-        } else {
-            0
+        let cs_mask = match precomputed_cs_mask {
+            Some(mask) => mask,
+            None => {
+                let mut wanted = CS_BONUS_JOHANNESBURG | CS_BONUS_GENEVA | CS_BONUS_TARUGA;
+                if !self.routes.is_empty() {
+                    wanted |= CS_BONUS_SINGAPORE
+                        | CS_BONUS_CHINGUETTI
+                        | CS_BONUS_HUNZA
+                        | CS_BONUS_KUMASI
+                        | CS_BONUS_VENICE;
+                }
+                if !player.great_people.is_empty() {
+                    wanted |= CS_BONUS_ANTANANARIVO;
+                }
+                self.city_yield_cs_bonus_mask(city.owner, wanted)
+            }
         };
-        if (cs_train_mask & CS_BONUS_JOHANNESBURG) != 0 {
+        if (cs_mask & CS_BONUS_JOHANNESBURG) != 0 {
             let improved_resources: BTreeSet<Name> = city
                 .owned_tiles
                 .iter()
@@ -5796,7 +6031,7 @@ impl Game {
             };
             ys.production += per_resource * improved_resources.len() as f64;
         }
-        if (cs_train_mask & CS_BONUS_SINGAPORE) != 0 {
+        if (cs_mask & CS_BONUS_SINGAPORE) != 0 {
             let partners: BTreeSet<usize> = self
                 .routes
                 .iter()
@@ -5907,7 +6142,7 @@ impl Game {
             }
         }
         if has_outgoing_route {
-            self.add_trade_route_yields(cid, city, &mut ys);
+            self.add_trade_route_yields(cid, city, &mut ys, Some(cs_mask));
         }
         // A mirrored host can report that a foreign route enters this city
         // while its origin city remains outside our visibility. Such a route
@@ -6046,8 +6281,7 @@ impl Game {
         }
         let has_platos = is_major
             && (civ_platos_republic
-                || ((!self.rules.effect_index.granted_abilities.is_empty()
-                    || !player.attached_modifiers.is_empty())
+                || ((tables.rules_grant_platos_republic || !player.attached_modifiers.is_empty())
                     && self.has_ability(city.owner, "platos_republic")));
         if has_platos {
             let suz = self
@@ -6563,7 +6797,7 @@ impl Game {
                     Some(Item::Unit { .. } | Item::Formation { .. })
                 )
             })
-            && self.owns_civ_unique(city.owner, "Mali")
+            && (civ_is_mali || (civ_idx.is_none() && self.owns_civ_unique(city.owner, "Mali")))
         {
             pct.production -= 30.0;
         }
@@ -6576,19 +6810,15 @@ impl Game {
         if player.is_minor && !player.is_barbarian {
             pct.production -= 50.0;
         }
-        if can_have_cs_bonus {
-            if self.grants_city_state_unique_bonus(city.owner, "Geneva")
-                && !self.at_war_with_any_civilization(city.owner)
-            {
+        if (cs_mask & (CS_BONUS_GENEVA | CS_BONUS_ANTANANARIVO | CS_BONUS_TARUGA)) != 0 {
+            if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_any_civilization(city.owner) {
                 pct.science += 15.0;
             }
-            if !player.great_people.is_empty()
-                && self.grants_city_state_unique_bonus(city.owner, "Antananarivo")
-            {
+            if !player.great_people.is_empty() && (cs_mask & CS_BONUS_ANTANANARIVO) != 0 {
                 let great_people = player.great_people.len().min(15) as f64;
                 pct.culture += 2.0 * great_people;
             }
-            if self.grants_city_state_unique_bonus(city.owner, "Taruga") {
+            if (cs_mask & CS_BONUS_TARUGA) != 0 {
                 // +5% Science per *different* improved Strategic resource the
                 // city has, so two Iron mines are one resource, not two.
                 let kinds: BTreeSet<&str> =
