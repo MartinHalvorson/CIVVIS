@@ -184,7 +184,23 @@ local function refresh()
 	if type(player) == "number" and player >= 0 and player ~= held then playing = player; end
 	if spent.seat ~= player then spent.seat, spent.count = player, 0; end
 	if held == nil or outstanding == 0 or retelling then return false; end
-	if observer ~= held or playing == nil then
+	local bounce = playing;
+	if bounce == nil and player ~= held then
+		-- Rollover before a rival seat was recorded in `playing`: find any other
+		-- live seat (or barbarian 63) to bounce the observer off so fogged units hide.
+		pcall(function()
+			if type(Players) == "table" then
+				for pid, p in pairs(Players) do
+					if type(pid) == "number" and pid >= 0 and pid ~= held
+							and p ~= nil and (type(p.IsAlive) ~= "function" or p:IsAlive()) then
+						bounce = pid;
+						break;
+					end
+				end
+			end
+		end);
+	end
+	if observer ~= held or bounce == nil then
 		-- (A picture left stale as the held seat's own turn begins has this
 		-- one publish, before their hand-over is pressed: not a later one.)
 		if player == held then pending, outstanding = {}, 0; end
@@ -197,7 +213,7 @@ local function refresh()
 	end
 	spent.count = spent.count + 1;
 	retelling = true;
-	local changed = set(playing);
+	local changed = set(bounce);
 	retelling = false;
 	if not changed then return false; end
 	set(held);

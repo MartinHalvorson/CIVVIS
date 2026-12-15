@@ -69,9 +69,22 @@ function CivvisHarness.live()
 		if type(now) == "number" and now >= h.at and now - h.at < 3 then return h.ok; end
 		if type(now) ~= "number" and h.calls % 200 ~= 0 then return h.ok; end
 	end
+	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		local cache = nil;
+		pcall(function() cache = ExposedMembers.CivvisHarnessCache; end);
+		if type(cache) == "table" and cache.run == run and type(cache.at) == "number"
+				and now >= cache.at and now - cache.at < 3 then
+			h.ok, h.at = cache.ok == true, cache.at;
+			return h.ok;
+		end
+	end
 	h.checking, h.at = true, type(now) == "number" and now or -1;
 	local ok, live = pcall(h.read);
 	h.ok, h.checking = ok and live == true, false;
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, at = now, ok = h.ok }; end);
+	end
 	return h.ok;
 end
 -- Whether the local player's turn is CIVVIS's: one of the installed seats (or
@@ -910,6 +923,20 @@ if cfg.Play ~= false and cfg.CivvisDecides then
 	local peekElapsed = 0;
 	local peekEvery = math.max(0.02, tonumber(cfg.OrdersPeekSeconds)
 		or (cfg.HotseatFastTurns == true and 0.02) or 0.05);
+	local function realPersonTurn()
+		if cfg.Hotseat ~= true then return false; end
+		local pid = -1;
+		pcall(function() pid = Game.GetLocalPlayer(); end);
+		local human = false;
+		for _, seat in ipairs(cfg.HotseatHumanSeats or {}) do
+			if tonumber(seat) == pid then human = true; break; end
+		end
+		if not human then return false; end
+		for _, seat in ipairs(cfg.HotseatStubSeats or {}) do
+			if tonumber(seat) == pid then return false; end
+		end
+		return true;
+	end
 	ContextPtr:SetUpdate(function(dt)
 		-- First: a person's frame is put back to 1 before anything counts it.
 		pcall(CivvisFastGuard.frame);
@@ -925,7 +952,11 @@ if cfg.Play ~= false and cfg.CivvisDecides then
 			-- frame (33 ms) and every board waited ~8 ms more for its answer.
 			peekElapsed = cfg.HotseatFastTurns == true
 				and math.min(peekElapsed - peekEvery, peekEvery) or 0;
-			pcall(function() LuaEvents.CivvisControlPeek(); end);
+			-- Skip the 50 Hz broadcast while a real human player is taking their turn:
+			-- no CIVVIS seat is active to act on it.
+			if not realPersonTurn() then
+				pcall(function() LuaEvents.CivvisControlPeek(); end);
+			end
 		end
 		elapsed = elapsed + delta;
 		if elapsed < 1 then return; end

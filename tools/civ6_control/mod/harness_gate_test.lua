@@ -162,6 +162,18 @@ local quoted = gate({ RequireHarness = true, HarnessRun = "a'b\\c", OrdersDb = "
 quoted.H.live()
 assert(quoted.attaches[1] == "ATTACH DATABASE '/xy' AS civvis")
 assert(quoted.queries[1]:find("run = 'abc'", 1, true))
+
+-- Cross-context cache in ExposedMembers shares one SQLite query per 3 s across contexts.
+local sharedExposed = {}
+local ctx1 = gate(PERSON, { hotseat = true, query = rows(1) })
+local ctx2 = gate(PERSON, { hotseat = true, query = rows(1) })
+ctx1.env.ExposedMembers = sharedExposed
+ctx2.env.ExposedMembers = sharedExposed
+assert(ctx1.H.live() == true and #ctx1.queries == 1)
+ctx2.now = 101.5
+assert(ctx2.H.live() == true and #ctx2.queries == 0, "second context reuses fresh shared cache")
+ctx2.now = 104.0
+assert(ctx2.H.live() == true and #ctx2.queries == 1, "expired shared cache re-queries SQLite")
 print("ok   CivvisHarness")
 
 -- 3. The agent, whole. -----------------------------------------------------

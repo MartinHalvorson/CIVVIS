@@ -180,9 +180,22 @@ function CivvisHarness.live()
 		if type(now) == "number" and now >= h.at and now - h.at < 3 then return h.ok; end
 		if type(now) ~= "number" and h.calls % 200 ~= 0 then return h.ok; end
 	end
+	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		local cache = nil;
+		pcall(function() cache = ExposedMembers.CivvisHarnessCache; end);
+		if type(cache) == "table" and cache.run == run and type(cache.at) == "number"
+				and now >= cache.at and now - cache.at < 3 then
+			h.ok, h.at = cache.ok == true, cache.at;
+			return h.ok;
+		end
+	end
 	h.checking, h.at = true, type(now) == "number" and now or -1;
 	local ok, live = pcall(h.read);
 	h.ok, h.checking = ok and live == true, false;
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, at = now, ok = h.ok }; end);
+	end
 	return h.ok;
 end
 -- Whether the local player's turn is CIVVIS's: one of the installed seats (or
@@ -221,6 +234,8 @@ CivvisHotseatCover = {
 	tailTimes = {},    -- person seat -> the last CIVVIS seat's end to their turn (s)
 	lineups = {},      -- person seat -> the CIVVIS seats, in order, of their last whole wait
 	waitOn = nil, waitText = nil,
+	statsRev = 0,      -- bumped on timing updates to invalidate per-frame wait cache
+	_ctrlCache = {},   -- cached LookUpControl handles for per-frame checks
 };
 -- How many of each are kept and averaged.
 CivvisHotseatCover.KEEP = 5;
@@ -332,10 +347,20 @@ end
 -- HotSeatBackground.lua:10-17's own test for the end of the game. The end
 -- screen is above the cover anyway; the cover still goes, so the map is there
 -- behind it for "one more turn" (but see `keptUnder`).
+function CivvisHotseatCover.lookup(path)
+	local cache = CivvisHotseatCover._ctrlCache;
+	local found = cache[path];
+	if found ~= nil then return found ~= false and found or nil; end
+	local ctrl = nil;
+	pcall(function() ctrl = ContextPtr:LookUpControl(path); end);
+	-- Only cache non-nil handles: a control not yet built may appear later.
+	if ctrl ~= nil then cache[path] = ctrl; end
+	return ctrl;
+end
 function CivvisHotseatCover.endGameUp()
 	local up = false;
 	pcall(function()
-		local menu = ContextPtr:LookUpControl("/InGame/EndGameMenu");
+		local menu = CivvisHotseatCover.lookup("/InGame/EndGameMenu");
 		up = menu ~= nil and UIManager:IsInPopupQueue(menu) == true;
 	end);
 	return up;
@@ -533,7 +558,7 @@ end
 function CivvisHotseatCover.menuUp()
 	local up = false;
 	pcall(function()
-		local menu = ContextPtr:LookUpControl("/InGame/TopOptionsMenu");
+		local menu = CivvisHotseatCover.lookup("/InGame/TopOptionsMenu");
 		up = menu ~= nil and UIManager:IsInPopupQueue(menu) == true;
 	end);
 	return up;
@@ -647,6 +672,7 @@ end
 -- that stood aside is down), and false as this context shuts down; only with
 -- the key.
 function CivvisHotseatCover.publishUp()
+	pcall(function() ExposedMembers.CivvisCoverShown = CivvisHotseatCover.up == true; end);
 	if not CivvisHotseatCover.fastWant() then return; end
 	pcall(function() ExposedMembers.CivvisCoverUp = CivvisHotseatCover.up == true; end);
 end
@@ -679,6 +705,7 @@ function CivvisHotseatCover.note(book, key, seconds)
 	list[#list + 1] = seconds;
 	while #list > CivvisHotseatCover.KEEP do table.remove(list, 1); end
 	book[key] = list;
+	CivvisHotseatCover.statsRev = CivvisHotseatCover.statsRev + 1;
 end
 -- About how long one of these takes, from the last `KEEP` of them (`all`:
 -- every one, alike): a mean, the newer weighted more, with nothing counted at
@@ -746,7 +773,15 @@ function CivvisHotseatCover.lineup(person)
 	for step = 0, #seats - 1 do
 		local seat = seats[(start - 1 + step) % #seats + 1];
 		if c.person(seat) then break; end
-		if out[#out] ~= seat then out[#out + 1] = seat; end
+		local skip = false;
+		pcall(function()
+			local p = Players ~= nil and Players[seat] or nil;
+			if p ~= nil then
+				if type(p.IsAlive) == "function" and p:IsAlive() == false then skip = true; end
+				if type(p.IsHuman) == "function" and p:IsHuman() == false then skip = true; end
+			end
+		end);
+		if not skip and out[#out] ~= seat then out[#out + 1] = seat; end
 	end
 	return out;
 end
@@ -767,10 +802,71 @@ end
 -- (a wait joined part-way, or no seat's turn seen yet).
 -- What is left of the seat playing now is never less than nothing: a seat
 -- that runs over holds the count at what comes after it.
-function CivvisHotseatCover.remaining(w)
+-- Cache the per-stretch timing breakdown on `w._plan` so 120 Hz `showWait`
+-- frames do zero `table.sort` calls and zero table allocations between seat
+-- transitions (only recomputed when seat/stats change or called standalone).
+function CivvisHotseatCover.waitPlan(w)
+	local c = CivvisHotseatCover;
+	if w == nil or w.seat == nil then
+		return { knowable = false, comingN = 0 };
+	end
+	local rev = c.statsRev;
+	local seenN = #w.seen;
+	local p = w._plan;
+	if p ~= nil and p.rev == rev and p.playing == w.playing and p.seenN == seenN then
+		return p;
+	end
+	local playTime = nil;
+	if w.playing ~= nil then
+		playTime = c.seatTime(w.playing);
+		if playTime == nil then
+			p = { rev = rev, playing = w.playing, seenN = seenN, knowable = false, comingN = #c.toCome(w) };
+			w._plan = p;
+			return p;
+		end
+	end
+	local coming = c.toCome(w);
+	local firstGap, afterPlay = 0, 0;
+	for i, seat in ipairs(coming) do
+		local seconds = c.seatTime(seat);
+		if seconds == nil then
+			p = { rev = rev, playing = w.playing, seenN = seenN, knowable = false, comingN = #coming };
+			w._plan = p;
+			return p;
+		end
+		local gap = c.gapTime(seat);
+		if i == 1 and w.playing == nil then
+			firstGap = gap;
+			afterPlay = afterPlay + seconds;
+		else
+			afterPlay = afterPlay + gap + seconds;
+		end
+	end
+	local tail = c.typical(c.tailTimes[w.seat]) or 0;
+	p = { rev = rev, playing = w.playing, seenN = seenN, knowable = true,
+		playTime = playTime, firstGap = firstGap, afterPlay = afterPlay,
+		tail = tail, comingN = #coming };
+	w._plan = p;
+	return p;
+end
+function CivvisHotseatCover.remaining(w, useCache)
 	local c = CivvisHotseatCover;
 	if w == nil or w.seat == nil then return nil, false; end
 	local since = w.elapsed - (w.mark or 0);
+	if useCache then
+		local p = c.waitPlan(w);
+		if not p.knowable then return nil, false; end
+		if w.playing == nil and p.comingN == 0 then
+			return math.max(p.tail - since, 0), true;
+		end
+		local left = 0;
+		if p.playTime ~= nil then
+			left = math.max(p.playTime - since, 0);
+		elseif p.comingN > 0 then
+			left = math.max(p.firstGap - since, 0);
+		end
+		return left + p.afterPlay + p.tail, false;
+	end
 	local left = 0;
 	if w.playing ~= nil then
 		local seconds = c.seatTime(w.playing);
@@ -802,12 +898,12 @@ end
 -- the count comes back with the next seat. Tonight's 2,963 CIVVIS seat-turns
 -- in 65 hot seat games: median 0.6 s, p99 2.8 s, every one but that one under
 -- 10 s (the longest 9.2 s, a 30-tick queue hold since released earlier).
-function CivvisHotseatCover.slow(w)
+function CivvisHotseatCover.slow(w, useCache)
 	local c = CivvisHotseatCover;
 	if w == nil or w.playing == nil or w.mark == nil then return false; end
 	local since = w.elapsed - w.mark;
 	if since < c.seconds("HotseatCoverSlowSeconds", 10) then return false; end
-	local usual = c.seatTime(w.playing);
+	local usual = useCache and c.waitPlan(w).playTime or c.seatTime(w.playing);
 	return usual == nil or since >= 2 * usual;
 end
 function CivvisHotseatCover.timeLeft(left, last)
@@ -819,15 +915,17 @@ function CivvisHotseatCover.timeLeft(left, last)
 	return string.format("About %d min %02d s", math.floor(seconds / 60), seconds % 60);
 end
 -- The line under the bar: "3 of 5, about 6 s" while a seat plays or is to come.
-function CivvisHotseatCover.waitLine(w, left, last)
+function CivvisHotseatCover.waitLine(w, left, last, useCache)
 	local c = CivvisHotseatCover;
-	if c.slow(w) then
+	if c.slow(w, useCache) then
 		if w.seat == nil or #w.seen == 0 then return "Taking longer than usual"; end
-		return string.format("%d of %d, taking longer than usual", #w.seen, #w.seen + #c.toCome(w));
+		local comingN = useCache and c.waitPlan(w).comingN or #c.toCome(w);
+		return string.format("%d of %d, taking longer than usual", #w.seen, #w.seen + comingN);
 	end
 	local text = c.timeLeft(left, last);
 	if w.seat == nil or last or #w.seen == 0 then return text; end
-	local count = string.format("%d of %d", #w.seen, #w.seen + #c.toCome(w));
+	local comingN = useCache and c.waitPlan(w).comingN or #c.toCome(w);
+	local count = string.format("%d of %d", #w.seen, #w.seen + comingN);
 	if text == "" then return count; end
 	return count .. ", " .. text:gsub("^About", "about");
 end
@@ -899,6 +997,7 @@ function CivvisHotseatCover.endWait(ranItsCourse)
 	if ranItsCourse and w.seat ~= nil and w.playing == nil and #w.seen > 0 then
 		if w.clean then c.note(c.tailTimes, w.seat, w.elapsed - w.mark); end
 		c.lineups[w.seat] = w.seen;
+		c.statsRev = c.statsRev + 1;
 	end
 	return w;
 end
@@ -913,7 +1012,7 @@ function CivvisHotseatCover.showWait()
 		pcall(function() Controls.Lines:CalculateSize(); end);
 	end
 	if not on then return nil; end
-	local left, last = c.remaining(w);
+	local left, last = c.remaining(w, true);
 	local share = nil;
 	local width, offset = c.BAR / 5, 0;
 	if left ~= nil then
@@ -939,11 +1038,11 @@ function CivvisHotseatCover.showWait()
 		Controls.WaitFill:SetSizeX(math.floor(width + 0.5));
 		Controls.WaitFill:SetOffsetX(math.floor(offset + 0.5));
 	end);
-	if w.playing ~= nil and w.slowFor ~= w.playing and c.slow(w) then
+	if w.playing ~= nil and w.slowFor ~= w.playing and c.slow(w, true) then
 		w.slowFor = w.playing;
 		w.slow[#w.slow + 1] = tostring(w.playing);
 	end
-	local text = c.waitLine(w, left, last);
+	local text = c.waitLine(w, left, last, true);
 	if text ~= c.waitText then
 		c.waitText = text;
 		pcall(function() Controls.WaitText:SetText(text); end);
@@ -1197,6 +1296,11 @@ CivvisHotseatCover.GLASS_HIDE = { "/InGame/HUD", "/InGame/TopLevelHUD", "/InGame
 	"/InGame/WorldViewIconsManager", "/InGame/DistrictPlotIconManager", "/InGame/PlotInfo",
 	"/InGame/TourismBannerManager", "/InGame/MapPinManager", "/InGame/SelectedMapPinContainer",
 	"/InGame/SelectedUnitContainer",
+	-- Remaining PartialScreens children & NewTurnPanel (InGame.xml:47-58, :125) that
+	-- can otherwise stay visible if triggered during a CIVVIS turn.
+	"/InGame/NewTurnPanel", "/InGame/CityStates", "/InGame/EspionageOverview",
+	"/InGame/WorldRankings", "/InGame/TradeOverview", "/InGame/ReportsList",
+	"/InGame/ProductionManager", "/InGame/ProductionPanel",
 	"/InGame/HotSeatBackground/HotseatBackground" };
 -- ★ AND THE GROUPS ARE DRAWN WHERE NOBODY SEES THEM. A CIVVIS seat's screen
 -- that closes shows the groups again (InGame.lua:161 `local kGroups:table =
@@ -1299,7 +1403,8 @@ end
 -- `ContextPtr:SetHide(false);`, and a caught spy's escape, EspionageEscape.lua:108.
 -- A CIVVIS seat's used to be on the person's screen for as long as it was up.)
 CivvisHotseatCover.GLASS_OPAQUE = { "/InGame/DiplomacyActionView", "/InGame/DiplomacyDealView",
-	"/InGame/LeaderScene", "/InGame/ChooseArtifact", "/InGame/EspionageEscape" };
+	"/InGame/LeaderScene", "/InGame/ChooseArtifact", "/InGame/EspionageEscape",
+	"/InGame/InGamePopup", "/InGame/UnitCaptured", "/InGame/DeclareWarPopup" };
 -- WorldInput.lua:1455: one wheel click is 1% of the zoom range, times 6.
 CivvisHotseatCover.GLASS_WHEEL = -((1.0 / 12000.0) * 6.0);
 -- The pointer this close to an edge of the window pans (EdgeScroll.xml:5-8
@@ -1529,13 +1634,22 @@ function CivvisHotseatCover.glassDown(reason)
 	-- Every screen drawn out of sight comes back where it belongs.
 	pcall(function() LuaEvents.CivvisCoverGlass(false); end);
 	local shown = 0;
-	for _, control in pairs(g.hidden) do
-		if pcall(function() control:SetHide(false); end) then shown = shown + 1; end
+	for key, control in pairs(g.hidden) do
+		-- Only restore panels that were visible when the person's turn ended,
+		-- not panels (e.g. CityPanel/UnitPanel) that popped up on a CIVVIS turn.
+		if (g.restoreOnDown == nil or g.restoreOnDown[key])
+				and pcall(function() control:SetHide(false); end) then
+			shown = shown + 1;
+		end
 	end
-	-- ...and the groups drawn below the window are on it again.
+	-- ...and the groups drawn below the window are on it again at their saved offsets.
 	local unstaged = 0;
-	for _, control in pairs(g.staged) do
-		if control ~= false and pcall(function() control:SetOffsetVal(0, 0); end) then
+	for key, control in pairs(g.staged) do
+		local ox, oy = 0, 0;
+		if g.stagedOffsets ~= nil and g.stagedOffsets[key] ~= nil then
+			ox, oy = g.stagedOffsets[key][1], g.stagedOffsets[key][2];
+		end
+		if control ~= false and pcall(function() control:SetOffsetVal(ox, oy); end) then
 			unstaged = unstaged + 1;
 		end
 	end
@@ -1622,10 +1736,13 @@ function CivvisHotseatCover.glassEnforce()
 	local held = c.viewHeld();
 	local panels = held and g.hidden[c.GLASS_HUD] == nil and c.glassPanels(g) or false;
 	g.drawn = g.drawn or {};
+	local firstPass = g.restoreOnDown == nil;
+	if firstPass then g.restoreOnDown = {}; end
 	local function hide(key, control)
 		if control ~= nil and not control:IsHidden() then
 			control:SetHide(true);
 			g.hidden[key] = control;
+			if firstPass then g.restoreOnDown[key] = true; end
 			count = count + 1;
 		end
 	end
@@ -1654,13 +1771,22 @@ function CivvisHotseatCover.glassEnforce()
 	end
 	-- The groups a screen's own bulk show can bring back: below the window,
 	-- once (`false`: a control that would not move is not asked again).
+	g.stagedOffsets = g.stagedOffsets or {};
 	local function stage(key, find)
 		if g.staged[key] ~= nil then return; end
 		g.staged[key] = false;
 		pcall(function()
 			local control = find();
 			if control ~= nil then
-				control:SetOffsetVal(0, c.GLASS_FAR);
+				local ox, oy = 0, 0;
+				pcall(function()
+					if type(control.GetOffsetX) == "function" and type(control.GetOffsetY) == "function" then
+						ox = tonumber(control:GetOffsetX()) or 0;
+						oy = tonumber(control:GetOffsetY()) or 0;
+					end
+				end);
+				g.stagedOffsets[key] = { ox, oy };
+				control:SetOffsetVal(ox, c.GLASS_FAR);
 				g.staged[key] = control;
 			end
 		end);
@@ -1708,7 +1834,7 @@ function CivvisHotseatCover.glassBlocked()
 	local blocked = false;
 	for _, path in ipairs(CivvisHotseatCover.GLASS_OPAQUE) do
 		pcall(function()
-			local screen = ContextPtr:LookUpControl(path);
+			local screen = CivvisHotseatCover.lookup(path);
 			if screen ~= nil and not screen:IsHidden() then blocked = true; end
 		end);
 	end
@@ -2241,6 +2367,15 @@ function CivvisHotseatCover.tick(dt)
 		-- Said to be up, and gone from the queue: closed.
 		c.onEndScreenClosed();
 	end
+	-- While the person has the game menu / Options open over the cover, keep
+	-- their volumes restored and pause stall timers so reading Options or Save
+	-- never trips `yield_quiet` / `yield_between` and exposes a CIVVIS empire.
+	if c.menuUp() then
+		c.advance(dt);
+		if c.wait ~= nil then c.wait.timed, c.wait.clean = false, false; end
+		c.unmute("menu");
+		return;
+	end
 	local pid = c.localPlayer();
 	local key = c.keyFor(pid);
 	if key ~= c.key then c.reset(key); end
@@ -2358,10 +2493,14 @@ function CivvisHotseatCover.arm()
 	pcall(function() LuaEvents.EndGameMenu_Closed.Add(guarded(c.onEndScreenClosed)); end);
 	pcall(function() LuaEvents.EndGameMenu_OneMoreTurn.Add(guarded(c.onOneMoreTurn)); end);
 	-- The game menu opened from anywhere (the cover's own Esc and button, the
-	-- hand-over's menu button: PlayerChange.lua:78-79 `OnMenu`) is at scale 1.
-	if c.fastWant() then
+	-- hand-over's menu button: PlayerChange.lua:78-79 `OnMenu`) restores volumes
+	-- immediately (before Options can save 0 to .ini) and puts scale back to 1.
+	if c.fastWant() or c.BUSES[cfg.HotseatCoverSound] ~= nil then
 		pcall(function()
-			LuaEvents.PlayerChange_OpenInGameOptionsMenu.Add(guarded(function() c.resetScale("menu"); end));
+			LuaEvents.PlayerChange_OpenInGameOptionsMenu.Add(guarded(function()
+				c.unmute("menu");
+				if c.fastWant() then c.resetScale("menu"); end
+			end));
 		end);
 	end
 	pcall(function() Controls.MenuButton:RegisterCallback(Mouse.eLClick, guarded(c.openMenu)); end);
