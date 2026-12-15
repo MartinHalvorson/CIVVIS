@@ -617,9 +617,12 @@ class Lanes(unittest.TestCase):
         for lane in (self.stable, self.test):
             self.assertFalse((lane / "versions.json.br").exists())
 
-    def test_a_lane_whose_list_cannot_be_written_is_published_without_one(self):
-        # A lane with no list is a lane nothing is kept of: slower for a
-        # visitor who comes back, and never wrong. Not worth a publish.
+    def test_a_lane_whose_list_cannot_be_written_is_published_with_an_empty_one(self):
+        # A lane that lists nothing is a lane nothing is kept of: slower for
+        # a visitor who comes back, and never wrong. Not worth a publish.
+        # The file is there all the same: Pages answers an address with no
+        # file at it with the file the deployment before had there, for up
+        # to a week, and that list would be read as this lane's.
         tool = self.repo / "beta" / "held_versions.py"
         kept = tool.read_text(encoding="utf-8")
         tool.write_text(
@@ -632,7 +635,7 @@ class Lanes(unittest.TestCase):
             tool.write_text(kept, encoding="utf-8")
         self.assertIn("::warning title=No list of what the lane holds::", said)
         self.assertIn("no list today", said)
-        self.assertFalse((lane / "versions.json").exists(), "half a list was left in the lane")
+        self.assertEqual(self.read(lane, "versions.json"), "{}\n", "half a list, or none, was left in the lane")
         self.assertTrue(json.loads(self.read(lane, "build.json"))["bundle_bytes"] > 0)
         self.assertEqual(self.git("status", "--porcelain"), "")
 

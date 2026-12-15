@@ -314,10 +314,13 @@ class WhenItIsWrittenTests(unittest.TestCase):
         for tool in ("cache_bust.py", "bake_openings.mjs", "engine_delta.mjs", "minify_html.py", "esbuild"):
             self.assertNotIn(tool, "\n".join(line for line in after.splitlines() if not line.lstrip().startswith("#")))
 
-    def test_a_failure_costs_the_list_and_not_the_publish(self):
+    def test_a_failure_costs_what_the_list_says_and_not_the_publish(self):
         step = self.script[self.at:self.script.index("\n}\n", self.at)]
         self.assertTrue(step.startswith(self.step + " || {\n"))
-        self.assertIn('rm -f "$out/versions.json"', step)
+        # An empty list, and not no list: a lane with no file there is read
+        # the file Pages kept of the lane before it.
+        self.assertIn("""printf '{}\\n' > "$out/versions.json\"""", step)
+        self.assertNotIn("rm ", step)
         self.assertIn("::warning title=No list of what the lane holds::", step)
         self.assertNotIn("exit", step)
 

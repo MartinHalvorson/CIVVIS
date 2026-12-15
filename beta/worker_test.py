@@ -1462,6 +1462,16 @@ def main(argv: list[str] | None = None) -> int:
         got = hit(path=script + V, again=2, held=None)
         check(problems, "and so is one that was not there", got["lists"] == 3 and asked_again(got),
               f"got {got['lists']} reads, {got['cacheControl']!r}")
+        # A lane whose list could not be written is published with an empty
+        # one (beta/publish.sh), so that its file is its own: an address with
+        # no file at it would be answered with the list Pages kept of the
+        # deployment before. An empty list is a list. Nothing of the lane is
+        # kept, nothing is said to be another build's, and it is read once.
+        for said, empty in (("as publish.sh writes it", "{}\n"), ("as an object", {})):
+            got = hit(path=script + V, again=2, then=f"{engine}?v={other}", held={"": empty, "/test": empty})
+            check(problems, f"an empty list, {said}: asked about again, and read once",
+                  got["lists"] == 1 and got["status"] == 200 and asked_again(got),
+                  f"got {got['lists']} reads, {got['status']} {got['cacheControl']!r}")
 
         # The home page's report dialog files GitHub issues through POST
         # /report. The GitHub call itself is stubbed in the harness, so these

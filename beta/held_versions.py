@@ -53,6 +53,11 @@ and downloaded again on every visit, which is slow and breaks nothing, and
 a publish is not refused for it. (`beta/publish_lanes_test.py` holds a
 lane `publish.sh` builds to having none, where a change that makes one can
 still be mended: in its pull request.)
+
+Every lane has the file. Where this script fails, `publish.sh` writes an
+empty list in its place and says so: an address a deployment has no file at
+is answered, for up to a week, with the file an earlier deployment had
+there, and the Worker would read the list of the lane before.
 """
 
 from __future__ import annotations

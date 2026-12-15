@@ -1136,12 +1136,18 @@ fi
 # live site, 2026-12-15; beta/held_versions.py has the account). Written here,
 # when no file a version can name changes again: after cache_bust.py and the
 # bank and the engine's differences, which write such files, and after the
-# copies, which are not listed. A lane without the list is a lane whose files
-# are asked about on every visit, slower and never wrong, so a failure here
-# costs the lane the list and not its publish.
+# copies, which are not listed. A lane that lists nothing is a lane whose
+# files are asked about on every visit, slower and never wrong, so a failure
+# here costs the lane what the list says and not its publish.
+#
+# The file is in every lane all the same, empty where it could not be
+# written. For up to a week Pages answers an address a deployment has no file
+# at with the file an earlier deployment had there (the note at `ENGINE` in
+# _worker.js), and a lane with no list would be read the list of the lane
+# before it: files it no longer holds, said to be held.
 python3 "$repo_root/beta/held_versions.py" "$out" || {
-  rm -f "$out/versions.json"
-  echo "::warning title=No list of what the lane holds::$short: beta/held_versions.py failed; the lane is published without versions.json, and its versioned files are asked about on every visit"
+  printf '{}\n' > "$out/versions.json"
+  echo "::warning title=No list of what the lane holds::$short: beta/held_versions.py failed; the lane is published with an empty versions.json, and its versioned files are asked about on every visit"
 }
 
 # The Build size civvis.ai shows: what a browser downloads for the game page —

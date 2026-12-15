@@ -397,9 +397,11 @@ async function engineFromItsGzipCopy(request, env, url) {
 //
 // So each lane says what it holds, by version: `versions.json` at its root
 // (beta/held_versions.py writes it last, of every file such an address can
-// name), which is this deployment's own in every deployment that has this
-// rule. An answer is one to keep only when the version asked for is the
-// one held.
+// name). Every deployment that has this rule has the file, an empty list
+// where it could not be written (beta/publish.sh), so what is read here is
+// this deployment's own and never one Pages kept of an earlier deployment
+// (the note at `ENGINE`). An answer is one to keep only when the version
+// asked for is the one held.
 //
 // Where the lane holds the file at another version, what is sent is known
 // not to be what the address names, and nothing is to keep it: `no-store`.

@@ -910,9 +910,10 @@ with. So each lane says what it holds: `publish.sh` ends by writing
 `versions.json` (`held_versions.py`), the sha256 of every file a versioned
 address can name, and the Worker says "for a year" only of an answer whose
 version is the one asked for. A file the lane holds at another version is
-sent with `no-store`, for that visit alone. A lane without the list keeps
+sent with `no-store`, for that visit alone. A lane that lists nothing keeps
 nothing and is never wrong, so the list is not something a publish fails
-for.
+for: where it cannot be written the lane gets an empty one, since a lane
+with no file there would be read the one Pages kept of the lane before.
 
 `upload_tree.py` is what leaves the engine out. The publish runs it on the
 assembled site after the checks and before the upload. It takes the engine
