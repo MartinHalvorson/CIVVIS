@@ -189,11 +189,10 @@ impl StampMix {
     #[inline]
     fn bytes(&mut self, s: &[u8]) {
         self.usize(s.len());
-        let mut chunks = s.chunks_exact(8);
-        for chunk in &mut chunks {
-            self.u64(u64::from_le_bytes(chunk.try_into().unwrap()));
+        let (chunks, rem) = s.as_chunks::<8>();
+        for chunk in chunks {
+            self.u64(u64::from_le_bytes(*chunk));
         }
-        let rem = chunks.remainder();
         if !rem.is_empty() {
             let mut tail = [0u8; 8];
             tail[..rem.len()].copy_from_slice(rem);
