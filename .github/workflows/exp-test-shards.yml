@@ -11,8 +11,13 @@
 #
 # Each arm: the tests that are not this arm's get `#[cfg(any())]` where they
 # had `#[test]` (same line count, so a panic still names its line), the
-# harness is built, the sources are put back as they were, and the binary is
-# run from the repository's root.
+# harness is built, the sources are put back as they were with the times
+# they had, and the gate's own command runs what was built.
+#
+# Run 1 (five arms, builds only: the binary was not where the step looked):
+# the gate's build 442 s and 10.6 GB; half the tests 352 and 371 s, 8.3 GB;
+# a third 284 s, 7.6 GB; no test at all 43 s, 3.3 GB. This run: the halves
+# and the thirds, each built and run the way the gate would.
 name: exp-test-shards
 
 on:
@@ -40,15 +45,21 @@ jobs:
       - name: Write the rewrite
         run: |
           cat > "$RUNNER_TEMP/shard.py" <<'PY'
+          import os
           import pathlib
+          import subprocess
           import sys
+          import time
 
-          which, of = (int(part) for part in sys.argv[1].split("/"))
-          seen = kept = files = 0
+          share, command = sys.argv[1], sys.argv[3:]
+          which, of = (int(part) for part in share.split("/"))
+          originals = {}
+          seen = kept = 0
           for path in sorted(pathlib.Path("src").rglob("*.rs")):
               if path.parts[1] == "bin":
                   continue
-              lines = path.read_bytes().split(b"\n")
+              data = path.read_bytes()
+              lines = data.split(b"\n")
               changed = False
               for at, line in enumerate(lines):
                   if line.strip() != b"#[test]":
@@ -60,68 +71,81 @@ jobs:
                       changed = True
                   seen += 1
               if changed:
+                  stat = path.stat()
+                  originals[path] = (data, stat.st_atime_ns, stat.st_mtime_ns)
                   path.write_bytes(b"\n".join(lines))
-                  files += 1
-          print(f"kept {kept} of {seen} tests; {files} files rewritten")
+          print(f"kept {kept} of {seen} tests; {len(originals)} files rewritten", flush=True)
+          began = time.time()
+          try:
+              built = subprocess.run(command + ["--no-run"]).returncode
+          finally:
+              for path, (data, atime, mtime) in originals.items():
+                  path.write_bytes(data)
+                  os.utime(path, ns=(atime, mtime))
+          print(f"BUILD {time.time() - began:.0f} s (exit {built})", flush=True)
+          if built:
+              sys.exit(built)
+          began = time.time()
+          ran = subprocess.run(command).returncode
+          print(f"RUN {time.time() - began:.0f} s (exit {ran})", flush=True)
+          sys.exit(ran)
           PY
       - name: Fetch the dependencies
         run: cargo fetch --locked
       - name: The arms
+        env:
+          RUSTFLAGS: --cap-lints allow
         run: |
           set +e
           table="$RUNNER_TEMP/table.txt"
           : > "$table"
           arm() {
-            name="$1"; share="$2"
-            echo "::group::arm $name"
+            share="$1"
+            echo "::group::arm $share"
             rm -rf target
-            git checkout -q -- src
-            kept="every test"
-            if [ -n "$share" ]; then
-              kept="$(python3 "$RUNNER_TEMP/shard.py" "$share")"
-              echo "$kept"
-              git diff --shortstat
-            fi
             rm -f "$RUNNER_TEMP/peak.json"
             nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak.json" > /dev/null 2>&1 &
             watcher=$!
-            began=$(date +%s)
-            if [ -n "$share" ]; then
-              RUSTFLAGS="--cap-lints allow" cargo test --profile ci --locked --lib --no-run > "$RUNNER_TEMP/build.log" 2>&1
-            else
-              cargo test --profile ci --locked --lib --no-run > "$RUNNER_TEMP/build.log" 2>&1
-            fi
-            built=$?
-            build_seconds=$(( $(date +%s) - began ))
+            python3 "$RUNNER_TEMP/shard.py" "$share" -- cargo test --profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/arm.log" 2>&1
+            status=$?
             kill "$watcher"
-            tail -n 4 "$RUNNER_TEMP/build.log"
-            grep -c '^warning' "$RUNNER_TEMP/build.log"
-            grep -E '^error' "$RUNNER_TEMP/build.log" | sort | uniq -c | sort -rn | head -n 20
-            grep -E -A 6 '^error' "$RUNNER_TEMP/build.log" | head -n 60
             memory="$(python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak.json" | head -n 1)"
-            git checkout -q -- src
-            test -z "$(git status --porcelain)" || echo "THE TREE IS NOT AS IT WAS"
-            binary="$(find target/ci/deps -maxdepth 1 -type f -executable -name 'civvis-*' | head -n 1)"
-            size="$(stat -c %s "$binary" 2>/dev/null)"
-            began=$(date +%s)
-            CARGO_MANIFEST_DIR="$PWD" "$binary" > "$RUNNER_TEMP/run.log" 2>&1
-            ran=$?
-            run_seconds=$(( $(date +%s) - began ))
-            result="$(grep -E '^test result:' "$RUNNER_TEMP/run.log" | tail -n 1)"
-            grep -E '^test .* \.\.\. FAILED' "$RUNNER_TEMP/run.log" | head -n 40
-            grep -E -B 2 -A 12 "^---- .* stdout ----" "$RUNNER_TEMP/run.log" | head -n 120
-            tail -n 3 "$RUNNER_TEMP/run.log"
+            test -z "$(git status --porcelain)" || { echo "THE TREE IS NOT AS IT WAS"; git status --porcelain | head; }
+            grep -E '^(kept|BUILD|RUN) |Finished|Compiling civvis|Running unittests|^test result:' "$RUNNER_TEMP/arm.log"
+            grep -E '^test .* \.\.\. FAILED' "$RUNNER_TEMP/arm.log" | head -n 60
+            grep -E -A 14 '^---- .* stdout ----' "$RUNNER_TEMP/arm.log" | head -n 200
+            grep -E -A 8 '^error' "$RUNNER_TEMP/arm.log" | head -n 60
             echo "::endgroup::"
             {
-              echo "ARM $name | $kept | build ${build_seconds} s (exit $built) | binary $size bytes | run ${run_seconds} s (exit $ran) | $result"
+              echo "ARM $share (exit $status) | $(grep -E '^kept ' "$RUNNER_TEMP/arm.log") | $(grep -E '^BUILD ' "$RUNNER_TEMP/arm.log") | $(grep -E '^RUN ' "$RUNNER_TEMP/arm.log") | $(grep -c 'Compiling civvis' "$RUNNER_TEMP/arm.log") compile(s) of the crate"
+              echo "    $(grep -E '^test result:' "$RUNNER_TEMP/arm.log" | tail -n 1)"
               echo "    $memory"
             } | tee -a "$table"
           }
-          arm "first half" 1/2
-          arm "control (the gate's build)" ""
-          arm "second half" 2/2
-          arm "first third" 1/3
-          arm "no test at all" 0/1
+          arm 1/2
+          arm 2/2
+          arm 1/3
+          arm 2/3
+          arm 3/3
           echo
           echo "=== table ==="
           cat "$table"
+          echo "=== tests run, by split (the gate's one binary: 11,107 passed, 64 ignored) ==="
+          python3 - "$table" <<'PY'
+          import re
+          import sys
+
+          splits = {}
+          arm = None
+          for line in open(sys.argv[1]):
+              head = re.match(r"ARM \d+/(\d+) ", line)
+              if head:
+                  arm = head.group(1)
+              found = re.search(r"(\d+) passed; (\d+) failed; (\d+) ignored", line)
+              if found and arm:
+                  totals = splits.setdefault(arm, [0, 0, 0])
+                  for at in range(3):
+                      totals[at] += int(found.group(at + 1))
+          for of, (passed, failed, ignored) in sorted(splits.items()):
+              print(f"in {of}: {passed} passed, {failed} failed, {ignored} ignored, {passed + failed + ignored} in all")
+          PY
