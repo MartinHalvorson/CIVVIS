@@ -6038,6 +6038,32 @@ local function chooseGovernment(player)
 	return ok and best.GovernmentType or nil;
 end
 
+-- BEGIN pantheon choice menu
+-- Base/Assets/UI/Choosers/PantheonChooser.lua:69-75 CanSelectBelief
+-- tests both lists by Index. Report only the occupied belief names. The
+-- choice needs neither a rival's identity nor a city we have not seen.
+function CivvisReligionState.takenPantheons(pantheon)
+	if pantheon ~= nil then return nil; end
+	return try(function()
+		local religion = Game.GetReligion();
+		if religion == nil then return nil; end
+		local taken = {};
+		for row in GameInfo.Beliefs() do
+			if row.BeliefClassType == "BELIEF_CLASS_PANTHEON" then
+				-- An unavailable API is not proof of a permanent claim.
+				if try(function() return religion:IsInSomePantheon(row.Index); end) == true
+					or try(function() return religion:IsInSomeReligion(row.Index); end) == true then
+					taken[#taken + 1] = row.BeliefType;
+				end
+			end
+		end
+		if #taken == 0 then return nil; end
+		table.sort(taken);
+		return taken;
+	end);
+end
+-- END pantheon choice menu
+
 local function choosePantheon(player, pid)
 	local religion = try(function() return player:GetReligion(); end);
 	if religion == nil then return nil; end
@@ -11725,6 +11751,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		government = government,
 		used_governments = used_governments,
 		pantheon = pantheon,
+		taken_pantheons = CivvisReligionState.takenPantheons(pantheon),
 		founded_religion = founded_religion,
         -- ReligionScreen.lua:795 reads this exact CityManager identity. City IDs
         -- are player-local, so send coordinates for unambiguous remapping. The

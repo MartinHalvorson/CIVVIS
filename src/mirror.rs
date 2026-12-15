@@ -3273,7 +3273,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "science_projects", "science_victory_points", "science_victory_points_per_turn",
         "science_victory_points_needed", "boosted_techs", "boosted_civics", "inspiration_progress",
         "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "government", "used_governments",
-        "pantheon",
+        "pantheon", "taken_pantheons",
         "founded_religion", "founded_religions", "religion_beliefs",
         "holy_city", "inquisition_launched",
         "taken_religion_beliefs", "religions", "prophet_pending",
@@ -6400,11 +6400,14 @@ fn refused_pantheons_through(
 /// model — an unmatched entry would filter nothing while making the set look
 /// populated, the same care as [`blocked_policies_from`].
 fn blocked_pantheons_from(
-    names: &std::collections::BTreeSet<String>,
+    state: &StateSnapshot,
     rules: &crate::rules::Rules,
 ) -> std::collections::BTreeSet<Name> {
-    names
-        .iter()
+    // The chooser knows before the first order. Keep refusals too for
+    // older logs and a rival claiming a belief after the observation.
+    state
+        .taken_pantheons
+        .union(&state.refused_pantheons)
         .filter_map(|civ6| civvis_belief_name(rules, civ6))
         .filter(|name| rules.beliefs.pantheon.contains_key(name.as_str()))
         .map(|name| Name::new(&name))
@@ -7617,7 +7620,7 @@ fn step_refused_site_blocks(ctx: &mut HostStepCtx<'_>) {
     ctx.game.blocked_trade_routes = Arc::new(ctx.state.refused_trade_routes.clone());
     let policies = blocked_policies_from(&ctx.state.refused_policy_names, &ctx.game.rules);
     ctx.game.blocked_policies = Arc::new(policies);
-    let pantheons = blocked_pantheons_from(&ctx.state.refused_pantheons, &ctx.game.rules);
+    let pantheons = blocked_pantheons_from(ctx.state, &ctx.game.rules);
     ctx.game.blocked_pantheons = Arc::new(pantheons);
     // ⚠ The district/wonder/production half needs `city_ids`, which is only
     // complete once every city is planted, so it is wired after the board phase
@@ -9609,7 +9612,7 @@ impl LiveMirror {
         let retired = blocked_policies_from(&state.refused_policy_names, &self.game.rules);
         Arc::make_mut(&mut self.game.blocked_policies).extend(retired);
         // And a pantheon a rival holds stays held.
-        let taken = blocked_pantheons_from(&state.refused_pantheons, &self.game.rules);
+        let taken = blocked_pantheons_from(state, &self.game.rules);
         Arc::make_mut(&mut self.game.blocked_pantheons).extend(taken);
         let refused = blocked_districts_from(
             &state.refused_districts,
