@@ -18,7 +18,7 @@ end
 assert(loadfile(here .. "/CivvisControlAgent.lua"))()
 
 local trade = CivvisTrade
-local turn, now, open, asks, sends, outgoing, incoming, caps, cash
+local turn, now, open, closing, asks, sends, outgoing, incoming, caps, cash
 CivvisClock.now = function() return now end
 Game = {
 	GetLocalPlayer = function() return 0 end,
@@ -31,7 +31,10 @@ DealProposalAction = { EQUALIZE = "equalize", ACCEPTED = "accepted",
 DiplomacyResponseTypes = { INITIAL = 1, ACKNOWLEDGE = 2 }
 DiplomacyManager = {
 	GetKeyName = function(key) return key end,
-	FindOpenSessionID = function(_, other) return open and open.target == other and open.id or nil end,
+	FindOpenSessionID = function(_, other)
+		local visible = open or closing
+		return visible and visible.target == other and visible.id or nil
+	end,
 	RequestSession = function(_, other, kind)
 		assert(open == nil and kind == "MAKE_DEAL", "one session at a time")
 		asks[#asks + 1] = other
@@ -117,6 +120,7 @@ end
 
 local function reset()
 	turn, now, cash = 70, 100, 500
+	closing = nil
 	open, asks, sends, outgoing, incoming, caps = nil, {}, {}, {}, nil, {}
 	trade.pending, trade.asked, trade.sessions = {}, {}, {}
 	trade.favorMarket, trade.favorProbeAsked, trade.luxuryProbeAsked = nil, nil, nil
@@ -163,6 +167,46 @@ reply(2, quote(false, 2, 20, 3, 30))
 assert(#sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2)
 trade.favorMarketTick()
 assert(trade.favorMarket == nil)
+
+-- T123133Z turn 63. The last rival pays six per turn against three for
+-- 20 Favor. The engine can still expose its session after CloseSession.
+local function lastBid()
+	start("sell", 30)
+	ask(1, 20)
+	reply(1, quote(false, 1, 20, 3, 30))
+	ask(2, 20)
+	closing = open
+	reply(2, quote(false, 2, 20, 6, 30))
+	trade.favorMarketTick()
+end
+lastBid()
+assert(trade.favorMarket and trade.holdsEndTurn(turn), "keep the best bid while its probe closes")
+trade.favorMarketTick()
+local _, waits = table.concat(lines, "\n"):gsub("quote_closing", "")
+assert(waits == 1, "report the handoff once")
+assert(next(trade.pending) == nil and next(trade.asked) == nil and next(trade.sessions) == nil)
+assert(#asks == 2 and #sends == 2 and not open, "no duplicate ask or early acceptance")
+closing = nil
+ask(2, 20)
+reply(2, quote(false, 2, 20, 6, 30))
+assert(#asks == 3 and #sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2)
+
+lastBid()
+now = now + 6
+assert(not trade.holdsEndTurn(turn), "the original deadline still bounds the handoff")
+trade.favorMarketTick()
+assert(not trade.favorMarket and #asks == 2 and #sends == 2)
+lastBid()
+turn = turn + 1
+closing = nil
+trade.favorMarketTick()
+assert(not trade.favorMarket and #asks == 2 and #sends == 2, "do not carry an offer into a new turn")
+lastBid()
+closing = { target = 2, id = 90 }
+trade.favorMarketTick()
+closing = nil
+trade.favorMarketTick()
+assert(not trade.favorMarket and #asks == 2 and #sends == 2, "leave another session alone")
 
 -- A favorable quote that deteriorates at commit is not a fill.
 start("buy", 120)
@@ -253,6 +297,20 @@ end
 local function bid(other, gold, duration, asset)
 	reply(other, quote(false, other, 1, gold, duration, false, asset or item("resources", 0, 1, 30, 17)))
 end
+-- T113524Z turn 47. The final bidder offers 5 Gold per turn for Silk.
+assert(sale("2"))
+ask(1, 1)
+bid(1, 2, 0)
+ask(2, 1)
+closing = open
+bid(2, 5, 30)
+trade.favorMarketTick()
+assert(trade.favorMarket and not open and #asks == 2)
+closing = nil
+ask(2, 1)
+bid(2, 4, 30)
+assert(#sends == 3, "even after a delay, a lower re-quote is refused")
+
 assert(not sale("2", 1), "keep the last copy")
 assert(not sale("2", 3, "RESOURCE_IRON"), "no strategic exports")
 assert(sale("2,3"))
