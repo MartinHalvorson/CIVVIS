@@ -343,48 +343,54 @@ struct EmpireLocalAmenityCtx {
 /// comparisons need no tree lookups. Each new copy sees all earlier grants.
 fn split_luxuries(
     cities: impl Iterator<Item = (u32, i64)>,
-    reaches: Vec<usize>,
+    reaches: impl AsRef<[usize]>,
 ) -> BTreeMap<u32, i64> {
-    let mut ranked: Vec<_> = cities.map(|(id, surplus)| (id, surplus, 0)).collect();
-    let n = ranked.len();
-    if !reaches.is_empty() && n > 0 {
-        ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
-        let mut scratch: Vec<(u32, i64, i64)> = Vec::new();
-        for reach in reaches {
-            let take = reach.min(n);
-            for (_, surplus, given) in ranked.iter_mut().take(take) {
-                *surplus += 1;
-                *given += 1;
-            }
-            if take > 0
-                && take < n
-                && (ranked[take - 1].1, ranked[take - 1].0) > (ranked[take].1, ranked[take].0)
-            {
-                // Both `ranked[..take]` and `ranked[take..]` remain strictly
-                // sorted by `(surplus, id)`; merge them in O(n).
-                scratch.clear();
-                scratch.reserve(n);
-                let mut i = 0;
-                let mut j = take;
-                while i < take && j < n {
-                    if (ranked[i].1, ranked[i].0) <= (ranked[j].1, ranked[j].0) {
-                        scratch.push(ranked[i]);
-                        i += 1;
-                    } else {
-                        scratch.push(ranked[j]);
-                        j += 1;
-                    }
+    let reaches = reaches.as_ref();
+    type SplitBufs = (Vec<(u32, i64, i64)>, Vec<(u32, i64, i64)>);
+    thread_local! {
+        static SPLIT_BUFS: std::cell::RefCell<SplitBufs> =
+            const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+    }
+    SPLIT_BUFS.with(|cell| {
+        let (ranked, scratch) = &mut *cell.borrow_mut();
+        ranked.clear();
+        ranked.extend(cities.map(|(id, surplus)| (id, surplus, 0)));
+        let n = ranked.len();
+        if !reaches.is_empty() && n > 0 {
+            ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
+            for &reach in reaches {
+                let take = reach.min(n);
+                for (_, surplus, given) in ranked.iter_mut().take(take) {
+                    *surplus += 1;
+                    *given += 1;
                 }
-                scratch.extend_from_slice(&ranked[i..take]);
-                scratch.extend_from_slice(&ranked[j..n]);
-                std::mem::swap(&mut ranked, &mut scratch);
+                if take > 0
+                    && take < n
+                    && (ranked[take - 1].1, ranked[take - 1].0) > (ranked[take].1, ranked[take].0)
+                {
+                    // Both `ranked[..take]` and `ranked[take..]` remain strictly
+                    // sorted by `(surplus, id)`; merge them in O(n).
+                    scratch.clear();
+                    scratch.reserve(n);
+                    let mut i = 0;
+                    let mut j = take;
+                    while i < take && j < n {
+                        if (ranked[i].1, ranked[i].0) <= (ranked[j].1, ranked[j].0) {
+                            scratch.push(ranked[i]);
+                            i += 1;
+                        } else {
+                            scratch.push(ranked[j]);
+                            j += 1;
+                        }
+                    }
+                    scratch.extend_from_slice(&ranked[i..take]);
+                    scratch.extend_from_slice(&ranked[j..n]);
+                    std::mem::swap(ranked, scratch);
+                }
             }
         }
-    }
-    ranked
-        .into_iter()
-        .map(|(id, _, given)| (id, given))
-        .collect()
+        ranked.iter().map(|&(id, _, given)| (id, given)).collect()
+    })
 }
 
 fn regional_group(building: Name, spec: &crate::rules::BuildingSpec) -> &str {
@@ -740,48 +746,52 @@ impl Game {
             let mut seen_bits = [0u64; 8];
             with_amenity_rule_tables(&self.rules, |tables| {
                 let rclasses = &tables.resource_class;
+                let map_tiles = self.map.tiles.values().as_slice();
                 let mut collect_owner = |owner: usize| {
-                    for city in self.cities.values() {
-                        if city.owner != owner {
-                            continue;
-                        }
-                        for position in &city.owned_tiles {
-                            let tile = &self.map.tiles[position];
-                            let Some(resource) = tile.resource else {
-                                continue;
-                            };
-                            let rid = resource.id() as usize;
-                            if rid < rclasses.len() {
-                                let class = rclasses[rid];
-                                if class != 1 && !(bonuses && class == 2) {
+                    self.cities.with_ids_for_owner(owner, |cids| {
+                        for &cid in cids {
+                            let city = &self.cities[&cid];
+                            for &position in &city.owned_tiles {
+                                let tile = match self.map.tiles.index_of(position) {
+                                    Some(index) => &map_tiles[index],
+                                    None => &self.map.tiles[&position],
+                                };
+                                let Some(resource) = tile.resource else {
                                     continue;
+                                };
+                                let rid = resource.id() as usize;
+                                if rid < rclasses.len() {
+                                    let class = rclasses[rid];
+                                    if class != 1 && !(bonuses && class == 2) {
+                                        continue;
+                                    }
                                 }
-                            }
-                            if rid < 512 {
-                                if (seen_bits[rid >> 6] & (1u64 << (rid & 63))) != 0 {
-                                    continue;
-                                }
-                            } else if found.contains(&resource) {
-                                continue;
-                            }
-                            let Some(spec) = self.rules.resources.get_interned(resource) else {
-                                continue;
-                            };
-                            if (spec.class == "luxury" || (bonuses && spec.class == "bonus"))
-                                && self.unlocked(pid, &spec.tech, &spec.civic)
-                                && self.tile_connects_resource(
-                                    tile,
-                                    resource,
-                                    *position == city.pos,
-                                )
-                            {
                                 if rid < 512 {
-                                    seen_bits[rid >> 6] |= 1u64 << (rid & 63);
+                                    if (seen_bits[rid >> 6] & (1u64 << (rid & 63))) != 0 {
+                                        continue;
+                                    }
+                                } else if found.contains(&resource) {
+                                    continue;
                                 }
-                                found.insert(resource);
+                                let Some(spec) = self.rules.resources.get_interned(resource) else {
+                                    continue;
+                                };
+                                if (spec.class == "luxury" || (bonuses && spec.class == "bonus"))
+                                    && self.unlocked(pid, &spec.tech, &spec.civic)
+                                    && self.tile_connects_resource(
+                                        tile,
+                                        resource,
+                                        position == city.pos,
+                                    )
+                                {
+                                    if rid < 512 {
+                                        seen_bits[rid >> 6] |= 1u64 << (rid & 63);
+                                    }
+                                    found.insert(resource);
+                                }
                             }
                         }
-                    }
+                    });
                 };
                 collect_owner(pid);
                 for &minor in &clients {
@@ -1363,11 +1373,9 @@ impl Game {
         &self,
         pid: usize,
     ) -> BTreeMap<u32, i64> {
-        let cities: Vec<&City> = self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .collect();
+        let cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter().map(|cid| &self.cities[cid]).collect()
+        });
         if cities.is_empty() {
             return BTreeMap::new();
         }
@@ -1504,7 +1512,7 @@ impl Game {
                 }
             }
         }
-        split_luxuries(city_surpluses.into_iter(), reaches)
+        split_luxuries(city_surpluses.into_iter(), &reaches)
     }
 
     /// Amenities supplied to this city before subtracting its population need
