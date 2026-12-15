@@ -607,12 +607,11 @@ impl BasicAi {
                     || (has_struck && struck_tiles.contains(&position))
             };
             let tiles_slice = g.map.tiles.values().as_slice();
-            let dense = g.map.tiles.is_complete_dense();
             let mut last_cid = u32::MAX;
             let mut last_owner: Option<usize> = None;
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
                 let position = raw_tile.pos;
-                let aligned = dense || g.map.tiles.index_of(position) == Some(index);
+                let aligned = g.map.tiles.index_of(position) == Some(index);
                 if aligned {
                     let Some(cid) = raw_tile.owner_city else {
                         continue;
