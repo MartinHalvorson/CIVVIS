@@ -76,8 +76,8 @@ fn hash_traversable(bytes: &[u8]) -> u64 {
     h
 }
 
-const ZONE_CACHE_CAPACITY: usize = 32;
-const UNREACHABLE_COMPONENT_CACHE_CAP: usize = 8;
+const ZONE_CACHE_CAPACITY: usize = 128;
+const UNREACHABLE_COMPONENT_CACHE_CAP: usize = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct UnreachableComponentKey {
@@ -126,7 +126,7 @@ impl BoardZonesCache {
     }
 }
 
-const BOARD_ZONES_CACHE_CAP: usize = 8;
+const BOARD_ZONES_CACHE_CAP: usize = 24;
 
 #[derive(Clone, Copy, Default)]
 struct AStarNode {
@@ -342,9 +342,52 @@ impl Game {
             return None;
         }
         if range == 0 {
-            self.map.get(to)?;
+            let to_tile = self.map.get(to)?;
             if !self.unit_can_traverse(uid, to) {
                 return None;
+            }
+            // Adjacent 1-step fast path: when `to` is a direct neighbor of
+            // `start` and legally enterable, the shortest route is guaranteed
+            // `(to, 1)` without computing routing zones or A* scratch.
+            if let (Some(si), Some(ti)) =
+                (self.map.tiles.index_of(start), self.map.tiles.index_of(to))
+            {
+                if self
+                    .map
+                    .neighbor_indices(si)
+                    .as_slice()
+                    .contains(&(ti as u32))
+                    && self.can_enter_neighbor(uid, start, to)
+                    && (to_tile.owner_city.is_none()
+                        || self
+                            .territory_owner_at(to)
+                            .is_none_or(|owner| self.unit_territory_access(unit)[owner]))
+                {
+                    return Some((to, 1));
+                }
+            }
+        } else if self.wdist_capped(start, to, range + 1) == range + 1 {
+            // Range > 0 1-step fast path: pick the smallest tile index among
+            // enterable neighbors of `start` within `range` of `to`, matching
+            // `RouteFrontier`'s `(estimate=1, traveled=1, min index)` tie-break.
+            if let Some(si) = self.map.tiles.index_of(start) {
+                let map_tiles = self.map.tiles.values().as_slice();
+                let mut best: Option<(usize, Pos)> = None;
+                for &ni in self.map.neighbor_indices(si).as_slice() {
+                    let idx = ni as usize;
+                    if best.is_some_and(|(best_idx, _)| idx >= best_idx) {
+                        continue;
+                    }
+                    let pos = map_tiles[idx].pos;
+                    if self.wdist_capped(pos, to, range) <= range
+                        && self.can_enter_neighbor(uid, start, pos)
+                    {
+                        best = Some((idx, pos));
+                    }
+                }
+                if let Some((_, step)) = best {
+                    return Some((step, 1));
+                }
             }
         }
         // Refresh the cheap epoch guard before consulting a retained path.
@@ -352,15 +395,30 @@ impl Game {
         // still dropping paths after a map write, turn change, or city-count
         // change.
         self.refresh_routing_cache_stamp();
-        let cached_idx = {
+        let cached_candidate = {
             let routing = self.routing.borrow();
             routing
                 .paths
                 .iter()
-                .position(|route| route.unit == uid && route.target == to && route.range == range)
+                .find(|route| route.unit == uid && route.target == to && route.range == range)
+                .and_then(|route| {
+                    route
+                        .path
+                        .iter()
+                        .position(|position| *position == start)
+                        .and_then(|index| {
+                            route.path.get(index + 1).copied().map(|step| {
+                                (
+                                    route.access_key,
+                                    step,
+                                    route.path.len().saturating_sub(index + 1),
+                                )
+                            })
+                        })
+                })
         };
         let mut cached_access = None;
-        if let Some(route_idx) = cached_idx {
+        if let Some((route_access_key, step, remaining)) = cached_candidate {
             let territory_access = self.unit_territory_access(unit);
             if range == 0
                 && self
@@ -370,33 +428,7 @@ impl Game {
                 return None;
             }
             let access_key = self.route_access_key(unit, territory_access.as_slice());
-            let cached_step =
-                {
-                    let routing = self.routing.borrow();
-                    routing
-                        .paths
-                        .get(route_idx)
-                        .filter(|route| {
-                            route.unit == unit.id
-                                && route.target == to
-                                && route.range == range
-                                && route.access_key == access_key
-                        })
-                        .and_then(|route| {
-                            route
-                                .path
-                                .iter()
-                                .position(|position| *position == start)
-                                .and_then(|index| {
-                                    route.path.get(index + 1).copied().map(|step| {
-                                        (step, route.path.len().saturating_sub(index + 1))
-                                    })
-                                })
-                        })
-                };
-            if let Some((step, remaining)) =
-                cached_step.filter(|(next, _)| self.can_enter(unit.id, start, *next))
-            {
+            if route_access_key == access_key && self.can_enter(unit.id, start, step) {
                 return Some((step, remaining));
             }
             cached_access = Some((territory_access, access_key));
@@ -3808,7 +3840,8 @@ impl Game {
         if let Some(hit) = ZONE_CACHE.with(|cell| {
             let mut cache = cell.borrow_mut();
             if let Some(pos) = cache.iter().position(|e| {
-                e.key == key
+                e.key.hash == key.hash
+                    && e.key == key
                     && (Arc::ptr_eq(&e.slot, slot_arc) || e.slot.as_slice() == slot)
                     && e.traversable.as_slice() == traversable
             }) {
