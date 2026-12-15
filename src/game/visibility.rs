@@ -2443,7 +2443,7 @@ impl Game {
         // last-known snapshot's early-out. A unit can walk back across ground
         // whose tile memory is already current; the browser still needs to
         // know that it was in sight earlier in this player turn.
-        self.record_turn_visibility(pid, visible);
+        let turn_vis_memo = self.record_turn_visibility(pid, visible);
         if self.remembered_under.len() < self.players.len() {
             self.remembered_under
                 .resize(self.players.len(), MemoryUnder::default());
@@ -2474,6 +2474,24 @@ impl Game {
             // remembered only while in sight, so a hex seen earlier this turn
             // but not at the last pass may hold a city that changed since.
             if under.stamp == stamp && visible.is_subset_of(&under.sight) {
+                if let Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags)) = turn_vis_memo {
+                    if under.turn == self.turn
+                        && under.sight.is_subset_of(visible)
+                        && (under.turn_vis_flags != flags
+                            || under.turn_vis_unit_epoch != unit_epoch
+                            || under.turn_vis_seat_epoch != seat_epoch
+                            || under.turn_vis_extra_stamp != extra_stamp
+                            || under.turn_vis_map_len != map_len)
+                    {
+                        if let Some(slot) = self.remembered_under.get_mut(pid) {
+                            slot.turn_vis_unit_epoch = unit_epoch;
+                            slot.turn_vis_seat_epoch = seat_epoch;
+                            slot.turn_vis_extra_stamp = extra_stamp;
+                            slot.turn_vis_map_len = map_len;
+                            slot.turn_vis_flags = flags;
+                        }
+                    }
+                }
                 return;
             }
         }
@@ -2589,23 +2607,83 @@ impl Game {
         }
         under.chain = self.map.tiles.write_chain();
         under.turn = self.turn;
+        if let Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags)) = turn_vis_memo {
+            under.turn_vis_unit_epoch = unit_epoch;
+            under.turn_vis_seat_epoch = seat_epoch;
+            under.turn_vis_extra_stamp = extra_stamp;
+            under.turn_vis_map_len = map_len;
+            under.turn_vis_flags = flags;
+        } else if pid != self.current {
+            under.turn_vis_flags = 0;
+        }
         if let Some(slot) = self.remembered_under.get_mut(pid) {
             *slot = under;
         }
+    }
+
+    /// Opt-in runtime audit verifying that `record_turn_visibility`'s fast-skip
+    /// path produces bit-identical `turn_units` and `turn_visible` state.
+    #[inline]
+    fn turn_vis_audit_enabled() -> bool {
+        static ENABLED: OnceLock<bool> = OnceLock::new();
+        *ENABLED.get_or_init(|| {
+            std::env::var("CIVVIS_TURN_VIS_AUDIT")
+                .is_ok_and(|value| value != "0" && !value.is_empty())
+        })
     }
 
     /// Retain every visibility frame acquired by the player who is currently
     /// acting, including rival units that have since fallen back under fog.
     /// Other seats continue to expose only their exact current sight: their
     /// previous player turn has ended, even if the world turn has not.
-    fn record_turn_visibility(&mut self, pid: usize, visible: &TileBits) {
+    ///
+    /// Returns `Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags))`
+    /// when a full scan ran so `refresh_visibility_snapshot_with_world` can
+    /// stamp `MemoryUnder` in place without allocating an extra `TileBits`.
+    fn record_turn_visibility(
+        &mut self,
+        pid: usize,
+        visible: &TileBits,
+    ) -> Option<(u64, u64, u64, u32, u8)> {
+        const TV_VALID: u8 = 1;
+        const TV_STEALTH: u8 = 2;
         if !self.track_fog_memory
             || pid != self.current
             || pid >= self.players.len()
             || self.players[pid].is_minor
             || self.players[pid].is_barbarian
         {
-            return;
+            return None;
+        }
+        let unit_epoch = self.units.vision_epoch();
+        let seat_epoch = self.players.seat_epoch(pid).unwrap_or(0);
+        let map_len = self.map.tiles.len() as u32;
+        let extra_stamp_of = |g: &Self| {
+            vision_key(&[
+                g.map.tiles.epoch(),
+                g.cities.generation(),
+                g.players.epoch_beyond_sight(),
+                g.host_observed.len() as u64,
+            ])
+        };
+        let audit = Self::turn_vis_audit_enabled();
+        let can_skip = self.remembered_under.get(pid).is_some_and(|under| {
+            (under.turn_vis_flags & TV_VALID) != 0
+                && under.turn == self.turn
+                && under.turn_vis_unit_epoch == unit_epoch
+                && under.turn_vis_seat_epoch == seat_epoch
+                && under.turn_vis_map_len == map_len
+                && ((under.turn_vis_flags & TV_STEALTH) == 0
+                    || under.turn_vis_extra_stamp == extra_stamp_of(self))
+                && visible.is_subset_of(&under.sight)
+                && {
+                    let seat = &self.players[pid];
+                    seat.turn_visible_bits.len == seat.turn_visible.len()
+                        && visible.is_subset_of(&seat.turn_visible_bits.bits)
+                }
+        });
+        if can_skip && !audit {
+            return None;
         }
         // This runs behind every action the seat takes. A foreign unit that
         // stood in sight at the last action and has not changed is already
@@ -2614,6 +2692,7 @@ impl Game {
         // Delay computing shared-vision partners until a foreign unit in sight
         // is not already directly detected by `pid` (e.g. a stealthed raider).
         let mut extra_viewers: Option<BTreeSet<usize>> = None;
+        let mut checked_stealth = false;
         let recorded = &self.players[pid].turn_units;
         let track_in_sight = !recorded.is_empty();
         let mut rec_iter = recorded.iter().peekable();
@@ -2634,7 +2713,11 @@ impl Game {
             {
                 continue;
             }
-            let detected = (!unit_vis.is_naval_raider(unit.kind) && unit.promotions.is_empty())
+            let stealth_check = unit_vis.is_naval_raider(unit.kind) || !unit.promotions.is_empty();
+            if stealth_check {
+                checked_stealth = true;
+            }
+            let detected = !stealth_check
                 || self.unit_detected_by(unit, pid)
                 || extra_viewers
                     .get_or_insert_with(|| self.visibility_viewers(pid))
@@ -2688,6 +2771,19 @@ impl Game {
         let seat = &self.players[pid];
         let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
             || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+        if can_skip && audit {
+            assert!(
+                !needs_retain && changed.is_empty() && !needs_visible_update,
+                "CIVVIS_TURN_VIS_AUDIT: record_turn_visibility fast-skip missed update for seat {pid} on turn {}",
+                self.turn
+            );
+        }
+        let extra_stamp = if checked_stealth {
+            extra_stamp_of(self)
+        } else {
+            0
+        };
+        let flags = TV_VALID | if checked_stealth { TV_STEALTH } else { 0 };
         if !needs_retain && changed.is_empty() && !needs_visible_update {
             in_sight.clear();
             IN_SIGHT_SCRATCH.with(|cell| {
@@ -2696,7 +2792,7 @@ impl Game {
                     *slot = in_sight;
                 }
             });
-            return;
+            return Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags));
         }
         let player = self.players.sight_mut(pid).memory();
         if needs_retain {
@@ -2739,6 +2835,7 @@ impl Game {
             known.bits.union_with(visible);
             known.len = union.len();
         }
+        Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags))
     }
 
     /// Meet everyone standing in `pid`'s sight.
@@ -3694,6 +3791,7 @@ impl Game {
         self.remembered_under.iter_mut().for_each(|under| {
             under.stamp = 0;
             under.tiles = 0;
+            under.turn_vis_flags = 0;
         });
         // Allies pool what they know, and a ring closed between two of them is
         // still a closed ring: each side has sailed its half and the charts
