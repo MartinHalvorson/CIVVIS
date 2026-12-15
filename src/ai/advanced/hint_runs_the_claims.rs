@@ -218,6 +218,9 @@ impl AdvancedAi {
         // The Royal Society supports a real launch from a second city. Its
         // idle Plaza goes before geographic development and Campus catch-up.
         self.claim_native_royal_society(g, pid, plan);
+        // `royal-society-feeds-the-launch`: claims the Plaza->Royal Society
+        // chain and nearby launch Builders on all rungs. Exact no-op when off.
+        self.claim_royal_society_launch(g, pid, plan);
         // `diplo-seat-statue-harbor-2`: the Statue of Liberty's Harbor goes
         // ahead of the district claims below (the Industrial Zone, the
         // free-slot Campus, the Commercial Hub and the Culture and Score

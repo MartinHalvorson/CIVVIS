@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `adaptive-and-diplomat-monuments`; see
+        /// `advanced/adaptive_and_diplomat_monuments.rs`.
+        adaptive_and_diplomat_monuments => enable_adaptive_and_diplomat_monuments, disable_adaptive_and_diplomat_monuments;
         /// Opt-in gene `army-edge-raids-the-neighbour`; see
         /// `advanced/army_edge_raids_the_neighbour.rs`.
         army_edge_raids_the_neighbour => enable_army_edge_raids_the_neighbour, disable_army_edge_raids_the_neighbour;
@@ -221,6 +224,9 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `diplomat-budgets-the-congress`; see
+        /// `advanced/diplomat_budgets_the_congress.rs`.
+        diplomat_budgets_the_congress => enable_diplomat_budgets_the_congress, disable_diplomat_budgets_the_congress;
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.
         city_rings_hold_the_one_blow => enable_city_rings_hold_the_one_blow, disable_city_rings_hold_the_one_blow;
@@ -960,6 +966,9 @@ impl AdvancedAi {
         /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
         outgrown_hold_lets_the_first_campus_through => enable_outgrown_hold_lets_the_first_campus_through, disable_outgrown_hold_lets_the_first_campus_through;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `royal-society-feeds-the-launch`; see
+        /// `advanced/royal_society_feeds_the_launch.rs`.
+        royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
         plaza_waits_for_the_backlog_builder => enable_plaza_waits_for_the_backlog_builder, disable_plaza_waits_for_the_backlog_builder;

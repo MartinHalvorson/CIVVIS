@@ -1,0 +1,135 @@
+use super::*;
+use crate::game::{CongressResolution, CongressSession};
+
+fn six_player_session(
+    our_dvp: i64,
+    rival_dvps: [i64; 5],
+    our_favor: f64,
+) -> (Game, CongressSession) {
+    let mut g = Game::new_full(6, 38, 24, 912_345, 250, 0, false);
+    g.game_speed = GameSpeed::Online;
+    g.victory_conditions.diplomatic = true;
+    g.turn = 140;
+    g.players[0].dvp = our_dvp;
+    g.players[0].diplomatic_favor = our_favor;
+    for (idx, dvp) in rival_dvps.into_iter().enumerate() {
+        let pid = idx + 1;
+        g.players[pid].dvp = dvp;
+        g.record_contact(0, pid);
+    }
+    let res0 = CongressResolution {
+        id: "migration_treaty".to_owned(),
+        title: "Migration Treaty".to_owned(),
+        choices: vec!["A:0".into(), "B:0".into(), "A:1".into(), "B:1".into()],
+        ballots: Default::default(),
+    };
+    let res1 = CongressResolution {
+        id: "trade_policy".to_owned(),
+        title: "Trade Policy".to_owned(),
+        choices: vec!["A:0".into(), "B:0".into(), "A:1".into(), "B:1".into()],
+        ballots: Default::default(),
+    };
+    let world = CongressResolution {
+        id: "world_leader".to_owned(),
+        title: "Diplomatic Victory".to_owned(),
+        choices: (0..6)
+            .flat_map(|p| [format!("A:{p}"), format!("B:{p}")])
+            .collect(),
+        ballots: Default::default(),
+    };
+    let session = CongressSession {
+        convened: 140,
+        closes: 145,
+        resolutions: vec![res0, res1, world],
+    };
+    g.congress = Some(session.clone());
+    (g, session)
+}
+
+#[test]
+fn gene_ships_off_registers_and_toggles() {
+    let ai = AdvancedAi::new();
+    assert!(!ai.diplomat_budgets_the_congress);
+    assert!(super::super::GENES.iter().any(|gene| gene.opt_in()
+        && gene.tag == "diplomat-budgets-the-congress"
+        && gene.field == "diplomat_budgets_the_congress"));
+    let mut on = AdvancedAi::new();
+    on.enable_diplomat_budgets_the_congress();
+    assert!(on.diplomat_budgets_the_congress);
+    on.disable_diplomat_budgets_the_congress();
+    assert!(!on.diplomat_budgets_the_congress);
+}
+
+#[test]
+fn off_dumps_favor_on_res0_while_on_funds_world_leader_and_splits_remaining_favor() {
+    // 140 Favor on Online: enough for 6 votes on world_leader (60 Favor) +
+    // 5 votes on res0 (40 Favor) + 5 votes on res1 (40 Favor) = 16 total votes!
+    let (mut g_off, _) = six_player_session(8, [4, 4, 3, 2, 2], 140.0);
+    let off = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    off.vote_in_congress(&mut g_off, 0, GrandStrategy::Diplomacy);
+    let off_res = &g_off.congress.as_ref().unwrap().resolutions;
+    assert_eq!(off_res[0].ballots[&0].1, 8, "off dumps 112 Favor into res0");
+    assert_eq!(
+        off_res[2].ballots[&0].1, 2,
+        "off leaves only 2 votes for world_leader (loses 2-to-5)"
+    );
+
+    let (mut g_on, _) = six_player_session(8, [4, 4, 3, 2, 2], 140.0);
+    let mut on = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    on.enable_diplomat_budgets_the_congress();
+    on.vote_in_congress(&mut g_on, 0, GrandStrategy::Diplomacy);
+    let on_res = &g_on.congress.as_ref().unwrap().resolutions;
+    assert_eq!(
+        on_res[2].ballots[&0],
+        ("A:0".to_string(), 6),
+        "on prioritizes world_leader with 6 votes to beat 5 rival B:0 votes"
+    );
+    assert!(
+        on_res[0].ballots[&0].1 >= 4 && on_res[1].ballots[&0].1 >= 4,
+        "on splits remaining 80 Favor evenly across res0 ({}) and res1 ({})",
+        on_res[0].ballots[&0].1,
+        on_res[1].ballots[&0].1
+    );
+}
+
+#[test]
+fn leader_uses_free_self_vote_gambit_when_outgunned_and_sweeps_other_resolutions() {
+    // At 16 DVP with 80 Favor, rivals veto heavily (expected_b = 10 > affordable 6).
+    // Self-vote gambit casts 1 free vote on B:0 (0 Favor spent) and sweeps res0+res1!
+    let (mut g, _) = six_player_session(16, [10, 9, 8, 7, 6], 80.0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_budgets_the_congress();
+    ai.vote_in_congress(&mut g, 0, GrandStrategy::Diplomacy);
+    let res = &g.congress.as_ref().unwrap().resolutions;
+    assert_eq!(
+        res[2].ballots[&0],
+        ("B:0".to_string(), 1),
+        "uses 1-vote B:self gambit to net -1 DVP at 0 Favor cost"
+    );
+    assert_eq!(res[0].ballots[&0].1, 5, "spends 40 Favor (5 votes) on res0");
+    assert_eq!(res[1].ballots[&0].1, 5, "spends 40 Favor (5 votes) on res1");
+}
+
+#[test]
+fn assigned_diplomat_vetoes_rival_match_point_first() {
+    // Rival 2 sits at 17 DVP (match point: 17 + 5 >= 20). We veto B:2 first!
+    let (mut g, _) = six_player_session(12, [8, 17, 7, 6, 5], 100.0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_budgets_the_congress();
+    ai.vote_in_congress(&mut g, 0, GrandStrategy::Diplomacy);
+    let res = &g.congress.as_ref().unwrap().resolutions;
+    assert_eq!(res[2].ballots[&0].0, "B:2");
+    assert!(res[2].ballots[&0].1 >= 2);
+}
+
+#[test]
+fn exact_noop_for_non_diplomatic_seats() {
+    let (mut g_off, _) = six_player_session(8, [4, 4, 3, 2, 2], 140.0);
+    let (mut g_on, _) = six_player_session(8, [4, 4, 3, 2, 2], 140.0);
+    let off = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut on = AdvancedAi::targeting(VictoryTarget::Science);
+    on.enable_diplomat_budgets_the_congress();
+    off.vote_in_congress(&mut g_off, 0, GrandStrategy::Science);
+    on.vote_in_congress(&mut g_on, 0, GrandStrategy::Science);
+    assert_eq!(g_off.congress, g_on.congress);
+}
