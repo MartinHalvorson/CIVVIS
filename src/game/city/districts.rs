@@ -40,6 +40,7 @@ pub(crate) struct CachedDistrictAdj {
     rules_by_district: Vec<Option<Box<[CompactAdjacencyRule]>>>,
     multi_yields: Vec<Yields>,
     feature_natural_wonder: Vec<bool>,
+    feature_tag: Vec<u8>,
     resource_class: Vec<u8>,
     terrain_water: Vec<bool>,
     policy_adj_pct: Vec<[f64; 6]>,
@@ -53,6 +54,14 @@ pub(crate) struct CachedDistrictAdj {
 impl CachedDistrictAdj {
     pub(in crate::game) const RES_STRATEGIC: u8 = 1;
     pub(in crate::game) const RES_LUXURY: u8 = 2;
+    pub(in crate::game) const FEAT_FOREST: u8 = 1;
+    pub(in crate::game) const FEAT_JUNGLE: u8 = 2;
+    pub(in crate::game) const FEAT_REEF: u8 = 3;
+    pub(in crate::game) const FEAT_GEOTHERMAL: u8 = 4;
+    pub(in crate::game) const FEAT_GBR: u8 = 5;
+    pub(in crate::game) const FEAT_PAMUKKALE: u8 = 6;
+    pub(in crate::game) const FEAT_NATURAL_WONDER: u8 = 7;
+    pub(in crate::game) const FEAT_NW_BIT: u8 = 0x80;
 
     fn build(rules: &crate::rules::Rules) -> Self {
         let mut district_family: Vec<Option<Name>> = Vec::new();
@@ -133,14 +142,54 @@ impl CachedDistrictAdj {
                 rules_by_district[id] = Some(compact.into_boxed_slice());
             }
         }
+        let adj_names = AdjacencyNames::get();
         let mut feature_natural_wonder: Vec<bool> = Vec::new();
+        let mut feature_tag: Vec<u8> = Vec::new();
         for (&fname, spec) in &rules.features {
+            let id = fname.id() as usize;
             if spec.natural_wonder {
-                let id = fname.id() as usize;
                 if id >= feature_natural_wonder.len() {
                     feature_natural_wonder.resize(id + 1, false);
                 }
                 feature_natural_wonder[id] = true;
+            }
+            let tag = if fname == adj_names.forest {
+                Self::FEAT_FOREST
+            } else if fname == adj_names.jungle {
+                Self::FEAT_JUNGLE
+            } else if fname == adj_names.reef {
+                Self::FEAT_REEF
+            } else if fname == adj_names.great_barrier_reef {
+                Self::FEAT_GBR
+                    | if spec.natural_wonder {
+                        Self::FEAT_NW_BIT
+                    } else {
+                        0
+                    }
+            } else if fname == adj_names.geothermal_fissure {
+                Self::FEAT_GEOTHERMAL
+            } else if fname == adj_names.pamukkale {
+                Self::FEAT_PAMUKKALE
+                    | if spec.natural_wonder {
+                        Self::FEAT_NW_BIT
+                    } else {
+                        0
+                    }
+            } else if spec.natural_wonder
+                && fname != adj_names.marsh
+                && fname != adj_names.floodplains
+                && fname != adj_names.ice
+                && fname != adj_names.oasis
+            {
+                Self::FEAT_NATURAL_WONDER | Self::FEAT_NW_BIT
+            } else {
+                0
+            };
+            if tag != 0 {
+                if id >= feature_tag.len() {
+                    feature_tag.resize(id + 1, 0);
+                }
+                feature_tag[id] = tag;
             }
         }
         let mut resource_class: Vec<u8> = Vec::new();
@@ -170,7 +219,6 @@ impl CachedDistrictAdj {
                 terrain_water[id] = true;
             }
         }
-        let adj_names = AdjacencyNames::get();
         let adj_keys = [
             adj_names.campus_adj_pct,
             adj_names.holy_site_adj_pct,
@@ -239,6 +287,7 @@ impl CachedDistrictAdj {
             rules_by_district,
             multi_yields,
             feature_natural_wonder,
+            feature_tag,
             resource_class,
             terrain_water,
             policy_adj_pct,
@@ -276,6 +325,14 @@ impl CachedDistrictAdj {
             .copied()
             .flatten()
             .unwrap_or(district)
+    }
+
+    #[inline]
+    pub(in crate::game) fn feature_tag(&self, feature: Name) -> u8 {
+        self.feature_tag
+            .get(feature.id() as usize)
+            .copied()
+            .unwrap_or(0)
     }
 
     #[inline]
@@ -859,7 +916,28 @@ impl Game {
                         coast_or_lake = true;
                     }
                     if let Some(feature) = nb.feature {
-                        if feature == names.forest {
+                        if let Some(c) = cache {
+                            let tag = c.feature_tag(feature);
+                            if tag != 0 {
+                                match tag & 0x7F {
+                                    CachedDistrictAdj::FEAT_FOREST => summary.forests += 1,
+                                    CachedDistrictAdj::FEAT_JUNGLE => summary.jungles += 1,
+                                    CachedDistrictAdj::FEAT_REEF => summary.reefs += 1,
+                                    CachedDistrictAdj::FEAT_GEOTHERMAL => summary.geothermals += 1,
+                                    CachedDistrictAdj::FEAT_GBR => {
+                                        summary.reefs += 1;
+                                        summary.gbrs += 1;
+                                    }
+                                    CachedDistrictAdj::FEAT_PAMUKKALE => {
+                                        summary.pamukkales += 1;
+                                    }
+                                    _ => {}
+                                }
+                                if (tag & CachedDistrictAdj::FEAT_NW_BIT) != 0 {
+                                    summary.natural_wonders += 1;
+                                }
+                            }
+                        } else if feature == names.forest {
                             summary.forests += 1;
                         } else if feature == names.jungle {
                             summary.jungles += 1;
@@ -869,32 +947,17 @@ impl Game {
                             summary.reefs += 1;
                             summary.gbrs += 1;
                             summary.has_possible_natural_wonder = true;
-                            if let Some(c) = cache {
-                                if c.is_natural_wonder(feature) {
-                                    summary.natural_wonders += 1;
-                                }
-                            }
                         } else if feature == names.geothermal_fissure {
                             summary.geothermals += 1;
                         } else if feature == names.pamukkale {
                             summary.pamukkales += 1;
                             summary.has_possible_natural_wonder = true;
-                            if let Some(c) = cache {
-                                if c.is_natural_wonder(feature) {
-                                    summary.natural_wonders += 1;
-                                }
-                            }
                         } else if feature != names.marsh
                             && feature != names.floodplains
                             && feature != names.ice
                             && feature != names.oasis
                         {
                             summary.has_possible_natural_wonder = true;
-                            if let Some(c) = cache {
-                                if c.is_natural_wonder(feature) {
-                                    summary.natural_wonders += 1;
-                                }
-                            }
                         }
                     }
                     if nb.wonder.is_some() {
@@ -944,7 +1007,7 @@ impl Game {
                         let cid = if named { nb.owner_city } else { center_cid };
                         if (named || cid.is_some())
                             && !owner.is_some_and(|pid| {
-                                cid.and_then(|c| self.cities.owner_of(c))
+                                cid.and_then(|c| self.cities.get(&c).map(|city| city.owner))
                                     .is_some_and(|other_owner| other_owner != pid)
                             })
                         {
@@ -1571,18 +1634,55 @@ impl Game {
             None
         };
         if let Some((compact_rules, multi_yields)) = fast_rules {
+            let has_cached = summary.has_cached_counts;
             for rule in compact_rules {
-                let tiles = self.count_adjacency_kind(
-                    tile,
-                    neighbors,
-                    summary,
-                    owner,
-                    assume,
-                    nearby,
-                    city_centers,
-                    rule.kind,
-                    cache,
-                );
+                let tiles = match rule.kind {
+                    AdjacencyCount::Itself => 1,
+                    AdjacencyCount::River => usize::from(tile.has_river()),
+                    AdjacencyCount::Mountain => summary.mountains as usize,
+                    AdjacencyCount::Forest => summary.forests as usize,
+                    AdjacencyCount::Jungle => summary.jungles as usize,
+                    AdjacencyCount::NaturalWonder if has_cached => summary.natural_wonders as usize,
+                    AdjacencyCount::Reef => summary.reefs as usize,
+                    AdjacencyCount::GreatBarrierReef => summary.gbrs as usize,
+                    AdjacencyCount::GeothermalFissure => summary.geothermals as usize,
+                    AdjacencyCount::Pamukkale => summary.pamukkales as usize,
+                    AdjacencyCount::District if nearby.is_some() => nearby.unwrap().general,
+                    AdjacencyCount::CityCenter if city_centers.is_some() => city_centers.unwrap(),
+                    AdjacencyCount::Wonder => summary.wonders as usize,
+                    AdjacencyCount::SeaResource if has_cached => summary.sea_resources as usize,
+                    AdjacencyCount::StrategicResource if has_cached => {
+                        summary.strategic_resources as usize
+                    }
+                    AdjacencyCount::LuxuryResource if has_cached => {
+                        summary.luxury_resources as usize
+                    }
+                    AdjacencyCount::Resource => summary.resources as usize,
+                    AdjacencyCount::Improvement(imp)
+                        if (summary.improvement_mask & (1u64 << (imp.id() & 63))) == 0 =>
+                    {
+                        0
+                    }
+                    AdjacencyCount::Family(_) if nearby.is_some_and(|n| !n.has_named) => 0,
+                    AdjacencyCount::Family(wanted)
+                        if !summary.has_district_or_foundation
+                            || (has_cached
+                                && (summary.family_mask & (1u64 << (wanted.id() & 63))) == 0) =>
+                    {
+                        0
+                    }
+                    _ => self.count_adjacency_kind(
+                        tile,
+                        neighbors,
+                        summary,
+                        owner,
+                        assume,
+                        nearby,
+                        city_centers,
+                        rule.kind,
+                        cache,
+                    ),
+                };
                 if tiles == 0 {
                     continue;
                 }

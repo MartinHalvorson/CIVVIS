@@ -338,7 +338,6 @@ impl Game {
     }
 
     pub(crate) fn board_settler_lens(&self, pid: usize) -> NativeSettlementPressure {
-        let _memo = self.query_memo();
         let explored = &self.players[pid].explored;
         if explored.is_empty() {
             return NativeSettlementPressure {
@@ -683,7 +682,18 @@ impl Game {
             }
         }
         // The new city's own first Citizen, at distance zero.
-        let first_citizen = 10.0 * self.citizen_age_factor(pid);
+        let pid_age = if use_stack_players {
+            if player_side[pid] == 1 {
+                player_age[pid]
+            } else {
+                self.citizen_age_factor(pid)
+            }
+        } else if player_side_overflow[pid] == 1 {
+            player_age_overflow[pid]
+        } else {
+            self.citizen_age_factor(pid)
+        };
+        let first_citizen = 10.0 * pid_age;
         let mut plots: Vec<(Pos, f64)> = if !has_off_grid {
             Vec::with_capacity(scratch.eligible_order.len())
         } else {

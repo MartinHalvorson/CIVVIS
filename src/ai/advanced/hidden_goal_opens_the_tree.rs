@@ -9,9 +9,9 @@
 //! future-era technologies, Offworld Mission and Future Tech carry
 //! `HiddenUntilPrereqComplete="true" RandomPrereqs="true"` and no
 //! `TechnologyPrereqs` row. The game draws their prerequisites when it is
-//! created and shows a node only once one of its prerequisites is researched
-//! (or the node is boosted). The mod exports the nodes the host calls
-//! revealed, with the prerequisites it really has (`research_tree`:
+//! created and shows a node once one of its prerequisites is researched
+//! (or the node is boosted). The mod exports a revealed node only
+//! when every direct parent is also revealed, with its actual prerequisites (`research_tree`:
 //! `t`, `requires`, `can_research`), and the mirror keeps the simulator's own
 //! drawn layout for every node it has not been shown.
 //!
@@ -74,9 +74,11 @@
 //!
 //! "Cheapest" is the host's remaining cost of the whole road, so a boost in
 //! hand counts. Only technologies the host says can be researched now are
-//! stepped on. Once the goal is revealed its real prerequisites are on the
-//! board and the ordinary beeline walks them. In a simulated game the drawn
-//! layout is the game's own and nothing here runs. Off, nothing moves.
+//! stepped on. Leave a revealed goal to the ordinary beeline unless the
+//! prerequisites of every outstanding Offworld Mission parent are missing
+//! from the export and only one fixed gateway is still closed. In a
+//! simulated game the drawn layout is the game's own and nothing here
+//! runs. Off, nothing moves.
 
 use super::*;
 
@@ -95,6 +97,8 @@ pub(super) enum HiddenGoalOpening {
 /// The step research takes toward a hidden goal, and what it is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct HiddenGoalStep {
+    /// A required parent whose own prerequisites were not exported.
+    pub incomplete: Option<Name>,
     /// The technology to research now.
     pub step: Name,
     /// The technology the road ends at.
@@ -229,8 +233,39 @@ impl AdvancedAi {
         })
     }
 
-    /// Only the selected lane can ask for a hidden step. Once the goal is
-    /// revealed, its ordinary beeline knows the host's actual prerequisites.
+    /// The control mod exports a row only once the technology and each
+    /// direct parent are revealed. Offworld Mission naming a parent with
+    /// no row of its own means that parent is already revealed, but a
+    /// technology one column further back is not. That first-column tech
+    /// needs a fixed gateway. Its siblings cannot reveal it.
+    ///
+    /// In 093707Z at turn 215 Offworld Mission named Advanced Power Cells,
+    /// but its own row did not appear until Robotics revealed Advanced AI.
+    /// Cybernetics could be researched then and would not help.
+    fn incomplete_launch_parent(g: &Game, pid: usize) -> Option<Name> {
+        let goal = crate::name!("offworld_mission");
+        if g.host_can_research(pid, goal) != Some(false) {
+            return None;
+        }
+        let mut incomplete = None;
+        for &parent in &g.rules.techs[goal].requires {
+            if g.players[pid].techs.contains(&parent) {
+                continue;
+            }
+            let node = g.rules.techs.get(parent.as_str())?;
+            if !node.random_prereqs
+                || node.random_costs.len() != 2
+                || g.host_research_prerequisites_revealed(parent)
+                || g.host_can_research(pid, parent).is_some()
+            {
+                return None;
+            }
+            incomplete.get_or_insert(parent);
+        }
+        incomplete
+    }
+
+    /// Only the selected lane can ask for a hidden step.
     pub(super) fn hidden_goal_step(
         &self,
         g: &Game,
@@ -249,11 +284,7 @@ impl AdvancedAi {
         let goal_name = Name::new(goal);
         let spec = g.rules.techs.get(goal)?;
         let known = &g.players[pid].techs;
-        if !spec.random_prereqs
-            || spec.repeatable
-            || known.contains(&goal_name)
-            || g.host_research_prerequisites_revealed(goal_name)
-        {
+        if !spec.random_prereqs || spec.repeatable || known.contains(&goal_name) {
             return None;
         }
         // The host shows every fixed technology from turn one. A board with
@@ -264,6 +295,14 @@ impl AdvancedAi {
         if !host_tree {
             return None;
         }
+        let incomplete = if g.host_research_prerequisites_revealed(goal_name) {
+            if goal != "offworld_mission" {
+                return None;
+            }
+            Some(Self::incomplete_launch_parent(g, pid)?)
+        } else {
+            None
+        };
         let open: Vec<Name> = g
             .available_techs(pid)
             .into_iter()
@@ -272,38 +311,46 @@ impl AdvancedAi {
         if open.is_empty() {
             return None;
         }
-        let randomized = |tech: &Name| {
-            g.rules
-                .techs
-                .get(tech.as_str())
-                .is_some_and(|spec| spec.random_prereqs)
-        };
+        let mut gateways = Self::future_tree_gateways(g);
+        gateways.retain(|tech| !known.contains(tech));
         let mut second = Vec::new();
         let mut first = Vec::new();
-        for (name, node) in g.rules.techs.iter() {
-            if !node.random_prereqs
-                || node.repeatable
-                || known.contains(name)
-                || !g.host_research_prerequisites_revealed(*name)
+        if incomplete.is_some() {
+            // With two gateways left we don't know which one the missing
+            // technology requires. Intervene only when the route is forced.
+            if gateways.len() != 1 {
+                return None;
+            }
+        } else {
+            let randomized = |tech: &Name| {
+                g.rules
+                    .techs
+                    .get(tech.as_str())
+                    .is_some_and(|spec| spec.random_prereqs)
+            };
+            for (name, node) in g.rules.techs.iter() {
+                if !node.random_prereqs
+                    || node.repeatable
+                    || known.contains(name)
+                    || !g.host_research_prerequisites_revealed(*name)
+                {
+                    continue;
+                }
+                if node.requires.iter().any(randomized) {
+                    second.push((*name, HiddenGoalOpening::SecondColumn));
+                } else {
+                    first.push((*name, HiddenGoalOpening::FirstColumn));
+                }
+            }
+            if !gateways.is_empty()
+                && Self::hidden_goal_first_column_quoted(g, pid, goal_name, &first)
             {
-                continue;
+                first.clear();
             }
-            if node.requires.iter().any(randomized) {
-                second.push((*name, HiddenGoalOpening::SecondColumn));
-            } else {
-                first.push((*name, HiddenGoalOpening::FirstColumn));
-            }
-        }
-        let gateways = Self::future_tree_gateways(g);
-        if gateways.iter().any(|tech| !known.contains(tech))
-            && Self::hidden_goal_first_column_quoted(g, pid, goal_name, &first)
-        {
-            first.clear();
         }
         first.extend(
             gateways
                 .into_iter()
-                .filter(|tech| !known.contains(tech))
                 .map(|tech| (tech, HiddenGoalOpening::Gateway)),
         );
         // The node behind both columns (no column cost of its own) is shown
@@ -335,6 +382,7 @@ impl AdvancedAi {
                     best = Some((
                         cost,
                         HiddenGoalStep {
+                            incomplete,
                             step,
                             target,
                             opening,
@@ -368,9 +416,17 @@ impl AdvancedAi {
         } else {
             "hidden-goal-opens-the-future-tree"
         };
+        let missing = if let Some(parent) = opening.incomplete {
+            format!(
+                "{} requires {} whose prerequisites are not yet visible",
+                plain(goal),
+                plain(parent.as_str())
+            )
+        } else {
+            format!("{} is not on the visible tree yet", plain(goal))
+        };
         format!(
-            "{tag}: {} is not on the visible tree yet; the cheapest road is to {}, {what}, {} technolog{} away",
-            plain(goal),
+            "{tag}: {missing}; the cheapest road is to {}, {what}, {} technolog{} away",
             plain(opening.target.as_str()),
             opening.techs,
             if opening.techs == 1 { "y" } else { "ies" }
