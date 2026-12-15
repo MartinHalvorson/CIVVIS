@@ -1320,8 +1320,9 @@ const MISSILE_FLIGHT_MS = 824;
 // nuclear war it missed.
 function detonate(prev, next) {
   const strikes = Array.isArray(next.nuclear_strikes) ? next.nuclear_strikes : [];
-  const before = new Set((Array.isArray(prev.nuclear_strikes)
-    ? prev.nuclear_strikes : []).map(strike => strike.id));
+  if (!strikes.length) return;
+  const before = new Set();
+  if (Array.isArray(prev.nuclear_strikes)) for (const s of prev.nuclear_strikes) before.add(s.id);
   for (const strike of strikes) {
     if (before.has(strike.id)) continue;
     // The engine keeps a bounded tail of strikes, so a state that jumps several
@@ -1379,8 +1380,9 @@ function animateDiff(prev, next) {
   const now = performance.now();
   queueSkyLaunches(prev, next, now);
   if (!prev.units || !next.units) return;
-  const prevU = new Map(prev.units.map(u => [u.id, u]));
-  const nextU = new Map(next.units.map(u => [u.id, u]));
+  const prevU = new Map(), nextU = new Map();
+  for (const u of prev.units) prevU.set(u.id, u);
+  for (const u of next.units) nextU.set(u.id, u);
   let movingTiles;
   const adjustStack = (unit, dur = unitMoveDuration(unit.id, 1)) => {
     const tile = key(unit.pos);
@@ -1472,7 +1474,8 @@ function animateDiff(prev, next) {
                                 t0:now, dur:move?.t0 === now ? move.dur : dur});
     }
   }
-  const prevC = new Map((prev.cities || []).map(c => [c.id, c]));
+  const prevC = new Map();
+  for (const c of prev.cities || []) prevC.set(c.id, c);
   for (const nc of next.cities || []) {
     const pc = prevC.get(nc.id);
     if (!pc) continue;
@@ -1512,10 +1515,9 @@ function animateDiff(prev, next) {
   // hands several times inside a single fade, and stacked pulses would just
   // pile alpha onto the same hex until it read as a permanent stain.
   if (seized.length <= 80) for (const s of seized) claimPulse(s);
-  const prevCityOwner = new Map((prev.cities || []).map(c => [c.id, c.owner]));
   for (const nc of next.cities || []) {
-    const po = prevCityOwner.get(nc.id);
-    if (po !== undefined && po === nc.owner) continue;   // nothing happened
+    const pc = prevC.get(nc.id);
+    if (pc && pc.owner === nc.owner) continue;   // nothing happened
     claimPulse({ pos: nc.pos, owner: nc.owner, t0: now, big: true });
   }
   if (pendingStrike) {
@@ -1682,15 +1684,33 @@ function clampPanelDimension(value, min, max) {
 // that much wider than its share of the map, so the bar's room comes off the
 // map and the paths keep theirs.
 const TURN_GAUGE_COLUMN = 35;
+function setCssProp(style, name, value) {
+  if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
+}
+let controlsDockBox = null;
+const controlsDockObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver(entries => {
+      const el = entries.at(-1).target;
+      if (el === controlsDockBox?.el) controlsDockBox.h = el.getBoundingClientRect().height;
+    })
+  : null;
+function controlsDockHeight() {
+  const el = document.getElementById("map-controls-dock");
+  if (!el) return 0;
+  if (!controlsDockObserver || controlsDockBox?.el !== el || !(controlsDockBox.h > 0)) {
+    controlsDockBox = {el, h: el.getBoundingClientRect().height};
+    controlsDockObserver?.disconnect();
+    controlsDockObserver?.observe(el, {box: "border-box"});
+  }
+  return controlsDockBox.h;
+}
 function syncResponsivePanelGeometry() {
   const {width, height} = mapAreaSize();
   const shortEdge = Math.max(1, Math.min(width, height));
   const edge = Math.round(clampPanelDimension(shortEdge * .014, 6, 16));
   const gap = Math.round(clampPanelDimension(shortEdge * .01, 5, 12));
   const compact = width <= 1100;
-  const measuredControlHeight = document.getElementById("map-controls-dock")
-    ?.getBoundingClientRect().height || 0;
-  const controlHeight = Math.max(46, Math.round(measuredControlHeight));
+  const controlHeight = Math.max(46, Math.round(controlsDockHeight()));
   const controlClearance = edge + controlHeight + gap;
   // The masthead's height belongs to the viewer: the only ceiling is the map
   // area itself, less its margins. The instruments below share whatever the
@@ -1765,21 +1785,16 @@ function syncResponsivePanelGeometry() {
   }
   const victoryWidth = Math.round(clampPanelDimension(width * .15, 156, 340)) + TURN_GAUGE_COLUMN;
   const style = area.style;
-  style.setProperty("--panel-edge", `${edge}px`);
-  style.setProperty("--panel-gap", `${gap}px`);
-  style.setProperty("--panel-control-height", `${controlHeight}px`);
-  style.setProperty("--panel-controls-clearance", `${controlClearance}px`);
-  style.setProperty("--player-hud-max-height", `${maxPlayerHeight}px`);
-  style.setProperty("--compact-victory-hud-height", `${compactVictoryHeight}px`);
-  style.setProperty("--compact-minimap-width", `${compactInstrumentWidth}px`);
-  style.setProperty("--compact-minimap-height", `${compactInstrumentHeight}px`);
-  style.setProperty("--victory-hud-width", `${victoryWidth}px`);
-  style.setProperty("--workspace-inline-inset", `${Math.round(clampPanelDimension(width * .03, 10, 48))}px`);
-  style.setProperty("--workspace-block-inset", `${Math.round(clampPanelDimension(height * .04, 10, 48))}px`);
-  style.setProperty("--workspace-wide-inline-inset", `${Math.round(clampPanelDimension(width * .06, 12, 96))}px`);
-  style.setProperty("--workspace-wide-block-inset", `${Math.round(clampPanelDimension(height * .05, 12, 56))}px`);
-  style.setProperty("--modal-padding", `${Math.round(clampPanelDimension(shortEdge * .02, 14, 22))}px`);
-  area.dataset.controlsLayout = controlsLayout;
+  setCssProp(style, "--panel-edge", `${edge}px`); setCssProp(style, "--panel-gap", `${gap}px`);
+  setCssProp(style, "--panel-control-height", `${controlHeight}px`); setCssProp(style, "--panel-controls-clearance", `${controlClearance}px`);
+  setCssProp(style, "--player-hud-max-height", `${maxPlayerHeight}px`); setCssProp(style, "--compact-victory-hud-height", `${compactVictoryHeight}px`);
+  setCssProp(style, "--compact-minimap-width", `${compactInstrumentWidth}px`); setCssProp(style, "--compact-minimap-height", `${compactInstrumentHeight}px`);
+  setCssProp(style, "--victory-hud-width", `${victoryWidth}px`); setCssProp(style, "--modal-padding", `${Math.round(clampPanelDimension(shortEdge * .02, 14, 22))}px`);
+  setCssProp(style, "--workspace-inline-inset", `${Math.round(clampPanelDimension(width * .03, 10, 48))}px`);
+  setCssProp(style, "--workspace-block-inset", `${Math.round(clampPanelDimension(height * .04, 10, 48))}px`);
+  setCssProp(style, "--workspace-wide-inline-inset", `${Math.round(clampPanelDimension(width * .06, 12, 96))}px`);
+  setCssProp(style, "--workspace-wide-block-inset", `${Math.round(clampPanelDimension(height * .05, 12, 56))}px`);
+  if (area.dataset.controlsLayout !== controlsLayout) area.dataset.controlsLayout = controlsLayout;
   responsivePanelGeometry = {
     edge, gap, compact,
     minimapWidth:compact ? compactInstrumentWidth
@@ -1872,13 +1887,11 @@ function syncMapViewport() {
   mapAreaInsets = insets;
   MAPW = viewWidth; MAPH = viewHeight;
   const style = area.style;
-  style.setProperty("--map-area-left", `${left}px`);
-  style.setProperty("--map-area-top", `${top}px`);
-  style.setProperty("--map-area-right", `${right}px`);
-  style.setProperty("--map-area-bottom", `${bottom}px`);
-  style.setProperty("--map-area-width", `${viewWidth}px`);
-  style.setProperty("--map-area-height", `${viewHeight}px`);
-  document.body.classList.toggle("map-area-inset", left > 0 || top > 0 || right > 0 || bottom > 0);
+  setCssProp(style, "--map-area-left", `${left}px`); setCssProp(style, "--map-area-top", `${top}px`);
+  setCssProp(style, "--map-area-right", `${right}px`); setCssProp(style, "--map-area-bottom", `${bottom}px`);
+  setCssProp(style, "--map-area-width", `${viewWidth}px`); setCssProp(style, "--map-area-height", `${viewHeight}px`);
+  const insetOn = left > 0 || top > 0 || right > 0 || bottom > 0;
+  if (document.body.classList.contains("map-area-inset") !== insetOn) document.body.classList.toggle("map-area-inset", insetOn);
   // The backing store belongs to the viewport rather than to the container
   // the viewport sits in, and its scale is settled here because the render
   // resolution is measured against the viewport height this call just
@@ -2922,79 +2935,71 @@ function playerHudColumnMinExpr(column) {
 // The emitted text is cached because this runs from a ResizeObserver:
 // re-setting an inline custom property that has not changed would invalidate
 // style on every observed frame for no reason.
+let playerHudSteadyTurn = false;
 function syncPlayerHudColumns(placeGrips = true) {
+  const steady = playerHudSteadyTurn; playerHudSteadyTurn = false;
   const hud = document.getElementById("playerhud");
   if (!hud) return;
-  const bias = playerHudColumnBias(hud);
-  const columns = visiblePlayerHudColumns();
-  const tracks = columns.map(column => column.fixed
-    ? `var(${column.min})`
-    : `minmax(${playerHudColumnMinExpr(column)}, ` +
-      `${playerHudColumnFlex(column, bias).toFixed(4)}fr)`).join(" ");
-  // Every column floor, one gutter per seam and the panel's own padding and
-  // border, the padding on the right being the close control's gutter.
-  const tableMin = `calc(${PLAYER_HUD_TABLE_CHROME}px + ` +
-    `${Math.max(0, columns.length - 1)} * var(--hud-stat-gap, 3px) + ` +
-    columns.map(column => column.fixed ? `var(${column.min})`
-      : playerHudColumnMinExpr(column)).join(" + ") + `)`;
-  if (`${tracks}|${tableMin}` !== playerHudColumnCss) {
+  const bias = playerHudColumnBias(hud), columns = visiblePlayerHudColumns();
+  const tracks = columns.map(column => column.fixed ? `var(${column.min})`
+    : `minmax(${playerHudColumnMinExpr(column)}, ${playerHudColumnFlex(column, bias).toFixed(4)}fr)`).join(" ");
+  const tableMin = `calc(${PLAYER_HUD_TABLE_CHROME}px + ${Math.max(0, columns.length - 1)} * var(--hud-stat-gap, 3px) + ` +
+    columns.map(column => column.fixed ? `var(${column.min})` : playerHudColumnMinExpr(column)).join(" + ") + `)`;
+  const tracksChanged = `${tracks}|${tableMin}` !== playerHudColumnCss;
+  if (tracksChanged) {
     playerHudColumnCss = `${tracks}|${tableMin}`;
     hud.style.setProperty("--hud-tracks", tracks);
     hud.style.setProperty("--hud-table-min", tableMin);
     scheduleResponsiveType(hud);
   }
-  if (placeGrips) syncPlayerHudColumnGrips();
+  if (placeGrips && (!steady || tracksChanged || !hud.querySelector(".hud-col-grip")?.style.left)) syncPlayerHudColumnGrips();
 }
 
-// The widest of these cells' texts at `typeSize`, with the inset and divider
-// of the field each one sits in: what a grid track must hold to show every
-// one of them whole. The fields live inside the track, so their inset is
-// part of the answer. Every style is read before any probe is written, and
-// all the probes are laid out together: one layout for the column, where a
-// probe restyled and read per cell cost one each, on every repaint.
 const HUD_PROBE_FACE = ["fontFamily", "fontWeight", "fontStyle", "fontStretch", "fontVariant",
   "fontKerning", "fontOpticalSizing", "fontVariantNumeric", "letterSpacing"];
 function widestPlayerHudText(cells, typeSize) {
-  const read = cells.map(cell => {
+  const seen = new Set(), read = [];
+  for (const cell of cells) {
     const style = getComputedStyle(cell), fieldStyle = getComputedStyle(cell.parentElement);
     const inset = (parseFloat(fieldStyle.paddingLeft) || 0) + (parseFloat(fieldStyle.paddingRight) || 0) +
       (parseFloat(fieldStyle.borderLeftWidth) || 0) + (parseFloat(fieldStyle.borderRightWidth) || 0);
-    return {face: HUD_PROBE_FACE.map(name => style[name]), text: cell.textContent, inset};
-  });
+    const face = HUD_PROBE_FACE.map(name => style[name]), text = cell.textContent;
+    const sig = `${face.join("|")}|${inset}|${text}`;
+    if (!seen.has(sig)) { seen.add(sig); read.push({face, text, inset}); }
+  }
   const probes = read.map(({face, text}) => {
     const probe = document.createElement("span");
-    probe.style.cssText = "position:fixed; visibility:hidden; inset:auto; display:inline-block; " +
-      "width:max-content; min-width:max-content; max-width:none; overflow:visible; " +
-      "white-space:nowrap; pointer-events:none; line-height:1;";
+    probe.style.cssText = "position:fixed; visibility:hidden; inset:auto; display:inline-block; width:max-content; min-width:max-content; max-width:none; overflow:visible; white-space:nowrap; pointer-events:none; line-height:1;";
     HUD_PROBE_FACE.forEach((name, at) => { probe.style[name] = face[at]; });
-    probe.style.fontSize = `${typeSize}px`;
-    probe.textContent = text;
+    probe.style.fontSize = `${typeSize}px`; probe.textContent = text;
     return probe;
   });
   document.body.append(...probes);
-  const widest = probes.reduce((most, probe, at) =>
-    Math.max(most, Math.ceil(probe.getBoundingClientRect().width + read[at].inset + 1)), 0);
+  const widest = probes.reduce((most, probe, at) => Math.max(most, Math.ceil(probe.getBoundingClientRect().width + read[at].inset + 1)), 0);
   probes.forEach(probe => probe.remove());
   return widest;
 }
 
-// The ELO-delta track's numeric floor has to cover the widest signed value the
-// table is showing. Measure at the text fitter's maximum rather than at its
-// current fitted size: a wider panel must never let a score grow back into an
-// ellipsis.
+let eloDeltaFloorKey = "", eloDeltaFloorValue = "";
 function syncPlayerHudEloFloor() {
   const hud = document.getElementById("playerhud");
-  if (!hud) return;
+  if (!hud) return false;
   let moved = syncRatedPlayerFloors(hud);
   const scores = [...hud.querySelectorAll(".diplomacy-elo-delta-value")];
   if (scores.length) {
-    const floor = `${Math.max(HUD_ELO_MIN_FLOOR, widestPlayerHudText(scores, HUD_ELO_MAX_TYPE_SIZE))}px`;
+    const key = `${document.fonts?.status}|${scores.map(cell => cell.textContent).sort().join()}`;
+    if (key !== eloDeltaFloorKey) {
+      eloDeltaFloorKey = key;
+      eloDeltaFloorValue = `${Math.max(HUD_ELO_MIN_FLOOR, widestPlayerHudText(scores, HUD_ELO_MAX_TYPE_SIZE))}px`;
+    }
+    const floor = eloDeltaFloorValue;
     if (hud.style.getPropertyValue("--hud-ident-num-min") !== floor) {
       hud.style.setProperty("--hud-ident-num-min", floor);
       moved = true;
     }
   }
   if (moved) syncPlayerHudColumns(false);
+  return moved;
 }
 
 // At a table of rated Civ AI Agents the handle and its rating are what the
@@ -3087,8 +3092,8 @@ function syncPlayerHudColumnGrips() {
                  share:Math.round(left.width / (left.width + right.width) * 100)});
   }
   for (const {grip, x, share} of placed) {
-    grip.style.left = `${x}px`;
-    grip.setAttribute("aria-valuenow", `${share}`);
+    if (grip.style.left !== `${x}px`) grip.style.left = `${x}px`;
+    if (grip.getAttribute?.("aria-valuenow") !== `${share}`) grip.setAttribute("aria-valuenow", `${share}`);
   }
 }
 
@@ -3764,45 +3769,32 @@ function responsiveFitWithColumns(stale, targets) {
 // happens after the last read. That batching keeps a 12-player update to two
 // layouts instead of forcing one layout per cell.
 function responsiveFit(elements, targets) {
-  // Read the run as it sets at full size: a cell clipped on the last pass is
-  // unclipped for this one, so a rule whose clipped look changes its own
-  // layout is measured against its natural run rather than against itself.
   for (const element of elements) {
-    element.style.fontSize = `${targets.get(element).max}px`;
-    delete element.dataset.fitClipped;
+    const maxCss = `${targets.get(element).max}px`;
+    if (element.style.fontSize !== maxCss) element.style.fontSize = maxCss;
+    if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
   }
-  const fitted = [];
+  const fitted = [], parentPads = new Map();
   for (const element of elements) {
     const rule = targets.get(element);
     const width = element.clientWidth, height = element.clientHeight;
-    // Nothing to measure: it stays at the ceiling, as it always has.
     if (!element.isConnected || !element.textContent.trim() || width < 1 || height < 1) {
       fitted.push({element, rule, size:rule.max, clipped:false});
       continue;
     }
-    const parentStyle = rule.parentWidth && element.parentElement
-      ? getComputedStyle(element.parentElement) : null;
-    const availableWidth = parentStyle
-      ? Math.max(1, element.parentElement.clientWidth
-          - (parseFloat(parentStyle.paddingLeft) || 0)
-          - (parseFloat(parentStyle.paddingRight) || 0))
-      : width;
-    const availableHeight = Math.max(height, element.parentElement?.clientHeight || 0);
-    // A run of text is not proportional to its type size: every glyph advance
-    // rounds up, so the same words measured at the ceiling come out a few
-    // pixels wider than the ratio to a smaller size predicts — 151px of
-    // settings at 12px is 118px at 9px, not the 114px the ratio promises. A
-    // cell that ellipsizes absorbs that quietly; a rule that has none asks for
-    // those pixels back before the ratio is taken.
+    const parent = element.parentElement;
+    let availableWidth = width;
+    if (rule.parentWidth && parent) {
+      let pad = parentPads.get(parent);
+      if (pad === undefined) {
+        const s = getComputedStyle(parent);
+        pad = (parseFloat(s.paddingLeft) || 0) + (parseFloat(s.paddingRight) || 0);
+        parentPads.set(parent, pad);
+      }
+      availableWidth = Math.max(1, parent.clientWidth - pad);
+    }
+    const availableHeight = Math.max(height, parent?.clientHeight || 0);
     const room = Math.max(1, availableWidth - (rule.slack || 0));
-    // Inline line boxes commonly report one extra device-rounded pixel even
-    // when every glyph is visible. Treat only a larger difference as real
-    // overflow so that harmless rounding cannot ratchet text below its ceiling.
-    //
-    // A cell that ends in an ellipsis cannot use that tolerance: the browser
-    // draws the ellipsis at a fraction of a pixel over, and scrollWidth rounds
-    // that away, so "Portugal" printed as "Portu…" at full size with room to
-    // spare a quarter-point down. `exact` measures the run itself.
     let textWidth = element.scrollWidth, tolerance = 1;
     if (rule.exact) {
       responsiveTextRange.selectNodeContents(element);
@@ -3816,20 +3808,14 @@ function responsiveFit(elements, targets) {
     const size = Math.max(rule.min, Math.floor(ideal * 4) / 4);
     fitted.push({element, rule, size, clipped:size === rule.min && ideal < rule.min});
   }
-  // A rule set `together` gives all of its cells the smallest size any one
-  // of them needs; which of them is clipped is still each cell's own answer.
   const shared = new Map();
   for (const {rule, size} of fitted)
     if (rule.together) shared.set(rule, Math.min(shared.get(rule) ?? size, size));
-  for (const fit of fitted) if (fit.rule.together) fit.size = shared.get(fit.rule);
-  for (const {element, size} of fitted) element.style.fontSize = `${size}px`;
-  // The interface face is not one design scaled: its tracking loosens as the
-  // type gets smaller, so a run measured at the ceiling stands wider at the
-  // fitted size than the ratio promised — 86.4px of "JackOfAllTrades" in an
-  // 86px cell, and an ellipsis on a name that was told it fits. A cell that
-  // ends in an ellipsis is measured again where it landed, and steps down
-  // until its run is inside it. Nothing is read here unless such a cell was
-  // just fitted below its ceiling, which a turn of new figures does not do.
+  for (const fit of fitted) {
+    if (fit.rule.together) fit.size = shared.get(fit.rule);
+    const css = `${fit.size}px`;
+    if (fit.element.style.fontSize !== css) fit.element.style.fontSize = css;
+  }
   for (let pass = 0; pass < 3; pass++) {
     let moved = false;
     for (const fit of fitted) {
@@ -3850,12 +3836,13 @@ function responsiveFit(elements, targets) {
       if (rule.together) shared.set(rule, Math.min(shared.get(rule) ?? size, size));
     for (const fit of fitted) {
       if (fit.rule.together) fit.size = shared.get(fit.rule);
-      fit.element.style.fontSize = `${fit.size}px`;
+      const css = `${fit.size}px`;
+      if (fit.element.style.fontSize !== css) fit.element.style.fontSize = css;
     }
   }
   for (const {element, rule, clipped} of fitted) {
-    if (clipped) element.dataset.fitClipped = "true";
-    else delete element.dataset.fitClipped;
+    if (clipped) { if (element.dataset.fitClipped !== "true") element.dataset.fitClipped = "true"; }
+    else if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
     responsiveTypeFits.set(element, {rule, text:element.textContent, look:element.className,
                                      css:element.style.fontSize, clipped, box:null});
   }
@@ -3864,11 +3851,13 @@ function responsiveFit(elements, targets) {
 function fitResponsiveType() {
   responsiveTypeFrame = 0;
   const now = performance.now();
+  const wholeEvery = typeof leanEffects === "function" && leanEffects()
+    ? RESPONSIVE_TYPE_WHOLE_EVERY_MS * 3 : RESPONSIVE_TYPE_WHOLE_EVERY_MS;
   const targets = new Map(), whole = new Set();
   for (const root of responsiveTypeRoots) {
     if (!root.isConnected) continue;
     const fromNothing = responsiveTypeWholeRoots.has(root) ||
-      now - (responsiveTypeWholeAt.get(root) ?? -Infinity) >= RESPONSIVE_TYPE_WHOLE_EVERY_MS;
+      now - (responsiveTypeWholeAt.get(root) ?? -Infinity) >= wholeEvery;
     if (fromNothing) {
       responsiveTypeWholeAt.set(root, now);
       responsiveTypeSettling.delete(root);
@@ -4042,8 +4031,8 @@ function syncDefaultMinimapGeometry() {
     }
     return;
   }
-  area.style.setProperty("--world-minimap-width", `${geometry.minimapWidth}px`);
-  area.style.setProperty("--minimap-height", `${geometry.minimapHeight}px`);
+  setCssProp(area.style, "--world-minimap-width", `${geometry.minimapWidth}px`);
+  setCssProp(area.style, "--minimap-height", `${geometry.minimapHeight}px`);
 }
 
 function hudWidgetMetrics(element) {
@@ -5689,20 +5678,22 @@ function automaticTurnPlateWidth() {
 function syncTurnPlateWidth() {
   const hud = document.getElementById("playerhud");
   if (!hud) return;
+  const maxWidth = turnPlateMaxWidth();
   const desired = turnPlateWidth ?? automaticTurnPlateWidth();
   const effective = Number.isFinite(desired)
-    ? Math.round(Math.max(TURN_PLATE_MIN_WIDTH, Math.min(turnPlateMaxWidth(), desired)))
+    ? Math.round(Math.max(TURN_PLATE_MIN_WIDTH, Math.min(maxWidth, desired)))
     : null;
-  if (effective === null) hud.style.removeProperty("--turn-plate-width");
-  else hud.style.setProperty("--turn-plate-width", `${effective}px`);
-  hud.classList.toggle("turn-plate-wide",
-    effective !== null && effective >= TURN_PLATE_SPLIT_WIDTH);
+  if (effective === null) { if (hud.style.getPropertyValue("--turn-plate-width")) hud.style.removeProperty("--turn-plate-width"); }
+  else setCssProp(hud.style, "--turn-plate-width", `${effective}px`);
+  const wide = effective !== null && effective >= TURN_PLATE_SPLIT_WIDTH;
+  if (hud.classList.contains("turn-plate-wide") !== wide) hud.classList.toggle("turn-plate-wide", wide);
   const seam = hud.querySelector("[data-turn-plate-seam]");
   if (seam) {
-    seam.setAttribute("aria-valuemin", `${TURN_PLATE_MIN_WIDTH}`);
-    seam.setAttribute("aria-valuemax", `${Math.round(turnPlateMaxWidth())}`);
-    seam.setAttribute("aria-valuenow",
-      `${effective ?? Math.round(hud.querySelector(".victory-turn")?.getBoundingClientRect().width || TURN_PLATE_MIN_WIDTH)}`);
+    const minStr = `${TURN_PLATE_MIN_WIDTH}`, maxStr = `${Math.round(maxWidth)}`;
+    const nowStr = `${effective ?? Math.round(hud.querySelector(".victory-turn")?.getBoundingClientRect().width || TURN_PLATE_MIN_WIDTH)}`;
+    if (seam.getAttribute("aria-valuemin") !== minStr) seam.setAttribute("aria-valuemin", minStr);
+    if (seam.getAttribute("aria-valuemax") !== maxStr) seam.setAttribute("aria-valuemax", maxStr);
+    if (seam.getAttribute("aria-valuenow") !== nowStr) seam.setAttribute("aria-valuenow", nowStr);
   }
 }
 
@@ -6565,17 +6556,18 @@ function syncBuildMarkerPosition() {
   if (!marker) return;
   const edge = responsivePanelGeometry.edge || 7;
   const areaRect = area.getBoundingClientRect();
-  marker.style.right = `${Math.max(7, Math.round(window.innerWidth - areaRect.right + edge))}px`;
-  marker.style.bottom = `${Math.max(5, Math.round(window.innerHeight - areaRect.bottom + edge))}px`;
-  marker.style.maxWidth = `${Math.max(120, Math.floor(areaRect.width - 2 * edge))}px`;
+  const right = `${Math.max(7, Math.round(window.innerWidth - areaRect.right + edge))}px`;
+  const bottom = `${Math.max(5, Math.round(window.innerHeight - areaRect.bottom + edge))}px`;
+  const maxWidth = `${Math.max(120, Math.floor(areaRect.width - 2 * edge))}px`;
+  if (marker.style.right !== right) marker.style.right = right;
+  if (marker.style.bottom !== bottom) marker.style.bottom = bottom;
+  if (marker.style.maxWidth !== maxWidth) marker.style.maxWidth = maxWidth;
   const standing = !marker.hidden && marker.getClientRects().length > 0 &&
     !document.body.classList.contains("civ6-frame");
   const height = standing ? Math.ceil(marker.getBoundingClientRect().height) : 0;
   const clearance = height ? `${height + (responsivePanelGeometry.gap || 6)}px` : "0px";
   if (area.style.getPropertyValue("--buildmark-clearance") === clearance) return;
   area.style.setProperty("--buildmark-clearance", clearance);
-  // The minimap's and the tracker's feet moved, and a fitted map stops at
-  // the chrome it sees.
   syncResponsivePanelGeometry();
   refitMapAreaToChrome();
 }
@@ -6590,48 +6582,41 @@ const BUILD_SIZE_MEANING = {
   WASM: "Uncompressed size of the game engine",
   native: "Size of the running game server",
 };
+let lastBuildMarkerKey = "";
 function updateBuildMarker(st = state) {
-  const marker = document.getElementById("buildmark");
-  const commitLink = document.getElementById("buildmark-commit");
-  const details = document.getElementById("buildmark-details");
-  const commit = st?.server_commit;
-  const commitTime = st?.server_commit_time;
-  const builtAt = st?.server_built_at;
-  const wasmBytes = Number(st?.server_wasm_bytes);
-  const artifactBytes = st?.server_artifact_bytes;
-  const artifactKind = st?.server_artifact_kind;
+  const marker = document.getElementById("buildmark"), commitLink = document.getElementById("buildmark-commit"), details = document.getElementById("buildmark-details");
+  const commit = st?.server_commit, commitTime = st?.server_commit_time, builtAt = st?.server_built_at;
+  const wasmBytes = Number(st?.server_wasm_bytes), artifactBytes = st?.server_artifact_bytes, artifactKind = st?.server_artifact_kind;
   const commitDate = typeof commitTime === "string" ? new Date(commitTime) : null;
   const buildDate = typeof builtAt === "string" ? new Date(builtAt) : null;
   if (!marker || !commitLink || !details ||
       typeof commit !== "string" || commit === "unknown" ||
       !commitDate || !Number.isFinite(commitDate.getTime()) ||
       !buildDate || !Number.isFinite(buildDate.getTime())) {
-    if (marker && !marker.hidden) {
-      marker.hidden = true;
-      syncBuildMarkerPosition();
-    }
+    if (marker && !marker.hidden) { marker.hidden = true; lastBuildMarkerKey = ""; syncBuildMarkerPosition(); }
     return;
   }
-  const shortCommit = commit.slice(0, 7);
+  const shortCommit = commit.slice(0, 7), artifactSize = formatBuildSize(artifactBytes);
+  const legacyWasm = Number.isSafeInteger(wasmBytes) && wasmBytes > 0;
+  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old · ` +
+    `Build is ${formatBuildAge(buildDate)} old` +
+    (!artifactSize && legacyWasm ? ` · WASM is ${formatBinarySize(wasmBytes)}` : "");
+  const renderKey = `${commit}|${commitTime}|${builtAt}|${detailsText}|${artifactSize}|${artifactKind || ""}|${legacyWasm ? wasmBytes : ""}`;
+  if (renderKey === lastBuildMarkerKey && !marker.hidden) return;
+  lastBuildMarkerKey = renderKey;
   commitLink.textContent = shortCommit;
   commitLink.href = `https://civvis.ai/github/commit/${encodeURIComponent(commit)}`;
   commitLink.setAttribute("aria-label", `View commit ${shortCommit} on GitHub`);
-  const artifactSize = formatBuildSize(artifactBytes);
-  const legacyWasm = Number.isSafeInteger(wasmBytes) && wasmBytes > 0;
-  details.textContent = ` · Commit is ${formatBuildAge(commitDate)} old · ` +
-    `Build is ${formatBuildAge(buildDate)} old` +
-    (!artifactSize && legacyWasm ? ` · WASM is ${formatBinarySize(wasmBytes)}` : "");
+  details.textContent = detailsText;
   if (artifactSize) {
-    const size = document.createElement("span");
-    size.id = "buildmark-size";
+    const size = document.createElement("span"); size.id = "buildmark-size";
     size.textContent = ` · Build ${artifactSize}`;
     size.title = BUILD_SIZE_MEANING[artifactKind] || "Size of this build";
     details.append(size);
   }
   const sizeLabel = artifactKind === "download" ? "Download (compressed)" : artifactKind || "Artifact";
   marker.title = `${commit}\nCommitted ${commitTime}\nBuilt ${builtAt}` +
-    (artifactSize
-      ? `\n${sizeLabel} ${Math.round(artifactBytes).toLocaleString()} bytes`
+    (artifactSize ? `\n${sizeLabel} ${Math.round(artifactBytes).toLocaleString()} bytes`
       : legacyWasm ? `\nWASM ${wasmBytes.toLocaleString()} bytes` : "");
   marker.hidden = false;
   syncBuildMarkerPosition();
@@ -8925,19 +8910,13 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   updateBetweenGameCountdownControl(st);
   // An observation has arrived, so the seat is no longer a guess and the
   // human action bar may take its real state. See `html:not(.seat-known)`.
-  document.documentElement.classList.add("seat-known");
-  document.getElementById("humanfooter").style.display = SPEC ? "none" : "grid";
-  // Keep the same restart node through simulation and human games. Its label,
-  // glyph and emphasis change with the selected next world below.
-  document.getElementById("specbar").style.display = "block";
-  document.body.classList.toggle("watching-sim", SPEC);
-  document.getElementById("observer-settings").style.display = SPEC ? "block" : "none";
-  // AI strategy used to be withheld from the omniscient spectator
-  // because the panel could only ever speak for `state.me`, and above the
-  // world there is no single "me". It now names the civilization it is
-  // speaking for, so the one view that can read every plan is the last one
-  // that should hide it.
-  document.getElementById("strategysec").style.display = "block";
+  if (!document.documentElement.classList.contains("seat-known")) document.documentElement.classList.add("seat-known");
+  const setDisp = (id, v) => { const e = document.getElementById(id); if (e && e.style.display !== v) e.style.display = v; };
+  setDisp("humanfooter", SPEC ? "none" : "grid");
+  if (document.getElementById("specbar").style.display !== "block") document.getElementById("specbar").style.display = "block";
+  if (document.body.classList.contains("watching-sim") !== SPEC) document.body.classList.toggle("watching-sim", SPEC);
+  setDisp("observer-settings", SPEC ? "block" : "none");
+  if (document.getElementById("strategysec").style.display !== "block") document.getElementById("strategysec").style.display = "block";
   // Watching a battlefield, the deck drops the war and event logs — the only
   // war is the one on screen, and an arena writes no other history worth a
   // section — and the dossier restyles itself as AI Tactics. The class is the
@@ -9285,9 +9264,9 @@ function drawCaptureChoice() {
     ["keep_city", "raze_city", "liberate_city"].includes(action.type)) : [];
   const endTurn = document.getElementById("endturn");
   if (!actions.length) {
-    panel.classList.remove("open");
-    panel.innerHTML = "";
-    if (endTurn) endTurn.disabled = false;
+    if (panel.classList.contains("open")) panel.classList.remove("open");
+    if (panel.innerHTML) panel.innerHTML = "";
+    if (endTurn && endTurn.disabled) endTurn.disabled = false;
     return;
   }
   if (endTurn) endTurn.disabled = true;
@@ -15860,16 +15839,19 @@ void main() {
   vec3 n = normalize(vPosition);
   if (dot(n, uOut) < -.002) discard;
   vec3 colour = vGround;
-  // Trilinear filtering of a bake barely denser than the screen blends in
-  // the next level down and softens every stroke; bias toward the sharper
-  // level and keep the mip chain for the foreshortened limb.
-  vec4 ink = texture(uLines, equiangular(n), -1.) * uInk;
-  colour = colour * (1. - ink.a) + ink.rgb;
-  vec4 mark = texture(uMarks, vMarkUv / uMarkAtlas, -1.);
-  vec2 inside = vMarkUv - vMarkSlot.xy;
-  mark *= vMarkSlot.z * step(1., inside.x) * step(1., inside.y) *
-    step(inside.x, uMarkSlot - 1.) * step(inside.y, uMarkSlot - 1.);
-  colour = colour * (1. - mark.a) + mark.rgb;
+  if (uInk > .5) {
+    vec4 ink = texture(uLines, equiangular(n), -1.);
+    colour = colour * (1. - ink.a) + ink.rgb;
+  }
+  vec2 markUv = vMarkUv / uMarkAtlas;
+  vec2 markDx = dFdx(markUv) * .5, markDy = dFdy(markUv) * .5;
+  if (vMarkSlot.z > .5) {
+    vec2 inside = vMarkUv - vMarkSlot.xy;
+    if (inside.x >= 1. && inside.y >= 1. && inside.x <= uMarkSlot - 1. && inside.y <= uMarkSlot - 1.) {
+      vec4 mark = textureGrad(uMarks, markUv, markDx, markDy);
+      colour = colour * (1. - mark.a) + mark.rgb;
+    }
+  }
   fragColor = vec4(colour, 1.);
 }`;
 
@@ -15964,8 +15946,9 @@ function planetGpuMapTexture(gl, target) {
   gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const anisotropy = gl.getExtension("EXT_texture_filter_anisotropic");
   if (anisotropy) {
+    const cap = typeof leanEffects === "function" && leanEffects() ? 2 : 8;
     gl.texParameterf(target, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,
-      Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1));
+      Math.min(cap, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1));
   }
   return texture;
 }
@@ -16679,37 +16662,42 @@ function planetGpuMapStageHolds(stage, frame) {
 
 // The per-state half of the instances: ground colour, whether it is known,
 // and where its mark sits in the atlas.
-const PLANET_GPU_GROUND_RGB = new WeakMap();
+const PLANET_GPU_RGB_HEX = new Map();
 function planetGpuMapInstances(gl, map, frame) {
   const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null;
   const current = map.instances;
   if (current && current.state === state && current.visible === frame.visible &&
       current.spectator === frame.spectator && current.marks === marks &&
       current.serial === (marks?.serial ?? 0)) return;
-  const count = map.cells.length;
-  const data = current?.data?.length === count * 8 ? current.data : new Float32Array(count * 8);
+  const count = map.cells.length, reused = current?.data?.length === count * 8;
+  const data = reused ? current.data : new Float32Array(count * 8);
   const columns = marks ? marks.atlas / marks.slot : 1;
+  let dirty = !reused;
   for (let index = 0; index < count; index++) {
-    const at = index * 8;
-    const tileKey = map.cellKeys[index];
-    const tile = TMAP.get(tileKey);
-    if (!tile) { data[at + 3] = -1; data[at + 4] = -1; continue; }
-    let rgb = PLANET_GPU_GROUND_RGB.get(tile);
-    if (!rgb) {
-      rgb = rgbOf(tileGroundColor(tile, "#4b5960")).map(channel => channel / 255);
-      PLANET_GPU_GROUND_RGB.set(tile, rgb);
+    const at = index * 8, tileKey = map.cellKeys[index], tile = TMAP.get(tileKey);
+    if (!tile) {
+      if (data[at + 3] !== -1 || data[at + 4] !== -1) { data[at + 3] = -1; data[at + 4] = -1; dirty = true; }
+      continue;
     }
-    data[at] = rgb[0]; data[at + 1] = rgb[1]; data[at + 2] = rgb[2];
-    data[at + 3] = frame.spectator || frame.visible.has(tileKey) ? 1 : 0;
+    const hex = tileGroundColor(tile, "#4b5960");
+    let rgb = PLANET_GPU_RGB_HEX.get(hex);
+    if (!rgb) { const c = rgbOf(hex); rgb = new Float32Array([c[0] / 255, c[1] / 255, c[2] / 255]); PLANET_GPU_RGB_HEX.set(hex, rgb); }
+    const vis = frame.spectator || frame.visible.has(tileKey) ? 1 : 0;
     const slot = marks?.slotOf.get(tileKey);
-    if (slot === undefined) { data[at + 4] = -1; data[at + 5] = -1; }
-    else {
-      data[at + 4] = (slot % columns) * marks.slot;
-      data[at + 5] = Math.floor(slot / columns) * marks.slot;
+    const sx = slot === undefined ? -1 : (slot % columns) * marks.slot;
+    const sy = slot === undefined ? -1 : Math.floor(slot / columns) * marks.slot;
+    if (data[at] !== rgb[0] || data[at + 1] !== rgb[1] || data[at + 2] !== rgb[2] ||
+        data[at + 3] !== vis || data[at + 4] !== sx || data[at + 5] !== sy) {
+      data[at] = rgb[0]; data[at + 1] = rgb[1]; data[at + 2] = rgb[2];
+      data[at + 3] = vis; data[at + 4] = sx; data[at + 5] = sy;
+      dirty = true;
     }
   }
-  gl.bindBuffer(gl.ARRAY_BUFFER, map.dynamicBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  if (dirty) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, map.dynamicBuffer);
+    if (reused && typeof gl.bufferSubData === "function") gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+    else gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  }
   map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks,
                    serial:marks?.serial ?? 0, data};
 }
@@ -18495,10 +18483,14 @@ function skyRungAtLeast(rung, st = state) {
 function visibleSkyBodies(st = state) {
   const rung = skyRung(st);
   if (SKY_RUNG_ORDER[rung] < SKY_RUNG_ORDER.eye) return [];
+  const exo = rung === "space" ? skyExoBody() : null;
+  const cached = visibleSkyBodies._c;
+  if (cached && cached.rung === rung && cached.exo === exo) return cached.out;
   const out = SKY_SYSTEM.filter(body =>
     body.id !== "earth" && SKY_RUNG_ORDER[body.rung] <= SKY_RUNG_ORDER[rung]);
   if (SKY_RUNG_ORDER[rung] >= SKY_RUNG_ORDER.glass) out.push(...SKY_STARS);
-  if (rung === "space") out.push(skyExoBody());
+  if (exo) out.push(exo);
+  visibleSkyBodies._c = {rung, exo, out};
   return out;
 }
 function skyKnownWorlds(st = state) { return [SKY_EARTH, ...visibleSkyBodies(st)]; }
@@ -20251,16 +20243,16 @@ function skyNavBox(viewRect) {
 // arrival the gearing hands itself back over, so the bar lights up exactly when
 // the zoom starts behaving like a landing; a shot wins on being at its scale
 // and over its middle, because either alone is a different picture.
-function skyNavHere() {
+function skyNavHere(worlds = skyWorldStops(), scales = skyScaleStops()) {
   const radius = planetEarthRadius();
   let best = null;
-  for (const stop of skyWorldStops()) {
+  for (const stop of worlds) {
     const at = skyArrival(stop.body, radius, SKY_PAN);
     if (at > .55 && (!best || at > best.at)) best = {at, key:`world:${stop.id}`};
   }
   if (best) return best.key;
   const span = skyStageSpan();
-  for (const stop of skyScaleStops()) {
+  for (const stop of scales) {
     const away = Math.hypot(stop.x - SKY_PAN.x, stop.y - SKY_PAN.y) * radius;
     if (Math.abs(Math.log(cam.scale / Math.max(1e-30, skyStopScale(stop)))) < .3 &&
         away < span * .3) return `scale:${stop.id}`;
@@ -20315,9 +20307,9 @@ function syncSkyNav() {
     skyNavScaleRow.replaceChildren(...onward.map(stop =>
       skyNavButton(stop.body ? "world" : "scale", stop)));
     skyNavScaleRow.hidden = !onward.length;
+    syncSkyNavDockGeometry();
   }
-  syncSkyNavDockGeometry();
-  const here = skyNavHere();
+  const here = skyNavHere(worlds, scales);
   if (here !== SKY_NAV_MARK) {
     SKY_NAV_MARK = here;
     for (const button of document.querySelectorAll("#skynav [data-sky-stop]")) {
@@ -20330,8 +20322,10 @@ function syncSkyNav() {
   if (span !== SKY_NAV_SPAN) { SKY_NAV_SPAN = span; skyNavSpan.textContent = span; }
   // While the handle is under a finger it belongs to the finger. Everywhere
   // else it reads the camera, including through a flight it did not start.
-  if (skyNavLadder && !skyNavLadderHeld)
-    skyNavLadder.value = String(Math.round(skyLadderAt() * 1000));
+  if (skyNavLadder && !skyNavLadderHeld) {
+    const val = String(Math.round(skyLadderAt() * 1000));
+    if (skyNavLadder.value !== val) skyNavLadder.value = val;
+  }
 }
 if (skyNavLadder) {
   skyNavLadder.addEventListener("input", () =>
@@ -20445,18 +20439,27 @@ function skyLabelRank(body) {
 // the painted ones are a second sky over the first — a hundred and thirty specks
 // stuck to the lens in front of the real ones. So they fade out over the same
 // span the neighbourhood fades in.
+let SKY_STAR_BUCKETS = null;
 function drawSkyStars(depth, radius) {
   const bubble = SKY_BUBBLE_LY * LIGHT_YEAR * radius;
   const real = knowsNeighbourhood() ? skyFade(bubble, 22, 120) : 0;
   const shown = depth * (1 - real);
   if (shown <= .01) return;
+  if (!SKY_STAR_BUCKETS) {
+    SKY_STAR_BUCKETS = [.275, .425, .575, .725].map(alpha => ({alpha, stars: []}));
+    for (let i = 0; i < 130; i++) {
+      const b = Math.min(3, Math.floor(hash2(i, 41) * 4));
+      SKY_STAR_BUCKETS[b].stars.push(hash2(i, 11), hash2(i, 23), .5 + 1.2 * hash2(i, 31));
+    }
+  }
   cx.save();
   cx.fillStyle = "#dceaf6";
-  for (let i = 0; i < 130; i++) {
-    const size = .5 + 1.2 * hash2(i, 31);
-    cx.globalAlpha = shown * (.20 + .60 * hash2(i, 41));
-    cx.fillRect(hash2(i, 11) * MAPW, hash2(i, 23) * MAPH,
-                size, size);
+  for (let b = 0; b < 4; b++) {
+    const {alpha, stars} = SKY_STAR_BUCKETS[b];
+    cx.globalAlpha = shown * alpha;
+    cx.beginPath();
+    for (let i = 0; i < stars.length; i += 3) cx.rect(stars[i] * MAPW, stars[i + 1] * MAPH, stars[i + 2], stars[i + 2]);
+    cx.fill();
   }
   cx.restore();
 }
@@ -20481,19 +20484,12 @@ function skyFade(value, low, high) {
 // nearly straight piece of it is in frame — that piece is not information, it
 // is a line across the picture.
 function drawSkyOrbits(radius, centerX, centerY, alpha) {
-  const span = skyStageSpan();
-  // Earth is home, so `visibleSkyBodies` deliberately leaves it out of the
-  // navigation/object list. Its Sun-centred path still belongs in the system
-  // diagram: it is the one astronomical-unit ring that tells the viewer where
-  // home is in relation to the Sun. Dwarf planets are still visible bodies,
-  // but only official planets get a ring around the Sun.
-  const bodies = [SKY_EARTH, ...visibleSkyBodies().filter(body => body.id !== "earth")]
-    .filter(body => body.orbitRadius > 0 &&
-      (body.parent || SKY_OFFICIAL_PLANETS.has(body.id)));
-  if (!bodies.length) return;
-  cx.save();
-  cx.lineWidth = 1;
-  for (const body of bodies) {
+  const span = skyStageSpan(), visible = visibleSkyBodies();
+  let saved = false;
+  for (let i = -1; i < visible.length; i++) {
+    const body = i < 0 ? SKY_EARTH : visible[i];
+    if ((i >= 0 && body.id === "earth") || !(body.orbitRadius > 0) ||
+        !(body.parent || SKY_OFFICIAL_PLANETS.has(body.id))) continue;
     const ring = body.orbitRadius * radius;
     const shown = alpha * skyFade(ring, 9, 26) * (1 - skyFade(ring, span * 1.6, span * 5));
     if (shown <= .01) continue;
@@ -20501,14 +20497,14 @@ function drawSkyOrbits(radius, centerX, centerY, alpha) {
     if (!parent) continue;
     const [px, py] = skyBodyPos(parent);
     const x = centerX + px * radius, y = centerY + py * radius;
-    // Nothing to draw if the whole ring is off the stage in one direction.
     if (Math.abs(x) > span * 9 && Math.abs(y) > span * 9) continue;
+    if (!saved) { cx.save(); cx.lineWidth = 1; saved = true; }
     const homeOrbit = body.id === "earth";
     cx.globalAlpha = shown * (body.parent ? .22 : homeOrbit ? .56 : .34);
     cx.strokeStyle = body.parent ? "#8fa6bb" : homeOrbit ? "#9ccce9" : "#7f94ab";
     cx.beginPath(); cx.arc(x, y, ring, 0, 6.283185); cx.stroke();
   }
-  cx.restore();
+  if (saved) cx.restore();
 }
 
 // The asteroid belt, which is the one part of the system that is a place rather
@@ -20519,22 +20515,28 @@ function drawSkyOrbits(radius, centerX, centerY, alpha) {
 const SKY_BELT = {inner:2.06, outer:3.28, count:340};
 function drawSkyBelt(radius, centerX, centerY, alpha) {
   if (!skyRungAtLeast("glass")) return;
-  const inner = SKY_BELT.inner * AU * radius, outer = SKY_BELT.outer * AU * radius;
-  const shown = alpha * skyFade(outer - inner, 8, 30) *
+  const inner = SKY_BELT.inner * AU * radius, outer = SKY_BELT.outer * AU * radius, band = outer - inner;
+  const shown = alpha * skyFade(band, 8, 30) *
                 (1 - skyFade(outer, skyStageSpan() * 2.2, skyStageSpan() * 6));
   if (shown <= .01) return;
+  let specks = drawSkyBelt._s;
+  if (!specks || specks.length !== SKY_BELT.count * 4) {
+    specks = new Float64Array(SKY_BELT.count * 4);
+    for (let i = 0; i < SKY_BELT.count; i++) {
+      const a = 6.283185 * hash2(i, 13), o = i * 4;
+      specks[o] = Math.cos(a); specks[o + 1] = Math.sin(a);
+      specks[o + 2] = hash2(i, 27); specks[o + 3] = (hash2(i, 39) - .5) * .12;
+    }
+    drawSkyBelt._s = specks;
+  }
   const [sx, sy] = skyBodyPos(SKY_SUN);
   const x = centerX + sx * radius, y = centerY + sy * radius;
-  cx.save();
-  cx.globalAlpha = shown * .5;
-  cx.fillStyle = "#9aa7b4";
-  for (let i = 0; i < SKY_BELT.count; i++) {
-    const angle = 6.283185 * hash2(i, 13);
-    const at = inner + (outer - inner) * hash2(i, 27);
-    const lift = (hash2(i, 39) - .5) * (outer - inner) * .12;
-    cx.fillRect(x + Math.cos(angle) * at, y + Math.sin(angle) * at + lift, 1, 1);
+  cx.save(); cx.globalAlpha = shown * .5; cx.fillStyle = "#9aa7b4"; cx.beginPath();
+  for (let o = 0; o < specks.length; o += 4) {
+    const at = inner + band * specks[o + 2];
+    cx.rect(x + specks[o] * at, y + specks[o + 1] * at + band * specks[o + 3], 1, 1);
   }
-  cx.restore();
+  cx.fill(); cx.restore();
 }
 
 // --------------------------------------------------------- lit from somewhere
@@ -22407,11 +22409,16 @@ function drawPlanetSky(camera, radius, centerX, centerY) {
 
   let exo = null;
   const placements = new Map(), wantLabel = [];
+  const needAll = (radius < 22 && radius * AU > 6) || activeSkyLaunches(now).length > 0;
   for (const body of visibleSkyBodies()) {
+    const [px, py] = skyBodyPos(body);
+    const bx = centerX + px * radius, by = centerY + py * radius, br = Math.max(body.floor || 0, body.size * radius), m = br + 40;
+    const onCanvas = bx > -m && bx < MAPW + m && by > -m && by < MAPH + m;
+    if (!onCanvas && !needAll && body.id !== "exo" && body.id !== "sun") continue;
     const place = skyPlacement(body, radius, centerX, centerY);
     placements.set(body.id, place);
     if (body.id === "exo") exo = place;
-    if (!skyOnCanvas(place)) continue;
+    if (!onCanvas) continue;
     // A body arrives by fading up rather than by flickering into existence,
     // measured on how much of a pixel there is of it.
     //
@@ -26478,9 +26485,8 @@ function drawScene() {
     cx.restore();
   }
   // --- units
-  const sorted = [...mobiusWithGhosts(drawnUnits)].sort((a, b) =>
-    (hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1]) ||
-    (CIVILIAN_UNITS.has(a.type) ? -1 : 1));
+  const sorted = mobiusWithGhosts(drawnUnits).map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1])
+    .sort((a, b) => (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
   const now = performance.now();
   retireUnitMoves(now);
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
@@ -27261,18 +27267,21 @@ function planetMiniCellAt(point, index) {
   }
   return best;
 }
-function planetMiniCellColor(tile, visible, spectator) {
-  // Unseen ground is the main map's parchment, not a navy that reads as sea.
-  if (!tile) return rgbOf(PARCH);
-  let color = rgbOf(tileGroundColor(tile, "#44545a"));
-  if (!spectator && !visible.has(key(tile.pos))) color = color.map(channel => channel * .35);
-  if (tile.owner !== null && tile.owner !== undefined) {
-    const owner = rgbOf(cityBannerColor(tile.owner));
-    const alpha = TERRITORY_TINT_SCALE * (ownerIsCityState(tile.owner)
-      ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor);
-    color = color.map((channel, index) => channel * (1 - alpha) + owner[index] * alpha);
+function planetMiniCellColor(tile, visible, spectator, out = null) {
+  let r, g, b;
+  if (!tile) { [r, g, b] = rgbOf(PARCH); }
+  else {
+    [r, g, b] = rgbOf(tileGroundColor(tile, "#44545a"));
+    if (!spectator && !visible.has(key(tile.pos))) { r *= .35; g *= .35; b *= .35; }
+    if (tile.owner !== null && tile.owner !== undefined) {
+      const owner = rgbOf(cityBannerColor(tile.owner));
+      const alpha = TERRITORY_TINT_SCALE * (ownerIsCityState(tile.owner)
+        ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor), keep = 1 - alpha;
+      r = r * keep + owner[0] * alpha; g = g * keep + owner[1] * alpha; b = b * keep + owner[2] * alpha;
+    }
   }
-  return color;
+  if (out) { out[0] = r; out[1] = g; out[2] = b; return out; }
+  return [r, g, b];
 }
 
 function miniViewportScreenCorners() {
@@ -27397,6 +27406,7 @@ function drawPlanetMiniNaturalWonderPerimeters(cells, projection) {
   }
   mx2.restore();
 }
+let PLANET_MINI_BG = null;
 function drawPlanetMini() {
   if (!planetReady()) return planetMap();
   const {width, height} = syncMiniCanvas();
@@ -27409,72 +27419,76 @@ function drawPlanetMini() {
   const coloured = index.coloured;
   if (!coloured || coloured.state !== state || coloured.tiles !== TMAP ||
       coloured.visible !== visible || coloured.spectator !== spectator) {
+    let changed = !coloured;
     for (const entry of index.entries) {
       entry.tile = TMAP.get(entry.key);
-      entry.color = planetMiniCellColor(entry.tile, visible, spectator);
+      const prev = entry.color, p0 = prev?.[0], p1 = prev?.[1], p2 = prev?.[2];
+      const next = planetMiniCellColor(entry.tile, visible, spectator, prev);
+      entry.color = next;
+      if (!changed && (!prev || !next || p0 !== next[0] || p1 !== next[1] || p2 !== next[2])) changed = true;
     }
+    if (changed) index.colorSerial = (index.colorSerial || 0) + 1;
     index.coloured = {state, tiles:TMAP, visible, spectator};
   }
-
-  // The chart is painted forward: every cell polygon is projected and filled,
-  // batched into one path per colour, rather than inverting the projection
-  // under every pixel. The azimuthal chart has no interior fold, so a cell is
-  // one contiguous polygon and the whole world is a few dozen fill calls; the
-  // inverse-per-pixel raster this replaces spent ~100ms a frame in its cell
-  // search, and the drag path redraws the minimap on every pointermove, which
-  // made moving a planet map an eight-frame slideshow. The inverse map still
-  // serves clicks, where it runs once per click instead of thirty thousand
-  // times per frame.
-  //
-  // Only the fringe past the crop's corners is skipped: beyond the paint
-  // reach a cell smears toward the antipode, where its straightened chords
-  // would cross a square it does not belong to.
+  const canCacheBg = typeof document !== "undefined" && typeof document.createElement === "function" && typeof mx2.drawImage === "function";
+  const bOut = projection.basis.out, bRight = projection.basis.right;
+  const bgKey = canCacheBg
+    ? `${projection.kind}|${projection.width}|${projection.height}|${DPR}|${spectator ? 1 : 0}|${index.colorSerial || 0}|${bOut[0].toFixed(5)},${bOut[1].toFixed(5)},${bOut[2].toFixed(5)}|${bRight[0].toFixed(5)},${bRight[1].toFixed(5)},${bRight[2].toFixed(5)}`
+    : "";
+  const bgHit = canCacheBg && PLANET_MINI_BG?.index === index && PLANET_MINI_BG.key === bgKey;
+  if (!bgHit) {
+    const mainMx = mx2;
+    if (canCacheBg) {
+      if (!PLANET_MINI_BG) { const c = document.createElement("canvas"); PLANET_MINI_BG = {canvas:c, ctx:c.getContext("2d"), index:null, key:""}; }
+      const bw = Math.max(1, Math.round(projection.width * DPR)), bh = Math.max(1, Math.round(projection.height * DPR));
+      if (PLANET_MINI_BG.canvas.width !== bw) PLANET_MINI_BG.canvas.width = bw;
+      if (PLANET_MINI_BG.canvas.height !== bh) PLANET_MINI_BG.canvas.height = bh;
+      mx2 = PLANET_MINI_BG.ctx;
+    }
+    try {
+      mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
+      mx2.fillStyle = "#07110f";
+      mx2.fillRect(0, 0, projection.width, projection.height);
+      if (projection.kind === "globe") {
+        planetMiniClipPath(projection);
+        mx2.fillStyle = spectator ? "#12305c" : PARCH; mx2.fill();
+      }
+      const paintReach = Math.min(Math.PI - .01, Math.SQRT2 * AZIMUTHAL_MINI_SQUARE_HALF + .15);
+      const towardFloor = Math.cos(paintReach);
+      const screen = planetMiniCornerScreen(projection);
+      const batches = new Map();
+      for (const entry of index.entries) {
+        if (projection.kind !== "globe" &&
+            dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;
+        if (!planetMiniCellShows(entry, projection, screen)) continue;
+        const color = entry.color;
+        const packed = ((color[0] + .5) | 0) << 16 | ((color[1] + .5) | 0) << 8 | ((color[2] + .5) | 0);
+        let batch = batches.get(packed);
+        if (!batch) { batch = []; batches.set(packed, batch); }
+        batch.push(entry);
+      }
+      mx2.save();
+      planetMiniClipPath(projection); mx2.clip();
+      mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
+      for (const [packed, cells] of batches) {
+        const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
+        mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
+        for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
+          const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
+          mx2.beginPath();
+          for (let cell = start; cell < end; cell++) planetMiniCellPath(cells[cell], screen);
+          mx2.fill(); mx2.stroke();
+        }
+      }
+      drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
+      mx2.restore();
+    } finally { mx2 = mainMx; }
+    if (canCacheBg) { PLANET_MINI_BG.index = index; PLANET_MINI_BG.key = bgKey; }
+  }
   mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-  mx2.fillStyle = "#07110f";
-  mx2.fillRect(0, 0, projection.width, projection.height);
-  if (projection.kind === "globe") {
-    planetMiniClipPath(projection);
-    mx2.fillStyle = spectator ? "#12305c" : PARCH; mx2.fill();
-  }
-  const paintReach = Math.min(Math.PI - .01,
-                              Math.SQRT2 * AZIMUTHAL_MINI_SQUARE_HALF + .15);
-  const towardFloor = Math.cos(paintReach);
-  // Each corner projected once (`planetMiniCornerScreen`, app_setup.js).
-  const screen = planetMiniCornerScreen(projection);
-  const batches = new Map();
-  for (const entry of index.entries) {
-    if (projection.kind !== "globe" &&
-        dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;
-    if (!planetMiniCellShows(entry, projection, screen)) continue;
-    const color = entry.color;
-    const packed = ((color[0] + .5) | 0) << 16 |
-                   ((color[1] + .5) | 0) << 8 | ((color[2] + .5) | 0);
-    let batch = batches.get(packed);
-    if (!batch) { batch = []; batches.set(packed, batch); }
-    batch.push(entry);
-  }
-  // The crop cuts ground off mid-projection, so the ground fill and
-  // everything over it — perimeters, the footprint, cities — is clipped to
-  // the active chart or globe rather than allowed to spill past the frame.
+  if (canCacheBg) mx2.drawImage(PLANET_MINI_BG.canvas, 0, 0, projection.width, projection.height);
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
-  mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
-  for (const [packed, cells] of batches) {
-    const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
-    mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
-    // Filled in chunks because a canvas fill is superlinear in the subpaths
-    // of one path: the same polygons cost ~5ms as one path per colour and
-    // ~0.5ms at 48 subpaths per fill (and 22ms as one path for everything).
-    for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
-      const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
-      mx2.beginPath();
-      for (let cell = start; cell < end; cell++) planetMiniCellPath(cells[cell], screen);
-      // The stroke closes the hairline seams an antialiased fill leaves
-      // between neighbouring polygons.
-      mx2.fill(); mx2.stroke();
-    }
-  }
-  drawPlanetMiniNaturalWonderPerimeters(index.entries, projection);
   drawPlanetMiniViewportFootprint(projection);
   for (const city of state.cities) {
     const cell = PLANET.cells.get(key(city.pos));
@@ -28070,6 +28084,9 @@ function victoryTypeCeiling(bandWidth) {
 }
 
 function applyVictoryType(victoryHud, type, rows, focusRank) {
+  const key = `${type}|${rows}|${focusRank}`;
+  if (victoryHud._vtApplied === key) return;
+  victoryHud._vtApplied = key;
   const band = victoryBandMetrics(type);
   const values = {
     "--vt-name":`${type}px`, "--vt-line":`${band.line}px`, "--vt-meter":`${band.meter}px`,
@@ -28132,14 +28149,20 @@ function chooseVictoryLayout({width, height, count, total, focusRank, fixedRows}
 // no contenders yet, or a folded tracker, which keeps the fit it had.
 function fitVictoryTracker(victoryHud, tracks, fixedRows = null) {
   const rail = victoryHud.querySelector(".hud-rail");
-  const total = tracks[0].querySelectorAll(".victory-entry").length;
-  if (!total) return {rows:0, type:null};
+  const trackEntries = tracks.map(track => track.querySelectorAll(".victory-entry"));
+  const total = trackEntries[0].length;
+  if (!total) return {rows:0, type:null, trackEntries};
   const room = rail ? victoryRailBox(rail) : null;
   if (!room?.height)
-    return {rows:victoryTrackerRows ?? Math.min(DEFAULT_VICTORY_LEADERS, total), type:null};
-  const focusRank = fixedRows !== null ? -1 : Math.max(-1, ...tracks.map(track =>
-    [...track.querySelectorAll(".victory-entry")]
-      .findIndex(entry => entry.dataset.victoryFocus === "true")));
+    return {rows:victoryTrackerRows ?? Math.min(DEFAULT_VICTORY_LEADERS, total), type:null, trackEntries};
+  let focusRank = -1;
+  if (fixedRows === null) {
+    for (let i = 0; i < trackEntries.length; i++) {
+      const entries = trackEntries[i];
+      for (let j = 0; j < entries.length; j++)
+        if (entries[j].dataset.victoryFocus === "true") { if (j > focusRank) focusRank = j; break; }
+    }
+  }
   const layout = chooseVictoryLayout({
     width:room.width, height:room.height, count:tracks.length, total, focusRank, fixedRows,
   });
@@ -28148,7 +28171,7 @@ function fitVictoryTracker(victoryHud, tracks, fixedRows = null) {
   if (victoryHud.style.getPropertyValue("--vt-columns") !== `${layout.columns}`)
     victoryHud.style.setProperty("--vt-columns", `${layout.columns}`);
   victoryTrackerRows = layout.rows;
-  return {rows:layout.rows, type:layout.type, focusRank, width:room.width, columns:layout.columns};
+  return {rows:layout.rows, type:layout.type, focusRank, width:room.width, columns:layout.columns, trackEntries};
 }
 let victoryTrackerRows = null;
 
@@ -28184,25 +28207,23 @@ function victoryRailBox(rail) {
 function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victoryhud")) {
   const tracks = [...(victoryHud?.querySelectorAll(".victory-track") || [])];
   if (!tracks.length) return;
-  const {rows, type, focusRank, width, columns} =
+  const {rows, type, focusRank, width, columns, trackEntries} =
     fitVictoryTracker(victoryHud, tracks, DEDICATED_DISPLAY ? DEDICATED_VICTORY_LEADERS : null);
-  for (const track of tracks) {
-    for (const [index, entry] of [...track.querySelectorAll(".victory-entry")].entries()) {
-      // A player looking through their own fog should never disappear merely
-      // because three rivals lead a path. Keep that one row in addition to
-      // the capacity the panel can otherwise show — except on the dedicated
-      // display, whose two rows per path are the whole point of the space.
+  const names = [];
+  for (let t = 0; t < tracks.length; t++) {
+    const entries = trackEntries ? trackEntries[t] : tracks[t].querySelectorAll(".victory-entry");
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
       const hidden = index >= rows &&
         (DEDICATED_DISPLAY || entry.dataset.victoryFocus !== "true");
       if (entry.hidden !== hidden) entry.hidden = hidden;
+      if (!hidden && type !== null) {
+        const civ = entry.querySelector(".victory-civ");
+        if (civ) names.push(civ);
+      }
     }
   }
   if (type === null) return;
-  // The row count is settled by height. Width can only take the type down, and
-  // never below the floor: past that a long name ends in an ellipsis instead.
-  // A path's width follows from the rail's and the columns it is divided
-  // into, so the key asks no layout.
-  const names = [...victoryHud.querySelectorAll(".victory-entry:not([hidden]) .victory-civ")];
   const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` +
     names.map(name => name.textContent).join();
   if (key !== victoryTypeGuard.key) {
@@ -28785,15 +28806,17 @@ const hudPatchKey = node => node.getAttribute?.("data-key") ?? null;
 // for names rather than attribute objects, and sweeps for something to take
 // off only a node that holds more than its markup names.
 function patchHudAttributes(live, fresh) {
-  const named = fresh.getAttributeNames();
-  for (const name of named) {
-    const value = fresh.getAttribute(name);
-    if (live.getAttribute(name) !== value) live.setAttribute(name, value);
+  const freshAttrs = fresh.attributes;
+  for (let i = 0; i < freshAttrs.length; i++) {
+    const attr = freshAttrs[i];
+    if (live.getAttribute(attr.name) !== attr.value) live.setAttribute(attr.name, attr.value);
   }
-  const held = live.getAttributeNames();
-  if (held.length === named.length) return;
-  for (const name of held)
+  const liveAttrs = live.attributes;
+  if (liveAttrs.length === freshAttrs.length) return;
+  for (let i = liveAttrs.length - 1; i >= 0; i--) {
+    const name = liveAttrs[i].name;
     if (!fresh.hasAttribute(name) && !HUD_PATCH_KEEPS.has(name)) live.removeAttribute(name);
+  }
 }
 
 function patchHudChildren(live, fresh) {
@@ -28868,10 +28891,14 @@ function playerHudStandings() {
 function drawPlayerHud() {
   const hud = document.getElementById("playerhud");
   const victoryHud = document.getElementById("victoryhud");
-  const priorBounds = mapFocusBounds();
-  const priorFocus = currentMapFocusWorld();
+  const trackFocus = !tetraNetIsOpen() && !!state && !cameraFlight && !cameraZoom && MAPW && MAPH &&
+    !(planetMap() && pangaeaOverviewAutoFrame);
+  const priorBounds = trackFocus ? mapFocusBounds() : null;
+  const priorFocus = priorBounds ? screenToWorld((priorBounds.left + priorBounds.right) / 2, (priorBounds.top + priorBounds.bottom) / 2) : null;
   // State updates are frequent in spectator mode. Preserve the standings' exact
   // reading position so the next simulation frame cannot snap them back.
+  const mapArea = document.getElementById("maparea");
+  const mapHeight = mapArea.clientHeight;
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
@@ -28880,7 +28907,8 @@ function drawPlayerHud() {
     victoryHudHtml = overview;
     patchHudMarkup(victoryHud, overview);
   }
-  victoryHud.classList.toggle("sim-stats-none", !simulationStats[simulationStatsMode()]?.games);
+  const noSimStats = !simulationStats[simulationStatsMode()]?.games;
+  if (victoryHud.classList.contains("sim-stats-none") !== noSimStats) victoryHud.classList.toggle("sim-stats-none", noSimStats);
   syncVictoryLeaderCapacity(victoryHud);
   const acting = SPEC ? state.current : 0;
   const highlightActing = highlightActingPlayerInHud();
@@ -28917,15 +28945,6 @@ function drawPlayerHud() {
     ? Math.max(0, Math.round(Number(openCityPlayer.cities) || 0) - openCities.length) : 0;
   const cityRows = openCityPlayer
     ? openCities.length + (!openCities.length || hiddenCities > 0 ? 1 : 0) : 0;
-  const mapArea = document.getElementById("maparea");
-  // The seats take their row each, up to six; the open list adds its rows to
-  // the masthead's height only as far as its own share of the map area
-  // allows, and the rest of the list scrolls in the ribbon.
-  // Its height is read once: the panels in it are absolutely positioned and
-  // nothing here can resize it, but `playerHudRowPitch` restyles the page, so
-  // a second read laid the page out again before the patch (~200 ms a turn
-  // on a 4 GB laptop, 2026-12-08); the patch's own read pays that layout.
-  const mapHeight = mapArea.clientHeight;
   const seatHeight = playerHudSeatHeight(majors.length, mapHeight);
   const cityRowsShown = Math.min(cityRows, Math.max(0, Math.floor(
     (mapHeight * PLAYER_HUD_CITY_LIST_MAP_SHARE - seatHeight) /
@@ -28936,13 +28955,7 @@ function drawPlayerHud() {
   seedOwnSeatLock(seats);
   const lockedKeys = lockedSeats();
   const liveSeatKey = liveSeatLockKey(seats);
-  // One line per row across the masthead — who this is and their twelve values
-  // side by side — so a row is only as tall as its medallion: 26px, plus the
-  // 2px gap under it. The two-seat floor and the turn count protect the turn
-  // counter; each civilization gets exactly one row up to the sixth, and the
-  // rest of the table scrolls. Both heights are asked again whenever one is
-  // picked, because the chrome they stand on is read off the drawn table.
-  const pickPlayerHudHeight = (height = mapArea.clientHeight) => mapArea.style.setProperty("--player-hud-height",
+  const pickPlayerHudHeight = (height = mapArea.clientHeight) => setCssProp(mapArea.style, "--player-hud-height",
     `${Math.max(Math.min(turnPlateNeed, Math.floor(height * PLAYER_HUD_DEFAULT_MAP_SHARE)),
       Math.min(playerHudContentHeight(rows),
         playerHudSeatHeight(majors.length, height) + cityRowsShown * playerHudRowPitch()))}px`);
@@ -29243,8 +29256,8 @@ function drawPlayerHud() {
   // patched in place, the rows that did not change are not touched at all, and
   // a press, a hover or the keyboard's place in the table outlives the turn.
   patchHudMarkup(hud, html);
-  syncPlayerHudHeading(hud, headingHtml);
-  syncPlayerHudEloFloor();
+  const headingChanged = syncPlayerHudHeading(hud, headingHtml);
+  const eloFloorMoved = syncPlayerHudEloFloor();
   const playerRibbon = hud.querySelector(".diplomacy-ribbon");
   if (playerRibbon && playerScroll) playerRibbon.scrollTop = playerScroll;
   // The first paint, or a table rebuilt around a new structure, puts new
@@ -29256,6 +29269,7 @@ function drawPlayerHud() {
   // tracks those cells stand on are written from the same model. Left to the
   // bars alone the new cell would land in an implicit track outside the list.
   // This is a string comparison on every other frame.
+  playerHudSteadyTurn = standingsExisted && !headingChanged && !eloFloorMoved;
   syncPlayerHudColumns();
   const rosterChanged = syncHudColumnRoster();
   const playerStandings = hud.querySelector(".player-standings");
@@ -30014,6 +30028,8 @@ async function acceptQuickDeal(index) {
 
 function drawQuickDeals() {
   if (!state) return;
+  const modal = document.getElementById("trade");
+  if (modal && !modal.classList.contains("open")) return;
   const list = document.getElementById("tradelist");
   const balance = document.getElementById("tradebalance");
   if (!list || !balance) return;
@@ -30240,39 +30256,26 @@ function setLaunchBadge(id, count, name) {
   badge.hidden = count <= 0;
   button.title = `${name}${count > 0 ? ` — ${count} waiting` : ""}`;
 }
+let launchTabsHtml = null, launchHooksHtml = null;
 function drawLaunchBar() {
   const bar = document.getElementById("launchbar");
   if (!bar) return;
-  if (!state) { bar.classList.remove("on"); return; }
-  bar.classList.add("on");
+  if (!state) { if (bar.classList.contains("on")) bar.classList.remove("on"); return; }
   const tabs = document.getElementById("launchtabs");
   const hooks = document.getElementById("hooktabs");
-  // A spectator holds no seat, so every empire screen behind this bar refuses
-  // it — `openEmpire` returns on SPEC — and none of them is drawn rather than
-  // being offered and going dead under the hand. What a watcher can actually
-  // use is what stays: the two trees of the civilization it is following, in
-  // `LaunchBar.xml`'s own leading position. The hooks bar is the played
-  // seat's alone; the stylesheet keeps it off a watched world. Beside a live
-  // Civilization VI game the research box (`liveTrackerHtml`) already carries
-  // both studies and opens both trees, so the two hooks would only repeat it
-  // (operator 2026-10-14: "remove the old tech and civic buttons").
   if (SPEC || debuggerView()) {
     const treeHooks = arrangementSeat() !== null && worldStandingsInPlay() &&
       !((livePause.available || debuggerView()) && state.me);
-    if (tabs) tabs.innerHTML = treeHooks ? launchTreeHook("science") + launchTreeHook("culture") : "";
-    bar.classList.toggle("on", treeHooks);
-    if (hooks) hooks.innerHTML = "";
+    const nextTabs = treeHooks ? launchTreeHook("science") + launchTreeHook("culture") : "";
+    if (tabs && nextTabs !== launchTabsHtml) { launchTabsHtml = nextTabs; tabs.innerHTML = nextTabs; }
+    if (bar.classList.contains("on") !== treeHooks) bar.classList.toggle("on", treeHooks);
+    if (hooks && launchHooksHtml !== "") { launchHooksHtml = ""; hooks.innerHTML = ""; }
     const report = document.getElementById("rankingsbtn");
-    if (report) report.setAttribute("aria-pressed", rankingsReportOpen ? "true" : "false");
+    const pressed = rankingsReportOpen ? "true" : "false";
+    if (report && report.getAttribute("aria-pressed") !== pressed) report.setAttribute("aria-pressed", pressed);
     return;
   }
-  // Civilization VI's launch bar leads with the two trees, each ringed by the
-  // meter of what it is studying, and only then reaches the empire's standing
-  // screens (`LaunchBar.xml`: Science, Culture, Government, Religion, Great
-  // People, Great Works, Climate, Governors, History). The reports and the
-  // rooms where the empire deals with anyone else are that game's
-  // partial-screen hooks, upper right, and go on the other bar. An arena has
-  // no empire behind it and so no screens: both bars go empty.
+  if (!bar.classList.contains("on")) bar.classList.add("on");
   const empireWorld = worldStandingsInPlay();
   const hook = (tab, icon, name, sense) => {
     const badge = empireBadge(tab.id);
@@ -30281,23 +30284,24 @@ function drawLaunchBar() {
       `title="${escapeAttr(title)}" aria-label="${escapeAttr(name)}">${icon}` +
       (badge ? `<span class="launch-badge">${badge}</span>` : "") + `</button>`;
   };
-  if (tabs) tabs.innerHTML = !empireWorld ? "" :
+  const nextTabs = !empireWorld ? "" :
     launchTreeHook("science") + launchTreeHook("culture") +
     LAUNCH_BAR_ORDER.map(id => EMPIRE_TABS.find(tab => tab.id === id))
       .filter(Boolean).map(tab => hook(tab, tab.icon, tab.name)).join("");
-  if (hooks) hooks.innerHTML = !empireWorld ? "" :
+  if (tabs && nextTabs !== launchTabsHtml) { launchTabsHtml = nextTabs; tabs.innerHTML = nextTabs; }
+  const nextHooks = !empireWorld ? "" :
     HOOK_BAR.map(entry => {
       const tab = EMPIRE_TABS.find(candidate => candidate.id === entry.tab);
       return tab ? hook(tab, entry.icon || tab.icon, entry.name || tab.name, entry.sense) : "";
     }).join("");
-  // Same "waiting for you" count the empire tabs carry: a proposal nobody has
-  // answered, and every offer another table would sign right now.
+  if (hooks && nextHooks !== launchHooksHtml) { launchHooksHtml = nextHooks; hooks.innerHTML = nextHooks; }
   setLaunchBadge("diplomacybtn", legalFor("accept_deal").length,
     "Diplomacy — leaders, agendas, war and peace");
   setLaunchBadge("tradebtn", Array.isArray(state.quick_deals) ? state.quick_deals.length : 0,
     "Quick Deals — every mutually acceptable offer");
   const rankings = document.getElementById("rankingsbtn");
-  if (rankings) rankings.setAttribute("aria-pressed", rankingsReportOpen ? "true" : "false");
+  const pressed = rankingsReportOpen ? "true" : "false";
+  if (rankings && rankings.getAttribute("aria-pressed") !== pressed) rankings.setAttribute("aria-pressed", pressed);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -30381,9 +30385,9 @@ function arrangementSeat() {
 function publishSoloHeight(element, property) {
   const area = document.getElementById("maparea");
   if (!area || !element) return;
-  const height = getComputedStyle(element).display === "none"
-    ? 0 : Math.round(element.getBoundingClientRect().height);
-  area.style.setProperty(property, `${height}px`);
+  const hidden = element.style.display === "none" || element.hidden ||
+    (property === "--solo-action-height" && !civ6Frame()) || getComputedStyle(element).display === "none";
+  setCssProp(area.style, property, `${hidden ? 0 : Math.round(element.getBoundingClientRect().height)}px`);
 }
 
 // Civ 6's top panel writes a rate as `+12` / `-3`, and a stock as a plain
@@ -30586,7 +30590,8 @@ function drawWorldTracker() {
   // a battlefield has none at all, so both leave the column off rather than
   // reporting whichever seat the summary happens to be following.
   if (arrangementSeat() === null || !RULES || !worldStandingsInPlay()) {
-    tracker.innerHTML = ""; worldTrackerHtml = ""; return;
+    if (worldTrackerHtml !== "") { tracker.innerHTML = ""; worldTrackerHtml = ""; }
+    return;
   }
   const html = soloTrackerCard("science") + soloTrackerCard("culture");
   if (html === worldTrackerHtml) return;
@@ -32428,7 +32433,7 @@ function drawUbar() {
   // both states — a rail that stands off a unit panel which is not there
   // hangs in the middle of the map.
   if (!sel || SPEC) {
-    bar.style.display = "none";
+    if (bar.style.display !== "none") bar.style.display = "none";
     publishSoloHeight(bar, "--solo-unit-height");
     return;
   }
@@ -33511,24 +33516,22 @@ function drawReasoning() {
   const civ = player === null ? null : (state?.players || [])[player];
   const newest = thoughts.length ? thoughts[0] : null;
   if (context) {
-    context.textContent = civ
-      ? `Logged by ${civ.civ}'s agent as it decides. Gold entries mark grand-strategy assessments.`
+    const nextCtx = civ ? `Logged by ${civ.civ}'s agent as it decides. Gold entries mark grand-strategy assessments.`
       : "Choose a civilization to inspect its plan and decision factors.";
+    if (context.textContent !== nextCtx) context.textContent = nextCtx;
   }
-  if (scope) scope.innerHTML = newest
-    ? strategyMetaHtml(`${thoughts.length}${hasMore ? "+" : ""} factors · Turn ${newest.turn}`, `T${newest.turn}`)
-    : (reasoningLog.thoughts.length ? strategyMetaHtml("no matching factors", "none") : "");
-  if (scope && newest) {
-    const onLatest = thoughts.filter(t => t.turn === newest.turn).length;
-    scope.title = `${thoughts.length}${hasMore ? "+" : ""} factors shown for ${civ?.civ || "this civilization"}; ` +
-      `${onLatest} of them are from turn ${newest.turn}`;
-  } else if (scope) {
-    scope.title = reasoningLog.thoughts.length
-      ? `${reasoningLog.thoughts.length} factors held, none matching this civilization and filter` : "";
+  if (scope) {
+    const nextScope = newest ? strategyMetaHtml(`${thoughts.length}${hasMore ? "+" : ""} factors · Turn ${newest.turn}`, `T${newest.turn}`)
+      : (reasoningLog.thoughts.length ? strategyMetaHtml("no matching factors", "none") : "");
+    if (scope._metaHtml !== nextScope) { scope._metaHtml = nextScope; scope.innerHTML = nextScope; }
+    const nextTitle = newest
+      ? `${thoughts.length}${hasMore ? "+" : ""} factors shown for ${civ?.civ || "this civilization"}; ${thoughts.filter(t => t.turn === newest.turn).length} of them are from turn ${newest.turn}`
+      : (reasoningLog.thoughts.length ? `${reasoningLog.thoughts.length} factors held, none matching this civilization and filter` : "");
+    if (scope.title !== nextTitle) scope.title = nextTitle;
   }
   if (more) {
-    more.hidden = !hasMore;
-    more.textContent = "Show earlier factors";
+    if (more.hidden !== !hasMore) more.hidden = !hasMore;
+    if (more.textContent !== "Show earlier factors") more.textContent = "Show earlier factors";
   }
   const signature = `${reasoningLog.cursor}|${player}|${reasonFilters.level}|${reasonFilters.topic}|` +
     `${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}`;
@@ -33542,18 +33545,14 @@ function drawReasoning() {
         : "Decision factors are recorded for spectated games.")}</div>`;
     return;
   }
-  // Anchor on the newest row the same way the event log does, so a reader who
-  // has scrolled back into the history is not dragged to the top every turn.
   const keepViewport = el.scrollTop > 1;
-  const elTop = el.getBoundingClientRect().top;
-  const anchor = keepViewport
-    ? [...el.querySelectorAll("[data-thought-id]")]
-        .filter(item => item.getBoundingClientRect().bottom > elTop)
-        .map(item => ({
-          id: item.dataset.thoughtId,
-          offset: item.getBoundingClientRect().top - elTop,
-        }))[0]
-    : null;
+  let anchor = null;
+  if (keepViewport) {
+    const elTop = el.getBoundingClientRect().top;
+    anchor = [...el.querySelectorAll("[data-thought-id]")]
+      .filter(item => item.getBoundingClientRect().bottom > elTop)
+      .map(item => ({id: item.dataset.thoughtId, offset: item.getBoundingClientRect().top - elTop}))[0] || null;
+  }
   const truncated = reasoningLog.dropped || reasoningLog.truncatedTurns
     ? `<div class="reason-gap">Earlier decision factors have been discarded` +
       `${reasoningLog.truncatedTurns
@@ -33631,7 +33630,8 @@ function drawEvents() {
   const viewer = eventViewPlayer(state);
   const playerView = viewer !== null && viewer !== undefined;
   const player = playerView ? state.players[viewer] : null;
-  syncEventOptions();
+  const closed = inClosedSidebarSection(el);
+  if (!closed || eventFilters.player !== "all") syncEventOptions();
   // Strictly newest-first: important entries keep their gold styling in
   // place. Holding them at the top out of order left the head of the log
   // frozen whenever a burst of milestones arrived.
@@ -33639,28 +33639,24 @@ function drawEvents() {
   const events = held.filter(eventMatchesFilters);
   const narrowed = events.length !== held.length;
   const view = playerView ? `${player.civ} · player log` : "Spectator · combined summary";
-  // Which log this is stays the headline until a filter is doing something, at
-  // which point how much of the log is being hidden is the more urgent fact:
-  // a panel showing four entries out of sixty must say so somewhere.
   const nextScope = narrowed ? `${events.length} of ${held.length}` : view;
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
     ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
   if (scope.title !== nextTitle) scope.title = nextTitle;
-  // The count above sits on the section's own label, so it stays current.
   if (inClosedSidebarSection(el)) return;
   const signature = `${eventViewKey(state)}|${eventFilters.player}|${eventFilters.kind}|` +
     events.map(e => `${e.turn}:${e.icon}:${e.text}`).join("|");
   if (el.dataset.signature === signature) return;
-  const oldScrollHeight = el.scrollHeight;
   const keepViewport = el.scrollTop > 1;
-  const elTop = el.getBoundingClientRect().top;
-  const anchors = keepViewport ? [...el.querySelectorAll("[data-event-id]")]
-    .filter(item => item.getBoundingClientRect().bottom > elTop)
-    .map(item => ({
-      id: item.dataset.eventId,
-      offset: item.getBoundingClientRect().top - elTop,
-    })) : [];
+  let oldScrollHeight = 0, anchors = [];
+  if (keepViewport) {
+    oldScrollHeight = el.scrollHeight;
+    const elTop = el.getBoundingClientRect().top;
+    anchors = [...el.querySelectorAll("[data-event-id]")]
+      .filter(item => item.getBoundingClientRect().bottom > elTop)
+      .map(item => ({id: item.dataset.eventId, offset: item.getBoundingClientRect().top - elTop}));
+  }
   el.dataset.signature = signature;
   if (!events.length) {
     el.innerHTML = `<div class="empty-state">${held.length
@@ -34515,22 +34511,16 @@ function drawSide(force = true) {
   const priorScroll = scroller ? scroller.scrollTop : 0;
   const me = state.me;
   drawStrategyPanel();
-  const govs = legalFor("government");
-  const dedications = legalFor("choose_dedication");
-  const societies = legalFor("choose_secret_society");
-  const congressVotes = legalFor("congress_vote");
-  const aidActions = legalFor("send_aid");
-  const activeEmergencies = state.active_emergencies || [];
-  const levies = legalFor("levy_military");
-  const dealReplies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
   const gs = document.getElementById("govsec");
   const fullMapSpectator = SPEC && (state.view_player === null || state.view_player === undefined);
-  // A battlefield has no government, no Congress and no deals: the section
-  // is the empire's and an arena never shows it, whoever is watching.
+  const noGov = fullMapSpectator || watchingBattlefield();
+  const govs = noGov ? [] : legalFor("government"), dedications = noGov ? [] : legalFor("choose_dedication");
+  const societies = noGov ? [] : legalFor("choose_secret_society"), congressVotes = noGov ? [] : legalFor("congress_vote");
+  const aidActions = noGov ? [] : legalFor("send_aid"), activeEmergencies = noGov ? [] : (state.active_emergencies || []);
+  const levies = noGov ? [] : legalFor("levy_military");
+  const dealReplies = noGov ? [] : state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
   if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || levies.length || dealReplies.length)) {
-    gs.style.display = "block";
-    // Anarchy is a government of sorts: no slots, no yields, and no second
-    // change until the waiting government takes power.
+    if (gs.style.display !== "block") gs.style.display = "block";
     const anarchy = me.anarchy_turns || 0;
     const current = anarchy
       ? `Anarchy — ${titleCase(me.pending_government || "")} in ${anarchy} turn${anarchy === 1 ? "" : "s"}`
@@ -34588,8 +34578,9 @@ function drawSide(force = true) {
       politics += `<div class="row"><span class="muted">Diplomatic proposals</span><b>${dealReplies.length / 2}</b></div>` +
         dealReplies.map(a => `<button class="${a.type === "accept_deal" ? "primary" : ""}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"} #${a.deal}</button>`).join("");
     }
-    document.getElementById("gov").innerHTML = politics;
-  } else gs.style.display = "none";
+    const govEl = document.getElementById("gov");
+    if (govEl._govHtml !== politics) { govEl._govHtml = politics; govEl.innerHTML = politics; }
+  } else if (gs.style.display !== "none") gs.style.display = "none";
   drawReasoning();
   drawWorldPolitics();
   drawWarLog();
@@ -36127,14 +36118,18 @@ function syncMapSearchStatus(matches = mapSearchMatches()) {
   const select = document.getElementById("map-search-civ");
   const selected = mapSearchCivId && select?.selectedOptions?.[0]?.textContent;
   const active = !!normalizeMapSearch(mapSearchQuery) || !!mapSearchCivId;
+  const hasFilters = !!mapSearchCivId || !!normalizeMapSearch(mapSearchExclude);
   const count = matches.size;
+  const sig = `${active}|${count}|${selected || ""}|${hasFilters}`;
+  if (syncMapSearchStatus._s === sig) return;
+  syncMapSearchStatus._s = sig;
   status.hidden = !active;
   status.textContent = active ? String(count) : "";
   const message = `${count}${selected ? ` ${selected}` : ""} ${count === 1 ? "tile" : "tiles"}`;
   status.setAttribute("aria-label", message);
   status.title = message;
   search.classList.toggle("no-match", active && count === 0);
-  search.classList.toggle("has-filters", !!mapSearchCivId || !!normalizeMapSearch(mapSearchExclude));
+  search.classList.toggle("has-filters", hasFilters);
 }
 function refreshMapSearch() {
   mapSearchQuery = document.getElementById("map-search-input").value;
@@ -36699,8 +36694,7 @@ function cameraCenterForWorld(wx, wy, scale = cam.scale, focus = mapFocusPoint()
           wy - (-SINR * vx + COSR * vy)];
 }
 function currentMapFocusWorld() {
-  if (tetraNetIsOpen()) return null;
-  if (!state || cameraFlight || cameraZoom || !MAPW || !MAPH) return null;
+  if (tetraNetIsOpen() || !state || cameraFlight || cameraZoom || !MAPW || !MAPH) return null;
   const focus = mapFocusPoint();
   return screenToWorld(focus.x, focus.y);
 }

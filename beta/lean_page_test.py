@@ -153,6 +153,11 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
         self.assertIn("html.lean-fx .notice.blocking { animation: none; }", index)
         self.assertIn("html.lean-fx .turn-gauge,", index)
         self.assertIn("html.lean-fx #playerhud .ribbon-stat { transition: none; }", index)
+        self.assertIn("html.lean-fx body { text-rendering: optimizeSpeed; font-kerning: none; }", index)
+        self.assertIn("html.lean-fx .diplomacy-card.dead { filter: none; }", index)
+        self.assertIn("html.lean-fx #buildmark { box-shadow: none; }", index)
+        self.assertIn("html.lean-fx #buildmark { contain: layout style; }", index)
+        self.assertIn("html.lean-fx .world-transition-mark::after { animation: none; }", index)
 
     def test_display_settings_says_which_it_is(self):
         index = text(WEB / "index.html")

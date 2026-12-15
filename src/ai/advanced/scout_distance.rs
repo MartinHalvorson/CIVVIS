@@ -1,5 +1,17 @@
 //! Recon units spend their free turns opening distant frontiers.
+use std::cell::RefCell;
+
 use super::*;
+
+#[derive(Default)]
+struct RivalLeadScratch {
+    seen_words: Vec<u64>,
+    dirty_words: Vec<usize>,
+}
+
+thread_local! {
+    static RIVAL_LEAD_SCRATCH: RefCell<RivalLeadScratch> = RefCell::new(RivalLeadScratch::default());
+}
 
 /// How far from a met major's unattributed ground the lead scout reads the
 /// fog for its cities. A tile is owned by a city at most a few rings away.
@@ -37,36 +49,72 @@ impl AdvancedAi {
         if lead != Some(uid) {
             return None;
         }
-        let dead: Vec<Pos> = self
-            .base
-            .explore_dead
-            .borrow()
-            .get(&uid)
-            .map(|dead| {
-                dead.iter()
-                    .filter(|(_, expiry)| **expiry > g.turn)
-                    .map(|(pos, _)| *pos)
-                    .collect()
-            })
-            .unwrap_or_default();
         let explored = &g.players[pid].explored;
         let origin = g.units[&uid].pos;
-        let mut considered = std::collections::BTreeSet::new();
-        let candidates = g
-            .unseen_major_borders
-            .iter()
-            .flat_map(|border| g.wdisk(*border, RIVAL_LEAD_RADIUS))
-            .filter(|pos| considered.insert(*pos))
-            .filter(|pos| {
-                !explored.contains(pos) && !dead.contains(pos) && g.unit_can_traverse(uid, *pos)
-            });
-        if self.base.charted_fog_goal {
+        let dead_borrow = self.base.explore_dead.borrow();
+        let dead_for_uid = dead_borrow.get(&uid);
+        let tile_words = g.map.tiles.len().div_ceil(64);
+        let charted_goal = self.base.charted_fog_goal;
+        let mut candidates: Vec<Pos> = Vec::new();
+        let mut best: Option<(i32, Pos)> = None;
+        RIVAL_LEAD_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.seen_words.len() < tile_words {
+                scratch.seen_words.resize(tile_words, 0);
+            }
+            let RivalLeadScratch {
+                seen_words,
+                dirty_words,
+            } = &mut *scratch;
+            dirty_words.clear();
+            for &border in &g.unseen_major_borders {
+                g.map.for_each_disk(border, RIVAL_LEAD_RADIUS, |pos| {
+                    if explored.contains(&pos) {
+                        return;
+                    }
+                    let Some(idx) = g.map.tiles.index_of(pos) else {
+                        return;
+                    };
+                    let word = idx >> 6;
+                    let mask = 1u64 << (idx & 63);
+                    if seen_words[word] & mask != 0 {
+                        return;
+                    }
+                    if seen_words[word] == 0 {
+                        dirty_words.push(word);
+                    }
+                    seen_words[word] |= mask;
+                    if dead_for_uid
+                        .and_then(|goals| goals.get(&pos))
+                        .is_some_and(|expiry| *expiry > g.turn)
+                    {
+                        return;
+                    }
+                    if !g.unit_can_traverse(uid, pos) {
+                        return;
+                    }
+                    if charted_goal {
+                        candidates.push(pos);
+                    } else {
+                        let key = (g.wdist(origin, pos), pos);
+                        if best.is_none_or(|cur| key < cur) {
+                            best = Some(key);
+                        }
+                    }
+                });
+            }
+            for &word in dirty_words.iter() {
+                seen_words[word] = 0;
+            }
+            dirty_words.clear();
+        });
+        drop(dead_borrow);
+        if charted_goal {
             // Inside `settle-sooner`: the lead is held while it stands and is
             // taken by the charted walk. See `ai/charted_fog_goal.rs`.
-            let candidates: Vec<Pos> = candidates.collect();
             return self.base.charted_lead_goal(g, pid, uid, &candidates);
         }
-        candidates.min_by_key(|pos| (g.wdist(origin, *pos), *pos))
+        best.map(|(_, pos)| pos)
     }
 
     /// Execute the Board's named reconnaissance with its existing safe route.
@@ -116,16 +164,15 @@ impl AdvancedAi {
             // Keep the replacement within the named route's local search
             // area. A dead sea-facing medoid must not stall it or steal a
             // scout for a different rival's frontier.
-            g.wdisk(force.aimed_at, 2)
-                .into_iter()
-                .filter(|pos| usable(*pos))
-                .min_by_key(|pos| {
-                    (
-                        g.wdist(force.aimed_at, *pos),
-                        g.wdist(g.units[&uid].pos, *pos),
-                        *pos,
-                    )
-                })
+            let uid_pos = g.units[&uid].pos;
+            let mut best: Option<((i32, i32, Pos), Pos)> = None;
+            g.map.for_each_disk(force.aimed_at, 2, |pos| {
+                let key = (g.wdist(force.aimed_at, pos), g.wdist(uid_pos, pos), pos);
+                if best.is_none_or(|(cur, _)| key < cur) && usable(pos) {
+                    best = Some((key, pos));
+                }
+            });
+            best.map(|(_, pos)| pos)
         } else {
             self.find_capital_goal(g, pid, rival)
                 .filter(|pos| usable(*pos))

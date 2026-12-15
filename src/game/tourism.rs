@@ -17,6 +17,330 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy)]
+struct TourismNames {
+    palace: Name,
+    market: Name,
+    campus: Name,
+    industrial_zone: Name,
+    great_work_tourism_pct: Name,
+    relic_tourism_pct: Name,
+    st_basils_cathedral: Name,
+    improvement_culture_tourism: Name,
+    wall_tourism: Name,
+    flight: Name,
+    coast: Name,
+    ocean: Name,
+    geothermal_fissure: Name,
+    reef: Name,
+    seaside_resort_tourism_pct: Name,
+    golden_gate_bridge: Name,
+    renewable_power_bonus: Name,
+    renewable_power_pct: Name,
+    renewable_power_tourism: Name,
+    hydroelectric_dam: Name,
+    modern_civ_tourism_pct: Name,
+    tourism_pct: Name,
+    art_museum: Name,
+    archaeological_museum: Name,
+}
+
+impl TourismNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<TourismNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            palace: crate::name!("palace"),
+            market: crate::name!("market"),
+            campus: crate::name!("campus"),
+            industrial_zone: crate::name!("industrial_zone"),
+            great_work_tourism_pct: crate::name!("great_work_tourism_pct"),
+            relic_tourism_pct: crate::name!("relic_tourism_pct"),
+            st_basils_cathedral: crate::name!("st_basils_cathedral"),
+            improvement_culture_tourism: crate::name!("improvement_culture_tourism"),
+            wall_tourism: crate::name!("wall_tourism"),
+            flight: crate::name!("flight"),
+            coast: crate::name!("coast"),
+            ocean: crate::name!("ocean"),
+            geothermal_fissure: crate::name!("geothermal_fissure"),
+            reef: crate::name!("reef"),
+            seaside_resort_tourism_pct: crate::name!("seaside_resort_tourism_pct"),
+            golden_gate_bridge: crate::name!("golden_gate_bridge"),
+            renewable_power_bonus: crate::name!("renewable_power_bonus"),
+            renewable_power_pct: crate::name!("renewable_power_pct"),
+            renewable_power_tourism: crate::name!("renewable_power_tourism"),
+            hydroelectric_dam: crate::name!("hydroelectric_dam"),
+            modern_civ_tourism_pct: crate::name!("modern_civ_tourism_pct"),
+            tourism_pct: crate::name!("tourism_pct"),
+            art_museum: crate::name!("art_museum"),
+            archaeological_museum: crate::name!("archaeological_museum"),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct BuildingTourismRow {
+    tourism: f64,
+    after_conservation: f64,
+    feature_after_flight: f64,
+    pop10_after_flight: f64,
+    pop20_after_flight: f64,
+    pop10: f64,
+    pop20: f64,
+    coastal_wonder: f64,
+    geothermal: f64,
+    golden_age_faith_pct: f64,
+    renewable_power_generated: f64,
+    modern_civ_tourism_pct: f64,
+    any_direct_tourism: bool,
+    has_gw_slots: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ImpTourismRow {
+    appeal_tourism: f64,
+    tourism: f64,
+    after_flight: f64,
+    faith_after_flight: f64,
+    adjacent_reef: f64,
+    power: f64,
+    is_national_park: bool,
+    is_seastead: bool,
+    is_seaside_resort: bool,
+    is_renewable_gen: bool,
+    any_direct_tourism: bool,
+}
+
+struct TourismRuleTables {
+    rules: Arc<Rules>,
+    buildings: Vec<BuildingTourismRow>,
+    improvements: Vec<ImpTourismRow>,
+    district_after_flight: Vec<f64>,
+    wonder_tourism: Vec<f64>,
+    wonder_has_gw_slots: Vec<bool>,
+    st_basils_pct: f64,
+    golden_gate_pct: f64,
+}
+
+impl TourismRuleTables {
+    fn build(rules: &Arc<Rules>) -> Self {
+        let mut max_b = 0usize;
+        for &b in rules.buildings.keys() {
+            max_b = max_b.max(b.id() as usize + 1);
+        }
+        let mut buildings = vec![BuildingTourismRow::default(); max_b];
+        for (&b, spec) in &rules.buildings {
+            let eff = &spec.effects;
+            let tourism = eff.get("tourism").copied().unwrap_or(0.0);
+            let after_conservation = eff
+                .get("tourism_after_conservation")
+                .copied()
+                .unwrap_or(0.0);
+            let feature_after_flight = eff
+                .get("feature_tourism_after_flight")
+                .copied()
+                .unwrap_or(0.0);
+            let pop10_after_flight = eff
+                .get("population_10_tourism_after_flight")
+                .copied()
+                .unwrap_or(0.0);
+            let pop20_after_flight = eff
+                .get("population_20_tourism_after_flight")
+                .copied()
+                .unwrap_or(0.0);
+            let pop10 = eff.get("population_10_tourism").copied().unwrap_or(0.0);
+            let pop20 = eff.get("population_20_tourism").copied().unwrap_or(0.0);
+            let coastal_wonder = eff.get("coastal_wonder_tourism").copied().unwrap_or(0.0);
+            let geothermal = eff
+                .get("geothermal_fissure_tourism")
+                .copied()
+                .unwrap_or(0.0);
+            let golden_age_faith_pct = eff
+                .get("golden_age_faith_tourism_pct")
+                .copied()
+                .unwrap_or(0.0);
+            let renewable_power_generated =
+                eff.get("renewable_power_generated").copied().unwrap_or(0.0);
+            let modern_civ_tourism_pct = eff.get("modern_civ_tourism_pct").copied().unwrap_or(0.0);
+            let any_direct_tourism = tourism != 0.0
+                || after_conservation != 0.0
+                || feature_after_flight != 0.0
+                || pop10_after_flight != 0.0
+                || pop20_after_flight != 0.0
+                || pop10 != 0.0
+                || pop20 != 0.0
+                || coastal_wonder != 0.0
+                || geothermal != 0.0;
+            buildings[b.id() as usize] = BuildingTourismRow {
+                tourism,
+                after_conservation,
+                feature_after_flight,
+                pop10_after_flight,
+                pop20_after_flight,
+                pop10,
+                pop20,
+                coastal_wonder,
+                geothermal,
+                golden_age_faith_pct,
+                renewable_power_generated,
+                modern_civ_tourism_pct,
+                any_direct_tourism,
+                has_gw_slots: !spec.great_work_slots.is_empty(),
+            };
+        }
+
+        let mut max_i = 0usize;
+        for &imp in rules.improvements.keys() {
+            max_i = max_i.max(imp.id() as usize + 1);
+        }
+        let mut improvements = vec![ImpTourismRow::default(); max_i];
+        for (&imp, spec) in &rules.improvements {
+            let eff = &spec.effects;
+            let s = imp.as_str();
+            let appeal_tourism = eff.get("appeal_tourism").copied().unwrap_or(0.0);
+            let tourism = eff.get("tourism").copied().unwrap_or(0.0);
+            let after_flight = eff.get("tourism_after_flight").copied().unwrap_or(0.0);
+            let faith_after_flight = eff
+                .get("faith_tourism_after_flight")
+                .copied()
+                .unwrap_or(0.0);
+            let adjacent_reef = eff.get("adjacent_reef_tourism").copied().unwrap_or(0.0);
+            let power = eff.get("power").copied().unwrap_or(0.0);
+            let is_national_park = s == "national_park";
+            let is_seastead = s == "seastead";
+            let is_seaside_resort = s == "seaside_resort";
+            let is_renewable_gen = matches!(
+                s,
+                "wind_farm" | "solar_farm" | "offshore_wind_farm" | "geothermal_plant"
+            );
+            let any_direct_tourism = appeal_tourism != 0.0
+                || tourism != 0.0
+                || after_flight != 0.0
+                || faith_after_flight != 0.0
+                || (is_seastead && adjacent_reef != 0.0)
+                || is_national_park;
+            improvements[imp.id() as usize] = ImpTourismRow {
+                appeal_tourism,
+                tourism,
+                after_flight,
+                faith_after_flight,
+                adjacent_reef,
+                power,
+                is_national_park,
+                is_seastead,
+                is_seaside_resort,
+                is_renewable_gen,
+                any_direct_tourism,
+            };
+        }
+
+        let mut max_d = 0usize;
+        for &d in rules.districts.keys() {
+            max_d = max_d.max(d.id() as usize + 1);
+        }
+        let mut district_after_flight = vec![0.0; max_d];
+        for (&d, spec) in &rules.districts {
+            district_after_flight[d.id() as usize] = spec
+                .effects
+                .get("tourism_after_flight")
+                .copied()
+                .unwrap_or(0.0);
+        }
+
+        let mut max_w = 0usize;
+        for &w in rules.wonders.keys() {
+            max_w = max_w.max(w.id() as usize + 1);
+        }
+        let mut wonder_tourism = vec![0.0; max_w];
+        let mut wonder_has_gw_slots = vec![false; max_w];
+        for (&w, spec) in &rules.wonders {
+            wonder_tourism[w.id() as usize] = spec.effects.get("tourism").copied().unwrap_or(0.0);
+            wonder_has_gw_slots[w.id() as usize] = !spec.great_work_slots.is_empty();
+        }
+
+        let st_basils_pct = rules
+            .wonders
+            .get("st_basils_cathedral")
+            .and_then(|w| w.effects.get("city_religious_tourism_pct"))
+            .copied()
+            .unwrap_or(0.0);
+        let golden_gate_pct = rules
+            .wonders
+            .get("golden_gate_bridge")
+            .and_then(|w| w.effects.get("city_improvement_park_tourism_pct"))
+            .copied()
+            .unwrap_or(0.0);
+
+        Self {
+            rules: Arc::clone(rules),
+            buildings,
+            improvements,
+            district_after_flight,
+            wonder_tourism,
+            wonder_has_gw_slots,
+            st_basils_pct,
+            golden_gate_pct,
+        }
+    }
+
+    #[inline]
+    fn building(&self, name: Name) -> BuildingTourismRow {
+        self.buildings
+            .get(name.id() as usize)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    #[inline]
+    fn improvement(&self, name: Name) -> ImpTourismRow {
+        self.improvements
+            .get(name.id() as usize)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    #[inline]
+    fn district_flight(&self, name: Name) -> f64 {
+        self.district_after_flight
+            .get(name.id() as usize)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    #[inline]
+    fn wonder_base(&self, name: Name) -> f64 {
+        self.wonder_tourism
+            .get(name.id() as usize)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    #[inline]
+    fn wonder_slots(&self, name: Name) -> bool {
+        self.wonder_has_gw_slots
+            .get(name.id() as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+}
+
+thread_local! {
+    static TOURISM_TABLES: RefCell<Option<TourismRuleTables>> = const { RefCell::new(None) };
+}
+
+#[inline]
+fn with_tourism_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&TourismRuleTables) -> R) -> R {
+    TOURISM_TABLES.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let valid = slot.as_ref().is_some_and(|t| Arc::ptr_eq(&t.rules, rules));
+        if !valid {
+            *slot = Some(TourismRuleTables::build(rules));
+        }
+        f(slot.as_ref().expect("tourism tables initialized"))
+    })
+}
 
 const GW_SLOT_ART: u8 = 0;
 const GW_SLOT_ARTIFACT: u8 = 1;
@@ -464,63 +788,77 @@ impl Game {
     }
 
     fn great_work_slots_uncached(&self, pid: usize) -> Vec<(u32, String)> {
+        let names = TourismNames::get();
         let mut slots = Vec::new();
-        let market_writing = self
-            .observed_leader_types
-            .get(&pid)
-            .map_or(0, |leader| Self::native_market_writing_slots(leader));
-        let palace_slots = &self.rules.buildings[crate::name!("palace")].great_work_slots;
-        let market = crate::name!("market");
-        for city in self.cities.values().filter(|city| city.owner == pid) {
-            if self.city_has_palace(city) {
-                for (kind, count) in palace_slots {
-                    slots.extend(std::iter::repeat_n(
-                        (city.id, kind.clone()),
-                        (*count).max(0) as usize,
-                    ));
-                }
-            }
-            // A building with no slots adds nothing however its district
-            // stands, so it is passed over before its district is asked about:
-            // most of a city's buildings hold no Great Work, and that question
-            // walks the city's districts.
-            if !city.buildings.is_empty() {
-                let has_pillaged = !city.pillaged_buildings.is_empty();
-                for building in city.buildings.iter().filter(|building| {
-                    !self.rules.buildings[*building].great_work_slots.is_empty()
-                        && (!has_pillaged || !city.pillaged_buildings.contains(*building))
-                        && self.building_district_is_active(city, building)
-                }) {
-                    for (kind, count) in &self.rules.buildings[building].great_work_slots {
-                        slots.extend(std::iter::repeat_n(
-                            (city.id, kind.clone()),
-                            (*count).max(0) as usize,
-                        ));
+        let market_writing = if self.observed_leader_types.is_empty() {
+            0
+        } else {
+            self.observed_leader_types
+                .get(&pid)
+                .map_or(0, |leader| Self::native_market_writing_slots(leader))
+        };
+        let palace_slots = &self.rules.buildings[names.palace].great_work_slots;
+        with_tourism_tables(&self.rules, |tables| {
+            self.cities.with_ids_for_owner(pid, |cids| {
+                for &cid in cids {
+                    let city = &self.cities[&cid];
+                    if self.city_has_palace(city) {
+                        for (kind, count) in palace_slots {
+                            slots.extend(std::iter::repeat_n(
+                                (city.id, kind.clone()),
+                                (*count).max(0) as usize,
+                            ));
+                        }
+                    }
+                    // A building with no slots adds nothing however its district
+                    // stands, so it is passed over before its district is asked about:
+                    // most of a city's buildings hold no Great Work, and that question
+                    // walks the city's districts.
+                    if !city.buildings.is_empty() {
+                        let has_pillaged = !city.pillaged_buildings.is_empty();
+                        for building in city.buildings.iter() {
+                            if !tables.building(*building).has_gw_slots {
+                                continue;
+                            }
+                            if (has_pillaged && city.pillaged_buildings.contains(building))
+                                || !self.building_district_is_active(city, building)
+                            {
+                                continue;
+                            }
+                            for (kind, count) in &self.rules.buildings[building].great_work_slots {
+                                slots.extend(std::iter::repeat_n(
+                                    (city.id, kind.clone()),
+                                    (*count).max(0) as usize,
+                                ));
+                            }
+                        }
+                        if market_writing > 0
+                            && city.buildings.contains(&names.market)
+                            && (!has_pillaged || !city.pillaged_buildings.contains(&names.market))
+                            && self.building_district_is_active(city, names.market)
+                        {
+                            slots.extend(std::iter::repeat_n(
+                                (city.id, "writing".to_owned()),
+                                market_writing as usize,
+                            ));
+                        }
+                    }
+                    if !city.wonders.is_empty() {
+                        for wonder in city.wonders.keys() {
+                            if !tables.wonder_slots(*wonder) {
+                                continue;
+                            }
+                            for (kind, count) in &self.rules.wonders[wonder].great_work_slots {
+                                slots.extend(std::iter::repeat_n(
+                                    (city.id, kind.clone()),
+                                    (*count).max(0) as usize,
+                                ));
+                            }
+                        }
                     }
                 }
-                if market_writing > 0
-                    && city.buildings.contains(&market)
-                    && (!has_pillaged || !city.pillaged_buildings.contains(&market))
-                    && self.building_district_is_active(city, market)
-                {
-                    slots.extend(std::iter::repeat_n(
-                        (city.id, "writing".to_owned()),
-                        market_writing as usize,
-                    ));
-                }
-            }
-            for wonder in city.wonders.keys() {
-                let wonder_slots = &self.rules.wonders[wonder].great_work_slots;
-                if !wonder_slots.is_empty() {
-                    for (kind, count) in wonder_slots {
-                        slots.extend(std::iter::repeat_n(
-                            (city.id, kind.clone()),
-                            (*count).max(0) as usize,
-                        ));
-                    }
-                }
-            }
-        }
+            });
+        });
         slots
     }
 
@@ -955,368 +1293,414 @@ impl Game {
         // Ordinary city Culture goes towards domestic tourists. Only
         // specific effects turn Culture into Tourism, such as Flight on
         // improvements. Count those at the source, once.
+        let names = TourismNames::get();
         let _memo = self.query_memo();
         let mut tourism = 0.0;
         let mut film_studio_bonus = 0.0;
         let housed_works = self.housed_great_works(pid);
         let housed_pieces = self.housed_great_work_pieces(pid);
-        let counters = &self.players[pid].counters;
-        let campus = counters
-            .get("great_person:campus_tourism")
-            .copied()
-            .unwrap_or(0);
-        let industrial = counters
-            .get("great_person:industrial_zone_tourism")
-            .copied()
-            .unwrap_or(0);
+        let player = &self.players[pid];
+        let counters = &player.counters;
+        let (campus, industrial) = if counters.is_empty() {
+            (0, 0)
+        } else {
+            (
+                counters
+                    .get("great_person:campus_tourism")
+                    .copied()
+                    .unwrap_or(0),
+                counters
+                    .get("great_person:industrial_zone_tourism")
+                    .copied()
+                    .unwrap_or(0),
+            )
+        };
+        let has_imp_culture_tourism =
+            self.tree_effect(pid, names.improvement_culture_tourism) > 0.0;
+        let has_wall_tourism = self.tree_effect(pid, names.wall_tourism) > 0.0;
+        let has_flight = player.techs.contains(&names.flight);
+        let is_golden_or_heroic = matches!(player.age.as_str(), "golden" | "heroic");
+        let has_governors = !player.governor_roster.is_empty();
+        let renewable_power_tourism = self.empire_wonder_effect(pid, names.renewable_power_tourism);
+        let renewable_power_pct_mult = if renewable_power_tourism != 0.0 {
+            1.0 + self.empire_wonder_effect(pid, names.renewable_power_pct) / 100.0
+        } else {
+            0.0
+        };
+        let mut seaside_resort_mult: Option<f64> = None;
         let mut owner_era = None;
-        for city in self.cities.values().filter(|city| city.owner == pid) {
-            let city_tourism_start = tourism;
-            for (wonder, position) in &city.wonders {
-                // TOURISM_BASE_FROM_WONDER plus TOURISM_ADVANCED_ERA_WONDER
-                // for each personal era past the Wonder's unlock. A capture
-                // can give a player a Wonder ahead of their own progress.
-                let era = *owner_era.get_or_insert_with(|| self.player_era(pid));
-                let age = era.saturating_sub(self.wonder_era(wonder.as_str()));
-                Self::add_tourism_source(&mut tourism, &mut by_tile, *position, 2.0 + age as f64);
-            }
-            Self::add_tourism_source(
-                &mut tourism,
-                &mut by_tile,
-                city.pos,
-                self.housed_products(city).len() as f64,
-            );
-            // Tata and Ibuka grant permanent player modifiers. Their district
-            // type tests track completed holdings, including later builds,
-            // replacements and pillaged districts. Use the actual source tile.
-            if campus != 0 || industrial != 0 {
-                for (district, &pos) in city.districts.iter() {
-                    let amount = match self.district_family(*district).as_str() {
-                        "campus" => campus,
-                        "industrial_zone" => industrial,
-                        _ => continue,
-                    };
-                    Self::add_tourism_source(&mut tourism, &mut by_tile, pos, amount as f64);
-                }
-            }
-            let (_, _, theming_tourism) = self.city_theming(
-                pid,
-                city.id,
-                housed_pieces
-                    .get(&city.id)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]),
-            );
-            Self::add_tourism_source(&mut tourism, &mut by_tile, city.pos, theming_tourism);
-            for (kind, count) in housed_works.get(&city.id).into_iter().flatten() {
-                let mut value = self.great_work_tourism(pid, kind) * *count as f64;
-                if matches!(
-                    kind.as_str(),
-                    "writing" | "art" | "religious_art" | "music" | "any"
-                ) {
-                    value *= 1.0
-                        + self.governor_effect(
-                            pid,
-                            city.id,
-                            crate::name!("great_work_tourism_pct"),
-                        ) / 100.0;
-                }
-                if kind == "relic" {
-                    value *= 1.0
-                        + self.city_religion_belief_effect(city, crate::name!("relic_tourism_pct"))
-                            / 100.0;
-                }
-                if kind == "relic"
-                    && city
-                        .wonders
-                        .contains_key(&crate::name!("st_basils_cathedral"))
-                {
-                    value *= 1.0
-                        + self.rules.wonders["st_basils_cathedral"]
-                            .effects
-                            .get("city_religious_tourism_pct")
-                            .copied()
-                            .unwrap_or(0.0)
-                            / 100.0;
-                }
-                Self::add_tourism_source(&mut tourism, &mut by_tile, city.pos, value);
-            }
-            if self.tree_effect(pid, "improvement_culture_tourism") > 0.0 {
-                for (district, position) in &city.districts {
-                    if !self.district_is_active(city, district, *position) {
-                        continue;
-                    }
-                    let multiplier = self.rules.districts[district]
-                        .effects
-                        .get("tourism_after_flight")
-                        .copied()
-                        .unwrap_or(0.0);
-                    if multiplier > 0.0 {
-                        Self::add_tourism_source(
-                            &mut tourism,
-                            &mut by_tile,
-                            *position,
-                            self.district_yields(district, *position).culture * multiplier,
-                        );
-                    }
-                }
-            }
-            for (wonder, position) in &city.wonders {
-                let spec = &self.rules.wonders[wonder];
-                Self::add_tourism_source(
-                    &mut tourism,
-                    &mut by_tile,
-                    *position,
-                    spec.effects.get("tourism").copied().unwrap_or(0.0),
-                );
-            }
-            for building in city.buildings.iter().filter(|building| {
-                !city.pillaged_buildings.contains(*building)
-                    && self.building_district_is_active(city, building)
-            }) {
-                let spec = &self.rules.buildings[building];
-                let mut building_tourism = spec.effects.get("tourism").copied().unwrap_or(0.0);
-                if self.tree_effect(pid, "wall_tourism") > 0.0 {
-                    building_tourism += spec
-                        .effects
-                        .get("tourism_after_conservation")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-                if self.players[pid].techs.contains(&crate::name!("flight")) {
-                    let per_feature = spec
-                        .effects
-                        .get("feature_tourism_after_flight")
-                        .copied()
-                        .unwrap_or(0.0);
-                    if per_feature != 0.0 {
-                        for position in city.owned_tiles.iter().filter(|position| {
-                            let tile = &self.map.tiles[position];
-                            tile.feature.is_some() && self.rules.is_passable(tile)
-                        }) {
+        let tiles_slice = self.map.tiles.values().as_slice();
+        with_tourism_tables(&self.rules, |tables| {
+            self.cities.with_ids_for_owner(pid, |cids| {
+                for &cid in cids {
+                    let city = &self.cities[&cid];
+                    let city_tourism_start = tourism;
+                    if !city.wonders.is_empty() {
+                        let era = *owner_era.get_or_insert_with(|| self.player_era(pid));
+                        for (wonder, position) in &city.wonders {
+                            // TOURISM_BASE_FROM_WONDER plus TOURISM_ADVANCED_ERA_WONDER
+                            // for each personal era past the Wonder's unlock. A capture
+                            // can give a player a Wonder ahead of their own progress.
+                            let age = era.saturating_sub(self.wonder_era(wonder.as_str()));
                             Self::add_tourism_source(
                                 &mut tourism,
                                 &mut by_tile,
                                 *position,
-                                per_feature,
+                                2.0 + age as f64,
                             );
                         }
                     }
-                    building_tourism += if city.pop >= 20 {
-                        spec.effects
-                            .get("population_20_tourism_after_flight")
-                            .copied()
-                            .unwrap_or(0.0)
-                    } else if city.pop >= 10 {
-                        spec.effects
-                            .get("population_10_tourism_after_flight")
-                            .copied()
-                            .unwrap_or(0.0)
-                    } else {
-                        0.0
-                    };
-                }
-                building_tourism += if city.pop >= 20 {
-                    spec.effects
-                        .get("population_20_tourism")
-                        .copied()
-                        .unwrap_or(0.0)
-                } else if city.pop >= 10 {
-                    spec.effects
-                        .get("population_10_tourism")
-                        .copied()
-                        .unwrap_or(0.0)
-                } else {
-                    0.0
-                };
-                let coastal_wonder_tourism = spec
-                    .effects
-                    .get("coastal_wonder_tourism")
-                    .copied()
-                    .unwrap_or(0.0);
-                if coastal_wonder_tourism != 0.0 {
-                    building_tourism += coastal_wonder_tourism
-                        * city
-                            .wonders
-                            .values()
-                            .filter(|position| {
-                                let tile = &self.map.tiles[position];
-                                matches!(tile.terrain.as_str(), "coast" | "ocean")
-                                    || self.nbrs(**position).iter().any(|neighbor| {
-                                        matches!(
-                                            self.map.tiles[neighbor].terrain.as_str(),
-                                            "coast" | "ocean"
-                                        )
-                                    })
-                            })
-                            .count() as f64;
-                }
-                let geothermal = spec
-                    .effects
-                    .get("geothermal_fissure_tourism")
-                    .copied()
-                    .unwrap_or(0.0);
-                if geothermal != 0.0 {
-                    for position in city.owned_tiles.iter().filter(|position| {
-                        self.map.tiles[position].feature.as_deref() == Some("geothermal_fissure")
-                    }) {
-                        Self::add_tourism_source(&mut tourism, &mut by_tile, *position, geothermal);
+                    let products_len = self.housed_products(city).len();
+                    if products_len > 0 {
+                        Self::add_tourism_source(
+                            &mut tourism,
+                            &mut by_tile,
+                            city.pos,
+                            products_len as f64,
+                        );
+                    }
+                    // Tata and Ibuka grant permanent player modifiers. Their district
+                    // type tests track completed holdings, including later builds,
+                    // replacements and pillaged districts. Use the actual source tile.
+                    if (campus != 0 || industrial != 0) && !city.districts.is_empty() {
+                        for (district, &pos) in city.districts.iter() {
+                            let fam = self.district_family(*district);
+                            let amount = if fam == names.campus {
+                                campus
+                            } else if fam == names.industrial_zone {
+                                industrial
+                            } else {
+                                continue;
+                            };
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                pos,
+                                amount as f64,
+                            );
+                        }
+                    }
+                    if !housed_pieces.is_empty() {
+                        if let Some(pieces) = housed_pieces.get(&city.id) {
+                            if pieces.len() >= 3 {
+                                let (_, _, theming_tourism) =
+                                    self.city_theming(pid, city.id, pieces.as_slice());
+                                Self::add_tourism_source(
+                                    &mut tourism,
+                                    &mut by_tile,
+                                    city.pos,
+                                    theming_tourism,
+                                );
+                            }
+                        }
+                    }
+                    if !housed_works.is_empty() {
+                        if let Some(city_works) = housed_works.get(&city.id) {
+                            let gov_gw_pct = if has_governors {
+                                self.governor_effect(pid, city.id, names.great_work_tourism_pct)
+                            } else {
+                                0.0
+                            };
+                            let has_st_basils =
+                                city.wonders.contains_key(&names.st_basils_cathedral);
+                            for (kind, count) in city_works {
+                                let mut value = self.great_work_tourism(pid, kind) * *count as f64;
+                                if gov_gw_pct != 0.0
+                                    && matches!(
+                                        kind.as_str(),
+                                        "writing" | "art" | "religious_art" | "music" | "any"
+                                    )
+                                {
+                                    value *= 1.0 + gov_gw_pct / 100.0;
+                                }
+                                if kind == "relic" {
+                                    value *= 1.0
+                                        + self.city_religion_belief_effect(
+                                            city,
+                                            names.relic_tourism_pct,
+                                        ) / 100.0;
+                                    if has_st_basils {
+                                        value *= 1.0 + tables.st_basils_pct / 100.0;
+                                    }
+                                }
+                                Self::add_tourism_source(
+                                    &mut tourism,
+                                    &mut by_tile,
+                                    city.pos,
+                                    value,
+                                );
+                            }
+                        }
+                    }
+                    if has_imp_culture_tourism && !city.districts.is_empty() {
+                        for (district, position) in &city.districts {
+                            let multiplier = tables.district_flight(*district);
+                            if multiplier > 0.0
+                                && self.district_is_active(city, district, *position)
+                            {
+                                Self::add_tourism_source(
+                                    &mut tourism,
+                                    &mut by_tile,
+                                    *position,
+                                    self.district_yields(district, *position).culture * multiplier,
+                                );
+                            }
+                        }
+                    }
+                    if !city.wonders.is_empty() {
+                        for (wonder, position) in &city.wonders {
+                            let wt = tables.wonder_base(*wonder);
+                            if wt != 0.0 {
+                                Self::add_tourism_source(&mut tourism, &mut by_tile, *position, wt);
+                            }
+                        }
+                    }
+                    let has_pillaged = !city.pillaged_buildings.is_empty();
+                    let mut maybe_film_studio = false;
+                    if !city.buildings.is_empty() {
+                        for building in &city.buildings {
+                            let brow = tables.building(*building);
+                            if brow.modern_civ_tourism_pct != 0.0 {
+                                maybe_film_studio = true;
+                            }
+                            if !brow.any_direct_tourism {
+                                continue;
+                            }
+                            if (has_pillaged && city.pillaged_buildings.contains(building))
+                                || !self.building_district_is_active(city, building)
+                            {
+                                continue;
+                            }
+                            let mut building_tourism = brow.tourism;
+                            if has_wall_tourism {
+                                building_tourism += brow.after_conservation;
+                            }
+                            if has_flight {
+                                let per_feature = brow.feature_after_flight;
+                                if per_feature != 0.0 {
+                                    for &position in &city.owned_tiles {
+                                        let tile = match self.map.tiles.index_of(position) {
+                                            Some(idx) => &tiles_slice[idx],
+                                            None => &self.map.tiles[&position],
+                                        };
+                                        if tile.feature.is_some() && self.rules.is_passable(tile) {
+                                            Self::add_tourism_source(
+                                                &mut tourism,
+                                                &mut by_tile,
+                                                position,
+                                                per_feature,
+                                            );
+                                        }
+                                    }
+                                }
+                                building_tourism += if city.pop >= 20 {
+                                    brow.pop20_after_flight
+                                } else if city.pop >= 10 {
+                                    brow.pop10_after_flight
+                                } else {
+                                    0.0
+                                };
+                            }
+                            building_tourism += if city.pop >= 20 {
+                                brow.pop20
+                            } else if city.pop >= 10 {
+                                brow.pop10
+                            } else {
+                                0.0
+                            };
+                            let coastal_wonder_tourism = brow.coastal_wonder;
+                            if coastal_wonder_tourism != 0.0 && !city.wonders.is_empty() {
+                                building_tourism += coastal_wonder_tourism
+                                    * city
+                                        .wonders
+                                        .values()
+                                        .filter(|&&position| {
+                                            let tile = &self.map.tiles[&position];
+                                            tile.terrain == names.coast
+                                                || tile.terrain == names.ocean
+                                                || self.nbrs(position).iter().any(|neighbor| {
+                                                    let nt = &self.map.tiles[neighbor];
+                                                    nt.terrain == names.coast
+                                                        || nt.terrain == names.ocean
+                                                })
+                                        })
+                                        .count() as f64;
+                            }
+                            let geothermal = brow.geothermal;
+                            if geothermal != 0.0 {
+                                for &position in &city.owned_tiles {
+                                    let tile = match self.map.tiles.index_of(position) {
+                                        Some(idx) => &tiles_slice[idx],
+                                        None => &self.map.tiles[&position],
+                                    };
+                                    if tile.feature == Some(names.geothermal_fissure) {
+                                        Self::add_tourism_source(
+                                            &mut tourism,
+                                            &mut by_tile,
+                                            position,
+                                            geothermal,
+                                        );
+                                    }
+                                }
+                            }
+                            if is_golden_or_heroic && brow.golden_age_faith_pct != 0.0 {
+                                building_tourism *= 1.0 + brow.golden_age_faith_pct / 100.0;
+                            }
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                city.pos,
+                                building_tourism,
+                            );
+                        }
+                    }
+                    let has_golden_gate = !city.wonders.is_empty()
+                        && city.wonders.contains_key(&names.golden_gate_bridge);
+                    for &pos in &city.owned_tiles {
+                        let tile = match self.map.tiles.index_of(pos) {
+                            Some(idx) => &tiles_slice[idx],
+                            None => &self.map.tiles[&pos],
+                        };
+                        let Some(improvement) = tile.improvement else {
+                            continue;
+                        };
+                        if tile.pillaged {
+                            continue;
+                        }
+                        let irow = tables.improvement(improvement);
+                        let check_renewable = renewable_power_tourism != 0.0
+                            && (irow.power != 0.0 || irow.is_renewable_gen);
+                        if !irow.any_direct_tourism && !check_renewable && !has_imp_culture_tourism
+                        {
+                            continue;
+                        }
+                        if irow.any_direct_tourism {
+                            // Appeal is a walk over the tile's neighbours; most improvements
+                            // pay nothing for it, and a zero rate adds nothing whatever the
+                            // Appeal is, so it is only read where it is paid for.
+                            let appeal_tourism = if irow.appeal_tourism != 0.0 {
+                                let appeal = self.tile_appeal(pos);
+                                // National Park Tourism follows its tiles' live Appeal even
+                                // after later surroundings drag that value below zero. Other
+                                // appeal-based improvements are only legal at positive Appeal.
+                                let tourism_appeal = if irow.is_national_park {
+                                    appeal
+                                } else {
+                                    appeal.max(0)
+                                };
+                                irow.appeal_tourism * tourism_appeal as f64
+                            } else {
+                                0.0
+                            };
+                            let mut improvement_tourism = irow.tourism + appeal_tourism;
+                            if has_flight {
+                                improvement_tourism += irow.after_flight;
+                                if irow.faith_after_flight != 0.0 {
+                                    let improved = self.player_tile_yields(pid, pos, tile);
+                                    let mut bare = *tile;
+                                    bare.improvement = None;
+                                    let unimproved = self.player_tile_yields(pid, pos, &bare);
+                                    improvement_tourism += (improved.faith - unimproved.faith)
+                                        .max(0.0)
+                                        * irow.faith_after_flight;
+                                }
+                            }
+                            if irow.is_seastead && irow.adjacent_reef != 0.0 {
+                                improvement_tourism +=
+                                    self.nbrs(pos)
+                                        .iter()
+                                        .filter(|neighbor| {
+                                            self.map.tiles[neighbor].feature == Some(names.reef)
+                                        })
+                                        .count() as f64
+                                        * irow.adjacent_reef;
+                            }
+                            if irow.is_seaside_resort {
+                                let mult = *seaside_resort_mult.get_or_insert_with(|| {
+                                    1.0 + self
+                                        .empire_wonder_effect(pid, names.seaside_resort_tourism_pct)
+                                        / 100.0
+                                });
+                                improvement_tourism *= mult;
+                            }
+                            if has_golden_gate
+                                && (improvement_tourism > 0.0 || irow.is_national_park)
+                            {
+                                improvement_tourism *= 1.0 + tables.golden_gate_pct / 100.0;
+                            }
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                pos,
+                                improvement_tourism,
+                            );
+                        }
+                        if check_renewable {
+                            let mut renewable_power = irow.power;
+                            if irow.is_renewable_gen && has_governors {
+                                renewable_power +=
+                                    self.governor_effect(pid, city.id, names.renewable_power_bonus);
+                            }
+                            if renewable_power != 0.0 {
+                                Self::add_tourism_source(
+                                    &mut tourism,
+                                    &mut by_tile,
+                                    pos,
+                                    renewable_power
+                                        * renewable_power_pct_mult
+                                        * renewable_power_tourism,
+                                );
+                            }
+                        }
+                        if has_imp_culture_tourism {
+                            let improved = self.player_tile_yields(pid, pos, tile);
+                            let mut bare = *tile;
+                            bare.improvement = None;
+                            let unimproved = self.player_tile_yields(pid, pos, &bare);
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                pos,
+                                (improved.culture - unimproved.culture).max(0.0),
+                            );
+                        }
+                    }
+                    if renewable_power_tourism != 0.0 && !city.buildings.is_empty() {
+                        let mut building_renewable_power = 0.0;
+                        for building in &city.buildings {
+                            let rp = tables.building(*building).renewable_power_generated;
+                            if rp != 0.0
+                                && (!has_pillaged || !city.pillaged_buildings.contains(building))
+                                && self.building_district_is_active(city, building)
+                            {
+                                building_renewable_power += rp;
+                            }
+                        }
+                        if has_governors
+                            && self.city_has_active_building_family(city, names.hydroelectric_dam)
+                        {
+                            building_renewable_power +=
+                                self.governor_effect(pid, city.id, names.renewable_power_bonus);
+                        }
+                        if building_renewable_power != 0.0 {
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                city.pos,
+                                building_renewable_power
+                                    * renewable_power_pct_mult
+                                    * renewable_power_tourism,
+                            );
+                        }
+                    }
+                    if maybe_film_studio && tourism != city_tourism_start {
+                        film_studio_bonus += (tourism - city_tourism_start)
+                            * self.city_building_effect(city, names.modern_civ_tourism_pct)
+                            / 100.0;
                     }
                 }
-                if matches!(self.players[pid].age.as_str(), "golden" | "heroic") {
-                    building_tourism *= 1.0
-                        + spec
-                            .effects
-                            .get("golden_age_faith_tourism_pct")
-                            .copied()
-                            .unwrap_or(0.0)
-                            / 100.0;
-                }
-                Self::add_tourism_source(&mut tourism, &mut by_tile, city.pos, building_tourism);
-            }
-            for pos in &city.owned_tiles {
-                let tile = &self.map.tiles[pos];
-                let Some(improvement) = tile.improvement.as_deref() else {
-                    continue;
-                };
-                if tile.pillaged {
-                    continue;
-                }
-                let effects = &self.rules.improvements[improvement].effects;
-                let per_appeal = effects.get("appeal_tourism").copied().unwrap_or(0.0);
-                // Appeal is a walk over the tile's neighbours; most improvements
-                // pay nothing for it, and a zero rate adds nothing whatever the
-                // Appeal is, so it is only read where it is paid for.
-                let appeal_tourism = if per_appeal != 0.0 {
-                    let appeal = self.tile_appeal(*pos);
-                    // National Park Tourism follows its tiles' live Appeal even
-                    // after later surroundings drag that value below zero. Other
-                    // appeal-based improvements are only legal at positive Appeal.
-                    let tourism_appeal = if improvement == "national_park" {
-                        appeal
-                    } else {
-                        appeal.max(0)
-                    };
-                    per_appeal * tourism_appeal as f64
-                } else {
-                    0.0
-                };
-                let mut improvement_tourism =
-                    effects.get("tourism").copied().unwrap_or(0.0) + appeal_tourism;
-                if self.players[pid].techs.contains(&crate::name!("flight")) {
-                    improvement_tourism +=
-                        effects.get("tourism_after_flight").copied().unwrap_or(0.0);
-                    let faith_factor = effects
-                        .get("faith_tourism_after_flight")
-                        .copied()
-                        .unwrap_or(0.0);
-                    if faith_factor != 0.0 {
-                        let improved = self.player_tile_yields(pid, *pos, tile);
-                        let mut bare = tile.clone();
-                        bare.improvement = None;
-                        let unimproved = self.player_tile_yields(pid, *pos, &bare);
-                        improvement_tourism +=
-                            (improved.faith - unimproved.faith).max(0.0) * faith_factor;
-                    }
-                }
-                if improvement == "seastead" {
-                    improvement_tourism += self
-                        .nbrs(*pos)
-                        .iter()
-                        .filter(|neighbor| {
-                            self.map.tiles[neighbor].feature.as_deref() == Some("reef")
-                        })
-                        .count() as f64
-                        * effects.get("adjacent_reef_tourism").copied().unwrap_or(0.0);
-                }
-                if improvement == "seaside_resort" {
-                    improvement_tourism *= 1.0
-                        + self
-                            .empire_wonder_effect(pid, crate::name!("seaside_resort_tourism_pct"))
-                            / 100.0;
-                }
-                if city
-                    .wonders
-                    .contains_key(&crate::name!("golden_gate_bridge"))
-                    && (improvement_tourism > 0.0 || improvement == "national_park")
-                {
-                    improvement_tourism *= 1.0
-                        + self.rules.wonders["golden_gate_bridge"]
-                            .effects
-                            .get("city_improvement_park_tourism_pct")
-                            .copied()
-                            .unwrap_or(0.0)
-                            / 100.0;
-                }
-                Self::add_tourism_source(&mut tourism, &mut by_tile, *pos, improvement_tourism);
-                let mut renewable_power = self.rules.improvements[improvement]
-                    .effects
-                    .get("power")
-                    .copied()
-                    .unwrap_or(0.0);
-                if matches!(
-                    improvement,
-                    "wind_farm" | "solar_farm" | "offshore_wind_farm" | "geothermal_plant"
-                ) {
-                    renewable_power +=
-                        self.governor_effect(pid, city.id, crate::name!("renewable_power_bonus"));
-                }
-                Self::add_tourism_source(
-                    &mut tourism,
-                    &mut by_tile,
-                    *pos,
-                    renewable_power
-                        * (1.0
-                            + self.empire_wonder_effect(pid, crate::name!("renewable_power_pct"))
-                                / 100.0)
-                        * self.empire_wonder_effect(pid, crate::name!("renewable_power_tourism")),
-                );
-                if self.tree_effect(pid, "improvement_culture_tourism") > 0.0 {
-                    let improved = self.player_tile_yields(pid, *pos, &self.map.tiles[pos]);
-                    let mut bare = self.map.tiles[pos].clone();
-                    bare.improvement = None;
-                    let unimproved = self.player_tile_yields(pid, *pos, &bare);
-                    Self::add_tourism_source(
-                        &mut tourism,
-                        &mut by_tile,
-                        *pos,
-                        (improved.culture - unimproved.culture).max(0.0),
-                    );
-                }
-            }
-            let mut building_renewable_power = city
-                .buildings
-                .iter()
-                .filter(|building| {
-                    !city.pillaged_buildings.contains(*building)
-                        && self.building_district_is_active(city, building)
-                })
-                .map(|building| {
-                    self.rules.buildings[building]
-                        .effects
-                        .get("renewable_power_generated")
-                        .copied()
-                        .unwrap_or(0.0)
-                })
-                .sum::<f64>();
-            if self.city_has_active_building_family(city, crate::name!("hydroelectric_dam")) {
-                building_renewable_power +=
-                    self.governor_effect(pid, city.id, crate::name!("renewable_power_bonus"));
-            }
-            Self::add_tourism_source(
-                &mut tourism,
-                &mut by_tile,
-                city.pos,
-                building_renewable_power
-                    * (1.0
-                        + self.empire_wonder_effect(pid, crate::name!("renewable_power_pct"))
-                            / 100.0)
-                    * self.empire_wonder_effect(pid, crate::name!("renewable_power_tourism")),
-            );
-            film_studio_bonus += (tourism - city_tourism_start)
-                * self.city_building_effect(city, crate::name!("modern_civ_tourism_pct"))
-                / 100.0;
-        }
+            });
+        });
 
         let mut holy_city_tourism = 0.0;
         for city_id in self
@@ -1327,14 +1711,14 @@ impl Game {
         {
             holy_city_tourism += 8.0;
             Self::record_tourism_source(&mut by_tile, self.cities[&city_id].pos, 8.0);
-            film_studio_bonus +=
-                8.0 * self.city_building_effect(
-                    &self.cities[&city_id],
-                    crate::name!("modern_civ_tourism_pct"),
-                ) / 100.0;
+            let city = &self.cities[&city_id];
+            if !city.buildings.is_empty() {
+                film_studio_bonus +=
+                    8.0 * self.city_building_effect(city, names.modern_civ_tourism_pct) / 100.0;
+            }
         }
         let global_multiplier = 1.0
-            + (self.tree_effect(pid, "tourism_pct")
+            + (self.tree_effect(pid, names.tourism_pct)
                 + self.monopoly_bonuses(pid).1
                 + self.gov_effects(pid).tourism_pct)
                 / 100.0;
@@ -1510,11 +1894,15 @@ impl Game {
         cid: u32,
         pieces: &[GreatWorkPiece],
     ) -> (usize, f64, f64) {
+        if pieces.len() < 3 {
+            return (0, 0.0, 0.0);
+        }
+        let names = TourismNames::get();
         let city = &self.cities[&cid];
         let mut themed = 0;
         let mut culture = 0.0;
         let mut tourism = 0.0;
-        if city.buildings.iter().any(|b| b == "art_museum") {
+        if city.buildings.contains(&names.art_museum) {
             let art: Vec<&GreatWorkPiece> = pieces
                 .iter()
                 .filter(|piece| matches!(piece.kind.as_str(), "art" | "religious_art"))
@@ -1533,7 +1921,7 @@ impl Game {
                 }
             }
         }
-        if city.buildings.iter().any(|b| b == "archaeological_museum") {
+        if city.buildings.contains(&names.archaeological_museum) {
             let artifacts: Vec<&GreatWorkPiece> = pieces
                 .iter()
                 .filter(|piece| piece.kind == "artifact")

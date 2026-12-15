@@ -483,6 +483,24 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Cloudflare Pages takes no file over 25 MiB, and the engine is one
+      # file on its way there (17.9 MB on 2026-12-15, about a megabyte more
+      # each day). The site does not need it uploaded: every request for the
+      # engine is answered from its brotli or its gzip copy when the
+      # deployment does not hold the file (`engineOfLastResort` in
+      # beta/_worker.js). So the head lane's engine is left out of what is
+      # uploaded, every time, and any engine over the limit with it. The
+      # script takes an engine out only when the tree's Worker serves copies
+      # and both copies decode to that engine, and it fails the run, by name,
+      # on any file left that Pages would refuse.
+      #
+      # Here and nowhere earlier: the checks above serve each lane from disk
+      # with a file server that knows nothing of copies, and the site kept
+      # above has both engines, which the function maps kept beside it are
+      # read against.
+      - name: Leave out of the upload the engine the site serves from its copies
+        run: python3 beta/upload_tree.py site --serve-from-copies test
+
       - name: Refuse a requested deploy without credentials
         if: ${{ env.WANT_DEPLOY == 'true' && env.CLOUDFLARE_API_TOKEN == '' && github.event_name != 'schedule' }}
         run: |
