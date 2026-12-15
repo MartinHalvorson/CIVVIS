@@ -48,6 +48,8 @@ function inClosedSidebarSection(element) {
 function drawOpenedSidebarSection(section) {
   if (!state || !section.open) return;
   if (section.id === "strategysec") drawReasoning();
+  if (section.id === "strategysec") drawStrategyPanel();
+  else if (section.id === "warsec") drawWarLog();
   else if (section.id === "eventsec") drawEvents();
   else if (section.id === "politicssec") drawWorldPolitics();
   // On a deck too short to pin its labels the table would open below the fold.
@@ -3940,7 +3942,7 @@ for (const root of document.querySelectorAll(RESPONSIVE_TYPE_ROOT_SELECTOR))
 const responsiveTypeMutationObserver = new MutationObserver(records => {
   const changedRoots = new Set();
   for (const record of records) {
-    if (liveClockTickKeepsShape(record)) continue; // app_clock.js
+    if (hudNumericTickKeepsShape(record)) continue;
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
       : record.target.parentElement?.closest(RESPONSIVE_TYPE_ROOT_SELECTOR);
@@ -3963,7 +3965,7 @@ for (const root of [document.getElementById("side"), document.getElementById("pl
                     document.getElementById("empire"), document.getElementById("diplomacy"),
                     document.getElementById("cityscreen"), document.getElementById("trade"),
                     document.getElementById("capture-choice")]) {
-  if (root) responsiveTypeMutationObserver.observe(root, {subtree:true, childList:true, characterData:true});
+  if (root) responsiveTypeMutationObserver.observe(root, {subtree:true, childList:true, characterData:true, characterDataOldValue:true});
 }
 
 // ResizeObserver is available in every supported browser. This fallback keeps
@@ -7891,6 +7893,7 @@ function adoptTiles(st) {
     // order, including any replacements, and keep both lists independent.
     st.visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
     st.turn_visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
+    st._sightFromTiles = true;
     delete map.sight_from_tiles;
   }
   tileStore = {seed: st.seed, turn: st.turn,
@@ -8024,6 +8027,7 @@ function specFetch() {
   if (!st) { specFetch(); return; }
   specPending = null;
   try {
+    if (samePausedSnapshot(state, st)) { specFetch(); return; }
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
@@ -15149,8 +15153,13 @@ let tileSightState = null, tileSightVisible = null, tileSightTurn = null;
 function tileSight() {
   if (tileSightState !== state) {
     tileSightState = state;
-    tileSightVisible = new Set(state.visible.map(key));
-    tileSightTurn = state.turn_visible ? new Set(state.turn_visible.map(key)) : tileSightVisible;
+    if (state._sightFromTiles && TMAP.size === state.map?.tiles?.length &&
+        state.visible?.length === TMAP.size && state.turn_visible?.length === TMAP.size) {
+      tileSightVisible = tileSightTurn = TMAP;
+    } else {
+      tileSightVisible = new Set(state.visible.map(key));
+      tileSightTurn = state.turn_visible ? new Set(state.turn_visible.map(key)) : tileSightVisible;
+    }
   }
   return {visible:tileSightVisible, turnVisible:tileSightTurn};
 }
@@ -33188,35 +33197,26 @@ function drawStrategyPanel() {
   if (!scope || !track || !planEl || !rdiv || !cdiv) return;
   const tactics = watchingBattlefield();
   const liveSeat = livePause.available && !tactics;
-  setStrategyPanelMode(tactics, liveSeat);
-  // The program is the whole fleet's, not one seat's, so it renders whatever
-  // seat is picked; on a battlefield the stylesheet retires its track with
-  // the other study tracks.
-  drawGeneProgram();
+  const closed = inClosedSidebarSection(planEl);
+  if (!closed) { setStrategyPanelMode(tactics, liveSeat); drawGeneProgram(); }
   const seats = strategySeats();
   const seat = strategyViewSeat();
-  syncStrategyOptions(seats, seat);
+  if (!closed) syncStrategyOptions(seats, seat);
   if (tactics) {
-    drawStrategyPlanAge(null);
-    // A battle is understood by comparing the sides' plans, not by flipping a
-    // picker between them: every side still standing gets a block, in
-    // standings order. The picker keeps its other job — scoping the decision
-    // factors below — and the block it names carries the civ-colored spine.
-    // The study tracks are retired by the stylesheet; a side's research reads
-    // inline in its block instead, so they are not painted at all here.
     const players = state.players || [];
     const order = seats.slice().sort((a, b) =>
       (players[b]?.score || 0) - (players[a]?.score || 0) || a - b);
     if (!order.length) {
-      scope.textContent = "";
-      scope.title = "";
-      track.style.display = "none";
+      setTextIfChanged(scope, "", "");
+      if (!closed) { drawStrategyPlanAge(null); track.style.display = "none"; }
       return;
     }
     const names = order.map(id => players[id]?.civ || `Player ${id}`);
-    scope.textContent = names.length === 2 ? `${names[0]} vs ${names[1]}`
-      : names.length === 1 ? names[0] : `${names.length} sides`;
-    scope.title = `The battle plan of every side still standing: ${names.join(", ")}`;
+    setTextIfChanged(scope, names.length === 2 ? `${names[0]} vs ${names[1]}`
+      : names.length === 1 ? names[0] : `${names.length} sides`,
+      `The battle plan of every side still standing: ${names.join(", ")}`);
+    if (closed) return;
+    drawStrategyPlanAge(null);
     const html = order.map(id =>
       tacticsSideHtml(players[id], order.length > 1 && id === seat)).join("");
     track.style.display = "block";
@@ -33228,18 +33228,18 @@ function drawStrategyPanel() {
   }
   const p = seat === null ? null : (state.players || [])[seat];
   if (!p) {
-    scope.textContent = "";
-    scope.title = "";
+    setTextIfChanged(scope, "", "");
+    if (closed) return;
     track.style.display = "none";
     rdiv.dataset.researchKey = ""; cdiv.dataset.researchKey = "";
     rdiv.innerHTML = cdiv.innerHTML =
       `<div class="empty-state">No civilization is standing.</div>`;
     return;
   }
-  scope.textContent = p.civ;
-  scope.title = seats.length > 1
+  setTextIfChanged(scope, p.civ, seats.length > 1
     ? `${p.civ}'s current plan — pick another civilization to read theirs`
-    : `${p.civ}'s current plan`;
+    : `${p.civ}'s current plan`);
+  if (closed) return;
   const plan = strategyPlanHtml(p) || (liveSeat ? liveSeatPlanHtml() : "");
   drawStrategyPlanAge(p);
   // A seat with no published plan — a human's own, or a baseline agent that
@@ -33647,10 +33647,11 @@ function drawEvents() {
   // Which log this is stays the headline until a filter is doing something, at
   // which point how much of the log is being hidden is the more urgent fact:
   // a panel showing four entries out of sixty must say so somewhere.
-  scope.textContent = narrowed ? `${events.length} of ${held.length}` : view;
-  scope.title = narrowed
-    ? `${view} — ${events.length} of ${held.length} entries match this filter`
-    : view;
+  const nextScope = narrowed ? `${events.length} of ${held.length}` : view;
+  if (scope.textContent !== nextScope) scope.textContent = nextScope;
+  const nextTitle = narrowed
+    ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
+  if (scope.title !== nextTitle) scope.title = nextTitle;
   // The count above sits on the section's own label, so it stays current.
   if (inClosedSidebarSection(el)) return;
   const signature = `${eventViewKey(state)}|${eventFilters.player}|${eventFilters.kind}|` +
@@ -34367,8 +34368,10 @@ function drawWorldPolitics() {
   const wars = Array.isArray(politics.wars) ? politics.wars : [];
   const attitudes = politics.attitudes || {};
   // The label has room for little beside the section's own name.
-  scope.textContent = wars.length ? `⚔ ${wars.length}` : "";
-  scope.title = wars.length ? `${wars.length} war${wars.length === 1 ? "" : "s"} in progress` : "";
+  const nextScope = wars.length ? `⚔ ${wars.length}` : "";
+  if (scope.textContent !== nextScope) scope.textContent = nextScope;
+  const nextTitle = wars.length ? `${wars.length} war${wars.length === 1 ? "" : "s"} in progress` : "";
+  if (scope.title !== nextTitle) scope.title = nextTitle;
   if (inClosedSidebarSection(list)) return;
   const civs = state.players
     .filter(p => !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p))
@@ -34394,20 +34397,18 @@ function drawWarLog() {
   const scope = document.getElementById("warscope");
   if (!el) return;
   const rawWars = Array.isArray(state.wars) ? state.wars : [];
-  syncWarOptions(rawWars);
+  const closed = inClosedSidebarSection(el);
+  if (!closed) syncWarOptions(rawWars);
   const wars = warsForLog(rawWars);
   const narrowed = wars.length !== rawWars.length;
   const ongoing = wars.filter(warIsOngoing);
-  // "At peace" is a claim about the world, so it is only made when the panel
-  // is showing the whole world. Under a filter the honest headline is how much
-  // of the chronicle is being hidden.
-  scope.textContent = narrowed
-    ? `${wars.length} of ${rawWars.length}`
+  const nextScope = narrowed ? `${wars.length} of ${rawWars.length}`
     : (ongoing.length ? `${ongoing.length} ongoing` : (wars.length ? "At peace" : ""));
-  scope.title = narrowed
-    ? `${wars.length} of ${rawWars.length} conflicts match this filter` +
-      `${ongoing.length ? `, ${ongoing.length} still being fought` : ""}`
-    : "";
+  if (scope.textContent !== nextScope) scope.textContent = nextScope;
+  const nextTitle = narrowed ? `${wars.length} of ${rawWars.length} conflicts match this filter` +
+    `${ongoing.length ? `, ${ongoing.length} still being fought` : ""}` : "";
+  if (scope.title !== nextTitle) scope.title = nextTitle;
+  if (closed) return;
   // Conflict numbering restarts with the world, so a watch cannot outlive the
   // game it was placed in — it would hold a stranger's card.
   if (watchedWar && watchedWar.seed !== state.seed) watchedWar = null;
