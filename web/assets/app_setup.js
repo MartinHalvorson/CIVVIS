@@ -2161,8 +2161,9 @@ function leanFxWatcher() {
 // settler lens) is left to the painters: a stamp would fade as one piece
 // where they fade four, and so is one too large for the sheet.
 const UNIT_FLAG_PICTURE_STEP = 1.25;
+const UNIT_FLAG_SHEET_START = 512;
 const UNIT_FLAG_SHEET_SIDE = 2048;
-const unitFlagSheet = {canvas: null, context: null, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
+const unitFlagSheet = {canvas: null, context: null, side: UNIT_FLAG_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
 function unitFlagPictureRadius(r, dpr) {
   const step = Math.ceil(Math.log(Math.max(1, r * dpr)) / Math.log(UNIT_FLAG_PICTURE_STEP) - 1e-9);
   return UNIT_FLAG_PICTURE_STEP ** step / dpr;
@@ -2172,9 +2173,10 @@ function unitFlagPictureRadius(r, dpr) {
 // sheet has no room for it.
 function unitFlagSheetPlace(side) {
   const sheet = unitFlagSheet;
+  const limit = sheet.side;
   let shelf = sheet.shelves.get(side);
-  if (!shelf || shelf.x + side > UNIT_FLAG_SHEET_SIDE) {
-    if (side > UNIT_FLAG_SHEET_SIDE || sheet.below + side > UNIT_FLAG_SHEET_SIDE) return null;
+  if (!shelf || shelf.x + side > limit) {
+    if (side > limit || sheet.below + side > limit) return null;
     shelf = {x: 0, y: sheet.below};
     sheet.below += side;
     sheet.shelves.set(side, shelf);
@@ -2190,7 +2192,7 @@ function wipeUnitFlagSheet() {
   sheet.below = 0;
   sheet.wiped++;
   sheet.context.setTransform(1, 0, 0, 1, 0, 0);
-  sheet.context.clearRect(0, 0, UNIT_FLAG_SHEET_SIDE, UNIT_FLAG_SHEET_SIDE);
+  sheet.context.clearRect(0, 0, sheet.side, sheet.side);
 }
 {
   const paint = drawPlanetUnitFlag;
@@ -2225,15 +2227,28 @@ function wipeUnitFlagSheet() {
       const key = held.key;
       picture = sheet.places.get(key);
       if (!picture) {
-        if (!sheet.canvas) {
-          sheet.canvas = document.createElement("canvas");
-          sheet.canvas.width = sheet.canvas.height = UNIT_FLAG_SHEET_SIDE;
-          sheet.context = sheet.canvas.getContext("2d");
-        }
         // The plate's art reaches furthest: its box is the radius over the reach.
         const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + outline + 1) * DPR);
-        let place = unitFlagSheetPlace(half * 2);
-        if (!place && half * 2 <= UNIT_FLAG_SHEET_SIDE) { wipeUnitFlagSheet(); place = unitFlagSheetPlace(half * 2); }
+        const box = half * 2;
+        if (box > UNIT_FLAG_SHEET_SIDE) return paint(unit, x, y, r, outline);
+        if (!sheet.canvas) {
+          sheet.side = box <= UNIT_FLAG_SHEET_START / 2 ? UNIT_FLAG_SHEET_START : UNIT_FLAG_SHEET_SIDE;
+          sheet.canvas = document.createElement("canvas");
+          sheet.canvas.width = sheet.canvas.height = sheet.side;
+          sheet.context = sheet.canvas.getContext("2d");
+        }
+        let place = unitFlagSheetPlace(box);
+        if (!place) {
+          if (sheet.side < UNIT_FLAG_SHEET_SIDE) {
+            let next = sheet.side;
+            while (next < UNIT_FLAG_SHEET_SIDE && (next === sheet.side || next < box))
+              next = Math.min(UNIT_FLAG_SHEET_SIDE, next * 2);
+            sheet.side = next;
+            sheet.canvas.width = sheet.canvas.height = next;
+          }
+          wipeUnitFlagSheet();
+          place = unitFlagSheetPlace(box);
+        }
         if (!place) return paint(unit, x, y, r, outline);
         const g = sheet.context, page = cx;
         g.save();
