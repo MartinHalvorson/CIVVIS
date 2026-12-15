@@ -88,10 +88,13 @@
 //!                [--rival-lanes science:9,culture:6,religious:4,own:2]
 //!                [--difficulty deity] [--barbarians RUNG] [--players 6]
 //!                [--width 74] [--height 46] [--city-states 9] [--turns 250]
-//!                [--speed online] [--map continents]
+//!                [--speed online] [--map WORLD_ID]
 //!                [--victories science,culture,domination,score]
 //!                [--stop-at-first-victory]
 //!   science_race --arm --with FILE [--without FILE]   (print the arm with its active tags and exit)
+//!
+//! WORLD_ID is a lobby world map (default continents). Player count,
+//! dimensions and city-states are separate options.
 use civvis::ai::{AdvancedAi, Ai, VictoryTarget};
 use civvis::game::{Action, Game, GameOptions, PlayOnMode, VictoryConditions};
 use civvis::setup::MapScript;
@@ -582,6 +585,14 @@ fn text(flags: &BTreeMap<String, Option<String>>, flag: &str) -> Option<String> 
     flags.get(flag).cloned().flatten()
 }
 
+fn world_map_ids() -> String {
+    civvis::setup::world_map_scripts()
+        .into_iter()
+        .map(|spec| spec.id)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn parse(args: &[String]) -> Result<(Config, Arm, bool), String> {
     let flags = parse_flags(args)?;
     if flags.contains_key("--help") {
@@ -639,16 +650,10 @@ fn parse(args: &[String]) -> Result<(Config, Arm, bool), String> {
     let victories_text = text(&flags, "--victories")
         .unwrap_or_else(|| "science,culture,domination,score".to_string());
     let victories = VictoryConditions::parse(&victories_text)?;
-    let map = match text(&flags, "--map").as_deref().unwrap_or("continents") {
-        "continents" => MapScript::Continents,
-        "pangaea" => MapScript::Pangaea,
-        "small_continents" => MapScript::SmallContinents,
-        other => {
-            return Err(format!(
-                "--map {other:?}: continents, pangaea, small_continents"
-            ))
-        }
-    };
+    let map_id = text(&flags, "--map").unwrap_or_else(|| "continents".to_string());
+    let map = MapScript::from_id(&map_id)
+        .filter(|script| !script.is_battlefield())
+        .ok_or_else(|| format!("--map {map_id:?}: choose a world map ({})", world_map_ids()))?;
     let players: usize = number(&flags, "--players", 6)?;
     let seat: usize = number(&flags, "--seat", 0)?;
     if players < 2 || seat >= players {
@@ -1132,6 +1137,7 @@ fn usage() -> ! {
             .collect::<Vec<_>>()
             .join("\n")
     );
+    eprintln!("World maps: {}", world_map_ids());
     std::process::exit(2)
 }
 
@@ -1318,6 +1324,27 @@ mod tests {
             }
         }
         assert!(religious_draws > 0, "the mix deals religious chairs");
+    }
+
+    #[test]
+    fn every_lobby_world_is_measurable_with_the_requested_seat() {
+        assert_eq!(parse(&[]).unwrap().0.map, MapScript::Continents);
+        for spec in civvis::setup::world_map_scripts() {
+            let flags = ["--map", spec.id, "--players", "4", "--seat", "3"].map(str::to_string);
+            let (cfg, _, _) = parse(&flags).unwrap();
+            assert_eq!(cfg.map, spec.script, "{}", spec.id);
+            assert_eq!((cfg.players, cfg.seat), (4, 3));
+        }
+        let islands = parse(&["--map".into(), "archipelago".into()]).unwrap().0;
+        assert_eq!(islands.map, MapScript::Islands);
+    }
+
+    #[test]
+    fn a_battle_or_unknown_map_cannot_start_a_world_race() {
+        for id in ["battlefield", "tactics_ocean", "trafalgar", "bogus"] {
+            let err = parse(&["--map".into(), id.into()]).err().unwrap();
+            assert!(err.contains(id) && err.contains("islands") && err.contains("continents"));
+        }
     }
 
     #[test]
