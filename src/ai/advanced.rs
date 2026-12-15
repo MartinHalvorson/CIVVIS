@@ -30910,7 +30910,7 @@ impl AdvancedAi {
             // `advanced/hint_runs_the_claims.rs` so the live production hint
             // can run the same chain (`hint-runs-the-claims`). It returns
             // `threatened-war-holds-the-claims`' hold for the claims below.
-            let war_holds = self.run_idle_queue_claims(g, pid, &plan);
+            let (war_holds, rear_repairs) = self.run_idle_queue_claims_with_repairs(g, pid, &plan);
             // Emergency and victory reservations have had their turn. Reclaim
             // useful interrupted work before either routine governor fills
             // the remaining idle cities with unrelated new investments.
@@ -31086,6 +31086,7 @@ impl AdvancedAi {
                 // call without leaking it to later consumers.
                 self.delegated_cities(g, pid, &plan);
             }
+            self.claim_rear_repairs(g, pid, rear_repairs);
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
         Self::restore_recovery_breach_production(g, held_recovery_breach);
