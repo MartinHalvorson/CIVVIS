@@ -31,6 +31,8 @@ struct TradeRouteNames {
     free_trading_posts: Name,
     feitoria: Name,
     trading_dome: Name,
+    market: Name,
+    lighthouse: Name,
 }
 
 impl TradeRouteNames {
@@ -54,6 +56,8 @@ impl TradeRouteNames {
             free_trading_posts: crate::name!("free_trading_posts"),
             feitoria: crate::name!("feitoria"),
             trading_dome: crate::name!("trading_dome"),
+            market: crate::name!("market"),
+            lighthouse: crate::name!("lighthouse"),
         })
     }
 }
@@ -100,14 +104,16 @@ impl Game {
         if tree_capacity <= 0 {
             return contacts;
         }
+        let names = TradeRouteNames::get();
+        let has_carthage = self.grants_city_state_unique_bonus(pid, "Carthage");
         let mut cap = tree_capacity + contacts;
         for city in self.cities.values().filter(|city| city.owner == pid) {
             // Market and Lighthouse are the same either/or capacity tier.
             // This follows the installed rules database: both attach
             // MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_CAPACITY, while the base
             // Commercial Hub and Harbor district rows attach no such modifier.
-            if self.city_has_active_building_family(city, crate::name!("market"))
-                || self.city_has_active_building_family(city, crate::name!("lighthouse"))
+            if self.city_has_active_building_family(city, names.market)
+                || self.city_has_active_building_family(city, names.lighthouse)
             {
                 cap += 1;
             }
@@ -117,13 +123,16 @@ impl Game {
                 building == "gilded_vault"
                     && !city.pillaged_buildings.contains(building)
                     && self.building_district_is_active(city, building)
-            }) && self.city_has_district_family(city, crate::name!("harbor"))
+            }) && self.city_has_district_family(city, names.harbor)
             {
                 cap += self.rules.buildings["gilded_vault"]
                     .effects
                     .get("harbor_trade_route_capacity")
                     .copied()
                     .unwrap_or(0.0) as i64;
+            }
+            if has_carthage && self.city_has_active_district_family(city, names.encampment) {
+                cap += 1;
             }
         }
         cap += self.empire_wonder_effect(pid, crate::name!("trade_route_capacity")) as i64;
@@ -136,16 +145,6 @@ impl Game {
             .unwrap_or(0);
         if self.congress_effect_active("trade_policy", "A", &pid.to_string()) {
             cap += 1;
-        }
-        if self.grants_city_state_unique_bonus(pid, "Carthage") {
-            cap += self
-                .cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .filter(|city| {
-                    self.city_has_active_district_family(city, crate::name!("encampment"))
-                })
-                .count() as i64;
         }
         cap
     }
@@ -374,10 +373,16 @@ impl Game {
     /// Person trade effects count copies at the destination, not empire-wide
     /// access or resources imported through diplomacy.
     pub(super) fn city_connected_strategic_resources(&self, city: &City) -> usize {
+        let tiles = self.map.tiles.values().as_slice();
         city.owned_tiles
             .iter()
-            .filter(|position| {
-                let tile = &self.map.tiles[position];
+            .filter(|&&position| {
+                let tile = self
+                    .map
+                    .tiles
+                    .index_of(position)
+                    .map(|i| &tiles[i])
+                    .unwrap_or_else(|| &self.map.tiles[&position]);
                 let Some(resource) = tile.resource else {
                     return false;
                 };
@@ -385,7 +390,7 @@ impl Game {
                     return false;
                 };
                 spec.class == "strategic"
-                    && self.tile_connects_resource(tile, resource, **position == city.pos)
+                    && self.tile_connects_resource(tile, resource, position == city.pos)
             })
             .count()
     }
@@ -666,27 +671,53 @@ impl Game {
     /// Roman city on the way. Nothing else in the route ledger moved.
     /// Whether any tile holds a wonder with `route_district_gold_multiplier`.
     ///
-    /// Read once per state of the tile grid: a wonder reaches or leaves a
-    /// tile only by a tile write, every tile write moves the grid's epoch, the
-    /// grid is never replaced whole, and a cloned or loaded game starts with
-    /// no answer kept.
+    /// Tracked incrementally against `TileGrid::write_chain()`: when no
+    /// route-gold wonder stood at the last check, subsequent tile writes only
+    /// inspect the tiles returned by `writes_since` instead of scanning the
+    /// entire map. Whole-map writes, write-log wrap, or clones fall back to a
+    /// full scan.
     pub(super) fn route_gold_wonder_stands(&self) -> bool {
-        let epoch = self.map.tiles.epoch();
+        let chain = self.map.tiles.write_chain();
         let kept = &self.query_memo.route_gold_wonders;
-        if let Some((at, stands)) = kept.get() {
-            if at == epoch {
+        let prev = kept.get();
+        if let Some((at_chain, stands)) = prev {
+            if at_chain == chain {
                 return stands;
             }
         }
         let route_mult_key = crate::name!("route_district_gold_multiplier");
-        let stands = self.map.tiles.values().any(|tile| {
-            tile.wonder.is_some_and(|wonder| {
-                self.rules.wonders.get_interned(wonder).is_some_and(|spec| {
-                    !spec.effects.is_empty() && spec.effects.get_name(route_mult_key).is_some()
-                })
+        let is_route_wonder = |wonder: Name| {
+            self.rules.wonders.get_interned(wonder).is_some_and(|spec| {
+                !spec.effects.is_empty() && spec.effects.get_name(route_mult_key).is_some()
             })
-        });
-        kept.set(Some((epoch, stands)));
+        };
+        let stands = if let Some((at_chain, false)) = prev {
+            if let Some(writes) = self.map.tiles.writes_since(at_chain) {
+                let tiles = self.map.tiles.values().as_slice();
+                writes.into_iter().any(|pos| {
+                    self.map
+                        .tiles
+                        .index_of(pos)
+                        .and_then(|idx| tiles[idx].wonder)
+                        .is_some_and(is_route_wonder)
+                })
+            } else {
+                self.map
+                    .tiles
+                    .values()
+                    .as_slice()
+                    .iter()
+                    .any(|tile| tile.wonder.is_some_and(is_route_wonder))
+            }
+        } else {
+            self.map
+                .tiles
+                .values()
+                .as_slice()
+                .iter()
+                .any(|tile| tile.wonder.is_some_and(is_route_wonder))
+        };
+        kept.set(Some((chain, stands)));
         stands
     }
 
