@@ -5044,7 +5044,8 @@ def ledger_small_files_missing(root: Path, tracking: str) -> List[str]:
     return [line.split()[0] for line in held.stdout.splitlines() if line.endswith(" missing")]
 
 
-def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, Any]:
+def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
+                       scheduled: bool = False) -> Dict[str, Any]:
     root = repo_root(repo)
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
         if not acquired:
@@ -5078,6 +5079,14 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, An
                 install_push_guard(root)
             except CommandError as error:
                 report["push_guard_error"] = str(error)
+            # Heal the periodic ledger publisher on Civ VI seats too, so hosts
+            # running games that nobody starts a collab task on still pick up
+            # the scheduled catch-up automatically after origin/main updates.
+            if scheduled and ledger_publisher_source(root).is_file():
+                try:
+                    install_ledger_publish_service(root)
+                except CommandError as error:
+                    report["ledger_publish_service_error"] = str(error)
         write_freshness_state(root, report)
         return report
 
@@ -5107,6 +5116,9 @@ def print_refresh_report(report: Dict[str, Any]) -> None:
         print(f"main sync ERROR: {report['main_update_error']}", file=sys.stderr)
     if report.get("push_guard_error"):
         print(f"push guard ERROR: {report['push_guard_error']}", file=sys.stderr)
+    if report.get("ledger_publish_service_error"):
+        print(f"ledger publish service ERROR: {report['ledger_publish_service_error']}",
+              file=sys.stderr)
     for row in report.get("worktrees", []):
         if row.get("prunable"):
             detail = "prunable"
@@ -5120,7 +5132,11 @@ def print_refresh_report(report: Dict[str, Any]) -> None:
 
 def refresh_command(args: argparse.Namespace) -> int:
     root = repo_root(Path(args.repo).expanduser()) if args.repo else repo_root()
-    report = refresh_repository(root, wait_seconds=0.0 if args.scheduled else 30.0)
+    report = refresh_repository(
+        root,
+        wait_seconds=0.0 if args.scheduled else 30.0,
+        scheduled=bool(args.scheduled),
+    )
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     elif (
@@ -5411,6 +5427,17 @@ LADDER_WATCHDOG_LABEL = "com.civvis.ladder-watchdog"
 LADDER_STALE_HOURS = "3"
 LADDER_WATCHDOG_INTERVAL_SECONDS = 600
 
+#: Periodic catch-up publisher for finished Civ VI runs whose initial ledger
+#: push failed (network glitch, fetch lock, host sleep, or lane switch). Runs
+#: `civ6_ladder.py publish-pending --all-lanes` every 15 minutes; fast-paths
+#: locally with zero network traffic when every logged run is already on the
+#: ledger branch.
+LEDGER_PUBLISH_LABEL = "com.civvis.ledger-publish"
+LEDGER_PUBLISH_INTERVAL_SECONDS = 900
+LEDGER_PUBLISH_LIMIT = 25
+WINDOWS_LEDGER_PUBLISH_TASK = "CIVVIS Ledger Publish"
+SYSTEMD_LEDGER_PUBLISH_UNIT = "civvis-ledger-publish"
+
 
 def ladder_supervisor_source(repo: Path) -> Path:
     return repo_root(repo) / "tools" / "ops" / "civvis-game-supervisor.sh"
@@ -5634,6 +5661,177 @@ def install_ladder_supervisor(repo: Path) -> List[Path]:
     return [path]
 
 
+def ledger_publisher_source(repo: Path) -> Path:
+    """Durable `tools/civ6_ladder.py` path, preferring the clone's `main`
+    worktree so a service installed during a task never points at a task
+    worktree that `ship` will delete."""
+    try:
+        owner = main_worktree(repo)
+    except CommandError:
+        owner = repo_root(repo)
+    candidate = owner / "tools" / "civ6_ladder.py"
+    if candidate.is_file():
+        return candidate
+    return repo_root(repo) / "tools" / "civ6_ladder.py"
+
+
+def installed_ledger_publisher_is_durable(path: Path) -> bool:
+    """Whether an installed ledger publisher already names a durable tree."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return any(
+        candidate.endswith("civ6_ladder.py")
+        and not ephemeral_service_source(Path(candidate))
+        for candidate in re.findall(r"<string>([^<]*)</string>", text)
+    )
+
+
+def ledger_publish_command(ladder: Path) -> List[str]:
+    return [
+        sys.executable,
+        str(ladder),
+        "publish-pending",
+        "--all-lanes",
+        "--limit",
+        str(LEDGER_PUBLISH_LIMIT),
+    ]
+
+
+def macos_ledger_publish_plist(ladder: Path) -> bytes:
+    """launchd job that drains unpublished Civ VI runs to `origin/ledger`."""
+    logs = Path.home() / "Library" / "Logs" / "civvis-ledger-publish.log"
+    payload = {
+        "CivvisManagedBy": FRESHNESS_MARKER,
+        "EnvironmentVariables": {
+            "GIT_TERMINAL_PROMPT": "0",
+            "HOME": str(Path.home()),
+            "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        },
+        "Label": LEDGER_PUBLISH_LABEL,
+        "LowPriorityIO": True,
+        "ProgramArguments": ledger_publish_command(ladder),
+        "RunAtLoad": True,
+        "StandardErrorPath": str(logs),
+        "StandardOutPath": str(logs),
+        "StartInterval": LEDGER_PUBLISH_INTERVAL_SECONDS,
+    }
+    return plistlib.dumps(payload, sort_keys=True)
+
+
+def windows_ledger_publish_launcher_data(ladder: Path) -> bytes:
+    command = subprocess.list2cmdline(ledger_publish_command(ladder))
+    script = f"""' {FRESHNESS_MARKER}
+Option Explicit
+
+Dim shell
+Dim command
+Dim exitCode
+
+Set shell = CreateObject("WScript.Shell")
+command = {vbscript_string(command)}
+exitCode = shell.Run(command, 0, True)
+WScript.Quit exitCode
+"""
+    return script.encode("utf-16")
+
+
+def systemd_ledger_publish_units(ladder: Path) -> Tuple[bytes, bytes]:
+    command = " ".join(systemd_quote(value) for value in ledger_publish_command(ladder))
+    service = f"""# {FRESHNESS_MARKER}
+[Unit]
+Description=Publish pending CIVVIS Civ VI runs to the ledger branch
+
+[Service]
+Type=oneshot
+WorkingDirectory={systemd_quote(str(ladder.parent.parent))}
+Environment="GIT_TERMINAL_PROMPT=0"
+ExecStart={command}
+""".encode("utf-8")
+    timer = f"""# {FRESHNESS_MARKER}
+[Unit]
+Description=Periodically publish pending CIVVIS Civ VI runs to the ledger branch
+
+[Timer]
+OnBootSec=120
+OnUnitActiveSec={LEDGER_PUBLISH_INTERVAL_SECONDS}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+""".encode("utf-8")
+    return service, timer
+
+
+def install_ledger_publish_service(repo: Path) -> List[Path]:
+    """Install or repair the periodic ledger catch-up publisher on Civ VI
+    seats across macOS, Windows, and Linux. Empty where this host has never
+    written `~/civvis-civ6-runs`."""
+    if not host_plays_civ6():
+        return []
+    ladder = ledger_publisher_source(repo)
+    if not ladder.is_file():
+        raise CommandError(f"versioned ledger publisher is missing: {ladder}")
+    if sys.platform == "darwin":
+        path = Path.home() / "Library" / "LaunchAgents" / f"{LEDGER_PUBLISH_LABEL}.plist"
+        if ephemeral_service_source(ladder) and installed_ledger_publisher_is_durable(path):
+            return [path]
+        changed = write_managed_service(path, macos_ledger_publish_plist(ladder))
+        if changed or not managed_job_is_loaded(LEDGER_PUBLISH_LABEL):
+            load_managed_job(LEDGER_PUBLISH_LABEL, path)
+        return [path]
+    if os.name == "nt":
+        owner = ladder.parent.parent
+        launcher = freshness_dir(owner) / "ledger-publish-hidden.vbs"
+        if ephemeral_service_source(ladder) and launcher.is_file():
+            return [launcher]
+        changed = write_managed_service(
+            launcher,
+            windows_ledger_publish_launcher_data(ladder),
+        )
+        exists = not run(
+            ("schtasks", "/Query", "/TN", WINDOWS_LEDGER_PUBLISH_TASK),
+            check=False,
+        ).returncode
+        if changed or not exists:
+            run(
+                (
+                    "schtasks",
+                    "/Create",
+                    "/SC",
+                    "MINUTE",
+                    "/MO",
+                    str(max(1, LEDGER_PUBLISH_INTERVAL_SECONDS // 60)),
+                    "/TN",
+                    WINDOWS_LEDGER_PUBLISH_TASK,
+                    "/TR",
+                    windows_freshness_task_command(launcher),
+                    "/F",
+                ),
+                cwd=owner,
+            )
+        return [launcher]
+    if shutil.which("systemctl"):
+        directory = Path.home() / ".config" / "systemd" / "user"
+        service = directory / f"{SYSTEMD_LEDGER_PUBLISH_UNIT}.service"
+        timer = directory / f"{SYSTEMD_LEDGER_PUBLISH_UNIT}.timer"
+        if ephemeral_service_source(ladder) and service.is_file():
+            return [service, timer]
+        service_data, timer_data = systemd_ledger_publish_units(ladder)
+        changed = write_managed_service(service, service_data)
+        changed = write_managed_service(timer, timer_data) or changed
+        enabled = not run(
+            ("systemctl", "--user", "is-enabled", timer.name), check=False
+        ).returncode
+        if changed:
+            run(("systemctl", "--user", "daemon-reload"))
+        if changed or not enabled:
+            run(("systemctl", "--user", "enable", "--now", timer.name))
+        return [service, timer]
+    return []
+
+
 def spectator_runner_source(repo: Path) -> Path:
     return repo_root(repo) / "tools" / "ops" / "civvis-spectator-runner.sh"
 
@@ -5792,6 +5990,8 @@ MANAGED_SERVICES: Tuple[Tuple[str, str, str], ...] = (
     ("memory guard", "install_memory_guard",
      "macOS only, not installed on this platform"),
     ("ladder service", "install_ladder_supervisor",
+     "this host is not a Civilization VI seat, not installed"),
+    ("ledger publish service", "install_ledger_publish_service",
      "this host is not a Civilization VI seat, not installed"),
     ("spectator service", "install_spectator_service",
      "this host does not hold the exhibition's source worktree, not installed"),

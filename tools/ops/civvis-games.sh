@@ -60,6 +60,7 @@ WRAPPER=${CIVVIS_LADDER_WRAPPER:-$HOME/civvis-verification-launch.command}
 TERMINAL_STARTER=${CIVVIS_TERMINAL_STARTER:-$HOME/.config/civvis/terminal-ladder-start}
 UID_N=$(id -u)
 LADDER_JOB=com.civvis.ladder-watchdog
+LEDGER_PUBLISH_JOB=com.civvis.ledger-publish
 SPECTATOR_JOB=com.civvis.spectator
 INTENTFILE=${CIVVIS_OPERATOR_INTENT_FILE:-${CIVVIS_INTENTFILE:-$HOME/.civvis-operator-intent}}
 POLICY=${CIVVIS_VERIFICATION_POLICY:-$HOME/.civvis-verification-policy}
@@ -542,7 +543,15 @@ status)
     say "host:      NEEDS AN OPERATOR — ${host_fault}"
   fi
   say "services:  ${LADDER_JOB}: $(job_state $LADDER_JOB)"
+  say "           ${LEDGER_PUBLISH_JOB}: $(job_state $LEDGER_PUBLISH_JOB)"
   say "           ${SPECTATOR_JOB}: $(job_state $SPECTATOR_JOB)"
+  pending_tags=$(python3 "$REPO/tools/civ6_ladder.py" pending --all-lanes 2>/dev/null || true)
+  if [[ -n "$pending_tags" ]]; then
+    pending_count=$(print -r -- "$pending_tags" | wc -l | tr -d ' ')
+    say "ledger:    ${pending_count} unpublished run(s) pending catch-up"
+  else
+    say "ledger:    all logged runs published"
+  fi
   if [[ -x "$WRAPPER" ]]; then
     say "entry:     ${WRAPPER/#$HOME/~} -> $(readlink "$WRAPPER" 2>/dev/null || print -r -- '(a file of its own)')"
   else
