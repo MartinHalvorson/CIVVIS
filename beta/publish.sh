@@ -1113,6 +1113,20 @@ if command -v brotli >/dev/null; then
     esac
   done
 fi
+# The engine has a gzip copy as well, and it is the only file that does.
+# Cloudflare Pages takes no file over 25 MiB and the engine is on its way
+# there (the note at the bundle budget below has the pace). With this copy
+# beside the brotli one, `_worker.js` can answer every request for the engine
+# from a copy: brotli to a browser that reads it, which is all of them, gzip
+# to whatever does not. So a deployment need not hold the engine itself, and
+# the day it is too large to upload it can be left out. 5.9 MB on 2026-12-15
+# where the engine was 17.9 MB and its brotli copy 3.8 MB. `-n`: no name and
+# no time in it, so the same engine is the same copy.
+# --- the engine's gzip copy: tools/test_bundle_budget.py runs from here ---
+if command -v gzip >/dev/null; then
+  gzip -9 -n -c "$out/civvis.wasm" > "$out/civvis.wasm.gz"
+fi
+# --- the engine's gzip copy: to here ---
 
 # The Build size civvis.ai shows: what a browser downloads for the game page —
 # each file's brotli copy where there is one, the page at the quality the edge
@@ -1160,14 +1174,27 @@ wasm_bytes=$(wc -c < "$out/civvis.wasm" | tr -d ' ')
 # The engine's differences are not part of the bundle either: they are the
 # engine again, in the form a browser that holds an older one takes it, and
 # beta/engine_delta.mjs holds them to a budget of their own.
-bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f ! -name '*.br' -exec wc -c {} + | tail -1 | awk '{print $1}')
+# Nor is the engine's gzip copy, for the reason its brotli copy is not.
+# --- the bundle's weight: tools/test_bundle_budget.py runs from here ---
+bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f ! -name '*.br' ! -name 'civvis.wasm.gz' -exec wc -c {} + | tail -1 | awk '{print $1}')
+# --- the bundle's weight: to here ---
 # The largest single file of everything that is uploaded, whatever it is:
 # the budget below is held to the bundle, and this to Cloudflare's own limit.
 # --- the largest file: tools/test_bundle_budget.py runs from here ---
+# The largest file that has to be uploaded. The engine itself does not: a
+# lane that has both of its copies can be served from them
+# (`engineFromItsGzipCopy` in beta/_worker.js), and beta/upload_tree.py leaves
+# the engine out of the upload, always when it is over what Cloudflare Pages
+# takes in one file. So such a lane is held to its copies and its other
+# files, and a lane with a copy missing is held to the engine as before.
+engine_stays_home=""
+if [ -f "$out/civvis.wasm.br" ] && [ -f "$out/civvis.wasm.gz" ]; then
+  engine_stays_home="$out/civvis.wasm"
+fi
 largest_bytes=0
 largest_file=""
 while read -r bytes name; do
-  if [ "$name" != total ] && [ "$bytes" -gt "$largest_bytes" ]; then
+  if [ "$name" != total ] && [ "$name" != "$engine_stays_home" ] && [ "$bytes" -gt "$largest_bytes" ]; then
     largest_bytes=$bytes
     largest_file=${name#"$out"/}
   fi
@@ -1219,6 +1246,9 @@ echo "published build $short -> $out"
 echo "  engine      $(printf "%'d" "$wasm_bytes") bytes"
 if [ -f "$out/civvis.wasm.br" ]; then
   echo "  over a wire $(printf "%'d" "$(wc -c < "$out/civvis.wasm.br" | tr -d ' ')") bytes brotli"
+  if [ -f "$out/civvis.wasm.gz" ]; then
+    echo "              $(printf "%'d" "$(wc -c < "$out/civvis.wasm.gz" | tr -d ' ')") bytes gzip, for what does not read brotli"
+  fi
 fi
 echo "  download    $(printf "%'d" "$download_bytes") bytes for the whole game page"
 echo "  bundle      $(printf "%'d" "$bundle_bytes") bytes on disk"
@@ -1275,10 +1305,20 @@ fi
 # a bundle of 33 MiB. From here the budget refuses a lane, in words that say
 # what happened, just before Cloudflare would refuse it in its own; and the
 # wall is checked by itself below, with a warning from 80% of it, because
-# the wall is what there is to act on. At this pace the engine reaches it
-# between 12-22 and 12-25. Either the engine is then served another way
-# (only its compressed copy uploaded: 3.8 MB of brotli today), or it stops
-# growing at this pace, and which is not this script's to decide.
+# the wall is what there is to act on. At that pace the engine would have
+# reached it between 12-22 and 12-25.
+#
+# ★ THE ENGINE NO LONGER MEETS THAT WALL, SO THIS NUMBER IS A CHOICE AGAIN.
+# Since 2026-12-15 the engine is served from its compressed copies and need
+# not be uploaded (the note at the largest file, above): the wall now stands
+# before the larger copy, 5.9 MB of gzip that day, which at a third of the
+# engine's size is some two months of this growth away. Nothing was changed
+# about the budget in the same breath. It is still 33 MiB of bytes on disk
+# with the engine counted whole, the engine still grows a megabyte a day, and
+# at that pace the budget is reached about 12-21, when every publish stops
+# here as it did on 12-14. What the number should be, and whether it should
+# count the engine at all now that the engine is not what is uploaded, is
+# the owner's to say and was not settled by any of the three raises.
 #
 # What the budget counts has not changed and is still the open question. It
 # counts bytes on disk, the engine whole. What a visitor is sent is

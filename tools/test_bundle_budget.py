@@ -71,18 +71,38 @@ def weigh(bundle_bytes: int, budget: int | None = None, largest: int | None = No
     )
 
 
-def largest_of(directory: Path) -> tuple[int, str]:
-    """Run the script's own lines that find a lane's largest file."""
+GZIP_BEGIN = "# --- the engine's gzip copy: tools/test_bundle_budget.py runs from here ---\n"
+GZIP_END = "# --- the engine's gzip copy: to here ---\n"
+WEIGHT_BEGIN = "# --- the bundle's weight: tools/test_bundle_budget.py runs from here ---\n"
+WEIGHT_END = "# --- the bundle's weight: to here ---\n"
+
+
+def lines_between(begin: str, end: str) -> str:
     text = SCRIPT.read_text(encoding="utf-8")
-    assert text.count(LARGEST_BEGIN) == 1 and text.count(LARGEST_END) == 1, "the markers moved"
-    lines = text.split(LARGEST_BEGIN, 1)[1].split(LARGEST_END, 1)[0]
+    assert text.count(begin) == 1 and text.count(end) == 1, "the markers moved"
+    return text.split(begin, 1)[1].split(end, 1)[0]
+
+
+def run_on(directory: Path, lines: str, show: str = "") -> str:
+    """Run lines of the script with `out` a lane made for them."""
     ran = subprocess.run(
-        ["bash", "-c", 'set -euo pipefail\nout="$1"\n' + lines
-         + 'printf "%s\\n%s\\n" "$largest_bytes" "$largest_file"\n', "bash", str(directory)],
+        ["bash", "-c", 'set -euo pipefail\nout="$1"\n' + lines + show, "bash", str(directory)],
         capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, check=True,
     )
-    size, name = ran.stdout.split("\n")[:2]
+    return ran.stdout
+
+
+def largest_of(directory: Path) -> tuple[int, str]:
+    """Run the script's own lines that find a lane's largest file."""
+    said = run_on(directory, lines_between(LARGEST_BEGIN, LARGEST_END),
+                  'printf "%s\\n%s\\n" "$largest_bytes" "$largest_file"\n')
+    size, name = said.split("\n")[:2]
     return int(size), name
+
+
+def bundle_of(directory: Path) -> int:
+    """Run the script's own line that weighs a lane's bundle."""
+    return int(run_on(directory, lines_between(WEIGHT_BEGIN, WEIGHT_END), 'echo "$bundle_bytes"\n'))
 
 
 def digits(text: str) -> str:
@@ -282,12 +302,121 @@ class TheWallNoBudgetMoves(unittest.TestCase):
             # The bundle leaves these two kinds out; an upload does not.
             (out / "civvis.wasm.br").write_bytes(b"c" * 6000)
             self.assertEqual(largest_of(out), (6000, "civvis.wasm.br"))
+            (out / "civvis.wasm").write_bytes(b"e" * 6500)
+            self.assertEqual(largest_of(out), (6500, "civvis.wasm"))
             (out / "assets" / "engine-deltas" / "one.bin.gz").write_bytes(b"d" * 7000)
             self.assertEqual(largest_of(out), (7000, "assets/engine-deltas/one.bin.gz"))
             (out / "assets" / "a picture of two.webp").write_bytes(b"w" * 8000)
             self.assertEqual(largest_of(out), (8000, "assets/a picture of two.webp"))
             (out / "total").write_bytes(b"t" * 9000)
             self.assertEqual(largest_of(out), (9000, "total"))
+
+    def test_the_engine_has_a_gzip_copy_that_is_the_engine_and_says_nothing_else(self):
+        """`_worker.js` serves it in the engine's place to what does not read
+        brotli, and it is all there is of the engine in a deployment that
+        cannot hold the file itself."""
+        import gzip
+        import tempfile
+        with tempfile.TemporaryDirectory() as made:
+            out = Path(made)
+            engine = bytes(range(256)) * 400 + b"\0asm the engine" * 300
+            (out / "civvis.wasm").write_bytes(engine)
+            run_on(out, lines_between(GZIP_BEGIN, GZIP_END))
+            copy = (out / "civvis.wasm.gz").read_bytes()
+            self.assertEqual(gzip.decompress(copy), engine)
+            self.assertLess(len(copy), len(engine))
+            # No name and no time in it, and compressed as hard as gzip goes:
+            # the same engine is the same copy whenever it is built.
+            self.assertEqual(copy[:4], b"\x1f\x8b\x08\x00")
+            self.assertEqual(copy[4:8], b"\0\0\0\0")
+            self.assertEqual(copy[8], 2)
+            (out / "civvis.wasm.gz").unlink()
+            run_on(out, lines_between(GZIP_BEGIN, GZIP_END))
+            self.assertEqual((out / "civvis.wasm.gz").read_bytes(), copy)
+            self.assertEqual((out / "civvis.wasm").read_bytes(), engine)
+            # A build again over a lane that has one writes the new engine's.
+            (out / "civvis.wasm").write_bytes(engine + b"more")
+            run_on(out, lines_between(GZIP_BEGIN, GZIP_END))
+            self.assertEqual(gzip.decompress((out / "civvis.wasm.gz").read_bytes()), engine + b"more")
+
+    def test_the_bundle_counts_the_engine_once_and_the_upload_counts_every_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as made:
+            out = Path(made)
+            for name, size in (("civvis.wasm", 1000), ("civvis.wasm.br", 300), ("civvis.wasm.gz", 400),
+                               ("index.html", 50), ("assets/app.js", 70), ("assets/app.js.br", 20),
+                               ("assets/openings/1.json.gz", 30), ("assets/openings/1.json.br", 25),
+                               ("assets/engine-deltas/a.bin.gz", 500)):
+                (out / name).parent.mkdir(parents=True, exist_ok=True)
+                (out / name).write_bytes(b"x" * size)
+            # The engine, the page, the script and the bank's file: not the
+            # copies of any of them, and not the engine's differences.
+            self.assertEqual(bundle_of(out), 1000 + 50 + 70 + 30)
+            # The engine has both copies, so it need not be uploaded
+            # (beta/upload_tree.py): the lane is held to what must be.
+            self.assertEqual(largest_of(out), (500, "assets/engine-deltas/a.bin.gz"))
+            (out / "assets/engine-deltas/a.bin.gz").unlink()
+            self.assertEqual(largest_of(out), (400, "civvis.wasm.gz"))
+            # With either copy missing the site could not serve the engine
+            # from copies, so the engine is uploaded and is held to the wall.
+            for missing in ("civvis.wasm.br", "civvis.wasm.gz"):
+                kept = (out / missing).read_bytes()
+                (out / missing).unlink()
+                self.assertEqual(largest_of(out), (1000, "civvis.wasm"), missing)
+                (out / missing).write_bytes(kept)
+            # Only the lane's own engine: a file of that name elsewhere in
+            # the lane is a file like any other.
+            (out / "home").mkdir()
+            (out / "home" / "civvis.wasm").write_bytes(b"x" * 900)
+            self.assertEqual(largest_of(out), (900, "home/civvis.wasm"))
+            (out / "home" / "civvis.wasm").unlink()
+            # And a lane without the engine is held to its larger copy.
+            (out / "civvis.wasm").unlink()
+            self.assertEqual(largest_of(out), (400, "civvis.wasm.gz"))
+
+    def test_an_engine_over_the_wall_does_not_fail_a_lane_that_has_its_copies(self):
+        """The whole of the script's lines, on a lane made for them: the
+        largest file found, then the wall and the budget."""
+        import tempfile
+        lines = (lines_between(LARGEST_BEGIN, LARGEST_END)
+                 + 'bundle_bytes=1000\n' + lines_between(BEGIN, END) + 'echo reached-the-end\n')
+        small = lines.replace("file_limit=26214400", "file_limit=5000")
+        self.assertNotEqual(small, lines)
+        with tempfile.TemporaryDirectory() as made:
+            out = Path(made)
+            (out / "civvis.wasm").write_bytes(b"e" * 6000)
+            (out / "civvis.wasm.br").write_bytes(b"c" * 1200)
+            (out / "index.html").write_bytes(b"p" * 400)
+
+            def ran():
+                return subprocess.run(
+                    ["bash", "-c", 'set -euo pipefail\nout="$1"\n' + small, "bash", str(out)],
+                    capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, check=False)
+
+            # One copy: the engine has to be uploaded, and cannot be.
+            refused = ran()
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("civvis.wasm is 6000 bytes, over the 5000 bytes that Cloudflare Pages takes in one file",
+                          digits(refused.stderr))
+            # Both: it stays home, and the lane publishes.
+            (out / "civvis.wasm.gz").write_bytes(b"c" * 2000)
+            passed = ran()
+            self.assertEqual((passed.returncode, passed.stderr), (0, ""))
+            self.assertIn("reached-the-end", passed.stdout)
+            self.assertNotIn("::warning title=A file is nearing", passed.stdout)
+            # Until a copy is itself too large to upload.
+            (out / "civvis.wasm.gz").write_bytes(b"c" * 5001)
+            refused = ran()
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("civvis.wasm.gz is 5001 bytes, over the 5000 bytes", digits(refused.stderr))
+
+    def test_the_copy_is_written_before_anything_is_weighed(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        self.assertLess(text.index(GZIP_END), text.index(WEIGHT_BEGIN))
+        self.assertLess(text.index(WEIGHT_END), text.index(LARGEST_BEGIN))
+        # And after the engine's address is settled: its copies are of the
+        # file as it is published.
+        self.assertLess(text.index('python3 "$repo_root/beta/cache_bust.py"'), text.index(GZIP_BEGIN))
 
     def test_the_script_looks_for_the_largest_file_before_it_weighs(self):
         text = SCRIPT.read_text(encoding="utf-8")

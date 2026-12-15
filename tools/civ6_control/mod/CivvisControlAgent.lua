@@ -6038,6 +6038,32 @@ local function chooseGovernment(player)
 	return ok and best.GovernmentType or nil;
 end
 
+-- BEGIN pantheon choice menu
+-- Base/Assets/UI/Choosers/PantheonChooser.lua:69-75 CanSelectBelief
+-- tests both lists by Index. Report only the occupied belief names. The
+-- choice needs neither a rival's identity nor a city we have not seen.
+function CivvisReligionState.takenPantheons(pantheon)
+	if pantheon ~= nil then return nil; end
+	return try(function()
+		local religion = Game.GetReligion();
+		if religion == nil then return nil; end
+		local taken = {};
+		for row in GameInfo.Beliefs() do
+			if row.BeliefClassType == "BELIEF_CLASS_PANTHEON" then
+				-- An unavailable API is not proof of a permanent claim.
+				if try(function() return religion:IsInSomePantheon(row.Index); end) == true
+					or try(function() return religion:IsInSomeReligion(row.Index); end) == true then
+					taken[#taken + 1] = row.BeliefType;
+				end
+			end
+		end
+		if #taken == 0 then return nil; end
+		table.sort(taken);
+		return taken;
+	end);
+end
+-- END pantheon choice menu
+
 local function choosePantheon(player, pid)
 	local religion = try(function() return player:GetReligion(); end);
 	if religion == nil then return nil; end
@@ -10792,9 +10818,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- field nil when this build cannot query a working deal.
 				tradeable_luxuries = theirLuxuries,
 				-- Imports can appear in our stock without being transferable.
-				-- Only read our column in the bridge's luxury purchase window
-				-- (LUXURY_BUY_CADENCE and LUXURY_BUY_PHASE in civvis_orders).
+				-- Read our column for the swap and the following turn's
+				-- surplus sale. A buyer need not have a luxury to barter.
 				our_tradeable_resources = try(function()
+					if turn % 6 == 5 and (frame or 0) == 0 and cfg.Hotseat ~= true then
+						return CivvisK.offerAmounts(player, pid, otherId, true);
+					end
 					if turn % 6 ~= 4 or theirLuxuries == nil or #theirLuxuries == 0 then return nil; end
 					return CivvisK.offerAmounts(player, pid, otherId, true);
 				end, nil),
@@ -11722,6 +11751,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		government = government,
 		used_governments = used_governments,
 		pantheon = pantheon,
+		taken_pantheons = CivvisReligionState.takenPantheons(pantheon),
 		founded_religion = founded_religion,
         -- ReligionScreen.lua:795 reads this exact CityManager identity. City IDs
         -- are player-local, so send coordinates for unambiguous remapping. The
@@ -14092,14 +14122,20 @@ CivvisTrade.onHoldExpired = function(screen, subject, dealUp)
 	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
 	if pid == nil or pid < 0 then return; end
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	trade.refuseInSession(pid, subject, session, turn, screen, dealUp);
+end;
+CivvisTrade.refuseInSession = function(pid, subject, session, turn, screen, dealUp)
+	local trade = CivvisTrade;
+	local wait = session.counter_wait;
 	local grace = tonumber(cfg.DealCounterRefuseGraceSeconds) or trade.COUNTER_REFUSE_GRACE_SECONDS;
 	wait.refused = { at = try(function() return CivvisClock.now(); end, nil) };
 	emit("deal_session", { turn = turn, target = subject, kind = session.kind,
 		session = session.sessionID or -1, phase = "refusing", screen = screen,
-		deal_up = dealUp, grace = grace });
+		deal_up = dealUp, grace = grace, unanswered = wait.silent });
 	-- Re-armed before the send, as `putQuestion` does: a close delivered
 	-- inside the send releases the hold, and that must be the last word.
 	pcall(function() LuaEvents.CivvisDealSession(subject, true, grace); end);
+	if trade.sessions[subject] ~= session then return; end
 	local sent = CivvisK.attempt(function()
 		DealManager.SendWorkingDeal(DealProposalAction.REJECTED, pid, subject);
 	end);
@@ -14107,10 +14143,66 @@ CivvisTrade.onHoldExpired = function(screen, subject, dealUp)
 		-- Nothing went out: hand the screen straight back to the closer.
 		wait.refused = nil;
 		wait.refuse_failed = true;
+		if wait.silent then session.counter_wait = nil; end
 		emit("deal_session", { turn = turn, target = subject, kind = session.kind,
 			session = session.sessionID or -1, phase = "refuse_failed" });
 		pcall(function() LuaEvents.CivvisDealSession(subject, true, 0); end);
 	end
+end;
+
+-- The original MAKE_DEAL session must still own the working deals. In 25
+-- freezes on Dec 14-15, withdrawing after session_closed opened a second
+-- session while the rival's counter was still pending in the first one.
+-- The deal view checks the session and pending deal before refusing an AI
+-- (Expansion2/UI/Replacements/DiplomacyDealView.lua, OnRefuseDeal).
+-- Leave enough time for a real answer. Of 513 answered peace requests in
+-- the same local sample, none accepted after three seconds.
+CivvisTrade.SILENT_PROPOSAL_SECONDS = 4;
+CivvisTrade.withdrawSilentProposal = function(subject, session)
+	if cfg.UnansweredProposalWithdraw ~= true or cfg.Hotseat == true
+			or (session.kind ~= "peace" and session.kind ~= "alliance")
+			or session.action ~= "PROPOSED" or not session.sent
+			or session.unasked or session.end_turn_hold_expired or session.refusal_dialogue
+			or session.counter_wait or session.peace_pending or session.peace_adjusted
+			or session.withdraw_attempted or type(session.sessionID) ~= "number"
+			or type(session.reply_at) ~= "number" then return false; end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" or not (now - session.reply_at >= CivvisTrade.SILENT_PROPOSAL_SECONDS)
+			or (session.withdraw_checked and now - session.withdraw_checked < 0.25) then
+		return false;
+	end
+	session.withdraw_checked = now;
+	local trade = CivvisTrade;
+	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	if type(pid) ~= "number" or pid < 0 or pid == subject or turn ~= session.turn
+			or try(function() return Players[subject]:IsHuman(); end, nil) ~= false then
+		return false;
+	end
+	local before = trade.dealState(pid, subject, session.sessionID);
+	local ready = before.session == session.sessionID and before.asked_open == true
+		and before.initiator == pid and before.pending == false
+		and (before.incoming or 0) > 0 and (before.outgoing or 0) > 0;
+	if ready and session.kind == "peace" then
+		ready = trade.peaceAtWar(pid, subject) == true;
+	elseif ready then
+		ready = try(function()
+			return Players[pid]:GetDiplomacy():GetAllianceType(subject);
+		end, nil) == -1;
+	end
+	if not session.withdraw_reported or ready then
+		session.withdraw_reported = true;
+		emit("deal_session", { turn = turn, target = subject, ask = session.kind,
+			phase = "withdraw_check", state = before, ready = ready,
+			waited = math.floor((now - session.reply_at) * 100 + 0.5) / 100 });
+	end
+	if not ready or trade.sessions[subject] ~= session then return false; end
+	-- Register before sending. A synchronous close or a late counter can
+	-- arrive inside SendWorkingDeal, just as for a refusal on the deal view.
+	session.withdraw_attempted = true;
+	session.counter_wait = { silent = true };
+	trade.refuseInSession(pid, subject, session, turn, "open_session", nil);
+	return true;
 end;
 -- Backstop for the close above: a declined session the game has closed
 -- without a `DiplomacySessionClosed` reaching us is settled from the tick,
@@ -14118,6 +14210,7 @@ end;
 CivvisTrade.settleRefused = function()
 	if cfg.DealCounterRefuse ~= true then return; end
 	for subject, session in pairs(CivvisTrade.sessions) do
+		if CivvisTrade.withdrawSilentProposal(subject, session) then return; end
 		local refused = session.counter_wait and session.counter_wait.refused;
 		if refused ~= nil and session.sessionID ~= nil and try(function()
 				return DiplomacyManager.IsSessionIDOpen(session.sessionID);
@@ -14219,7 +14312,7 @@ end;
 -- counts this turn's only). The release behind a session (#5309) stays the
 -- fallback for the popups no order of ours raises.
 CivvisTrade.SESSION_ORDER_KINDS = { peace = true, friendship = true, alliance = true,
-	sell = true, buy = true, deal = true, favor_market = true };
+	sell = true, buy = true, deal = true, favor_market = true, luxury_market = true };
 CivvisTrade.concertWaits = function(turn)
 	return try(function() return CivvisTrade.holdsEndTurn(turn); end, false) == true;
 end;
@@ -14271,10 +14364,18 @@ end;
 -- Quick Deals' quote-before-accept flow, using the same Firaxis MAKE_DEAL /
 -- EQUALIZE API (wltk's qd_offerautomator.lua, ContinueAIOfferFetch). Use the
 -- agent's session owner rather than borrowing the human popup's working deals.
-CivvisTrade.favorTerms = function(deal, pid, other, kind, quantity)
+CivvisTrade.spareLuxury = function(pid, row)
+	if row == nil or row.ResourceClassType ~= "RESOURCECLASS_LUXURY"
+			or CivvisK.resourcePromised(row.Index) then return false; end
+	local copies = Players[pid]:GetResources():GetResourceAmount(row.Index);
+	return type(copies) == "number" and copies >= 2 and copies < math.huge;
+end;
+
+CivvisTrade.marketTerms = function(deal, pid, other, market, quantity)
+	local kind, luxury = market.kind, market.luxury;
 	local owner = kind == "buy" and other or pid;
 	local payer = kind == "buy" and pid or other;
-	local favor, gold, gpt, total = 0, 0, 0, 0;
+	local offered, gold, gpt, total = 0, 0, 0, 0;
 	for item in deal:Items() do
 		local from, itemType = item:GetFromPlayerID(), item:GetType();
 		local amount, duration = item:GetAmount(), item:GetDuration();
@@ -14282,17 +14383,23 @@ CivvisTrade.favorTerms = function(deal, pid, other, kind, quantity)
 				or type(duration) ~= "number" or not (duration >= 0 and duration < math.huge) then
 			return nil;
 		end
-		if from == owner and itemType == DealItemTypes.FAVOR and duration == 0 then
-			favor = favor + amount;
+		if luxury and from == pid and itemType == DealItemTypes.RESOURCES and duration == 30
+				and item:GetValueType() == luxury.Index and amount == 1 then
+			offered = offered + 1;
+		elseif not luxury and from == owner and itemType == DealItemTypes.FAVOR and duration == 0 then
+			offered = offered + amount;
 		elseif from == payer and itemType == DealItemTypes.GOLD then
 			if duration == 0 then gold = gold + amount; else gpt = gpt + amount; end
-			total = total + amount * (duration == 0 and 1 or duration);
+			-- Use the ordinary resource sale's 25 turns of income for a
+			-- 30-turn contract. Favor keeps its actual-duration price.
+			if luxury and duration ~= 0 and duration ~= 30 then return nil; end
+			total = total + amount * (duration == 0 and 1 or (luxury and 25 or duration));
 		else
 			return nil;
 		end
 	end
-	if favor ~= quantity or not (total > 0 and total < math.huge) then return nil; end
-	return { target = other, amount = favor, gold = gold, gpt = gpt, total = total };
+	if offered ~= quantity or not (total > 0 and total < math.huge) then return nil; end
+	return { target = other, amount = offered, gold = gold, gpt = gpt, total = total };
 end;
 
 CivvisTrade.favorMarketLive = function(market)
@@ -14312,7 +14419,7 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 			and (action == DealProposalAction.ACCEPTED or action == DealProposalAction.ADJUSTED) then
 		terms = try(function()
 			local deal = DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
-			return trade.favorTerms(deal, pid, other, market.kind, pending.amount);
+			return trade.marketTerms(deal, pid, other, market, pending.amount);
 		end, nil);
 	end
 	local buying = market.kind == "buy";
@@ -14331,11 +14438,12 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 				if DealManager.HasPendingDeal(pid, other) then return false; end
 				DealManager.CopyIncomingToOutgoingWorkingDeal(pid, other);
 				local outgoing = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
-				local current = trade.favorTerms(outgoing, pid, other, market.kind, pending.amount);
+				local current = trade.marketTerms(outgoing, pid, other, market, pending.amount);
 				if current == nil or current.total ~= terms.total or current.gold ~= terms.gold
 						or current.gpt ~= terms.gpt or not DealManager.AreWorkingDealsEqual(pid, other) then
 					return false;
 				end
+				if market.luxury and not trade.spareLuxury(pid, market.luxury) then return false; end
 				DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, pid, other);
 				return true;
 			end, false);
@@ -14349,12 +14457,14 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 			market.best = terms;
 		end
 	end
-	emit("favor_market_quote", { turn = market.turn, target = other, direction = market.kind,
+	local resource = market.luxury and market.luxury.ResourceType;
+	emit(resource and "luxury_market_quote" or "favor_market_quote", {
+		turn = market.turn, target = other, direction = market.kind, resource = resource,
 		amount = pending.amount, gold = terms and terms.gold, gold_per_turn = terms and terms.gpt,
 		total = terms and terms.total, limit = limit, qualified = good, commit = pending.commit, sent = sent });
 	if sent then
 		emit("deal_closed", { turn = market.turn, from = other, direction = market.kind,
-			gave = "FAVOR=" .. tostring(pending.amount), sent = true,
+			gave = resource and (resource .. "=1x30") or ("FAVOR=" .. tostring(pending.amount)), sent = true,
 			gold = not buying and terms.gold or 0, gold_per_turn = not buying and terms.gpt or 0,
 			worth = not buying and terms.total or 0, pay = buying and terms.total or 0,
 			want = buying and "FAVOR" or nil, market = true });
@@ -14368,7 +14478,8 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 	local trade, pid, turn = CivvisTrade, market.pid, market.turn;
 	local rival, diplomacy = Players[other], Players[pid]:GetDiplomacy();
 	local retry = cfg.TradeRetryTurns or 3;
-	local probeAsked = trade.favorProbeAsked or {};
+	local probeKey = market.luxury and "luxuryProbeAsked" or "favorProbeAsked";
+	local probeAsked = trade[probeKey] or {};
 	if rival == nil or not rival:IsMajor() or not rival:IsAlive()
 			or rival:IsHuman() or not diplomacy:HasMet(other) or diplomacy:IsAtWarWith(other)
 			or (cfg.Hotseat == true and trade.seatKind(other) ~= "ai")
@@ -14384,15 +14495,29 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
 	if deal == nil then return false; end
 	local buying = market.kind == "buy";
-	local item = deal:AddItemOfType(DealItemTypes.FAVOR, buying and other or pid);
-	if item == nil then return false; end
-	item:SetDuration(0);
 	local amount = commit and market.best.amount or market.amount;
-	local maximum = item:GetMaxAmount();
-	if type(maximum) ~= "number" or not (maximum >= 10 and maximum < math.huge) then return false; end
-	if buying and not commit then amount = math.min(amount, math.floor(maximum)); end
-	if amount > maximum then return false; end
-	item:SetAmount(amount);
+	local item;
+	if market.luxury then
+		-- Expansion2/UI/Replacements/DiplomacyDealView.lua:1304-1341
+		-- OnClickAvailableResource. Recheck availability on the final ask.
+		if not trade.spareLuxury(pid, market.luxury) then return false; end
+		local available = CivvisK.offerAmounts(Players[pid], pid, other, true);
+		if not available or (available[market.luxury.ResourceType] or 0) < 1 then return false; end
+		item = deal:AddItemOfType(DealItemTypes.RESOURCES, pid);
+		if item == nil then return false; end
+		item:SetValueType(market.luxury.Index);
+		item:SetAmount(1);
+		item:SetDuration(30);
+	else
+		item = deal:AddItemOfType(DealItemTypes.FAVOR, buying and other or pid);
+		if item == nil then return false; end
+		item:SetDuration(0);
+		local maximum = item:GetMaxAmount();
+		if type(maximum) ~= "number" or not (maximum >= 10 and maximum < math.huge) then return false; end
+		if buying and not commit then amount = math.min(amount, math.floor(maximum)); end
+		if amount > maximum then return false; end
+		item:SetAmount(amount);
+	end
 	deal:Validate();
 	if item:GetAmount() ~= amount or not item:IsValid() or not deal:IsValid() then return false; end
 	trade.pending[other] = { market = market, turn = turn, direction = market.kind,
@@ -14402,7 +14527,7 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 	else
 		-- A price check is not an ordinary trade attempt. It must not
 		-- put every queried rival on cooldown for luxury or resource deals.
-		trade.favorProbeAsked = probeAsked;
+		trade[probeKey] = probeAsked;
 		probeAsked[other] = turn;
 	end
 	return trade.ask(pid, other, "EQUALIZE", market.kind, turn) == "session";
@@ -14452,10 +14577,10 @@ CivvisTrade.favorMarketTick = function()
 	market.draft = nil;
 end;
 
-CivvisTrade.favorMarketStart = function(pid, turn, kind, first, others, amount, limit)
+CivvisTrade.favorMarketStart = function(pid, turn, kind, first, others, amount, limit, luxury)
 	local trade = CivvisTrade;
 	if cfg.DealSessions == false or cfg.DealSessions == "peace" or trade.disabled
-			or DealItemTypes.FAVOR == nil then return nil; end -- Single-rival fallback.
+			or (not luxury and DealItemTypes.FAVOR == nil) then return nil; end -- Single-rival fallback.
 	local now = try(function() return CivvisClock.now(); end, nil);
 	if type(now) ~= "number" then return nil; end
 	if trade.favorMarket ~= nil or next(trade.sessions) ~= nil or trade.turnHold ~= nil then return false; end
@@ -14467,9 +14592,9 @@ CivvisTrade.favorMarketStart = function(pid, turn, kind, first, others, amount, 
 			seen[id], targets[#targets + 1] = true, id;
 		end
 	end
-	if #targets < 2 then return nil; end
+	if not luxury and #targets < 2 then return nil; end
 	trade.favorMarket = { pid = pid, turn = turn, kind = kind, amount = amount, limit = limit,
-		targets = targets, index = 1, until_at = now + 6 };
+		targets = targets, index = 1, until_at = now + 6, luxury = luxury };
 	return true;
 end;
 
@@ -15062,6 +15187,17 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	-- it is refused the way DiplomacyDealView.lua OnRefuseDeal does
 	-- (SendWorkingDeal REJECTED, then CloseSession).
 	if session.counter_wait ~= nil then
+		-- A withdrawal can echo the old decision or its own REJECTED.
+		-- Only a distinct counter may need an answer. Never submit a late
+		-- acceptance after abandoning the question.
+		if session.counter_wait.silent then
+			if session.counter_wait.answering or (kVariants.DealAction ~= DealProposalAction.ADJUSTED
+					and kVariants.DealAction ~= DealProposalAction.PROPOSED) then return; end
+			local live = trade.dealState(pid, other, sessionID);
+			if live.session ~= sessionID or live.asked_open ~= true or live.initiator ~= pid
+					or live.pending ~= false or trade.sessions[other] ~= session then return; end
+			session.counter_wait.answering = true;
+		end
 		if session.counter_wait.resource_cash and session.counter_wait.answering then return; end
 		local afterRefusal = session.counter_wait.refused ~= nil;
 		if afterRefusal and try(function()
@@ -15103,7 +15239,9 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			statement = try(function()
 				return DiplomacyManager.GetKeyName(kVariants.StatementSubType);
 			end, nil) });
-		CivvisTrade.close(pid, other, "counter_answered");
+		if trade.sessions[other] == session then
+			CivvisTrade.close(pid, other, "counter_answered");
+		end
 		return;
 	end
 	local dealAction = kVariants.DealAction;
@@ -18779,6 +18917,17 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- Nothing here may claim more than "asked": the close is the handler's,
 	-- and the enacted trade shows in the next export as gold up and the
 	-- stock or favor down.
+	if kind == "luxury_market" then
+		local name, others = string.match(verb, "^(RESOURCE_[%w_]+);([%d,]*)$");
+		local row = name and try(function() return GameInfo.Resources[name]; end, nil);
+		if cfg.Hotseat == true or subject < 0 or subject == pid
+				or not (x and x > 0 and x < math.huge) or not row
+				or not try(function() return CivvisTrade.spareLuxury(pid, row); end, false) then
+			return false, "luxury_market_invalid";
+		end
+		local started = CivvisTrade.favorMarketStart(pid, turn, "sell", subject, others, 1, x, row);
+		return started == true, started and "luxury_market_started" or "luxury_market_unavailable";
+	end
 	if kind == "favor_market" then
 		local direction, amount, others = string.match(verb, "^(%a+):FAVOR=(%d+);([%d,]+)$");
 		amount = tonumber(amount);

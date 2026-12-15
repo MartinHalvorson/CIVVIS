@@ -153,6 +153,18 @@
   html.lean-fx .notice.blocking { animation: none; }
   html.lean-fx .turn-gauge,
   html.lean-fx #playerhud .ribbon-stat { transition: none; }
+  /* Slow CPUs/GPUs also skip Blink's complex HarfBuzz shaping override, dead-row
+     CSS filter layers, wide overlay drop shadows over the live map, and infinite
+     handoff backdrop animations. */
+  html.lean-fx body { text-rendering: optimizeSpeed; font-kerning: none; }
+  html.lean-fx .diplomacy-card.dead { filter: none; }
+  html.lean-fx #playerhud, html.lean-fx #victoryhud,
+  html.lean-fx .minimap-frame, html.lean-fx #map-controls-dock,
+  html.lean-fx #buildmark { box-shadow: none; }
+  html.lean-fx #buildmark { contain: layout style; }
+  html.lean-fx #world-transition::before,
+  html.lean-fx .world-transition-mark::before,
+  html.lean-fx .world-transition-mark::after { animation: none; }
   /* A supervised restart crosses a process boundary, so the old page and its
      replacement both show this same veil until the replacement has painted
      one complete world frame. Ordinary page loads render the interface

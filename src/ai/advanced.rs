@@ -26,6 +26,7 @@ use std::sync::Arc;
 mod acropolis_before_the_deterrent;
 /// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
 mod adaptive_and_diplomat_monuments;
+mod adaptive_early_victory;
 mod adopted_faith_sanctuary;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
@@ -5518,6 +5519,14 @@ pub struct AdvancedAi {
     /// post-Prophet Holy Site discipline on adaptive seats. See
     /// `advanced/adaptive_and_diplomat_monuments.rs`.
     adaptive_and_diplomat_monuments: bool,
+    /// Choose a race while the opening can still earn a Prophet or Congress
+    /// points. See `advanced/adaptive_early_victory.rs`. Off by default.
+    adaptive_early_victory: bool,
+    /// Opt-in gene `amphibious-siege-train-3`: ocean-scale amphibious siege
+    /// crossings for inland overseas capitals and owned coastal shores
+    /// (superset of `amphibious-siege-train-2`). See
+    /// `advanced/amphibious_siege_train_3.rs`. Off by default.
+    amphibious_siege_train_3: bool,
     /// Opt-in gene `army-edge-raids-the-neighbour`: at 1.5 times a
     /// neighbour's steady power the bounded raid opens on any lane, with no
     /// capture forecast, no score veto and a smaller prize. See
@@ -10156,6 +10165,12 @@ pub struct AdvancedAi {
     /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`. Opt-in.
     outgrown_hold_lets_the_first_campus_through: bool,
     // ---- append: p-r ------------------------------------------------
+    /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
+    /// Plaza chain through Royal Society for Science-committed seats, reserves
+    /// Builder `ContributeProject` for Space Race launches and Laser Stations,
+    /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
+    /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
+    royal_society_feeds_the_launch: bool,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -13308,6 +13323,10 @@ mod rival_launch_outranks_the_army_upgrade;
 /// `rocketry-before-the-landing`: see
 /// `advanced/rocketry_before_the_landing.rs`.
 mod rocketry_before_the_landing;
+/// `royal-society-feeds-the-launch`: Royal Society and Builder project rushing
+/// for Space Race launches and Laser Stations. See
+/// `advanced/royal_society_feeds_the_launch.rs`.
+mod royal_society_feeds_the_launch;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
 /// `stacked-great-people-step-apart`: see
@@ -14153,6 +14172,10 @@ mod wounded_walks_home_to_heal;
 /// `amphibious-siege-train`: a water-locked siege objective's guns and
 /// escorts cross as one group. See `advanced/amphibious_siege_train.rs`.
 mod amphibious_siege_train;
+/// `amphibious-siege-train-3`: ocean-scale amphibious siege crossings for
+/// inland overseas capitals and owned coastal shores. See
+/// `advanced/amphibious_siege_train_3.rs`.
+mod amphibious_siege_train_3;
 /// `anvil-garrisons-its-melee`: an unwalled city's Anvil garrisons its
 /// strongest melee soldier. See `advanced/anvil_garrisons_its_melee.rs`.
 mod anvil_garrisons_its_melee;
@@ -29940,6 +29963,7 @@ impl AdvancedAi {
         // turn number or the acting civilization.
         self.journal().begin_turn(g.turn, pid);
         self.release_disabled_target(g);
+        self.choose_early_victory(g, pid);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
         // the board as the frame opens and from the frame's own declarations
         // as it closes. See `advanced/unchosen_war_peace.rs`.
@@ -30577,6 +30601,10 @@ impl AdvancedAi {
             // or Temple, before the general purchase pass. Exact no-op while
             // the gene is off. See `advanced/culture_faith_sources.rs`.
             self.buy_culture_shrine(g, pid, &plan);
+            // `royal-society-feeds-the-launch`: surplus-Gold launch Builders
+            // near the Spaceport once Royal Society stands. Exact no-op while
+            // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
+            self.buy_royal_society_builder(g, pid, &plan);
         }
         if self.victory_planning && !emergency_city_defense && !surprise_defense_purchase {
             self.advanced_gold_spending(g, pid, &plan);

@@ -3208,10 +3208,13 @@ deployment genome, each gene at its ledger default read from the registry
 (`faithful_genome`), not from the table `--live-genome` rewrites, and built by a
 constructor that takes no genome (`faithful_rival_seat`): nothing an arm drew
 reaches the opposition. Each chair's lane is hashed from (seed, chair) over
-`LIVE_IMMORTAL_LANES` — **science 9 : culture 6 : religious 4 : own choice 2**,
-what beat the live Lv 7 seat (technology 9, culture 6, religious 4 of 19 rival
-wins) — so a short batch already plays the census and the chairs of one game
-split. An own-choice chair is not retargeted. Rows say `rival_mix:
+`LIVE_IMMORTAL_LANES` — **science 390 : culture 59 : religious 6 : own choice
+50**, what beats the live seat on the six-player Small Deity games with every
+victory on (technology 390, culture 59, religious 6 of 455 rival wins,
+2026-11-20..12-11; re-fit 2026-12-15 from the first fit's 9 : 6 : 4 : 2 of 19
+Immortal Tiny wins, whose religion chairs won the proxy by religion in 6-9 of
+30 games against live Deity's 1%) — so a short batch already plays the census
+and the chairs of one game split. An own-choice chair is not retargeted. Rows say `rival_mix:
 "firaxis-faithful"` and `rival_target` (`own-choice` for an untargeted chair);
 the header says `rivals: "firaxis-faithful"`, so `tools/genes.py` records it
 and `--analyze` refuses to merge it with a `firaxis-mix` source.

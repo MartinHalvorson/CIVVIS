@@ -187,6 +187,14 @@ static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new()
 /// chairs and field seats keep every one. Without the flag nothing changes.
 static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
+/// ⭐ `--no-host-join` (2026-12-15): the probe escape from the live host's
+/// World Congress join (`Game::congress_host_joiners`). Without the flag
+/// every seat our strategies play has its ballots moved onto the side the
+/// other cast votes carry, as the live host does; with it no seat does, which
+/// is how a probe prices the join. A process-wide switch like
+/// [`VIEW_YIELDS`]: a screen runs without it.
+static HOST_JOIN_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
 /// Switch off the host-only genes one measured seat withholds under
 /// `--host-only-p` and return their tags. The draw is the seat's own, from the
 /// game's seed and the seat's major index, apart from its genome draw.
@@ -1054,19 +1062,29 @@ const FAITHFUL_KIND: &str = "firaxis-faithful";
 /// chairs.
 const OLDGUARD_KIND: &str = "oldguard";
 
-/// ⭐ THE LANES A `firaxis-faithful` CHAIR PURSUES, weighted by what beat the
-/// live Lv 7 seat: the 53 Immortal Pericles seats of 2026-10-30 (12:26Z on)
-/// finished 19 games to a rival — technology 9, culture 6, religious 4,
-/// diplomatic 0 (`summary.json` `outcome.victory_type` under
-/// `~/civvis-civ6-runs/control/`). `None` is an untargeted chair: no
-/// `retarget`, so the deployment genome picks its own lane as a `random`
-/// rival does. A named constant so it can be re-fit as the six-player Small
-/// corpus accumulates.
+/// ⭐ THE LANES A `firaxis-faithful` CHAIR PURSUES, weighted by what beats the
+/// live seat. Re-fit 2026-12-15 to the six-player Small Deity corpus, the
+/// live lane's own shape: of the 639 games with every victory on that
+/// finished from 2026-11-20 (`civvis_ladder.jsonl`), a rival won 455 —
+/// technology 390, culture 59, religious 6, diplomatic 0. `None` is an
+/// untargeted chair: no `retarget`, so the deployment genome picks its own
+/// lane as a `random` rival does; it keeps the tenth of the draw it had.
+///
+/// Why re-fit: the first fit (2026-10-30, 53 Immortal Pericles seats on
+/// four-player Tiny maps: technology 9, culture 6, religious 4 of 19 rival
+/// wins) sent a fifth of the chairs down the religion lane, and on the
+/// calibrated Deity proxy those chairs won by religion in 6 to 9 of 30 games
+/// where live Deity rivals do in 1% (6 of 639). A Religion chair is our own
+/// religion strategy, which converts founders the live AIs keep: live rival
+/// founders hold their own faith in 75% of the games past turn 120 (210 of
+/// 279, 117 logs of 2026-12) and one faith never held every rival met (0 of
+/// 117), where the proxy's held all five in 7 of 30.
+/// A named constant so it can be re-fit as the corpus accumulates.
 const LIVE_IMMORTAL_LANES: [(Option<VictoryTarget>, u64); 4] = [
-    (Some(VictoryTarget::Science), 9),
-    (Some(VictoryTarget::Culture), 6),
-    (Some(VictoryTarget::Religion), 4),
-    (None, 2),
+    (Some(VictoryTarget::Science), 390),
+    (Some(VictoryTarget::Culture), 59),
+    (Some(VictoryTarget::Religion), 6),
+    (None, 50),
 ];
 
 /// Salt for [`faithful_lane`]'s hash, so it shares no stream with
@@ -1696,6 +1714,19 @@ struct Row {
     /// Our cities whose MAJORITY religion is somebody else's faith.
     #[serde(default)]
     foreign_faith_cities: usize,
+    /// Religions founded in the world by the end, ours included, and the
+    /// most living majors other than this seat that follow one religion in
+    /// a majority of their cities. A Religious victory needs every other
+    /// major converted, so a world of one or two faiths is a short race.
+    /// Live Deity games of 2026-12 end with 2.9 founded (2.4 by rivals) and
+    /// a largest bloc of 1.8 of the 3.1 rivals met (117 logs past turn 120);
+    /// the calibrated Deity proxy's rivals won by religion 3-9 times in 30
+    /// games where live Deity rivals do in 1.5% (2026-12-15), and these say
+    /// whether its rivals found too few faiths to block each other.
+    #[serde(default)]
+    religions_founded: usize,
+    #[serde(default)]
+    rival_majority_bloc: usize,
     /// Faith still in the bank at the end. A seat losing the conversion race
     /// with a thousand faith unspent is a spending defect, not a race it could
     /// not have run.
@@ -3351,6 +3382,16 @@ fn play_game_with_target(
     // since the competitions landed, off by default and waiting for an
     // instrument that could price it.
     world.native_competitions = profile.native_competitions;
+    // ⭐ The live host's World Congress join (`Game::congress_host_joiners`):
+    // live, every seat our strategies play has its ballots moved onto the
+    // side the rivals' cast votes carry (`CivvisWcJoinCast`, `DvJoinCast`).
+    // The seats here that are ours are the majors outside the rival chairs.
+    // `--no-host-join` leaves it empty.
+    if HOST_JOIN_OFF.get().is_none() {
+        world.congress_host_joiners = (0..profile.players)
+            .filter(|&index| rival_chair(index).is_none())
+            .collect();
+    }
     // Test scaffolding: see `test_setup`. Nothing outside tests.
     test_setup(&mut world);
     let pinned = pinned_seats(profile.players, game, &profile.field);
@@ -3862,6 +3903,24 @@ fn row_for_seat(
         cpu_secs: None,
         founded_religion: religion.is_some(),
         foreign_faith_cities,
+        religions_founded: game
+            .players
+            .iter()
+            .filter(|p| !p.is_minor && !p.is_barbarian && p.religion.is_some())
+            .count(),
+        rival_majority_bloc: {
+            let mut blocs: BTreeMap<&str, usize> = BTreeMap::new();
+            for other in game
+                .players
+                .iter()
+                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+            {
+                if let Some(faith) = game.majority_religion_of(other.id) {
+                    *blocs.entry(faith).or_insert(0) += 1;
+                }
+            }
+            blocs.values().copied().max().unwrap_or(0)
+        },
         faith: game.players[seat].faith,
         inquisition: game.players[seat]
             .counters
@@ -7622,8 +7681,8 @@ fn rivals_line(header: &Header) -> String {
     if header.rivals == FAITHFUL_KIND {
         return format!(
             "rivals: ⭐ {} — {} per game play the deployment genome, each on a lane drawn \
-             per chair from the live Immortal census (science 9 : culture 6 : religious 4 : \
-             own choice 2); those seats are not measured · handicap: {} · calibration: {}",
+             per chair from the live Deity census (science 390 : culture 59 : religious 6 : \
+             own choice 50); those seats are not measured · handicap: {} · calibration: {}",
             header.rivals,
             match header.rival_chairs {
                 0 | 1 => "one chair".to_string(),
@@ -8404,7 +8463,7 @@ fn usage() -> ! {
          random genome, in turn — that is not measured\n       \
          the faithful field: [--rivals firaxis-faithful] seats the deployment genome in EVERY rival chair \
          (no rotation), built from the ledger alone so no arm's draw or --live-genome reaches it, each chair \
-         on a lane hashed from (seed, chair) over science 9 : culture 6 : religious 4 : own choice 2; the live \
+         on a lane hashed from (seed, chair) over science 390 : culture 59 : religious 6 : own choice 50; the live \
          shape since 2026-10-31 is the screen's own default board (6p 74x46 continents, 9 city-states = Small), \
          so add only --difficulty immortal|deity --handicap rivals --rival-chairs 5 \
          (the Lv 7 corpus of 2026-10-30 was 4p Tiny: --players 4 --width 60 --height 38 --city-states 6 --map pangaea)\n       \
@@ -8659,6 +8718,10 @@ fn main() {
     let city_states = number(&args, "--city-states", SCREEN_CITY_STATES as i64).max(0) as usize;
     let jobs = number(&args, "--jobs", civvis::parallel::default_jobs() as i64).max(1) as usize;
     let quiet = present(&args, "--quiet");
+    // See `HOST_JOIN_OFF`.
+    if present(&args, "--no-host-join") {
+        let _ = HOST_JOIN_OFF.set(());
+    }
     // See `VIEW_YIELDS`. The audit wins when both are given: it is the one
     // that can fail.
     if present(&args, "--audit-kept-yields") {
@@ -9943,6 +10006,8 @@ mod tests {
             cpu_secs: None,
             founded_religion: false,
             foreign_faith_cities: 0,
+            religions_founded: 0,
+            rival_majority_bloc: 0,
             faith: 0.0,
             inquisition: false,
             techs: 0,
@@ -12121,7 +12186,12 @@ mod tests {
                 .collect();
             assert!(window.len() >= 3, "seeds {start}..+24 drew {window:?}");
         }
-        let all_one_lane = (0u64..200)
+        // The chairs of one game draw independently: five chairs share one
+        // lane about as often as the weights' fifth powers say (27% with the
+        // Science lane at 390 of 505), not in the blocks a per-game draw
+        // would give.
+        let games = 2_000u64;
+        let all_one_lane = (0..games)
             .filter(|&seed| {
                 (0..5)
                     .map(|chair| faithful_lane(seed, chair))
@@ -12130,9 +12200,14 @@ mod tests {
                     .all(|pair| pair[0] == pair[1])
             })
             .count();
+        let expected: f64 = LIVE_IMMORTAL_LANES
+            .iter()
+            .map(|(_, weight)| (*weight as f64 / total as f64).powi(5))
+            .sum();
+        let share = all_one_lane as f64 / games as f64;
         assert!(
-            all_one_lane < 10,
-            "{all_one_lane} of 200 games gave every chair one lane"
+            (share - expected).abs() < 0.04,
+            "{all_one_lane} of {games} games gave every chair one lane, against {expected:.3}"
         );
         // The seat retargets at its lane, and an own-choice chair at nothing.
         let genes = gene_table();

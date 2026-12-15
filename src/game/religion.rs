@@ -148,42 +148,161 @@ impl Game {
         if pop == 0 || total <= f64::EPSILON {
             return 0;
         }
+        let pop_f = pop as f64;
         let atheist = city.atheist_pressure.max(0.0);
-        let rows = || {
-            city.pressure
-                .iter()
-                .filter(|(_, pressure)| **pressure > 0.0)
-                .map(|(name, pressure)| (Some(name.as_str()), *pressure))
-                .chain((atheist > 0.0).then_some((None, atheist)))
-                .enumerate()
-        };
-        let quota = |pressure: f64| {
-            let quota = pop as f64 * pressure / total;
-            (quota.floor(), quota - quota.floor())
-        };
+        // Most cities hold 1-4 active faith rows; collect `(pressure, part)`
+        // in one pass into a stack buffer so we never walk `city.pressure`
+        // twice or recompute `pop * pressure / total` and `.floor()`.
+        let mut stack = [(0.0f64, 0.0f64); 16];
+        let mut overflow: Vec<(f64, f64)> = Vec::new();
+        let mut count = 0usize;
         let mut seated = 0.0;
         let mut target = None;
-        for (index, (name, pressure)) in rows() {
-            let (whole, part) = quota(pressure);
-            seated += whole;
-            if name == row {
-                target = Some((index, pressure, whole, part));
+        for (name, &pressure) in &city.pressure {
+            if pressure <= 0.0 {
+                continue;
             }
+            let quota = pop_f * pressure / total;
+            let whole = quota.floor();
+            let part = quota - whole;
+            seated += whole;
+            if row == Some(name.as_str()) {
+                target = Some((count, pressure, whole, part));
+            }
+            if count < stack.len() {
+                stack[count] = (pressure, part);
+            } else {
+                if overflow.is_empty() {
+                    overflow.extend_from_slice(&stack);
+                }
+                overflow.push((pressure, part));
+            }
+            count += 1;
+        }
+        if atheist > 0.0 {
+            let quota = pop_f * atheist / total;
+            let whole = quota.floor();
+            let part = quota - whole;
+            seated += whole;
+            if row.is_none() {
+                target = Some((count, atheist, whole, part));
+            }
+            if count < stack.len() {
+                stack[count] = (atheist, part);
+            } else {
+                if overflow.is_empty() {
+                    overflow.extend_from_slice(&stack);
+                }
+                overflow.push((atheist, part));
+            }
+            count += 1;
         }
         let Some((index, pressure, whole, part)) = target else {
             return 0;
         };
-        let left = pop as f64 - seated;
-        let ahead = rows()
-            .filter(|(other, (_, other_pressure))| {
-                let (_, other_part) = quota(*other_pressure);
-                other_part > part
+        let left = pop_f - seated;
+        let entries: &[(f64, f64)] = if overflow.is_empty() {
+            &stack[..count]
+        } else {
+            &overflow
+        };
+        let mut ahead = 0usize;
+        for (other, &(other_pressure, other_part)) in entries.iter().enumerate() {
+            if other_part > part
+                || (other_part == part
+                    && (other_pressure > pressure || (other_pressure == pressure && other < index)))
+            {
+                ahead += 1;
+            }
+        }
+        (whole + f64::from((ahead as f64) < left)) as i32
+    }
+
+    /// Compute follower counts for both `best_row` and (when `need_atheist` is
+    /// set) the religionless row in a single pass over `city.pressure`.
+    fn city_majority_and_atheist_followers(
+        city: &City,
+        best_row: &str,
+        total: f64,
+        pop: i32,
+        need_atheist: bool,
+    ) -> (i32, i32) {
+        let pop_f = pop as f64;
+        let atheist = city.atheist_pressure.max(0.0);
+        let mut stack = [(0.0f64, 0.0f64); 16];
+        let mut overflow: Vec<(f64, f64)> = Vec::new();
+        let mut count = 0usize;
+        let mut seated = 0.0;
+        let mut best_target = None;
+        let mut atheist_target = None;
+        for (name, &pressure) in &city.pressure {
+            if pressure <= 0.0 {
+                continue;
+            }
+            let quota = pop_f * pressure / total;
+            let whole = quota.floor();
+            let part = quota - whole;
+            seated += whole;
+            if name.as_str() == best_row {
+                best_target = Some((count, pressure, whole, part));
+            }
+            if count < stack.len() {
+                stack[count] = (pressure, part);
+            } else {
+                if overflow.is_empty() {
+                    overflow.extend_from_slice(&stack);
+                }
+                overflow.push((pressure, part));
+            }
+            count += 1;
+        }
+        if atheist > 0.0 {
+            let quota = pop_f * atheist / total;
+            let whole = quota.floor();
+            let part = quota - whole;
+            seated += whole;
+            if need_atheist {
+                atheist_target = Some((count, atheist, whole, part));
+            }
+            if count < stack.len() {
+                stack[count] = (atheist, part);
+            } else {
+                if overflow.is_empty() {
+                    overflow.extend_from_slice(&stack);
+                }
+                overflow.push((atheist, part));
+            }
+            count += 1;
+        }
+        let left = pop_f - seated;
+        let entries: &[(f64, f64)] = if overflow.is_empty() {
+            &stack[..count]
+        } else {
+            &overflow
+        };
+        let seat = |target: Option<(usize, f64, f64, f64)>| -> i32 {
+            let Some((index, pressure, whole, part)) = target else {
+                return 0;
+            };
+            let mut ahead = 0usize;
+            for (other, &(other_pressure, other_part)) in entries.iter().enumerate() {
+                if other_part > part
                     || (other_part == part
-                        && (*other_pressure > pressure
-                            || (*other_pressure == pressure && *other < index)))
-            })
-            .count() as f64;
-        (whole + f64::from(ahead < left)) as i32
+                        && (other_pressure > pressure
+                            || (other_pressure == pressure && other < index)))
+                {
+                    ahead += 1;
+                }
+            }
+            (whole + f64::from((ahead as f64) < left)) as i32
+        };
+        let best_followers = seat(best_target);
+        let atheist_followers = if need_atheist && best_followers * 2 == pop {
+            seat(atheist_target)
+        } else {
+            0
+        };
+        (best_followers, atheist_followers)
     }
 
     /// A city's majority religion: the faith with the most followers, when
@@ -208,7 +327,8 @@ impl Game {
         if city.pressure.is_empty() {
             return None;
         }
-        let (name, pressure, pressure_sum) = if city.pressure.len() == 1 {
+        let single_faith = city.pressure.len() == 1;
+        let (name, pressure, pressure_sum) = if single_faith {
             let (name, &value) = city.pressure.first_key_value()?;
             if value <= 0.0 {
                 return None;
@@ -233,7 +353,8 @@ impl Game {
             let (name, pressure) = best?;
             (name, pressure, pressure_sum)
         };
-        let total = pressure_sum + city.atheist_pressure.max(0.0);
+        let atheist = city.atheist_pressure.max(0.0);
+        let total = pressure_sum + atheist;
         if total <= f64::EPSILON {
             return None;
         }
@@ -245,19 +366,57 @@ impl Game {
         // The whole part of the quota settles most cities without seating
         // anyone: already past half, exactly half without being out-pressed
         // by atheist pressure, or unable to reach half with one more.
-        let whole = (pop as f64 * pressure / total).floor() as i32;
+        let pop_f = pop as f64;
+        let quota = pop_f * pressure / total;
+        let whole_f = quota.floor();
+        let whole = whole_f as i32;
         if whole * 2 > pop || (whole * 2 == pop && city.atheist_pressure <= pressure) {
             return Some(name);
         }
         if (whole + 1) * 2 < pop {
             return None;
         }
-        let followers = self.city_row_followers_with_total(city, Some(name), total);
+        if single_faith {
+            // Only two rows compete: index 0 = (Some(name), pressure) and
+            // index 1 = (None, atheist). Compute both follower counts inline
+            // with identical IEEE-754 operations and zero map re-traversal.
+            let part = quota - whole_f;
+            let (followers, atheist_followers) = if atheist > 0.0 {
+                let qa = pop_f * atheist / total;
+                let wa = qa.floor();
+                let pa = qa - wa;
+                let left = pop_f - (whole_f + wa);
+                let ahead_faith = if pa > part || (pa == part && atheist > pressure) {
+                    1.0
+                } else {
+                    0.0
+                };
+                let faith = (whole_f + f64::from(ahead_faith < left)) as i32;
+                let ahead_atheist = if part > pa || (part == pa && pressure >= atheist) {
+                    1.0
+                } else {
+                    0.0
+                };
+                let ath = (wa + f64::from(ahead_atheist < left)) as i32;
+                (faith, ath)
+            } else {
+                let left = pop_f - whole_f;
+                ((whole_f + f64::from(0.0 < left)) as i32, 0)
+            };
+            if followers * 2 > pop {
+                return Some(name);
+            }
+            let tied_and_out_pressed =
+                city.atheist_pressure > pressure && atheist_followers == followers;
+            return (followers * 2 == pop && !tied_and_out_pressed).then_some(name);
+        }
+        let need_atheist = city.atheist_pressure > pressure;
+        let (followers, atheist_followers) =
+            Self::city_majority_and_atheist_followers(city, name, total, pop, need_atheist);
         if followers * 2 > pop {
             return Some(name);
         }
-        let tied_and_out_pressed = city.atheist_pressure > pressure
-            && self.city_row_followers_with_total(city, None, total) == followers;
+        let tied_and_out_pressed = need_atheist && atheist_followers == followers;
         (followers * 2 == pop && !tied_and_out_pressed).then_some(name)
     }
 
@@ -269,6 +428,38 @@ impl Game {
             .map(|p| p.id)
     }
 
+    #[inline]
+    fn belief_spec_for(&self, belief: Name) -> Option<&crate::rules::BeliefSpec> {
+        self.rules
+            .beliefs
+            .founder
+            .get_interned(belief)
+            .or_else(|| self.rules.beliefs.follower.get_interned(belief))
+            .or_else(|| self.rules.beliefs.enhancer.get_interned(belief))
+            .or_else(|| self.rules.beliefs.worship.get_interned(belief))
+    }
+
+    #[inline]
+    fn founder_belief_effect(
+        &self,
+        founder: usize,
+        effect: impl crate::effect_map::EffectKey,
+    ) -> f64 {
+        let beliefs = &self.players[founder].religion_beliefs;
+        if beliefs.is_empty() {
+            return 0.0;
+        }
+        let mut total = 0.0;
+        for &belief in beliefs {
+            if let Some(spec) = self.belief_spec_for(belief) {
+                if let Some(value) = effect.in_effects(&spec.effects) {
+                    total += value;
+                }
+            }
+        }
+        total
+    }
+
     pub(super) fn religion_belief_effect(
         &self,
         religion: &str,
@@ -277,27 +468,7 @@ impl Game {
         let Some(founder) = self.religion_founder(religion) else {
             return 0.0;
         };
-        let beliefs = &self.players[founder].religion_beliefs;
-        if beliefs.is_empty() {
-            return 0.0;
-        }
-        let mut total = 0.0;
-        for belief in beliefs {
-            if let Some(spec) = self
-                .rules
-                .beliefs
-                .founder
-                .get_interned(*belief)
-                .or_else(|| self.rules.beliefs.follower.get_interned(*belief))
-                .or_else(|| self.rules.beliefs.enhancer.get_interned(*belief))
-                .or_else(|| self.rules.beliefs.worship.get_interned(*belief))
-            {
-                if let Some(value) = effect.in_effects(&spec.effects) {
-                    total += value;
-                }
-            }
-        }
-        total
+        self.founder_belief_effect(founder, effect)
     }
 
     pub(super) fn city_religion_belief_effect(
@@ -330,7 +501,52 @@ impl Game {
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return Yields::default();
         };
-        let effect = |name| self.religion_belief_effect(religion, name);
+        let Some(founder) = self.religion_founder(religion) else {
+            return Yields::default();
+        };
+        let beliefs = &self.players[founder].religion_beliefs;
+        if beliefs.is_empty() {
+            return Yields::default();
+        }
+        // Resolve the 1-4 active belief specs once instead of 12 times.
+        let mut maps_buf: [Option<&crate::effect_map::EffectMap>; 8] = [None; 8];
+        let mut map_count = 0usize;
+        let mut overflow: Vec<&crate::effect_map::EffectMap> = Vec::new();
+        for &belief in beliefs {
+            if let Some(spec) = self.belief_spec_for(belief) {
+                if !spec.effects.is_empty() {
+                    if map_count < maps_buf.len() {
+                        maps_buf[map_count] = Some(&spec.effects);
+                    } else {
+                        if overflow.is_empty() {
+                            overflow.extend(maps_buf.iter().flatten().copied());
+                        }
+                        overflow.push(&spec.effects);
+                    }
+                    map_count += 1;
+                }
+            }
+        }
+        if map_count == 0 {
+            return Yields::default();
+        }
+        let effect = |name: &str| {
+            let mut total = 0.0;
+            if overflow.is_empty() {
+                for map in maps_buf[..map_count].iter().flatten() {
+                    if let Some(&v) = map.get(name) {
+                        total += v;
+                    }
+                }
+            } else {
+                for map in &overflow {
+                    if let Some(&v) = map.get(name) {
+                        total += v;
+                    }
+                }
+            }
+            total
+        };
         let gold_per_city = effect("gold_per_city");
         let gold_per_followers = effect("gold_per_followers");
         let gold_per_commercial_hub = effect("gold_per_commercial_hub");
@@ -480,6 +696,35 @@ impl Game {
         let Some(religion) = self.players[owner].religion.as_deref() else {
             return 0.0;
         };
+        let Some(founder) = self.religion_founder(religion) else {
+            return 0.0;
+        };
+        // Most religions carry neither Defender of the Faith nor Crusade; check
+        // the founder's beliefs in one pass so combat queries skip city_religion
+        // and suzerain/alliance lookups whenever neither bonus exists.
+        let beliefs = &self.players[founder].religion_beliefs;
+        if beliefs.is_empty() {
+            return 0.0;
+        }
+        let friendly_key = crate::name!("friendly_city_combat_strength");
+        let foreign_key = crate::name!("foreign_city_combat_strength");
+        let mut friendly_bonus = 0.0;
+        let mut foreign_bonus = 0.0;
+        for &belief in beliefs {
+            if let Some(spec) = self.belief_spec_for(belief) {
+                if !spec.effects.is_empty() {
+                    if let Some(v) = spec.effects.get_name(friendly_key) {
+                        friendly_bonus += v;
+                    }
+                    if let Some(v) = spec.effects.get_name(foreign_key) {
+                        foreign_bonus += v;
+                    }
+                }
+            }
+        }
+        if friendly_bonus == 0.0 && foreign_bonus == 0.0 {
+            return 0.0;
+        }
         let Some(city) = self
             .map
             .get(position)
@@ -497,9 +742,9 @@ impl Game {
                 .get(&city.owner)
                 .is_some_and(|until| *until > self.turn);
         if friendly {
-            self.religion_belief_effect(religion, crate::name!("friendly_city_combat_strength"))
+            friendly_bonus
         } else {
-            self.religion_belief_effect(religion, crate::name!("foreign_city_combat_strength"))
+            foreign_bonus
         }
     }
 

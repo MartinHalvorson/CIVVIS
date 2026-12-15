@@ -3871,6 +3871,13 @@ struct MemoryUnder {
     sight: TileBits,
     /// The turn the pass marked every covered tile seen on.
     turn: u32,
+    /// Fast-skip memo for `Game::record_turn_visibility` sharing `sight` so
+    /// no extra heap `TileBits` is allocated or cloned on `SharedVec` detach.
+    turn_vis_unit_epoch: u64,
+    turn_vis_seat_epoch: u64,
+    turn_vis_extra_stamp: u64,
+    turn_vis_map_len: u32,
+    turn_vis_flags: u8,
 }
 
 impl<T> Clone for SharedVec<T> {
@@ -4579,7 +4586,7 @@ impl From<BTreeMap<u32, Unit>> for Units {
 /// dozen of them; declaring the roster here means no other file in the crate
 /// can reach past the accessors, whatever it is a child of.
 mod city_roster {
-    use super::{vision_key, Arc, BTreeMap, City, IdMap};
+    use super::{vision_key, Arc, City, IdMap};
 
     /// Every city fact the visibility derivation reads, folded once per
     /// roster state instead of once per sight ask.
@@ -4587,10 +4594,89 @@ mod city_roster {
     /// Three folds, because sight asks the roster three different questions.
     /// `Game::see_from_level` reads the whole world's city geometry; a seat's
     /// own borders are an unconditional sight source; and a suzerain is shown
-    /// a fixed ring around each of its city-states' centres. Every chain walks
-    /// the roster in city-id order, exactly as the `BTreeMap::values()` loops
-    /// it replaces did, so a fold is a pure function of the roster.
-    #[derive(Default)]
+    /// Pure per-city contribution to [`CityVisionStamps`], summed commutatively
+    /// so `Cities::get_mut` can reconcile a single mutated city in O(1) (and
+    /// reuse the existing `Arc<CityVisionStamps>` with zero allocation when
+    /// only non-vision city fields such as food, production, or population
+    /// changed).
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct CityVisionEntry {
+        owner: usize,
+        geom: u64,
+        owned: u64,
+        centre: u64,
+    }
+
+    impl CityVisionEntry {
+        const CITY_GEOM_BASE: u64 = 0x6b;
+        const CITY_OWNED_BASE: u64 = 0x6c;
+        const CITY_CENTRE_BASE: u64 = 0x6d;
+
+        #[inline]
+        fn of(city: &City) -> Self {
+            let mut geom = vision_key(&[
+                Self::CITY_GEOM_BASE,
+                city.id as u64,
+                city.pos.0 as i64 as u64,
+                city.pos.1 as i64 as u64,
+                city.encampment_pillaged as u64,
+                city.districts.len() as u64,
+                city.wonders.len() as u64,
+            ]);
+            for state in &city.defending_districts {
+                geom = vision_key(&[
+                    geom,
+                    state.pos.0 as u64,
+                    state.pos.1 as u64,
+                    state.pillaged as u64,
+                ]);
+            }
+            for (district, position) in city.districts.iter() {
+                geom = vision_key(&[
+                    geom,
+                    district.id() as u64,
+                    position.0 as i64 as u64,
+                    position.1 as i64 as u64,
+                ]);
+            }
+            let mut owned = vision_key(&[
+                Self::CITY_OWNED_BASE,
+                city.id as u64,
+                city.pos.0 as i64 as u64,
+                city.pos.1 as i64 as u64,
+                city.owned_tiles.len() as u64,
+            ]);
+            for position in &city.owned_tiles {
+                owned = vision_key(&[owned, position.0 as i64 as u64, position.1 as i64 as u64]);
+            }
+            let centre = vision_key(&[
+                Self::CITY_CENTRE_BASE,
+                city.id as u64,
+                city.pos.0 as i64 as u64,
+                city.pos.1 as i64 as u64,
+            ]);
+            Self {
+                owner: city.owner,
+                geom,
+                owned,
+                centre,
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Default)]
+    struct OwnerVisionBucket {
+        count: u32,
+        owned_sum: u64,
+        centre_sum: u64,
+        owned_stamp: u64,
+        centre_stamp: u64,
+    }
+
+    /// a fixed ring around each of its city-states' centres. Every stamp is a
+    /// pure commutative wrapping-sum function of the roster so full rebuilds
+    /// and single-city incremental patches produce bit-identical signatures.
+    #[derive(Clone, Default)]
     pub(super) struct CityVisionStamps {
         /// The city half of `Game::vision_geometry_stamp`: identity, centre,
         /// encampment damage and every district placement, for every city in
@@ -4601,13 +4687,14 @@ mod city_roster {
         /// with a whole roster assignment, so a cache outside `Cities` can
         /// distinguish a replacement whose generation happens to match.
         pub(super) input: u64,
-        /// Per owner: identity, centre and every owned tile — the border
-        /// reveal `Game::base_player_visibility` unions for a seat's own
-        /// cities.
-        owned: BTreeMap<usize, u64>,
-        /// Per owner: identity and centre only — all that a suzerain's
-        /// three-tile reveal around a city-state's cities can depend on.
-        centres: BTreeMap<usize, u64>,
+        /// Wrapping sum of per-city geometry keys.
+        geom_sum: u64,
+        /// Per owner: city count, wrapping sums, and precomputed stamps so
+        /// `owned(owner)` / `centres(owner)` are zero-hash reads.
+        owners: Vec<OwnerVisionBucket>,
+        /// Per-city cached entries in ascending `city.id` order for O(log C)
+        /// incremental patch lookup on `Cities::get_mut`.
+        per_city: Vec<(u32, CityVisionEntry)>,
     }
 
     impl CityVisionStamps {
@@ -4617,100 +4704,171 @@ mod city_roster {
         const INPUT_BASE: u64 = 0x6a;
 
         /// The empty chain for one owner. An owner with no cities and an owner
-        /// whose cities were all folded in must not share a value, and this is
-        /// also what that owner's chain starts from.
+        /// whose cities were all folded in must not share a value.
+        #[inline]
         fn owner_seed(base: u64, owner: usize) -> u64 {
             vision_key(&[base, owner as u64])
         }
 
+        #[inline]
         pub(super) fn owned(&self, owner: usize) -> u64 {
-            self.owned
-                .get(&owner)
-                .copied()
-                .unwrap_or_else(|| Self::owner_seed(Self::OWNED_BASE, owner))
+            match self.owners.get(owner) {
+                Some(b) if b.count > 0 => b.owned_stamp,
+                _ => Self::owner_seed(Self::OWNED_BASE, owner),
+            }
         }
 
+        #[inline]
         pub(super) fn centres(&self, owner: usize) -> u64 {
-            self.centres
-                .get(&owner)
-                .copied()
-                .unwrap_or_else(|| Self::owner_seed(Self::CENTRE_BASE, owner))
+            match self.owners.get(owner) {
+                Some(b) if b.count > 0 => b.centre_stamp,
+                _ => Self::owner_seed(Self::CENTRE_BASE, owner),
+            }
+        }
+
+        #[inline]
+        fn entry_index(&self, cid: u32) -> Option<usize> {
+            self.per_city.binary_search_by_key(&cid, |&(id, _)| id).ok()
+        }
+
+        #[inline]
+        fn finalize(&mut self) {
+            self.geometry = vision_key(&[
+                Self::GEOMETRY_BASE,
+                self.per_city.len() as u64,
+                self.geom_sum,
+            ]);
+            let mut active = 0u64;
+            for b in &self.owners {
+                if b.count > 0 {
+                    active += 1;
+                }
+            }
+            let mut input = vision_key(&[Self::INPUT_BASE, self.geometry, active]);
+            for (owner, b) in self.owners.iter_mut().enumerate() {
+                if b.count > 0 {
+                    let owned = vision_key(&[
+                        Self::OWNED_BASE,
+                        owner as u64,
+                        u64::from(b.count),
+                        b.owned_sum,
+                    ]);
+                    let centres = vision_key(&[
+                        Self::CENTRE_BASE,
+                        owner as u64,
+                        u64::from(b.count),
+                        b.centre_sum,
+                    ]);
+                    b.owned_stamp = owned;
+                    b.centre_stamp = centres;
+                    input = vision_key(&[input, owner as u64, owned, centres]);
+                }
+            }
+            self.input = input;
         }
 
         fn build(map: &IdMap<City>) -> Self {
             let mut stamps = Self {
-                geometry: vision_key(&[Self::GEOMETRY_BASE, map.len() as u64]),
+                geometry: 0,
                 input: 0,
-                owned: BTreeMap::new(),
-                centres: BTreeMap::new(),
+                geom_sum: 0,
+                owners: Vec::new(),
+                per_city: Vec::with_capacity(map.len()),
             };
             for city in map.values() {
-                stamps.geometry = vision_key(&[
-                    stamps.geometry,
-                    city.id as u64,
-                    city.pos.0 as i64 as u64,
-                    city.pos.1 as i64 as u64,
-                    city.encampment_pillaged as u64,
-                    city.districts.len() as u64,
-                    city.wonders.len() as u64,
-                ]);
-                for state in &city.defending_districts {
-                    stamps.geometry = vision_key(&[
-                        stamps.geometry,
-                        state.pos.0 as u64,
-                        state.pos.1 as u64,
-                        state.pillaged as u64,
-                    ]);
+                let entry = CityVisionEntry::of(city);
+                stamps.geom_sum = stamps.geom_sum.wrapping_add(entry.geom);
+                if entry.owner >= stamps.owners.len() {
+                    stamps
+                        .owners
+                        .resize(entry.owner + 1, OwnerVisionBucket::default());
                 }
-                for (district, position) in city.districts.iter() {
-                    stamps.geometry = vision_key(&[
-                        stamps.geometry,
-                        district.id() as u64,
-                        position.0 as i64 as u64,
-                        position.1 as i64 as u64,
-                    ]);
-                }
-                let owned = stamps
-                    .owned
-                    .entry(city.owner)
-                    .or_insert_with(|| Self::owner_seed(Self::OWNED_BASE, city.owner));
-                *owned = vision_key(&[
-                    *owned,
-                    3,
-                    city.id as u64,
-                    city.pos.0 as i64 as u64,
-                    city.pos.1 as i64 as u64,
-                    city.owned_tiles.len() as u64,
-                ]);
-                for position in &city.owned_tiles {
-                    *owned =
-                        vision_key(&[*owned, position.0 as i64 as u64, position.1 as i64 as u64]);
-                }
-                let centres = stamps
-                    .centres
-                    .entry(city.owner)
-                    .or_insert_with(|| Self::owner_seed(Self::CENTRE_BASE, city.owner));
-                *centres = vision_key(&[
-                    *centres,
-                    city.id as u64,
-                    city.pos.0 as i64 as u64,
-                    city.pos.1 as i64 as u64,
-                ]);
+                let b = &mut stamps.owners[entry.owner];
+                b.count += 1;
+                b.owned_sum = b.owned_sum.wrapping_add(entry.owned);
+                b.centre_sum = b.centre_sum.wrapping_add(entry.centre);
+                stamps.per_city.push((city.id, entry));
             }
-            let mut input = vision_key(&[
-                Self::INPUT_BASE,
-                stamps.geometry,
-                stamps.owned.len() as u64,
-                stamps.centres.len() as u64,
-            ]);
-            for (&owner, &owned) in &stamps.owned {
-                input = vision_key(&[input, owner as u64, owned]);
-            }
-            for (&owner, &centres) in &stamps.centres {
-                input = vision_key(&[input, owner as u64, centres]);
-            }
-            stamps.input = input;
+            stamps.finalize();
             stamps
+        }
+
+        /// Reconcile a previously built stamp snapshot against a small set of
+        /// mutated city IDs (`Cities::get_mut`). When none of the dirty cities
+        /// changed any sight-relevant field, returns `Arc::clone(base)` with
+        /// zero allocation; otherwise patches only the changed entries.
+        fn reconcile(base: &Arc<Self>, dirty: &[u32], map: &IdMap<City>) -> Arc<Self> {
+            if base.per_city.len() != map.len() {
+                return Arc::new(Self::build(map));
+            }
+            let mut first_changed: Option<(usize, CityVisionEntry)> = None;
+            for (i, &cid) in dirty.iter().enumerate() {
+                let (Some(city), Some(slot)) = (map.get(&cid), base.entry_index(cid)) else {
+                    return Arc::new(Self::build(map));
+                };
+                let fresh = CityVisionEntry::of(city);
+                if base.per_city[slot].1 != fresh {
+                    first_changed = Some((i, fresh));
+                    break;
+                }
+            }
+            let Some((start_idx, first_fresh)) = first_changed else {
+                #[cfg(debug_assertions)]
+                {
+                    let expected = Self::build(map);
+                    debug_assert_eq!(base.geometry, expected.geometry);
+                    debug_assert_eq!(base.input, expected.input);
+                }
+                return Arc::clone(base);
+            };
+            let mut patched = (**base).clone();
+            let apply = |stamps: &mut Self, slot: usize, fresh: CityVisionEntry| {
+                let old = stamps.per_city[slot].1;
+                if old == fresh {
+                    return;
+                }
+                stamps.geom_sum = stamps
+                    .geom_sum
+                    .wrapping_sub(old.geom)
+                    .wrapping_add(fresh.geom);
+                let ob = &mut stamps.owners[old.owner];
+                ob.count -= 1;
+                ob.owned_sum = ob.owned_sum.wrapping_sub(old.owned);
+                ob.centre_sum = ob.centre_sum.wrapping_sub(old.centre);
+                if fresh.owner >= stamps.owners.len() {
+                    stamps
+                        .owners
+                        .resize(fresh.owner + 1, OwnerVisionBucket::default());
+                }
+                let nb = &mut stamps.owners[fresh.owner];
+                nb.count += 1;
+                nb.owned_sum = nb.owned_sum.wrapping_add(fresh.owned);
+                nb.centre_sum = nb.centre_sum.wrapping_add(fresh.centre);
+                stamps.per_city[slot].1 = fresh;
+            };
+            let first_slot = patched
+                .entry_index(dirty[start_idx])
+                .expect("checked above");
+            apply(&mut patched, first_slot, first_fresh);
+            for &cid in &dirty[start_idx + 1..] {
+                let (Some(city), Some(slot)) = (map.get(&cid), patched.entry_index(cid)) else {
+                    return Arc::new(Self::build(map));
+                };
+                let fresh = CityVisionEntry::of(city);
+                apply(&mut patched, slot, fresh);
+            }
+            patched.finalize();
+            #[cfg(debug_assertions)]
+            {
+                let expected = Self::build(map);
+                debug_assert_eq!(patched.geometry, expected.geometry);
+                debug_assert_eq!(patched.input, expected.input);
+                for owner in 0..patched.owners.len().max(expected.owners.len()) {
+                    debug_assert_eq!(patched.owned(owner), expected.owned(owner));
+                    debug_assert_eq!(patched.centres(owner), expected.centres(owner));
+                }
+            }
+            Arc::new(patched)
         }
     }
 
@@ -4757,6 +4915,13 @@ mod city_roster {
         /// it only for a branch that really writes a city.
         map: Arc<IdMap<City>>,
         vision: std::cell::RefCell<Option<Arc<CityVisionStamps>>>,
+        /// Retained snapshot + inline dirty city ids for incremental O(1)
+        /// vision-stamp reconciliation across `get_mut` writes with zero heap
+        /// allocation on `get_mut` or `Cities::clone`. Cleared on any
+        /// structural mutation (`insert`, `remove`, `clear`, `values_mut`).
+        vision_base: Option<Arc<CityVisionStamps>>,
+        vision_dirty: [u32; 8],
+        vision_dirty_len: u8,
         /// The cities' half of `Game::memory_world_stamp`, folded once per
         /// roster state and dropped by `invalidate()` with `vision`. A field
         /// of the roster for the reason `vision` is one: it travels with the
@@ -4789,11 +4954,8 @@ mod city_roster {
     }
 
     impl Cities {
-        /// Drop the folded sight inputs. Every mutable accessor calls this
-        /// before it returns, so a caller cannot forget it.
         #[inline]
-        fn invalidate(&mut self) {
-            *self.vision.get_mut() = None;
+        fn invalidate_non_vision(&mut self) {
             *self.memory.get_mut() = None;
             *self.locations.get_mut() = None;
             *self.wonder_owners.get_mut() = None;
@@ -4801,6 +4963,16 @@ mod city_roster {
             *self.palace_by_owner.get_mut() = None;
             *self.owner_by_id.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
+        }
+
+        /// Drop the folded sight inputs. Every mutable accessor calls this
+        /// before it returns, so a caller cannot forget it.
+        #[inline]
+        fn invalidate(&mut self) {
+            *self.vision.get_mut() = None;
+            self.vision_base = None;
+            self.vision_dirty_len = 0;
+            self.invalidate_non_vision();
         }
 
         /// Dense `cid -> owner` table (`u16::MAX` when absent), cached until
@@ -4951,6 +5123,21 @@ mod city_roster {
             (mask & (1u64 << bit)) != 0
         }
 
+        #[inline]
+        fn build_or_reconcile_vision(&self) -> Arc<CityVisionStamps> {
+            let dirty_len = self.vision_dirty_len as usize;
+            if let Some(base) = self.vision_base.as_ref() {
+                if dirty_len > 0 {
+                    return CityVisionStamps::reconcile(
+                        base,
+                        &self.vision_dirty[..dirty_len],
+                        &self.map,
+                    );
+                }
+            }
+            Arc::new(CityVisionStamps::build(&self.map))
+        }
+
         /// The folded city inputs to sight, rebuilt only after a mutation.
         ///
         /// The cached `Arc` is cloned out before the build so the shared
@@ -4959,7 +5146,7 @@ mod city_roster {
         pub(super) fn vision_stamps(&self) -> Arc<CityVisionStamps> {
             let cached = self.vision.borrow().clone();
             cached.unwrap_or_else(|| {
-                let stamps = Arc::new(CityVisionStamps::build(&self.map));
+                let stamps = self.build_or_reconcile_vision();
                 *self.vision.borrow_mut() = Some(Arc::clone(&stamps));
                 stamps
             })
@@ -4971,7 +5158,7 @@ mod city_roster {
             if let Some(stamps) = self.vision.borrow().as_deref() {
                 return stamps.geometry;
             }
-            let stamps = Arc::new(CityVisionStamps::build(&self.map));
+            let stamps = self.build_or_reconcile_vision();
             let geometry = stamps.geometry;
             *self.vision.borrow_mut() = Some(stamps);
             geometry
@@ -5024,7 +5211,24 @@ mod city_roster {
 
         #[inline]
         pub fn get_mut(&mut self, id: &u32) -> Option<&mut City> {
-            self.invalidate();
+            if let Some(current) = self.vision.get_mut().take() {
+                self.vision_base = Some(current);
+                self.vision_dirty_len = 0;
+            }
+            if self.vision_base.is_some() {
+                let len = self.vision_dirty_len as usize;
+                let cid = *id;
+                if !self.vision_dirty[..len].contains(&cid) {
+                    if len < self.vision_dirty.len() {
+                        self.vision_dirty[len] = cid;
+                        self.vision_dirty_len = (len + 1) as u8;
+                    } else {
+                        self.vision_base = None;
+                        self.vision_dirty_len = 0;
+                    }
+                }
+            }
+            self.invalidate_non_vision();
             Arc::make_mut(&mut self.map).get_mut(id)
         }
 
@@ -5069,9 +5273,22 @@ mod city_roster {
         /// branch that moves a border restamps only its own copy — the same
         /// reasoning `VisionFrameCache::clone` records for the sight frames.
         fn clone(&self) -> Self {
+            let vision = self.vision.borrow().clone();
+            let (vision_base, vision_dirty, vision_dirty_len) = if vision.is_some() {
+                (None, [0u32; 8], 0)
+            } else {
+                (
+                    self.vision_base.clone(),
+                    self.vision_dirty,
+                    self.vision_dirty_len,
+                )
+            };
             Self {
                 map: Arc::clone(&self.map),
-                vision: std::cell::RefCell::new(self.vision.borrow().clone()),
+                vision: std::cell::RefCell::new(vision),
+                vision_base,
+                vision_dirty,
+                vision_dirty_len,
                 memory: std::cell::Cell::new(self.memory.get()),
                 locations: std::cell::Cell::new(self.locations.get()),
                 wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
@@ -5107,6 +5324,9 @@ mod city_roster {
             Self {
                 map: Arc::new(items.into_iter().collect()),
                 vision: std::cell::RefCell::new(None),
+                vision_base: None,
+                vision_dirty: [0u32; 8],
+                vision_dirty_len: 0,
                 memory: std::cell::Cell::new(None),
                 locations: std::cell::Cell::new(None),
                 wonder_owners: std::cell::Cell::new(None),
@@ -7139,7 +7359,7 @@ pub fn is_agent_note(key: &str) -> bool {
 /// before.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Counters {
-    rules: BTreeMap<String, i64>,
+    rules: Arc<BTreeMap<String, i64>>,
     notes: Arc<BTreeMap<String, i64>>,
 }
 
@@ -7156,7 +7376,7 @@ impl Counters {
         if is_agent_note(key) {
             Arc::make_mut(&mut self.notes)
         } else {
-            &mut self.rules
+            Arc::make_mut(&mut self.rules)
         }
     }
 
@@ -7184,7 +7404,7 @@ impl Counters {
         if is_agent_note(&key) {
             Arc::make_mut(&mut self.notes).entry(key)
         } else {
-            self.rules.entry(key)
+            Arc::make_mut(&mut self.rules).entry(key)
         }
     }
 
@@ -9180,6 +9400,16 @@ pub struct HostMirror {
     /// sent). Set by the seat each spy pass; native games have no host
     /// targets, so it changes nothing there.
     pub spy_targets_read_the_host: bool,
+    /// The seats whose World Congress ballots the live host moves onto the
+    /// side the other cast votes carry before the session resolves
+    /// (`CivvisWcJoinCast` / `DvJoinCast` in `CivvisControlAgent.lua`, armed
+    /// live since 2026-12-05). Live, the rivals vote before our seat and the
+    /// host reads their selections off `GetReview`; a native game resolves
+    /// the session itself, so the self-play harness names the seats our
+    /// strategies play and [`Game::join_the_cast`] does the same move at
+    /// resolution. Empty everywhere else: nothing changes. Not carried in a
+    /// save.
+    pub congress_host_joiners: BTreeSet<usize>,
     /// Sites a HOST ruleset forbids for a reason CIVVIS's own rules cannot see.
     ///
     /// ★★★★ Empty in an ordinary game, and load-bearing when CIVVIS is driving a
@@ -9342,16 +9572,10 @@ pub struct HostMirror {
     /// reasons and with the same emptiness in an ordinary game as
     /// [`Game::blocked_city_sites`].
     ///
-    /// The mirror seats no rival pantheons — the export lists founded religions
-    /// only (`Game.GetReligion():GetReligions()` minus the pantheon rows), so
-    /// `do_choose_pantheon`'s "belief already taken" check sees only our own. A
-    /// first choice a rival holds is refused by the mod as `taken_BELIEF_<X>`, and
-    /// nothing carried that back: the same belief would be re-derived from the same
-    /// board next turn, and after two sightings the mod's own blocker fallback
-    /// picks the FIRST untaken pantheon in database order (Dance of the Aurora on
-    /// the recorded runs). Harvested from the refusal stream by the mirror
-    /// (`refused_pantheons`); an ordinary CIVVIS game leaves it empty. See
-    /// `AdvancedAi::expansion_pantheon` for the choice this protects.
+    /// The host's chooser reports unavailable pantheons before our opening
+    /// choice. The mirror combines them with `taken_BELIEF_<X>` refusals
+    /// without guessing which rival owns the belief. An ordinary CIVVIS
+    /// game leaves this empty.
     pub blocked_pantheons: Arc<BTreeSet<Name>>,
     /// Districts a HOST ruleset will not place, per city, for the same reasons and
     /// with the same emptiness in an ordinary game as [`Game::blocked_city_sites`].
@@ -10579,6 +10803,7 @@ impl From<GameSer> for Game {
                 exploration_replans_need_a_sighting: false,
                 heist_reads_the_host_menu: false,
                 spy_targets_read_the_host: false,
+                congress_host_joiners: BTreeSet::new(),
                 // Not carried in a save: host refusals are rebuilt from the run's event
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
@@ -11402,6 +11627,7 @@ impl Game {
                 exploration_replans_need_a_sighting: false,
                 heist_reads_the_host_menu: false,
                 spy_targets_read_the_host: false,
+                congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
@@ -12241,7 +12467,7 @@ impl Game {
     pub fn handicap_yield_pct(&self, pid: usize) -> Yields {
         // A seat dealt its own cheat level converts that level's percentage,
         // whole: the calibration knobs below are the undealt rival field's.
-        if self.seat_cheat_level(pid).is_some() {
+        if !self.seat_cheat_levels.is_empty() && self.seat_cheat_level(pid).is_some() {
             return self
                 .ai_handicap_spec(pid)
                 .map(|spec| spec.ai_yield_pct)
@@ -12250,7 +12476,35 @@ impl Game {
         if !self.takes_handicap(pid) || self.is_human_seat(pid) {
             return Yields::default();
         }
-        let mut pct = self.handicap_yield_spec().ai_yield_pct;
+        struct HandicapYieldCache {
+            rules: Arc<Rules>,
+            difficulty: String,
+            ai_yield_rung: Option<String>,
+            yield_pct: Yields,
+        }
+        thread_local! {
+            static HANDICAP_YIELD_CACHE: std::cell::RefCell<Option<HandicapYieldCache>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        let mut pct = HANDICAP_YIELD_CACHE.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            if let Some(cached) = guard.as_ref() {
+                if Arc::ptr_eq(&cached.rules, &self.rules)
+                    && cached.difficulty == self.difficulty
+                    && cached.ai_yield_rung == self.ai_yield_rung
+                {
+                    return cached.yield_pct;
+                }
+            }
+            let yield_pct = self.handicap_yield_spec().ai_yield_pct;
+            *guard = Some(HandicapYieldCache {
+                rules: Arc::clone(&self.rules),
+                difficulty: self.difficulty.clone(),
+                ai_yield_rung: self.ai_yield_rung.clone(),
+                yield_pct,
+            });
+            yield_pct
+        });
         // `GameOptions::ai_late_science_pct`: from the late mark the rival's
         // Science, bonus included, is that share of what it was.
         if let Some(keep) = self.ai_late_science_pct {
@@ -12690,7 +12944,8 @@ impl Game {
     }
 
     fn unit_territory_access(&self, unit: &Unit) -> Arc<Vec<bool>> {
-        let key = (unit.owner, self.unit_territory_access_class(unit));
+        let mover = unit.owner;
+        let key = (mover, self.unit_territory_access_class(unit));
         if let Some(access) = self
             .query_memo
             .unit_territory_access
@@ -12704,28 +12959,93 @@ impl Game {
         let access: Arc<Vec<bool>> = match key.1 {
             // Non-Rock-Band units that ignore closed borders can enter every
             // player's territory unconditionally.
-            1 => Arc::new(vec![true; n]),
+            1 => {
+                thread_local! {
+                    static ALL_TRUE_ACCESS: std::cell::RefCell<Option<Arc<Vec<bool>>>> =
+                        const { std::cell::RefCell::new(None) };
+                }
+                ALL_TRUE_ACCESS.with(|cell| {
+                    let mut guard = cell.borrow_mut();
+                    if let Some(cached) = guard.as_ref() {
+                        if cached.len() == n {
+                            return Arc::clone(cached);
+                        }
+                    }
+                    let built = Arc::new(vec![true; n]);
+                    *guard = Some(Arc::clone(&built));
+                    built
+                })
+            }
             2 => Arc::new(
                 (0..n)
-                    .map(|owner| {
-                        owner == unit.owner || !self.bars_foreign_rock_bands(owner, unit.owner)
-                    })
+                    .map(|owner| owner == mover || !self.bars_foreign_rock_bands(owner, mover))
                     .collect(),
             ),
             _ => {
-                let war_mask = self.war_mask_for(unit.owner);
-                Arc::new(
-                    (0..n)
-                        .map(|owner| {
-                            owner == unit.owner
-                                || match war_mask {
-                                    Some(mask) => (mask & (1u64 << owner)) != 0,
-                                    None => self.is_at_war(unit.owner, owner),
-                                }
-                                || self.has_open_borders(unit.owner, owner)
-                        })
-                        .collect(),
-                )
+                let war_mask = self.war_mask_for(mover);
+                let mover_player = &self.players[mover];
+                let mover_team = mover_player.team;
+                let has_alliances = !mover_player.alliances.is_empty();
+                let mut open_cs_borders: Option<bool> = None;
+                // Pre-scan active open-borders trade deals once into a bitmask
+                // (when n <= 64) instead of scanning all deals once per player.
+                let use_deal_mask = n <= 64;
+                let mut deal_open_mask = 0u64;
+                if use_deal_mask && !self.active_trade_deals.is_empty() {
+                    for deal in &self.active_trade_deals {
+                        if deal.ends <= self.turn {
+                            continue;
+                        }
+                        if deal.to == mover && deal.offer.open_borders && deal.from < n {
+                            deal_open_mask |= 1u64 << deal.from;
+                        }
+                        if deal.from == mover && deal.request.open_borders && deal.to < n {
+                            deal_open_mask |= 1u64 << deal.to;
+                        }
+                    }
+                }
+                let mut out = Vec::with_capacity(n);
+                for owner in 0..n {
+                    let allowed = owner == mover
+                        || match war_mask {
+                            Some(mask) => (mask & (1u64 << owner)) != 0,
+                            None => self.is_at_war(mover, owner),
+                        }
+                        || (use_deal_mask && (deal_open_mask & (1u64 << owner)) != 0)
+                        || (mover_team.is_some() && mover_team == self.players[owner].team)
+                        || !self.enforces_borders(owner)
+                        || (has_alliances
+                            && mover_player
+                                .alliances
+                                .get(&owner)
+                                .is_some_and(|alliance| alliance.ends > self.turn))
+                        || (!self.players[owner].open_borders_until.is_empty()
+                            && self.players[owner]
+                                .open_borders_until
+                                .get(&mover)
+                                .is_some_and(|until| *until > self.turn))
+                        || (self.players[owner].is_minor
+                            && (self.suzerain_of(owner) == Some(mover)
+                                || *open_cs_borders.get_or_insert_with(|| {
+                                    self.policy_effect(
+                                        mover,
+                                        crate::name!("open_city_state_borders"),
+                                    ) > 0.0
+                                        || self.has_ability(mover, "casa_da_india")
+                                })))
+                        || (!use_deal_mask
+                            && self.active_trade_deals.iter().any(|deal| {
+                                deal.ends > self.turn
+                                    && ((deal.from == owner
+                                        && deal.to == mover
+                                        && deal.offer.open_borders)
+                                        || (deal.to == owner
+                                            && deal.from == mover
+                                            && deal.request.open_borders))
+                            }));
+                    out.push(allowed);
+                }
+                Arc::new(out)
             }
         };
         #[cfg(debug_assertions)]
@@ -12998,6 +13318,32 @@ impl Game {
     pub fn tree_effect(&self, pid: usize, effect: impl crate::specmap::SpecKey) -> f64 {
         match self.rules.tree_effects.get_key_value(effect) {
             Some((name, sources)) => {
+                #[cfg(not(test))]
+                if sources.all_in_mask {
+                    if let Some((tb, cb)) = self.player_tech_civic_bits(pid) {
+                        let tm = tb & sources.tech_mask;
+                        let cm = cb & sources.civic_mask;
+                        if tm == 0 && cm == 0 {
+                            return -0.0;
+                        }
+                        let mut total = -0.0;
+                        if tm != 0 {
+                            for &(bit, value) in &sources.tech_bits {
+                                if (tm & (1u128 << bit)) != 0 {
+                                    total += value;
+                                }
+                            }
+                        }
+                        if cm != 0 {
+                            for &(bit, value) in &sources.civic_bits {
+                                if (cm & (1u128 << bit)) != 0 {
+                                    total += value;
+                                }
+                            }
+                        }
+                        return total;
+                    }
+                }
                 crate::game::remembered(&self.query_memo.tree_effects, (pid, name.id()), || {
                     self.tree_effect_from(pid, Some(sources))
                 })
@@ -14964,15 +15310,19 @@ impl Game {
     }
 
     pub fn military_power(&self, pid: usize) -> f64 {
-        let represented = self
-            .units
-            .values()
-            .filter(|u| u.owner == pid)
-            .map(|u| {
-                (self.rules.units[u.kind].strength + self.unit_formation_bonus(u)) * u.hp as f64
-                    / 100.0
-            })
-            .sum::<f64>();
+        let mut represented = 0.0;
+        for u in self.units.values() {
+            if u.owner != pid {
+                continue;
+            }
+            let base = self.rules.units[u.kind].strength;
+            let bonus = if u.formation == 0 {
+                0.0
+            } else {
+                self.unit_formation_bonus(u)
+            };
+            represented += (base + bonus) * u.hp as f64 / 100.0;
+        }
         self.observed_military_power
             .get(&pid)
             .copied()
@@ -14985,21 +15335,23 @@ impl Game {
     /// a navy cannot be removed reliably from `observed_military_power`.
     /// Use our complete unit roster when sizing a land campaign instead.
     pub fn land_military_power(&self, pid: usize) -> f64 {
-        self.units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && !matches!(
-                        self.rules.units[unit.kind].domain.as_deref(),
-                        Some("sea" | "air")
-                    )
-            })
-            .map(|unit| {
-                (self.rules.units[unit.kind].strength + self.unit_formation_bonus(unit))
-                    * unit.hp as f64
-                    / 100.0
-            })
-            .sum()
+        let mut total = 0.0;
+        for unit in self.units.values() {
+            if unit.owner != pid {
+                continue;
+            }
+            let spec = &self.rules.units[unit.kind];
+            if matches!(spec.domain.as_deref(), Some("sea" | "air")) {
+                continue;
+            }
+            let bonus = if unit.formation == 0 {
+                0.0
+            } else {
+                self.unit_formation_bonus(unit)
+            };
+            total += (spec.strength + bonus) * unit.hp as f64 / 100.0;
+        }
+        total
     }
 
     #[inline]
@@ -15511,22 +15863,25 @@ impl Game {
         governor: Name,
         state: &GovernorState,
     ) -> Option<u32> {
-        let spec = self.rules.governors.get_interned(governor)?;
         let city_id = state.city?;
-        let city = self.cities.get(&city_id)?;
+        if self.turn < state.disabled_until {
+            return None;
+        }
+        let spec = self.rules.governors.get_interned(governor)?;
+        if self.turn < state.assigned_turn + self.standard_duration(spec.establish_turns) {
+            return None;
+        }
+        let city_owner = self.cities.get(&city_id)?.owner;
         // Capturing or razing a Governor's city displaces that Governor. Amani
         // is the one exception to domestic ownership because she may be
         // assigned to a living city-state. Validate this here as well as at
         // assignment time so old saves with a stale city id cannot reactivate
         // an aura or panic a turn after the city is gone.
-        let valid_assignment = city.owner == pid
+        let valid_assignment = city_owner == pid
             || (governor == crate::name!("amani")
-                && self.players[city.owner].is_minor
-                && !self.players[city.owner].is_barbarian);
-        (valid_assignment
-            && self.turn >= state.assigned_turn + self.standard_duration(spec.establish_turns)
-            && self.turn >= state.disabled_until)
-            .then_some(city_id)
+                && self.players[city_owner].is_minor
+                && !self.players[city_owner].is_barbarian);
+        valid_assignment.then_some(city_id)
     }
 
     #[cfg(test)]
@@ -15559,47 +15914,59 @@ impl Game {
         effect: impl crate::effect_map::EffectKey,
     ) -> f64 {
         let roster = &self.players[pid].governor_roster;
-        if roster.is_empty() || !roster.values().any(|state| state.city == Some(cid)) {
+        if roster.is_empty() {
             // Match empty `Iterator::sum::<f64>()` (`-0.0`) bit-for-bit.
             return -0.0;
         }
-        // Deciding whether a Governor is established walks the roster and the
-        // city; no title or promotion granting this makes that moot.
-        let Some((&effect, _)) = self.rules.effect_index.governors.get_key_value(effect) else {
-            return 0.0;
-        };
-        roster
-            .iter()
-            .filter(|(governor, state)| {
-                state.city == Some(cid)
-                    && self
-                        .established_roster_governor(pid, **governor, state)
-                        .is_some()
-            })
-            .map(|(governor, state)| {
-                let spec = &self.rules.governors[governor];
-                // ★ The promotions that grant this effect, among those the
-                // governor holds. Asking each held promotion's spec by its
-                // text searched a tree of strings; asking each of the
-                // governor's promotions for the effect first is an integer
-                // scan, and only one that grants it is looked for among the
-                // held. Both maps are ordered by the same text, so the
-                // values are added in the order they were.
-                // A governor holding no promotion adds an empty sum, as before.
-                let promoted = (!state.promotions.is_empty())
-                    .then_some(&spec.promotions)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|(promotion, promotion_spec)| {
-                        promotion_spec
-                            .effects
-                            .get_name(effect)
-                            .filter(|_| state.promotions.contains(promotion))
-                    })
-                    .sum::<f64>();
-                spec.effects.get_name(effect).unwrap_or(0.0) + promoted
-            })
-            .sum()
+        let mut resolved_effect: Option<Name> = None;
+        let mut total = -0.0;
+        for (&governor, state) in roster.iter() {
+            if state.city != Some(cid) {
+                continue;
+            }
+            let effect_name = match resolved_effect {
+                Some(name) => name,
+                None => {
+                    let Some((&name, _)) = self.rules.effect_index.governors.get_key_value(effect)
+                    else {
+                        return 0.0;
+                    };
+                    resolved_effect = Some(name);
+                    name
+                }
+            };
+            if self.turn < state.disabled_until {
+                continue;
+            }
+            let Some(spec) = self.rules.governors.get_interned(governor) else {
+                continue;
+            };
+            if self.turn < state.assigned_turn + self.standard_duration(spec.establish_turns) {
+                continue;
+            }
+            let Some(city_owner) = self.cities.get(&cid).map(|city| city.owner) else {
+                continue;
+            };
+            let valid_assignment = city_owner == pid
+                || (governor == crate::name!("amani")
+                    && self.players[city_owner].is_minor
+                    && !self.players[city_owner].is_barbarian);
+            if !valid_assignment {
+                continue;
+            }
+            let mut promoted = -0.0;
+            if !state.promotions.is_empty() {
+                for (promotion, promotion_spec) in &spec.promotions {
+                    if let Some(val) = promotion_spec.effects.get_name(effect_name) {
+                        if state.promotions.contains(promotion) {
+                            promoted += val;
+                        }
+                    }
+                }
+            }
+            total += spec.effects.get_name(effect_name).unwrap_or(0.0) + promoted;
+        }
+        total
     }
 
     /// Whether completing a Settler in this city consumes one population.

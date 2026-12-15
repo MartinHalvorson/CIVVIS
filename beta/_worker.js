@@ -290,25 +290,80 @@ function precompressedPath(pathname) {
   return banked ? banked[1] : null;
 }
 
+// The engine is the one file that also has a gzip copy, `civvis.wasm.gz`
+// (publish.sh), and the one file a deployment may hold in no other form:
+// beta/upload_tree.py leaves the engine itself out of what is uploaded, for
+// the /test lane every time and for any lane whose engine is too large.
+//
+// Cloudflare Pages takes no file over 25 MiB. The engine was 17.9 MB on
+// 2026-12-15 and growing by about a megabyte a day, and past 25 MiB the
+// file itself cannot be uploaded at all: a publish that tried would fail,
+// and nothing would reach the site until the engine shrank. Its brotli copy
+// was 3.8 MB that day and its gzip copy 5.9 MB, and every browser reads one
+// or the other. So the engine is answered from a copy: the brotli copy to
+// what reads brotli, and the gzip copy to everything else, said to be gzip,
+// which a request that names no encoding has agreed to take (RFC 9110,
+// 12.5.3), and which costs no CPU here where decoding 18 MB would. (The edge
+// in front of this Worker decodes a copy for a client that did not ask for
+// its encoding: seen on the live site that day, where a request naming no
+// encoding was answered from the brotli copy with the engine's 17,895,104
+// bytes.)
+//
+// The file itself is asked for only of a deployment that has no gzip copy,
+// which is one built before there was such a copy. A deployment that has the
+// copy is never asked for the file, whether it holds it or not, because what
+// Pages says of the file cannot be told from what it keeps of an earlier
+// deployment. For up to a week Pages goes on answering an address it has
+// served a file at with that file, after a deployment has dropped it, with
+// a 200 and nothing that says so. On 2026-12-15, the first day the /test
+// engine was left out of the upload, a request at /test/civvis.wasm that
+// read neither encoding was sent 18,121,334 bytes, an earlier deployment's
+// engine, where the lane's engine was 18,204,805: this Worker had asked for
+// the file first and taken the gzip copy only on a 404, which never came.
+// (The same address with a query it had not been asked with got the 404.)
+// The copies are in every deployment, and each is that deployment's engine
+// byte for byte: upload_tree.py proves both before it leaves an engine out.
+const ENGINE = /^(?:\/test)?\/civvis\.wasm$/;
+
+/// The file of the deployment at `pathname`, or null. Pages answers an
+/// unknown path with a page (its 404 page, or the root page), never with
+/// nothing, so only what is not a page counts as a file.
+async function deployedFile(env, url, pathname) {
+  const file = new URL(url);
+  file.pathname = pathname;
+  file.search = "";
+  const found = await env.ASSETS.fetch(new Request(file, {
+    method: "GET",
+    headers: { "Accept-Encoding": "identity" },
+  }));
+  if (found.ok && !/text\/html/.test(found.headers.get("Content-Type") || "")) return found;
+  await found.body?.cancel();
+  return null;
+}
+
 /// The harder-compressed copy of this file, if there is one and the browser
-/// can read it. Workers rewrites a request's own `Accept-Encoding`, so what the
-/// visitor's browser actually said comes from `request.cf`.
+/// can read it: `{ copy, encoding }`. Workers rewrites a request's own
+/// `Accept-Encoding`, so what the visitor's browser actually said comes from
+/// `request.cf`. A build made on a machine without brotli has no `.br`
+/// copies.
 async function precompressedCopy(request, env, url) {
   const path = precompressedPath(url.pathname);
   if (request.method !== "GET" || !path) return null;
   const accepted = request.cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding") ?? "";
   if (!/\bbr\b/.test(accepted)) return null;
-  const file = new URL(url);
-  file.pathname = `${path}.br`;
-  file.search = "";
-  const copy = await env.ASSETS.fetch(new Request(file, {
-    method: "GET",
-    headers: { "Accept-Encoding": "identity" },
-  }));
-  // Pages answers an unknown path with the root page, and a build made on a
-  // machine without brotli has no copies, so only a real file counts.
-  if (!copy.ok || /text\/html/.test(copy.headers.get("Content-Type") || "")) return null;
-  return copy;
+  const copy = await deployedFile(env, url, `${path}.br`);
+  return copy ? { copy, encoding: "br" } : null;
+}
+
+/// The engine for a request its brotli copy did not answer: the gzip copy,
+/// as gzip, from any deployment that has one, whatever the request reads
+/// and whether it asks for the engine or only about it (HEAD). Null from a
+/// deployment with no such copy, which is then asked for the file. The copy
+/// is asked for first and the file not at all: see the note at `ENGINE`.
+async function engineFromItsGzipCopy(request, env, url) {
+  if (!ENGINE.test(url.pathname) || (request.method !== "GET" && request.method !== "HEAD")) return null;
+  const copy = await deployedFile(env, url, `${url.pathname}.gz`);
+  return copy ? { copy, encoding: "gzip" } : null;
 }
 
 // The address of one of a lane's pages: `<lane>/<name>` or, for a page in a
@@ -640,8 +695,9 @@ async function asset(request, env, gated) {
     request = new Request(url, { method: request.method, headers: request.headers });
   }
   const path = url.pathname;
-  const copy = await precompressedCopy(request, env, url);
-  const response = copy || await env.ASSETS.fetch(request);
+  const encoded = await precompressedCopy(request, env, url) || await engineFromItsGzipCopy(request, env, url);
+  const response = encoded ? encoded.copy : await env.ASSETS.fetch(request);
+  const copy = Boolean(encoded);
   const headers = new Headers(response.headers);
 
   if (headers.has("Link") && /text\/html/.test(headers.get("Content-Type") || "")) headers.set("Link", PAGE_LINK);
@@ -656,9 +712,14 @@ async function asset(request, env, gated) {
   const versionedBuildFile = url.searchParams.has("v") && (
     path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/")
   );
-  if (versionedBuildFile) {
+  if (versionedBuildFile && (response.ok || response.status === 304)) {
     // publish.sh derives `v` from these exact bytes. They may therefore live
     // in a browser cache indefinitely: changed content always has a new URL.
+    // Only the file itself, though, or word that the browser's copy of it is
+    // still good (a 304, whose `Cache-Control` the browser puts on the copy
+    // it holds). An answer that the file is not here is true of this
+    // deployment and not of the address: a browser told to keep a 404 for a
+    // year would not ask again when a later deployment has the file.
     headers.set("Cache-Control", "public, max-age=31536000, immutable");
   } else {
     // HTML and legacy/unversioned URLs are moving pointers. Revalidate them on
@@ -666,15 +727,17 @@ async function asset(request, env, gated) {
     headers.set("Cache-Control", "public, max-age=0, must-revalidate");
   }
   if (copy) {
-    headers.set("Content-Encoding", "br");
+    headers.set("Content-Encoding", encoded.encoding);
     headers.set("Vary", "Accept-Encoding");
-    const served = precompressedPath(path);
+    const served = precompressedPath(path) || path;
     if (served.endsWith(".js")) headers.set("Content-Type", "text/javascript; charset=utf-8");
     if (served.endsWith(".json")) headers.set("Content-Type", "application/json");
     if (served.endsWith(".css")) headers.set("Content-Type", "text/css; charset=utf-8");
     // `manual`: these bytes are already encoded, so the runtime must not encode
     // them again or decode them to re-encode at a weaker setting.
-    return new Response(response.body, { status: response.status, headers, encodeBody: "manual" });
+    const body = request.method === "HEAD" ? null : response.body;
+    if (!body) await response.body?.cancel();
+    return new Response(body, { status: response.status, headers, encodeBody: "manual" });
   }
   const page = /text\/html/.test(headers.get("Content-Type") || "");
   if (page && !absent && response.status === 200 && (request.method === "GET" || request.method === "HEAD")) {

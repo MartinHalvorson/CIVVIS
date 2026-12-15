@@ -50,6 +50,18 @@ pub(crate) struct AmenityRuleTables {
     building_entries: Vec<BuildingAmenityEntry>,
     /// 0 = other, 1 = luxury, 2 = bonus (indexed by `Name::id()`).
     resource_class: Vec<u8>,
+    /// Primary improvement required to connect each resource (`None` if empty/unknown),
+    /// indexed by `Name::id()`.
+    resource_req_imp: Vec<Option<Name>>,
+    /// Slice `(start, len)` into `resource_extra_imps` of additional improvements
+    /// whose `spec.resources` lists this resource, indexed by `Name::id()`.
+    resource_extra_imp_range: Vec<(u16, u16)>,
+    resource_extra_imps: Vec<Name>,
+    /// True when the resource requires a tech or civic unlock before connecting.
+    resource_needs_unlock: Vec<bool>,
+    palace_amenity: f64,
+    district_specialty: Vec<bool>,
+    unit_is_military: Vec<bool>,
     pub(super) improvement_housing: Vec<f64>,
     /// Extra housing per improvement indexed by `Name::id()`:
     /// `[colonialism, cultural_heritage (mound), civil_service (mekewap), civil_engineering (kampung)]`.
@@ -194,13 +206,49 @@ impl AmenityRuleTables {
             max_res = max_res.max(name.id() as usize);
         }
         let mut resource_class = vec![0u8; max_res + 1];
-        for (name, spec) in &rules.resources {
+        let mut resource_req_imp = vec![None; max_res + 1];
+        let mut resource_extra_imp_range = vec![(0u16, 0u16); max_res + 1];
+        let mut resource_extra_imps: Vec<Name> = Vec::new();
+        let mut resource_needs_unlock = vec![false; max_res + 1];
+        for (&name, spec) in &rules.resources {
             let idx = name.id() as usize;
             resource_class[idx] = match spec.class.as_str() {
                 "luxury" => 1,
                 "bonus" => 2,
                 _ => 0,
             };
+            if !spec.improvement.is_empty() {
+                resource_req_imp[idx] = Some(Name::new(&spec.improvement));
+            }
+            resource_needs_unlock[idx] = spec.tech.is_some() || spec.civic.is_some();
+            let start = resource_extra_imps.len();
+            for (&imp_name, imp_spec) in &rules.improvements {
+                if imp_spec.resources.contains(&name) && resource_req_imp[idx] != Some(imp_name) {
+                    resource_extra_imps.push(imp_name);
+                }
+            }
+            let len = resource_extra_imps.len() - start;
+            resource_extra_imp_range[idx] = (start as u16, len as u16);
+        }
+        let palace_amenity = rules
+            .buildings
+            .get_interned(names.palace)
+            .map_or(0.0, |spec| spec.amenity);
+        let mut max_dist = 0usize;
+        for (name, _) in &rules.districts {
+            max_dist = max_dist.max(name.id() as usize);
+        }
+        let mut district_specialty = vec![false; max_dist + 1];
+        for (name, spec) in &rules.districts {
+            district_specialty[name.id() as usize] = spec.specialty;
+        }
+        let mut max_unit = 0usize;
+        for (name, _) in &rules.units {
+            max_unit = max_unit.max(name.id() as usize);
+        }
+        let mut unit_is_military = vec![false; max_unit + 1];
+        for (name, spec) in &rules.units {
+            unit_is_military[name.id() as usize] = spec.class == "military";
         }
         Self {
             feature_flags,
@@ -212,6 +260,13 @@ impl AmenityRuleTables {
             building_flags,
             building_entries,
             resource_class,
+            resource_req_imp,
+            resource_extra_imp_range,
+            resource_extra_imps,
+            resource_needs_unlock,
+            palace_amenity,
+            district_specialty,
+            unit_is_military,
             improvement_housing,
             improvement_housing_civic,
         }
@@ -390,6 +445,61 @@ fn split_luxuries(
             }
         }
         ranked.iter().map(|&(id, _, given)| (id, given)).collect()
+    })
+}
+
+/// Same distribution as [`split_luxuries`], returning only `target`'s share
+/// without allocating a `BTreeMap`.
+fn split_luxuries_for(
+    cities: impl Iterator<Item = (u32, i64)>,
+    reaches: &[usize],
+    target: u32,
+) -> i64 {
+    type SplitBufs = (Vec<(u32, i64, i64)>, Vec<(u32, i64, i64)>);
+    thread_local! {
+        static SPLIT_FOR_BUFS: std::cell::RefCell<SplitBufs> =
+            const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+    }
+    SPLIT_FOR_BUFS.with(|cell| {
+        let (ranked, scratch) = &mut *cell.borrow_mut();
+        ranked.clear();
+        ranked.extend(cities.map(|(id, surplus)| (id, surplus, 0)));
+        let n = ranked.len();
+        if !reaches.is_empty() && n > 0 {
+            ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
+            for &reach in reaches {
+                let take = reach.min(n);
+                for (_, surplus, given) in ranked.iter_mut().take(take) {
+                    *surplus += 1;
+                    *given += 1;
+                }
+                if take > 0
+                    && take < n
+                    && (ranked[take - 1].1, ranked[take - 1].0) > (ranked[take].1, ranked[take].0)
+                {
+                    scratch.clear();
+                    scratch.reserve(n);
+                    let mut i = 0;
+                    let mut j = take;
+                    while i < take && j < n {
+                        if (ranked[i].1, ranked[i].0) <= (ranked[j].1, ranked[j].0) {
+                            scratch.push(ranked[i]);
+                            i += 1;
+                        } else {
+                            scratch.push(ranked[j]);
+                            j += 1;
+                        }
+                    }
+                    scratch.extend_from_slice(&ranked[i..take]);
+                    scratch.extend_from_slice(&ranked[j..n]);
+                    std::mem::swap(ranked, scratch);
+                }
+            }
+        }
+        ranked
+            .iter()
+            .find_map(|&(id, _, given)| (id == target).then_some(given))
+            .unwrap_or(0)
     })
 }
 
@@ -764,6 +874,10 @@ impl Game {
             let corporation = crate::name!("corporation");
             with_amenity_rule_tables(&self.rules, |tables| {
                 let rclasses = &tables.resource_class;
+                let req_imps = &tables.resource_req_imp;
+                let extra_ranges = &tables.resource_extra_imp_range;
+                let extra_imps = &tables.resource_extra_imps;
+                let needs_unlock = &tables.resource_needs_unlock;
                 let map_tiles = self.map.tiles.values().as_slice();
                 let mut collect_owner = |owner: usize| {
                     self.cities.with_ids_for_owner(owner, |cids| {
@@ -781,11 +895,12 @@ impl Game {
                                     continue;
                                 }
                                 let rid = resource.id() as usize;
-                                if rid < rclasses.len() {
-                                    let class = rclasses[rid];
-                                    if class != 1 && !(bonuses && class == 2) {
-                                        continue;
-                                    }
+                                if rid >= rclasses.len() {
+                                    continue;
+                                }
+                                let class = rclasses[rid];
+                                if class != 1 && !(bonuses && class == 2) {
+                                    continue;
                                 }
                                 if rid < 512 {
                                     if (seen_bits[rid >> 6] & (1u64 << (rid & 63))) != 0 {
@@ -794,32 +909,37 @@ impl Game {
                                 } else if found.contains(&resource) {
                                     continue;
                                 }
-                                let Some(spec) = self.rules.resources.get_interned(resource) else {
-                                    continue;
-                                };
                                 let connects = position == city.pos
                                     || tile.improvement.is_some_and(|improvement| {
-                                        spec.improvement == improvement.as_str()
+                                        req_imps[rid] == Some(improvement)
                                             || improvement == industry
                                             || improvement == corporation
-                                            || self
-                                                .rules
-                                                .improvements
-                                                .get_interned(improvement)
-                                                .is_some_and(|imp_spec| {
-                                                    imp_spec.resources.contains(&resource)
-                                                })
+                                            || {
+                                                let (start, len) = extra_ranges[rid];
+                                                len > 0
+                                                    && extra_imps
+                                                        [start as usize..(start + len) as usize]
+                                                        .contains(&improvement)
+                                            }
                                     });
-                                if connects
-                                    && (spec.class == "luxury"
-                                        || (bonuses && spec.class == "bonus"))
-                                    && self.unlocked_with_bits(
+                                if !connects {
+                                    continue;
+                                }
+                                let unlocked = if !needs_unlock[rid] {
+                                    true
+                                } else if let Some(spec) =
+                                    self.rules.resources.get_interned(resource)
+                                {
+                                    self.unlocked_with_bits(
                                         pid,
                                         tech_civic_bits,
                                         &spec.tech,
                                         &spec.civic,
                                     )
-                                {
+                                } else {
+                                    false
+                                };
+                                if unlocked {
                                     if rid < 512 {
                                         seen_bits[rid >> 6] |= 1u64 << (rid & 63);
                                     }
@@ -981,8 +1101,12 @@ impl Game {
             Some(c) if !c.tracing_policies => c.policy_city_amenities,
             _ => self.policy_effect(pid, names.city_amenities),
         };
+        let tables = self
+            .rules
+            .amenity_rule_tables
+            .get_or_init(|| AmenityRuleTables::build(&self.rules));
         supply += if self.city_has_palace(city) {
-            self.rules.buildings[names.palace].amenity
+            tables.palace_amenity
         } else {
             0.0
         };
@@ -991,9 +1115,16 @@ impl Game {
         // districts for Classical Republic, Liberalism, Zen Meditation and
         // New Deal. A pillaged one still occupies its population slot.
         let mut specialty_districts = 0;
+        let district_specialty = &tables.district_specialty;
         for (district, position) in &city.districts {
             if self.district_is_active(city, district, *position) {
-                specialty_districts += usize::from(self.rules.districts[district].specialty);
+                let did = district.id() as usize;
+                specialty_districts += usize::from(
+                    district_specialty
+                        .get(did)
+                        .copied()
+                        .unwrap_or_else(|| self.rules.districts[district].specialty),
+                );
                 let family = self.district_family(*district);
                 supply += self.district_amenity_for_family(*district, family, *position);
                 if has_governor_roster && (family == names.canal || family == names.dam) {
@@ -1017,10 +1148,6 @@ impl Game {
                 }
             }
         }
-        let tables = self
-            .rules
-            .amenity_rule_tables
-            .get_or_init(|| AmenityRuleTables::build(&self.rules));
         let mut gov_building_amenity = 0.0_f64;
         let mut geo_building_amenity = 0.0_f64;
         let mut per_luxury = 0.0_f64;
@@ -1125,6 +1252,9 @@ impl Game {
                 continue;
             };
             let tile = &tiles[index];
+            if tile.feature.is_none() && tile.improvement.is_none() {
+                continue;
+            }
             if let Some(feature) = tile.feature {
                 let fid = feature.id() as usize;
                 let ff = feat_flags.get(fid).copied().unwrap_or(0);
@@ -1335,9 +1465,14 @@ impl Game {
             _ => None,
         };
         if garrison_bonus != Some(0.0) {
+            let unit_is_military = &tables.unit_is_military;
             let garrison = self.unit_ids_at(city.pos).iter().any(|id| {
                 let o = &self.units[id];
-                o.owner == pid && self.rules.units[o.kind].class == "military"
+                o.owner == pid
+                    && unit_is_military
+                        .get(o.kind.id() as usize)
+                        .copied()
+                        .unwrap_or_else(|| self.rules.units[o.kind].class == "military")
             });
             if garrison {
                 supply += garrison_bonus
@@ -1597,6 +1732,316 @@ impl Game {
         self.city_amenities(city)
             - Self::city_amenities_required(city)
             - self.players[city.owner].bankruptcy_amenity_penalty
+    }
+
+    /// Exact clone-free [`Game::city_amenity_surplus`] for a hypothetical
+    /// freshly founded `pop == 1` city at `site` (`cid = next_id`), returning
+    /// `None` on rare edge cases so the caller can fall back to
+    /// `speculative_clone`.
+    pub(super) fn speculative_new_city_amenity_surplus(
+        &self,
+        pid: usize,
+        site: Pos,
+        is_capital: bool,
+        has_trajan_monument: bool,
+        next_id: u32,
+    ) -> Option<i64> {
+        if !self.active_congress_effects.is_empty()
+            || !self.observed_city_palaces.is_empty()
+            || (!self.observed_city_amenity_adjustments.is_empty()
+                && self
+                    .observed_city_amenity_adjustments
+                    .contains_key(&next_id))
+        {
+            return None;
+        }
+        let tables = self
+            .rules
+            .amenity_rule_tables
+            .get_or_init(|| AmenityRuleTables::build(&self.rules));
+        if has_trajan_monument {
+            let mid = crate::name!("monument").id() as usize;
+            if tables.building_flags.get(mid).copied().unwrap_or(0) != 0 {
+                return None;
+            }
+        }
+        let existing_palace = self.cities.palace_city_id(pid);
+        if is_capital && existing_palace.is_some() {
+            return None;
+        }
+        let is_palace = is_capital || existing_palace.is_none();
+        let site_idx = self.map.tiles.index_of(site)?;
+        let tiles = self.map.tiles.values().as_slice();
+        let site_tile = &tiles[site_idx];
+        if site_tile.owner_city.is_some() || self.city_at(site).is_some() {
+            return None;
+        }
+
+        let _memo = self.query_memo();
+        let parks_empty = {
+            let cached = self
+                .query_memo
+                .national_parks
+                .borrow()
+                .as_ref()
+                .and_then(|memo| memo.get(&pid).map(Vec::is_empty));
+            cached.unwrap_or_else(|| self.established_national_parks(pid).is_empty())
+        };
+        if !parks_empty {
+            return None;
+        }
+
+        // Check whether founding here changes `empire_luxury_names(pid)`.
+        let mut has_resource_trade: Option<bool> = None;
+        let check_trade = |cache: &mut Option<bool>| -> bool {
+            *cache.get_or_insert_with(|| {
+                !self.active_trade_deals.is_empty()
+                    && self.active_trade_deals.iter().any(|deal| {
+                        deal.ends > self.turn
+                            && (deal.from == pid || deal.to == pid)
+                            && (!deal.offer.resources.is_empty()
+                                || !deal.request.resources.is_empty())
+                    })
+            })
+        };
+        if let Some(res) = site_tile.resource {
+            if !site_tile.pillaged {
+                let rid = res.id() as usize;
+                let rclass = tables.resource_class.get(rid).copied().unwrap_or(0);
+                if rclass == 1
+                    || (rclass == 2 && self.grants_city_state_unique_bonus(pid, "Buenos Aires"))
+                {
+                    if check_trade(&mut has_resource_trade) {
+                        return None;
+                    }
+                    let already_have = self.with_empire_luxury_names(pid, |s| s.contains(&res));
+                    if !already_have {
+                        return None;
+                    }
+                }
+            }
+        }
+
+        let names = AmenityNames::get();
+        let ent_complex = names.entertainment_complex;
+        let feat_flags = &tables.feature_flags;
+        let imp_flags = &tables.improvement_flags;
+        let mut feature_supply = 0.0_f64;
+
+        // City center tile (`prepare_city_center` clears forest/jungle/marsh and improvements).
+        if let Some(feature) = site_tile.feature {
+            if !matches!(feature.as_str(), "forest" | "jungle" | "marsh") {
+                let fid = feature.id() as usize;
+                let ff = feat_flags.get(fid).copied().unwrap_or(0);
+                if ff & FEAT_AMENITY_LOCAL != 0 {
+                    feature_supply += tables.feature_city_amenity[fid];
+                }
+                if ff & FEAT_AMENITY_ENT_ADJ != 0
+                    && self
+                        .map
+                        .neighbor_indices(site_idx)
+                        .as_slice()
+                        .iter()
+                        .any(|&nb| tiles[nb as usize].district == Some(ent_complex))
+                {
+                    feature_supply += tables.feature_ent_adj_amenity[fid];
+                }
+            }
+        }
+
+        // First-ring unowned tiles claimed in `self.nbrs(site)` order.
+        for nb in self.nbrs(site) {
+            let Some(nb_idx) = self.map.tiles.index_of(nb) else {
+                continue;
+            };
+            let nb_tile = &tiles[nb_idx];
+            if nb_tile.owner_city.is_some() {
+                continue;
+            }
+            if nb_tile.resource.is_some() && nb_tile.improvement.is_some() && !nb_tile.pillaged {
+                return None;
+            }
+            if let Some(feature) = nb_tile.feature {
+                let fid = feature.id() as usize;
+                let ff = feat_flags.get(fid).copied().unwrap_or(0);
+                if ff & FEAT_AMENITY_LOCAL != 0 {
+                    feature_supply += tables.feature_city_amenity[fid];
+                }
+                if ff & FEAT_AMENITY_ENT_ADJ != 0
+                    && self
+                        .map
+                        .neighbor_indices(nb_idx)
+                        .as_slice()
+                        .iter()
+                        .any(|&adj| tiles[adj as usize].district == Some(ent_complex))
+                {
+                    feature_supply += tables.feature_ent_adj_amenity[fid];
+                }
+            }
+            if let Some(improvement) = nb_tile.improvement {
+                let iid = improvement.id() as usize;
+                if imp_flags.get(iid).copied().unwrap_or(0) != 0 {
+                    return None;
+                }
+            }
+        }
+
+        let mut supply = self.policy_effect(pid, names.city_amenities);
+        supply += if is_palace {
+            tables.palace_amenity
+        } else {
+            0.0
+        };
+        let regional_slots = self.regional_slots(pid);
+        if !regional_slots.is_empty() {
+            supply += self.regional_amenity_at(site, &regional_slots);
+        }
+        if self.cities.player_has_any_wonder(pid) {
+            let mut wonder_amenities = 0.0;
+            for source in self.cities.values() {
+                if source.owner != pid || source.wonders.is_empty() {
+                    continue;
+                }
+                for (wonder, position) in &source.wonders {
+                    let spec = &self.rules.wonders[wonder];
+                    if spec.regional_range > 0 && self.wdist(*position, site) <= spec.regional_range
+                    {
+                        wonder_amenities += spec.amenity;
+                    }
+                }
+            }
+            supply += wonder_amenities;
+        }
+        supply += feature_supply;
+        supply += self.gov_effects(pid).amenity;
+        let player = &self.players[pid];
+        if !player.policies.is_empty() || !player.attached_modifiers.is_empty() {
+            let unit_is_military = &tables.unit_is_military;
+            let garrison = self.unit_ids_at(site).iter().any(|id| {
+                let o = &self.units[id];
+                o.owner == pid
+                    && unit_is_military
+                        .get(o.kind.id() as usize)
+                        .copied()
+                        .unwrap_or_else(|| self.rules.units[o.kind].class == "military")
+            });
+            if garrison {
+                supply += self.policy_effect(pid, names.garrison_amenity);
+            }
+        }
+        let new_local = supply.round() as i64 - self.war_weariness_amenity_loss(pid);
+
+        let existing_count = self.cities.with_ids_for_owner(pid, |cids| cids.len());
+        let new_count = existing_count + 1;
+        let luxury = if new_count <= 4 {
+            self.with_empire_luxury_names(pid, |set| set.len() as i64)
+        } else {
+            let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
+            let cinnamon = names.cinnamon;
+            let cloves = names.cloves;
+            let mut reaches = Vec::new();
+            self.with_empire_luxury_names(pid, |luxuries| {
+                reaches.reserve(luxuries.len());
+                for &luxury in luxuries {
+                    let reach = if luxury == cinnamon || luxury == cloves || tlatoani {
+                        6
+                    } else {
+                        4
+                    };
+                    reaches.push(reach);
+                }
+            });
+            if reaches.iter().all(|&reach| reach >= new_count) {
+                reaches.len() as i64
+            } else {
+                let existing_cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
+                    cids.iter().map(|cid| &self.cities[cid]).collect()
+                });
+                let ctx = self.build_empire_local_amenity_ctx(pid, &existing_cities);
+                let mut saw_park = false;
+                let mut surpluses = Vec::with_capacity(new_count);
+                for &city in &existing_cities {
+                    let local =
+                        crate::game::remembered(&self.query_memo.amenities, city.id, || {
+                            self.city_local_amenities_inner(
+                                city,
+                                Some(&ctx),
+                                Some(&[]),
+                                &mut saw_park,
+                            )
+                        });
+                    surpluses.push((city.id, local - Self::city_amenities_required(city)));
+                }
+                surpluses.push((next_id, new_local - 1));
+                split_luxuries_for(surpluses.into_iter(), &reaches, next_id)
+            }
+        };
+        Some(new_local + luxury - 1 - player.bankruptcy_amenity_penalty)
+    }
+
+    fn regional_amenity_at(&self, pos: Pos, slots: &[RegionalSlot]) -> f64 {
+        let names = AmenityNames::get();
+        let mut stack_groups: [(&str, f64); 8] = [("", 0.0); 8];
+        let mut stack_len = 0usize;
+        let mut spill_groups: Option<Vec<(&str, f64)>> = None;
+        for slot in slots {
+            if self.wdist_capped(slot.origin, pos, slot.range) > slot.range {
+                continue;
+            }
+            let source = &self.cities[&slot.source];
+            let spec = &self.rules.buildings[&slot.building];
+            let group = regional_group(slot.building, spec);
+            let mut source_amenity = spec.amenity;
+            if self.city_is_powered(source) && !spec.effects.is_empty() {
+                source_amenity += spec.effects.get_name(names.powered_amenity).unwrap_or(0.0);
+            }
+            let entry: &mut (&str, f64) = if let Some(ref mut vec) = spill_groups {
+                if let Some(i) = vec.iter().position(|(k, _)| *k == group) {
+                    &mut vec[i]
+                } else {
+                    vec.push((group, 0.0));
+                    vec.last_mut().unwrap()
+                }
+            } else if let Some(i) = stack_groups[..stack_len]
+                .iter()
+                .position(|(k, _)| *k == group)
+            {
+                &mut stack_groups[i]
+            } else if stack_len < stack_groups.len() {
+                let i = stack_len;
+                stack_groups[i] = (group, 0.0);
+                stack_len += 1;
+                &mut stack_groups[i]
+            } else {
+                let mut vec = Vec::with_capacity(stack_groups.len() + 4);
+                vec.extend_from_slice(&stack_groups);
+                vec.push((group, 0.0));
+                spill_groups = Some(vec);
+                spill_groups.as_mut().unwrap().last_mut().unwrap()
+            };
+            entry.1 = entry.1.max(source_amenity);
+        }
+        let slice: &mut [(&str, f64)] = match spill_groups.as_mut() {
+            Some(vec) => vec.as_mut_slice(),
+            None => &mut stack_groups[..stack_len],
+        };
+        if slice.is_empty() {
+            return 0.0;
+        }
+        match slice.len() {
+            0 | 1 => {}
+            2 => {
+                if slice[0].0 > slice[1].0 {
+                    slice.swap(0, 1);
+                }
+            }
+            _ => slice.sort_by_key_shared(|(group, _)| *group),
+        }
+        let mut amenities = 0.0;
+        for &(_, group_amenities) in slice.iter() {
+            amenities += group_amenities;
+        }
+        amenities
     }
 
     pub(super) fn amenity_yield_mult(&self, city: &City) -> f64 {

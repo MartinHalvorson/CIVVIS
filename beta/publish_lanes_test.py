@@ -533,6 +533,23 @@ class Lanes(unittest.TestCase):
                 self.assertIn(f"of {revision}", text, relative)
                 self.assertNotIn(f"of {other}", text, relative)
 
+    def test_every_lane_carries_its_engine_again_in_gzip(self):
+        # `beta/upload_tree.py` leaves the engine itself out of what is
+        # uploaded, and the site then serves it from its copies. The gzip one
+        # needs nothing but the system's gzip, so a lane always has it: of
+        # the lane's own engine as published, and not counted in its bundle.
+        import gzip
+        for lane in (self.stable, self.test):
+            engine = (lane / "civvis.wasm").read_bytes()
+            copy = (lane / "civvis.wasm.gz").read_bytes()
+            self.assertEqual(gzip.decompress(copy), engine)
+            self.assertEqual(copy[4:8], b"\0\0\0\0", "the copy carries the time it was made")
+            counted = sum(
+                path.stat().st_size for path in lane.rglob("*")
+                if path.is_file() and path.suffix != ".br" and path.name != "civvis.wasm.gz"
+                and "engine-deltas" not in path.parts and path.name != "build.json")
+            self.assertEqual(json.loads(self.read(lane, "build.json"))["bundle_bytes"], counted)
+
     def test_only_a_lane_that_cannot_patch_its_engine_has_the_page_ask_for_it(self):
         # The page asking for the whole engine is what a visit that makes
         # the engine from the one its browser holds must not do, so a lane
