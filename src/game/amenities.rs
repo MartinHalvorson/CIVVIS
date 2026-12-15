@@ -1504,9 +1504,34 @@ impl Game {
         let tiles = self.map.tiles.values().as_slice();
         let feat_flags = &tables.feature_flags;
         let imp_flags = &tables.improvement_flags;
-        for position in &city.owned_tiles {
-            let Some(index) = self.map.tiles.index_of(*position) else {
-                continue;
+        let dense_flat = self.map.sphere().is_none()
+            && self.map.tiles.is_complete_dense()
+            && matches!(
+                self.map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            );
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let wraps = self.map.topology == crate::world::Topology::Cylinder;
+        let slot_slice = self.map.tiles.slot_slice();
+        for &position in &city.owned_tiles {
+            let index = if dense_flat && position.1 >= 0 && position.1 < map_height {
+                let mut col = position.0 + (position.1 >> 1);
+                if wraps {
+                    if col < 0 || col >= map_width {
+                        col = col.rem_euclid(map_width);
+                    }
+                    slot_slice[(position.1 * map_width + col) as usize] as usize
+                } else if col >= 0 && col < map_width {
+                    slot_slice[(position.1 * map_width + col) as usize] as usize
+                } else {
+                    continue;
+                }
+            } else {
+                let Some(index) = self.map.tiles.index_of(position) else {
+                    continue;
+                };
+                index
             };
             let tile = &tiles[index];
             if tile.feature.is_none() && tile.improvement.is_none() {
@@ -1834,7 +1859,9 @@ impl Game {
             return cities.iter().map(|city| (city.id, count)).collect();
         }
         let names = AmenityNames::get();
-        let mut reaches = Vec::new();
+        let mut reaches_stack = [0usize; 32];
+        let mut reaches_len = 0usize;
+        let mut reaches_overflow: Vec<usize> = Vec::new();
         let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
         let cinnamon = names.cinnamon;
         let cloves = names.cloves;
@@ -1857,9 +1884,24 @@ impl Game {
                 } else {
                     4
                 };
-                reaches.extend(std::iter::repeat_n(reach, copies));
+                for _ in 0..copies {
+                    if reaches_overflow.is_empty() && reaches_len < reaches_stack.len() {
+                        reaches_stack[reaches_len] = reach;
+                        reaches_len += 1;
+                    } else {
+                        if reaches_overflow.is_empty() {
+                            reaches_overflow.extend_from_slice(&reaches_stack[..reaches_len]);
+                        }
+                        reaches_overflow.push(reach);
+                    }
+                }
             }
         });
+        let reaches: &[usize] = if reaches_overflow.is_empty() {
+            &reaches_stack[..reaches_len]
+        } else {
+            &reaches_overflow
+        };
         // If every luxury reaches every city (including no luxuries at all),
         // need cannot affect the answer. Avoid valuing the whole empire just
         // to discover that every city receives the same supply.
@@ -1898,13 +1940,22 @@ impl Game {
             // tile pass in `established_national_parks_uncached` and populate
             // both memos cleanly.
             let mut any_pre_cached = false;
+            let has_amenities_memo = self
+                .query_memo
+                .amenities
+                .borrow()
+                .as_ref()
+                .is_some_and(|m| !m.is_empty());
             for &city in &cities {
-                let pre = self
-                    .query_memo
-                    .amenities
-                    .borrow()
-                    .as_ref()
-                    .and_then(|memo| memo.get(&city.id).copied());
+                let pre = if has_amenities_memo {
+                    self.query_memo
+                        .amenities
+                        .borrow()
+                        .as_ref()
+                        .and_then(|memo| memo.get(&city.id).copied())
+                } else {
+                    None
+                };
                 let local = if let Some(val) = pre {
                     any_pre_cached = true;
                     val
@@ -1956,7 +2007,7 @@ impl Game {
                 self.keep_local_amenities_batch(pid, &computed_local);
             }
         }
-        split_luxuries(city_surpluses.into_iter(), &reaches)
+        split_luxuries(city_surpluses.into_iter(), reaches)
     }
 
     /// Amenities supplied to this city before subtracting its population need

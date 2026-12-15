@@ -689,8 +689,13 @@ impl Game {
     /// nothing from either in theological combat.
     pub(super) fn religious_combat_belief_bonus(&self, unit: &Unit) -> f64 {
         let (owner, position) = (unit.owner, unit.pos);
-        let class = self.rules.units[unit.kind].class.as_str();
-        if matches!(class, "religious" | "religious_apostle" | "support") {
+        let tables = super::embarkation::embark_unit_tables(&self.rules);
+        if tables
+            .unit_religious_combat_exempt
+            .get(unit.kind.id() as usize)
+            .copied()
+            .unwrap_or(false)
+        {
             return 0.0;
         }
         let Some(religion) = self.players[owner].religion.as_deref() else {
@@ -700,26 +705,19 @@ impl Game {
             return 0.0;
         };
         // Most religions carry neither Defender of the Faith nor Crusade; check
-        // the founder's beliefs in one pass so combat queries skip city_religion
-        // and suzerain/alliance lookups whenever neither bonus exists.
+        // the founder's beliefs via precomputed table so combat queries skip
+        // 4-way belief lookups, city_religion, and suzerain/alliance checks.
         let beliefs = &self.players[founder].religion_beliefs;
         if beliefs.is_empty() {
             return 0.0;
         }
-        let friendly_key = crate::name!("friendly_city_combat_strength");
-        let foreign_key = crate::name!("foreign_city_combat_strength");
+        let belief_combat = &tables.belief_combat_bonuses;
         let mut friendly_bonus = 0.0;
         let mut foreign_bonus = 0.0;
         for &belief in beliefs {
-            if let Some(spec) = self.belief_spec_for(belief) {
-                if !spec.effects.is_empty() {
-                    if let Some(v) = spec.effects.get_name(friendly_key) {
-                        friendly_bonus += v;
-                    }
-                    if let Some(v) = spec.effects.get_name(foreign_key) {
-                        foreign_bonus += v;
-                    }
-                }
+            if let Some(&(fb, ob)) = belief_combat.get(belief.id() as usize) {
+                friendly_bonus += fb;
+                foreign_bonus += ob;
             }
         }
         if friendly_bonus == 0.0 && foreign_bonus == 0.0 {

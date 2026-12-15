@@ -13462,6 +13462,9 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn is_at_war_via_suzerain(&self, a: usize, b: usize) -> bool {
+        if self.at_war.is_empty() {
+            return false;
+        }
         // A city-state follows its Suzerain into wars and peace. Keep the
         // explicit relation set between the declaring civilizations, then
         // derive city-state participation so it changes immediately when
@@ -14839,39 +14842,51 @@ impl Game {
     /// Colonization, Feudal Contract, Limes).
     pub fn item_prod_mult(&self, pid: usize, cid: u32, item: Option<&Item>) -> f64 {
         let mut bonus: f64 = 0.0;
-        let economic = self.city_resource_industry_effects(&self.cities[&cid]);
+        let city = &self.cities[&cid];
+        let player = &self.players[pid];
+        let has_economic = !city.products.is_empty() || self.game_mode("monopolies");
         match item {
             Some(Item::Unit { unit }) | Some(Item::Formation { unit, .. }) => {
                 let spec = &self.rules.units[unit];
                 bonus += self.gov_effects(pid).unit_production_pct / 100.0;
                 // Flower Power's ADJUST_UNIT_PRODUCTION_MODIFIER (-100).
                 bonus += self.policy_effect(pid, crate::name!("unit_production_pct")) / 100.0;
-                if spec.class == "military" {
-                    bonus += economic.military_unit_production_pct / 100.0;
-                }
-                if matches!(unit.as_str(), "builder" | "settler" | "trader") {
-                    bonus += economic.civilian_unit_production_pct / 100.0;
+                if has_economic {
+                    let is_military = spec.class == "military";
+                    let is_civilian = matches!(unit.as_str(), "builder" | "settler" | "trader");
+                    if is_military || is_civilian {
+                        let economic = self.city_resource_industry_effects(city);
+                        if is_military {
+                            bonus += economic.military_unit_production_pct / 100.0;
+                        }
+                        if is_civilian {
+                            bonus += economic.civilian_unit_production_pct / 100.0;
+                        }
+                    }
                 }
                 // `MINOR_CIV_DEFAULT_TRAIT`: a city-state trains Builders 200%
                 // faster, and military units too while it holds fewer than 10
                 // of them (`PLAYER_HAS_SMALL_MILITARY`).
-                if self.players[pid].is_minor
-                    && !self.players[pid].is_barbarian
+                if player.is_minor
+                    && !player.is_barbarian
                     && (unit == "builder"
                         || (spec.class == "military"
-                            && self
-                                .units
-                                .values()
-                                .filter(|held| {
-                                    held.owner == pid
-                                        && self.rules.units[held.kind].class == "military"
-                                })
-                                .count()
-                                < 10))
+                            && self.units.by_owner_arc().get(pid).is_none_or(|ids| {
+                                ids.iter()
+                                    .filter(|id| {
+                                        self.units.get(id).is_some_and(|held| {
+                                            self.rules.units[held.kind].class == "military"
+                                        })
+                                    })
+                                    .take(10)
+                                    .count()
+                                    < 10
+                            })))
                 {
                     bonus += 2.0;
                 }
                 if spec.class == "military"
+                    && !player.alliances.is_empty()
                     && self
                         .alliance_partner(pid, "military", 2)
                         .is_some_and(|partner| {
@@ -14891,30 +14906,33 @@ impl Game {
                 if unit == "settler" {
                     bonus +=
                         self.policy_effect(pid, crate::name!("settler_production_pct")) / 100.0;
-                    bonus += self.city_building_effect(
-                        &self.cities[&cid],
-                        crate::name!("settler_production_pct"),
-                    ) / 100.0;
+                    if !city.buildings.is_empty() {
+                        bonus += self
+                            .city_building_effect(city, crate::name!("settler_production_pct"))
+                            / 100.0;
+                    }
                 }
                 if spec.domain.as_deref() == Some("sea") {
                     bonus += self.policy_effect_for_unit(pid, "naval_production_pct", unit) / 100.0;
-                    bonus += self.city_building_effect(
-                        &self.cities[&cid],
-                        crate::name!("naval_unit_production_pct"),
-                    ) / 100.0;
+                    if !city.buildings.is_empty() {
+                        bonus += self
+                            .city_building_effect(city, crate::name!("naval_unit_production_pct"))
+                            / 100.0;
+                    }
                 }
-                if spec.promotion_class == "naval_ranged" {
-                    bonus += self.players[pid]
+                if spec.promotion_class == "naval_ranged" && !player.counters.is_empty() {
+                    bonus += player
                         .counters
                         .get("great_person:naval_ranged_production_pct")
                         .copied()
                         .unwrap_or(0) as f64
                         / 100.0;
                 }
-                if spec.domain.as_deref() == Some("sea") || unit == "settler" {
-                    bonus += self
-                        .city_district_effect(&self.cities[&cid], "naval_settler_production_pct")
-                        / 100.0;
+                if (spec.domain.as_deref() == Some("sea") || unit == "settler")
+                    && !city.districts.is_empty()
+                {
+                    bonus +=
+                        self.city_district_effect(city, "naval_settler_production_pct") / 100.0;
                 }
                 if spec.domain.as_deref() == Some("air") {
                     bonus += self.policy_effect_for_unit(pid, "air_production_pct", unit) / 100.0;
@@ -14958,32 +14976,41 @@ impl Game {
                 {
                     bonus += 0.5; // Nubia: Ta-Seti
                 }
-                let unit_era = spec
-                    .tech
-                    .as_ref()
-                    .and_then(|technology| self.rules.techs.get(technology))
-                    .map(|technology| technology.era)
-                    .or_else(|| {
-                        spec.civic
+                if spec.class == "military" {
+                    let early_pct =
+                        self.pantheon_effect(pid, crate::name!("early_military_production_pct"));
+                    if early_pct != 0.0 {
+                        let unit_era = spec
+                            .tech
                             .as_ref()
-                            .and_then(|civic| self.rules.civics.get(civic))
-                            .map(|civic| civic.era)
-                    })
-                    .unwrap_or(0);
-                if spec.class == "military" && unit_era <= 1 {
-                    bonus += self
-                        .pantheon_effect(pid, crate::name!("early_military_production_pct"))
-                        / 100.0;
+                            .and_then(|technology| self.rules.techs.get(technology))
+                            .map(|technology| technology.era)
+                            .or_else(|| {
+                                spec.civic
+                                    .as_ref()
+                                    .and_then(|civic| self.rules.civics.get(civic))
+                                    .map(|civic| civic.era)
+                            })
+                            .unwrap_or(0);
+                        if unit_era <= 1 {
+                            bonus += early_pct / 100.0;
+                        }
+                    }
                 }
                 // Training a formation discounts the queue price itself
                 // (item_cost_for_city), including in a live menu quote.
             }
             Some(Item::Building { building }) => {
                 let spec = &self.rules.buildings[building];
-                bonus += economic.building_production_pct / 100.0;
+                if has_economic {
+                    bonus += self
+                        .city_resource_industry_effects(city)
+                        .building_production_pct
+                        / 100.0;
+                }
                 // `MINOR_CIV_PRODUCTION_WALLS`: 200% on all three tiers.
-                if self.players[pid].is_minor
-                    && !self.players[pid].is_barbarian
+                if player.is_minor
+                    && !player.is_barbarian
                     && matches!(
                         building.as_str(),
                         "walls" | "medieval_walls" | "renaissance_walls"
@@ -14995,37 +15022,79 @@ impl Game {
                     .district
                     .map(|district| self.district_family(district))
                     .unwrap_or(crate::name!("city_center"));
-                if self.congress_effect_active("urban_development_treaty", "B", district.as_str()) {
-                    return 0.0;
-                }
-                if self.congress_effect_active("urban_development_treaty", "A", district.as_str()) {
-                    bonus += 1.0;
-                }
-                if self.congress_effect_active("global_energy_treaty", "B", building) {
-                    return 0.0;
+                if !self.active_congress_effects.is_empty() {
+                    if self.congress_effect_active(
+                        "urban_development_treaty",
+                        "B",
+                        district.as_str(),
+                    ) {
+                        return 0.0;
+                    }
+                    if self.congress_effect_active(
+                        "urban_development_treaty",
+                        "A",
+                        district.as_str(),
+                    ) {
+                        bonus += 1.0;
+                    }
+                    if self.congress_effect_active("global_energy_treaty", "B", building) {
+                        return 0.0;
+                    }
                 }
                 if spec.outer_defense > 0 {
                     bonus += self.policy_effect(pid, crate::name!("wall_production_pct")) / 100.0;
                 }
-                if spec.district.is_some_and(|district| {
-                    matches!(
-                        self.district_family(district).as_str(),
-                        "encampment" | "harbor"
-                    )
-                }) {
+                if matches!(district.as_str(), "encampment" | "harbor") {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
                 }
                 // Several Governor promotions speed the buildings of one
                 // district family alongside their headline effect.
-                bonus +=
-                    self.governor_effect(pid, cid, &format!("{district}_building_production_pct"))
-                        / 100.0;
+                if player
+                    .governor_roster
+                    .values()
+                    .any(|state| state.city == Some(cid))
+                {
+                    let gov_pct = match district.as_str() {
+                        "industrial_zone" => self.governor_effect(
+                            pid,
+                            cid,
+                            crate::name!("industrial_zone_building_production_pct"),
+                        ),
+                        "holy_site" => self.governor_effect(
+                            pid,
+                            cid,
+                            crate::name!("holy_site_building_production_pct"),
+                        ),
+                        "theater_square" => self.governor_effect(
+                            pid,
+                            cid,
+                            crate::name!("theater_square_building_production_pct"),
+                        ),
+                        other => {
+                            const SUFFIX: &str = "_building_production_pct";
+                            let mut buf = [0u8; 96];
+                            let total = other.len() + SUFFIX.len();
+                            if total <= buf.len() {
+                                buf[..other.len()].copy_from_slice(other.as_bytes());
+                                buf[other.len()..total].copy_from_slice(SUFFIX.as_bytes());
+                                let key = std::str::from_utf8(&buf[..total]).unwrap();
+                                self.governor_effect(pid, cid, key)
+                            } else {
+                                self.governor_effect(pid, cid, &format!("{other}{SUFFIX}"))
+                            }
+                        }
+                    };
+                    bonus += gov_pct / 100.0;
+                }
             }
             Some(Item::District { district, .. }) => {
                 let family = self.district_family(*district);
-                bonus +=
-                    self.governor_effect(pid, cid, crate::name!("district_production_pct")) / 100.0;
+                if !player.governor_roster.is_empty() {
+                    bonus +=
+                        self.governor_effect(pid, cid, crate::name!("district_production_pct"))
+                            / 100.0;
+                }
                 bonus += self.gov_effects(pid).district_production_pct / 100.0;
                 // City Patron Goddess: CITY_PATRON_GODDESS_DISTRICT_PRODUCTION_MODIFIER,
                 // `EFFECT_ADJUST_ALL_DISTRICT_PRODUCTION_MODIFIER` Amount 25,
@@ -15035,17 +15104,44 @@ impl Game {
                 // a district that stands but is pillaged still ends the bonus;
                 // one still under construction has not been placed yet and does
                 // not. No id in this belief appears in `Expansion2_RemoveData.xml`.
-                if self.city_specialty_district_count(&self.cities[&cid]) == 0 {
-                    bonus += self
-                        .pantheon_effect(pid, crate::name!("first_district_production_pct"))
-                        / 100.0;
+                let first_district_pct =
+                    self.pantheon_effect(pid, crate::name!("first_district_production_pct"));
+                if first_district_pct != 0.0 && self.city_specialty_district_count(city) == 0 {
+                    bonus += first_district_pct / 100.0;
                 }
                 if matches!(family.as_str(), "encampment" | "harbor") {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
                 }
-                bonus += self.civ_effect(pid, &format!("{family}_district_production_pct")) / 100.0;
-                bonus += self.city_state_district_production_pct(pid, family.as_str()) / 100.0;
+                let civ_pct = match family.as_str() {
+                    "dam" => self.civ_effect(pid, crate::name!("dam_district_production_pct")),
+                    "encampment" => {
+                        self.civ_effect(pid, crate::name!("encampment_district_production_pct"))
+                    }
+                    "holy_site" => {
+                        self.civ_effect(pid, crate::name!("holy_site_district_production_pct"))
+                    }
+                    "theater_square" => {
+                        self.civ_effect(pid, crate::name!("theater_square_district_production_pct"))
+                    }
+                    other => {
+                        const SUFFIX: &str = "_district_production_pct";
+                        let mut buf = [0u8; 96];
+                        let total = other.len() + SUFFIX.len();
+                        if total <= buf.len() {
+                            buf[..other.len()].copy_from_slice(other.as_bytes());
+                            buf[other.len()..total].copy_from_slice(SUFFIX.as_bytes());
+                            let key = std::str::from_utf8(&buf[..total]).unwrap();
+                            self.civ_effect(pid, key)
+                        } else {
+                            self.civ_effect(pid, &format!("{other}{SUFFIX}"))
+                        }
+                    }
+                };
+                bonus += civ_pct / 100.0;
+                if player.is_minor && !player.is_barbarian {
+                    bonus += self.city_state_district_production_pct(pid, family.as_str()) / 100.0;
+                }
             }
             Some(Item::Wonder { wonder, pos }) => {
                 bonus += self.policy_effect(pid, crate::name!("wonder_production_pct")) / 100.0;
@@ -15056,27 +15152,33 @@ impl Game {
                 // starts at ANCIENT, and SKYSCRAPERS_INDUSTRIALINFORMATION runs
                 // ANCIENT to FUTURE, which is every wonder in the game. Every
                 // shipped row starts at ANCIENT, so only the end ever varies.
-                let era = self.wonder_era(wonder);
-                if era <= 1 {
-                    bonus += self
-                        .policy_effect(pid, crate::name!("classical_wonder_production_pct"))
-                        / 100.0;
-                    // Monument to the Gods rides the same window:
-                    // MONUMENT_TO_THE_GODS_ANCIENTCLASSICALWONDER_MODIFIER is
-                    // `MODIFIER_PLAYER_CITIES_ADJUST_WONDER_ERA_PRODUCTION`,
-                    // Amount 15, StartEra ANCIENT, EndEra CLASSICAL, IsWonder 1
-                    // — the identical StartEra/EndEra pair the policy cards
-                    // above already reduce to `era <= 1`. Not in
-                    // `Expansion2_RemoveData.xml`.
-                    bonus += self.pantheon_effect(
-                        pid,
-                        crate::name!("ancient_classical_wonder_production_pct"),
-                    ) / 100.0;
-                }
-                if era <= 3 {
-                    bonus += self
-                        .policy_effect(pid, crate::name!("renaissance_wonder_production_pct"))
-                        / 100.0;
+                if self.query_memo.policy_reads_on.get()
+                    || !player.policies.is_empty()
+                    || !player.attached_modifiers.is_empty()
+                    || self.player_pantheon_spec(pid).is_some()
+                {
+                    let era = self.wonder_era(wonder);
+                    if era <= 1 {
+                        bonus += self
+                            .policy_effect(pid, crate::name!("classical_wonder_production_pct"))
+                            / 100.0;
+                        // Monument to the Gods rides the same window:
+                        // MONUMENT_TO_THE_GODS_ANCIENTCLASSICALWONDER_MODIFIER is
+                        // `MODIFIER_PLAYER_CITIES_ADJUST_WONDER_ERA_PRODUCTION`,
+                        // Amount 15, StartEra ANCIENT, EndEra CLASSICAL, IsWonder 1
+                        // — the identical StartEra/EndEra pair the policy cards
+                        // above already reduce to `era <= 1`. Not in
+                        // `Expansion2_RemoveData.xml`.
+                        bonus += self.pantheon_effect(
+                            pid,
+                            crate::name!("ancient_classical_wonder_production_pct"),
+                        ) / 100.0;
+                    }
+                    if era <= 3 {
+                        bonus += self
+                            .policy_effect(pid, crate::name!("renaissance_wonder_production_pct"))
+                            / 100.0;
+                    }
                 }
                 if self.has_ability(pid, "iteru") && self.map.tiles[pos].has_river() {
                     bonus += 0.15; // Egypt: Iteru (river cities)
@@ -15103,10 +15205,12 @@ impl Game {
                 if self.grants_city_state_unique_bonus(pid, "Hong Kong") {
                     bonus += 0.20;
                 }
-                if matches!(
-                    project.as_str(),
-                    "build_nuclear_device" | "build_thermonuclear_device"
-                ) {
+                if !player.governor_roster.is_empty()
+                    && matches!(
+                        project.as_str(),
+                        "build_nuclear_device" | "build_thermonuclear_device"
+                    )
+                {
                     bonus += self.governor_effect(
                         pid,
                         cid,
@@ -15127,40 +15231,45 @@ impl Game {
                 }
                 // Automated Workforce: ADJUST_ALL_PROJECTS_PRODUCTION.
                 bonus += self.policy_effect(pid, crate::name!("project_production_pct")) / 100.0;
-                if self.congress_effect_active("public_works_program", "A", project) {
-                    bonus += 1.0;
-                } else if self.congress_effect_active("public_works_program", "B", project) {
-                    bonus -= 0.5;
+                if !self.active_congress_effects.is_empty() {
+                    if self.congress_effect_active("public_works_program", "A", project) {
+                        bonus += 1.0;
+                    } else if self.congress_effect_active("public_works_program", "B", project) {
+                        bonus -= 0.5;
+                    }
                 }
                 if space_race {
-                    bonus += self.governor_effect(
-                        pid,
-                        cid,
-                        crate::name!("space_project_production_pct"),
-                    ) / 100.0;
-                    if self.city_has_building_family(
-                        &self.cities[&cid],
-                        crate::name!("military_academy"),
-                    ) || self
-                        .city_has_building_family(&self.cities[&cid], crate::name!("seaport"))
+                    if !player.governor_roster.is_empty() {
+                        bonus += self.governor_effect(
+                            pid,
+                            cid,
+                            crate::name!("space_project_production_pct"),
+                        ) / 100.0;
+                    }
+                    if self.city_has_building_family(city, crate::name!("military_academy"))
+                        || self.city_has_building_family(city, crate::name!("seaport"))
                     {
                         bonus += self
                             .policy_effect(pid, crate::name!("space_project_production_pct"))
                             / 100.0;
                     }
                 }
-                let completions = self.players[pid]
-                    .counters
-                    .get("tree_completions:future_tech")
-                    .copied()
-                    .unwrap_or(0) as f64;
-                bonus += completions
-                    * self.rules.techs["future_tech"]
-                        .effects
-                        .get("project_production_pct_per_completion")
+                if !player.counters.is_empty() {
+                    let completions = player
+                        .counters
+                        .get("tree_completions:future_tech")
                         .copied()
-                        .unwrap_or(0.0)
-                    / 100.0;
+                        .unwrap_or(0) as f64;
+                    if completions != 0.0 {
+                        bonus += completions
+                            * self.rules.techs["future_tech"]
+                                .effects
+                                .get("project_production_pct_per_completion")
+                                .copied()
+                                .unwrap_or(0.0)
+                            / 100.0;
+                    }
+                }
             }
             Some(Item::Product { .. }) => {
                 // Create New Product is a city project, so project modifiers
@@ -15207,7 +15316,14 @@ impl Game {
             _ => None,
         };
         if let Some(kind) = kilwa_kind {
-            bonus += self.kilwa_type_bonus_pct(pid, &self.cities[&cid], kind) / 100.0;
+            if (!city.wonders.is_empty() || self.cities.player_has_any_wonder(pid))
+                && (city.wonders.contains_key(&crate::name!("kilwa_kisiwani"))
+                    || self
+                        .empire_wonder_effect(pid, crate::name!("suzerain_type_empire_bonus_pct"))
+                        != 0.0)
+            {
+                bonus += self.kilwa_type_bonus_pct(pid, city, kind) / 100.0;
+            }
         }
         (1.0 + bonus) * building_rate
     }
@@ -15242,13 +15358,10 @@ impl Game {
                 rough_defense: Name,
                 formation_combat: Name,
             }
-            struct DefendPromoTable {
-                // [defend_all, district_defense, rough_defense, formation_combat]
-                rows: Vec<[f64; 4]>,
-            }
             struct CachedDefendPromoSlot {
                 rules: std::sync::Weak<Rules>,
-                table: Arc<DefendPromoTable>,
+                // [defend_all, district_defense, rough_defense, formation_combat]
+                rows: Vec<[f64; 4]>,
             }
             static DEFEND_NAMES: std::sync::OnceLock<DefendStrengthNames> =
                 std::sync::OnceLock::new();
@@ -15280,72 +15393,64 @@ impl Game {
             s += 3.0 * u.fortify_turns.clamp(0, 2) as f64;
             if !u.promotions.is_empty() {
                 thread_local! {
-                    static DEFEND_PROMO_CACHE: std::cell::RefCell<[Option<CachedDefendPromoSlot>; 2]> =
-                        const { std::cell::RefCell::new([None, None]) };
+                    static DEFEND_PROMO_CACHE: std::cell::RefCell<[Option<CachedDefendPromoSlot>; 4]> =
+                        const { std::cell::RefCell::new([None, None, None, None]) };
                 }
                 if Arc::strong_count(&self.rules) > 1 {
-                    let table = DEFEND_PROMO_CACHE.with(|cell| {
+                    let rules_ptr = Arc::as_ptr(&self.rules);
+                    let sums = DEFEND_PROMO_CACHE.with(|cell| {
                         let mut slots = cell.borrow_mut();
-                        if let Some(slot) = &slots[0] {
-                            if slot
-                                .rules
-                                .upgrade()
-                                .is_some_and(|r| Arc::ptr_eq(&r, &self.rules))
-                            {
-                                return Arc::clone(&slot.table);
-                            }
-                        }
-                        if let Some(slot) = &slots[1] {
-                            if slot
-                                .rules
-                                .upgrade()
-                                .is_some_and(|r| Arc::ptr_eq(&r, &self.rules))
-                            {
-                                let hit = Arc::clone(&slot.table);
-                                slots.swap(0, 1);
-                                return hit;
-                            }
-                        }
-                        let mut rows: Vec<[f64; 4]> = Vec::new();
-                        for (&pname, spec) in &self.rules.promotions {
-                            if spec.effects.is_empty() {
-                                continue;
-                            }
-                            let r = [
-                                spec.effects.get_name(dnames.defend_all).unwrap_or(0.0),
-                                spec.effects
-                                    .get_name(dnames.district_defense)
-                                    .unwrap_or(0.0),
-                                spec.effects.get_name(dnames.rough_defense).unwrap_or(0.0),
-                                spec.effects
-                                    .get_name(dnames.formation_combat)
-                                    .unwrap_or(0.0),
-                            ];
-                            if r[0] != 0.0 || r[1] != 0.0 || r[2] != 0.0 || r[3] != 0.0 {
-                                let id = pname.id() as usize;
-                                if id >= rows.len() {
-                                    rows.resize(id + 1, [0.0; 4]);
-                                }
-                                rows[id] = r;
-                            }
-                        }
-                        let built = Arc::new(DefendPromoTable { rows });
-                        slots[1] = slots[0].take();
-                        slots[0] = Some(CachedDefendPromoSlot {
-                            rules: Arc::downgrade(&self.rules),
-                            table: Arc::clone(&built),
+                        let hit_idx = slots.iter().position(|slot| {
+                            slot.as_ref()
+                                .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), rules_ptr))
                         });
-                        built
-                    });
-                    let mut sums = [0.0; 4];
-                    for &p in &u.promotions {
-                        if let Some(row) = table.rows.get(p.id() as usize) {
-                            sums[0] += row[0];
-                            sums[1] += row[1];
-                            sums[2] += row[2];
-                            sums[3] += row[3];
+                        let rows: &[[f64; 4]] = if let Some(idx) = hit_idx {
+                            if idx > 0 {
+                                slots[..=idx].rotate_right(1);
+                            }
+                            &slots[0].as_ref().unwrap().rows
+                        } else {
+                            let mut rows: Vec<[f64; 4]> = Vec::new();
+                            for (&pname, spec) in &self.rules.promotions {
+                                if spec.effects.is_empty() {
+                                    continue;
+                                }
+                                let r = [
+                                    spec.effects.get_name(dnames.defend_all).unwrap_or(0.0),
+                                    spec.effects
+                                        .get_name(dnames.district_defense)
+                                        .unwrap_or(0.0),
+                                    spec.effects.get_name(dnames.rough_defense).unwrap_or(0.0),
+                                    spec.effects
+                                        .get_name(dnames.formation_combat)
+                                        .unwrap_or(0.0),
+                                ];
+                                if r[0] != 0.0 || r[1] != 0.0 || r[2] != 0.0 || r[3] != 0.0 {
+                                    let id = pname.id() as usize;
+                                    if id >= rows.len() {
+                                        rows.resize(id + 1, [0.0; 4]);
+                                    }
+                                    rows[id] = r;
+                                }
+                            }
+                            slots.rotate_right(1);
+                            slots[0] = Some(CachedDefendPromoSlot {
+                                rules: Arc::downgrade(&self.rules),
+                                rows,
+                            });
+                            &slots[0].as_ref().unwrap().rows
+                        };
+                        let mut sums = [0.0; 4];
+                        for &p in &u.promotions {
+                            if let Some(row) = rows.get(p.id() as usize) {
+                                sums[0] += row[0];
+                                sums[1] += row[1];
+                                sums[2] += row[2];
+                                sums[3] += row[3];
+                            }
                         }
-                    }
+                        sums
+                    });
                     s += sums[0];
                     if sums[1] != 0.0 || sums[2] != 0.0 {
                         if let Some(idx) = self.map.tiles.index_of(u.pos) {
@@ -16036,6 +16141,10 @@ impl Game {
         branch.track_war_ledger = false;
         branch.visibility_suppressed = true;
         branch.visibility_batch = VisibilityBatch::default();
+        // Search branches never publish an observation or movement trail, so
+        // drop the shared trail ledger here instead of letting the first
+        // hypothetical move deep-clone up to 512 trails through `Arc::make_mut`.
+        branch.chronicle.unit_move_trails = Default::default();
         branch
     }
 

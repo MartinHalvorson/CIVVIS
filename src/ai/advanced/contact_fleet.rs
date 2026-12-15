@@ -240,12 +240,24 @@ impl AdvancedAi {
         // Version two asks for two ships in peace. Its second paid hull must
         // be able to finish even though the first one is already charting.
         let wanted = if self.base.naval_recon_2 { 2 } else { 1 };
-        let sailing = g.units.values().filter(|unit| {
-            unit.owner == pid
-                && unit.linked_to.is_none()
-                && BasicAi::naval_recon_ship_can_chart(g, pid, unit.id)
-        });
-        sailing.take(wanted).count() < wanted
+        let mut charts = crate::ai::naval::WaterwayCharts::new(g, pid);
+        let mut sailing = 0usize;
+        if let Some(ids) = g.units.by_owner_arc().get(pid) {
+            for id in ids {
+                let Some(unit) = g.units.get(id) else {
+                    continue;
+                };
+                if unit.linked_to.is_none()
+                    && BasicAi::naval_recon_ship_can_chart_charted(g, unit.id, &mut charts)
+                {
+                    sailing += 1;
+                    if sailing >= wanted {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// Apply the ordinary launch, legality and city-safety checks to a host
@@ -294,6 +306,33 @@ impl AdvancedAi {
     /// Whether `item` is a sea military unit `cid` may keep at the head of its
     /// queue for the contact gap: legal, unthreatened, launching into water
     /// that still hides something, with no charting ship of ours afloat.
+    fn contact_fleet_hull_may_hold_charted(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+        charts: &mut crate::ai::naval::WaterwayCharts,
+    ) -> bool {
+        let Item::Unit { unit } = item else {
+            return false;
+        };
+        let Some(spec) = g.rules.units.get(unit.as_str()) else {
+            return false;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        spec.class == "military"
+            && spec.domain.as_deref() == Some("sea")
+            && city.owner == pid
+            && plan.threatened_city != Some(cid)
+            && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+            && Self::production_commitment_is_legal(g, pid, cid, item)
+            && BasicAi::city_has_naval_recon_launch_charted(g, cid, charts)
+    }
+
     fn contact_fleet_hull_may_hold(
         &self,
         g: &Game,
@@ -470,18 +509,36 @@ impl AdvancedAi {
         item: &Item,
     ) -> bool {
         if !self.base.contact_fleet
-            || !self.contact_fleet_hull_may_hold(g, pid, cid, plan, item)
-            || !self.base.contact_gap_open(g, pid)
             || !(self.base.naval_recon_on() || self.base.island_exploration_active(g, pid))
         {
             return false;
         }
-        let charting = g.units.values().any(|unit| {
-            unit.owner == pid
-                && g.rules.units[unit.kind].class == "military"
-                && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
-                && unit.linked_to.is_none()
-                && BasicAi::naval_recon_ship_can_chart(g, pid, unit.id)
+        let Item::Unit { unit } = item else {
+            return false;
+        };
+        if !g
+            .rules
+            .units
+            .get(unit.as_str())
+            .is_some_and(|spec| spec.class == "military" && spec.domain.as_deref() == Some("sea"))
+        {
+            return false;
+        }
+        let mut charts = crate::ai::naval::WaterwayCharts::new(g, pid);
+        if !self.contact_fleet_hull_may_hold_charted(g, pid, cid, plan, item, &mut charts)
+            || !self.base.contact_gap_open(g, pid)
+        {
+            return false;
+        }
+        let charting = g.units.by_owner_arc().get(pid).is_some_and(|ids| {
+            ids.iter().any(|id| {
+                g.units.get(id).is_some_and(|unit| {
+                    unit.linked_to.is_none()
+                        && g.rules.units[unit.kind].class == "military"
+                        && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+                        && BasicAi::naval_recon_ship_can_chart_charted(g, unit.id, &mut charts)
+                })
+            })
         });
         if charting {
             return false;
@@ -490,12 +547,13 @@ impl AdvancedAi {
             g.item_remaining_cost_for_city(pid, city, head)
                 / g.city_yields(city).production.max(1.0)
         };
-        g.player_city_ids(pid)
-            .into_iter()
+        g.cities
+            .values()
+            .filter(|city| city.owner == pid)
             .filter_map(|city| {
-                let head = g.cities[&city].queue.first()?;
-                self.contact_fleet_hull_may_hold(g, pid, city, plan, head)
-                    .then(|| (turns(city, head), city))
+                let head = city.queue.first()?;
+                self.contact_fleet_hull_may_hold_charted(g, pid, city.id, plan, head, &mut charts)
+                    .then(|| (turns(city.id, head), city.id))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
             .map(|(_, city)| city)
