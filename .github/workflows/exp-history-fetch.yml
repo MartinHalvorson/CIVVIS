@@ -28,12 +28,6 @@ jobs:
     steps:
       - name: Disk before
         run: df -h / | tail -1
-      - name: Checkout without files (blob:none)
-        uses: actions/checkout@v4
-        with:
-          path: none
-          fetch-depth: 0
-          filter: blob:none
       - name: Checkout without files of 3 MB or more (blob:limit=3m)
         uses: actions/checkout@v4
         with:
@@ -51,54 +45,30 @@ jobs:
           for d in none limit full; do
             echo "HOLDS $d: $(du -sm "$d/.git" | cut -f1) MB in .git; $(git -C "$d" for-each-ref | wc -l) refs; $(git -C "$d" rev-list --all --count) commits; $(git -C "$d" count-objects -v | awk '/^in-pack/ {print $2}') objects"
           done
-      - name: The three jobs' readings in each
+      - name: The stranded-work inventory in both, at the same moment
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          front="$(curl -fsS --max-time 10 "https://civvis.pages.dev/build.json" \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])')"
-          now() { date +%s.%N; }
-          took() { python3 -c "import sys; print(f'{float(sys.argv[2]) - float(sys.argv[1]):.1f}')" "$1" "$2"; }
           fetches() { grep -c '"event":"cmd_name".*"name":"fetch"' "$1" 2>/dev/null || true; }
-          pick() {
-            # What release-auto-daily's `pick` job reads, and nothing it writes.
-            git cat-file -e "$front^{commit}" && echo "front $front is known"
-            git merge-base --is-ancestor "$front" origin/main && echo "front is on main"
-            latest="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
-            held="$(git rev-parse "$latest^{commit}")"
-            echo "latest $latest holds $held; tags $(git tag --list 'v*' | wc -l)"
-            git merge-base --is-ancestor "$held" "$front" && echo "front contains the latest release"
-          }
-          for d in none limit full; do
-            out="$RUNNER_TEMP/$d"; mkdir -p "$out"
-            pushd "$d" > /dev/null
-            for job in pick hotspots stranded; do
-              export GIT_TRACE2_EVENT="$out/trace-$job.jsonl"
-              a=$(now)
-              case "$job" in
-                pick)     pick > "$out/$job.txt" 2>&1; status=$? ;;
-                hotspots) python3 tools/conflict_hotspots.py --check > "$out/$job.txt" 2>&1; status=$? ;;
-                stranded) ./tools/stranded_work_report.py --dry-run > "$out/$job.txt" 2>&1; status=$? ;;
-              esac
-              b=$(now)
-              unset GIT_TRACE2_EVENT
-              echo "READ $d $job: exit $status in $(took "$a" "$b") s; $(wc -l < "$out/$job.txt") lines; $(fetches "$out/trace-$job.jsonl") fetches of files left out; $(grep -c '"event":"cmd_name"' "$out/trace-$job.jsonl" || true) git commands"
-              rm -f "$out/trace-$job.jsonl"
+          for round in 1 2; do
+            for d in limit full; do
+              ( cd "$d"
+                a=$(date +%s)
+                GIT_TRACE2_EVENT="$RUNNER_TEMP/trace-$d-$round.jsonl" ./tools/stranded_work_report.py --dry-run > "$RUNNER_TEMP/stranded-$d-$round.txt" 2> "$RUNNER_TEMP/stranded-$d-$round.err"
+                echo "READ $d round $round: exit $? in $(( $(date +%s) - a )) s; $(wc -l < "$RUNNER_TEMP/stranded-$d-$round.txt") lines; $(fetches "$RUNNER_TEMP/trace-$d-$round.jsonl") fetches; $(wc -c < "$RUNNER_TEMP/stranded-$d-$round.err") bytes on stderr"
+              ) &
             done
-            popd > /dev/null
-            echo "HOLDS $d after: $(du -sm "$d/.git" | cut -f1) MB in .git"
+            wait
+            if cmp -s "$RUNNER_TEMP/stranded-limit-$round.txt" "$RUNNER_TEMP/stranded-full-$round.txt"; then
+              echo "SAME round $round: byte for byte ($(sha256sum "$RUNNER_TEMP/stranded-full-$round.txt" | cut -c1-12))"
+            else
+              echo "DIFFERS round $round: $(diff "$RUNNER_TEMP/stranded-full-$round.txt" "$RUNNER_TEMP/stranded-limit-$round.txt" | grep -c '^[<>]' || true) lines"
+              diff "$RUNNER_TEMP/stranded-full-$round.txt" "$RUNNER_TEMP/stranded-limit-$round.txt" | head -16 | cut -c1-230 || true
+            fi
+            echo "HOLDS after round $round: limit $(du -sm limit/.git | cut -f1) MB, full $(du -sm full/.git | cut -f1) MB"
           done
-          for job in pick hotspots stranded; do
-            for d in none limit; do
-              if cmp -s "$RUNNER_TEMP/$d/$job.txt" "$RUNNER_TEMP/full/$job.txt"; then
-                echo "SAME $job: $d reads what the full checkout reads ($(sha256sum "$RUNNER_TEMP/$d/$job.txt" | cut -c1-12))"
-              else
-                echo "DIFFERS $job: $d against full"
-                diff "$RUNNER_TEMP/full/$job.txt" "$RUNNER_TEMP/$d/$job.txt" | head -20 | cut -c1-220
-              fi
-            done
-          done
-          echo "--- pick (full)"; cat "$RUNNER_TEMP/full/pick.txt"
-          echo "--- hotspots (full), last lines"; tail -6 "$RUNNER_TEMP/full/hotspots.txt" | cut -c1-200
-          echo "--- stranded (full), first lines"; head -12 "$RUNNER_TEMP/full/stranded.txt" | cut -c1-200
+          echo "--- which files were fetched late in the narrower checkout, round 1"
+          grep -o '"argv":\[[^]]*"fetch"[^]]*\]' "$RUNNER_TEMP/trace-limit-1.jsonl" | sort | uniq -c | sort -rn | head -5 | cut -c1-260 || true
+          echo "--- stderr of the narrower one"; head -5 "$RUNNER_TEMP/stranded-limit-1.err" | cut -c1-200 || true
+          echo "--- first lines"; head -8 "$RUNNER_TEMP/stranded-full-1.txt" | cut -c1-200 || true
