@@ -236,20 +236,22 @@ impl Game {
     /// Gates shared by the full menu and a single-card query. The caller
     /// checks the civic separately because even a hidden, occupied or
     /// exhausted successor can retire another card.
+    #[inline]
     fn unlocked_card_offered(
         &self,
         pid: usize,
         card: Name,
         spec: &PolicySpec,
         menu: Option<&BTreeSet<Name>>,
+        has_blocked: bool,
+        gov_classical_republic: Name,
     ) -> bool {
         let p = &self.players[pid];
-        let gov_classical_republic = PolicyCardNames::get().gov_classical_republic;
         // The host's menu records the earned legacy even on a fresh mirror
         // without earlier governments or buildings. The menu filter below
         // still has to admit the card, and it cannot stack with its source.
-        !p.policies.contains(&card)
-            && !self.blocked_policies.contains(&card)
+        (p.policies.is_empty() || !p.policies.contains(&card))
+            && (!has_blocked || !self.blocked_policies.contains(&card))
             && menu.is_none_or(|choices| choices.contains(&card))
             && (card != gov_classical_republic
                 || (p.government.as_deref() != Some("classical_republic")
@@ -267,16 +269,35 @@ impl Game {
     /// only one successor (if any) needs a civic check.
     pub(crate) fn policy_available(&self, pid: usize, card: Name) -> bool {
         let p = &self.players[pid];
-        let Some(spec) = self.rules.policies.get(card) else {
+        if p.is_minor {
+            return false;
+        }
+        let Some(spec) = self.rules.policies.get_interned(card) else {
             return false;
         };
-        !p.is_minor
-            && spec.civic.is_none_or(|c| p.civics.contains(&c))
-            && self.unlocked_card_offered(pid, card, spec, self.host_policy_choices.get(&pid))
-            && !self.rules.policies.values().any(|successor| {
-                successor.replaces.contains(&card)
-                    && successor.civic.is_none_or(|c| p.civics.contains(&c))
-            })
+        let bits = self.player_tech_civic_bits(pid);
+        if spec
+            .civic
+            .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
+        {
+            return false;
+        }
+        let menu = (!self.host_policy_choices.is_empty())
+            .then(|| self.host_policy_choices.get(&pid))
+            .flatten();
+        self.unlocked_card_offered(
+            pid,
+            card,
+            spec,
+            menu,
+            !self.blocked_policies.is_empty(),
+            PolicyCardNames::get().gov_classical_republic,
+        ) && !self.rules.policies.values().any(|successor| {
+            successor.replaces.contains(&card)
+                && successor
+                    .civic
+                    .is_none_or(|c| self.has_civic_with_bits(pid, bits, c))
+        })
     }
 
     /// Cards the player has unlocked and may slot (not yet slotted, civic
@@ -286,23 +307,40 @@ impl Game {
         if p.is_minor {
             return vec![];
         }
-        let menu = self.host_policy_choices.get(&pid);
-        let mut obsolete = crate::fast_map::FastSet::<Name>::default();
-        let mut offered = Vec::new();
+        let bits = self.player_tech_civic_bits(pid);
+        let menu = (!self.host_policy_choices.is_empty())
+            .then(|| self.host_policy_choices.get(&pid))
+            .flatten();
+        let has_blocked = !self.blocked_policies.is_empty();
+        let gov_classical_republic = PolicyCardNames::get().gov_classical_republic;
+        let mut obsolete: Option<crate::fast_map::FastSet<Name>> = None;
+        let mut offered = Vec::with_capacity(32);
         for (&card, spec) in self.rules.policies.iter() {
-            if spec.civic.is_some_and(|c| !p.civics.contains(&c)) {
+            if spec
+                .civic
+                .is_some_and(|c| !self.has_civic_with_bits(pid, bits, c))
+            {
                 continue;
             }
             // Walk unlocked cards once. Public Works can retire both
             // Bastions and Serfdom, on either side of it in menu order.
             if !spec.replaces.is_empty() {
-                obsolete.extend(spec.replaces.iter().copied());
+                obsolete
+                    .get_or_insert_with(Default::default)
+                    .extend(spec.replaces.iter().copied());
             }
-            if self.unlocked_card_offered(pid, card, spec, menu) {
+            if self.unlocked_card_offered(
+                pid,
+                card,
+                spec,
+                menu,
+                has_blocked,
+                gov_classical_republic,
+            ) {
                 offered.push(card);
             }
         }
-        if !obsolete.is_empty() {
+        if let Some(obsolete) = obsolete {
             offered.retain(|card| !obsolete.contains(card));
         }
         offered

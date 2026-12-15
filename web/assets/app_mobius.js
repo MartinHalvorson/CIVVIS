@@ -542,7 +542,9 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   context.stroke();
   context.restore();
 
-  const visible = new Set((state.turn_visible || state.visible || []).map(key));
+  const visible = typeof tileSight === "function"
+    ? tileSight().turnVisible
+    : new Set((state.turn_visible || state.visible || []).map(key));
   const units = new Map(), cities = new Map();
   if (typeof mapLens === "undefined" || mapLens !== "empire")
     for (const unit of state.units || []) units.set(key(unit.pos), unit);
@@ -565,13 +567,10 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   for (const entry of drawn) {
     const tile = entry.cell.tile, k = key(tile.pos);
     const light = mobiusStripLight(frame, entry.round) * (visible.has(k) ? 1 : 0.5);
-    const path = () => {
-      context.beginPath();
-      context.moveTo(entry.points[0], entry.points[1]);
-      for (let i = 1; i < 6; i++) context.lineTo(entry.points[i * 2], entry.points[i * 2 + 1]);
-      context.closePath();
-    };
-    path();
+    context.beginPath();
+    context.moveTo(entry.points[0], entry.points[1]);
+    for (let i = 1; i < 6; i++) context.lineTo(entry.points[i * 2], entry.points[i * 2 + 1]);
+    context.closePath();
     context.fillStyle = mobiusShade(tileGroundColor(tile), light);
     context.fill();
     if (tile.owner !== null && tile.owner !== undefined) {

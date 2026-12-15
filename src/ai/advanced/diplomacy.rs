@@ -917,13 +917,19 @@ impl AdvancedAi {
                         _ => 10.0,
                     },
                     "world_religion" => {
-                        let mine = g.players[pid].religion.as_deref() == Some(target);
-                        if outcome == "A" && mine {
-                            320.0
-                        } else if outcome == "B" && !mine {
-                            150.0
+                        if let Some(v2_score) = self.world_religion_v2_choice_score(
+                            g, pid, resolution, strategy, outcome, target,
+                        ) {
+                            v2_score
                         } else {
-                            0.0
+                            let mine = g.players[pid].religion.as_deref() == Some(target);
+                            if outcome == "A" && mine {
+                                320.0
+                            } else if outcome == "B" && !mine {
+                                150.0
+                            } else {
+                                0.0
+                            }
                         }
                     }
                     "urban_development_treaty" => {
@@ -1710,11 +1716,25 @@ impl AdvancedAi {
                     && self.victory_target != Some(VictoryTarget::Diplomacy)
                     && g.emergency_proposal_for_resolution(&resolution.id)
                         .is_none();
-                if free_vote && (!self.tournament_ballots || !g.host_observed.is_empty()) {
+                let wr_v2_native = resolution.id == "world_religion"
+                    && self.world_religion_v2_native_override(g, pid, strategy);
+                if free_vote
+                    && !wr_v2_native
+                    && (!self.tournament_ballots || !g.host_observed.is_empty())
+                {
                     continue;
                 }
                 if let Some(choice) = self.congress_choice(g, pid, &resolution, strategy) {
-                    let votes = if free_vote {
+                    let votes = if wr_v2_native {
+                        self.world_religion_v2_vote_count(g, pid, strategy, &choice)
+                            .unwrap_or_else(|| {
+                                if free_vote {
+                                    1
+                                } else {
+                                    self.congress_ballot_size(g, pid, strategy)
+                                }
+                            })
+                    } else if free_vote {
                         1
                     } else {
                         self.congress_ballot_size(g, pid, strategy)

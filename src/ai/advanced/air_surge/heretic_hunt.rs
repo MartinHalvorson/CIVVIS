@@ -57,10 +57,13 @@ impl AdvancedAi {
             return hunters;
         }
         let v2 = self.faith_war_at_match_point_2;
+        let peace_hunt = self.world_religion_condemns_the_faith_2;
+        let active_pursue = v2 || peace_hunt;
         let can_condemn_unit = |unit: &crate::game::Unit| {
             unit.owner != pid
                 && g.rules.units[unit.kind].class == "religious"
-                && (g.is_at_war(pid, unit.owner) || (v2 && self.world_religion_condemns(g, unit)))
+                && (g.is_at_war(pid, unit.owner)
+                    || (active_pursue && self.world_religion_condemns(g, unit)))
         };
         // Fast zero-allocation exit when no condemnable enemy religious unit
         // exists on the board.
@@ -75,12 +78,12 @@ impl AdvancedAi {
         if homes.is_empty() {
             return hunters;
         }
-        let home_reach = if v2 {
+        let home_reach = if active_pursue {
             HUNT_HOME_REACH + 1
         } else {
             HUNT_HOME_REACH
         };
-        let hunter_reach = if v2 {
+        let hunter_reach = if active_pursue {
             HUNTER_HOME_REACH + 1
         } else {
             HUNTER_HOME_REACH
@@ -161,16 +164,22 @@ impl AdvancedAi {
                        }; at);
                 break;
             }
-            if v2 && !condemned && g.units.contains_key(&target) {
+            if active_pursue && !condemned && g.units.contains_key(&target) {
                 uncondemned.push((target, at, owner));
             }
         }
-        // Pass 2 (`faith-war-at-match-point-2`): pursue remaining threatening
-        // spreaders near our cities with the nearest free home soldier so it
-        // intercepts and condemns them on the next turn.
-        if v2 && !uncondemned.is_empty() {
+        // Pass 2 (`faith-war-at-match-point-2` / `world-religion-condemns-the-faith-2`):
+        // pursue remaining threatening or World-Congress-condemned spreaders
+        // near our cities with the nearest free home soldier so it intercepts
+        // and condemns them on the next turn.
+        if active_pursue && !uncondemned.is_empty() {
             for (target, at, owner) in uncondemned {
-                if !g.units.contains_key(&target) || !self.faith_war_v2_pursues(g, pid, owner) {
+                let Some(spreader) = g.units.get(&target) else {
+                    continue;
+                };
+                if !self.faith_war_v2_pursues(g, pid, owner)
+                    && !self.world_religion_v2_pursues(g, pid, spreader)
+                {
                     continue;
                 }
                 let mut pursuers: Vec<(i32, i32, u32)> = g
