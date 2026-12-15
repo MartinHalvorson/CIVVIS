@@ -57,7 +57,6 @@ struct CityYieldNames {
     oasis: Name,
     preserve: Name,
     encampment: Name,
-    palace: Name,
     capital_gold: Name,
     capital_faith: Name,
     city_food: Name,
@@ -197,7 +196,6 @@ impl CityYieldNames {
             oasis: Name::new("oasis"),
             preserve: Name::new("preserve"),
             encampment: Name::new("encampment"),
-            palace: Name::new("palace"),
             capital_gold: Name::new("capital_gold"),
             capital_faith: Name::new("capital_faith"),
             city_food: Name::new("city_food"),
@@ -445,6 +443,8 @@ pub(crate) struct WorkedYieldTables {
     improvement_has_replacement: Vec<bool>,
     improvement_replacements: Vec<(usize, String)>,
     building_has_tile_yield_effect: Vec<bool>,
+    building_food: Vec<f64>,
+    palace_yields: Yields,
     wonder_has_tile_yield_effect: Vec<bool>,
 }
 
@@ -635,6 +635,18 @@ impl WorkedYieldTables {
                 });
             }
         }
+        let mut building_food = vec![0.0; building_has_tile_yield_effect.len()];
+        for (&name, spec) in &rules.buildings {
+            let id = name.id() as usize;
+            if id >= building_food.len() {
+                building_food.resize(id + 1, 0.0);
+            }
+            building_food[id] = spec.yields.food;
+        }
+        let palace_yields = rules
+            .buildings
+            .get_interned(crate::name!("palace"))
+            .map_or_else(Yields::default, |spec| spec.yields);
         let mut wonder_has_tile_yield_effect = Vec::new();
         for (&name, spec) in &rules.wonders {
             let id = name.id() as usize;
@@ -679,8 +691,18 @@ impl WorkedYieldTables {
             improvement_has_replacement,
             improvement_replacements,
             building_has_tile_yield_effect,
+            building_food,
+            palace_yields,
             wonder_has_tile_yield_effect,
         }
+    }
+
+    #[inline]
+    pub(super) fn building_food(&self, rules: &crate::rules::Rules, building: Name) -> f64 {
+        self.building_food
+            .get(building.id() as usize)
+            .copied()
+            .unwrap_or_else(|| rules.buildings[building].yields.food)
     }
 
     #[inline]
@@ -4045,14 +4067,27 @@ impl Game {
             }
         }
         self.add_building_yields(city, &mut ys);
-        ys.add(self.regional_building_effects(city).0);
-        for wonder in city.wonders.keys() {
-            let spec = &self.rules.wonders[wonder];
-            if spec.regional_range <= 0 {
-                ys.add(spec.yields);
+        let skip_regional = self
+            .query_memo
+            .regional_slots
+            .borrow()
+            .as_ref()
+            .and_then(|memo| memo.get(&city.owner))
+            .is_some_and(|slots| slots.is_empty());
+        if !skip_regional {
+            ys.add(self.regional_building_effects(city).0);
+        }
+        if !city.wonders.is_empty() {
+            for wonder in city.wonders.keys() {
+                let spec = &self.rules.wonders[wonder];
+                if spec.regional_range <= 0 {
+                    ys.add(spec.yields);
+                }
             }
         }
-        ys.add(self.regional_wonder_effects(city).0);
+        if self.cities.player_has_any_wonder(city.owner) {
+            ys.add(self.regional_wonder_effects(city).0);
+        }
         // Products are economic Great Works: only Products backed by active
         // Stock Exchange/Seaport slots yield or confer their Industry effect.
         if !city.products.is_empty() {
@@ -4063,52 +4098,62 @@ impl Game {
             || ((!city.buildings.is_empty()
                 || !city.wonders.is_empty()
                 || self.city_has_palace(city))
-                && (!player.gp_claimed.is_empty() || !player.counters.is_empty()));
+                && (!player.gp_claimed.is_empty() || !player.counters.rules().is_empty()));
         if may_have_great_works {
-            if let Some(works) = self.housed_great_works(city.owner).get(&cid) {
-                let mut relic_faith: Option<f64> = None;
-                let anshan = self.grants_city_state_unique_bonus(city.owner, "Anshan");
-                for (kind, count) in works {
-                    let count = *count as f64;
-                    match kind.as_str() {
-                        "writing" => ys.culture += 2.0 * count,
-                        "art" | "religious_art" | "artifact" => ys.culture += 3.0 * count,
-                        "music" | "any" => ys.culture += 4.0 * count,
-                        "relic" => {
-                            let per_relic = *relic_faith.get_or_insert_with(|| {
-                                let base =
-                                    if self.grants_city_state_unique_bonus(city.owner, "Kandy") {
+            let known_no_works = self
+                .query_memo
+                .housed_works
+                .borrow()
+                .as_ref()
+                .and_then(|memo| memo.get(&city.owner))
+                .is_some_and(|by_city| !by_city.contains_key(&cid));
+            if !known_no_works {
+                if let Some(works) = self.housed_great_works(city.owner).get(&cid) {
+                    let mut relic_faith: Option<f64> = None;
+                    let anshan = self.grants_city_state_unique_bonus(city.owner, "Anshan");
+                    for (kind, count) in works {
+                        let count = *count as f64;
+                        match kind.as_str() {
+                            "writing" => ys.culture += 2.0 * count,
+                            "art" | "religious_art" | "artifact" => ys.culture += 3.0 * count,
+                            "music" | "any" => ys.culture += 4.0 * count,
+                            "relic" => {
+                                let per_relic = *relic_faith.get_or_insert_with(|| {
+                                    let base = if self
+                                        .grants_city_state_unique_bonus(city.owner, "Kandy")
+                                    {
                                         6.0
                                     } else {
                                         4.0
                                     };
-                                // Reliquaries: `MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` on Relics,
-                                // ScalingFactor 300 — triple Faith in a city following the religion.
-                                base * (1.0
-                                    + self.city_religion_belief_effect(
-                                        city,
-                                        crate::name!("relic_faith_pct"),
-                                    ) / 100.0)
-                            });
-                            ys.faith += per_relic * count;
-                        }
-                        _ => {}
-                    }
-                    if anshan {
-                        match kind.as_str() {
-                            "writing" => ys.science += 2.0 * count,
-                            "artifact" | "relic" => ys.science += count,
+                                    // Reliquaries: `MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` on Relics,
+                                    // ScalingFactor 300 — triple Faith in a city following the religion.
+                                    base * (1.0
+                                        + self.city_religion_belief_effect(
+                                            city,
+                                            crate::name!("relic_faith_pct"),
+                                        ) / 100.0)
+                                });
+                                ys.faith += per_relic * count;
+                            }
                             _ => {}
                         }
+                        if anshan {
+                            match kind.as_str() {
+                                "writing" => ys.science += 2.0 * count,
+                                "artifact" | "relic" => ys.science += count,
+                                _ => {}
+                            }
+                        }
                     }
+                    let pieces = self.housed_great_work_pieces(city.owner);
+                    let (_, theming_culture, _) = self.city_theming(
+                        city.owner,
+                        cid,
+                        pieces.get(&cid).map(Vec::as_slice).unwrap_or(&[]),
+                    );
+                    ys.culture += theming_culture;
                 }
-                let pieces = self.housed_great_work_pieces(city.owner);
-                let (_, theming_culture, _) = self.city_theming(
-                    city.owner,
-                    cid,
-                    pieces.get(&cid).map(Vec::as_slice).unwrap_or(&[]),
-                );
-                ys.culture += theming_culture;
             }
         }
         ys.science += 0.5 * city.pop as f64;
@@ -4144,7 +4189,7 @@ impl Game {
             || trace_policy_reads;
         let has_palace = self.city_has_palace(city);
         if has_palace {
-            ys.add(self.rules.buildings[names.palace].yields);
+            ys.add(worked_yield_tables(&self.rules).palace_yields);
             if has_policy_effects {
                 ys.gold += self.policy_effect(city.owner, names.capital_gold);
                 ys.faith += self.policy_effect(city.owner, names.capital_faith);
