@@ -12186,7 +12186,12 @@ mod tests {
                 .collect();
             assert!(window.len() >= 3, "seeds {start}..+24 drew {window:?}");
         }
-        let all_one_lane = (0u64..200)
+        // The chairs of one game draw independently: five chairs share one
+        // lane about as often as the weights' fifth powers say (27% with the
+        // Science lane at 390 of 505), not in the blocks a per-game draw
+        // would give.
+        let games = 2_000u64;
+        let all_one_lane = (0..games)
             .filter(|&seed| {
                 (0..5)
                     .map(|chair| faithful_lane(seed, chair))
@@ -12195,9 +12200,14 @@ mod tests {
                     .all(|pair| pair[0] == pair[1])
             })
             .count();
+        let expected: f64 = LIVE_IMMORTAL_LANES
+            .iter()
+            .map(|(_, weight)| (*weight as f64 / total as f64).powi(5))
+            .sum();
+        let share = all_one_lane as f64 / games as f64;
         assert!(
-            all_one_lane < 10,
-            "{all_one_lane} of 200 games gave every chair one lane"
+            (share - expected).abs() < 0.04,
+            "{all_one_lane} of {games} games gave every chair one lane, against {expected:.3}"
         );
         // The seat retargets at its lane, and an own-choice chair at nothing.
         let genes = gene_table();
