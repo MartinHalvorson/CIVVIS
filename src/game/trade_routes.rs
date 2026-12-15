@@ -512,9 +512,14 @@ impl Game {
     fn build_road(&mut self, from: Pos, to: Pos, level: u8) {
         let mut cur = from;
         for _ in 0..40 {
-            if let Some(t) = self.map.tiles.get_mut(&cur) {
-                if !self.rules.terrains[t.terrain].water {
-                    t.road = t.road.max(level);
+            if self
+                .map
+                .tiles
+                .get(&cur)
+                .is_some_and(|t| !self.rules.terrains[t.terrain].water && t.road < level)
+            {
+                if let Some(t) = self.map.tiles.get_mut(&cur) {
+                    t.road = level;
                 }
             }
             if cur == to {
