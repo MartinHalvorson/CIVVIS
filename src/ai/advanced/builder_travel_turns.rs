@@ -44,6 +44,9 @@ pub(super) struct BuilderTravel {
     /// The Builder's full movement when the walk is priced in turns; `None`
     /// is the untreated `0.7` a hex.
     moves: Option<f64>,
+    /// Working turn for a destination where the flat, full-movement
+    /// estimate below needs correcting.
+    work_turn: Option<f64>,
 }
 
 /// The historical price of a hex of travel.
@@ -51,12 +54,16 @@ const HEX_PRICE: f64 = 0.7;
 
 impl BuilderTravel {
     /// The untreated rule, `value − 0.7 × wdist`.
-    pub(super) const LEGACY: Self = Self { moves: None };
+    pub(super) const LEGACY: Self = Self {
+        moves: None,
+        work_turn: None,
+    };
 
     /// Price walks in turns at `moves` a turn.
     pub(super) fn in_turns(moves: f64) -> Self {
         Self {
             moves: Some(moves.max(1.0)),
+            work_turn: None,
         }
     }
 
@@ -65,9 +72,54 @@ impl BuilderTravel {
         self.moves.is_some()
     }
 
+    /// A Builder needs movement left to spend its charge. The ordinary
+    /// estimate gives a two-move Builder a free improvement after climbing
+    /// a hill, even when it has already spent its first move. Price the
+    /// neighbour by its real entry cost. For longer walks keep the flat
+    /// estimate but charge the movement already spent this turn.
+    pub(super) fn for_job(self, g: &Game, uid: u32, pos: Pos, distance: i32) -> Self {
+        let Some(full) = self.moves else {
+            return self;
+        };
+        if distance <= 0 {
+            return self;
+        }
+        let unit = &g.units[&uid];
+        let left = unit.moves_left.min(full);
+        let cost = if distance == 1 {
+            g.step_cost_for(uid, unit.pos, pos)
+        } else {
+            // A route or river matters only along a particular edge. Leave
+            // connected roads at the flat estimate until we know the edge.
+            let Some(tile) = g.map.tiles.get(&pos) else {
+                return self;
+            };
+            if tile.road > 0 {
+                1.0
+            } else {
+                g.rules.move_cost(tile)
+            }
+        };
+        let used = (full - left) + f64::from(distance - 1);
+        let budget = full - used % full;
+        let wait = if budget < full && budget < cost {
+            1.0 + f64::from(cost >= full)
+        } else {
+            f64::from(cost >= budget)
+        };
+        let work_turn = 1.0 + (used / full).floor() + wait;
+        Self {
+            work_turn: Some(work_turn),
+            ..self
+        }
+    }
+
     /// Turns from now until a job `distance` hexes away is done: the working
     /// turn plus every whole turn of walking.
     pub(super) fn turns(self, distance: i32) -> f64 {
+        if let Some(turns) = self.work_turn {
+            return turns;
+        }
         let moves = self.moves.unwrap_or(1.0);
         1.0 + (f64::from(distance.max(0)) / moves).floor()
     }

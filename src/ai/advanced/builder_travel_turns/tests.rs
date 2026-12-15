@@ -231,3 +231,51 @@ fn the_live_kongo_builder_stays_for_the_long_walk_and_takes_the_short_one() {
     let value = 42.0 + 0.7 * 2.0;
     assert!(two.score(value, 2) > 19.1);
 }
+
+#[test]
+fn the_work_requires_movement_after_the_step() {
+    let (mut g, uid, _, _) = two_cities((5, 5));
+    let ai = with_the_gene();
+    let target = (4, 5);
+    let turns = |g: &Game| {
+        ai.builder_travel(g, uid)
+            .for_job(g, uid, target, 1)
+            .turns(1)
+    };
+    assert_eq!(g.unit_max_moves(uid), 2.0);
+    assert_eq!(g.step_cost_for(uid, (5, 5), target), 1.0);
+    assert_eq!(turns(&g), 1.0);
+    g.units.get_mut(&uid).unwrap().moves_left = 1.0;
+    assert_eq!(turns(&g), 2.0);
+    g.map.tiles.get_mut(&target).unwrap().hills = true;
+    g.board_written();
+    assert_eq!(g.step_cost_for(uid, (5, 5), target), 2.0);
+    assert_eq!(turns(&g), 3.0);
+    g.units.get_mut(&uid).unwrap().moves_left = 2.0;
+    assert_eq!(turns(&g), 2.0);
+    g.map.tiles.get_mut(&target).unwrap().feature = Some(crate::name!("forest"));
+    g.board_written();
+    assert!(g.step_cost_for(uid, (5, 5), target) > 2.0);
+    assert_eq!(turns(&g), 2.0);
+}
+
+#[test]
+fn an_earlier_move_counts_on_a_long_walk_only_when_the_price_is_in_turns() {
+    let (mut g, uid, _, _) = two_cities((5, 5));
+    let ai = with_the_gene();
+    g.units.get_mut(&uid).unwrap().moves_left = 1.0;
+    let current = g.units[&uid].pos;
+    let far = (8, 5);
+    let price = ai.builder_travel(&g, uid);
+    assert_eq!(price.for_job(&g, uid, current, 0).turns(0), 1.0);
+    assert_eq!(price.for_job(&g, uid, far, 3).turns(3), 3.0);
+    g.units.get_mut(&uid).unwrap().charges = 1;
+    assert_eq!(
+        ai.builder_travel(&g, uid).for_job(&g, uid, far, 3),
+        BuilderTravel::LEGACY
+    );
+    assert_eq!(
+        BuilderTravel::LEGACY.for_job(&g, uid, (4, 5), 1),
+        BuilderTravel::LEGACY
+    );
+}

@@ -59,6 +59,7 @@ impl AdvancedAi {
                         shortfall,
                     );
                     let distance = g.wdist(unit.pos, pos);
+                    let travel = travel.for_job(g, uid, pos, distance);
                     let (x, y) = crate::hex::axial_to_offset(pos.0, pos.1);
                     jobs.push(serde_json::json!({
                         "city": cid, "city_name": city.name,

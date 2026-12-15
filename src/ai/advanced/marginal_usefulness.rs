@@ -138,6 +138,7 @@ impl AdvancedAi {
                 .collect();
             let values: Vec<f64> = jobs.iter().map(|(_, value)| *value).collect();
             let distance = g.wdist(current, pos);
+            let travel = travel.for_job(g, uid, pos, distance);
             let best = jobs
                 .iter()
                 .map(|(improvement, value)| {

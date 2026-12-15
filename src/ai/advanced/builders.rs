@@ -898,6 +898,7 @@ impl AdvancedAi {
                                 continue;
                             }
                             let distance = g.wdist(current, *pos);
+                            let travel = travel.for_job(g, uid, *pos, distance);
                             self.for_each_worthwhile_improvement(
                                 g,
                                 pid,
@@ -963,6 +964,10 @@ impl AdvancedAi {
                 }
             }
         };
+        let work_turn = |pos| {
+            let distance = g.wdist(current, pos);
+            travel.for_job(g, uid, pos, distance).turns(distance)
+        };
         if let (Err(Some(pos)), Some((_, nearer))) = (best, per_turn_pick) {
             if pos != nearer {
                 let resource = g
@@ -972,14 +977,14 @@ impl AdvancedAi {
                     .map_or_else(String::new, |resource| resource.as_str().to_string());
                 think!(self.journal(), Expansion, Decision, "Builder walks to the deposit the army lacks";
                     "wanted-deposit-outruns-the-near-job: the {resource} at {pos:?} is {} turn(s) off and the job at {nearer:?} {}; the empire draws no {resource} and a unit we can train needs it, so the deposit keeps the untreated price",
-                    travel.turns(g.wdist(current, pos)), travel.turns(g.wdist(current, nearer)); pos);
+                    work_turn(pos), work_turn(nearer); pos);
             }
         }
         if let (Err(Some(pos)), Some((_, farther))) = (best, untreated_pick) {
             if pos != farther {
                 think!(self.journal(), Expansion, Decision, "Builder takes the nearer work";
                     "builder-prices-travel-in-turns: the job at {pos:?} is {} turn(s) off and the one at {farther:?} {}; per turn of the Builder's time the nearer one is worth more",
-                    travel.turns(g.wdist(current, pos)), travel.turns(g.wdist(current, farther)); pos);
+                    work_turn(pos), work_turn(farther); pos);
             }
         }
         let target = match best {
@@ -1074,6 +1079,7 @@ impl AdvancedAi {
                 }
                 let mut here: Option<f64> = None;
                 let distance = g.wdist(current, *pos);
+                let travel = travel.for_job(g, uid, *pos, distance);
                 self.for_each_worthwhile_improvement(
                     g,
                     pid,
