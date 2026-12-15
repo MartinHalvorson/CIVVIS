@@ -2614,6 +2614,8 @@ pub(crate) struct KeptDerivations {
     pub(crate) local_amenities: BTreeMap<u32, i64>,
     /// By player: distinct connected/traded luxury names (`empire_luxury_names`).
     pub(crate) luxury_names: BTreeMap<usize, Arc<BTreeSet<Name>>>,
+    /// By city: yields of active built districts (`district_yields`).
+    pub(crate) district_yields: BTreeMap<u32, Vec<(Name, Pos, Yields)>>,
 }
 
 impl KeptDerivations {
@@ -2624,6 +2626,7 @@ impl KeptDerivations {
         self.housing.clear();
         self.local_amenities.clear();
         self.luxury_names.clear();
+        self.district_yields.clear();
     }
 }
 
@@ -2682,6 +2685,7 @@ impl QueryCache {
             own.plans.remove(&cid);
             own.housing.remove(&cid);
             own.local_amenities.remove(&cid);
+            own.district_yields.remove(&cid);
             own.luxuries.clear();
             own.luxury_names.clear();
             return;
@@ -2748,6 +2752,9 @@ impl QueryCache {
         rival
             .local_amenities
             .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
+        rival
+            .district_yields
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
         rival.luxuries.remove(&next);
         rival.luxury_names.remove(&next);
         let mut own = self.own_yields.borrow_mut();
@@ -2763,6 +2770,9 @@ impl QueryCache {
             }
             while let Some((cid, local)) = own.local_amenities.pop_first() {
                 rival.local_amenities.insert(cid, local);
+            }
+            while let Some((cid, dists)) = own.district_yields.pop_first() {
+                rival.district_yields.insert(cid, dists);
             }
             while let Some((owner, split)) = own.luxuries.pop_first() {
                 rival.luxuries.insert(owner, split);
