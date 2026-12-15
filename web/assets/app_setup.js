@@ -1964,6 +1964,78 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
   };
 }
 
+// Coalesce sprite-sheet onload repaints onto one animation frame instead of
+// triggering up to four synchronous full-map + minimap renders during boot.
+let assetRepaintFrame = 0;
+let assetRepaintMini = false;
+function scheduleAssetRepaint(withMini = false) {
+  if (withMini) assetRepaintMini = true;
+  if (typeof state === "undefined" || !state) return;
+  if (typeof requestAnimationFrame !== "function") {
+    const mini = assetRepaintMini;
+    assetRepaintMini = false;
+    draw();
+    if (mini) drawMini();
+    return;
+  }
+  if (assetRepaintFrame) return;
+  assetRepaintFrame = requestAnimationFrame(() => {
+    const mini = assetRepaintMini;
+    assetRepaintFrame = 0;
+    assetRepaintMini = false;
+    if (typeof state === "undefined" || !state) return;
+    draw();
+    if (mini) drawMini();
+  });
+}
+
+// Measure one unit glyph's 64x64 cell on first draw instead of reading back
+// the whole 768x768 (2.36 MB) atlas synchronously at boot.
+function measureCiv6UnitIconCell(type) {
+  if (!CIV6_UNIT_ICON_ATLAS_READY) return CIV6_UNIT_ICON_FULL_CELL;
+  const index = CIV6_UNIT_ICON_INDEX.get(type);
+  if (index === undefined) return CIV6_UNIT_ICON_FULL_CELL;
+  const cell = CIV6_UNIT_ICON_CELL;
+  const ox = (index % CIV6_UNIT_ICON_COLUMNS) * cell;
+  const oy = Math.floor(index / CIV6_UNIT_ICON_COLUMNS) * cell;
+  const w = CIV6_UNIT_ICON_ATLAS.naturalWidth, h = CIV6_UNIT_ICON_ATLAS.naturalHeight;
+  if (!w || !h || ox + cell > w || oy + cell > h) return CIV6_UNIT_ICON_FULL_CELL;
+  const scratch = document.createElement("canvas");
+  scratch.width = scratch.height = cell;
+  const g = scratch.getContext("2d", {willReadFrequently: true});
+  g.drawImage(CIV6_UNIT_ICON_ATLAS, ox, oy, cell, cell, 0, 0, cell, cell);
+  let pixels;
+  try { pixels = g.getImageData(0, 0, cell, cell).data; }
+  catch { CIV6_UNIT_ICON_BOXES.set(type, CIV6_UNIT_ICON_FULL_CELL); return CIV6_UNIT_ICON_FULL_CELL; }
+  finally { scratch.width = scratch.height = 0; }
+  let x0 = cell, y0 = cell, x1 = -1, y1 = -1;
+  for (let y = 0; y < cell; y++) {
+    let at = y * cell * 4 + 3;
+    for (let x = 0; x < cell; x++, at += 4) {
+      if (pixels[at] < CIV6_UNIT_ICON_ALPHA_FLOOR) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  const box = x1 < x0 || y1 < y0
+    ? CIV6_UNIT_ICON_FULL_CELL
+    : {x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1};
+  CIV6_UNIT_ICON_BOXES.set(type, box);
+  return box;
+}
+
+const PLANET_MINI_RGB_STYLES = new Map();
+function planetMiniRgbStyle(packed) {
+  let style = PLANET_MINI_RGB_STYLES.get(packed);
+  if (!style) {
+    style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
+    PLANET_MINI_RGB_STYLES.set(packed, style);
+  }
+  return style;
+}
+
 // ---- The minimap projects each corner of the planet once a redraw
 //
 // The planet minimap is redrawn on every turn and while the camera moves
