@@ -1205,8 +1205,8 @@ impl TileGrid {
         Some(&mut std::sync::Arc::make_mut(&mut self.tiles)[index])
     }
 
-    /// How many times the map has been opened for writing. Two reads of the
-    /// same epoch saw the same map.
+    /// How many times this map has been opened for writing. Only compare on
+    /// the same grid. Clones can write different tiles at the same epoch.
     #[inline]
     pub fn epoch(&self) -> u64 {
         self.epoch
@@ -1287,7 +1287,16 @@ impl TileGrid {
             .collect()
     }
 
-    fn writes_since_state(&self, state_id: u64) -> Option<Vec<Pos>> {
+    /// An in-process cache key for the tile state, including writes on
+    /// different branches at the same positions. Never persist this nonce
+    /// or include it in a game decision.
+    #[inline]
+    pub(crate) fn state_id(&self) -> u64 {
+        self.state_id
+    }
+
+    /// Like `writes_since`, but require this exact state in the ancestry.
+    pub(crate) fn writes_since_state(&self, state_id: u64) -> Option<Vec<Pos>> {
         if state_id == 0 || self.state_id == 0 {
             return None;
         }

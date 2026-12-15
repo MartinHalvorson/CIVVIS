@@ -2701,9 +2701,14 @@ fn append_luxury_buy_order(
                     0.0
                 }
             };
-            gold(left)
-                .partial_cmp(&gold(right))
-                .unwrap_or(std::cmp::Ordering::Equal)
+            right
+                .luxury_asks_unpriced
+                .cmp(&left.luxury_asks_unpriced)
+                .then_with(|| {
+                    gold(left)
+                        .partial_cmp(&gold(right))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
                 .then_with(|| right.player.cmp(&left.player))
         });
     let Some(seller) = seller else {
@@ -2918,6 +2923,9 @@ fn luxury_swap_order(
     }
     let start = week % fitted.len();
     fitted.rotate_left(start);
+    // Keep the rotation within each group. A seller can still take our
+    // spare if nobody with a fresh offer can accept it.
+    fitted.sort_by_key(|(rival, _)| rival.luxury_asks_unpriced);
     let Some((partner, given)) = fitted.into_iter().find_map(|(rival, fit)| {
         let offered: Vec<_> = fit
             .into_iter()
@@ -3098,6 +3106,7 @@ fn luxury_strategic_ask(
     let week = (state.turn / LUXURY_BUY_CADENCE) as usize;
     let start = week % partners.len();
     partners.rotate_left(start);
+    partners.sort_by_key(|rival| rival.luxury_asks_unpriced);
     let Some(partner) = partners
         .into_iter()
         .find(|rival| payable.iter().any(|spare| accepts(rival, spare)))

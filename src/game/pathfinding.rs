@@ -468,7 +468,7 @@ impl Game {
         // unit how it moves once instead of at every neighbour it considers.
         const UNREACHED: i32 = i32::MAX;
         const NO_PARENT: u32 = u32::MAX;
-        let _memo = self.query_memo();
+        let _memo = self.movement_query_memo();
         let tile_count = self.map.tiles.len();
         TLS_ASTAR_SCRATCH.with(|cell| {
             let mut tls_guard = cell.try_borrow_mut().ok();
@@ -2906,13 +2906,14 @@ impl Game {
     /// Refresh the shared routing epoch and discard derived paths when a
     /// world write has made their static assumptions stale.
     pub(super) fn refresh_routing_cache_stamp(&self) -> u64 {
-        // Cities grant naval passage but live beside the map, so fold their
-        // count in with the tile epoch; the turn bounds any residual
-        // staleness (a found-and-razed pair the same turn) to one turn.
+        // A masked player view can replace its cloned grid with another at
+        // the same epoch. Invalidate paths and fields on a branch change,
+        // even when both branches opened the very same tiles for writing.
+        // City locations grant passage independently of the terrain.
         let stamp = vision_key(&[
-            self.map.tiles.epoch(),
+            self.map.tiles.state_id(),
             self.turn as u64,
-            self.cities.len() as u64,
+            self.cities.location_stamp(),
         ]);
         let mut cache = self.routing.borrow_mut();
         if cache.stamp != stamp {
@@ -3037,7 +3038,7 @@ impl Game {
                 KeptZones {
                     class,
                     rules: Arc::clone(&self.rules),
-                    chain: self.map.tiles.write_chain(),
+                    state_id: self.map.tiles.state_id(),
                     cities: Arc::clone(self.city_by_pos.slots()),
                     traversable,
                     zones,
@@ -3067,18 +3068,18 @@ impl Game {
     /// drops them with it.
     ///
     /// Exact by construction. A labeling is taken only when it was drawn under
-    /// this game's rules and at this grid's write chain, and
-    /// [`Self::kept_routing_zones`] still checks the rules, the chain and the
+    /// this game's rules and at this grid's exact state, and
+    /// [`Self::kept_routing_zones`] still checks the rules, the state and the
     /// city slots before it answers from one, re-reading what moved; a
     /// labeling it cannot vouch for is drawn afresh, as it would have been.
     pub(crate) fn adopt_routing_zones_of(&self, probe: &Game) {
-        let chain = self.map.tiles.write_chain();
+        let state_id = self.map.tiles.state_id();
         let drawn: Vec<KeptZones> = probe
             .routing
             .borrow()
             .kept
             .iter()
-            .filter(|kept| kept.chain == chain && Arc::ptr_eq(&kept.rules, &self.rules))
+            .filter(|kept| kept.state_id == state_id && Arc::ptr_eq(&kept.rules, &self.rules))
             .cloned()
             .collect();
         let mut cache = self.routing.borrow_mut();
@@ -3093,17 +3094,17 @@ impl Game {
     /// `kept` brought up to the board, re-reading only the tiles written
     /// since and the tiles whose city changed. `None` when that cannot be
     /// told: another ruleset, another grid, or a write log that no longer
-    /// reaches back to the kept chain.
+    /// reaches back to the kept state.
     fn refresh_kept_zones(&self, mut kept: KeptZones) -> Option<KeptZones> {
         let grid = &self.map.tiles;
         let cities = self.city_by_pos.slots();
         if !Arc::ptr_eq(&kept.rules, &self.rules) || kept.traversable.len() != grid.len() {
             return None;
         }
-        let chain = grid.write_chain();
+        let state_id = grid.state_id();
         let mut stale = Vec::new();
-        if kept.chain != chain {
-            for position in grid.writes_since(kept.chain)? {
+        if kept.state_id != state_id {
+            for position in grid.writes_since_state(kept.state_id)? {
                 if let Some(index) = grid.index_of(position) {
                     stale.push(index);
                 }
@@ -3139,7 +3140,7 @@ impl Game {
         if moved {
             kept.zones = self.label_routing_zones_arc(&kept.traversable);
         }
-        kept.chain = chain;
+        kept.state_id = state_id;
         kept.cities = Arc::clone(cities);
         Some(kept)
     }
@@ -3273,7 +3274,7 @@ impl Game {
         zones: &[u32],
         enough: impl Fn(&[i32]) -> bool,
     ) -> Option<Arc<Vec<i32>>> {
-        let _memo = self.query_memo();
+        let _memo = self.movement_query_memo();
         let unit = self.units.get(&uid)?;
         let territory_access = self.unit_territory_access(unit);
         let access_key = self.route_access_key(unit, territory_access.as_slice());
