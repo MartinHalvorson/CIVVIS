@@ -253,9 +253,22 @@ The question a player asks first, so the answer with its evidence:
    **Confirm Settings**; a player set to **Human** for each seat CIVVIS should
    play (up to five), AI rows being Civ VI's own AI; **Start Game**. A download
    older than 2026-12-03's rebuild shows only those four.
+
+   **Resuming a saved Hot Seat game**: choose **Resume a saved Hot Seat game**
+   in the window before pressing Play. The window lists your recent Hot Seat
+   saves (including autosaves), opens Civ VI straight to its Hot Seat setup
+   page, and guides you to click **Load Game**, select your save, and press
+   **Start Game** (saved Human/AI seat assignments are preserved automatically).
+   You can also reload a save or start a second Hot Seat game while Civ VI is
+   already open: the harness resets its per-game orders and workers smoothly in
+   place without stopping.
 4. The window reads the game you made back from the game itself and from then
-   on says whose turn it is: "Your turn", or "CIVVIS is playing" with the turn
-   and which opponent.
+   on says whose turn it is: "Your turn", or "CIVVIS is playing" with the turn,
+   seat number, and opponent leader. When a game finishes with a victory or
+   defeat, the window shows the result while keeping Civ VI open for **One More
+   Turn**. Frozen downloads also check silently on startup whether a newer
+   `hotseat` release is available and show a clickable **Update available**
+   badge in the header when one is published.
 
 The choices under the Play button, kept for next time (each is a harness
 option, named in brackets):
@@ -307,12 +320,16 @@ Since #6367 the last three sit under one line, **More options**,
 which shows what is chosen ("Keep my own map on screen · Music only · Shorter waits")
 and opens them; on a display too short for every choice the list scrolls.
 
-**Fast repeat launches & Turn 1 safety.** In the downloaded bundle, CIVVIS
-hard-links its bundled `civvis_orders` decider into each run folder instead of
-copying 34 MB each time, caches verified genome probes across launches of the
-same build, and wakes its status loop immediately when you press Play (#7603).
-On Turn 1, dismissing the Gathering Storm intro popup deselects units first so
-a stray click never issues an unintended Settler move (#7598).
+**Fast repeat launches, smooth turns & Turn 1 safety.** In the downloaded
+bundle, CIVVIS hard-links its bundled `civvis_orders` decider into each run
+folder instead of copying 34 MB each time, caches verified genome probes across
+launches of the same build, wakes its status loop immediately when you press
+Play (#7603), prewarms the Turn 1 decider before Turn 1 finishes, dismisses
+covered CIVVIS popups immediately without 0.5–8 s waits, and chains its
+see-through map overlays cleanly over the 7 Standard UI mods so city banners,
+unit flags, and map tacks coexist without conflicts. On Turn 1, dismissing the
+Gathering Storm intro popup deselects units first so a stray click never issues
+an unintended Settler move (#7598).
 
 **Stop CIVVIS** in the window, or closing the window, stops CIVVIS and never
 the game: Civ VI and your game stay up, and within seconds every seat is a
