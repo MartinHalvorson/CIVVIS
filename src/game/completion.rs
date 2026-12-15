@@ -26,6 +26,7 @@ impl Game {
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
         self.players[pid].envoys_free += effect("envoys") as i64;
         self.players[pid].dvp += effect("diplomatic_victory_points") as i64;
+        self.tally_dvp(pid, "wonder", effect("diplomatic_victory_points") as i64);
         *self.players[pid]
             .counters
             .entry("district_governor_titles".to_string())

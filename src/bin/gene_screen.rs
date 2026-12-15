@@ -1413,6 +1413,18 @@ const OPENING_BAND_STANDARD_TURN: u32 = 60;
 /// These columns are read at the raw turn and exist only for that comparison;
 /// `civ6_trajectory_fidelity.py` uses them and nothing else does.
 const LIVE_BAND_GAME_TURN: u32 = 60;
+/// A major's `dvp:` counters (`Game::tally_dvp`), keyed by source.
+fn dvp_sources(game: &Game, pid: usize) -> BTreeMap<String, i64> {
+    game.players[pid]
+        .counters
+        .iter()
+        .filter_map(|(key, points)| {
+            key.strip_prefix("dvp:")
+                .map(|source| (source.to_string(), *points))
+        })
+        .collect()
+}
+
 /// The live tech mark, in raw game turns. See `LIVE_BAND_GAME_TURN`.
 const LIVE_PACE_GAME_TURN: u32 = 150;
 
@@ -2038,6 +2050,18 @@ struct Row {
     dvp: i64,
     #[serde(default)]
     rival_dvp: i64,
+    /// Where this seat's Diplomatic Victory Points came from, and the best
+    /// other major's (the one `rival_dvp` reads): `congress_prediction`,
+    /// `world_leader` (net of the points voted away), `competition`, `wonder`
+    /// and `tech_or_civic`, from the `dvp:` counters (`Game::tally_dvp`).
+    /// Live Deity Small games with every victory on end with ours on about
+    /// 19.6 and the best rival's on about 11.5 (18 logs of 2026-12); the
+    /// calibrated Deity proxy read 15-16 and 13-14 (2026-12-15), and these
+    /// say which source holds the gap. Empty in older batches.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    dvp_sources: BTreeMap<String, i64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    rival_dvp_sources: BTreeMap<String, i64>,
     #[serde(default)]
     tourists: i64,
     #[serde(default)]
@@ -4024,6 +4048,14 @@ fn row_for_seat(
         commit_eta_turns: counter("commit:eta_turns"),
         dvp: game.players[seat].dvp,
         rival_dvp: rival(&|pid| game.players[pid].dvp),
+        dvp_sources: dvp_sources(&game, seat),
+        rival_dvp_sources: majors
+            .iter()
+            .copied()
+            .filter(|&pid| pid != seat)
+            .max_by_key(|&pid| (game.players[pid].dvp, std::cmp::Reverse(pid)))
+            .map(|pid| dvp_sources(&game, pid))
+            .unwrap_or_default(),
         tourists: game.foreign_tourists(seat),
         rival_tourists: rival(&|pid| game.foreign_tourists(pid)),
         domestic: game.domestic_tourists(seat),
@@ -10126,6 +10158,8 @@ mod tests {
             commit_eta_turns: 0,
             dvp: 0,
             rival_dvp: 0,
+            dvp_sources: BTreeMap::new(),
+            rival_dvp_sources: BTreeMap::new(),
             tourists: 0,
             rival_tourists: 0,
             domestic: 0,
