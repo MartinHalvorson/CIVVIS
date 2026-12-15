@@ -66,6 +66,21 @@ pub(crate) struct AmenityRuleTables {
     /// Extra housing per improvement indexed by `Name::id()`:
     /// `[colonialism, cultural_heritage (mound), civil_service (mekewap), civil_engineering (kampung)]`.
     pub(super) improvement_housing_civic: Vec<[f64; 4]>,
+    /// 8 empire-wide policy amenity effects indexed by policy `Name::id()`:
+    /// `[city_amenities, stadium_amenity, large_city_amenity, amenity_at_1_district,
+    ///   garrison_amenity, amenity_at_2_districts, amenity_at_3_districts, governor_amenity]`.
+    policy_amenities: Vec<[f64; 8]>,
+    /// Regional building tables indexed by building `Name::id()`.
+    building_regional_range: Vec<i32>,
+    building_mexico_bonus_range: Vec<i32>,
+    building_regional_district: Vec<Option<Name>>,
+    building_is_iz: Vec<bool>,
+    building_regional_group: Vec<String>,
+    building_base_yields: Vec<Yields>,
+    building_powered_yields: Vec<Yields>,
+    building_base_amenity: Vec<f64>,
+    building_powered_amenity: Vec<f64>,
+    building_has_powered_regional: Vec<bool>,
 }
 
 impl AmenityRuleTables {
@@ -250,6 +265,82 @@ impl AmenityRuleTables {
         for (name, spec) in &rules.units {
             unit_is_military[name.id() as usize] = spec.class == "military";
         }
+        let mut max_pol = 0usize;
+        for (name, _) in &rules.policies {
+            max_pol = max_pol.max(name.id() as usize);
+        }
+        let mut policy_amenities = vec![[0.0f64; 8]; max_pol + 1];
+        for (name, spec) in &rules.policies {
+            if !spec.effects.is_empty() {
+                policy_amenities[name.id() as usize] = [
+                    spec.effects.get_name(names.city_amenities).unwrap_or(0.0),
+                    spec.effects.get_name(names.stadium_amenity).unwrap_or(0.0),
+                    spec.effects
+                        .get_name(names.large_city_amenity)
+                        .unwrap_or(0.0),
+                    spec.effects
+                        .get_name(names.amenity_at_1_district)
+                        .unwrap_or(0.0),
+                    spec.effects.get_name(names.garrison_amenity).unwrap_or(0.0),
+                    spec.effects
+                        .get_name(names.amenity_at_2_districts)
+                        .unwrap_or(0.0),
+                    spec.effects
+                        .get_name(names.amenity_at_3_districts)
+                        .unwrap_or(0.0),
+                    spec.effects.get_name(names.governor_amenity).unwrap_or(0.0),
+                ];
+            }
+        }
+        let district_family_of = |d: Name| -> Name {
+            rules
+                .districts
+                .get_interned(d)
+                .and_then(|s| s.replaces)
+                .unwrap_or(d)
+        };
+        let mut building_regional_range = vec![0i32; max_bldg + 1];
+        let mut building_mexico_bonus_range = vec![0i32; max_bldg + 1];
+        let mut building_regional_district = vec![None; max_bldg + 1];
+        let mut building_is_iz = vec![false; max_bldg + 1];
+        let mut building_regional_group = vec![String::new(); max_bldg + 1];
+        let mut building_base_yields = vec![Yields::default(); max_bldg + 1];
+        let mut building_powered_yields = vec![Yields::default(); max_bldg + 1];
+        let mut building_base_amenity = vec![0.0f64; max_bldg + 1];
+        let mut building_powered_amenity = vec![0.0f64; max_bldg + 1];
+        let mut building_has_powered_regional = vec![false; max_bldg + 1];
+        for (&name, spec) in &rules.buildings {
+            let idx = name.id() as usize;
+            building_regional_range[idx] = spec.regional_range;
+            building_regional_district[idx] = spec.district;
+            if let Some(d) = spec.district {
+                let fam = district_family_of(d);
+                if fam == names.industrial_zone {
+                    building_is_iz[idx] = true;
+                    building_mexico_bonus_range[idx] = 3;
+                } else if fam == names.entertainment_complex || fam == names.water_park {
+                    building_mexico_bonus_range[idx] = 3;
+                }
+            }
+            if spec.regional_range > 0 || building_mexico_bonus_range[idx] > 0 {
+                building_regional_group[idx] = regional_group(name, spec).to_string();
+                let base_y = spec.yields;
+                let mut pow_y = base_y;
+                Game::add_powered_building_yields(spec, &mut pow_y);
+                let base_a = spec.amenity;
+                let pow_a = base_a
+                    + if !spec.effects.is_empty() {
+                        spec.effects.get_name(names.powered_amenity).unwrap_or(0.0)
+                    } else {
+                        0.0
+                    };
+                building_base_yields[idx] = base_y;
+                building_powered_yields[idx] = pow_y;
+                building_base_amenity[idx] = base_a;
+                building_powered_amenity[idx] = pow_a;
+                building_has_powered_regional[idx] = pow_y != base_y || pow_a != base_a;
+            }
+        }
         Self {
             feature_flags,
             feature_city_amenity,
@@ -269,6 +360,17 @@ impl AmenityRuleTables {
             unit_is_military,
             improvement_housing,
             improvement_housing_civic,
+            policy_amenities,
+            building_regional_range,
+            building_mexico_bonus_range,
+            building_regional_district,
+            building_is_iz,
+            building_regional_group,
+            building_base_yields,
+            building_powered_yields,
+            building_base_amenity,
+            building_powered_amenity,
+            building_has_powered_regional,
         }
     }
 }
@@ -560,39 +662,59 @@ impl Game {
         // literal. `grants_city_state_unique_bonus` walks an alliance map and
         // then every player, so asking it per building was once 7.2% of
         // running samples on its own.
+        let tables = self
+            .rules
+            .amenity_rule_tables
+            .get_or_init(|| AmenityRuleTables::build(&self.rules));
         let mut mexico_city_regional_range: Option<bool> = None;
         let mut slots = Vec::new();
-        for source in self.cities.values().filter(|source| source.owner == pid) {
-            if source.buildings.is_empty() {
-                continue;
-            }
-            let mexico = *mexico_city_regional_range
-                .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Mexico City"));
-            let has_pillaged = !source.pillaged_buildings.is_empty();
-            for building in &source.buildings {
-                if has_pillaged && source.pillaged_buildings.contains(building) {
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let source = &self.cities[&cid];
+                if source.buildings.is_empty() {
                     continue;
                 }
-                let spec = &self.rules.buildings[building];
-                let range = self.regional_building_range(spec, mexico);
-                // Most buildings have no regional effect. Include Mexico
-                // City's range bonus before rejecting them, then resolve
-                // activity and the origin only for buildings that can reach.
-                if range <= 0 || !self.building_district_is_active(source, building) {
-                    continue;
+                let mexico = *mexico_city_regional_range
+                    .get_or_insert_with(|| self.grants_city_state_unique_bonus(pid, "Mexico City"));
+                let has_pillaged = !source.pillaged_buildings.is_empty();
+                for building in &source.buildings {
+                    let bid = building.id() as usize;
+                    let range = if bid < tables.building_regional_range.len() {
+                        tables.building_regional_range[bid]
+                            + if mexico {
+                                tables.building_mexico_bonus_range[bid]
+                            } else {
+                                0
+                            }
+                    } else {
+                        self.regional_building_range(&self.rules.buildings[building], mexico)
+                    };
+                    // Most buildings have no regional effect. Include Mexico
+                    // City's range bonus before rejecting them, then resolve
+                    // activity and the origin only for buildings that can reach.
+                    if range <= 0
+                        || (has_pillaged && source.pillaged_buildings.contains(building))
+                        || !self.building_district_is_active(source, building)
+                    {
+                        continue;
+                    }
+                    let district = if bid < tables.building_regional_district.len() {
+                        tables.building_regional_district[bid]
+                    } else {
+                        self.rules.buildings[building].district
+                    };
+                    let origin = district
+                        .and_then(|d| self.city_district_family_position(source, d))
+                        .unwrap_or(source.pos);
+                    slots.push(RegionalSlot {
+                        source: source.id,
+                        building: *building,
+                        origin,
+                        range,
+                    });
                 }
-                let origin = spec
-                    .district
-                    .and_then(|district| self.city_district_family_position(source, district))
-                    .unwrap_or(source.pos);
-                slots.push(RegionalSlot {
-                    source: source.id,
-                    building: *building,
-                    origin,
-                    range,
-                });
             }
-        }
+        });
         slots
     }
 
@@ -685,6 +807,13 @@ impl Game {
             return (Yields::default(), 0.0);
         }
         let names = AmenityNames::get();
+        let tables = self
+            .rules
+            .amenity_rule_tables
+            .get_or_init(|| AmenityRuleTables::build(&self.rules));
+        let flat_cylinder_width = (self.map.sphere().is_none()
+            && self.map.topology == crate::world::Topology::Cylinder)
+            .then_some(self.map.width);
         // Stock rules have at most three regional building groups; accumulate
         // inline on the stack and spill to a `Vec` only if modded rules exceed 8.
         let mut stack_groups: [(&str, Yields, f64); 8] = [("", Yields::default(), 0.0); 8];
@@ -692,27 +821,54 @@ impl Game {
         let mut spill_groups: Option<Vec<(&str, Yields, f64)>> = None;
         let mut integrate_industry: Option<bool> = None;
         for slot in slots {
-            if self.wdist_capped(slot.origin, city.pos, slot.range) > slot.range {
+            let dist = match flat_cylinder_width {
+                Some(w) => crate::hex::wdistance(slot.origin, city.pos, w),
+                None => self.wdist_capped(slot.origin, city.pos, slot.range),
+            };
+            if dist > slot.range {
                 continue;
             }
-            let source = &self.cities[&slot.source];
-            let building = &slot.building;
-            let spec = &self.rules.buildings[building];
-            let group = regional_group(*building, spec);
-            let integrate_this_group = spec
-                .district
-                .is_some_and(|district| self.district_is_family(district, names.industrial_zone))
+            let bid = slot.building.id() as usize;
+            let (group, is_iz, source_yields, source_amenity) = if bid
+                < tables.building_regional_group.len()
+                && !tables.building_regional_group[bid].is_empty()
+            {
+                let powered = tables.building_has_powered_regional[bid]
+                    && self.city_is_powered(&self.cities[&slot.source]);
+                (
+                    tables.building_regional_group[bid].as_str(),
+                    tables.building_is_iz[bid],
+                    if powered {
+                        tables.building_powered_yields[bid]
+                    } else {
+                        tables.building_base_yields[bid]
+                    },
+                    if powered {
+                        tables.building_powered_amenity[bid]
+                    } else {
+                        tables.building_base_amenity[bid]
+                    },
+                )
+            } else {
+                let source = &self.cities[&slot.source];
+                let spec = &self.rules.buildings[slot.building];
+                let mut sy = spec.yields;
+                let mut sa = spec.amenity;
+                if self.city_is_powered(source) {
+                    Self::add_powered_building_yields(spec, &mut sy);
+                    if !spec.effects.is_empty() {
+                        sa += spec.effects.get_name(names.powered_amenity).unwrap_or(0.0);
+                    }
+                }
+                let iz = spec.district.is_some_and(|district| {
+                    self.district_is_family(district, names.industrial_zone)
+                });
+                (regional_group(slot.building, spec), iz, sy, sa)
+            };
+            let integrate_this_group = is_iz
                 && *integrate_industry.get_or_insert_with(|| {
                     self.governor_effect(city.owner, city.id, names.regional_industry_all) > 0.0
                 });
-            let mut source_yields = spec.yields;
-            let mut source_amenity = spec.amenity;
-            if self.city_is_powered(source) {
-                Self::add_powered_building_yields(spec, &mut source_yields);
-                if !spec.effects.is_empty() {
-                    source_amenity += spec.effects.get_name(names.powered_amenity).unwrap_or(0.0);
-                }
-            }
             let entry: &mut (&str, Yields, f64) = if let Some(ref mut vec) = spill_groups {
                 if let Some(pos) = vec.iter().position(|(k, _, _)| *k == group) {
                     &mut vec[pos]
@@ -1035,13 +1191,35 @@ impl Game {
     ) -> EmpireLocalAmenityCtx {
         let names = AmenityNames::get();
         let tracing_policies = self.query_memo.policy_reads_on.get();
-        let has_policies = !self.players[pid].policies.is_empty();
-        let read_policy = |key: Name| {
-            if tracing_policies || !has_policies {
-                0.0
-            } else {
-                self.policy_effect(pid, key)
+        let player = &self.players[pid];
+        let pols = if tracing_policies || player.policies.is_empty() || player.anarchy_turns > 0 {
+            [0.0f64; 8]
+        } else if player.attached_modifiers.is_empty() {
+            let tables = self
+                .rules
+                .amenity_rule_tables
+                .get_or_init(|| AmenityRuleTables::build(&self.rules));
+            let mut sums = [0.0f64; 8];
+            for &policy in &player.policies {
+                let id = policy.id() as usize;
+                if let Some(row) = tables.policy_amenities.get(id) {
+                    for (acc, &val) in sums.iter_mut().zip(row.iter()) {
+                        *acc += val;
+                    }
+                }
             }
+            sums
+        } else {
+            [
+                self.policy_effect(pid, names.city_amenities),
+                self.policy_effect(pid, names.stadium_amenity),
+                self.policy_effect(pid, names.large_city_amenity),
+                self.policy_effect(pid, names.amenity_at_1_district),
+                self.policy_effect(pid, names.garrison_amenity),
+                self.policy_effect(pid, names.amenity_at_2_districts),
+                self.policy_effect(pid, names.amenity_at_3_districts),
+                self.policy_effect(pid, names.governor_amenity),
+            ]
         };
         let mut regional_amenity_wonders = Vec::new();
         if self.cities.player_has_any_wonder(pid) {
@@ -1063,17 +1241,17 @@ impl Game {
         }
         EmpireLocalAmenityCtx {
             tracing_policies,
-            policy_city_amenities: read_policy(names.city_amenities),
-            policy_stadium_amenity: read_policy(names.stadium_amenity),
-            policy_large_city_amenity: read_policy(names.large_city_amenity),
-            policy_at_1_district: read_policy(names.amenity_at_1_district),
-            policy_garrison_amenity: read_policy(names.garrison_amenity),
-            policy_at_2_districts: read_policy(names.amenity_at_2_districts),
-            policy_at_3_districts: read_policy(names.amenity_at_3_districts),
-            policy_governor_amenity: read_policy(names.governor_amenity),
+            policy_city_amenities: pols[0],
+            policy_stadium_amenity: pols[1],
+            policy_large_city_amenity: pols[2],
+            policy_at_1_district: pols[3],
+            policy_garrison_amenity: pols[4],
+            policy_at_2_districts: pols[5],
+            policy_at_3_districts: pols[6],
+            policy_governor_amenity: pols[7],
             gov_effects: self.gov_effects(pid),
             war_weariness_loss: self.war_weariness_amenity_loss(pid),
-            has_governors: !self.players[pid].governors.is_empty(),
+            has_governors: !player.governors.is_empty(),
             regional_slots: self.regional_slots(pid),
             regional_amenity_wonders,
             muscat: Cell::new(None),

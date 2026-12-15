@@ -231,11 +231,18 @@ pub struct TileMemory {
     /// Decision-view hidden-resource redaction scans only these ~20-80 hexes
     /// instead of walking every remembered tile on the map.
     resource_positions: std::sync::Arc<Vec<Pos>>,
-    /// Sparse sorted overlay of redacted entries (for example, unrevealed
-    /// strategic resources stripped in a decision view). Keeping the handful
-    /// of redacted entries here lets a decision view share `self.tiles` via
-    /// `Arc::clone` instead of deep-cloning and dropping the whole BTreeMap.
+    /// Sparse sorted overlay of updated or newly added entries (for example,
+    /// unrevealed strategic resources stripped in a decision view, or small
+    /// visibility updates on a shared view). Keeping small updates here lets a
+    /// decision view share `self.tiles` via `Arc::clone` instead of
+    /// deep-cloning and dropping the whole BTreeMap.
     overrides: Option<std::sync::Arc<Vec<(Pos, RememberedTile)>>>,
+    /// Count of positions in `overrides` that are not present in `tiles`.
+    overrides_new_count: usize,
+    /// Sparse sorted overlay of updated `seen_turn` stamps when `stamps` is
+    /// shared (`Arc::strong_count > 1`), avoiding cloning `FastMap<Pos, u32>`
+    /// on disposable planning views.
+    stamp_overrides: Option<std::sync::Arc<Vec<(Pos, u32)>>>,
     /// Monotonic version advancing whenever `tiles` or `overrides` changes,
     /// while staying unchanged across `mark_seen` / `mark_seen_many`.
     content_epoch: u64,
@@ -244,10 +251,14 @@ pub struct TileMemory {
     writes: std::sync::Arc<Vec<(u64, Option<Pos>)>>,
 }
 
+const MAX_TILE_MEMORY_OVERRIDES: usize = 128;
+const MAX_TILE_STAMP_OVERRIDES: usize = 256;
+
 pub struct TileMemoryIter<'a> {
-    inner: std::collections::btree_map::Iter<'a, Pos, RememberedTile>,
+    inner: std::iter::Peekable<std::collections::btree_map::Iter<'a, Pos, RememberedTile>>,
     overrides: &'a [(Pos, RememberedTile)],
     ov_idx: usize,
+    remaining: usize,
 }
 
 impl<'a> Iterator for TileMemoryIter<'a> {
@@ -255,23 +266,38 @@ impl<'a> Iterator for TileMemoryIter<'a> {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        let (pos, tile) = self.inner.next()?;
-        if !self.overrides.is_empty() {
-            while self.ov_idx < self.overrides.len() && self.overrides[self.ov_idx].0 < *pos {
-                self.ov_idx += 1;
-            }
-            if self.ov_idx < self.overrides.len() && self.overrides[self.ov_idx].0 == *pos {
-                let entry = &self.overrides[self.ov_idx];
-                self.ov_idx += 1;
-                return Some((&entry.0, &entry.1));
-            }
+        if self.overrides.is_empty() {
+            let item = self.inner.next()?;
+            self.remaining = self.remaining.saturating_sub(1);
+            return Some(item);
         }
-        Some((pos, tile))
+        let item = match (self.inner.peek().copied(), self.overrides.get(self.ov_idx)) {
+            (Some((inner_pos, _)), Some(ov_entry)) => match inner_pos.cmp(&ov_entry.0) {
+                std::cmp::Ordering::Less => self.inner.next()?,
+                std::cmp::Ordering::Equal => {
+                    self.inner.next();
+                    self.ov_idx += 1;
+                    (&ov_entry.0, &ov_entry.1)
+                }
+                std::cmp::Ordering::Greater => {
+                    self.ov_idx += 1;
+                    (&ov_entry.0, &ov_entry.1)
+                }
+            },
+            (Some(_), None) => self.inner.next()?,
+            (None, Some(ov_entry)) => {
+                self.ov_idx += 1;
+                (&ov_entry.0, &ov_entry.1)
+            }
+            (None, None) => return None,
+        };
+        self.remaining = self.remaining.saturating_sub(1);
+        Some(item)
     }
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.inner.size_hint()
+        (self.remaining, Some(self.remaining))
     }
 }
 
@@ -279,33 +305,45 @@ impl ExactSizeIterator for TileMemoryIter<'_> {}
 
 impl PartialEq for TileMemory {
     fn eq(&self, other: &Self) -> bool {
-        let stamps_eq =
-            std::sync::Arc::ptr_eq(&self.stamps, &other.stamps) || *self.stamps == *other.stamps;
-        if !stamps_eq {
+        if self.len() != other.len() {
             return false;
         }
-        if self.overrides.is_none() && other.overrides.is_none() {
+        let fast_stamps = self.stamp_overrides.is_none() && other.stamp_overrides.is_none();
+        if fast_stamps
+            && !(std::sync::Arc::ptr_eq(&self.stamps, &other.stamps)
+                || *self.stamps == *other.stamps)
+        {
+            return false;
+        }
+        if fast_stamps && self.overrides.is_none() && other.overrides.is_none() {
             return std::sync::Arc::ptr_eq(&self.tiles, &other.tiles)
                 || *self.tiles == *other.tiles;
         }
-        self.len() == other.len() && self.iter().eq(other.iter())
+        self.iter().zip(other.iter()).all(|((p1, t1), (p2, t2))| {
+            p1 == p2 && t1 == t2 && (fast_stamps || self.seen_turn(p1) == other.seen_turn(p2))
+        })
     }
 }
 
 impl TileMemory {
     #[inline]
     pub fn len(&self) -> usize {
-        self.tiles.len()
+        self.tiles.len() + self.overrides_new_count
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.tiles.is_empty()
+        self.tiles.is_empty() && self.overrides_new_count == 0
     }
 
     #[inline]
     pub fn contains_key(&self, pos: &Pos) -> bool {
         self.tiles.contains_key(pos)
+            || (self.overrides_new_count > 0
+                && self
+                    .overrides
+                    .as_deref()
+                    .is_some_and(|ov| ov.binary_search_by_key(pos, |&(p, _)| p).is_ok()))
     }
 
     #[inline]
@@ -321,9 +359,10 @@ impl TileMemory {
     #[inline]
     pub fn iter(&self) -> TileMemoryIter<'_> {
         TileMemoryIter {
-            inner: self.tiles.iter(),
+            inner: self.tiles.iter().peekable(),
             overrides: self.overrides.as_deref().map_or(&[], Vec::as_slice),
             ov_idx: 0,
+            remaining: self.len(),
         }
     }
 
@@ -334,7 +373,7 @@ impl TileMemory {
 
     #[inline]
     pub fn keys(&self) -> impl Iterator<Item = &Pos> + '_ {
-        self.tiles.keys()
+        self.iter().map(|(pos, _)| pos)
     }
 
     /// Whether any remembered tile still carries a resource matching `is_hidden`.
@@ -451,6 +490,7 @@ impl TileMemory {
     /// Fold any sparse overlay into `self.tiles` before mutating `self.tiles`.
     fn materialize_overrides(&mut self) {
         if let Some(ov) = self.overrides.take() {
+            self.overrides_new_count = 0;
             let tile_map = std::sync::Arc::make_mut(&mut self.tiles);
             let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
             for &(pos, tile) in ov.iter() {
@@ -466,26 +506,121 @@ impl TileMemory {
         }
     }
 
+    fn materialize_stamp_overrides(&mut self) {
+        if let Some(ov) = self.stamp_overrides.take() {
+            let stamps = std::sync::Arc::make_mut(&mut self.stamps);
+            for &(pos, turn) in ov.iter() {
+                stamps.insert(pos, turn);
+            }
+        }
+    }
+
+    /// Upsert sorted, deduplicated `(Pos, u32)` stamp updates into either
+    /// `stamp_overrides` (when `self.stamps` is shared and total fits) or
+    /// directly into `self.stamps`.
+    fn apply_sorted_stamp_updates(&mut self, updates: &[(Pos, u32)]) {
+        if updates.is_empty() {
+            return;
+        }
+        let existing_len = self.stamp_overrides.as_deref().map_or(0, Vec::len);
+        if std::sync::Arc::strong_count(&self.stamps) > 1
+            && existing_len + updates.len() <= MAX_TILE_STAMP_OVERRIDES
+        {
+            if let Some(prev) = self.stamp_overrides.as_deref() {
+                let mut merged = Vec::with_capacity(prev.len() + updates.len());
+                let (mut i, mut j) = (0usize, 0usize);
+                while i < prev.len() && j < updates.len() {
+                    match prev[i].0.cmp(&updates[j].0) {
+                        std::cmp::Ordering::Less => {
+                            merged.push(prev[i]);
+                            i += 1;
+                        }
+                        std::cmp::Ordering::Greater => {
+                            merged.push(updates[j]);
+                            j += 1;
+                        }
+                        std::cmp::Ordering::Equal => {
+                            merged.push(updates[j]);
+                            i += 1;
+                            j += 1;
+                        }
+                    }
+                }
+                merged.extend_from_slice(&prev[i..]);
+                merged.extend_from_slice(&updates[j..]);
+                self.stamp_overrides = Some(std::sync::Arc::new(merged));
+            } else {
+                self.stamp_overrides = Some(std::sync::Arc::new(updates.to_vec()));
+            }
+            return;
+        }
+        self.materialize_stamp_overrides();
+        let stamps = std::sync::Arc::make_mut(&mut self.stamps);
+        for &(pos, turn) in updates {
+            stamps.insert(pos, turn);
+        }
+    }
+
     /// The turn a tile was last seen on, or zero for one never seen.
     #[inline]
     pub fn seen_turn(&self, position: &Pos) -> u32 {
+        if let Some(ov) = self.stamp_overrides.as_deref() {
+            if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
+                return ov[i].1;
+            }
+        }
         self.stamps.get(position).copied().unwrap_or_default()
+    }
+
+    #[inline]
+    fn stamp_for_save(&self, position: &Pos) -> Option<u32> {
+        if let Some(ov) = self.stamp_overrides.as_deref() {
+            if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
+                return Some(ov[i].1);
+            }
+        }
+        self.stamps.get(position).copied()
     }
 
     /// Note that a remembered tile was looked at again. Cheap: it does not
     /// touch the shared map, and avoids cloning `stamps` when already stamped.
     #[inline]
     pub fn mark_seen(&mut self, position: Pos, turn: u32) {
-        if self.stamps.get(&position).is_some_and(|&last| last != turn) {
-            if let Some(last) = std::sync::Arc::make_mut(&mut self.stamps).get_mut(&position) {
-                *last = turn;
-            }
+        if self.contains_key(&position) && self.seen_turn(&position) != turn {
+            self.apply_sorted_stamp_updates(&[(position, turn)]);
         }
     }
 
     /// Batch version of [`Self::mark_seen`] that clones `stamps` at most once
-    /// across an entire visibility refresh.
+    /// across an entire visibility refresh, or absorbs small updates into
+    /// `stamp_overrides` when `stamps` is shared.
     pub fn mark_seen_many(&mut self, positions: impl Iterator<Item = Pos>, turn: u32) {
+        if std::sync::Arc::strong_count(&self.stamps) > 1 {
+            let mut dirty: Vec<(Pos, u32)> = Vec::new();
+            for pos in positions {
+                if self.contains_key(&pos) && self.seen_turn(&pos) != turn {
+                    dirty.push((pos, turn));
+                }
+            }
+            if dirty.is_empty() {
+                return;
+            }
+            if self.stamp_overrides.as_deref().map_or(0, Vec::len) + dirty.len()
+                <= MAX_TILE_STAMP_OVERRIDES
+            {
+                dirty.sort_unstable_by_key_shared(|&(p, _)| p);
+                dirty.dedup_by_key(|&mut (p, _)| p);
+                self.apply_sorted_stamp_updates(&dirty);
+                return;
+            }
+            self.materialize_stamp_overrides();
+            let stamps = std::sync::Arc::make_mut(&mut self.stamps);
+            for (pos, t) in dirty {
+                stamps.insert(pos, t);
+            }
+            return;
+        }
+        self.materialize_stamp_overrides();
         let mut iter = positions;
         while let Some(position) = iter.next() {
             if self.stamps.get(&position).is_some_and(|&last| last != turn) {
@@ -507,7 +642,14 @@ impl TileMemory {
 
     /// Record what a tile looks like now.
     pub fn remember(&mut self, position: Pos, tile: RememberedTile, turn: u32) {
+        if std::sync::Arc::strong_count(&self.tiles) > 1
+            && self.overrides.as_deref().map_or(0, Vec::len) < MAX_TILE_MEMORY_OVERRIDES
+        {
+            self.remember_many(vec![(position, tile)], turn);
+            return;
+        }
         self.materialize_overrides();
+        self.materialize_stamp_overrides();
         let had_res = self
             .tiles
             .get(&position)
@@ -530,12 +672,116 @@ impl TileMemory {
         self.record_content_write(Some(position));
     }
 
-    /// Batch version of [`Self::remember`] that clones each `Arc` map at most once.
-    pub fn remember_many(&mut self, tiles: Vec<(Pos, RememberedTile)>, turn: u32) {
+    /// Batch version of [`Self::remember`] that clones each `Arc` map at most
+    /// once, or records small updates in the sparse overlay when `self.tiles`
+    /// is shared (e.g. inside a disposable decision view).
+    pub fn remember_many(&mut self, mut tiles: Vec<(Pos, RememberedTile)>, turn: u32) {
         if tiles.is_empty() {
             return;
         }
+        let existing_ov_len = self.overrides.as_deref().map_or(0, Vec::len);
+        if std::sync::Arc::strong_count(&self.tiles) > 1
+            && existing_ov_len + tiles.len() <= MAX_TILE_MEMORY_OVERRIDES
+        {
+            let track_positions = tiles.len() <= TILE_MEMORY_WRITE_LOG / 2;
+            let mut written_positions: Vec<Pos> = if track_positions {
+                tiles.iter().map(|&(p, _)| p).collect()
+            } else {
+                Vec::new()
+            };
+            // Sort stably so any duplicate position keeps its last entry
+            // (matching `BTreeMap::insert`).
+            tiles.sort_by_key_shared(|&(p, _)| p);
+            let mut deduped: Vec<(Pos, RememberedTile)> = Vec::with_capacity(tiles.len());
+            for entry in tiles {
+                if let Some(last) = deduped.last_mut() {
+                    if last.0 == entry.0 {
+                        *last = entry;
+                        continue;
+                    }
+                }
+                deduped.push(entry);
+            }
+            let mut res_changes: Vec<(Pos, bool)> = Vec::new();
+            let mut stamp_updates: Vec<(Pos, u32)> = Vec::with_capacity(deduped.len());
+            for &(pos, tile) in &deduped {
+                let had_res = self
+                    .get(&pos)
+                    .is_some_and(|prev| prev.tile.resource.is_some());
+                let has_res = tile.tile.resource.is_some();
+                if had_res != has_res {
+                    res_changes.push((pos, has_res));
+                }
+                stamp_updates.push((pos, turn));
+            }
+            if let Some(prev) = self.overrides.as_deref() {
+                let mut merged = Vec::with_capacity(prev.len() + deduped.len());
+                let (mut i, mut j) = (0usize, 0usize);
+                let mut added_new = 0usize;
+                while i < prev.len() && j < deduped.len() {
+                    match prev[i].0.cmp(&deduped[j].0) {
+                        std::cmp::Ordering::Less => {
+                            merged.push(prev[i]);
+                            i += 1;
+                        }
+                        std::cmp::Ordering::Greater => {
+                            if !self.tiles.contains_key(&deduped[j].0) {
+                                added_new += 1;
+                            }
+                            merged.push(deduped[j]);
+                            j += 1;
+                        }
+                        std::cmp::Ordering::Equal => {
+                            merged.push(deduped[j]);
+                            i += 1;
+                            j += 1;
+                        }
+                    }
+                }
+                merged.extend_from_slice(&prev[i..]);
+                for &entry in &deduped[j..] {
+                    if !self.tiles.contains_key(&entry.0) {
+                        added_new += 1;
+                    }
+                    merged.push(entry);
+                }
+                self.overrides = Some(std::sync::Arc::new(merged));
+                self.overrides_new_count += added_new;
+            } else {
+                let mut added_new = 0usize;
+                for &(pos, _) in &deduped {
+                    if !self.tiles.contains_key(&pos) {
+                        added_new += 1;
+                    }
+                }
+                self.overrides = Some(std::sync::Arc::new(deduped));
+                self.overrides_new_count = added_new;
+            }
+            if !res_changes.is_empty() {
+                let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
+                for (position, has_res) in res_changes {
+                    match rp.binary_search(&position) {
+                        Ok(i) if !has_res => {
+                            rp.remove(i);
+                        }
+                        Err(i) if has_res => {
+                            rp.insert(i, position);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            self.apply_sorted_stamp_updates(&stamp_updates);
+            if track_positions {
+                self.record_content_write_batch(&written_positions);
+                written_positions.clear();
+            } else {
+                self.record_content_write(None);
+            }
+            return;
+        }
         self.materialize_overrides();
+        self.materialize_stamp_overrides();
         let track_positions = tiles.len() <= TILE_MEMORY_WRITE_LOG / 2;
         let mut written_positions: Vec<Pos> = if track_positions {
             Vec::with_capacity(tiles.len())
@@ -581,6 +827,8 @@ impl TileMemory {
 
     pub fn forget_all(&mut self) {
         self.overrides = None;
+        self.overrides_new_count = 0;
+        self.stamp_overrides = None;
         if !self.tiles.is_empty() {
             std::sync::Arc::make_mut(&mut self.tiles).clear();
         }
@@ -628,6 +876,8 @@ impl From<Vec<RememberedTile>> for TileMemory {
             stamps: std::sync::Arc::new(stamps),
             resource_positions: std::sync::Arc::new(resource_positions),
             overrides: None,
+            overrides_new_count: 0,
+            stamp_overrides: None,
             content_epoch,
             writes,
         }
@@ -646,12 +896,16 @@ impl From<TileMemory> for Vec<RememberedTile> {
                 .unwrap_or(remembered.seen_turn);
             remembered
         };
-        if memory.overrides.is_some() {
-            let stamps = &memory.stamps;
+        if memory.overrides.is_some() || memory.stamp_overrides.is_some() {
             return memory
                 .values()
                 .copied()
-                .map(|remembered| restamp(stamps, remembered))
+                .map(|mut remembered| {
+                    if let Some(turn) = memory.stamp_for_save(&remembered.tile.pos) {
+                        remembered.seen_turn = turn;
+                    }
+                    remembered
+                })
                 .collect();
         }
         let stamps = memory.stamps;
@@ -759,6 +1013,36 @@ pub struct TileGrid {
     /// after it, and `None` for a route that opened the whole map. See
     /// [`TileGrid::writes_since`]. Shared until written, like `tiles`.
     writes: std::sync::Arc<Vec<(u64, u64, Option<Pos>)>>,
+}
+
+/// Non-owning, ABA-proof identity token for a [`TileGrid`] state.
+///
+/// Unlike cloning [`TileGrid`] (or holding a `Weak<Vec<Tile>>`, which also
+/// forces `Arc::make_mut` to clone), holding a [`TileGridWeak`] increments
+/// neither the strong nor the weak refcount on `Arc<Vec<Tile>>`, so
+/// subsequent writes on an unshared `Game` or cached view mutate in place
+/// instead of cloning the full tile array.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TileGridWeak {
+    state_id: u64,
+    epoch: u64,
+    write_chain: u64,
+    tiles_len: usize,
+    width: i32,
+    height: i32,
+}
+
+impl TileGridWeak {
+    #[inline]
+    pub fn matches(&self, grid: &TileGrid) -> bool {
+        self.state_id != 0
+            && self.state_id == grid.state_id
+            && self.epoch == grid.epoch
+            && self.write_chain == grid.write_chain
+            && self.tiles_len == grid.tiles.len()
+            && self.width == grid.width
+            && self.height == grid.height
+    }
 }
 
 #[inline]
@@ -1086,6 +1370,22 @@ impl TileGrid {
     /// the other. Constant time.
     pub fn shares_tiles_with(&self, other: &TileGrid) -> bool {
         std::sync::Arc::ptr_eq(&self.tiles, &other.tiles)
+    }
+
+    /// Non-owning, ABA-proof identity token for read-only caches. Unlike
+    /// cloning `TileGrid` (or holding a `Weak<Vec<Tile>>`), holding a
+    /// [`TileGridWeak`] pins neither the strong nor the weak refcount on
+    /// `Arc<Vec<Tile>>`, allowing `TileGrid::get_mut` to mutate in place.
+    #[inline]
+    pub fn weak_token(&self) -> TileGridWeak {
+        TileGridWeak {
+            state_id: self.state_id,
+            epoch: self.epoch,
+            write_chain: self.write_chain,
+            tiles_len: self.tiles.len(),
+            width: self.width,
+            height: self.height,
+        }
     }
 
     /// Every position whose tile differs between this grid and `other`, in
@@ -2592,5 +2892,130 @@ impl TileGrid {
     ) -> impl Iterator<Item = Pos> + 'a {
         bits.iter_except(covered)
             .filter_map(|index| self.tiles.get(index).map(|tile| tile.pos))
+    }
+}
+
+#[cfg(test)]
+mod cow_overlay_tests {
+    use super::*;
+
+    fn remembered_at(
+        pos: Pos,
+        owner: Option<usize>,
+        resource: Option<Name>,
+        turn: u32,
+    ) -> RememberedTile {
+        let mut tile = Tile::new(pos);
+        tile.resource = resource;
+        RememberedTile {
+            tile,
+            owner,
+            seen_turn: turn,
+        }
+    }
+
+    #[test]
+    fn shared_tile_memory_absorbs_small_writes_without_cloning_base_maps() {
+        let mut base = TileMemory::default();
+        let initial: Vec<(Pos, RememberedTile)> = (0..10)
+            .map(|x| {
+                let pos = (x, 0);
+                let res = (x == 2).then(|| crate::name!("iron"));
+                (pos, remembered_at(pos, Some(0), res, 1))
+            })
+            .collect();
+        base.remember_many(initial, 1);
+
+        let mut shared = base.clone();
+        assert!(std::sync::Arc::ptr_eq(&base.tiles, &shared.tiles));
+        assert!(std::sync::Arc::ptr_eq(&base.stamps, &shared.stamps));
+
+        // Update an existing position, add two brand-new positions, and
+        // update seen turns on a shared TileMemory.
+        let epoch_before = shared.content_epoch();
+        shared.remember_many(
+            vec![
+                ((2, 0), remembered_at((2, 0), Some(1), None, 4)),
+                (
+                    (12, 0),
+                    remembered_at((12, 0), Some(0), Some(crate::name!("horses")), 4),
+                ),
+                ((11, 0), remembered_at((11, 0), None, None, 4)),
+            ],
+            4,
+        );
+        shared.mark_seen_many([(0, 0), (1, 0), (11, 0), (99, 99)].into_iter(), 5);
+
+        // Underlying base maps stayed shared without deep cloning.
+        assert!(std::sync::Arc::ptr_eq(&base.tiles, &shared.tiles));
+        assert!(std::sync::Arc::ptr_eq(&base.stamps, &shared.stamps));
+        assert_eq!(base.len(), 10);
+        assert_eq!(shared.len(), 12);
+        assert!(shared.contains_key(&(11, 0)));
+        assert!(shared.contains_key(&(12, 0)));
+        assert!(!shared.contains_key(&(99, 99)));
+        assert_eq!(shared.seen_turn(&(0, 0)), 5);
+        assert_eq!(shared.seen_turn(&(11, 0)), 5);
+        assert_eq!(shared.seen_turn(&(12, 0)), 4);
+        assert_eq!(shared.get(&(2, 0)).unwrap().owner, Some(1));
+        assert!(shared.get(&(2, 0)).unwrap().tile.resource.is_none());
+        assert!(shared.has_hidden_resource(|r| r == crate::name!("horses")));
+        assert!(!shared.has_hidden_resource(|r| r == crate::name!("iron")));
+        assert_eq!(
+            shared.writes_since(epoch_before),
+            Some(vec![(2, 0), (12, 0), (11, 0)])
+        );
+
+        // Compare against an unshared TileMemory given the exact same sequence.
+        let mut reference = TileMemory::from(Vec::from(base.clone()));
+        reference.remember_many(
+            vec![
+                ((2, 0), remembered_at((2, 0), Some(1), None, 4)),
+                (
+                    (12, 0),
+                    remembered_at((12, 0), Some(0), Some(crate::name!("horses")), 4),
+                ),
+                ((11, 0), remembered_at((11, 0), None, None, 4)),
+            ],
+            4,
+        );
+        reference.mark_seen_many([(0, 0), (1, 0), (11, 0), (99, 99)].into_iter(), 5);
+
+        assert!(shared == reference);
+        assert_eq!(shared.iter().len(), reference.iter().len());
+        let shared_items: Vec<_> = shared.iter().map(|(&p, &t)| (p, t)).collect();
+        let ref_items: Vec<_> = reference.iter().map(|(&p, &t)| (p, t)).collect();
+        assert!(shared_items == ref_items);
+        let shared_keys: Vec<_> = shared.keys().copied().collect();
+        let ref_keys: Vec<_> = reference.keys().copied().collect();
+        assert_eq!(shared_keys, ref_keys);
+        assert!(Vec::from(shared.clone()) == Vec::from(reference.clone()));
+
+        // Redaction over an overlaid TileMemory keeps parity too.
+        shared.redact_resources(|r| r == crate::name!("horses"));
+        reference.redact_resources(|r| r == crate::name!("horses"));
+        assert!(shared == reference);
+        assert!(!shared.has_hidden_resource(|r| r == crate::name!("horses")));
+    }
+
+    #[test]
+    fn tile_grid_weak_tracks_identity_without_pinning_strong_count() {
+        let mut grid = TileGrid::new(6, 4);
+        let tok = grid.weak_token();
+        assert!(tok.matches(&grid));
+        assert_eq!(std::sync::Arc::strong_count(&grid.tiles), 1);
+
+        let before_ptr = std::sync::Arc::as_ptr(&grid.tiles);
+        grid.get_mut(&(0, 0)).unwrap().road = 2;
+        // Mutated in place because `tok` did not bump strong_count.
+        assert_eq!(std::sync::Arc::as_ptr(&grid.tiles), before_ptr);
+        assert!(!tok.matches(&grid));
+
+        let tok2 = grid.weak_token();
+        assert!(tok2.matches(&grid));
+        let other = TileGrid::new(6, 4);
+        assert!(!tok2.matches(&other));
+        drop(grid);
+        assert!(!tok2.matches(&other));
     }
 }

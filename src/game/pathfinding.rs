@@ -108,7 +108,7 @@ type BoardZoneEntry = (TraversalClass, Arc<Vec<u8>>, Arc<Vec<u32>>);
 
 struct BoardZonesCache {
     rules: Arc<crate::rules::Rules>,
-    grid: crate::world::TileGrid,
+    grid: crate::world::TileGridWeak,
     width: i32,
     height: i32,
     topology: crate::world::Topology,
@@ -2966,7 +2966,7 @@ impl Game {
                     let mut cache = cell.borrow_mut();
                     let pos = cache.iter().position(|b| {
                         Arc::ptr_eq(&b.rules, &self.rules)
-                            && b.grid.shares_tiles_with(&self.map.tiles)
+                            && b.grid.matches(&self.map.tiles)
                             && b.width == self.map.width
                             && b.height == self.map.height
                             && b.topology == self.map.topology
@@ -2991,7 +2991,7 @@ impl Game {
                             let mut cache = cell.borrow_mut();
                             let pos = cache.iter().position(|b| {
                                 Arc::ptr_eq(&b.rules, &self.rules)
-                                    && b.grid.shares_tiles_with(&self.map.tiles)
+                                    && b.grid.matches(&self.map.tiles)
                                     && b.width == self.map.width
                                     && b.height == self.map.height
                                     && b.topology == self.map.topology
@@ -3012,7 +3012,7 @@ impl Game {
                                     0,
                                     BoardZonesCache {
                                         rules: Arc::clone(&self.rules),
-                                        grid: self.map.tiles.clone(),
+                                        grid: self.map.tiles.weak_token(),
                                         width: self.map.width,
                                         height: self.map.height,
                                         topology: self.map.topology,
