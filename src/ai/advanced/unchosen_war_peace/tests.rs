@@ -140,6 +140,92 @@ fn a_war_our_roster_can_win_is_kept() {
     assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), None);
 }
 
+#[test]
+fn a_stronger_second_front_releases_only_the_siege_on_paper() {
+    use std::sync::Arc;
+
+    let mut g = Game::new_full(3, 40, 24, 373200, 300, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.found_city_for(0, (8, 10), None);
+    let target = g.found_city_for(1, (20, 10), None);
+    g.found_city_for(2, (30, 10), None);
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    g.turn = 40;
+    let mut ai = armed();
+    let journal = crate::reasoning::Journal::recording();
+    ai.base.attach_journal(journal.handle());
+    journal.begin_turn(g.turn, 0);
+    ai.observe_unchosen_wars(&g, 0);
+    let mut plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 10,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    g.turn += 1;
+    g.at_war.insert((0, 1));
+    let declared = g.turn;
+    watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE);
+    for _ in 0..24 {
+        g.spawn_test_unit("swordsman", 0, (8, 10));
+    }
+    Arc::make_mut(&mut g.observed_military_power).extend([(0, 1400.0), (1, 900.0), (2, 2500.0)]);
+    assert!(ai.war_policy_siege_against(&g, 0, 1).0);
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "the larger neighbour is at peace"
+    );
+    g.at_war.insert((0, 2));
+    ai.observe_unchosen_wars(&g, 0);
+    assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), Some(declared));
+    assert!(journal
+        .since(0)
+        .thoughts
+        .last()
+        .unwrap()
+        .detail
+        .contains("second front"));
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 2, &plan),
+        None,
+        "the second war is too young"
+    );
+
+    let mut minor = g.clone();
+    minor.players[2].is_minor = true;
+    assert_eq!(ai.unchosen_war_peace_since(&minor, 0, 1, &plan), None);
+    let mut peer = g.clone();
+    Arc::make_mut(&mut peer.observed_military_power).insert(2, 2000.0);
+    assert_eq!(
+        ai.unchosen_war_peace_since(&peer, 0, 1, &plan),
+        None,
+        "exactly 70 percent"
+    );
+
+    plan.strategy = GrandStrategy::Conquest;
+    plan.target_player = Some(1);
+    plan.target_city = Some(target);
+    g.spawn_test_unit("swordsman", 0, (19, 10));
+    ai.observe_domination_siege_milestones(&g, 0);
+    g.turn += 1;
+    g.cities.get_mut(&target).unwrap().hp = 100;
+    ai.observe_domination_siege_milestones(&g, 0);
+    assert!(ai.domination_siege_is_progressing(&g, 0, 1, &plan));
+    assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), None);
+}
+
 /// `UNCHOSEN_SIEGE_KEEP_RATIO`: the same roster that keeps a war against a
 /// weaker aggressor does not keep one against an aggressor it stands under
 /// 0.7 of; at 0.7 or more the siege still keeps the war.
