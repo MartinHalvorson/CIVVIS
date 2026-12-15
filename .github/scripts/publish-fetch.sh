@@ -45,11 +45,23 @@ else
   echo "no site-stable tag: the stable lane follows head"
 fi
 
-# The ledger's tip: its trees, then every file but the game logs in one
-# request. A repository without the branch publishes its pages without the
-# games, as it did.
+# The ledger: its commits and directories, then every file of its tip but
+# the game logs in one request. A repository without the branch publishes
+# its pages without the games, as it did.
+#
+# The commits and directories come with their history, and that is for
+# speed, not because anything reads it. The pages ask for files by path
+# (`ledger:runs/<run>/summary.json`), tens of thousands of times a lane,
+# and each asking has git read `runs`, the directory of every run (366 KB).
+# Fetched with its history, `runs` arrives as git's server keeps it, a few
+# bytes of difference from the `runs` before it, which git reads once and
+# keeps; fetched as one commit it arrives whole and is unpacked at every
+# asking. Measured on one machine, 7,084 summaries by path: 0.7 s with the
+# history, 3.0 s without. In the job (run 49425169245) the one-commit fetch
+# made a lane's page assembly 194 s where it had been 74 s. The history of
+# 7,152 commits is 5 MB and one second.
 if grep -q "refs/heads/ledger$" "${RUNNER_TEMP:-/tmp}/publish-refs"; then
-  git fetch --no-tags --depth=1 --filter=blob:none "$remote" \
+  git fetch --no-tags --filter=blob:none "$remote" \
     "+refs/heads/ledger:refs/remotes/origin/ledger"
   git ls-tree -r --format='%(objectname) %(path)' refs/remotes/origin/ledger \
     | awk '!/\/events\.jsonl\.gz$/ {print $1}' > "${RUNNER_TEMP:-/tmp}/publish-ledger-files"

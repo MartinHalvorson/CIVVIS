@@ -246,13 +246,25 @@ class WhatItFetches(Fixture):
     def test_nothing_else_came(self):
         refs = self.git("for-each-ref", "--format=%(refname)", cwd=self.clone).splitlines()
         self.assertEqual(sorted(refs), ["refs/remotes/origin/ledger", "refs/tags/site-stable"])
-        # One commit of each: no history of `main`, of the tag or of the ledger.
-        for name, commit in (("head", self.head), ("promoted", self.promoted), ("ledger", self.ledger_tip)):
+        # One commit of each: no history of `main` or of the tag.
+        for name, commit in (("head", self.head), ("promoted", self.promoted)):
             with self.subTest(commit=name):
                 self.assertEqual(self.git("rev-list", "--count", commit, cwd=self.clone, env=self.offline()), "1")
-        # The log the ledger no longer lists was never asked for.
+        # No file the ledger held before and no longer lists.
         self.assertNotIn("a log since removed", self.all_content())
         self.assertNotIn("a file since removed", self.all_content())
+
+    def test_the_ledgers_commits_and_directories_come_with_their_history_and_no_file_of_it(self):
+        """The history is what lets git's server send `runs` as the small
+        difference it keeps it as, which is what makes a path through it
+        cheap to ask for (the script says how much)."""
+        self.assertEqual(self.git("rev-list", "--count", self.ledger_tip, cwd=self.clone, env=self.offline()), "2")
+        before = self.git("rev-parse", f"{self.ledger_tip}^", cwd=self.clone, env=self.offline())
+        listed = self.git("ls-tree", "-r", "--name-only", before, cwd=self.clone, env=self.offline()).splitlines()
+        self.assertEqual(sorted(listed), ["older.jsonl", "runs/r0/events.jsonl.gz"])
+        for path in listed:
+            with self.subTest(path=path):
+                self.assertFalse(self.held(f"{before}:{path}"))
         self.assertNotIn("somebody's work", self.all_content())
         self.assertNotIn("between", self.all_content())
         self.assertNotIn("before", self.all_content())
