@@ -1904,6 +1904,37 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["spriteCalls"], ["FrontEmpire", "FadingEmpire"])
         self.assertEqual(out["drawn"], 2)
 
+    def test_wave14_gpu_mesh_reuses_tmap_and_empire_labels_drop_stale_state(self):
+        out = node(
+            "let getterHits = 0, tileSightCalls = 0, uploaded = 0;\n"
+            "const key = p => p[0] + ',' + p[1], PARCH = '#d8c184', rgbOf = () => [200, 180, 120];\n"
+            "const tile = { pos: [0, 0], terrain: 'grass' };\n"
+            "const TMAP = new Map([['0,0', tile]]);\n"
+            "let state = { view_player: null, _sightFromTiles: true, map: { tiles: [tile] } };\n"
+            "for (const prop of ['visible', 'turn_visible']) Object.defineProperty(state, prop, {\n"
+            "  get() { getterHits++; return [[0, 0]]; }\n"
+            "});\n"
+            "const tileSight = () => { tileSightCalls++; return { visible: TMAP, turnVisible: TMAP }; };\n"
+            "const planetGpuColor = () => [0.2, 0.5, 0.2];\n"
+            "const PLANET = { cells: new Map([['0,0', { pos: [0, 0], center: [0, 0, 1], ids: [0, 1, 2] }]]),\n"
+            "  corners: new Float64Array([1,0,0, 0,1,0, 0,0,1]) };\n"
+            "const gl = { ARRAY_BUFFER: 1, STATIC_DRAW: 2, bindBuffer() {}, bufferData(t, d) { uploaded = d.length; } };\n"
+            "const gpu = { gl, buffer: {}, meshState: null, vertexCount: 0 };\n"
+            + function("app.js", "buildPlanetGpuMesh") + "\n}\n"
+            "buildPlanetGpuMesh(gpu);\n"
+            "const PLANET_CITY_STATE_NAME_SCALE = 5, PLANET_EMPIRE_LABEL_MIN_RADIUS = 10, SKY_MARKERS = 50;\n"
+            "const PLANET_EMPIRE_LABELS = { state: { old: true }, settling: true, list: [] };\n"
+            + function("app.js", "drawPlanetEmpireLabels") + "\n}\n"
+            "drawPlanetEmpireLabels({}, {}, 6, 100, 0, 0, TMAP, true);\n"
+            "const clearedOnScale = PLANET_EMPIRE_LABELS.state === null;\n"
+            "PLANET_EMPIRE_LABELS.state = { old: 2 };\n"
+            "drawPlanetEmpireLabels({}, {}, 1, 5, 0, 0, TMAP, true);\n"
+            "const clearedOnZoomFade = PLANET_EMPIRE_LABELS.state === null;\n"
+            "console.log(JSON.stringify({getterHits, tileSightCalls, uploaded, clearedOnScale, clearedOnZoomFade}));\n"
+        )
+        self.assertEqual(out, {"getterHits": 0, "tileSightCalls": 1, "uploaded": 54,
+                               "clearedOnScale": True, "clearedOnZoomFade": True})
+
 
 if __name__ == "__main__":
     unittest.main()
