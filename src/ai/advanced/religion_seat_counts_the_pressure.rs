@@ -218,6 +218,13 @@ impl FlipRows {
             || (followers * 2 == self.pop && !(self.none > self.own && religionless == followers))
     }
 
+    fn add_spread(&mut self, (added, removed): (f64, f64)) {
+        self.own += added;
+        for other in &mut self.others {
+            *other *= 1.0 - removed;
+        }
+    }
+
     /// Spreads of `spread` pressure, each removing `eviction` of every other
     /// faith's, until our faith holds the city. `CHARGE_CAP + 1` when the cap
     /// does not reach it.
@@ -227,13 +234,14 @@ impl FlipRows {
             if rows.holds() {
                 return used;
             }
-            rows.own += spread;
-            for other in &mut rows.others {
-                *other *= 1.0 - eviction;
-            }
+            rows.add_spread((spread, eviction));
         }
         CHARGE_CAP + 1
     }
+}
+
+fn living_major(seat: &crate::game::Player) -> bool {
+    seat.alive && !seat.is_minor && !seat.is_barbarian && !seat.is_free_city
 }
 
 impl AdvancedAi {
@@ -335,19 +343,15 @@ impl AdvancedAi {
         true
     }
 
-    /// Cash a known single-charge conversion in the last holdout before an
-    /// Apostle marches off to fight. Also spend a charge otherwise reserved
-    /// for escort or scouting when it clinches an earlier majority.
-    /// Native Arabia 20261204T105503Z kept the final
-    /// charge at Cahokia on turn 154 and at Chen on turn 178, each one city
-    /// short of winning that majority. Keep adjacent combat first.
-    pub(super) fn religion_seat_adjacent_holdout_flip(
+    /// An adjacent foreign city whose banner would change with this charge.
+    /// Return its projected pressure separately from the observed rows.
+    fn adjacent_one_charge_conversion(
         &self,
         g: &Game,
         pid: usize,
         uid: u32,
         offensive: bool,
-    ) -> Option<u32> {
+    ) -> Option<(u32, FlipRows)> {
         if !offensive
             || pid != crate::game::MIRRORED_SEAT
             || !self.religion_seat_counts_the_pressure
@@ -375,11 +379,8 @@ impl AdvancedAi {
             .city_at(unit.pos)
             .or_else(|| g.nbrs(unit.pos).into_iter().find_map(|pos| g.city_at(pos)))?;
         let city = &g.cities[&cid];
-        let major = |seat: &crate::game::Player| {
-            seat.alive && !seat.is_minor && !seat.is_barbarian && !seat.is_free_city
-        };
         if city.owner == pid
-            || !major(&g.players[city.owner])
+            || !living_major(&g.players[city.owner])
             || g.is_at_war(pid, city.owner)
             || g.civ_follows_religion(city.owner, faith)
             || g.city_religion(city) == Some(faith)
@@ -391,23 +392,37 @@ impl AdvancedAi {
         {
             return None;
         }
-        let (spread, eviction) = Self::spreader_strength(g, uid);
-        if FlipRows::observed(g, city, faith)?.charges(spread, eviction) != 1
-            || !g.civ_follows_religion(pid, faith)
-        {
+        let mut rows = FlipRows::observed(g, city, faith)?;
+        if rows.holds() || !g.civ_follows_religion(pid, faith) {
             return None;
         }
+        rows.add_spread(Self::spreader_strength(g, uid));
+        rows.holds().then_some((cid, rows))
+    }
+
+    /// Cash a known single-charge conversion in the last holdout before an
+    /// Apostle marches off to fight. Also spend a charge otherwise reserved
+    /// for escort or scouting when it clinches an earlier majority.
+    /// Native Arabia 20261204T105503Z kept the final
+    /// charge at Cahokia on turn 154 and at Chen on turn 178, each one city
+    /// short of winning that majority. Keep adjacent combat first.
+    pub(super) fn religion_seat_adjacent_holdout_flip(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        offensive: bool,
+    ) -> Option<u32> {
+        let (cid, _) = self.adjacent_one_charge_conversion(g, pid, uid, offensive)?;
+        let city = &g.cities[&cid];
+        let unit = &g.units[&uid];
+        let faith = g.players[pid].religion.as_deref()?;
         // A last-charge escort or scout may stand next to a city that
         // settles one majority while other majors still need us.
         // Avoid guessing which city the untargeted host spread would select.
         if unit.charges == 1
             && self.keeps_its_last_charge(g, pid, uid)
-            && (unit.pos == city.pos
-                || g.nbrs(unit.pos)
-                    .into_iter()
-                    .filter_map(|pos| g.city_at(pos))
-                    .count()
-                    == 1)
+            && planned_spreads::spread_target(g, unit.pos) == Some(cid)
             && Self::adjacent_flip_clinches_native_majority(g, city.owner, faith)
         {
             return Some(cid);
@@ -421,7 +436,7 @@ impl AdvancedAi {
         for rival in g
             .players
             .iter()
-            .filter(|seat| seat.id != pid && seat.id != city.owner && major(seat))
+            .filter(|seat| seat.id != pid && seat.id != city.owner && living_major(seat))
         {
             if !g.civ_follows_religion(rival.id, faith) {
                 return None;
