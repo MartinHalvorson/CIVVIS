@@ -2684,6 +2684,9 @@ pub struct Seat {
     /// snapshot merges chunks cumulatively either way.
     #[serde(default)]
     pub tile_delta: bool,
+    /// Supports an explicit transfer of an idle plot between our cities.
+    #[serde(default)]
+    pub plot_swap: bool,
 }
 
 /// See [`Seat::victories`]. Each checkbox is independently optional so one
