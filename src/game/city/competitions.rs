@@ -114,7 +114,7 @@ impl Game {
     /// |---|---|---|---|
     /// | World's Fair | Modern only | Great Person Points per turn | 1 point, 50 Favor |
     /// | World Games | Atomic+ | athletes project, Stadiums and Aquatics Centers per turn | 1 point, 50 Favor |
-    /// | Climate Accords | Information+ | the three decommissioning projects | 2 points, 100 Favor |
+    /// | Climate Accords | Information+ | CO2 under the biggest polluter's each turn, and the three decommissioning projects | 2 points, 100 Favor |
     /// | International Space Station | Future+ | astronauts project, Spaceports and Campuses per turn | 1 point, 50 Favor |
     /// | Nobel Peace Prize | Industrial+, Sweden in the game | Diplomatic Favor per turn | 1 point |
     /// | Send Aid | any | the aid project | 2 points, 100 Favor |
@@ -163,7 +163,10 @@ impl Game {
             diplomatic_victory_points: 2,
             top_tier_favor: 100.0,
             bottom_tier_favor: 50.0,
-            scoring: &[CompetitionScoreSource::Project],
+            scoring: &[
+                CompetitionScoreSource::Co2BelowThePolluter,
+                CompetitionScoreSource::Project,
+            ],
             trigger: NativeCompetitionTrigger::Congress,
             duration: 29,
             lockout: 60,
@@ -358,6 +361,10 @@ impl Game {
                     .values()
                     .any(|city| city.owner == pid && city.buildings.contains(&building))
             }
+            // A member under the biggest polluter scores the gap every turn.
+            CompetitionScoreSource::Co2BelowThePolluter => {
+                self.co2_polluter_rate() > self.players[pid].co2_this_turn
+            }
             CompetitionScoreSource::Project => self.rules.projects.iter().any(|(_, spec)| {
                 if spec.competition_score <= 0.0
                     || !spec.host_competition_kinds().any(|k| k == kind)
@@ -499,6 +506,9 @@ impl Game {
                         .count();
                     amount * cities as f64
                 }
+                CompetitionScoreSource::Co2BelowThePolluter => {
+                    (self.co2_polluter_rate() - self.players[pid].co2_this_turn).max(0.0)
+                }
                 _ => 0.0,
             };
             if held > 0.0 {
@@ -507,6 +517,17 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// `CLIMATE_ACCORDS_SCORE_CO2`: the most CO2 any competing major emitted
+    /// on its last turn. The members are the majors still in the race; the
+    /// competition's target, if any, is one of them as for every other row.
+    pub(in crate::game) fn co2_polluter_rate(&self) -> f64 {
+        self.players
+            .iter()
+            .filter(|player| self.victory_eligible(player.id))
+            .map(|player| player.co2_this_turn)
+            .fold(0.0, f64::max)
     }
 
     /// Pay the finished native competition once. A mirrored competition

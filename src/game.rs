@@ -6509,12 +6509,13 @@ pub struct HostCompetition {
 /// Spaceport Districts", so both accrue every turn; a `FromProject` row pays
 /// once, when the project completes.
 ///
-/// ⚠ Three shipped rows stay unmodelled because the data does not say what they
-/// measure. `CLIMATE_ACCORDS_SCORE_CO2` pays for "emissions much lower than the
-/// biggest CO2 polluter" and never says how much lower; and the two
-/// `FROM_AT_WAR` penalties do not say whether -30
-/// and -200 are charged once or every turn. Choosing a number for any of them
-/// would be inventing a rule, which is the #2049 mistake.
+/// ⚠ Two shipped rows stay unmodelled because the data does not say what they
+/// measure: the two `FROM_AT_WAR` penalties do not say whether -30 and -200 are
+/// charged once or every turn. Choosing a number for either would be inventing
+/// a rule, which is the #2049 mistake. `CLIMATE_ACCORDS_SCORE_CO2` ("emissions
+/// much lower than the biggest CO2 polluter") was the third until 2026-12-15,
+/// when the live host's own scores were read for it
+/// ([`CompetitionScoreSource::Co2BelowThePolluter`]).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum CompetitionScoreSource {
     /// Expansion2_Emergencies.xml:131,166: one point per Gold gifted to
@@ -6534,6 +6535,22 @@ pub enum CompetitionScoreSource {
     DistrictPerTurn { district: &'static str, amount: f64 },
     /// `FromBuilding`: `amount` each turn for every city holding the building.
     BuildingPerTurn { building: &'static str, amount: f64 },
+    /// `CLIMATE_ACCORDS_SCORE_CO2` (`FromCO2Footprint="true"`,
+    /// `ScoreAmount="1"`, "Having CO2 emissions much lower than the biggest
+    /// CO2 polluter"): each turn, one point for every unit of CO2 the member
+    /// that emitted the most this turn emitted over this one, so the biggest
+    /// polluter scores nothing.
+    ///
+    /// The data never says how much lower, so it was read off the live
+    /// host's own scores (2026-12-15). In the one live Climate Accords whose
+    /// six members were the whole world (`civvis-t11-20261206T035623Z`,
+    /// t172-174), the members' per-turn increments summed to exactly six times
+    /// the top emitter's rate less the world's: 188 and 185 predicted, 188 and
+    /// 185 scored. The top emitter's increment was 0 in 83% of 255 live
+    /// turn-pairs across 18 Deity games. Our seat, emitting 0-8 a turn against
+    /// a polluter's ~50, took the gold in all eight Climate Accords those games
+    /// finished, which the project rows alone never paid anyone natively.
+    Co2BelowThePolluter,
 }
 
 /// The event that seats a native scored competition.
@@ -7702,6 +7719,12 @@ pub struct Player {
     /// Cumulative CO2 emitted by this civilization's power generation.
     #[serde(default)]
     pub co2_emissions: f64,
+    /// The CO2 this civilization emitted on its own last turn: strategic
+    /// resource upkeep and power-plant fuel, what `co2_emissions` grew by.
+    /// The Climate Accords score a member against the biggest polluter's
+    /// (`CompetitionScoreSource::Co2BelowThePolluter`).
+    #[serde(default)]
+    pub co2_this_turn: f64,
     pub explored: crate::explored_set::ExploredSet,
     /// Whether this civilization's own knowledge has ever run the whole way
     /// round the world — see [`Game::update_world_lap`]. Once a people have
@@ -7995,6 +8018,7 @@ impl Player {
             city_power: BTreeMap::new(),
             power_fuel_consumed: BTreeMap::new(),
             co2_emissions: 0.0,
+            co2_this_turn: 0.0,
             explored: Default::default(),
             aside: SharedAside::default(),
             went_around: false,
