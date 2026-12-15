@@ -127,6 +127,8 @@ mod native_industrial_repair;
 mod native_laser_power;
 #[path = "civvis_orders/native_launch_peace.rs"]
 mod native_launch_peace;
+#[path = "civvis_orders/native_plot_swap.rs"]
+mod native_plot_swap;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
@@ -1511,6 +1513,7 @@ fn assume_seat_capabilities(
             "order_queue" => seat.order_queue = true,
             "moves_at_turn_start" => seat.moves_at_turn_start = true,
             "tile_delta" => seat.tile_delta = true,
+            "plot_swap" if value.is_none() => seat.plot_swap = true,
             "replan_frames" if value.is_none() => seat.replan_frames = true,
             "replan_frame_limit" => {
                 seat.replan_frame_limit = Some(
@@ -1523,7 +1526,7 @@ fn assume_seat_capabilities(
             other => {
                 return Err(format!(
                     "--assume-seat {other}: unknown capability (order_queue, \
-                     moves_at_turn_start, replan_frames, replan_frame_limit=N, tile_delta)"
+                     moves_at_turn_start, replan_frames, replan_frame_limit=N, tile_delta, plot_swap)"
                 ))
             }
         }
@@ -6902,6 +6905,10 @@ fn decide(
         ) {
             note_bits.push(format!("launch_peace_retry={target} cap={cap}"));
         }
+    }
+    // Respect the finished plan's district sites, including deferred builds.
+    if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
+        orders.push(swap);
     }
     let (mut orders, refused_before, friendship_spared) =
         withhold_refused_orders_sparing(orders, state, host_order_refusals, |order| {
