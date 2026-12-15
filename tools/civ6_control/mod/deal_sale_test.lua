@@ -947,6 +947,22 @@ local lacking = itemOfKind(skip, DealItemTypes.RESOURCES)
 check("the luxury we lack is the one asked for", lacking and lacking.valueType, 18)
 check("the skipped copy is not on the table", #skip.items, 1)
 
+do
+	local function asking(stock, turn, verb)
+		reset()
+		local _, buyer = fixture({ theirPossible = stock })
+		check("the luxury order was accepted", luxuryOrder(7, 3, buyer, turn, 200, verb), true)
+		return trade.pending[3].verb
+	end
+	trade.unpriced[3] = { RESOURCE_AMBER = 130 }
+	local stock = { RESOURCE_AMBER = 3, RESOURCE_JADE = 1 }
+	check("try fresh Jade before unpriced Amber", asking(stock, 136), "RESOURCE_JADE")
+	check("a named ask keeps its copy", asking(stock, 136, "RESOURCE_AMBER"), "RESOURCE_AMBER")
+	check("the remaining listing is still usable", asking({ RESOURCE_AMBER = 3 }, 136), "RESOURCE_AMBER")
+	check("the largest stock wins again after two rounds", asking(stock, 148), "RESOURCE_AMBER")
+	trade.unpriced[3] = nil
+end
+
 -- A named luxury is bought by name; a name the rival lacks is a refusal.
 reset()
 local named, namedPlayer = fixture({ theirPossible = { RESOURCE_AMBER = 1, RESOURCE_JADE = 1 } })
