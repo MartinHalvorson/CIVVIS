@@ -1288,13 +1288,47 @@ fn the_hosts_retired_cards_are_read_from_the_refusals_it_already_writes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A pantheon a rival holds is already in the stream as `taken_BELIEF_<X>`
-/// — the mod's `pantheon` handler writes it when `IsInSomePantheon` says so
-/// — and until now nothing read it: the mirror seats no rival pantheons, so
-/// the same first choice was re-derived from the same board next turn and,
-/// after two sightings, the mod's blocker fallback chose the first untaken
-/// belief in database order. See `Game::blocked_pantheons` and
-/// `AdvancedAi::expansion_pantheon`.
+#[test]
+fn the_native_pantheon_menu_precedes_a_refusal_and_survives_a_refresh() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 8,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![plot(3, 3, "TERRAIN_GRASS")],
+    }]);
+    let mut state: StateSnapshot = serde_json::from_value(serde_json::json!({
+        "turn": 8,
+        "taken_pantheons": [
+            "BELIEF_RELIGIOUS_SETTLEMENTS", "BELIEF_RELIGIOUS_SETTLEMENTS",
+            "BELIEF_UNKNOWN_MODDED", "BELIEF_TITHE"
+        ]
+    }))
+    .unwrap();
+    assert!(state.refused_pantheons.is_empty());
+    let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let blocked = &live.game.blocked_pantheons;
+    assert_eq!(blocked.len(), 1);
+    assert!(blocked.contains(&crate::name!("religious_settlements")));
+    assert!(live.game.players.iter().all(|p| p.pantheon.is_none()));
+
+    state.taken_pantheons = ["BELIEF_FERTILITY_RITES".to_string()].into();
+    state.refused_pantheons.insert("BELIEF_DIVINE_SPARK".into());
+    state.frame = 1;
+    live.sync(&snapshot, &state, 0);
+    let blocked = &live.game.blocked_pantheons;
+    assert_eq!(blocked.len(), 3);
+    assert!(blocked.contains(&crate::name!("religious_settlements")));
+    assert!(blocked.contains(&crate::name!("fertility_rites")));
+    assert!(blocked.contains(&crate::name!("divine_spark")));
+
+    let old: StateSnapshot = serde_json::from_str(r#"{"turn":8}"#).unwrap();
+    assert!(LiveMirror::new(&snapshot, &old, 4, 1, 250, 0)
+        .game
+        .blocked_pantheons
+        .is_empty());
+}
+
 #[test]
 fn the_hosts_taken_pantheons_are_read_from_the_refusals_it_already_writes() {
     let dir = std::env::temp_dir().join(format!("civvis-pantheon-{}", std::process::id()));
@@ -1334,7 +1368,11 @@ fn the_hosts_taken_pantheons_are_read_from_the_refusals_it_already_writes() {
     );
 
     let rules = crate::rules::Rules::embedded();
-    let blocked = blocked_pantheons_from(&names, &rules);
+    let state = StateSnapshot {
+        refused_pantheons: names,
+        ..Default::default()
+    };
+    let blocked = blocked_pantheons_from(&state, &rules);
     assert!(blocked.contains(&Name::new("religious_settlements")));
     assert!(blocked.contains(&Name::new("fertility_rites")));
     assert_eq!(

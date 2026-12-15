@@ -64,6 +64,12 @@
 //! technologies we lack. A running steal is not a "safe" operation, so
 //! `racer-keeps-the-spies` lets it finish before moving the Spy on.
 //!
+//! A native seat with another aim can also use the Spy it already has.
+//! Before the Moon Landing, far behind a peaceful rival, take a current,
+//! well-priced host Eureka in place of a Listening Post. No additional
+//! training, travel or queue claim. Keep the visibility against enemies
+//! and keep agents posted at Spaceports available for disruption.
+//!
 //! Off, every entry point returns its pre-gene answer.
 
 use super::*;
@@ -77,6 +83,11 @@ pub(crate) const STEAL_OPERATION: &str = "steal_tech_boost";
 /// Science a Eureka against a 150-260 Production Spy, a steal below this is a
 /// losing trade.
 pub(crate) const STEAL_MIN_SUCCESS: f64 = 0.4;
+
+/// Outside a Science plan make a riskier choice than Listening Post only
+/// on the host's 62% or better rung. In the retained 14–15 Dec 2026 games
+/// 43 of 62 steals at these prices landed. We lost 18 Spies.
+const POST_STEAL_MIN_SUCCESS: f64 = 0.60;
 
 /// Technologies a rival must know that we lack before a Spy is trained to
 /// steal from it.
@@ -136,6 +147,85 @@ impl AdvancedAi {
             return None;
         }
         Self::steal_the_lead_offered(g, spy, legal).cloned()
+    }
+
+    /// Replace just the fallback Listening Post. At the first sight of a
+    /// Spaceport here, or once a rival has landed its second project, keep
+    /// the safe operation that denial can interrupt. The public technology
+    /// count and this turn's offer suffice, even without the rival's tree.
+    fn native_listening_post_steal<'a>(
+        &self,
+        g: &Game,
+        pid: usize,
+        fallback: &Action,
+        legal: &'a [Action],
+    ) -> Option<&'a Action> {
+        let Action::SpyMission { spy, mission, .. } = fallback else {
+            return None;
+        };
+        if !self.spies_steal_the_lead || mission != "listening_post" {
+            return None;
+        }
+        let spy = *spy;
+        let facts = g.host_unit_facts.get(&spy)?;
+        let quote = facts.spy_targets.as_ref()?.get(STEAL_OPERATION)?;
+        let duration = quote.turns?;
+        if quote.observed_turn != Some(g.turn)
+            || duration == 0
+            || g.turn_limit()
+                .is_some_and(|end| g.turn.saturating_add(duration) >= end)
+            || !(POST_STEAL_MIN_SUCCESS..=1.0).contains(&quote.success?)
+            || !facts.spy_missions.as_ref()?.contains(STEAL_OPERATION)
+            || facts.spy_operation.is_some()
+            || self.steal_yields_to_the_disrupt(g, spy, legal)
+        {
+            return None;
+        }
+        let city = g.cities.get(&g.spies.get(&spy)?.city?)?;
+        let rival = city.owner;
+        if rival == pid
+            || g.same_team(pid, rival)
+            || g.are_allied(pid, rival)
+            || g.is_at_war(pid, rival)
+            // The first mission changes what the next agent can run. Keep
+            // the whole assignment intact at a shared or inbound post.
+            || Self::other_spy_of_ours_in(g, pid, spy, city.id)
+            || g.observed_public_empire_stats.get(&rival)?.techs?
+                < g.players[pid].techs.len() + STEAL_MIN_LACKED
+            || g.host_visible_spaceport_foundations.contains(&city.id)
+            || city.districts.contains_key(crate::name!("spaceport"))
+            || (g.victory_conditions.science
+                && g.players.iter().any(|other| {
+                    other.id != pid && other.alive && Self::science_denial_stages(g, other.id) >= 2
+                }))
+        {
+            return None;
+        }
+        Self::steal_the_lead_offered(g, spy, legal).filter(|action| {
+            matches!(action, Action::SpyMission { spy: id, target, .. }
+                if *id == spy && *target == quote.pos)
+        })
+    }
+
+    pub(super) fn run_post_or_steal(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        fallback: &Action,
+        legal: &[Action],
+        protected: bool,
+    ) {
+        if !protected {
+            if let Some(action @ Action::SpyMission { spy, .. }) =
+                self.native_listening_post_steal(g, pid, fallback, legal)
+            {
+                if g.apply(pid, action).is_ok() {
+                    self.steal_the_lead_note(g, pid, *spy, "a peacetime Listening Post");
+                    return;
+                }
+            }
+        }
+        let _ = g.apply(pid, fallback);
     }
 
     /// The host's success odds for a steal by `spy` where it stands, when

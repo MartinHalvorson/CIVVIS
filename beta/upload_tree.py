@@ -11,8 +11,8 @@ merged reaches civvis.ai until the engine shrinks.
 
 It need not be uploaded. Beside it `beta/publish.sh` writes the engine again
 in brotli (3.8 MB that day) and in gzip (5.9 MB), and `beta/_worker.js`
-answers every request for the engine from one of the two when the deployment
-does not hold the file itself: brotli to a browser that reads it, which is
+answers every request for the engine from one of the two and never asks the
+deployment for the file itself: brotli to a browser that reads it, which is
 all of them and what they were already sent; gzip to whatever does not.
 
 So, run on the assembled site after its checks and before the upload, this
@@ -59,10 +59,15 @@ LANES = {"root": "", "test": "test"}
 ENGINE = "civvis.wasm"
 
 #: The function of `beta/_worker.js` that answers the engine from its gzip
-#: copy when a deployment does not hold the file. A tree whose Worker has no
-#: such function would answer 404 for an engine left out of it.
+#: copy, every request its brotli copy did not, without asking the deployment
+#: for the file. A tree whose Worker has no such function would ask for an
+#: engine left out of it, and be told 404, or be sent the engine of an
+#: earlier deployment: Pages goes on serving a file at an address for up to
+#: a week after a deployment drops it. (The Worker of the morning of
+#: 2026-12-15, whose function was `engineOfLastResort`, asked for the file
+#: first and was sent just that; this name is not that Worker's.)
 #: `beta/upload_tree_test.py` holds the Worker as it ships to this name.
-WORKER_SERVES_COPIES = "async function engineOfLastResort("
+WORKER_SERVES_COPIES = "async function engineFromItsGzipCopy("
 
 
 def brotli_decoded(path: Path) -> Optional[bytes]:

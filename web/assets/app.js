@@ -1556,7 +1556,11 @@ const cv = document.getElementById("map");
 // screen. The alternative was threading a context parameter through six
 // hundred call sites in the sprite code.
 let cx = cv.getContext("2d");
-const mini = document.getElementById("mini"), mx2 = mini.getContext("2d");
+// The minimap's context is a binding for the same reason: a planet's ground
+// is painted once into a canvas kept between frames (`drawPlanetMini`), by
+// the routines that paint the minimap, with `mx2` pointed at it meanwhile.
+const mini = document.getElementById("mini");
+let mx2 = mini.getContext("2d");
 const area = document.getElementById("maparea");
 
 // ------------------------------------------------------------- map area

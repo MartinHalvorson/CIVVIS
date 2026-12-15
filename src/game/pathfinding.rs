@@ -1048,8 +1048,14 @@ impl Game {
             return None;
         }
         let unit = self.units.get(&uid)?;
-        let zones = self.routing_zones(self.traversal_class(uid));
         let start = unit.pos;
+        // Keep the historical short-circuit before scanning `goals` against
+        // `zones`: callers use a set that may contain `start` to mean "already
+        // at a valid goal", and a ZOC-locked formation cannot step anywhere.
+        if goals.contains(&start) || self.formation_movement_locked_by_zoc(uid) {
+            return None;
+        }
+        let zones = self.routing_zones(self.traversal_class(uid));
         let start_index = self.map.tiles.index_of(start)?;
         let start_zone = zones[start_index];
         // Goals the labeling can disprove would each cost the breadth-first
@@ -1059,11 +1065,6 @@ impl Game {
                 .iter()
                 .any(|p| self.map.tiles.index_of(*p).map_or(0, |i| zones[i]) == start_zone)
         {
-            return None;
-        }
-        // Keep the historical short-circuit: callers use a set that may also
-        // contain the unit's current tile to mean "already at a valid goal".
-        if goals.contains(&start) || self.formation_movement_locked_by_zoc(uid) {
             return None;
         }
 
@@ -1198,6 +1199,168 @@ impl Game {
             step = previous as usize;
         }
         Some(self.map.tiles.values().as_slice()[step].pos)
+    }
+
+    /// Bounded forward BFS matching [`Self::route_step_to_any`]'s reverse-field
+    /// semantics up to `max_depth` steps from `uid`.
+    ///
+    /// Returns:
+    /// - `Some(Some(step))` when a goal is found within `max_depth` steps;
+    /// - `Some(None)` when `start` is already a goal, the unit cannot move, or
+    ///   the search exhausts all reachable tiles before reaching `max_depth`;
+    /// - `None` when the frontier hits `max_depth` (or `start_zone == 0`), so
+    ///   the caller should fall back to [`Self::route_step_to_any`].
+    pub(crate) fn first_route_step_bounded<F>(
+        &self,
+        uid: u32,
+        max_depth: u32,
+        mut is_goal: F,
+    ) -> Option<Option<Pos>>
+    where
+        F: FnMut(usize, Pos, &Tile) -> bool,
+    {
+        let unit = self.units.get(&uid)?;
+        let start = unit.pos;
+        let start_index = self.map.tiles.index_of(start)?;
+        let map_tiles = self.map.tiles.values().as_slice();
+        if is_goal(start_index, start, &map_tiles[start_index])
+            || self.formation_movement_locked_by_zoc(uid)
+        {
+            return Some(None);
+        }
+        let _memo = self.query_memo();
+        let zones = self.routing_zones(self.traversal_class(uid));
+        let start_zone = zones[start_index];
+        if start_zone == 0 || max_depth == 0 {
+            return None;
+        }
+        let territory_access = self.unit_territory_access(unit);
+        let owner = unit.owner;
+        let city_slots = self.city_by_pos.slots().as_slice();
+        let any_territory_denied = territory_access.iter().any(|&ok| !ok);
+        let (city_bits_fit, denied_city_bits, foreign_city_bits) =
+            self.build_route_city_masks(owner, territory_access.as_slice(), any_territory_denied);
+
+        let mut legal = [0usize; crate::hex::DIRS.len()];
+        let mut legal_len = 0usize;
+        for &neighbor in self.map.neighbor_indices(start_index).as_slice() {
+            let index = neighbor as usize;
+            let tile = &map_tiles[index];
+            if !self.can_enter_neighbor(uid, start, tile.pos) {
+                continue;
+            }
+            if zones[index] == 0 {
+                // Fall back to full `route_step_to_any` if an off-zone neighbor
+                // is entered so singleton/reverse semantics stay exact.
+                if is_goal(index, tile.pos, tile) {
+                    return None;
+                }
+                continue;
+            }
+            let allowed = self.can_path_through_index_fast(
+                owner,
+                index,
+                territory_access.as_slice(),
+                any_territory_denied,
+                city_bits_fit,
+                &denied_city_bits,
+                &foreign_city_bits,
+                map_tiles,
+                city_slots,
+            );
+            if !allowed {
+                continue;
+            }
+            if is_goal(index, tile.pos, tile) {
+                return Some(Some(tile.pos));
+            }
+            legal[legal_len] = index;
+            legal_len += 1;
+        }
+        if legal_len == 0 {
+            return Some(None);
+        }
+        if max_depth == 1 {
+            return None;
+        }
+
+        const NO_PARENT: u32 = u32::MAX;
+        let tile_count = map_tiles.len();
+        let mut scratch = self.route_scratch.borrow_mut();
+        if scratch.parent.len() < tile_count {
+            scratch.parent.resize(tile_count, NO_PARENT);
+        }
+        if scratch.seen.len() < tile_count {
+            scratch.seen.resize(tile_count, false);
+        }
+        let touched = scratch.bfs_touched.len();
+        for i in 0..touched {
+            let slot = scratch.bfs_touched[i];
+            scratch.parent[slot] = NO_PARENT;
+            scratch.seen[slot] = false;
+        }
+        scratch.bfs_touched.clear();
+        scratch.bfs_frontier.clear();
+
+        // Do not pre-mark `start_index` as seen: `extend_reverse_flow_field`
+        // may route back through `start_index` when another neighbor of `start`
+        // is temporarily blocked on step 1 by unit occupancy.
+        for &index in &legal[..legal_len] {
+            scratch.seen[index] = true;
+            scratch.parent[index] = index as u32;
+            scratch.bfs_touched.push(index);
+            scratch
+                .bfs_frontier
+                .push_back((map_tiles[index].pos, index));
+        }
+
+        let mut depth = 1u32;
+        while !scratch.bfs_frontier.is_empty() {
+            if depth >= max_depth {
+                return None;
+            }
+            depth += 1;
+            let layer_len = scratch.bfs_frontier.len();
+            for _ in 0..layer_len {
+                let (_, cur_index) = scratch.bfs_frontier.pop_front().unwrap();
+                let first_step = scratch.parent[cur_index];
+                for &neighbor in self.map.neighbor_indices(cur_index).as_slice() {
+                    let index = neighbor as usize;
+                    if scratch.seen[index] || zones[index] == 0 {
+                        continue;
+                    }
+                    if index == start_index {
+                        // Returning through `start_index` behaves differently
+                        // between singleton `first_route_step` and multi-goal
+                        // reverse fields; fall back to `route_step_to_any`.
+                        return None;
+                    }
+                    let allowed = self.can_path_through_index_fast(
+                        owner,
+                        index,
+                        territory_access.as_slice(),
+                        any_territory_denied,
+                        city_bits_fit,
+                        &denied_city_bits,
+                        &foreign_city_bits,
+                        map_tiles,
+                        city_slots,
+                    );
+                    if !allowed {
+                        continue;
+                    }
+                    let tile = &map_tiles[index];
+                    if is_goal(index, tile.pos, tile) {
+                        return Some(Some(map_tiles[first_step as usize].pos));
+                    }
+                    scratch.seen[index] = true;
+                    scratch.parent[index] = first_step;
+                    scratch.bfs_touched.push(index);
+                    scratch.bfs_frontier.push_back((tile.pos, index));
+                }
+            }
+        }
+        Some(None)
     }
 
     /// The one movement relaxation in the engine: every tile this unit's

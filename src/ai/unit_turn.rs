@@ -17,8 +17,42 @@
 use super::*;
 use std::cell::RefCell;
 
+struct BoardVillageCache {
+    tiles: crate::world::TileGrid,
+    sites: Vec<(Pos, bool)>,
+}
+
 thread_local! {
     static EXPLORE_RING_SEEN: RefCell<(u32, Vec<u32>)> = const { RefCell::new((0, Vec::new())) };
+    static BOARD_VILLAGE_CACHE: RefCell<Option<BoardVillageCache>> = const { RefCell::new(None) };
+}
+
+fn with_board_village_sites<R>(g: &Game, f: impl FnOnce(&[(Pos, bool)]) -> R) -> R {
+    BOARD_VILLAGE_CACHE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let hit = slot
+            .as_ref()
+            .is_some_and(|cached| cached.tiles.shares_tiles_with(&g.map.tiles));
+        if !hit {
+            let goody_hut = crate::name!("goody_hut");
+            let meteor_goody = crate::name!("meteor_goody");
+            let mut sites = Vec::new();
+            for tile in g.map.tiles.values() {
+                if let Some(imp) = tile.improvement {
+                    if imp == goody_hut {
+                        sites.push((tile.pos, false));
+                    } else if imp == meteor_goody {
+                        sites.push((tile.pos, true));
+                    }
+                }
+            }
+            *slot = Some(BoardVillageCache {
+                tiles: g.map.tiles.clone(),
+                sites,
+            });
+        }
+        f(&slot.as_ref().unwrap().sites)
+    })
 }
 
 /// Hoisted map-distance mode so tight exploration sweeps avoid repeated sphere
@@ -517,7 +551,6 @@ impl BasicAi {
         }
         drop(slot);
 
-        let covered = self.covered_tiles(envelopes);
         let strike_sources = Self::district_strike_sources(g, pid);
         // Every tile a district can strike, gathered from each source's own
         // two-tile disk: asking every source about every tile of the map was
@@ -533,18 +566,11 @@ impl BasicAi {
                 }
             });
         }
-        let has_covered = !covered.is_empty();
-        let has_struck = !struck_tiles.is_empty();
-        let covered_or_struck = |position: Pos| {
-            (has_covered && covered.contains(&position))
-                || (has_struck && struck_tiles.contains(&position))
-        };
         let mut cities = crate::fast_map::FastSet::default();
         let mut friendly_tiles = crate::fast_map::FastSet::default();
         // `neutral_tiles` spans most of the fogged map and is only consulted
         // when both `cities` and `friendly_tiles` yield no route; populate it
         // lazily via `SafeHealingTargets::neutral_tiles_for`.
-        let tiles_slice = g.map.tiles.values().as_slice();
         let (friendly_mask, friendly_healing_mask) = Self::healing_friendly_masks(g, pid);
         let is_friendly = |owner: usize| match friendly_mask {
             Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
@@ -558,80 +584,112 @@ impl BasicAi {
                         && g.suzerain_of(owner) == Some(pid))
             }
         };
-        let mut last_cid = u32::MAX;
-        let mut last_owner: Option<usize> = None;
-        for (index, raw_tile) in tiles_slice.iter().enumerate() {
-            let position = raw_tile.pos;
-            let aligned = g.map.tiles.index_of(position) == Some(index);
-            if aligned && raw_tile.owner_city.is_none() {
-                continue;
+        let mut friendly_city_bits = [0u64; 8];
+        let mut friendly_city_bits_fit = true;
+        let mut any_friendly_city = false;
+        for city in g.cities.values() {
+            if is_friendly(city.owner) {
+                any_friendly_city = true;
+                let cid = city.id as usize;
+                if cid < 512 {
+                    friendly_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                } else {
+                    friendly_city_bits_fit = false;
+                }
             }
-            let (tile, city_here) = if aligned {
-                (raw_tile, g.city_id_at_index(index))
-            } else {
-                let Some(tile) = g.map.get(position) else {
-                    continue;
-                };
-                (tile, g.city_at(position))
+        }
+        if any_friendly_city {
+            let covered = self.covered_tiles(envelopes);
+            let has_covered = !covered.is_empty();
+            let has_struck = !struck_tiles.is_empty();
+            let covered_or_struck = |position: Pos| {
+                (has_covered && covered.contains(&position))
+                    || (has_struck && struck_tiles.contains(&position))
             };
-            let priority = if aligned {
-                let claim_owner = match tile.owner_city {
-                    None => None,
-                    Some(cid) => {
-                        if cid != last_cid {
-                            last_cid = cid;
-                            last_owner = g.cities.get(&cid).map(|city| city.owner);
+            let tiles_slice = g.map.tiles.values().as_slice();
+            let mut last_cid = u32::MAX;
+            let mut last_owner: Option<usize> = None;
+            for (index, raw_tile) in tiles_slice.iter().enumerate() {
+                let position = raw_tile.pos;
+                let aligned = g.map.tiles.index_of(position) == Some(index);
+                if aligned {
+                    let Some(cid) = raw_tile.owner_city else {
+                        continue;
+                    };
+                    if friendly_city_bits_fit {
+                        let c = cid as usize;
+                        if c >= 512 || (friendly_city_bits[c >> 6] & (1u64 << (c & 63))) == 0 {
+                            continue;
                         }
-                        last_owner
                     }
-                };
-                let friendly_owner = claim_owner.is_some_and(is_friendly);
-                if !friendly_owner {
-                    continue;
                 }
-                let rate = if tile.district.is_some() || city_here.is_some() {
-                    20
-                } else if let Some(owner) = claim_owner {
-                    if is_friendly_healing(owner) {
-                        15
+                let (tile, city_here) = if aligned {
+                    (raw_tile, g.city_id_at_index(index))
+                } else {
+                    let Some(tile) = g.map.get(position) else {
+                        continue;
+                    };
+                    (tile, g.city_at(position))
+                };
+                let priority = if aligned {
+                    let claim_owner = match tile.owner_city {
+                        None => None,
+                        Some(cid) => {
+                            if cid != last_cid {
+                                last_cid = cid;
+                                last_owner = g.cities.get(&cid).map(|city| city.owner);
+                            }
+                            last_owner
+                        }
+                    };
+                    let friendly_owner = claim_owner.is_some_and(is_friendly);
+                    if !friendly_owner {
+                        continue;
+                    }
+                    let rate = if tile.district.is_some() || city_here.is_some() {
+                        20
+                    } else if let Some(owner) = claim_owner {
+                        if is_friendly_healing(owner) {
+                            15
+                        } else {
+                            5
+                        }
                     } else {
-                        5
+                        10
+                    };
+                    if rate < 15 {
+                        continue;
+                    }
+                    if city_here.is_some_and(|city| is_friendly(g.cities[&city].owner)) {
+                        HealingPriority::City
+                    } else {
+                        HealingPriority::Friendly
                     }
                 } else {
-                    10
+                    let Some(priority) =
+                        Self::healing_priority(g, pid, position, tile.owner_city, city_here)
+                    else {
+                        continue;
+                    };
+                    if priority == HealingPriority::Neutral {
+                        continue;
+                    }
+                    priority
                 };
-                if rate < 15 {
+                let garrisoned = city_here.is_some()
+                    || (tile.district.is_some() && g.defending_district_at(position).is_some());
+                if !garrisoned && covered_or_struck(position) {
                     continue;
                 }
-                if city_here.is_some_and(|city| is_friendly(g.cities[&city].owner)) {
-                    HealingPriority::City
-                } else {
-                    HealingPriority::Friendly
+                match priority {
+                    HealingPriority::City => {
+                        cities.insert(position);
+                    }
+                    HealingPriority::Friendly => {
+                        friendly_tiles.insert(position);
+                    }
+                    HealingPriority::Neutral => {}
                 }
-            } else {
-                let Some(priority) =
-                    Self::healing_priority(g, pid, position, tile.owner_city, city_here)
-                else {
-                    continue;
-                };
-                if priority == HealingPriority::Neutral {
-                    continue;
-                }
-                priority
-            };
-            let garrisoned = city_here.is_some()
-                || (tile.district.is_some() && g.defending_district_at(position).is_some());
-            if !garrisoned && covered_or_struck(position) {
-                continue;
-            }
-            match priority {
-                HealingPriority::City => {
-                    cities.insert(position);
-                }
-                HealingPriority::Friendly => {
-                    friendly_tiles.insert(position);
-                }
-                HealingPriority::Neutral => {}
             }
         }
         let targets = std::sync::Arc::new(SafeHealingTargets {
@@ -648,6 +706,48 @@ impl BasicAi {
             targets: std::sync::Arc::clone(&targets),
         });
         targets
+    }
+
+    fn safe_neutral_healing_step(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        envelopes: &std::sync::Arc<AttackEnvelopes>,
+        targets: &SafeHealingTargets,
+    ) -> Option<Pos> {
+        // When `neutral_tiles` has already been materialized for this turn's
+        // target table, reuse its cached reverse field directly. Otherwise,
+        // almost every unit retreating to neutral ground is 1–4 hexes from a
+        // safe unowned tile; bounded forward BFS settles it without building
+        // an ~800-tile `covered_tiles` set, a ~3,200-tile `neutral_tiles` set,
+        // or a whole-map reverse distance field.
+        if let Some(neutral_tiles) = targets.neutral_tiles.get() {
+            return g.route_step_to_any(uid, neutral_tiles);
+        }
+        let has_struck = !targets.struck_tiles.is_empty();
+        let has_envelopes = !envelopes.is_empty();
+        if let Some(found) = g.first_route_step_bounded(uid, 6, |index, pos, tile| {
+            if tile.district.is_some() || g.city_id_at_index(index).is_some() {
+                return false;
+            }
+            if tile
+                .owner_city
+                .is_some_and(|cid| g.cities.contains_key(&cid))
+            {
+                return false;
+            }
+            if has_struck && targets.struck_tiles.contains(&pos) {
+                return false;
+            }
+            !(has_envelopes && envelopes.iter().any(|(_, reach)| reach.contains(&pos)))
+        }) {
+            return found;
+        }
+        g.route_step_to_any(
+            uid,
+            targets.neutral_tiles_for_with(g, pid, || self.covered_tiles(envelopes)),
+        )
     }
 
     pub(super) fn safe_healing_step(
@@ -679,12 +779,7 @@ impl BasicAi {
             return g
                 .route_step_to_any(uid, &targets.cities)
                 .or_else(|| g.route_step_to_any(uid, &targets.friendly_tiles))
-                .or_else(|| {
-                    g.route_step_to_any(
-                        uid,
-                        targets.neutral_tiles_for_with(g, pid, || self.covered_tiles(envelopes)),
-                    )
-                })
+                .or_else(|| self.safe_neutral_healing_step(g, pid, uid, envelopes, &targets))
                 .filter(|next| g.can_move(uid, *next));
         }
         let cities = Self::healing_cities(g, pid);
@@ -693,13 +788,7 @@ impl BasicAi {
                 let targets = self.safe_healing_targets(g, pid, envelopes);
                 debug_assert_eq!(targets.cities, cities);
                 g.route_step_to_any(uid, &targets.friendly_tiles)
-                    .or_else(|| {
-                        g.route_step_to_any(
-                            uid,
-                            targets
-                                .neutral_tiles_for_with(g, pid, || self.covered_tiles(envelopes)),
-                        )
-                    })
+                    .or_else(|| self.safe_neutral_healing_step(g, pid, uid, envelopes, &targets))
             })
             .filter(|next| g.can_move(uid, *next))
     }
@@ -1744,17 +1833,37 @@ impl BasicAi {
         // wounded units from shadowing raiders they will never strike.
         let pos = g.units[&uid].pos;
         let ranged = g.rules.units[g.units[&uid].kind].has_ranged_attack();
-        let my_cities: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|c| c.owner == pid)
-            .map(|c| c.pos)
-            .collect();
-        let near_home = |tpos: Pos| -> bool {
-            if self.barb || my_cities.is_empty() {
+        let mut my_cities_cache: Option<Vec<Pos>> = None;
+        let mut near_home_within = |tpos: Pos, radius: i32| -> bool {
+            if self.barb {
                 return true;
             }
-            my_cities.iter().map(|c| g.wdist(tpos, *c)).min().unwrap() <= 6
+            let my_cities = my_cities_cache.get_or_insert_with(|| {
+                g.cities
+                    .values()
+                    .filter(|c| c.owner == pid)
+                    .map(|c| c.pos)
+                    .collect()
+            });
+            my_cities.is_empty()
+                || my_cities
+                    .iter()
+                    .any(|&c| g.wdist_capped(tpos, c, radius) <= radius)
+        };
+        let enemy_mask = if g.players.len() <= 64 {
+            let mut m = 0u64;
+            for &eid in enemy_ids {
+                if eid < 64 {
+                    m |= 1u64 << eid;
+                }
+            }
+            Some(m)
+        } else {
+            None
+        };
+        let is_enemy = |owner: usize| match enemy_mask {
+            Some(m) => owner < 64 && (m & (1u64 << owner)) != 0,
+            None => enemy_ids.contains(&owner),
         };
         let mut best: Option<(i32, Pos)> = None;
         // The camp's reported target is the raider's assignment. Prefer it
@@ -1770,77 +1879,79 @@ impl BasicAi {
             if let Some(target) = Self::barbarian_assigned_target(g, uid)
                 .filter(|target| Self::barbarian_target_allowed(g, uid, *target))
             {
-                if enemy_ids.iter().any(|enemy| {
-                    g.cities
-                        .values()
-                        .any(|city| city.owner == *enemy && city.pos == target)
-                        || g.unit_ids_at(target)
-                            .iter()
-                            .any(|other| enemy_ids.contains(&g.units[other].owner))
-                }) {
+                if g.city_at(target)
+                    .is_some_and(|cid| is_enemy(g.cities[&cid].owner))
+                    || g.unit_ids_at(target)
+                        .iter()
+                        .any(|other| is_enemy(g.units[other].owner))
+                {
                     return Some(target);
                 }
             }
         }
+        let check_minor_home = self.minor && !(self.barb && self.barbarian_tactics);
+        let minor_home = check_minor_home.then(|| Self::minor_home(g, pid)).flatten();
+        if check_minor_home && minor_home.is_none() {
+            return None;
+        }
         for c in g.cities.values() {
-            if enemy_ids.contains(&c.owner)
-                && !AdvancedAi::native_revolt_retaking_would_not_hold(g, pid, c.id)
-                && (!self.minor
-                    || (self.barb && self.barbarian_tactics)
-                    || Self::minor_home(g, pid)
-                        .is_some_and(|home| g.wdist(home, c.pos) <= MINOR_DEFENSE_RADIUS))
+            if !is_enemy(c.owner) {
+                continue;
+            }
+            let d = g.wdist(pos, c.pos);
+            if best.is_some_and(|b| (d, c.pos) >= b) {
+                continue;
+            }
+            if !AdvancedAi::native_revolt_retaking_would_not_hold(g, pid, c.id)
+                && minor_home.is_none_or(|home| {
+                    g.wdist_capped(home, c.pos, MINOR_DEFENSE_RADIUS) <= MINOR_DEFENSE_RADIUS
+                })
                 && self.barbarian_target_allowed_for_controller(g, uid, c.pos)
             {
-                let d = g.wdist(pos, c.pos);
-                if best.map(|b| (d, c.pos) < b).unwrap_or(true) {
-                    best = Some((d, c.pos));
-                }
+                best = Some((d, c.pos));
             }
         }
         for u in g.units.values() {
-            if enemy_ids.contains(&u.owner)
-                && (!self.minor
-                    || (self.barb && self.barbarian_tactics)
-                    || Self::minor_home(g, pid)
-                        .is_some_and(|home| g.wdist(home, u.pos) <= MINOR_DEFENSE_RADIUS))
-                && self.barbarian_target_allowed_for_controller(g, uid, u.pos)
+            if !is_enemy(u.owner) {
+                continue;
+            }
+            let d = g.wdist(pos, u.pos);
+            if best.is_some_and(|b| (d, u.pos) >= b) {
+                continue;
+            }
+            if minor_home.is_none_or(|home| {
+                g.wdist_capped(home, u.pos, MINOR_DEFENSE_RADIUS) <= MINOR_DEFENSE_RADIUS
+            }) && self.barbarian_target_allowed_for_controller(g, uid, u.pos)
             {
                 if Some(u.owner) == g.barb_pid
-                    && (!near_home(u.pos)
+                    && (!near_home_within(u.pos, 6)
                         || self.exchange_score(g, uid, u.pos, ranged)
                             <= self.attack_threshold(g, uid, u.pos)
                         || !self.barbarian_raider_counts_as_threat(g, pid, u))
                 {
                     continue;
                 }
-                let d = g.wdist(pos, u.pos);
-                if best.map(|b| (d, u.pos) < b).unwrap_or(true) {
-                    best = Some((d, u.pos));
-                }
+                best = Some((d, u.pos));
             }
         }
         if !self.barb {
             if let Some(bp) = g.barb_pid {
-                if enemy_ids.contains(&bp) {
+                if is_enemy(bp) {
                     // A camp counts as home ground out to the same six-tile
                     // ring a raider does.
                     let camp_radius = HOME_THREAT_RADIUS;
-                    let camp_near_home = |tpos: Pos| -> bool {
-                        my_cities.is_empty()
-                            || my_cities.iter().map(|c| g.wdist(tpos, *c)).min().unwrap()
-                                <= camp_radius
-                    };
-                    for cpos in g.barb_camps.keys() {
-                        if camp_near_home(*cpos)
+                    for &cpos in g.barb_camps.keys() {
+                        let d = g.wdist(pos, cpos);
+                        if best.is_some_and(|b| (d, cpos) >= b) {
+                            continue;
+                        }
+                        if near_home_within(cpos, camp_radius)
                             // `enemy_of_my_enemy`: not the neighbour's camp.
-                            && !self.camp_is_a_neighbours_problem(g, pid, *cpos)
-                            && self.exchange_score(g, uid, *cpos, ranged)
-                                > self.attack_threshold(g, uid, *cpos)
+                            && !self.camp_is_a_neighbours_problem(g, pid, cpos)
+                            && self.exchange_score(g, uid, cpos, ranged)
+                                > self.attack_threshold(g, uid, cpos)
                         {
-                            let d = g.wdist(pos, *cpos);
-                            if best.map(|b| (d, *cpos) < b).unwrap_or(true) {
-                                best = Some((d, *cpos));
-                            }
+                            best = Some((d, cpos));
                         }
                     }
                 }
@@ -2602,33 +2713,55 @@ impl BasicAi {
             if !self.hut_collection {
                 return None;
             }
+            let any_village = with_board_village_sites(g, |sites| !sites.is_empty());
+            if !any_village {
+                return None;
+            }
+            let reachable = g.reachable(uid);
+            if !reachable.iter().any(|pos| Self::is_village(g, *pos)) {
+                return None;
+            }
             let visible = g.player_vision_frame(pid);
-            return g
-                .reachable(uid)
+            return reachable
                 .into_iter()
                 .filter(|pos| g.sees(&visible, *pos))
                 .filter(|pos| Self::is_village(g, *pos))
                 .min_by_key(|pos| (!Self::is_meteor_site(g, *pos), g.wdist(origin, *pos), *pos));
         }
-        let known_sites: Vec<(Pos, bool)> = g
-            .wdisk(origin, Self::village_seek_radius(role, true))
-            .into_iter()
-            .filter(|pos| *pos != origin)
-            .filter(|pos| g.players[pid].explored.contains(pos))
-            .filter(|pos| Self::is_village(g, *pos))
-            .map(|pos| (pos, Self::is_meteor_site(g, pos)))
-            .collect();
-        let known_meteors: Vec<Pos> = known_sites
-            .iter()
-            .filter_map(|(pos, meteor)| (*meteor).then_some(*pos))
-            .collect();
-        let known_villages: Vec<Pos> = known_sites
-            .into_iter()
-            .filter(|(pos, meteor)| {
-                !meteor && g.wdist(origin, *pos) <= Self::village_seek_radius(role, false)
-            })
-            .map(|(pos, _)| pos)
-            .collect();
+        let meteor_radius = Self::village_seek_radius(role, true);
+        let village_radius = Self::village_seek_radius(role, false);
+        let (any_village, known_meteors, known_villages) = with_board_village_sites(g, |sites| {
+            if sites.is_empty() {
+                return (false, Vec::new(), Vec::new());
+            }
+            let explored = &g.players[pid].explored;
+            let mut meteors = Vec::new();
+            let mut villages = Vec::new();
+            for &(pos, is_meteor) in sites {
+                if pos == origin {
+                    continue;
+                }
+                let radius = if is_meteor {
+                    meteor_radius
+                } else {
+                    village_radius
+                };
+                if g.wdist_capped(origin, pos, radius) <= radius && explored.contains(&pos) {
+                    if is_meteor {
+                        meteors.push(pos);
+                    } else {
+                        villages.push(pos);
+                    }
+                }
+            }
+            (true, meteors, villages)
+        });
+        if !any_village {
+            return None;
+        }
+        if !self.hut_collection && known_meteors.is_empty() && known_villages.is_empty() {
+            return None;
+        }
 
         // Production has charted the target already, so do not clone player
         // vision for every military unit with no local site. A meteor takes
@@ -2654,7 +2787,7 @@ impl BasicAi {
         {
             return Some(village);
         }
-        if self.hut_collection {
+        if self.hut_collection && reachable.iter().any(|pos| Self::is_village(g, *pos)) {
             let visible = g.player_vision_frame(pid);
             if let Some(village) = reachable
                 .into_iter()

@@ -1047,12 +1047,25 @@ shows at all: `note: civvis.ai is not publishing`. The site is published
 from `main` on a schedule (`to-test-auto-30`), and when that run fails
 nothing merged afterwards reaches civvis.ai/test or the front page, while
 every pull request stays green. On 2026-12-14 it failed 19 times in a row
-over twelve hours before anybody looked. The line appears once the three
-newest runs that tried have all failed (cancelled runs say nothing), gives
-the time of the first of them and the command that prints why
-(`python3 tools/civvis_collab.py why --run <id>`), and goes at the first run
-that succeeds. Runs that began before a repair merged still fail, so look
-for a repair that is open or merged within the hour before starting one.
+over twelve hours before anybody looked. The line appears once the two
+newest runs that tried have both failed (cancelled runs say nothing), gives
+the time of the first of them, the step the newest stopped at and the
+command that prints why (`python3 tools/civvis_collab.py why --run <id>`),
+and goes at the first run that succeeds. Runs that began before a repair
+merged still fail, so look for a repair that is open or merged within the
+hour before starting one.
+
+One failed run is said too, as what it is:
+`note: civvis.ai's newest publish failed at "<step>"`. A single failure can
+be followed by a green run (it was once in the nine days to 2026-12-15), so
+that line asks for no repair; it is there because the other three times the
+failure stood until somebody mended it, and on 2026-12-15 a script error on
+`main` had stopped the publish for forty minutes before a line that waited
+for three runs would have said a word. The step tells you where to look:
+"Check the test lane plays" is the page's own scripts, "Build the test lane"
+the engine or the bundle. `ship` ends with the same line after a merge,
+because merged is not published and the session that just merged is the one
+that will go looking for its change on the site.
 
 The commonest cause has a line of its own, days earlier. The publish
 refuses a bundle over its budget (`beta/publish.sh`), and no check of a pull
