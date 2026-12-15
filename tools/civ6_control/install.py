@@ -430,20 +430,35 @@ HOTSEAT_OBSERVER_ACTION = """		<!-- The see-through wait only (install.py): whos
 #: fog is held, not for the CIVVIS seat that is playing (CivvisHotseatView.lua,
 #: owner 2026-12-07: "ensure we can see our own map during hotseat
 #: playtesting"). One script in front of the shipped one in each context; it
-#: loads that one unchanged. No LoadOrder: where another mod replaces one of
-#: these contexts it wins, this one never reports itself armed, and the cover
-#: keeps that layer hidden through the wait as it did before.
+#: chains standard UI mods (Better Builder Charges Tracking, Detailed Map Tacks,
+#: and our VFS-enabled copy of Sukritact's Simple UI Adjustments) before the
+#: shipped fallback so both the UI mod and the see-through layer work together.
+#: When a player has Sukritact subscribed directly in Steam Workshop (where
+#: `CityBannerManager_Suk_UI.lua` is not in VFS `<ImportFiles>`), `CityBannerManager`
+#: omits `<LoadOrder>` so Sukritact keeps winning instead of falling back to stock.
 HOTSEAT_VIEW = "CivvisHotseatView"
 HOTSEAT_VIEW_CONTEXTS = ("UnitFlagManager", "CityBannerManager", "WorldViewIconsManager", "MapPinManager")
-HOTSEAT_VIEW_ACTIONS = "".join(
-    f"""		<!-- The see-through wait only (install.py): {context} drawn for the person. -->
-		<ReplaceUIScript id="CivvisHotseatView{context}">
-			<Properties>
-				<LuaContext>{context}</LuaContext>
-				<LuaReplace>{HOTSEAT_VIEW}.lua</LuaReplace>
-			</Properties>
-		</ReplaceUIScript>
-""" for context in HOTSEAT_VIEW_CONTEXTS)
+
+
+def hotseat_view_actions(*, city_banner_high_order: bool = True) -> str:
+    blocks: list[str] = []
+    for context in HOTSEAT_VIEW_CONTEXTS:
+        order = (f"\t\t\t\t<LoadOrder>{HOTSEAT_LOAD_ORDER}</LoadOrder>\n"
+                 if (context != "CityBannerManager" or city_banner_high_order) else "")
+        blocks.append(
+            f"""\t\t<!-- The see-through wait only (install.py): {context} drawn for the person. -->
+\t\t<ReplaceUIScript id="CivvisHotseatView{context}">
+\t\t\t<Properties>
+{order}\t\t\t\t<LuaContext>{context}</LuaContext>
+\t\t\t\t<LuaReplace>{HOTSEAT_VIEW}.lua</LuaReplace>
+\t\t\t</Properties>
+\t\t</ReplaceUIScript>
+"""
+        )
+    return "".join(blocks)
+
+
+HOTSEAT_VIEW_ACTIONS = ""  # initialized after HOTSEAT_LOAD_ORDER below
 
 
 HOTSEAT_HANDICAP = "CivvisHotseatHandicap"
@@ -571,6 +586,7 @@ def hotseat_seat_config(config: dict, seat: int) -> dict:
 #: loads Quick Deals' file first where it is installed, so it keeps working.
 #: A single-player install's modinfo is the shipped one.
 HOTSEAT_LOAD_ORDER = 100000
+HOTSEAT_VIEW_ACTIONS = hotseat_view_actions()
 _LEADER_SCREEN = re.compile(r'(<ReplaceUIScript id="CivvisControlAutoCloseDiplomacyActionView">\s*'
                             r'<Properties>\n)(\t*)')
 
@@ -589,10 +605,14 @@ QUICK_DEALS_TERMS = "CivvisQuickDealsTerms"
 QUICK_DEALS_MOD_ID = "5aceed03-8639-4a81-8cbf-03f54d543502"
 QUICK_DEALS_CONTEXTS = ("qd_offerautomator", "qd_popuptab_sale", "qd_popuptab_purchase")
 #: Soft load-order references for standard UI mods whose VFS ImportFiles
-#: replace screens wrapped by CivvisControlAutoClose.lua (Better Trade Screen
-#: replaces TradeOverview.lua and TradeRouteChooser.lua). Soft references are
-#: ignored when the mod is absent.
+#: replace screens wrapped by CivvisControlAutoClose.lua or CivvisHotseatView.lua
+#: (Better Trade Screen: TradeOverview/TradeRouteChooser; Detailed Map Tacks:
+#: MapPinManager; Better Builder Charges Tracking: UnitFlagManager). Soft
+#: references are ignored when the mod is absent.
 BETTER_TRADE_SCREEN_MOD_ID = "8d4fa23a-ef43-440c-8422-2bec11f8f5d7"
+DETAILED_MAP_TACKS_MOD_ID = "4ecfcc62-5471-4435-b295-590df213e8d8"
+BUILDER_CHARGES_MOD_ID = "c6477d9f-6bad-4d24-9e76-49cda4f0a966"
+SUKRITACT_MOD_ID = "805cc499-c534-4e0a-bdce-32fb3c53ba38"
 
 
 def hotseat_quick_deals_modinfo(text: str) -> str:
@@ -600,7 +620,9 @@ def hotseat_quick_deals_modinfo(text: str) -> str:
     text = text.replace(
         "\t</References>",
         f'\t\t<Mod id="{QUICK_DEALS_MOD_ID}" title="Quick Deals"/>\n'
-        f'\t\t<Mod id="{BETTER_TRADE_SCREEN_MOD_ID}" title="Better Trade Screen"/>\n\t</References>',
+        f'\t\t<Mod id="{BETTER_TRADE_SCREEN_MOD_ID}" title="Better Trade Screen"/>\n'
+        f'\t\t<Mod id="{DETAILED_MAP_TACKS_MOD_ID}" title="Detailed Map Tacks"/>\n'
+        f'\t\t<Mod id="{BUILDER_CHARGES_MOD_ID}" title="Better Builder Charges Tracking"/>\n\t</References>',
         1,
     )
     files = "".join(f"\t\t<File>{name}.lua</File>\n"
@@ -622,7 +644,8 @@ def hotseat_quick_deals_modinfo(text: str) -> str:
 
 def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                     see_through: bool = False, watch: bool = False,
-                    handicap: bool = False, person_board: bool = False) -> str:
+                    handicap: bool = False, person_board: bool = False,
+                    city_banner_high_order: bool = True) -> str:
     """The modinfo for a hotseat install: seat agents, the hand-over screen,
     with `cover` the person's cover context, with `see_through` the
     gameplay script that sets whose fog is drawn, with `watch` the
@@ -652,9 +675,10 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
         text = text.replace("Changes no rules.", "Includes this table's CIVVIS AI bonuses.", 1)
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
     text = hotseat_load_order(text)
+    view_actions = hotseat_view_actions(city_banner_high_order=city_banner_high_order)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + HOTSEAT_EXPANSION_INTRO
                + (HOTSEAT_COVER_ACTION if cover else "")
-               + (HOTSEAT_OBSERVER_ACTION + HOTSEAT_VIEW_ACTIONS if see_through else "")
+               + (HOTSEAT_OBSERVER_ACTION + view_actions if see_through else "")
                + (HOTSEAT_WATCH_ACTION if watch else "")
                + (HOTSEAT_PERSON_BOARD_ACTION if person_board else "")
                + (HOTSEAT_HANDICAP_ACTIONS if handicap else ""))
@@ -1023,10 +1047,19 @@ def _write_mod(target: Path, config: dict) -> None:
                           prelude(hotseat_seat_config(agent_config, seat)) + agent)
             (target / f"{name}.xml").write_text(context)
         modinfo = target / "CivvisControl.modinfo"
+        city_banner_high_order = True
+        if see_through and person_facing(config):
+            # If the player already has Sukritact subscribed directly via Steam
+            # Workshop, its CityBannerManager_Suk_UI.lua is not in VFS
+            # <ImportFiles>. Keep CityBannerManager at default LoadOrder in that
+            # case so we never drop Sukritact's banners for stock ones.
+            if SUKRITACT_MOD_ID.upper() in player_mods.subscribed_workshop_mod_ids():
+                city_banner_high_order = False
         text = hotseat_modinfo((MOD_SOURCE / "CivvisControl.modinfo").read_text(), seats,
                                cover=cover, see_through=see_through,
                                watch=hotseat_watch_wanted(config), handicap=handicap,
-                               person_board=hotseat_person_board_wanted(config))
+                               person_board=hotseat_person_board_wanted(config),
+                               city_banner_high_order=city_banner_high_order)
         if quick_deals:
             text = hotseat_quick_deals_modinfo(text)
         if config.get("RequireHarness"):
@@ -1254,15 +1287,27 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     return target
 
 
+def _replace_dir(source: Path, target: Path) -> None:
+    """Replace `target` with a copy of `source`, falling back to Finder on
+    macOS `PermissionError` when operating inside `Civ6.app/Contents/Assets/DLC`."""
+    try:
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(source, target)
+    except PermissionError:
+        _finder_replace(source, target)
+
+
 def sync_player_mods(target: Path, names: list[str]) -> bool:
     """The player companion mods (`player_mods.py`) beside `target`: `names`
     (only for person-facing games; unattended runs always clear them)."""
     reindex = False
     for place in _copies(target):
         if place == target and names:
-            changed, _installed, _subscribed = player_mods.sync(place.parent, names)
+            changed, _installed, _subscribed = player_mods.sync(
+                place.parent, names, remove_dir=_remove, replace_dir=_replace_dir)
         else:
-            changed = player_mods.uninstall(place.parent)
+            changed = player_mods.uninstall(place.parent, remove_dir=_remove)
         reindex = reindex or (changed and _indexed_by_mtime(place))
     return reindex
 
@@ -1292,7 +1337,7 @@ def uninstall() -> bool:
     for target in _copies(install_dir()):
         if rival_mods.sync(target.parent, []) and _indexed_by_mtime(target):
             _drop_mod_index()
-        if player_mods.uninstall(target.parent):
+        if player_mods.uninstall(target.parent, remove_dir=_remove):
             if _indexed_by_mtime(target):
                 _drop_mod_index()
             removed = True
@@ -1403,11 +1448,21 @@ def seal_breakers(output: str, mod_dir: Path) -> tuple[list[str], list[str]]:
     ours: list[str] = []
     foreign: list[str] = []
     root = str(mod_dir)
+    parent = str(mod_dir.parent)
+    managed_prefixes = (
+        f"{parent}/{player_mods.INSTALLED_PREFIX}",
+        f"{parent}/{rival_mods.INSTALLED_PREFIX}",
+    )
     for line in output.splitlines():
         _, sep, rest = line.partition(": ")
         if not sep or not rest.startswith("/"):
             continue
-        (ours if rest == root or rest.startswith(root + "/") else foreign).append(rest)
+        is_ours = (
+            rest == root
+            or rest.startswith(root + "/")
+            or rest.startswith(managed_prefixes)
+        )
+        (ours if is_ours else foreign).append(rest)
     return ours, foreign
 
 

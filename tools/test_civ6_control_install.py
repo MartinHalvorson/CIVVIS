@@ -2240,6 +2240,17 @@ class SealAttributionTest(unittest.TestCase):
         self.assertEqual([p.rsplit("/", 1)[-1] for p in ours], ["config.json"])
         self.assertEqual([p.rsplit("/", 1)[-1] for p in foreign], ["leftover.lua"])
 
+    def test_managed_companion_and_rival_mod_folders_are_classified_as_ours(self) -> None:
+        dlc = str(self.MOD.parent)
+        text = (
+            f"file added: {dlc}/CivvisMod_QuickDeals/QuickDeals.modinfo\n"
+            f"file added: {dlc}/CivvisRival_Rhai/RHAI.modinfo\n"
+            f"file added: {dlc}/ForeignMod/other.modinfo\n"
+        )
+        ours, foreign = install.seal_breakers(text, self.MOD)
+        self.assertEqual(len(ours), 2)
+        self.assertEqual([p.rsplit("/", 1)[-1] for p in foreign], ["other.modinfo"])
+
     def test_bundle_dir_is_the_enclosing_app_not_a_second_hardcoded_path(self) -> None:
         with patch.object(install, "install_dir", return_value=self.MOD):
             self.assertEqual(install.bundle_dir(), Path(str(self.MOD).split("/Contents/")[0]))
@@ -3350,3 +3361,41 @@ class HotseatPersonBoardInstallTest(unittest.TestCase):
                      "RequestPolicyChanges", "SetInputHandler", "LookAtPlot", "SetInterfaceMode",
                      "EndTurn", "DB.Query", "ExposedMembers", "LuaEvents", "Network."):
             self.assertNotIn(call, source)
+
+
+class CompanionModAndModinfoIntegrityTest(unittest.TestCase):
+    def test_base_modinfo_has_no_duplicate_replace_ui_contexts(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        tree = ET.fromstring((install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
+        contexts = [
+            node.findtext("./Properties/LuaContext")
+            for node in tree.findall("./InGameActions/ReplaceUIScript")
+        ]
+        self.assertEqual(len(contexts), len(set(contexts)),
+                         f"duplicate ReplaceUIScript contexts: {contexts}")
+
+    def test_hotseat_view_actions_order_above_standard_ui_mods_and_respect_workshop_sukritact(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        base = (install.MOD_SOURCE / "CivvisControl.modinfo").read_text()
+        with_high = install.hotseat_quick_deals_modinfo(
+            install.hotseat_modinfo(base, [1, 2], cover=True, see_through=True,
+                                    city_banner_high_order=True)
+        )
+        tree = ET.fromstring(with_high)
+        refs = {node.attrib["id"] for node in tree.findall("./References/Mod")}
+        self.assertIn(install.DETAILED_MAP_TACKS_MOD_ID, refs)
+        self.assertIn(install.BUILDER_CHARGES_MOD_ID, refs)
+        for ctx in install.HOTSEAT_VIEW_CONTEXTS:
+            node = tree.find(f"./InGameActions/ReplaceUIScript[@id='CivvisHotseatView{ctx}']")
+            self.assertIsNotNone(node, ctx)
+            self.assertEqual(node.findtext("./Properties/LoadOrder"), str(install.HOTSEAT_LOAD_ORDER), ctx)
+
+        with_ws_suk = install.hotseat_modinfo(base, [1, 2], cover=True, see_through=True,
+                                              city_banner_high_order=False)
+        tree_ws = ET.fromstring(with_ws_suk)
+        cb = tree_ws.find("./InGameActions/ReplaceUIScript[@id='CivvisHotseatViewCityBannerManager']")
+        self.assertIsNone(cb.find("./Properties/LoadOrder"))
+        uf = tree_ws.find("./InGameActions/ReplaceUIScript[@id='CivvisHotseatViewUnitFlagManager']")
+        self.assertEqual(uf.findtext("./Properties/LoadOrder"), str(install.HOTSEAT_LOAD_ORDER))

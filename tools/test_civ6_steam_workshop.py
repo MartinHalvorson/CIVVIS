@@ -207,6 +207,7 @@ class CrossPlatformHelperTest(unittest.TestCase):
                                                library=Path(__file__), lock=contextlib.nullcontext)
         self.assertEqual(got[5]["folder"], "/steam/5")
         self.assertEqual(seen.get("creationflags"), 0x08000000)
+        self.assertGreaterEqual(seen.get("timeout", 0), steam_workshop.SESSION_S + 20)
 
 
 if __name__ == "__main__":

@@ -17,8 +17,14 @@ local _, sites = source:gsub("rival_ai = CivvisRivalAi%(turn%),\n%s*major_produc
 assert(sites == 2, "both turn records carry it: " .. sites)
 
 local alive = { 0, 1, 2 }
+local tryErrors = 0
 local env = setmetatable({
-	try = function(fn, fallback) local ok, v = pcall(fn); if ok then return v end; return fallback end,
+	try = function(fn, fallback)
+		local ok, v = pcall(fn)
+		if ok then return v end
+		tryErrors = tryErrors + 1
+		return fallback
+	end,
 	PlayerManager = { GetAliveMajorIDs = function() return alive end },
 	ExposedMembers = {},
 }, { __index = _G })
@@ -26,8 +32,10 @@ local chunk = assert(loadstring(body)); setfenv(chunk, env); chunk()
 local read = env.CivvisRivalAi
 
 assert(read(10) == nil, "a game without Real Strategy reports nothing")
+assert(tryErrors == 0, "missing ExposedMembers.RST must not throw into try/agent_error: " .. tryErrors)
 env.ExposedMembers.RST = {}
 assert(read(10) == nil, "Real Strategy's UI half alone (no Data) reports nothing")
+assert(tryErrors == 0, "missing RST.Data must not throw into try/agent_error: " .. tryErrors)
 env.ExposedMembers.RST.Data = {}
 assert(read(10) == nil, "an empty table reports nothing: no major was ever refreshed")
 
