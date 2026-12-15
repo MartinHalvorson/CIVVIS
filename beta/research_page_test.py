@@ -423,7 +423,7 @@ class TournamentWinRates(unittest.TestCase):
         # "lets change last 30 days on our win rate tables to 'All'", then
         # "lets change win rate table cols to 2 days, 7 days, 30 days, all").
         self.assertEqual(research_page.RATE_DAYS, [2, 7, 30, None])
-        self.assertEqual(research_page.RATE_TABLES, [("on", [8, 7, 6, 5, 4]), ("off", [8, 7, 6, 5, 4]), ("religion_off", [8, 7, 6]), ("duel", [8, 7, 6, 5, 4])])
+        self.assertEqual(research_page.RATE_TABLES, [("on", [8, 7, 6, 5, 4]), ("off", [8, 7, 6, 5, 4]), ("religion_off", [8, 7, 6, 5, 4]), ("duel", [8, 7, 6, 5, 4])])
         rates = research_page.win_rates(self.games())
         self.assertEqual(list(rates), ["to", "days", "games", "tables"])
         # Every window but All counts back from the newest tournament game in
@@ -435,11 +435,8 @@ class TournamentWinRates(unittest.TestCase):
             for row in rates["tables"][table]["levels"] if row["level"] == level
             for w in row["windows"]
         ]
-        for name in ("on", "off"):
+        for name in ("on", "off", "religion_off", "duel"):
             self.assertEqual([row["level"] for row in rates["tables"][name]["levels"]], [8, 7, 6, 5, 4])
-        # The third table lists the levels T11 plays it at (operator
-        # 2026-12-04: "80% Lv 8, 10% Lv 7, 10% Lv 6 for the levels").
-        self.assertEqual([row["level"] for row in rates["tables"]["religion_off"]["levels"]], [8, 7, 6])
         # Diplomatic off: the ladder's and the benchmark's games are in the
         # last two days, the Deity elimination of 11-18 only from the last
         # week on. None of the games with the Religious victory off is among
@@ -457,11 +454,12 @@ class TournamentWinRates(unittest.TestCase):
         self.assertEqual(cells("on", 8), [(2, 1, 0), (7, 3, 1), (30, 3, 1), (None, 4, 1)])
         for level in (7, 6, 5, 4):
             self.assertEqual(cells("on", level), [(2, 0, 0), (7, 0, 0), (30, 0, 0), (None, 0, 0)])
-        # The Religious victory off as well: the Deity win and loss, in the
-        # last two days, and the Immortal loss in its own row.
+        # The Religious victory off as well: the Deity win and loss, the
+        # Immortal loss, and Lv 6/5/4 rows all present.
         self.assertEqual(cells("religion_off", 8), [(2, 2, 1), (7, 2, 1), (30, 2, 1), (None, 2, 1)])
         self.assertEqual(cells("religion_off", 7), [(2, 1, 0), (7, 1, 0), (30, 1, 0), (None, 1, 0)])
-        self.assertEqual(cells("religion_off", 6), [(2, 0, 0), (7, 0, 0), (30, 0, 0), (None, 0, 0)])
+        for level in (6, 5, 4):
+            self.assertEqual(cells("religion_off", level), [(2, 0, 0), (7, 0, 0), (30, 0, 0), (None, 0, 0)])
         # A table's games, and the record's, are what the widest window,
         # All, holds: the 10-20 loss too.
         self.assertEqual(
@@ -469,11 +467,15 @@ class TournamentWinRates(unittest.TestCase):
             (5, 4, 3, 12),
         )
         self.assertIsNone(research_page.win_rates([]))
-        # A game at a level its table does not list counts for nothing, not
-        # even the newest moment every window is measured back from.
-        self.assertIsNone(research_page.win_rates([(datetime.datetime(2026, 11, 27, 7), 5, True, "religion_off")]))
-        later = research_page.win_rates(self.games() + [(datetime.datetime(2026, 11, 27, 7), 5, True, "religion_off")])
+        # A game at a level under Prince (or an unlisted table) counts for
+        # nothing, not even the newest moment every window is measured back from.
+        self.assertIsNone(research_page.win_rates([(datetime.datetime(2026, 11, 27, 7), 3, True, "religion_off")]))
+        later = research_page.win_rates(self.games() + [(datetime.datetime(2026, 11, 27, 7), 3, True, "religion_off")])
         self.assertEqual(later, rates)
+        # Lv 5 and Lv 4 religion_off games now count and advance `to`.
+        lv5 = research_page.win_rates(self.games() + [(datetime.datetime(2026, 11, 27, 7), 5, True, "religion_off")])
+        self.assertEqual(lv5["to"], "2026-11-27 07:00Z")
+        self.assertEqual(lv5["tables"]["religion_off"]["games"], 4)
 
     def test_duel_requires_native_pangaea_online_and_all_six_switches(self):
         seat = {"players": 2, "size": "MAPSIZE_DUEL", "map": "Pangaea.lua",
@@ -488,45 +490,65 @@ class TournamentWinRates(unittest.TestCase):
             with self.subTest(field=field, drift=drift):
                 self.assertIsNone(research_page.rate_table({"seat": dict(seat, **{field: drift})}))
 
-    def test_labeled_cohorts_include_first_verified_duel_without_unrelated_tournaments(self):
+    def test_all_single_seat_firaxis_tournaments_and_unlisted_series_count(self):
+        # Operator 2026-12-14: "Update Firaxis Civ 6 AI benchmark: win rate by
+        # level with all the latest games. Appears to be missing many."
+        # Every single-seat tournament definition (T1–T11) plus unmodded T12
+        # and future unlisted `civvis-t<N>-` series counts, while multi-CIVVIS
+        # (`by_player` / `+` in civ), modded seats, and plain non-tournament
+        # runs (such as A/B screen experiments) stay out.
         first_duel = "civvis-20261201T034551Z"
         second_duel = "civvis-t9-20261201T050000Z"
-        other_duel = "civvis-20261201T050000Z"
+        plain_screen = "civvis-20261201T050000Z"
         bench = "civvis-t7-20261201T051000Z"
-        past = "civvis-t8-20261201T052000Z"
+        t8 = "civvis-t8-20261201T052000Z"
+        t12_stock = "civvis-t12-20261208T053000Z"
+        t12_mod = "civvis-t12-20261208T054000Z"
+        t13_multi = "civvis-t13-20261210T055000Z"
+        t14_future = "civvis-t14-20261215T060000Z"
         duel = {"players": 2, "map": "Pangaea.lua"}
+        six = {"players": 6, "map": "Continents.lua"}
         rows = [
             run(first_duel, "rival_victory", 250, difficulty="DIFFICULTY_DEITY", **duel),
             run(second_duel, "win", 100, difficulty="DIFFICULTY_PRINCE", **duel),
-            run(other_duel, "win", 100, difficulty="DIFFICULTY_PRINCE", **duel),
-            run(bench, "win", 150, difficulty="DIFFICULTY_DEITY", players=6, map="Continents.lua"),
-            run(past, "win", 150, difficulty="DIFFICULTY_DEITY", players=6, map="Continents.lua"),
+            run(plain_screen, "win", 100, difficulty="DIFFICULTY_PRINCE", **duel),
+            run(bench, "win", 150, difficulty="DIFFICULTY_DEITY", **six),
+            run(t8, "win", 150, difficulty="DIFFICULTY_DEITY", **six),
+            run(t12_stock, "win", 150, difficulty="DIFFICULTY_KING", **six),
+            run(t12_mod, "rival_victory", 150, difficulty="DIFFICULTY_DEITY", **six),
+            run(t13_multi, "win", 150, difficulty="DIFFICULTY_PRINCE", **six),
+            run(t14_future, "win", 150, difficulty="DIFFICULTY_PRINCE", **six),
         ]
-        classes = {first_duel: "duel", second_duel: "duel", other_duel: "duel",
-                   bench: "on", past: "off"}
+        classes = {first_duel: "duel", second_duel: "duel", plain_screen: "duel",
+                   bench: "on", t8: "off", t12_stock: "religion_off",
+                   t12_mod: research_page.MODDED, t13_multi: "on", t14_future: "religion_off"}
         with mock.patch.object(research_page, "tables_of", side_effect=lambda _, tags: {
             tag: classes[tag] for tag in tags
         }):
-            tables = research_page.tournament_rates(ROOT, rows)["tables"]
+            rates = research_page.tournament_rates(ROOT, rows)
+            tables = rates["tables"]
+        self.assertEqual(rates["to"], "2026-12-15 06:00Z")
         self.assertEqual([tables[name]["games"] for name in ("on", "off", "religion_off", "duel")],
-                         [1, 0, 0, 2])
+                         [1, 1, 2, 2])
         self.assertEqual([row["level"] for row in tables["duel"]["levels"]], [8, 7, 6, 5, 4])
-        self.assertEqual(tables["duel"]["levels"][-1]["windows"][0]["wins"], 1)
+        self.assertEqual(tables["duel"]["levels"][-1]["windows"][-1]["wins"], 1)
+        self.assertEqual(tables["religion_off"]["levels"][-2]["windows"][-1]["wins"], 1)
+        self.assertEqual(tables["religion_off"]["levels"][-1]["windows"][-1]["wins"], 1)
 
     def test_a_t11_game_counts_in_the_table_of_its_own_category(self):
         # Operator 2026-12-05: "games from this tourney should update the
-        # respective cateorgy for our elo scoring and win rates". T11 plays
-        # the benchmark's four categories under its own tags, and before
-        # this the tables counted the benchmark's games alone: they stood
-        # still at the benchmark's last game while T11 played.
+        # respective cateorgy for our elo scoring and win rates", broadened
+        # 2026-12-14 so every single-seat Firaxis tournament (T1–T11) and
+        # unlisted series (unmodded T12, future tags) counts across Lv 8–4.
         defined = json.loads((ROOT / research_page.TOURNAMENTS).read_text(encoding="utf-8"))["tournaments"]
         counted = research_page.rated_specs(defined)
-        self.assertEqual([(spec["start"], bool(spec.get("benchmark")), bool(spec.get("win_rates"))) for spec in counted],
-                         [("civvis-t7-", True, False), ("civvis-t11-", False, True)])
+        self.assertEqual([spec["start"] for spec in counted if not spec.get("by_player")],
+                         [spec["start"] for spec in defined if not spec.get("by_player")]
+                         + [spec["start"] for spec in research_page.UNLISTED_SERIES])
+        self.assertFalse(any(spec.get("by_player") for spec in counted))
         # It is no second benchmark: the Tournaments page still numbers it.
         self.assertEqual(len([spec for spec in defined if spec.get("benchmark")]), 1)
-        # With none marked, every definition counts.
-        self.assertEqual(research_page.rated_specs([{"name": "a"}, {"name": "b"}]), [{"name": "a"}, {"name": "b"}])
+        self.assertEqual(research_page.rated_specs([]), [])
         six, duel = {"players": 6, "map": "Continents.lua"}, {"players": 2, "map": "Pangaea.lua"}
         games = {
             "civvis-t7-20261204T220000Z": ("on", "DIFFICULTY_DEITY", "rival_victory", six),
@@ -535,9 +557,10 @@ class TournamentWinRates(unittest.TestCase):
             "civvis-t11-20261205T030000Z": ("religion_off", "DIFFICULTY_DEITY", "rival_victory", six),
             "civvis-t11-20261205T040000Z": ("religion_off", "DIFFICULTY_IMMORTAL", "rival_victory", six),
             "civvis-t11-20261205T050000Z": ("religion_off", "DIFFICULTY_EMPEROR", "win", six),
+            "civvis-t11-20261205T053000Z": ("religion_off", "DIFFICULTY_PRINCE", "win", six),
             "civvis-t11-20261205T060000Z": ("duel", "DIFFICULTY_DEITY", "defeat", duel),
             "civvis-t11-20261205T070000Z": ("duel", "DIFFICULTY_EMPEROR", "win", duel),
-            # A tournament neither the benchmark nor marked is in no table.
+            # Earlier single-seat tournament games (T8) count too, in All and 30d.
             "civvis-t8-20261126T060000Z": ("off", "DIFFICULTY_DEITY", "win", six),
         }
         rows = [run(tag, outcome, 150, difficulty=difficulty, **table) for tag, (_, difficulty, outcome, table) in games.items()]
@@ -545,13 +568,13 @@ class TournamentWinRates(unittest.TestCase):
             rates = research_page.tournament_rates(ROOT, rows)
         tables = rates["tables"]
         self.assertEqual(rates["to"], "2026-12-05 07:00Z")
-        self.assertEqual([tables[name]["games"] for name in ("on", "off", "religion_off", "duel")], [2, 1, 3, 2])
+        self.assertEqual([tables[name]["games"] for name in ("on", "off", "religion_off", "duel")], [2, 2, 4, 2])
         won = lambda name: {row["level"]: (row["windows"][0]["games"], row["windows"][0]["wins"]) for row in tables[name]["levels"]}
-        # The last day back from T11's newest game: the benchmark's last
+        # The last 2 days back from T11's newest game: the benchmark's last
         # game is inside it, and each T11 game in its own table and row.
         self.assertEqual(won("on")[8], (2, 1))
         self.assertEqual(won("off")[7], (1, 1))
-        self.assertEqual(won("religion_off"), {8: (1, 0), 7: (1, 0), 6: (1, 1)})
+        self.assertEqual(won("religion_off"), {8: (1, 0), 7: (1, 0), 6: (1, 1), 5: (0, 0), 4: (1, 1)})
         self.assertEqual((won("duel")[8], won("duel")[6]), ((1, 0), (1, 1)))
 
     def test_a_table_of_three_players_stands_in_no_table(self):
@@ -1626,10 +1649,10 @@ class Page(unittest.TestCase):
         for gone in ("res-bench-par", "Expected win rate", "beats the Firaxis AI", "Diplomatic victory allowed ·", "Diplomatic victory off ·"):
             self.assertNotIn(gone, PAGE)
         for name, title in (
-            ("on", "6P Continents Online (T7, T11)"),
-            ("off", "6P Continents Online, Diplo Off (T7, T11)"),
-            ("religion_off", "6P Continents Online, Diplo Off, Religion Off (T7, T11)"),
-            ("duel", "2P Pangaea Online, only Domination, Score (T9, T11)"),
+            ("on", "6P Continents Online"),
+            ("off", "6P Continents Online, Diplo Off"),
+            ("religion_off", "6P Continents Online, Diplo Off, Religion Off"),
+            ("duel", "2P Pangaea Online, only Domination, Score"),
         ):
             self.assertIn(f'<h3 class="res-bench-title" id="res-title-rates-{name}">{title} <small id="res-rates-count-{name}"></small></h3>', block)
 
@@ -1787,10 +1810,10 @@ class Page(unittest.TestCase):
         self.assertIn(".res-bench-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }", PAGE)
         self.assertIn("@media (max-width: 859px) { .res-bench-pair { grid-template-columns: minmax(0, 1fr); } }", PAGE)
         for name, title in (
-            ("on", "6P Continents Online (T7, T11)"),
-            ("off", "6P Continents Online, Diplo Off (T7, T11)"),
-            ("religion_off", "6P Continents Online, Diplo Off, Religion Off (T7, T11)"),
-            ("duel", "2P Pangaea Online, only Domination, Score (T9, T11)"),
+            ("on", "6P Continents Online"),
+            ("off", "6P Continents Online, Diplo Off"),
+            ("religion_off", "6P Continents Online, Diplo Off, Religion Off"),
+            ("duel", "2P Pangaea Online, only Domination, Score"),
         ):
             self.assertIn(
                 f'<h3 class="res-bench-title" id="res-title-rates-{name}">{title} <small id="res-rates-count-{name}"></small></h3>', block
@@ -1852,7 +1875,7 @@ class Page(unittest.TestCase):
         # `tournament_games` counts one: every finished game that CIVVIS did
         # not win.
         self.assertIn('Finished benchmark games from the <a href="../../tournaments/">Tournaments</a> page', block)
-        self.assertIn("T9 counts only Online Pangaea duels whose board reports Domination and Score as the only victories.", block)
+        self.assertIn("2P Pangaea counts only Online Pangaea duels whose board reports Domination and Score as the only victories.", block)
         self.assertIn("A win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.", block)
         self.assertIn("A day is 24 hours, counted back from the newest tournament game.", block)
         self.assertEqual(home_rankings.OUTCOMES, ["win", "defeat", "rival_victory", "abandoned", "unfinished"])
