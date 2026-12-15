@@ -305,8 +305,8 @@ impl BoardSettlingCache {
 thread_local! {
     static WALK_MOVE_TABLE: std::cell::RefCell<[Option<WalkMoveTable>; 4]> =
         const { std::cell::RefCell::new([None, None, None, None]) };
-    static BOARD_SETTLING_CACHE: std::cell::RefCell<[Option<BoardSettlingCache>; 2]> =
-        const { std::cell::RefCell::new([None, None]) };
+    static BOARD_SETTLING_CACHE: std::cell::RefCell<[Option<BoardSettlingCache>; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
 }
 
 fn settleable_base_bits_for(g: &Game, tables: &crate::game::MovementTables) -> Arc<TileBits> {
@@ -419,25 +419,66 @@ impl SettlerDecisionCache {
                 let _memo = g.query_memo();
                 let tiles = g.map.tiles.values().as_slice();
                 let tables = g.movement_tables();
-                let territory_access: Vec<bool> = (0..g.players.len())
-                    .map(|owner| {
-                        owner == unit.owner
-                            || g.is_at_war(unit.owner, owner)
-                            || g.has_open_borders(unit.owner, owner)
-                    })
-                    .collect();
+                let unit_owner = unit.owner;
+                let mut access_mask = 0u64;
+                let mut access_overflow: Vec<bool> = Vec::new();
+                let access_fits = g.players.len() <= 64;
+                if access_fits {
+                    for owner in 0..g.players.len() {
+                        if owner == unit_owner
+                            || g.is_at_war(unit_owner, owner)
+                            || g.has_open_borders(unit_owner, owner)
+                        {
+                            access_mask |= 1u64 << owner;
+                        }
+                    }
+                } else {
+                    access_overflow = (0..g.players.len())
+                        .map(|owner| {
+                            owner == unit_owner
+                                || g.is_at_war(unit_owner, owner)
+                                || g.has_open_borders(unit_owner, owner)
+                        })
+                        .collect();
+                }
+                let has_access = |owner: usize| -> bool {
+                    if access_fits {
+                        owner < 64 && (access_mask & (1u64 << owner)) != 0
+                    } else {
+                        access_overflow.get(owner).copied().unwrap_or(false)
+                    }
+                };
+                let mut denied_city_bits = [0u64; 8];
+                let mut foreign_city_bits = [0u64; 8];
+                let mut city_bits_fit = true;
+                for city in g.cities.values() {
+                    let cid = city.id as usize;
+                    if cid >= 512 {
+                        city_bits_fit = false;
+                        break;
+                    }
+                    if !has_access(city.owner) {
+                        denied_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                    }
+                    if city.owner != unit_owner {
+                        foreign_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                    }
+                }
                 let mut seen = TileBits::with_capacity(tiles.len());
                 seen.insert(start_idx);
-                let mut queue = std::collections::VecDeque::new();
+                let mut queue = Vec::with_capacity(256);
+                let mut head = 0usize;
                 for &n_idx in g.map.neighbor_indices(start_idx).as_slice() {
                     let idx = n_idx as usize;
                     let n = tiles[idx].pos;
                     if g.can_pass(uid, start, n) && g.can_stop(uid, n) {
                         seen.insert(idx);
-                        queue.push_back(idx);
+                        queue.push(idx);
                     }
                 }
-                while let Some(cur_idx) = queue.pop_front() {
+                while head < queue.len() {
+                    let cur_idx = queue[head];
+                    head += 1;
                     for &n_idx in g.map.neighbor_indices(cur_idx).as_slice() {
                         let idx = n_idx as usize;
                         if seen.contains(idx) {
@@ -447,20 +488,32 @@ impl SettlerDecisionCache {
                         if !g.class_can_enter_index(tables, class, idx, tile) {
                             continue;
                         }
-                        if tile
-                            .owner_city
-                            .and_then(|cid| g.cities.get(&cid))
-                            .is_some_and(|city| !territory_access[city.owner])
-                        {
-                            continue;
+                        if let Some(cid) = tile.owner_city {
+                            let denied = if city_bits_fit {
+                                let c = cid as usize;
+                                c < 512 && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                            } else {
+                                g.cities
+                                    .get(&cid)
+                                    .is_some_and(|city| !has_access(city.owner))
+                            };
+                            if denied {
+                                continue;
+                            }
                         }
-                        if g.city_at(tile.pos)
-                            .is_some_and(|cid| g.cities[&cid].owner != unit.owner)
-                        {
-                            continue;
+                        if let Some(cid) = g.city_id_at_index(idx) {
+                            let foreign = if city_bits_fit {
+                                let c = cid as usize;
+                                c < 512 && (foreign_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                            } else {
+                                g.cities[&cid].owner != unit_owner
+                            };
+                            if foreign {
+                                continue;
+                            }
                         }
                         seen.insert(idx);
-                        queue.push_back(idx);
+                        queue.push(idx);
                     }
                 }
                 Some(Arc::new(seen))
@@ -1283,16 +1336,30 @@ impl AdvancedAi {
         let mut ranked: Vec<(Pos, f64)> = Vec::new();
         if radius >= 0 && !lazy_full_map {
             if full_flat_scan {
-                for index in settleable_base.iter_except(Some(city_exclusion)) {
-                    if !is_eligible_after_base_and_city_excl(index) {
-                        continue;
-                    }
-                    let pos = tiles[index].pos;
-                    if skip_ranking {
-                        eligible_positions.push(pos);
-                    } else {
-                        let score = prefilter_for_slot(index, pos);
-                        ranked.push((pos, score));
+                let base_words = settleable_base.words();
+                let city_words = city_exclusion.words();
+                let cs_words = city_state_exclusion.words();
+                for (w, &bw) in base_words.iter().enumerate() {
+                    let excl = city_words.get(w).copied().unwrap_or(0)
+                        | cs_words.get(w).copied().unwrap_or(0);
+                    let mut bits = bw & !excl;
+                    let base = w << 6;
+                    while bits != 0 {
+                        let index = base + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let tile = &tiles[index];
+                        if (has_blocked_sites && g.blocked_city_sites.contains(&tile.pos))
+                            || !tile.owner_city.is_none_or(is_own_city)
+                        {
+                            continue;
+                        }
+                        let pos = tile.pos;
+                        if skip_ranking {
+                            eligible_positions.push(pos);
+                        } else {
+                            let score = prefilter_for_slot(index, pos);
+                            ranked.push((pos, score));
+                        }
                     }
                 }
             } else {
@@ -1334,28 +1401,36 @@ impl AdvancedAi {
                         let width = g.map.width;
                         let height = g.map.height;
                         let wraps = g.map.topology == crate::world::Topology::Cylinder;
-                        let slot = g.map.tiles.slot_arc().as_slice();
-                        let row_lo = -from.1;
-                        let row_hi = height - 1 - from.1;
-                        for dq in -radius..=radius {
-                            let lo = (-radius).max(-dq - radius).max(row_lo);
-                            let hi = radius.min(-dq + radius).min(row_hi);
-                            if lo > hi {
-                                continue;
-                            }
-                            let q = from.0 + dq;
-                            for dr in lo..=hi {
-                                let r = from.1 + dr;
-                                let mut col = q + (r >> 1);
-                                if wraps {
+                        let slot = g.map.tiles.slot_slice();
+                        let dr_lo = (-radius).max(-from.1);
+                        let dr_hi = radius.min(height - 1 - from.1);
+                        for dr in dr_lo..=dr_hi {
+                            let r = from.1 + dr;
+                            let row_base = (r * width) as usize;
+                            let dq_lo = (-radius).max(-dr - radius);
+                            let dq_hi = radius.min(-dr + radius);
+                            let col_base = from.0 + (r >> 1);
+                            if col_base + dq_lo >= 0 && col_base + dq_hi < width {
+                                for dq in dq_lo..=dq_hi {
+                                    let index = slot[row_base + (col_base + dq) as usize] as usize;
+                                    mark_eligible(index);
+                                }
+                            } else if wraps {
+                                for dq in dq_lo..=dq_hi {
+                                    let mut col = col_base + dq;
                                     if col < 0 || col >= width {
                                         col = col.rem_euclid(width);
                                     }
-                                } else if col < 0 || col >= width {
-                                    continue;
+                                    let index = slot[row_base + col as usize] as usize;
+                                    mark_eligible(index);
                                 }
-                                let index = slot[(r * width + col) as usize] as usize;
-                                mark_eligible(index);
+                            } else {
+                                let clamped_lo = dq_lo.max(-col_base);
+                                let clamped_hi = dq_hi.min(width - 1 - col_base);
+                                for dq in clamped_lo..=clamped_hi {
+                                    let index = slot[row_base + (col_base + dq) as usize] as usize;
+                                    mark_eligible(index);
+                                }
                             }
                         }
                     } else {
@@ -1484,16 +1559,30 @@ impl AdvancedAi {
             }
         };
         if lazy_full_map {
-            for index in settleable_base.iter_except(Some(city_exclusion)) {
-                if !is_eligible_after_base_and_city_excl(index) {
-                    continue;
-                }
-                if let Some((pos, value, normal)) = score_site(tiles[index].pos) {
-                    if normal {
-                        sites.push((pos, value));
-                        return sites;
-                    } else {
-                        emergency_sites.push((pos, value));
+            let base_words = settleable_base.words();
+            let city_words = city_exclusion.words();
+            let cs_words = city_state_exclusion.words();
+            for (w, &bw) in base_words.iter().enumerate() {
+                let excl =
+                    city_words.get(w).copied().unwrap_or(0) | cs_words.get(w).copied().unwrap_or(0);
+                let mut bits = bw & !excl;
+                let base = w << 6;
+                while bits != 0 {
+                    let index = base + bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let tile = &tiles[index];
+                    if (has_blocked_sites && g.blocked_city_sites.contains(&tile.pos))
+                        || !tile.owner_city.is_none_or(is_own_city)
+                    {
+                        continue;
+                    }
+                    if let Some((pos, value, normal)) = score_site(tile.pos) {
+                        if normal {
+                            sites.push((pos, value));
+                            return sites;
+                        } else {
+                            emergency_sites.push((pos, value));
+                        }
                     }
                 }
             }
