@@ -23,6 +23,7 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
 mod mining_civilizations;
 /// Appeal and national parks. See `game/city/parks.rs`.
@@ -4953,10 +4954,10 @@ impl Game {
     /// world wonders and city sites all have to leave those tiles alone, and
     /// so does every Builder improvement bar the National Park.
     pub fn tile_is_natural_wonder(&self, tile: &crate::world::Tile) -> bool {
-        tile.feature.as_ref().is_some_and(|feature| {
+        tile.feature.is_some_and(|feature| {
             self.rules
                 .features
-                .get(feature.as_str())
+                .get_interned(feature)
                 .is_some_and(|spec| spec.natural_wonder)
         })
     }
