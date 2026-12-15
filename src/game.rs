@@ -3285,7 +3285,7 @@ pub struct RoutingCache {
 /// whether a class can stand on a tile at all. The predicate reads the rules,
 /// the tile, and whether a city stands on it (`Game::city_at`), and nothing
 /// else. So the bits are kept by tile, and a later ask re-reads only the
-/// tiles the grid's write log names since (`TileGrid::writes_since`) and the
+/// tiles the grid's write log names since (`TileGrid::writes_since_state`) and the
 /// tiles whose city changed; when no bit moves, the labels are the same
 /// labels, and when one does, the flood runs again over the kept bits. When
 /// the log cannot say, or the rules are another set, the map is read afresh.
@@ -3293,8 +3293,8 @@ pub struct RoutingCache {
 struct KeptZones {
     class: TraversalClass,
     rules: Arc<Rules>,
-    /// The grid's write chain the bits describe.
-    chain: u64,
+    /// The exact grid state the bits describe, including which branch wrote.
+    state_id: u64,
     /// `CityIndex` slots the bits were read under. Holding the `Arc` keeps
     /// any later city write from reusing it in place (`Arc::make_mut`
     /// copies a shared vector), so the same pointer is the same cities.
@@ -3316,9 +3316,9 @@ impl Clone for RoutingCache {
             paths: Vec::new(),
             reverse_fields: Vec::new(),
             city_owner_key: None,
-            // Exact on a branch by construction: each entry names the write
-            // chain and city slots it was read under, and the branch's grid
-            // shares the history up to that chain.
+            // Exact on a branch by construction: each entry names the grid
+            // state and city slots it was read under. A replacement grid
+            // has to prove it descends from that state before reuse.
             kept: self.kept.clone(),
         }
     }
