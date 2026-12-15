@@ -227,7 +227,12 @@ class TheLeadAtFifty(unittest.TestCase):
 
     def test_the_bands_cover_every_lead_once(self):
         bands = PAGE[PAGE.index("const LEAD_BANDS = "):PAGE.index("const CIVVIS_INK")]
-        self.assertIn('[["2+ behind", -Infinity, -1], ["1 behind", -1, 0], ["Level", 0, 1], ["Ahead", 1, Infinity]]', bands)
+        self.assertIn('[["≥2 behind", -Infinity, -1], ["1 behind", -1, 0], ["Level", 0, 1], ["Ahead", 1, Infinity]]', bands)
+
+    def test_chart_bounds_use_left_side_inequalities(self):
+        self.assertIn('const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["≥4 ahead", 4, Infinity]];', PAGE)
+        self.assertIn('const FAVOR_BANDS = [["Under 4", 0, 4], ["4–5", 4, 6], ["6–7", 6, 8], ["≥8", 8, Infinity]];', PAGE)
+        self.assertIn('const elo = (r) => (r.bound === "upper" ? "≤" : r.bound === "lower" ? "≥" : "") + Math.round(r.elo);', PAGE)
 
     def test_it_counts_games_holding_both_readings_under_the_picks(self):
         script = PAGE[PAGE.index("const gap = () =>"):PAGE.index("// ---- The Statue of Liberty, week by week")]
