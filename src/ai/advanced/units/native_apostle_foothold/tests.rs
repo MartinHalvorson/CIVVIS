@@ -120,3 +120,81 @@ fn native_foothold_needs_charges_observed_pressure_and_a_peaceful_unconverted_ri
         );
     }
 }
+
+#[test]
+fn two_apostles_can_pay_for_one_city_while_keeping_both_last_charges() {
+    let (mut g, ai, uid, local) = board();
+    g.units.get_mut(&uid).unwrap().promotions.clear();
+    let pick = |g: &Game| ai.native_apostle_foothold(g, 0, uid, FAITH, [AWAY, LOCAL]);
+    let rows = FlipRows::observed(&g, &g.cities[&local], FAITH).unwrap();
+    let (add, remove) = AdvancedAi::spreader_strength(&g, uid);
+    assert_eq!(rows.charges(add, remove), 3);
+    assert_eq!(pick(&g), None);
+    let partner = g.spawn_test_unit("apostle", 0, (11, 8));
+    let other = g.units.get_mut(&partner).unwrap();
+    other.religion = Some(FAITH.into());
+    other.hp = 100;
+    other.charges = 3;
+    other.moves_left = 4.0;
+    assert_eq!(pick(&g), Some(1));
+    assert_eq!(FlipRows::observed(&g, &g.cities[&local], FAITH), Some(rows));
+    assert_eq!(g.units[&partner].charges, 3);
+    let mut short = g.clone();
+    short.units.get_mut(&partner).unwrap().charges = 2;
+    let mut hurt = g.clone();
+    hurt.units.get_mut(&partner).unwrap().hp = 60;
+    let mut foreign = g.clone();
+    foreign.units.get_mut(&partner).unwrap().religion = Some("Shinto".into());
+    let mut specialist = g;
+    specialist
+        .units
+        .get_mut(&partner)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("translator"));
+    for b in [short, hurt, foreign, specialist] {
+        assert_eq!(pick(&b), None);
+    }
+}
+
+#[test]
+fn a_missionary_budgets_the_last_charge_before_asking_for_a_partner() {
+    let (mut g, ai, uid, local) = board();
+    let unit = g.units.get_mut(&uid).unwrap();
+    unit.kind = crate::name!("missionary");
+    unit.promotions.clear();
+    Arc::make_mut(&mut g.observed_city_faiths)
+        .get_mut(&local)
+        .unwrap()[2]
+        .pressure = 820.0;
+    let rows = FlipRows::observed(&g, &g.cities[&local], FAITH).unwrap();
+    let (add, remove) = AdvancedAi::spreader_strength(&g, uid);
+    assert_eq!(rows.charges(add, remove), 2);
+    let pick = |g: &Game, id| ai.native_apostle_foothold(g, 0, id, FAITH, [AWAY, LOCAL]);
+    assert_eq!(pick(&g, uid), None);
+    g.units.get_mut(&uid).unwrap().charges = 3;
+    assert_eq!(pick(&g, uid), Some(1));
+    g.units.get_mut(&uid).unwrap().charges = 2;
+
+    let partner = g.spawn_test_unit("missionary", 0, (10, 8));
+    let other = g.units.get_mut(&partner).unwrap();
+    other.religion = Some(FAITH.into());
+    other.hp = 100;
+    other.charges = 2;
+    other.moves_left = 0.0;
+    assert_eq!(pick(&g, uid), None);
+    g.units.get_mut(&partner).unwrap().moves_left = 4.0;
+    assert_eq!(pick(&g, uid), Some(1));
+    assert_eq!(pick(&g, partner), Some(1));
+    let mut covered = g.clone();
+    let third = covered.spawn_test_unit("apostle", 0, (11, 8));
+    let apostle = covered.units.get_mut(&third).unwrap();
+    apostle.hp = 100;
+    apostle.religion = Some(FAITH.into());
+    apostle.charges = 3;
+    apostle.moves_left = 4.0;
+    apostle.promotions.insert(crate::name!("translator"));
+    assert_eq!(pick(&covered, uid), None);
+    g.units.get_mut(&partner).unwrap().owner = 2;
+    assert_eq!(pick(&g, uid), None);
+}
