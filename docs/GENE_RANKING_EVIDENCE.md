@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `adaptive-and-diplomat-monuments` | off (unmeasured) | Opt-in gene `adaptive-and-diplomat-monuments`; see `advanced/adaptive_and_diplomat_monuments.rs`. | 1 \| 1 |
+| `adaptive-early-victory` | off (unmeasured) | Opt-in gene `adaptive-early-victory`. | 1 \| 1 |
 | `amphibious-siege-train-3` | off (unmeasured) | Ocean-scale amphibious siege crossings for inland overseas capitals and owned coastal shores. | 2 \| 3 |
 | `diplomat-budgets-the-congress` | off (unmeasured) | Opt-in gene `diplomat-budgets-the-congress`; see `advanced/diplomat_budgets_the_congress.rs`. | 1 \| 1 |
 | `faith-war-at-match-point-2` | off (unmeasured) | Opt-in gene `faith-war-at-match-point-2`; see `advanced/faith_war_at_match_point_2.rs`. | 1 \| 2 |
