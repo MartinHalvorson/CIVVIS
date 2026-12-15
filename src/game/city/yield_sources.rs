@@ -1272,7 +1272,13 @@ impl Game {
     }
 
     /// What the trade routes `cid` sends pay it.
-    pub(super) fn add_trade_route_yields(&self, cid: u32, city: &City, ys: &mut Yields) {
+    pub(super) fn add_trade_route_yields(
+        &self,
+        cid: u32,
+        city: &City,
+        ys: &mut Yields,
+        precomputed_cs_mask: Option<u16>,
+    ) {
         if self.routes.is_empty() {
             return;
         }
@@ -1311,10 +1317,12 @@ impl Game {
         } else {
             None
         };
-        let cs_mask = self.city_yield_cs_bonus_mask(
-            owner,
-            CS_BONUS_CHINGUETTI | CS_BONUS_HUNZA | CS_BONUS_KUMASI | CS_BONUS_VENICE,
-        );
+        let cs_mask = precomputed_cs_mask.unwrap_or_else(|| {
+            self.city_yield_cs_bonus_mask(
+                owner,
+                CS_BONUS_CHINGUETTI | CS_BONUS_HUNZA | CS_BONUS_KUMASI | CS_BONUS_VENICE,
+            )
+        });
         let mut common_pol: Option<(f64, f64, f64, f64)> =
             fast_trade_pol.map(|p| (p[0], p[1], p[2], p[3]));
         let mut domestic_pol: Option<(f64, f64, f64)> = fast_trade_pol.map(|p| (p[4], p[5], p[6]));
