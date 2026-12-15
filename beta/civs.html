@@ -1314,7 +1314,7 @@
       science100: [[0, 24], [25, 49], [50, 74], [75, null]],
     };
     const FEW = 10;
-    const spanName = ([lo, hi]) => (lo === 0 ? "Never" : hi === 250 ? lo + "+" : lo === 1 ? "\u2264" + hi : lo + "\u2013" + hi);
+    const spanName = ([lo, hi]) => (lo === 0 ? "Never" : hi === 250 ? "\u2265" + lo : lo === 1 ? "\u2264" + hi : lo + "\u2013" + hi);
     if (GAMES || SELF) {
       document.getElementById("civ-filtered").hidden = false;
       shown.push("filtered");
@@ -1450,7 +1450,7 @@
           sub: "Win rate by cities held",
           when: ([lo, hi]) => (hi === null ? lo + " or more cities at turn 50" : lo + (lo === 1 ? " city" : " cities") + " at turn 50"),
           axis: "Cities at turn 50",
-          name: ([lo, hi]) => (hi === null ? lo + "+" : String(lo)),
+          name: ([lo, hi]) => (hi === null ? "\u2265" + lo : String(lo)),
           column: "Cities",
           none: (self) => (self ? "A self-play seat does not record its cities at turn 50." : "No game here has its turn 50 on record."),
         },
@@ -1458,7 +1458,7 @@
           sub: "Win rate by share of the best rival\u2019s science",
           when: ([lo, hi]) => "Science at turn 100 " + (hi === null ? lo + "% or more" : lo === 0 ? "under " + (hi + 1) + "%" : lo + "\u2013" + hi + "%") + " of the best rival\u2019s",
           axis: "Science at turn 100, share of the best rival\u2019s",
-          name: ([lo, hi]) => (hi === null ? lo + "%+" : lo === 0 ? "<" + (hi + 1) + "%" : lo + "\u2013" + hi + "%"),
+          name: ([lo, hi]) => (hi === null ? "\u2265" + lo + "%" : lo === 0 ? "<" + (hi + 1) + "%" : lo + "\u2013" + hi + "%"),
           column: "Share",
           none: (self) => (self ? "A self-play seat does not record its science at turn 100." : "No game here has its turn 100 on record."),
         },
@@ -1471,7 +1471,7 @@
         const spans = SPANS[city].map((span) => {
           const [g, w] = Object.entries(tally).reduce((t, [turn, [tg, tw]]) => {
             const n = Number(turn);
-            // The last span is named "151+": it holds a game played past
+            // The last span is named "≥151": it holds a game played past
             // turn 250 too, at a slower speed.
             return (span[1] === 0 ? n === 0 : n >= span[0] && (span[1] === null || n <= span[1] || span[1] === 250)) ? [t[0] + tg, t[1] + tw] : t;
           }, [0, 0]);

@@ -2147,7 +2147,7 @@
     // week's figure counts only the games that hold it.
     const [CITIES, RIVAL, SCIENCE, INVADED, CAPPED, SHORT] = ["cities50", "rival_cities50", "science100", "invaded", "capped100", "short100"].map(F);
     // Our cities at turn 50 less the most a met rival held: every game once.
-    const LEAD_BANDS = [["2+ behind", -Infinity, -1], ["1 behind", -1, 0], ["Level", 0, 1], ["Ahead", 1, Infinity]];
+    const LEAD_BANDS = [["≥2 behind", -Infinity, -1], ["1 behind", -1, 0], ["Level", 0, 1], ["Ahead", 1, Infinity]];
     const CIVVIS_INK = "#3987e5", RIVAL_INK = "#d95926", AMENITY_INK = "#199e70";
     const svg = (tag, attrs) => {
       const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -2370,9 +2370,9 @@
     // Science seat (the first target) against every other, two hues.
     const SCIENCE_SEAT = 1;
     const SEAT_INKS = [CIVVIS_INK, AMENITY_INK];
-    const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["4+ ahead", 4, Infinity]];
+    const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["≥4 ahead", 4, Infinity]];
     const RACE_WORDS = ["behind the best rival", "level with the best rival", "one to three ahead of the best rival", "four or more ahead of the best rival"];
-    const FAVOR_BANDS = [["Under 4", 0, 4], ["4–5", 4, 6], ["6–7", 6, 8], ["8+", 8, Infinity]];
+    const FAVOR_BANDS = [["Under 4", 0, 4], ["4–5", 4, 6], ["6–7", 6, 8], ["≥8", 8, Infinity]];
     // The funnel is one blue, light to dark: ours to build, started, built.
     const [OFFER_INK, START_INK, BUILT_INK] = ["#b6d5f8", "#6aabf1", "#2370cd"];
     const statue = () => {
@@ -2431,7 +2431,7 @@
       const bySeat = (rs) => [rs.filter((r) => r[VICTORY] === SCIENCE_SEAT), rs.filter((r) => r[VICTORY] !== SCIENCE_SEAT)]
         .map((g) => (g.length ? [100 * g.reduce((a, r) => a + r[WON], 0) / g.length, g.length] : null));
       const raceBands = RACE_BANDS.map(([label, lo, hi], i) => ({ label, words: RACE_WORDS[i], rs: raced.filter((r) => lead(r) >= lo && lead(r) < hi) }));
-      const favorBands = FAVOR_BANDS.map(([label, lo, hi]) => ({ label, words: label.replace("–", " to ").replace("+", " or more").toLowerCase() + " Favor a turn",
+      const favorBands = FAVOR_BANDS.map(([label, lo, hi]) => ({ label, words: label.replace("–", " to ").replace(/^≥(\d+)/, "$1 or more").toLowerCase() + " Favor a turn",
         rs: rows.filter((r) => r[FAVOR150] >= lo && r[FAVOR150] < hi) }));
       for (const b of [...raceBands, ...favorBands]) b.shares = bySeat(b.rs);
       const seatWords = (j) => (j ? "every seat but the Science seat" : "the Science seat");
@@ -4236,7 +4236,7 @@
     };
     const count = (n) => Number(n).toLocaleString("en-US");
     // An entrant that never lost is rated "at least", one that never won "at most".
-    const elo = (r) => (r.bound === "upper" ? "≤" : "") + Math.round(r.elo) + (r.bound === "lower" ? "+" : "");
+    const elo = (r) => (r.bound === "upper" ? "≤" : r.bound === "lower" ? "≥" : "") + Math.round(r.elo);
     const pm = (m) => (m ? "±" + Math.round(m) : "");
     // Two readings of every figure (operator 2026-11-24: "add a second elo
     // for games with diplo off. we should maintain this because diplo on or
@@ -4284,7 +4284,7 @@
       + (days ? " over the last " + days + " days" : "") + ", (n) the games. Our seat is rated as the agent that plays its"
       + " victory lane in the simulator (a Science game is MoonshotMaven’s, a Religious one HolyRoller’s), in the"
       + " simulator’s tables played the same way: a diplo-off game against the agent’s diplo-off rating."
-      + " ≤ is a level we have never lost to in the window: it is at most that."
+      + " ≤ is a level we have never lost to in the window: it is at most that; ≥ is one we have never beaten: it is at least that."
       + " Simulator: the simulator’s Difficulty setting, our stand-in agent playing with that level’s"
       + " handicap, which is what the simulator’s games at that level are played against.";
     document.getElementById("elo-levels").hidden = false;

@@ -1365,6 +1365,139 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn("tileSight().turnVisible", paint)
         self.assertNotIn("const path = () => {", paint)
 
+    def test_lru_canvas_caches_and_temp_surface_zeroing(self):
+        app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
+        fns = "\n".join(
+            function("app.js", name) + "\n}"
+            for name in (
+                "measureCiv6UnitIconBoxes",
+                "lruCanvasGet",
+                "lruCanvasPut",
+                "civ6UnitIconSprite",
+                "worldWonderSupersample",
+                "cacheWorldWonderSprite",
+                "worldWonderOutlinedSprite",
+                "measureCiv6FlagPlates",
+                "civ6UnitFlagPlate",
+                "planetEmpireLabelSprite",
+            )
+        )
+        out = node(
+            "let lean = true; const leanEffects = () => lean;\n"
+            "let DPR = 2, S = 31, cx = {};\n"
+            "const created = [];\n"
+            "const makeCtx = () => ({drawImage(){}, fillRect(){}, clearRect(){}, setTransform(){},\n"
+            "  strokeText(){}, fillText(){}, measureText: s => ({width: s.length * 8}),\n"
+            "  getImageData: (x, y, w, h) => ({data: new Uint8Array(w * h * 4).fill(255)})});\n"
+            "const document = {createElement() { const c = {width: 0, height: 0, getContext: makeCtx}; created.push(c); return c; }};\n"
+            "const CIV6_UNIT_ICON_ATLAS = {naturalWidth: 128, naturalHeight: 128}, CIV6_UNIT_ICON_ATLAS_READY = true;\n"
+            "const CIV6_UNIT_ICON_COLUMNS = 2, CIV6_UNIT_ICON_CELL = 64, CIV6_UNIT_ICON_ALPHA_FLOOR = 16;\n"
+            "const CIV6_UNIT_ICON_INDEX = new Map([['warrior', 0], ['archer', 1]]);\n"
+            "const CIV6_UNIT_ICON_BOXES = new Map(), CIV6_UNIT_ICON_CACHE = new Map();\n"
+            "const CIV6_FLAG_PLATE_ATLAS = {naturalWidth: 64, naturalHeight: 32};\n"
+            "const CIV6_FLAG_PLATE_STYLES = ['base', 'naval'], CIV6_FLAG_PLATE_ALPHA_FLOOR = 16, CIV6_FLAG_PLATE_TOLERANCE = 0.01;\n"
+            "let CIV6_FLAG_PLATE_REACH = 1;\n"
+            "const CIV6_FLAG_PLATE_SHAPES = new Map(), CIV6_FLAG_PLATE_TINTS = new Map();\n"
+            "const civ6FlagPlateShape = s => ({rows: []}), civ6FlagPlateDecimate = p => p, civ6FlagPlateSeat = () => ({});\n"
+            "const WORLD_WONDER_MAX_SUPERSAMPLE = 3, WORLD_WONDER_SPRITE_SIZE = 100, WORLD_WONDER_SPRITE_CENTER = 50;\n"
+            "const WORLD_WONDER_OUTLINE_RADIUS = 2, WORLD_WONDER_KEYLINE_RADIUS = 1;\n"
+            "const WORLD_WONDER_KEYLINE_COLOR = '#000', WORLD_WONDER_OUTLINE_COLOR = '#fc0';\n"
+            "const WORLD_WONDER_SPRITE_PIXEL_BUDGET = 25000, WORLD_WONDER_SPRITE_CACHE = new Map();\n"
+            "let worldWonderSpritePixels = 0;\n"
+            "const PLANET_EMPIRE_LABELS = {sprites: new Map(), spriteDpr: 2};\n"
+            + fns + "\n"
+            "measureCiv6UnitIconBoxes();\n"
+            "const unitSheetZeroed = created.at(-1).width === 0 && created.at(-1).height === 0;\n"
+            "measureCiv6FlagPlates();\n"
+            "const flagSheetZeroed = created.at(-1).width === 0 && created.at(-1).height === 0;\n"
+            "const firstIcon = civ6UnitIconSprite('warrior', '#000000');\n"
+            "for (let i = 1; i <= 105; i++) civ6UnitIconSprite('warrior', '#' + i);\n"
+            "const iconSizeLean = CIV6_UNIT_ICON_CACHE.size;\n"
+            "const firstIconEvictedZeroed = firstIcon.width === 0 && firstIcon.height === 0;\n"
+            "const keepFlag = civ6UnitFlagPlate('base', '#keep');\n"
+            "const evictFlag = civ6UnitFlagPlate('base', '#evict');\n"
+            "civ6UnitFlagPlate('base', '#keep');\n"
+            "for (let i = 0; i < 47; i++) civ6UnitFlagPlate('base', '#f' + i);\n"
+            "const flagSizeLean = CIV6_FLAG_PLATE_TINTS.size;\n"
+            "const keepFlagLive = keepFlag.width === 32, evictFlagZeroed = evictFlag.width === 0 && evictFlag.height === 0;\n"
+            "const firstLabel = planetEmpireLabelSprite('ROME', '#fff', 12);\n"
+            "for (let i = 0; i < 125; i++) planetEmpireLabelSprite('CIV' + i, '#fff', 12);\n"
+            "const labelSizeLean = PLANET_EMPIRE_LABELS.sprites.size;\n"
+            "const firstLabelZeroed = firstLabel.canvas.width === 0 && firstLabel.canvas.height === 0;\n"
+            "const surviving = [...PLANET_EMPIRE_LABELS.sprites.values()];\n"
+            "DPR = 3; planetEmpireLabelSprite('NEW', '#fff', 12);\n"
+            "const dprClearedAll = surviving.every(s => s.canvas.width === 0 && s.canvas.height === 0);\n"
+            "const ssLean = worldWonderSupersample(3);\n"
+            "lean = false; const ssFull = worldWonderSupersample(3);\n"
+            "created.length = 0;\n"
+            "const w1 = worldWonderOutlinedSprite('pyramids', () => {}, {}, 1, 1);\n"
+            "const tempCanvasesZeroed = created.filter(c => c !== w1).every(c => c.width === 0 && c.height === 0);\n"
+            "const w2 = worldWonderOutlinedSprite('colossus', () => {}, {}, 1, 1);\n"
+            "const w3 = worldWonderOutlinedSprite('oracle', () => {}, {}, 1, 1);\n"
+            "const wonderEvictedZeroed = w1.width === 0 && w1.height === 0 && w2.width === 100 && w3.width === 100;\n"
+            "console.log(JSON.stringify({unitSheetZeroed, flagSheetZeroed, iconSizeLean, firstIconEvictedZeroed,\n"
+            "  flagSizeLean, keepFlagLive, evictFlagZeroed, labelSizeLean, firstLabelZeroed, dprClearedAll,\n"
+            "  ssLean, ssFull, tempCanvasesZeroed, wonderEvictedZeroed}));\n"
+        )
+        self.assertTrue(out["unitSheetZeroed"])
+        self.assertTrue(out["flagSheetZeroed"])
+        self.assertEqual(out["iconSizeLean"], 96)
+        self.assertTrue(out["firstIconEvictedZeroed"])
+        self.assertEqual(out["flagSizeLean"], 48)
+        self.assertTrue(out["keepFlagLive"])
+        self.assertTrue(out["evictFlagZeroed"])
+        self.assertEqual(out["labelSizeLean"], 120)
+        self.assertTrue(out["firstLabelZeroed"])
+        self.assertTrue(out["dprClearedAll"])
+        self.assertEqual(out["ssLean"], 2)
+        self.assertEqual(out["ssFull"], 3)
+        self.assertTrue(out["tempCanvasesZeroed"])
+        self.assertTrue(out["wonderEvictedZeroed"])
+        self.assertNotIn("UNPACK_SKIP_PIXELS", app_src)
+
+    def test_planet_empire_label_layer_skip_and_ocean_stops(self):
+        app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
+        stops_block = app_src[
+            app_src.index("const PLANET_GPU_OCEAN_STOPS"):
+            app_src.index("function drawPlanetGpuMap(")
+        ]
+        out = node(
+            "let lean = true; const leanEffects = () => lean;\n"
+            "const DPR = 1, PLANET_CITY_STATE_NAME_SCALE = 0.85, PLANET_EMPIRE_LABEL_MIN_RADIUS = 50;\n"
+            "const PLANET_EMPIRE_LABELS = {settling: true};\n"
+            "const PARCH_SPHERE = ['#112233', '#445566', '#778899', '#aabbcc'];\n"
+            "const rgbOf = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];\n"
+            "let labelCreates = 0, labelDraws = 0;\n"
+            "const cv = {width: 1200, height: 800, after() {}};\n"
+            "const document = {createElement() { labelCreates++; return {width: 0, height: 0, style: {}, setAttribute() {},\n"
+            "  getContext: () => ({setTransform() {}, clearRect() {}})}; }};\n"
+            "const PLANET_GPU = {canvas: {style: {cssText: 'x', display: 'block'}}, labels: null};\n"
+            "const cam = {scale: 1.5}, state = {view_player: null};\n"
+            "const tileSight = () => ({turnVisible: new Set()});\n"
+            "const drawPlanetEmpireLabels = () => { labelDraws++; };\n"
+            + function("app.js", "planetGpuHide") + "\n}\n"
+            + function("app.js", "paintPlanetEmpireLabelLayer") + "\n}\n"
+            + stops_block + "\n"
+            "paintPlanetEmpireLabelLayer({}, 200, 100, 100);\n"
+            "const skippedZoomIn = labelCreates === 0 && !PLANET_GPU.labels && !PLANET_EMPIRE_LABELS.settling;\n"
+            "cam.scale = 0.4; paintPlanetEmpireLabelLayer({}, 30, 100, 100);\n"
+            "const skippedSmallRadius = labelCreates === 0;\n"
+            "paintPlanetEmpireLabelLayer({}, 200, 100, 100);\n"
+            "const createdOnOverview = labelCreates === 1 && labelDraws === 1 && PLANET_GPU.labels.canvas.width === 1200;\n"
+            "cam.scale = 1.5; paintPlanetEmpireLabelLayer({}, 200, 100, 100);\n"
+            "const shrunkOnZoomIn = PLANET_GPU.labels.canvas.style.display === 'none' && PLANET_GPU.labels.canvas.width === 1 && PLANET_GPU.labels.canvas.height === 1;\n"
+            "cam.scale = 0.4; paintPlanetEmpireLabelLayer({}, 200, 100, 100);\n"
+            "planetGpuHide();\n"
+            "const shrunkOnHide = PLANET_GPU.labels.canvas.style.display === 'none' && PLANET_GPU.labels.canvas.width === 1;\n"
+            "const s1 = planetGpuOceanStops(true), s2 = planetGpuOceanStops(true);\n"
+            "const p1 = planetGpuOceanStops(false), p2 = planetGpuOceanStops(false);\n"
+            "console.log(JSON.stringify({skippedZoomIn, skippedSmallRadius, createdOnOverview, shrunkOnZoomIn, shrunkOnHide,\n"
+            "  specSame: s1 === s2 && s1 instanceof Float32Array && s1.length === 12,\n"
+            "  parchSame: p1 === p2 && p1 instanceof Float32Array && p1.length === 12 && Math.abs(p1[0] - 0x11/255) < 1e-6}));\n"
+        )
+        for k, v in out.items():
+            self.assertTrue(v, k)
+
 
 if __name__ == "__main__":
     unittest.main()
