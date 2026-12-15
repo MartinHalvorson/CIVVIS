@@ -35,62 +35,258 @@ enum SettlerSiteGround {
 /// One Settler's walk flood ([`AdvancedAi::settle_sooner_walk_flood`]):
 /// movement points to every tile the walk reached, kept by tile-grid slot.
 ///
-/// The flood reads and writes one tile at a time, and a hashed table cost
-/// most of what the flood itself did not. A slot is an index. A tile the grid
-/// holds outside its own rectangle has no slot (no map the game builds has
-/// one), so it is kept by position beside the slots.
+/// Standard rulesets have small integer movement costs (`<= 15` per step), so
+/// floods run Dial's 16-ring integer Dijkstra over L1-resident `u16` costs
+/// (`u16::MAX` = unreached) and share immutable `Arc<[u16]>` results across
+/// repeat queries on the same board. Non-integral custom rules or paths
+/// approaching `u16::MAX` fall back to the exact `f64` heap path.
+enum WalkCostData {
+    Int(Arc<[u16]>),
+    Float {
+        by_slot: Vec<f64>,
+        unslotted: crate::fast_map::FastMap<Pos, f64>,
+        /// Every tile reached, in the order it was first reached.
+        reached: Vec<Pos>,
+    },
+}
+
 pub(super) struct WalkCosts {
-    by_slot: Vec<f64>,
-    unslotted: crate::fast_map::FastMap<Pos, f64>,
-    /// Every tile reached, in the order it was first reached.
-    reached: Vec<Pos>,
+    data: WalkCostData,
 }
 
 impl WalkCosts {
-    fn new(g: &Game) -> WalkCosts {
+    fn new_float(g: &Game) -> WalkCosts {
         WalkCosts {
-            by_slot: vec![f64::NAN; g.map.tiles.len()],
-            unslotted: Default::default(),
-            reached: Vec::new(),
+            data: WalkCostData::Float {
+                by_slot: vec![f64::NAN; g.map.tiles.len()],
+                unslotted: Default::default(),
+                reached: Vec::new(),
+            },
+        }
+    }
+
+    fn from_int(slots: Arc<[u16]>) -> WalkCosts {
+        WalkCosts {
+            data: WalkCostData::Int(slots),
         }
     }
 
     /// The walk's movement points to `pos`; `None` where it did not reach.
+    #[inline]
     pub(super) fn get(&self, g: &Game, pos: Pos) -> Option<f64> {
-        match g.map.tiles.index_of(pos) {
-            Some(slot) => self
-                .by_slot
-                .get(slot)
-                .copied()
-                .filter(|cost| !cost.is_nan()),
-            None => self.unslotted.get(&pos).copied(),
+        match &self.data {
+            WalkCostData::Int(by_slot) => g
+                .map
+                .tiles
+                .index_of(pos)
+                .and_then(|slot| by_slot.get(slot).copied())
+                .filter(|&cost| cost != u16::MAX)
+                .map(f64::from),
+            WalkCostData::Float {
+                by_slot, unslotted, ..
+            } => match g.map.tiles.index_of(pos) {
+                Some(slot) => by_slot.get(slot).copied().filter(|cost| !cost.is_nan()),
+                None => unslotted.get(&pos).copied(),
+            },
         }
     }
 
-    fn set(&mut self, g: &Game, pos: Pos, cost: f64) {
+    fn set_float(&mut self, g: &Game, pos: Pos, cost: f64) {
+        let WalkCostData::Float {
+            by_slot,
+            unslotted,
+            reached,
+        } = &mut self.data
+        else {
+            unreachable!("set_float called on Int WalkCosts");
+        };
         let first = match g.map.tiles.index_of(pos) {
             Some(slot) => {
-                if slot >= self.by_slot.len() {
-                    self.by_slot.resize(slot + 1, f64::NAN);
+                if slot >= by_slot.len() {
+                    by_slot.resize(slot + 1, f64::NAN);
                 }
-                let was_unset = self.by_slot[slot].is_nan();
-                self.by_slot[slot] = cost;
+                let was_unset = by_slot[slot].is_nan();
+                by_slot[slot] = cost;
                 was_unset
             }
-            None => self.unslotted.insert(pos, cost).is_none(),
+            None => unslotted.insert(pos, cost).is_none(),
         };
         if first {
-            self.reached.push(pos);
+            reached.push(pos);
         }
     }
 
     /// Every reached tile and its cost, by position.
     fn ordered(&self, g: &Game) -> BTreeMap<Pos, f64> {
-        self.reached
-            .iter()
-            .map(|pos| (*pos, self.get(g, *pos).expect("a reached tile has a cost")))
-            .collect()
+        match &self.data {
+            WalkCostData::Int(by_slot) => {
+                let tiles = g.map.tiles.values().as_slice();
+                by_slot
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, &cost)| cost != u16::MAX)
+                    .map(|(idx, &cost)| (tiles[idx].pos, f64::from(cost)))
+                    .collect()
+            }
+            WalkCostData::Float { reached, .. } => reached
+                .iter()
+                .map(|pos| (*pos, self.get(g, *pos).expect("a reached tile has a cost")))
+                .collect(),
+        }
     }
+}
+
+/// Precomputed integer step-cost table for Dial's 16-ring walk flood.
+struct WalkMoveTable {
+    rules: Arc<crate::rules::Rules>,
+    all_int: bool,
+    terrain_step: Vec<u16>,
+    feature_step: Vec<u16>,
+}
+
+impl WalkMoveTable {
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let mut all_int = true;
+        let mut max_t_id = 0usize;
+        let mut max_t_step = 0u16;
+        for (&name, spec) in &rules.terrains {
+            max_t_id = max_t_id.max(name.id() as usize);
+            let c = spec.move_cost;
+            if !c.is_finite() || !(0.0..=10.0).contains(&c) || f64::from(c as u16) != c {
+                all_int = false;
+            } else {
+                max_t_step = max_t_step.max(c as u16);
+            }
+        }
+        let mut max_f_id = 0usize;
+        let mut max_f_step = 0u16;
+        for (&name, spec) in &rules.features {
+            max_f_id = max_f_id.max(name.id() as usize);
+            let c = spec.move_cost;
+            if !c.is_finite() || !(0.0..=10.0).contains(&c) || f64::from(c as u16) != c {
+                all_int = false;
+            } else {
+                max_f_step = max_f_step.max(c as u16);
+            }
+        }
+        // Maximum single step = terrain + hills (1) + feature + river (2) must fit in ring 16 (<= 15).
+        if max_t_step.saturating_add(max_f_step).saturating_add(3) > 15 {
+            all_int = false;
+        }
+        let mut terrain_step = vec![1u16; max_t_id + 1];
+        let mut feature_step = vec![0u16; max_f_id + 1];
+        if all_int {
+            for (&name, spec) in &rules.terrains {
+                terrain_step[name.id() as usize] = spec.move_cost as u16;
+            }
+            for (&name, spec) in &rules.features {
+                feature_step[name.id() as usize] = spec.move_cost as u16;
+            }
+        }
+        Self {
+            rules: Arc::clone(rules),
+            all_int,
+            terrain_step,
+            feature_step,
+        }
+    }
+}
+
+/// Per-board TLS cache shared by settle site scans and walk floods.
+/// Holds a single `TileGrid` handle (`shares_tiles_with` is ABA-proof) so
+/// every repeat scan or walk flood on the same unchanged board reuses its
+/// `settleable_base` bitset and `Arc<[u16]>` walk-flood results.
+struct CachedWalkFlood {
+    start: Pos,
+    class: crate::game::TraversalClass,
+    radius: i32,
+    city_stamp: u64,
+    slots: Arc<[u16]>,
+}
+
+struct BoardSettlingCache {
+    rules: Arc<crate::rules::Rules>,
+    grid: crate::world::TileGrid,
+    width: i32,
+    height: i32,
+    topology: crate::world::Topology,
+    has_sphere: bool,
+    settleable_base: Option<Arc<TileBits>>,
+    walk_floods: Vec<CachedWalkFlood>,
+}
+
+impl BoardSettlingCache {
+    #[inline]
+    fn matches(&self, g: &Game) -> bool {
+        Arc::ptr_eq(&self.rules, &g.rules)
+            && self.grid.shares_tiles_with(&g.map.tiles)
+            && self.width == g.map.width
+            && self.height == g.map.height
+            && self.topology == g.map.topology
+            && self.has_sphere == g.map.sphere().is_some()
+    }
+
+    fn reset(&mut self, g: &Game) {
+        self.rules = Arc::clone(&g.rules);
+        self.grid = g.map.tiles.clone();
+        self.width = g.map.width;
+        self.height = g.map.height;
+        self.topology = g.map.topology;
+        self.has_sphere = g.map.sphere().is_some();
+        self.settleable_base = None;
+        self.walk_floods.clear();
+    }
+
+    fn new(g: &Game) -> Self {
+        Self {
+            rules: Arc::clone(&g.rules),
+            grid: g.map.tiles.clone(),
+            width: g.map.width,
+            height: g.map.height,
+            topology: g.map.topology,
+            has_sphere: g.map.sphere().is_some(),
+            settleable_base: None,
+            walk_floods: Vec::new(),
+        }
+    }
+}
+
+thread_local! {
+    static WALK_MOVE_TABLE: std::cell::RefCell<Option<WalkMoveTable>> =
+        const { std::cell::RefCell::new(None) };
+    static BOARD_SETTLING_CACHE: std::cell::RefCell<Option<BoardSettlingCache>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn settleable_base_bits_for(g: &Game, tables: &crate::game::MovementTables) -> Arc<TileBits> {
+    BOARD_SETTLING_CACHE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let entry = match guard.as_mut() {
+            Some(existing) => {
+                if !existing.matches(g) {
+                    existing.reset(g);
+                }
+                existing
+            }
+            None => guard.insert(BoardSettlingCache::new(g)),
+        };
+        if let Some(bits) = entry.settleable_base.as_ref() {
+            return Arc::clone(bits);
+        }
+        let tiles = g.map.tiles.values().as_slice();
+        let mut bits = TileBits::with_capacity(tiles.len());
+        for (index, tile) in tiles.iter().enumerate() {
+            if !tables.is_water(tile)
+                && g.rules.is_passable(tile)
+                && (tile.feature.is_none() || !g.tile_is_natural_wonder(tile))
+            {
+                bits.insert(index);
+            }
+        }
+        let built = Arc::new(bits);
+        entry.settleable_base = Some(Arc::clone(&built));
+        built
+    })
 }
 
 type ScannedSettleSites = crate::fast_map::FastMap<(i32, Option<usize>), Vec<(Pos, f64)>>;
@@ -937,20 +1133,44 @@ impl AdvancedAi {
         // allocate or quicksort a full `wdisk` vector.
         let tiles = g.map.tiles.values().as_slice();
         let tables = g.movement_tables();
+        let settleable_base = settleable_base_bits_for(g, tables);
         let has_blocked_sites = !g.blocked_city_sites.is_empty();
-        let is_eligible_index = |index: usize| -> bool {
-            if city_exclusion.contains(index) || city_state_exclusion.contains(index) {
+        // Stack-collect `pid`'s own city ids for fast register-level checks
+        // instead of a BTreeMap `g.cities.get(&cid)` per owned plot.
+        let mut own_cids_stack = [0u32; 32];
+        let mut own_cids_len = 0usize;
+        let mut own_cids_overflow = false;
+        for city in g.cities.values() {
+            if city.owner == pid {
+                if own_cids_len < own_cids_stack.len() {
+                    own_cids_stack[own_cids_len] = city.id;
+                    own_cids_len += 1;
+                } else {
+                    own_cids_overflow = true;
+                    break;
+                }
+            }
+        }
+        let own_cids = &own_cids_stack[..own_cids_len];
+        let is_own_city = |cid: u32| -> bool {
+            if !own_cids_overflow {
+                own_cids.contains(&cid)
+            } else {
+                g.cities.get(&cid).is_some_and(|city| city.owner == pid)
+            }
+        };
+        let is_eligible_after_base_and_city_excl = |index: usize| -> bool {
+            if city_state_exclusion.contains(index) {
                 return false;
             }
             let tile = &tiles[index];
             (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
-                && !tables.is_water(tile)
-                && g.rules.is_passable(tile)
-                && (tile.feature.is_none() || !g.tile_is_natural_wonder(tile))
-                && tile.owner_city.is_none_or(|cid| {
-                    // A tile can name a city absent from the current table.
-                    g.cities.get(&cid).is_some_and(|city| city.owner == pid)
-                })
+                && tile.owner_city.is_none_or(is_own_city)
+        };
+        let is_eligible_index = |index: usize| -> bool {
+            settleable_base.contains(index)
+                && !city_exclusion.contains(index)
+                && is_eligible_after_base_and_city_excl(index)
         };
         let full_flat_scan = g.map.sphere().is_none()
             && radius >= g.map.width.saturating_add(g.map.height)
@@ -1022,11 +1242,11 @@ impl AdvancedAi {
         let mut ranked: Vec<(Pos, f64)> = Vec::new();
         if radius >= 0 && !lazy_full_map {
             if full_flat_scan {
-                for (index, tile) in tiles.iter().enumerate() {
-                    if !is_eligible_index(index) {
+                for index in settleable_base.iter_except(Some(city_exclusion)) {
+                    if !is_eligible_after_base_and_city_excl(index) {
                         continue;
                     }
-                    let pos = tile.pos;
+                    let pos = tiles[index].pos;
                     if skip_ranking {
                         eligible_positions.push(pos);
                     } else {
@@ -1223,11 +1443,11 @@ impl AdvancedAi {
             }
         };
         if lazy_full_map {
-            for (index, tile) in tiles.iter().enumerate() {
-                if !is_eligible_index(index) {
+            for index in settleable_base.iter_except(Some(city_exclusion)) {
+                if !is_eligible_after_base_and_city_excl(index) {
                     continue;
                 }
-                if let Some((pos, value, normal)) = score_site(tile.pos) {
+                if let Some((pos, value, normal)) = score_site(tiles[index].pos) {
                     if normal {
                         sites.push((pos, value));
                         return sites;
@@ -1845,23 +2065,222 @@ impl AdvancedAi {
     /// up: the costs stay on the tile grid, read by position, and no ordered
     /// map is built.
     pub(super) fn settle_sooner_walk_flood(g: &Game, uid: u32, radius: i32) -> WalkCosts {
-        let mut best = WalkCosts::new(g);
         let Some(unit) = g.units.get(&uid) else {
-            return best;
+            return WalkCosts::new_float(g);
         };
         let start = unit.pos;
         // `unit_can_traverse`, with the unit's half read once for the flood
         // rather than once per neighbour (see `Game::unit_traversal`).
         let class = g.unit_traversal(uid);
-        // The heap, not the table, decides the order tiles are settled in.
-        best.set(g, start, 0.0);
         let Some(class) = class else {
+            let mut best = WalkCosts::new_float(g);
+            best.set_float(g, start, 0.0);
             return best;
         };
-        // (cost, pos) min-heap keyed on the cost in thousandths so it orders;
-        // `Pos` breaks ties deterministically.
-        let key = |cost: f64| (cost * 1000.0).round() as i64;
         if let Some(start_idx) = g.map.tiles.index_of(start) {
+            let unbounded_radius =
+                g.map.sphere().is_none() && radius >= g.map.width.saturating_add(g.map.height);
+            let effective_radius = if unbounded_radius { i32::MAX } else { radius };
+            let city_stamp = g.cities.location_stamp();
+
+            let use_int = WALK_MOVE_TABLE.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                if guard
+                    .as_ref()
+                    .is_none_or(|t| !Arc::ptr_eq(&t.rules, &g.rules))
+                {
+                    *guard = Some(WalkMoveTable::build(&g.rules));
+                }
+                guard.as_ref().unwrap().all_int
+            });
+
+            if use_int {
+                let cached = BOARD_SETTLING_CACHE.with(|cell| {
+                    let mut guard = cell.borrow_mut();
+                    let entry = match guard.as_mut() {
+                        Some(existing) => {
+                            if !existing.matches(g) {
+                                existing.reset(g);
+                            }
+                            existing
+                        }
+                        None => guard.insert(BoardSettlingCache::new(g)),
+                    };
+                    entry.walk_floods.iter().find_map(|entry| {
+                        (entry.start == start
+                            && entry.class == class
+                            && entry.radius == effective_radius
+                            && entry.city_stamp == city_stamp)
+                            .then(|| Arc::clone(&entry.slots))
+                    })
+                });
+                if let Some(slots) = cached {
+                    return WalkCosts::from_int(slots);
+                }
+
+                struct DialFloodScratch {
+                    dist: Vec<u16>,
+                    buckets: [Vec<u32>; 16],
+                    rejected: Vec<u32>,
+                    gen: u32,
+                }
+                thread_local! {
+                    static DIAL_FLOOD_SCRATCH: std::cell::RefCell<DialFloodScratch> =
+                        const {
+                            std::cell::RefCell::new(DialFloodScratch {
+                                dist: Vec::new(),
+                                buckets: [
+                                    Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                                    Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                                    Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                                    Vec::new(), Vec::new(), Vec::new(), Vec::new(),
+                                ],
+                                rejected: Vec::new(),
+                                gen: 0,
+                            })
+                        };
+                }
+                let tiles = g.map.tiles.values().as_slice();
+                let n = tiles.len();
+                let tables = g.movement_tables();
+                let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+                let result: Option<Arc<[u16]>> = WALK_MOVE_TABLE.with(|tcell| {
+                    let tguard = tcell.borrow();
+                    let move_table = tguard.as_ref().unwrap();
+                    let terrain_step = move_table.terrain_step.as_slice();
+                    let feature_step = move_table.feature_step.as_slice();
+                    DIAL_FLOOD_SCRATCH.with(|scell| {
+                        let mut scratch = scell.borrow_mut();
+                        if scratch.dist.len() != n {
+                            scratch.dist.resize(n, u16::MAX);
+                        }
+                        scratch.dist.fill(u16::MAX);
+                        for b in &mut scratch.buckets {
+                            b.clear();
+                        }
+                        scratch.gen = scratch.gen.wrapping_add(1);
+                        if scratch.gen == 0 {
+                            scratch.rejected.fill(0);
+                            scratch.gen = 1;
+                        }
+                        if scratch.rejected.len() < n {
+                            scratch.rejected.resize(n, 0);
+                        }
+                        let gen = scratch.gen;
+                        scratch.dist[start_idx] = 0;
+                        scratch.buckets[0].push(start_idx as u32);
+                        let mut queued = 1usize;
+                        let mut cur_d: u16 = 0;
+                        let mut overflow = false;
+                        'dial: while queued > 0 {
+                            while scratch.buckets[(cur_d & 15) as usize].is_empty() {
+                                cur_d = cur_d.wrapping_add(1);
+                            }
+                            let slot = (cur_d & 15) as usize;
+                            while let Some(cur_idx_u32) = scratch.buckets[slot].pop() {
+                                queued -= 1;
+                                let cur_idx = cur_idx_u32 as usize;
+                                if scratch.dist[cur_idx] < cur_d {
+                                    continue;
+                                }
+                                let cur_tile = &tiles[cur_idx];
+                                let cur = cur_tile.pos;
+                                let cur_is_river_land = cur_tile.river_edges != [false; 6]
+                                    && !tables.is_water(cur_tile);
+                                for &next_idx in g.map.neighbor_indices(cur_idx).as_slice() {
+                                    let next_idx_u = next_idx as usize;
+                                    let known = scratch.dist[next_idx_u];
+                                    if known <= cur_d {
+                                        continue;
+                                    }
+                                    let next_tile = &tiles[next_idx_u];
+                                    if known == u16::MAX {
+                                        if scratch.rejected[next_idx_u] == gen {
+                                            continue;
+                                        }
+                                        if (!unbounded_radius
+                                            && flat_dist.dist(g, start, next_tile.pos) > radius)
+                                            || !g.class_can_enter_index(
+                                                tables, class, next_idx_u, next_tile,
+                                            )
+                                        {
+                                            scratch.rejected[next_idx_u] = gen;
+                                            continue;
+                                        }
+                                    }
+                                    let tid = next_tile.terrain.id() as usize;
+                                    let mut step = if tid < terrain_step.len() {
+                                        terrain_step[tid]
+                                    } else {
+                                        overflow = true;
+                                        break 'dial;
+                                    };
+                                    if next_tile.hills {
+                                        step += 1;
+                                    }
+                                    if let Some(f) = next_tile.feature {
+                                        let fid = f.id() as usize;
+                                        if fid < feature_step.len() {
+                                            step += feature_step[fid];
+                                        } else {
+                                            overflow = true;
+                                            break 'dial;
+                                        }
+                                    }
+                                    if cur_is_river_land
+                                        && !tables.is_water(next_tile)
+                                        && g.map
+                                            .direction_to(cur, next_tile.pos)
+                                            .is_some_and(|d| cur_tile.river_edges[d])
+                                    {
+                                        step += 2;
+                                    }
+                                    let total = cur_d.saturating_add(step);
+                                    if total >= u16::MAX - 16 {
+                                        overflow = true;
+                                        break 'dial;
+                                    }
+                                    if total < known {
+                                        scratch.dist[next_idx_u] = total;
+                                        scratch.buckets[(total & 15) as usize].push(next_idx);
+                                        queued += 1;
+                                    }
+                                }
+                            }
+                        }
+                        if overflow {
+                            None
+                        } else {
+                            Some(Arc::<[u16]>::from(scratch.dist.as_slice()))
+                        }
+                    })
+                });
+                if let Some(slots) = result {
+                    BOARD_SETTLING_CACHE.with(|cell| {
+                        let mut guard = cell.borrow_mut();
+                        if let Some(entry) = guard.as_mut() {
+                            if entry.matches(g) {
+                                if entry.walk_floods.len() >= 16 {
+                                    entry.walk_floods.remove(0);
+                                }
+                                entry.walk_floods.push(CachedWalkFlood {
+                                    start,
+                                    class,
+                                    radius: effective_radius,
+                                    city_stamp,
+                                    slots: Arc::clone(&slots),
+                                });
+                            }
+                        }
+                    });
+                    return WalkCosts::from_int(slots);
+                }
+            }
+
+            // Exact floating-point fallback for custom fractional rules or huge costs.
+            let mut best = WalkCosts::new_float(g);
+            best.set_float(g, start, 0.0);
+            let key = |cost: f64| (cost * 1000.0).round() as i64;
             struct WalkFloodScratch {
                 frontier: std::collections::BinaryHeap<std::cmp::Reverse<(i64, Pos, u32)>>,
                 rejected: Vec<u32>,
@@ -1880,8 +2299,12 @@ impl AdvancedAi {
             let tiles = g.map.tiles.values().as_slice();
             let tables = g.movement_tables();
             let flat_dist = super::settlement_value::FlatDist::of(&g.map);
-            let unbounded_radius =
-                g.map.sphere().is_none() && radius >= g.map.width.saturating_add(g.map.height);
+            let WalkCostData::Float {
+                by_slot, reached, ..
+            } = &mut best.data
+            else {
+                unreachable!()
+            };
             WALK_FLOOD_SCRATCH.with(|cell| {
                 let mut scratch = cell.borrow_mut();
                 scratch.frontier.clear();
@@ -1900,7 +2323,7 @@ impl AdvancedAi {
                 while let Some(std::cmp::Reverse((cost_key, cur, cur_idx))) = scratch.frontier.pop()
                 {
                     let cur_idx = cur_idx as usize;
-                    let cost = best.by_slot[cur_idx];
+                    let cost = by_slot[cur_idx];
                     if key(cost) < cost_key {
                         continue;
                     }
@@ -1909,9 +2332,7 @@ impl AdvancedAi {
                         cur_tile.river_edges != [false; 6] && !tables.is_water(cur_tile);
                     for &next_idx in g.map.neighbor_indices(cur_idx).as_slice() {
                         let next_idx_u = next_idx as usize;
-                        let known = best.by_slot[next_idx_u];
-                        // `step_cost` is always non-negative, so a tile already
-                        // reached at `known <= cost` can never be improved via `cur`.
+                        let known = by_slot[next_idx_u];
                         if known <= cost {
                             continue;
                         }
@@ -1940,9 +2361,9 @@ impl AdvancedAi {
                         let total = cost + step;
                         if known.is_nan() || total < known {
                             if known.is_nan() {
-                                best.reached.push(next);
+                                reached.push(next);
                             }
-                            best.by_slot[next_idx_u] = total;
+                            by_slot[next_idx_u] = total;
                             scratch
                                 .frontier
                                 .push(std::cmp::Reverse((key(total), next, next_idx)));
@@ -1952,6 +2373,9 @@ impl AdvancedAi {
             });
             return best;
         }
+        let mut best = WalkCosts::new_float(g);
+        best.set_float(g, start, 0.0);
+        let key = |cost: f64| (cost * 1000.0).round() as i64;
         let mut frontier = std::collections::BinaryHeap::new();
         frontier.push(std::cmp::Reverse((key(0.0), start)));
         while let Some(std::cmp::Reverse((cost_key, cur))) = frontier.pop() {
@@ -1965,7 +2389,7 @@ impl AdvancedAi {
                 }
                 let total = cost + g.step_cost(cur, next);
                 if best.get(g, next).is_none_or(|known| total < known) {
-                    best.set(g, next, total);
+                    best.set_float(g, next, total);
                     frontier.push(std::cmp::Reverse((key(total), next)));
                 }
             }

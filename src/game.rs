@@ -7139,7 +7139,7 @@ pub fn is_agent_note(key: &str) -> bool {
 /// before.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Counters {
-    rules: BTreeMap<String, i64>,
+    rules: Arc<BTreeMap<String, i64>>,
     notes: Arc<BTreeMap<String, i64>>,
 }
 
@@ -7156,7 +7156,7 @@ impl Counters {
         if is_agent_note(key) {
             Arc::make_mut(&mut self.notes)
         } else {
-            &mut self.rules
+            Arc::make_mut(&mut self.rules)
         }
     }
 
@@ -7184,7 +7184,7 @@ impl Counters {
         if is_agent_note(&key) {
             Arc::make_mut(&mut self.notes).entry(key)
         } else {
-            self.rules.entry(key)
+            Arc::make_mut(&mut self.rules).entry(key)
         }
     }
 
@@ -9180,6 +9180,16 @@ pub struct HostMirror {
     /// sent). Set by the seat each spy pass; native games have no host
     /// targets, so it changes nothing there.
     pub spy_targets_read_the_host: bool,
+    /// The seats whose World Congress ballots the live host moves onto the
+    /// side the other cast votes carry before the session resolves
+    /// (`CivvisWcJoinCast` / `DvJoinCast` in `CivvisControlAgent.lua`, armed
+    /// live since 2026-12-05). Live, the rivals vote before our seat and the
+    /// host reads their selections off `GetReview`; a native game resolves
+    /// the session itself, so the self-play harness names the seats our
+    /// strategies play and [`Game::join_the_cast`] does the same move at
+    /// resolution. Empty everywhere else: nothing changes. Not carried in a
+    /// save.
+    pub congress_host_joiners: BTreeSet<usize>,
     /// Sites a HOST ruleset forbids for a reason CIVVIS's own rules cannot see.
     ///
     /// ★★★★ Empty in an ordinary game, and load-bearing when CIVVIS is driving a
@@ -10579,6 +10589,7 @@ impl From<GameSer> for Game {
                 exploration_replans_need_a_sighting: false,
                 heist_reads_the_host_menu: false,
                 spy_targets_read_the_host: false,
+                congress_host_joiners: BTreeSet::new(),
                 // Not carried in a save: host refusals are rebuilt from the run's event
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
@@ -11402,6 +11413,7 @@ impl Game {
                 exploration_replans_need_a_sighting: false,
                 heist_reads_the_host_menu: false,
                 spy_targets_read_the_host: false,
+                congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
@@ -12241,7 +12253,7 @@ impl Game {
     pub fn handicap_yield_pct(&self, pid: usize) -> Yields {
         // A seat dealt its own cheat level converts that level's percentage,
         // whole: the calibration knobs below are the undealt rival field's.
-        if self.seat_cheat_level(pid).is_some() {
+        if !self.seat_cheat_levels.is_empty() && self.seat_cheat_level(pid).is_some() {
             return self
                 .ai_handicap_spec(pid)
                 .map(|spec| spec.ai_yield_pct)
@@ -12250,7 +12262,35 @@ impl Game {
         if !self.takes_handicap(pid) || self.is_human_seat(pid) {
             return Yields::default();
         }
-        let mut pct = self.handicap_yield_spec().ai_yield_pct;
+        struct HandicapYieldCache {
+            rules: Arc<Rules>,
+            difficulty: String,
+            ai_yield_rung: Option<String>,
+            yield_pct: Yields,
+        }
+        thread_local! {
+            static HANDICAP_YIELD_CACHE: std::cell::RefCell<Option<HandicapYieldCache>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        let mut pct = HANDICAP_YIELD_CACHE.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            if let Some(cached) = guard.as_ref() {
+                if Arc::ptr_eq(&cached.rules, &self.rules)
+                    && cached.difficulty == self.difficulty
+                    && cached.ai_yield_rung == self.ai_yield_rung
+                {
+                    return cached.yield_pct;
+                }
+            }
+            let yield_pct = self.handicap_yield_spec().ai_yield_pct;
+            *guard = Some(HandicapYieldCache {
+                rules: Arc::clone(&self.rules),
+                difficulty: self.difficulty.clone(),
+                ai_yield_rung: self.ai_yield_rung.clone(),
+                yield_pct,
+            });
+            yield_pct
+        });
         // `GameOptions::ai_late_science_pct`: from the late mark the rival's
         // Science, bonus included, is that share of what it was.
         if let Some(keep) = self.ai_late_science_pct {
@@ -12690,7 +12730,8 @@ impl Game {
     }
 
     fn unit_territory_access(&self, unit: &Unit) -> Arc<Vec<bool>> {
-        let key = (unit.owner, self.unit_territory_access_class(unit));
+        let mover = unit.owner;
+        let key = (mover, self.unit_territory_access_class(unit));
         if let Some(access) = self
             .query_memo
             .unit_territory_access
@@ -12704,28 +12745,93 @@ impl Game {
         let access: Arc<Vec<bool>> = match key.1 {
             // Non-Rock-Band units that ignore closed borders can enter every
             // player's territory unconditionally.
-            1 => Arc::new(vec![true; n]),
+            1 => {
+                thread_local! {
+                    static ALL_TRUE_ACCESS: std::cell::RefCell<Option<Arc<Vec<bool>>>> =
+                        const { std::cell::RefCell::new(None) };
+                }
+                ALL_TRUE_ACCESS.with(|cell| {
+                    let mut guard = cell.borrow_mut();
+                    if let Some(cached) = guard.as_ref() {
+                        if cached.len() == n {
+                            return Arc::clone(cached);
+                        }
+                    }
+                    let built = Arc::new(vec![true; n]);
+                    *guard = Some(Arc::clone(&built));
+                    built
+                })
+            }
             2 => Arc::new(
                 (0..n)
-                    .map(|owner| {
-                        owner == unit.owner || !self.bars_foreign_rock_bands(owner, unit.owner)
-                    })
+                    .map(|owner| owner == mover || !self.bars_foreign_rock_bands(owner, mover))
                     .collect(),
             ),
             _ => {
-                let war_mask = self.war_mask_for(unit.owner);
-                Arc::new(
-                    (0..n)
-                        .map(|owner| {
-                            owner == unit.owner
-                                || match war_mask {
-                                    Some(mask) => (mask & (1u64 << owner)) != 0,
-                                    None => self.is_at_war(unit.owner, owner),
-                                }
-                                || self.has_open_borders(unit.owner, owner)
-                        })
-                        .collect(),
-                )
+                let war_mask = self.war_mask_for(mover);
+                let mover_player = &self.players[mover];
+                let mover_team = mover_player.team;
+                let has_alliances = !mover_player.alliances.is_empty();
+                let mut open_cs_borders: Option<bool> = None;
+                // Pre-scan active open-borders trade deals once into a bitmask
+                // (when n <= 64) instead of scanning all deals once per player.
+                let use_deal_mask = n <= 64;
+                let mut deal_open_mask = 0u64;
+                if use_deal_mask && !self.active_trade_deals.is_empty() {
+                    for deal in &self.active_trade_deals {
+                        if deal.ends <= self.turn {
+                            continue;
+                        }
+                        if deal.to == mover && deal.offer.open_borders && deal.from < n {
+                            deal_open_mask |= 1u64 << deal.from;
+                        }
+                        if deal.from == mover && deal.request.open_borders && deal.to < n {
+                            deal_open_mask |= 1u64 << deal.to;
+                        }
+                    }
+                }
+                let mut out = Vec::with_capacity(n);
+                for owner in 0..n {
+                    let allowed = owner == mover
+                        || match war_mask {
+                            Some(mask) => (mask & (1u64 << owner)) != 0,
+                            None => self.is_at_war(mover, owner),
+                        }
+                        || (use_deal_mask && (deal_open_mask & (1u64 << owner)) != 0)
+                        || (mover_team.is_some() && mover_team == self.players[owner].team)
+                        || !self.enforces_borders(owner)
+                        || (has_alliances
+                            && mover_player
+                                .alliances
+                                .get(&owner)
+                                .is_some_and(|alliance| alliance.ends > self.turn))
+                        || (!self.players[owner].open_borders_until.is_empty()
+                            && self.players[owner]
+                                .open_borders_until
+                                .get(&mover)
+                                .is_some_and(|until| *until > self.turn))
+                        || (self.players[owner].is_minor
+                            && (self.suzerain_of(owner) == Some(mover)
+                                || *open_cs_borders.get_or_insert_with(|| {
+                                    self.policy_effect(
+                                        mover,
+                                        crate::name!("open_city_state_borders"),
+                                    ) > 0.0
+                                        || self.has_ability(mover, "casa_da_india")
+                                })))
+                        || (!use_deal_mask
+                            && self.active_trade_deals.iter().any(|deal| {
+                                deal.ends > self.turn
+                                    && ((deal.from == owner
+                                        && deal.to == mover
+                                        && deal.offer.open_borders)
+                                        || (deal.to == owner
+                                            && deal.from == mover
+                                            && deal.request.open_borders))
+                            }));
+                    out.push(allowed);
+                }
+                Arc::new(out)
             }
         };
         #[cfg(debug_assertions)]
@@ -12998,6 +13104,32 @@ impl Game {
     pub fn tree_effect(&self, pid: usize, effect: impl crate::specmap::SpecKey) -> f64 {
         match self.rules.tree_effects.get_key_value(effect) {
             Some((name, sources)) => {
+                #[cfg(not(test))]
+                if sources.all_in_mask {
+                    if let Some((tb, cb)) = self.player_tech_civic_bits(pid) {
+                        let tm = tb & sources.tech_mask;
+                        let cm = cb & sources.civic_mask;
+                        if tm == 0 && cm == 0 {
+                            return -0.0;
+                        }
+                        let mut total = -0.0;
+                        if tm != 0 {
+                            for &(bit, value) in &sources.tech_bits {
+                                if (tm & (1u128 << bit)) != 0 {
+                                    total += value;
+                                }
+                            }
+                        }
+                        if cm != 0 {
+                            for &(bit, value) in &sources.civic_bits {
+                                if (cm & (1u128 << bit)) != 0 {
+                                    total += value;
+                                }
+                            }
+                        }
+                        return total;
+                    }
+                }
                 crate::game::remembered(&self.query_memo.tree_effects, (pid, name.id()), || {
                     self.tree_effect_from(pid, Some(sources))
                 })

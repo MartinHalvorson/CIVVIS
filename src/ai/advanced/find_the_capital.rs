@@ -144,20 +144,20 @@ impl AdvancedAi {
     /// and unattributed major ground (`Game::unseen_major_borders`) near one
     /// of those cities — or all of it when no city of theirs is known.
     fn rival_known_ground(g: &Game, rival: usize) -> Vec<Pos> {
-        let cities: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == rival)
-            .map(|city| city.pos)
-            .collect();
+        let mut rival_cids: Vec<u32> = Vec::new();
+        let mut cities: Vec<Pos> = Vec::new();
+        for city in g.cities.values() {
+            if city.owner == rival {
+                rival_cids.push(city.id);
+                cities.push(city.pos);
+            }
+        }
         let mut ground: Vec<Pos> = cities.clone();
-        for (pos, tile) in &g.map.tiles {
-            if tile
-                .owner_city
-                .and_then(|cid| g.cities.get(&cid))
-                .is_some_and(|city| city.owner == rival)
-            {
-                ground.push(*pos);
+        if !rival_cids.is_empty() {
+            for tile in g.map.tiles.values() {
+                if tile.owner_city.is_some_and(|cid| rival_cids.contains(&cid)) {
+                    ground.push(tile.pos);
+                }
             }
         }
         for pos in &g.unseen_major_borders {
@@ -193,17 +193,26 @@ impl AdvancedAi {
             )
         })?;
         let explored = &g.players.get(pid)?.explored;
-        g.map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|pos| !explored.contains(pos))
-            .filter(|pos| {
-                ground
-                    .iter()
-                    .any(|known| g.wdist(*known, *pos) <= FIND_CAPITAL_FOG_REACH)
-            })
-            .min_by_key(|pos| (g.wdist(centre, *pos), *pos))
+        let mut best: Option<(i32, Pos)> = None;
+        for tile in g.map.tiles.values() {
+            let pos = tile.pos;
+            let dist = g.wdist(centre, pos);
+            if let Some((bd, bp)) = best {
+                if dist > bd || (dist == bd && pos >= bp) {
+                    continue;
+                }
+            }
+            if explored.contains(&pos) {
+                continue;
+            }
+            if ground
+                .iter()
+                .any(|known| g.wdist(*known, pos) <= FIND_CAPITAL_FOG_REACH)
+            {
+                best = Some((dist, pos));
+            }
+        }
+        best.map(|(_, pos)| pos)
     }
 
     /// Shaka t237 had three healthy Jet Bombers in range of Uruk, the only
@@ -347,15 +356,29 @@ impl AdvancedAi {
                 ));
             }
         }
+        let unfound = self.unfound_capital_rivals(g, pid);
+        let mut hunted = unfound.clone();
+        if let Some(racer) = self.denial_racer(g, pid) {
+            if !hunted.contains(&racer) {
+                hunted.push(racer);
+            }
+        }
+        if let Some(rival) = self.duel_rival_to_chart(g, pid) {
+            if !hunted.contains(&rival) {
+                hunted.push(rival);
+            }
+        }
+        hunted.retain(|rival| Self::rival_ground_open(g, pid, *rival));
+        if hunted.is_empty() {
+            return None;
+        }
         let ours: Vec<Pos> = g
             .player_city_ids(pid)
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
-        let unfound = self.unfound_capital_rivals(g, pid);
-        self.hunted_rivals(g, pid)
+        hunted
             .into_iter()
-            .filter(|rival| Self::rival_ground_open(g, pid, *rival))
             .filter_map(|rival| {
                 let goal = self.find_capital_goal(g, pid, rival)?;
                 let home = ours

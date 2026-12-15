@@ -1,0 +1,549 @@
+//! `royal-society-feeds-the-launch`: claims the Government Plaza chain through
+//! the Royal Society for any Science-committed seat, reserves Builder project
+//! charges for Space Race launches and Laser Stations, and feeds the Spaceport
+//! with Gold-bought and nearby-trained Builders.
+//!
+//! **Why (768-game calibrated baseline, 64 Deity Science games).** On Deity
+//! Science, Rocketry lands at median t140, Spaceport at t151, Moon Landing at
+//! t164, Mars Colony at t174, Exoplanet Expedition at t186, and landing at
+//! t196 (56 turns from Rocketry to landing, vs rivals winning at t185). Even
+//! 13 of 44 losses already launched Exoplanet at median t186 and lost in
+//! flight. Meanwhile the existing `claim_native_royal_society` runs ONLY on
+//! live mirrored Deity 6-player boards with an idle plaza city and 2+ Builders
+//! already standing beside the pad, leaving the Royal Society (+2% Space Race
+//! project progress per Builder charge = +10% per 5-charge Builder, once per
+//! city per turn) unused across every simulator rung and most live seats.
+//!
+//! **Design.** Active when `royal-society-feeds-the-launch` is enabled and
+//! `science_endgame_lane_committed` holds (serving both Science and adaptive
+//! `civvis` seats once they commit to the Science endgame):
+//! 1. **Plaza-to-Royal-Society claim (`claim_royal_society_chain`)**: once
+//!    `chemistry` or `rocketry` is researched and `royal_society` is not yet
+//!    built, claims the next legal step in our Government Plaza city
+//!    (`royal_society`, else `intelligence_agency`/`foreign_ministry`, else
+//!    `audience_chamber`/`ancestral_hall`, or a `government_plaza` if none
+//!    stands yet) in a safe non-launch city within [`ROYAL_SOCIETY_MAX_TURNS`].
+//! 2. **Space-crew Builder reservation (`royal_society_reserves_space_crew`)**:
+//!    restricts `Action::ContributeProject` to Space Race launches and Laser
+//!    Stations so Royal Society Builders never spend charges on Campus Research
+//!    Grants or routine district projects.
+//! 3. **Builder supply (`buy_royal_society_builder` and
+//!    `claim_royal_society_builder`)**: once `royal_society` stands and an
+//!    active Spaceport is launching or ready, buys a Builder with surplus Gold
+//!    (above upkeep floor + [`ROYAL_SOCIETY_GOLD_RESERVE`]) in or near the
+//!    Spaceport city while fewer than [`ROYAL_SOCIETY_TARGET_CREW`] Builders
+//!    stand within [`ROYAL_SOCIETY_CREW_RADIUS`] tiles, and trains a fast
+//!    (`<= 5` turns) Builder in a safe nearby non-pad city when crew is low.
+//!
+//! Exact no-op when off.
+
+use super::*;
+
+/// Maximum turns to finish a claimed Government Plaza / Royal Society step.
+const ROYAL_SOCIETY_MAX_TURNS: f64 = 24.0;
+
+/// Maximum turns for a nearby support city to train a Royal Society Builder.
+const ROYAL_SOCIETY_BUILDER_MAX_TURNS: f64 = 5.0;
+
+/// Gold buffer kept above the army upkeep floor when buying launch Builders.
+const ROYAL_SOCIETY_GOLD_RESERVE: f64 = 300.0;
+
+/// Distance from the Spaceport within which Builders count toward its crew.
+const ROYAL_SOCIETY_CREW_RADIUS: i32 = 10;
+
+/// Maximum distance of a support city that buys or trains Builders for the pad.
+const ROYAL_SOCIETY_SUPPORT_CITY_RADIUS: i32 = 8;
+
+/// Target staged Builder crew near the active launch Spaceport (1 per turn).
+const ROYAL_SOCIETY_TARGET_CREW: usize = 3;
+
+/// Distance within which an at-war major's military unit holds non-defensive
+/// Royal Society claims/purchases for that city.
+const ROYAL_SOCIETY_THREAT_RADIUS: i32 = 6;
+
+const SPACE_LAUNCH_OR_LASER: [&str; 6] = [
+    "launch_earth_satellite",
+    "launch_moon_landing",
+    "launch_mars_colony",
+    "exoplanet_expedition",
+    "lagrange_laser_station",
+    "terrestrial_laser_station",
+];
+
+fn is_space_project_head(item: Option<&Item>) -> bool {
+    matches!(item, Some(Item::Project { project }) if SPACE_LAUNCH_OR_LASER.contains(&project.as_str()))
+}
+
+fn is_protected_head(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {
+    if is_space_project_head(Some(head)) {
+        return true;
+    }
+    match head {
+        Item::Unit { unit } if *unit == "spy" => true,
+        Item::District { district, .. }
+            if matches!(
+                g.district_family(*district).as_str(),
+                "spaceport" | "campus" | "industrial_zone" | "government_plaza"
+            ) =>
+        {
+            true
+        }
+        Item::Building { building } => {
+            g.rules
+                .buildings
+                .get(building)
+                .is_some_and(|spec| spec.outer_defense > 0)
+                || matches!(
+                    building.as_str(),
+                    "royal_society"
+                        | "library"
+                        | "university"
+                        | "research_lab"
+                        | "workshop"
+                        | "factory"
+                        | "coal_power_plant"
+                        | "oil_power_plant"
+                        | "nuclear_power_plant"
+                )
+        }
+        Item::Repair { .. } | Item::Wonder { .. } => true,
+        Item::Project { project } if *project == "repair_outer_defenses" => true,
+        _ => {
+            let prod = g.city_yields(cid).production.max(0.5);
+            let rem = g.item_remaining_cost_for_city(pid, cid, head);
+            rem <= prod + f64::EPSILON
+        }
+    }
+}
+
+fn city_safe_for_royal_society(g: &Game, pid: usize, cid: u32, plan: &StrategicPlan) -> bool {
+    let Some(city) = g.cities.get(&cid) else {
+        return false;
+    };
+    if city.owner != pid
+        || plan.threatened_city == Some(cid)
+        || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+    {
+        return false;
+    }
+    !g.units.values().any(|unit| {
+        unit.owner != pid
+            && !g.players[unit.owner].is_minor
+            && !g.players[unit.owner].is_barbarian
+            && !g.players[unit.owner].is_free_city
+            && g.is_at_war(pid, unit.owner)
+            && g.rules.units[unit.kind].class == "military"
+            && g.wdist(unit.pos, city.pos) <= ROYAL_SOCIETY_THREAT_RADIUS
+    })
+}
+
+fn empire_has_royal_society(g: &Game, pid: usize) -> bool {
+    let rs = crate::name!("royal_society");
+    g.player_city_ids(pid)
+        .into_iter()
+        .any(|cid| g.cities[&cid].buildings.contains(&rs))
+}
+
+fn active_spaceport_city(g: &Game, pid: usize) -> Option<(u32, Pos)> {
+    let pad = crate::name!("spaceport");
+    let mut best: Option<(bool, i64, u32, Pos)> = None;
+    for cid in g.player_city_ids(pid) {
+        let city = &g.cities[&cid];
+        let Some(pos) = g.city_district_family_position(city, pad) else {
+            continue;
+        };
+        if g.map.tiles.get(&pos).is_some_and(|tile| tile.pillaged) {
+            continue;
+        }
+        let running = is_space_project_head(city.queue.first());
+        let prod = (g.city_yields(cid).production * 100.0).round() as i64;
+        let key = (!running, -prod, cid);
+        if best.as_ref().is_none_or(|(r, p, c, _)| key < (*r, *p, *c)) {
+            best = Some((!running, -prod, cid, pos));
+        }
+    }
+    best.map(|(_, _, cid, pos)| (cid, pos))
+}
+
+fn builders_near_pad(g: &Game, pid: usize, pad_pos: Pos) -> usize {
+    g.units
+        .values()
+        .filter(|u| {
+            u.owner == pid
+                && u.kind == "builder"
+                && u.charges > 0
+                && u.hp >= 50
+                && !g.is_embarked(u)
+                && g.wdist(u.pos, pad_pos) <= ROYAL_SOCIETY_CREW_RADIUS
+        })
+        .count()
+}
+
+impl AdvancedAi {
+    /// Whether `royal-society-feeds-the-launch` is active for `pid`.
+    pub(super) fn royal_society_launch_active(&self, g: &Game, pid: usize) -> bool {
+        self.royal_society_feeds_the_launch
+            && g.victory_conditions.science
+            && self.science_endgame_lane_committed(g, pid)
+            && (g.players[pid].techs.contains(&crate::name!("chemistry"))
+                || g.players[pid].techs.contains(&crate::name!("rocketry")))
+    }
+
+    /// Reserve Builder `ContributeProject` exclusively for Space Race launches
+    /// and Laser Stations so Royal Society Builders never burn charges on
+    /// routine projects.
+    pub(in crate::ai::advanced) fn royal_society_reserves_space_crew(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> bool {
+        self.royal_society_feeds_the_launch
+            && g.victory_conditions.science
+            && self.science_endgame_lane_committed(g, pid)
+            && (empire_has_royal_society(g, pid)
+                || g.player_city_ids(pid).iter().any(|cid| {
+                    g.city_has_district_family(&g.cities[cid], crate::name!("spaceport"))
+                }))
+    }
+
+    /// Whether `item` at the head of `cid` is a Royal Society (or prerequisite
+    /// plaza building) kept by this gene.
+    pub(super) fn keep_royal_society_launch_item(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+    ) -> bool {
+        if !self.royal_society_launch_active(g, pid) || empire_has_royal_society(g, pid) {
+            return false;
+        }
+        matches!(
+            item,
+            Item::Building { building }
+                if matches!(
+                    building.as_str(),
+                    "royal_society"
+                        | "intelligence_agency"
+                        | "foreign_ministry"
+                        | "audience_chamber"
+                        | "ancestral_hall"
+                )
+        ) && g.cities.get(&cid).is_some_and(|city| {
+            city.owner == pid
+                && city.queue.first() == Some(item)
+                && g.city_has_district_family(city, crate::name!("government_plaza"))
+        })
+    }
+
+    /// Claim the next Government Plaza / Royal Society step, or (once Royal
+    /// Society stands) a fast Builder in a nearby support city when crew is low.
+    pub(in crate::ai::advanced) fn claim_royal_society_launch(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) {
+        if !self.royal_society_launch_active(g, pid) {
+            return;
+        }
+        if !empire_has_royal_society(g, pid) {
+            self.claim_royal_society_plaza_step(g, pid, plan);
+            return;
+        }
+        self.claim_royal_society_support_builder(g, pid, plan);
+    }
+
+    fn claim_royal_society_plaza_step(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let plaza_family = crate::name!("government_plaza");
+        let city_ids = g.player_city_ids(pid);
+
+        // 1. If a city already has the Government Plaza, claim the highest
+        //    unlocked building leading to Royal Society.
+        if let Some(plaza_cid) = city_ids
+            .iter()
+            .copied()
+            .find(|cid| g.city_has_district_family(&g.cities[cid], plaza_family))
+        {
+            if !city_safe_for_royal_society(g, pid, plaza_cid, plan) {
+                return;
+            }
+            let city = &g.cities[&plaza_cid];
+            if city
+                .queue
+                .first()
+                .is_some_and(|head| is_protected_head(g, pid, plaza_cid, head))
+            {
+                return;
+            }
+            let prod = g.city_yields(plaza_cid).production.max(0.5);
+            for building_name in [
+                "royal_society",
+                "intelligence_agency",
+                "foreign_ministry",
+                "audience_chamber",
+                "ancestral_hall",
+            ] {
+                let item = Item::Building {
+                    building: Name::new(building_name),
+                };
+                if city.queue.first() == Some(&item) {
+                    return;
+                }
+                if !g.can_produce(pid, plaza_cid, &item) {
+                    continue;
+                }
+                let turns = g
+                    .host_production_turns(plaza_cid, &item)
+                    .unwrap_or_else(|| {
+                        g.item_remaining_cost_for_city(pid, plaza_cid, &item) / prod
+                    });
+                if turns <= ROYAL_SOCIETY_MAX_TURNS
+                    && g.apply(
+                        pid,
+                        &Action::Produce {
+                            city: plaza_cid,
+                            item: item.clone(),
+                        },
+                    )
+                    .is_ok()
+                {
+                    think!(self.journal(), Economy, Decision,
+                        "{} builds {} for Royal Society Space Race support",
+                        g.cities[&plaza_cid].name, building_name;
+                        "royal-society-feeds-the-launch: {turns:.1} turns");
+                }
+                return;
+            }
+            return;
+        }
+
+        // 2. No Government Plaza stands yet; check if one is already queued.
+        let plaza_queued = city_ids.iter().any(|cid| {
+            g.cities[cid].queue.iter().any(|item| {
+                matches!(item, Item::District { district, .. }
+                    if g.district_family(*district) == "government_plaza")
+            })
+        });
+        if plaza_queued {
+            return;
+        }
+
+        // Pick the fastest safe non-Spaceport city to place the Government Plaza.
+        // If no Spaceport stands or is queued yet, reserve our highest-production
+        // city for the Spaceport so the Plaza never delays our first launch pad.
+        let has_spaceport = city_ids.iter().any(|cid| {
+            let c = &g.cities[cid];
+            g.city_has_district_family(c, crate::name!("spaceport"))
+                || c.queue.iter().any(|item| {
+                    matches!(item, Item::District { district, .. }
+                        if g.district_family(*district) == "spaceport")
+                })
+        });
+        let top_prod_cid = (!has_spaceport)
+            .then(|| {
+                city_ids.iter().copied().max_by(|a, b| {
+                    g.city_yields(*a)
+                        .production
+                        .total_cmp(&g.city_yields(*b).production)
+                        .then_with(|| b.cmp(a))
+                })
+            })
+            .flatten();
+        let mut best: Option<(f64, u32, Item)> = None;
+        for cid in city_ids {
+            if top_prod_cid == Some(cid) || !city_safe_for_royal_society(g, pid, cid, plan) {
+                continue;
+            }
+            let city = &g.cities[&cid];
+            if g.city_has_district_family(city, crate::name!("spaceport"))
+                || city
+                    .queue
+                    .first()
+                    .is_some_and(|head| is_protected_head(g, pid, cid, head))
+            {
+                continue;
+            }
+            let prod = g.city_yields(cid).production.max(0.5);
+            let Some(item) = g.producible_items(pid, cid).into_iter().find(|item| {
+                matches!(item, Item::District { district, .. }
+                    if g.district_family(*district) == "government_plaza")
+            }) else {
+                continue;
+            };
+            let turns = g
+                .host_production_turns(cid, &item)
+                .unwrap_or_else(|| g.item_remaining_cost_for_city(pid, cid, &item) / prod);
+            if turns <= ROYAL_SOCIETY_MAX_TURNS
+                && best
+                    .as_ref()
+                    .is_none_or(|(bt, bc, _)| (turns.to_bits(), cid) < (bt.to_bits(), *bc))
+            {
+                best = Some((turns, cid, item));
+            }
+        }
+        if let Some((turns, cid, item)) = best {
+            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+                think!(self.journal(), Economy, Decision,
+                    "{} places a Government Plaza for the Royal Society",
+                    g.cities[&cid].name;
+                    "royal-society-feeds-the-launch: {turns:.1} turns");
+            }
+        }
+    }
+
+    fn claim_royal_society_support_builder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let Some((pad_cid, pad_pos)) = active_spaceport_city(g, pid) else {
+            return;
+        };
+        if !is_space_project_head(g.cities[&pad_cid].queue.first()) {
+            return;
+        }
+        let crew = builders_near_pad(g, pid, pad_pos);
+        if crew >= ROYAL_SOCIETY_TARGET_CREW {
+            return;
+        }
+        let builder = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        let queued_builders = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| g.cities[cid].queue.first() == Some(&builder))
+            .count();
+        if crew + queued_builders >= ROYAL_SOCIETY_TARGET_CREW {
+            return;
+        }
+        let mut best: Option<(i32, u64, u32)> = None;
+        for cid in g.player_city_ids(pid) {
+            if cid == pad_cid || !city_safe_for_royal_society(g, pid, cid, plan) {
+                continue;
+            }
+            let city = &g.cities[&cid];
+            let dist = g.wdist(city.pos, pad_pos);
+            if dist > ROYAL_SOCIETY_SUPPORT_CITY_RADIUS
+                || city
+                    .queue
+                    .first()
+                    .is_some_and(|head| is_protected_head(g, pid, cid, head) || head == &builder)
+                || !g.can_produce(pid, cid, &builder)
+            {
+                continue;
+            }
+            let prod = g.city_yields(cid).production.max(0.5);
+            let turns = g
+                .host_production_turns(cid, &builder)
+                .unwrap_or_else(|| g.item_remaining_cost_for_city(pid, cid, &builder) / prod);
+            if turns <= ROYAL_SOCIETY_BUILDER_MAX_TURNS {
+                let key = (dist, turns.to_bits(), cid);
+                if best.as_ref().is_none_or(|old| key < *old) {
+                    best = Some(key);
+                }
+            }
+        }
+        if let Some((dist, _, cid)) = best {
+            if g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: builder,
+                },
+            )
+            .is_ok()
+            {
+                think!(self.journal(), Economy, Decision,
+                    "{} trains a Royal Society launch Builder", g.cities[&cid].name;
+                    "royal-society-feeds-the-launch: {dist} tiles from pad ({crew} crew staged)");
+            }
+        }
+    }
+
+    /// Buy a Builder with surplus Gold in or near the active Spaceport once
+    /// Royal Society stands and crew is below target. Exact no-op when off.
+    pub(super) fn buy_royal_society_builder(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        if !self.royal_society_launch_active(g, pid)
+            || !empire_has_royal_society(g, pid)
+            || g.players[pid].gold_per_turn < 0.0
+        {
+            return false;
+        }
+        let Some((pad_cid, pad_pos)) = active_spaceport_city(g, pid) else {
+            return false;
+        };
+        // Only buy Builders once a Spaceport is actively launching/accelerating
+        // or Rocketry is known and Spaceport is ready for Earth Satellite.
+        let active_or_ready = is_space_project_head(g.cities[&pad_cid].queue.first())
+            || g.players[pid].techs.contains(&crate::name!("rocketry"));
+        if !active_or_ready || builders_near_pad(g, pid, pad_pos) >= ROYAL_SOCIETY_TARGET_CREW {
+            return false;
+        }
+        let reserve = self.purchase_upkeep_floor(
+            g,
+            pid,
+            self.base
+                .reserve_floor
+                .max(self.threatened_city_gold_floor(g, pid, plan)),
+        ) + ROYAL_SOCIETY_GOLD_RESERVE;
+        let bank = g.players[pid].gold;
+        if bank <= reserve {
+            return false;
+        }
+        let builder = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        let mut best: Option<(i32, i64, u32, f64)> = None;
+        for cid in g.player_city_ids(pid) {
+            if !city_safe_for_royal_society(g, pid, cid, plan) {
+                continue;
+            }
+            let dist = g.wdist(g.cities[&cid].pos, pad_pos);
+            if dist > ROYAL_SOCIETY_SUPPORT_CITY_RADIUS
+                || g.purchase_is_blocked(cid, &builder)
+                || !g.can_produce(pid, cid, &builder)
+            {
+                continue;
+            }
+            let Some(price) = g.unit_purchase_cost(pid, cid, "builder", "gold") else {
+                continue;
+            };
+            if !price.is_finite() || bank - price + f64::EPSILON < reserve {
+                continue;
+            }
+            let key = (dist, (price * 100.0).round() as i64, cid);
+            if best
+                .as_ref()
+                .is_none_or(|(od, op, oc, _)| key < (*od, *op, *oc))
+            {
+                best = Some((dist, (price * 100.0).round() as i64, cid, price));
+            }
+        }
+        let Some((dist, _, cid, price)) = best else {
+            return false;
+        };
+        if g.apply(
+            pid,
+            &Action::Buy {
+                city: cid,
+                unit: crate::name!("builder"),
+                formation: 0,
+                currency: "gold".to_string(),
+            },
+        )
+        .is_err()
+        {
+            return false;
+        }
+        think!(self.journal(), Economy, Decision,
+            "{} buys a Builder for Royal Society launch acceleration", g.cities[&cid].name;
+            "royal-society-feeds-the-launch: {price:.0} of {bank:.0} Gold ({dist} tiles from pad)");
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;
