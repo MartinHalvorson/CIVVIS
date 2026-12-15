@@ -959,12 +959,21 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   only moves where the playing seat already sees it is not shown again. No
   call hides a unit's model (`SimUnitSystem` has none, and the UI's
   `UI.AddTemporaryPlotVisibility` is the fog's). So the gameplay script marks
-  the picture stale when another seat's unit comes into view or onto the map
-  on a plot the held seat does not see (`Events.UnitVisibilityChanged`,
-  `Events.UnitAddedToMap`), and at its next
+  the picture stale when another seat's unit comes into view, onto the map, or
+  replaces its 3D model on a plot the held seat does not see
+  (`Events.UnitVisibilityChanged`, `Events.UnitAddedToMap`, visibility-changing
+  `Events.UnitMoved`, `Events.UnitTeleported`, `Events.UnitEmbarkedStateChanged`,
+  `Events.UnitUpgraded`, `Events.UnitFormCorps`, `Events.UnitFormArmy`,
+  `Events.UnitCaptured`, `Events.CombatVisBegin`), and at its next
   `Events.GameCoreEventPublishComplete` makes the observer the playing seat
   and the held seat again in one step (`refresh`): both changes reach the
-  screen together and the unit is gone. ⚠ That step makes the game tell the
+  screen together and the unit is gone. The cover also notifies the gameplay
+  side while the see-through glass is up (`waiting(true)`) so transitions where
+  `Game.GetLocalPlayer()` still answers the held seat (between
+  `LocalPlayerTurnEnd` and `LocalPlayerChanged`, and single-human AI/Barbarian
+  rollovers) still refresh via an alive non-held fallback seat, and requests
+  one end-of-wait `sweep` on `onTurnBegin()` if any unit remained pending,
+  capped, or slipped. ⚠ That step makes the game tell the
   screen of every unit the playing seat sees, and those come back as units
   shown where the held seat sees nothing: taken as news, each refresh asked
   for the next, one a publish, about 90 a second (st-bench-20261206j: 8,150
@@ -972,12 +981,18 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   aside after 92 s, the camera off the person's plot on every frame; the
   owner saw it as "upper left screen flicker"). So a unit marks the picture
   stale only where it has not already marked it (`told`, by owner, id and
-  plot; forgotten when the held seat is put back by `keep` or `hold`), and no
-  seat is given more than 24 refreshes while it is the local player.
+  plot; cleared whenever the held seat is put back by `keep`/`hold`, on every
+  local-player or turn-owner change, and on `UnitMoved`/`UnitRemovedFromMap`/
+  `UnitTeleported`/`UnitCaptured`; never applied to model-creation/replacement
+  events), and each active seat / turn owner is given up to 24 refreshes so
+  mid/late-game AI and Barbarian rollovers never starve behind the last CIVVIS
+  seat's count.
   The temporary observer can synchronously list units that were never
   marked. The return to the person already refreshes these. A visibility
   report corrected by a hide before publication no longer asks for another
   redraw. New models and other units with outstanding reports still do.
+  Visibility lookup fails closed if `PlayersVisibility[held]` throws on an
+  existing unit.
   Seen live 2026-12-05 in one game with the refresh on in odd turns and off
   in even ones, the camera of the wait on the last CIVVIS seat's capital
   (st-bench-20261206k, 24 turns, 60 fps): off, something stood over the fog
@@ -1038,15 +1053,25 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   hold, `publishView`); calls the shipped `LocalPlayerChanged` handlers
   ("hide everything, the engine will tell us again") only when the seat the
   layers draw changes, not at every seat change; and, while that seat is held
-  over another's turn, never lets a visibility event show more than it sees
-  (a unit only if `IsUnitVisible` for it, a city, district, plot or resource
-  at no more than its own state there; another seat's selections dropped).
+  over another's turn or while `ExposedMembers.CivvisCoverGlass` is already up
+  (covering the `LocalPlayerTurnEnd` → `LocalPlayerChanged` gap), clamps every
+  visibility event two-way to the held seat's own sight: never above it (no
+  fogged rival unit flags, cities, districts, plots, improvements, or resources;
+  foreign selections, wonder reveals, lens toggles, and unseen rival combatants
+  in `CombatVisBegin`/`CombatVisEnd` dropped), and never below it when a
+  temporary foreign observer reports `HIDDEN`/`REVEALED` for the person's own
+  live units, cities, districts, or visible/revealed territory.
   A temporary observer's hide starts a fade in `UnitFlagManager.lua`.
-  An already visible flag stays steady only when the person still sees
-  the plot and the live unit. The usual position and stack updates run.
+  Own live units and already visible rival flags stay steady while the person
+  still sees them (while dead, delayed-death, or removed units still hide
+  immediately). The usual position and stack updates run.
   CIVVIS seats occupy Human slots, so `UnitFlagManager.lua` also dims
   their flags on spending movement. While the view is held, only the
   person's own flags show readiness that way.
+  In `glassUp()`, the cover syncs the hold (`holdSync()`) before running
+  `glassEnforce()` so armed layers and the minimap stay visible even if a wait
+  starts with `holding == nil`, and on `LuaEvents.CivvisCoverGlass(false)`
+  armed flag and banner contexts perform a lightweight mismatch-only reconcile.
   Each context reports when it is armed (`ExposedMembers.CivvisView.armed`).
   The cover keeps only armed layers on screen (`GLASS_VIEW`). If only the
   unit flags are armed in `BannerAndFlags`, it checks both children and
@@ -1058,7 +1083,7 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   (`view_drawn`) and each context's counts (`view_counts`: built again /
   seat changes let pass / events lowered / dropped, plus the number of
   fades prevented for the unit flag context). Tests:
-  `hotseat_view_test.lua`, `hotseat_see_through_test.lua` section 6.
+  `hotseat_view_test.lua`, `hotseat_see_through_test.lua` sections 6–9.
 - *What is not drawn.* The HUD groups InGame.lua:161 bulk-hides, the diplomacy
   ribbon, the banners and flags (built for the local player) and the shipped
   hotseat backdrop's image are kept hidden, checked every frame, and shown as
