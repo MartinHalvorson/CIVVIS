@@ -32,7 +32,15 @@ local function active(pid)
 end
 
 local function civvis(pid)
-	return listed(cfg.HotseatSeats, pid);
+	if not listed(cfg.HotseatSeats, pid) then return false; end
+	-- In mixed games (`--front-seats` or a row switched back to AI), a Firaxis AI
+	-- seat in `HotseatSeats` is not an engine human and stays on the native AI path.
+	local player = Players ~= nil and Players[pid] or nil;
+	if player ~= nil and type(player.IsHuman) == "function" then
+		local ok, human = pcall(function() return player:IsHuman(); end);
+		if ok and human == false then return false; end
+	end
+	return true;
 end
 
 local function eligible(pid, other)
@@ -268,7 +276,7 @@ GetAIPlayersToCheck = function(player, ...)
 		for _, id in ipairs(rivals) do seen[id] = true; end
 		for _, id in ipairs(cfg.HotseatSeats or {}) do
 			id = tonumber(id);
-			if id ~= nil and not seen[id] and eligible(pid, id) then
+			if id ~= nil and not seen[id] and civvis(id) and eligible(pid, id) then
 				rivals[#rivals + 1], seen[id] = id, true;
 			end
 		end
