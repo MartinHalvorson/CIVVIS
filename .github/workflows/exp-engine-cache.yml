@@ -1,0 +1,132 @@
+name: exp-engine-cache
+
+# Throwaway, not for merge. Measures #7695 (the publish builds a revision's
+# engine once) where the publish job runs, in a workflow of its own: it does
+# not touch to-test-auto-30 or that workflow's queue, and it deploys nothing.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-engine-cache.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-engine-cache
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      # The commit of #7695 being measured.
+      TASK: 0cc30ca47d74ba2c8f2f281461d756c90992cc12
+      # The same in every publish of this run, and neither is the engine's.
+      CIVVIS_ENGINE_DELTAS: "0"
+      CIVVIS_OPENINGS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch what a lane reads, and the change being measured
+        run: |
+          set -euo pipefail
+          bash .github/scripts/publish-fetch.sh
+          git fetch --no-tags --depth=1 origin "$TASK"
+          git checkout FETCH_HEAD -- beta/publish.sh tools/engine_cache.py
+          git status --short
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-wasm-publish-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-wasm-publish-
+      - name: Toolchain for the bundle
+        run: |
+          bash .github/scripts/install-apt-packages.sh binaryen brotli
+          python3 -m pip install --quiet --disable-pip-version-check pillow
+          wasm-opt --version
+          rustc -vV
+      - name: The promoted revision
+        id: lanes
+        run: |
+          stable="$(git rev-parse --verify 'refs/tags/site-stable^{commit}')"
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+          echo "LANE the promoted revision is $stable"
+      - name: An engine an earlier run of this experiment kept
+        uses: actions/cache/restore@v4
+        with:
+          path: engines/stable
+          key: exp-publish-engine-${{ steps.lanes.outputs.stable }}-
+          restore-keys: exp-publish-engine-${{ steps.lanes.outputs.stable }}-
+      - name: Publish the promoted lane with the engine kept, again, and as it always was
+        id: publish
+        run: |
+          set -euo pipefail
+          stable="${{ steps.lanes.outputs.stable }}"
+          mkdir -p engines/stable
+          had="$(ls engines/stable | sort)"
+          echo "KEPT before: $(ls engines/stable | wc -l) file(s) $(sha256sum engines/stable/* 2>/dev/null | cut -c1-16 | tr '\n' ' ')"
+          lane() {
+            local name="$1"; shift
+            local before; before=$(date +%s)
+            if ! ./beta/publish.sh --commit "$stable" --out "$PWD/lane-$name" --symbols-out "$PWD/sym-$name" "$@" > "$RUNNER_TEMP/$name.log" 2>&1; then
+              tail -60 "$RUNNER_TEMP/$name.log"; exit 1
+            fi
+            echo "PUBLISH $name: $(( $(date +%s) - before )) s; cargo ran $(grep -c 'Compiling civvis' "$RUNNER_TEMP/$name.log" || true) time(s); engine $(sha256sum "lane-$name/civvis.wasm" | cut -c1-16) $(stat -c %s "lane-$name/civvis.wasm") bytes; $(find "lane-$name" -type f | wc -l) files; warnings $(grep -c '::warning' "$RUNNER_TEMP/$name.log" || true)"
+            grep -E "the engine of|kept as|could not|==> building|==> shrinking|==> assembling" "$RUNNER_TEMP/$name.log" | sed 's/^/   /' || true
+          }
+          lane first --engine-cache "$PWD/engines/stable"
+          lane second --engine-cache "$PWD/engines/stable"
+          echo "KEPT after: $(ls -l engines/stable | tail -n +2 | awk '{print $5, $9}' | tr '\n' ';') raw $(sha256sum engines/stable/* | cut -c1-16 | tr '\n' ' ')"
+          if [ "$(ls engines/stable | sort)" != "$had" ]; then
+            echo "built=true" >> "$GITHUB_OUTPUT"
+            # This run compiled the engine. Compile it once more the way the
+            # job always has, to have a build to hold the kept one against.
+            lane plain
+            echo "RAW plain build $(sha256sum "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/civvis.wasm" | cut -c1-16)"
+          fi
+          python3 - <<'PY'
+          import difflib, filecmp, os, sys
+          def files(root):
+              return {os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs}
+          def compare(a, b):
+              if not os.path.isdir(b):
+                  return
+              fa, fb = files(a), files(b)
+              differ = sorted(f for f in fa & fb if not filecmp.cmp(os.path.join(a, f), os.path.join(b, f), shallow=False))
+              print(f"COMPARE {a} against {b}: files={len(fa | fb)} differ={len(differ)} only_in_one={len(fa ^ fb)}")
+              for f in sorted(fa ^ fb)[:10]:
+                  print(f"   only in one: {f}")
+              for f in differ[:12]:
+                  print(f"   differs: {f} ({os.path.getsize(os.path.join(a, f))} / {os.path.getsize(os.path.join(b, f))} bytes)")
+                  try:
+                      la = open(os.path.join(a, f), encoding="utf-8").read().replace(">", ">\n").splitlines()
+                      lb = open(os.path.join(b, f), encoding="utf-8").read().replace(">", ">\n").splitlines()
+                  except UnicodeDecodeError:
+                      print("        (not text)")
+                      continue
+                  shown = 0
+                  for line in difflib.unified_diff(la, lb, lineterm="", n=0):
+                      if line[:1] in "+-" and line[:3] not in ("+++", "---"):
+                          print("        " + line[:150])
+                          shown += 1
+                          if shown >= 6:
+                              break
+          compare("lane-first", "lane-second")
+          compare("lane-second", "lane-plain")
+          compare("sym-first", "sym-second")
+          compare("sym-second", "sym-plain")
+          PY
+      - name: Keep the engine this run built
+        if: steps.publish.outputs.built == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engines/stable
+          key: exp-publish-engine-${{ steps.lanes.outputs.stable }}-${{ github.run_id }}
