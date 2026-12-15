@@ -267,3 +267,8 @@ civvis-t12-20261215T020346Z -> science duel DIFFICULTY_IMMORTAL real-strategy
 civvis-t12-20261215T020914Z -> diplomatic duel DIFFICULTY_IMMORTAL ai-plus
 civvis-t12-20261215T021928Z -> religious duel DIFFICULTY_EMPEROR rhai
 civvis-t12-20261215T022741Z -> culture duel DIFFICULTY_EMPEROR real-strategy
+civvis-t12-20261215T023755Z -> science duel DIFFICULTY_IMMORTAL real-strategy
+civvis-t12-20261215T024920Z -> diplomatic duel DIFFICULTY_IMMORTAL ai-plus
+civvis-t12-20261215T025820Z -> religious duel DIFFICULTY_EMPEROR rhai
+civvis-t12-20261215T030928Z -> culture duel DIFFICULTY_EMPEROR real-strategy
+civvis-t12-20261215T031550Z -> domination c6ndr DIFFICULTY_DEITY real-strategy
