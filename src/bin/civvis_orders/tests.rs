@@ -3257,6 +3257,8 @@ fn dialogue_never_declares_war_rides_every_bridge_reply_only_when_selected() {
         let mut ai = victory_lane("domination").unwrap();
         if enable {
             ai.enable_dialogue_never_declares_war();
+        } else {
+            ai.disable_dialogue_never_declares_war();
         }
         let mut continuation = air_assault_continuation::Continuation::default();
         let reply: serde_json::Value = serde_json::from_str(&decide(
