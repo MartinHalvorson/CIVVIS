@@ -109,40 +109,58 @@ pub(crate) const MONUMENT_FINISH_STANDARD: u32 = 4;
 /// two.
 pub(crate) const SCIENCE_MONUMENT_MIN_CITIES: usize = 3;
 
+/// Which Monument claim contract applies to this seat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MonumentClaimLane {
+    Culture,
+    Science,
+    AdaptiveOrDiplomat,
+}
+
 impl AdvancedAi {
-    /// The victory target whose Monument claim this seat plays: Culture with
+    /// The lane whose Monument claim this seat plays: Culture with
     /// `culture-seat-monuments` (or `-2`), Science with
-    /// `science-seat-monuments`. `None` otherwise.
-    fn culture_monument_lane(&self, g: &Game) -> Option<VictoryTarget> {
+    /// `science-seat-monuments`, or adaptive/Diplomatic with
+    /// `adaptive-and-diplomat-monuments`. `None` otherwise.
+    fn culture_monument_lane(&self, g: &Game) -> Option<MonumentClaimLane> {
         if !(self.culture_seat_monuments
             || self.culture_seat_monuments_2
-            || self.science_seat_monuments)
+            || self.science_seat_monuments
+            || self.adaptive_and_diplomat_monuments)
         {
             return None;
         }
-        match self.active_victory_target(g)? {
-            VictoryTarget::Culture
+        match self.active_victory_target(g) {
+            Some(VictoryTarget::Culture)
                 if self.culture_seat_monuments || self.culture_seat_monuments_2 =>
             {
-                Some(VictoryTarget::Culture)
+                Some(MonumentClaimLane::Culture)
             }
-            VictoryTarget::Science if self.science_seat_monuments => Some(VictoryTarget::Science),
+            Some(VictoryTarget::Science) if self.science_seat_monuments => {
+                Some(MonumentClaimLane::Science)
+            }
+            _ if self.adaptive_or_diplomat_monument_active(g) => {
+                Some(MonumentClaimLane::AdaptiveOrDiplomat)
+            }
             _ => None,
         }
     }
 
     /// Whether the claim holds at war only in a threatened city (version
-    /// two's gate): version two, or a Science seat's claim. Under it the claim
-    /// also runs through `threatened-war-holds-the-claims`.
+    /// two's gate): version two, Science, or adaptive/Diplomatic. Under it the
+    /// claim also runs through `threatened-war-holds-the-claims`.
     pub(super) fn culture_monuments_hold_locally(&self, g: &Game) -> bool {
         self.culture_seat_monuments_2
-            || self.culture_monument_lane(g) == Some(VictoryTarget::Science)
+            || matches!(
+                self.culture_monument_lane(g),
+                Some(MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat)
+            )
     }
 
     /// The Monument `cid` would claim and its build turns: a Culture seat's
     /// unthreatened city of ours with none built, once the second city
-    /// stands, or a Science seat's from its third. `None` with the genes off
-    /// or for another victory target.
+    /// stands, or a Science / adaptive / Diplomatic seat's from its third.
+    /// `None` with the genes off or for another victory target.
     pub(super) fn culture_monument_item(
         &self,
         g: &Game,
@@ -150,8 +168,11 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        let science = self.culture_monument_lane(g)? == VictoryTarget::Science;
-        let min_cities = if science {
+        let science_like = matches!(
+            self.culture_monument_lane(g)?,
+            MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat
+        );
+        let min_cities = if science_like {
             SCIENCE_MONUMENT_MIN_CITIES
         } else {
             CAPITAL_MONUMENT_MIN_CITIES
@@ -161,7 +182,7 @@ impl AdvancedAi {
             || g.player_city_ids(pid).len() < min_cities
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || ((science || self.culture_seat_monuments_2)
+            || ((science_like || self.culture_seat_monuments_2)
                 && Self::monument_city_under_arms(g, pid, city.pos))
         {
             return None;
@@ -234,7 +255,7 @@ impl AdvancedAi {
         item: &Item,
     ) -> bool {
         self.culture_seat_monuments_2
-            && self.culture_monument_lane(g) == Some(VictoryTarget::Culture)
+            && self.culture_monument_lane(g) == Some(MonumentClaimLane::Culture)
             && self
                 .culture_monument_item(g, pid, cid, plan)
                 .is_some_and(|(monument, turns)| {
@@ -278,9 +299,12 @@ impl AdvancedAi {
         let Some(lane) = self.culture_monument_lane(g) else {
             return;
         };
-        let science = lane == VictoryTarget::Science;
+        let science_like = matches!(
+            lane,
+            MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat
+        );
         // Version two's near-done pass is the Culture seat's alone.
-        let version_two = self.culture_seat_monuments_2 && !science;
+        let version_two = self.culture_seat_monuments_2 && !science_like;
         let at_major_war = g.players.iter().any(|other| {
             other.id != pid
                 && other.alive
@@ -288,7 +312,7 @@ impl AdvancedAi {
                 && !other.is_minor
                 && g.is_at_war(pid, other.id)
         });
-        if at_major_war && !(self.culture_seat_monuments_2 || science) {
+        if at_major_war && !(self.culture_seat_monuments_2 || science_like) {
             return;
         }
         for cid in g.player_city_ids(pid) {
@@ -315,9 +339,9 @@ impl AdvancedAi {
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
                     || self.backlog_builder_holds(g, pid, cid, plan, item)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, item)
-                    // `science-seat-monuments`: science and the Science
-                    // lane's trade district keep their queue.
-                    || (science
+                    // `science-seat-monuments` / `adaptive-and-diplomat-monuments`:
+                    // science and the Science lane's trade district keep their queue.
+                    || (science_like
                         && (Self::science_head(g, item)
                             || self.trade_district_claim_holds(g, pid, cid, plan, item)))
                     || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
@@ -343,7 +367,11 @@ impl AdvancedAi {
                     think!(self.journal(), Cities, Decision,
                            "{name} finishes its Monument first";
                            "culture-seat-monuments-2: {turns:.1} turns left, ahead of {ahead}");
-                } else if science {
+                } else if lane == MonumentClaimLane::AdaptiveOrDiplomat {
+                    think!(self.journal(), Cities, Decision,
+                           "{name} claims its Monument for civic tempo";
+                           "adaptive-and-diplomat-monuments: {turns:.1} turns, ahead of {ahead}");
+                } else if lane == MonumentClaimLane::Science {
                     think!(self.journal(), Cities, Decision,
                            "{name} claims its Monument for the civics";
                            "science-seat-monuments: {turns:.1} turns, ahead of {ahead}");

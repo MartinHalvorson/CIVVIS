@@ -5492,6 +5492,11 @@ pub const GENES: &[Gene] = &[
     // from owned coastal border tiles, and counts Corps/Army escorts by
     // formation strength. See `advanced/amphibious_siege_train_3.rs`.
     Gene { tag: "amphibious-siege-train-3", field: "amphibious_siege_train_3", kind: Kind::OptIn, enable: AdvancedAi::enable_amphibious_siege_train_3, disable: AdvancedAi::disable_amphibious_siege_train_3 },
+    // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
+    // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
+    // Holy Site discipline for adaptive seats. See
+    // `advanced/adaptive_and_diplomat_monuments.rs`.
+    Gene { tag: "adaptive-and-diplomat-monuments", field: "adaptive_and_diplomat_monuments", kind: Kind::OptIn, enable: AdvancedAi::enable_adaptive_and_diplomat_monuments, disable: AdvancedAi::disable_adaptive_and_diplomat_monuments },
     // `army-edge-raids-the-neighbour` (operator 2026-12-08: "our civvis
     // strategies should be more aggressive ... actively scout out and disrupt
     // our neighbors to slow their progress"). In the 90 six-player T11/T12

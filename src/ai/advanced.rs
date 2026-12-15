@@ -24,6 +24,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
 /// `acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
 mod acropolis_before_the_deterrent;
+/// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
+mod adaptive_and_diplomat_monuments;
 mod adopted_faith_sanctuary;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
@@ -5511,6 +5513,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
+    /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
+    /// post-Prophet Holy Site discipline on adaptive seats. See
+    /// `advanced/adaptive_and_diplomat_monuments.rs`.
+    adaptive_and_diplomat_monuments: bool,
     /// Opt-in gene `amphibious-siege-train-3`: ocean-scale amphibious siege
     /// crossings for inland overseas capitals and owned coastal shores
     /// (superset of `amphibious-siege-train-2`). See
@@ -15435,6 +15442,7 @@ impl AdvancedAi {
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
+            adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------

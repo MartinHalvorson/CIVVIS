@@ -188,6 +188,9 @@ impl AdvancedAi {
         if self.victory_target == Some(VictoryTarget::Science) && family == "holy_site" {
             return -10_000.0;
         }
+        if self.adaptive_skips_lost_prophet_holy_site(g, pid, plan, family.as_str()) {
+            return -10_000.0;
+        }
         if self.victory_target == Some(VictoryTarget::Science)
             && specialization_active
             && matches!(
