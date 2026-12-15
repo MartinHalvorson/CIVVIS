@@ -1916,8 +1916,9 @@ impl Game {
                 if let Some(slot) = work_kind_slot(kind_str) {
                     let cursor = &mut slot_cursors[slot];
                     let pool = &by_slot[slot];
+                    let start = (*cursor).min(pool.len());
                     let end = (*cursor + count).min(pool.len());
-                    for &piece in &pool[*cursor..end] {
+                    for &piece in &pool[start..end] {
                         entry.push(piece.clone());
                     }
                     *cursor += count;
@@ -1931,8 +1932,9 @@ impl Game {
                         &mut extra_cursors.last_mut().unwrap().1
                     };
                     if let Some((_, pool)) = extra_pools.iter().find(|(k, _)| *k == kind_str) {
+                        let start = (*cursor).min(pool.len());
                         let end = (*cursor + count).min(pool.len());
-                        for &piece in &pool[*cursor..end] {
+                        for &piece in &pool[start..end] {
                             entry.push(piece.clone());
                         }
                     }
