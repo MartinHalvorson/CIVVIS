@@ -385,12 +385,12 @@ impl BuildingYieldTable {
 
 struct CachedBuildingYieldSlot {
     rules: Weak<crate::rules::Rules>,
-    table: Arc<BuildingYieldTable>,
+    table: BuildingYieldTable,
 }
 
 thread_local! {
-    static BUILDING_YIELD_TABLES: RefCell<[Option<CachedBuildingYieldSlot>; 2]> =
-        const { RefCell::new([None, None]) };
+    static BUILDING_YIELD_TABLES: RefCell<[Option<CachedBuildingYieldSlot>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
 }
 
 #[inline]
@@ -398,32 +398,41 @@ fn with_building_yield_table<R>(
     rules: &Arc<crate::rules::Rules>,
     f: impl FnOnce(Option<&BuildingYieldTable>) -> R,
 ) -> R {
-    if Arc::strong_count(rules) <= 1 {
-        return f(None);
-    }
-    let table = BUILDING_YIELD_TABLES.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(slot) = &slots[0] {
-            if slot.rules.upgrade().is_some_and(|r| Arc::ptr_eq(&r, rules)) {
-                return Arc::clone(&slot.table);
+    let ptr = Arc::as_ptr(rules);
+    BUILDING_YIELD_TABLES.with(|cell| {
+        if let Ok(slots) = cell.try_borrow() {
+            for slot in slots.iter() {
+                if let Some(entry) = slot.as_ref() {
+                    if std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0 {
+                        return f(Some(&entry.table));
+                    }
+                }
             }
         }
-        if let Some(slot) = &slots[1] {
-            if slot.rules.upgrade().is_some_and(|r| Arc::ptr_eq(&r, rules)) {
-                let hit = Arc::clone(&slot.table);
-                slots.swap(0, 1);
-                return hit;
-            }
+        if Arc::strong_count(rules) <= 1 {
+            return f(None);
         }
-        let built = Arc::new(BuildingYieldTable::build(rules));
-        slots[1] = slots[0].take();
-        slots[0] = Some(CachedBuildingYieldSlot {
-            rules: Arc::downgrade(rules),
-            table: Arc::clone(&built),
-        });
-        built
-    });
-    f(Some(&table))
+        if let Ok(mut slots) = cell.try_borrow_mut() {
+            if let Some(idx) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|entry| {
+                    std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0
+                })
+            }) {
+                if idx != 0 {
+                    slots[..=idx].rotate_right(1);
+                }
+                return f(slots[0].as_ref().map(|entry| &entry.table));
+            }
+            let built = BuildingYieldTable::build(rules);
+            slots.rotate_right(1);
+            slots[0] = Some(CachedBuildingYieldSlot {
+                rules: Arc::downgrade(rules),
+                table: built,
+            });
+            return f(slots[0].as_ref().map(|entry| &entry.table));
+        }
+        f(None)
+    })
 }
 
 struct YieldSourceNames {
