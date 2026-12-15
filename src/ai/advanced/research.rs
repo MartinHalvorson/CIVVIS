@@ -20,6 +20,7 @@ mod duel_ranged_defense;
 mod host_offer;
 mod native_three_seat_defender;
 mod walls_interrupt;
+mod writing_before_iron;
 
 /// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
 /// gains on a Science aim under the gene, Guilds (its prerequisite) half: the
@@ -450,8 +451,8 @@ impl AdvancedAi {
             // `outgunned-peace-learns-the-upgrade`: at peace, the same upgrade
             // while a neighbour fields twice our power. `None` with the gene
             // off. See `advanced/outgunned_peace_learns_the_upgrade.rs`.
-            let wartime_modernization_goal = self
-                .wartime_modernization_tech(g, pid)
+            let war_upgrade = self.wartime_modernization_tech(g, pid);
+            let wartime_modernization_goal = war_upgrade
                 .or_else(|| self.outgunned_peace_upgrade_tech(g, pid))
                 .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech));
             // `rocketry-before-the-landing`: the same Rocketry goal before any
@@ -503,6 +504,11 @@ impl AdvancedAi {
                 wartime_modernization_goal.as_deref(),
             );
             let every_lane_campus_goal = self.every_lane_campus_unlock_goal(g, pid);
+            let writing_before_iron = every_lane_campus_goal.filter(|_| {
+                war_upgrade == Some(crate::name!("iron_working"))
+                    && wartime_modernization_goal.is_some()
+                    && Self::short_writing_before_iron(g, pid)
+            });
             let science_writing_goal = self.science_writing_before_the_luxury_goal(g, pid);
             // `science-seat-writes-first`: Writing once a Science seat knows two
             // technologies. `None` with the gene off. See
@@ -817,6 +823,7 @@ impl AdvancedAi {
                 // every arm above. See `research/domination_education.rs`.
                 _ if education_before_modernization.is_some() => education_before_modernization,
                 _ if religious_crossing => Some("cartography"),
+                _ if writing_before_iron.is_some() => writing_before_iron,
                 _ if wartime_modernization_goal.is_some() => wartime_modernization_goal.as_deref(),
                 _ if domination_siege_goal.is_some() => domination_siege_goal.as_deref(),
                 // Once the late launch chain is committed, finish its remaining
@@ -1385,6 +1392,8 @@ impl AdvancedAi {
                                 self.rival_launch_research_reason(g, pid, step)
                             } else if religious_crossing && goal == "cartography" {
                                 format!("religion-seat-charts-the-rivals: the {step} step toward Cartography, with a major still unmet and spreaders ready to cross the ocean")
+                            } else if writing_before_iron == Some(goal) {
+                                "campus-unlock-every-lane: complete boosted Writing while the standing army has no Iron for its upgrade".to_string()
                             } else if let Some(reason) = wartime_modernization_goal
                                 .as_deref()
                                 .filter(|tech| *tech == goal)
