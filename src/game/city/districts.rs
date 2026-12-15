@@ -31,10 +31,10 @@ pub(crate) struct CachedDistrictAdj {
     terrain_water: Vec<bool>,
 }
 
-const RES_STRATEGIC: u8 = 1;
-const RES_LUXURY: u8 = 2;
-
 impl CachedDistrictAdj {
+    pub(in crate::game) const RES_STRATEGIC: u8 = 1;
+    pub(in crate::game) const RES_LUXURY: u8 = 2;
+
     fn build(rules: &crate::rules::Rules) -> Self {
         let mut district_family: Vec<Option<Name>> = Vec::new();
         let mut rules_by_district: Vec<Option<Box<[CompactAdjacencyRule]>>> = Vec::new();
@@ -86,9 +86,9 @@ impl CachedDistrictAdj {
         let mut resource_class: Vec<u8> = Vec::new();
         for (&rname, spec) in &rules.resources {
             let tag = if spec.class == "strategic" {
-                RES_STRATEGIC
+                Self::RES_STRATEGIC
             } else if spec.class == "luxury" {
-                RES_LUXURY
+                Self::RES_LUXURY
             } else {
                 0
             };
@@ -121,7 +121,7 @@ impl CachedDistrictAdj {
     }
 
     #[inline]
-    fn family(&self, district: Name) -> Name {
+    pub(in crate::game) fn family(&self, district: Name) -> Name {
         self.district_family
             .get(district.id() as usize)
             .copied()
@@ -146,7 +146,7 @@ impl CachedDistrictAdj {
     }
 
     #[inline]
-    fn resource_tag(&self, resource: Name) -> u8 {
+    pub(in crate::game) fn resource_tag(&self, resource: Name) -> u8 {
         self.resource_class
             .get(resource.id() as usize)
             .copied()
@@ -817,11 +817,13 @@ impl Game {
         match kind {
             AdjacencyCount::Itself => 1,
             AdjacencyCount::River => usize::from(tile.has_river()),
-            AdjacencyCount::Mountain => summary.mountains,
-            AdjacencyCount::Forest => summary.forests,
-            AdjacencyCount::Jungle => summary.jungles,
+            AdjacencyCount::Mountain => summary.mountains as usize,
+            AdjacencyCount::Forest => summary.forests as usize,
+            AdjacencyCount::Jungle => summary.jungles as usize,
             AdjacencyCount::NaturalWonder => {
-                if !summary.has_possible_natural_wonder {
+                if summary.has_cached_counts {
+                    summary.natural_wonders as usize
+                } else if !summary.has_possible_natural_wonder {
                     0
                 } else if let Some(cache) = cache {
                     neighbors
@@ -844,10 +846,10 @@ impl Game {
                         .count()
                 }
             }
-            AdjacencyCount::Reef => summary.reefs,
-            AdjacencyCount::GreatBarrierReef => summary.gbrs,
-            AdjacencyCount::GeothermalFissure => summary.geothermals,
-            AdjacencyCount::Pamukkale => summary.pamukkales,
+            AdjacencyCount::Reef => summary.reefs as usize,
+            AdjacencyCount::GreatBarrierReef => summary.gbrs as usize,
+            AdjacencyCount::GeothermalFissure => summary.geothermals as usize,
+            AdjacencyCount::Pamukkale => summary.pamukkales as usize,
             // City Centers are districts but are represented by the
             // city index instead of `Tile::district`.
             // A PILLAGED district is not adjacent to anything: live
@@ -885,9 +887,11 @@ impl Game {
                         .count()
                 }
             }
-            AdjacencyCount::Wonder => summary.wonders,
+            AdjacencyCount::Wonder => summary.wonders as usize,
             AdjacencyCount::SeaResource => {
-                if summary.resources == 0 {
+                if summary.has_cached_counts {
+                    summary.sea_resources as usize
+                } else if summary.resources == 0 {
                     0
                 } else if let Some(cache) = cache {
                     neighbors
@@ -904,15 +908,18 @@ impl Game {
                 }
             }
             AdjacencyCount::StrategicResource => {
-                if summary.resources == 0 {
+                if summary.has_cached_counts {
+                    summary.strategic_resources as usize
+                } else if summary.resources == 0 {
                     0
                 } else if let Some(cache) = cache {
                     neighbors
                         .iter()
                         .flatten()
                         .filter(|t| {
-                            t.resource
-                                .is_some_and(|r| cache.resource_tag(r) == RES_STRATEGIC)
+                            t.resource.is_some_and(|r| {
+                                cache.resource_tag(r) == CachedDistrictAdj::RES_STRATEGIC
+                            })
                         })
                         .count()
                 } else {
@@ -931,15 +938,18 @@ impl Game {
                 }
             }
             AdjacencyCount::LuxuryResource => {
-                if summary.resources == 0 {
+                if summary.has_cached_counts {
+                    summary.luxury_resources as usize
+                } else if summary.resources == 0 {
                     0
                 } else if let Some(cache) = cache {
                     neighbors
                         .iter()
                         .flatten()
                         .filter(|t| {
-                            t.resource
-                                .is_some_and(|r| cache.resource_tag(r) == RES_LUXURY)
+                            t.resource.is_some_and(|r| {
+                                cache.resource_tag(r) == CachedDistrictAdj::RES_LUXURY
+                            })
                         })
                         .count()
                 } else {
@@ -957,9 +967,9 @@ impl Game {
                         .count()
                 }
             }
-            AdjacencyCount::Resource => summary.resources,
+            AdjacencyCount::Resource => summary.resources as usize,
             AdjacencyCount::Improvement(improvement) => {
-                if !summary.has_improvement {
+                if (summary.improvement_mask & (1u64 << (improvement.id() & 63))) == 0 {
                     0
                 } else {
                     neighbors
@@ -973,7 +983,10 @@ impl Game {
             // zero (Gaul, or a Government Plaza across a border).
             AdjacencyCount::Family(_) if nearby.is_some_and(|n| !n.has_named) => 0,
             AdjacencyCount::Family(wanted) => {
-                if !summary.has_district_or_foundation {
+                if !summary.has_district_or_foundation
+                    || (summary.has_cached_counts
+                        && (summary.family_mask & (1u64 << (wanted.id() & 63))) == 0)
+                {
                     0
                 } else if let Some(cache) = cache {
                     neighbors
@@ -1125,8 +1138,14 @@ impl Game {
         if !spec.adjacency.is_empty() {
             let names = AdjacencyNames::get();
             let owner = owner_city.map(|city| city.owner);
-            let summary = NeighborAdjacencySummary::from_neighbors(neighbors, names);
+            let include_foundations = assume.is_some_and(|plan| plan.foundations);
             with_district_adj_cache(&self.rules, |cache| {
+                let summary = NeighborAdjacencySummary::from_neighbors_cached(
+                    neighbors,
+                    names,
+                    cache,
+                    include_foundations,
+                );
                 let fast_rules = if detail.is_none() {
                     cache.and_then(|c| {
                         c.rules_by_district
@@ -1314,7 +1333,7 @@ impl Game {
                             if paid != Yields::default() {
                                 detail.push(AdjacencySource {
                                     source: "wonder_mountain".to_string(),
-                                    count: summary.mountains,
+                                    count: usize::from(summary.mountains),
                                     percent: 0.0,
                                     yields: paid,
                                     raw: paid,
@@ -1390,7 +1409,7 @@ impl Game {
                                     if paid.faith != 0.0 {
                                         detail.push(AdjacencySource {
                                             source: "building_woods".to_string(),
-                                            count: summary.forests,
+                                            count: usize::from(summary.forests),
                                             percent: 0.0,
                                             yields: paid,
                                             raw: paid,
