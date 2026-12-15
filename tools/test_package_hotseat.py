@@ -108,14 +108,43 @@ class CodesignTest(unittest.TestCase):
             targets = [command[-1] for command in calls.made]
             self.assertEqual(targets[:4], [str(path) for path in pack.macho_files(app)])
             self.assertEqual(targets[4:], [str(app), str(app)])
-            # Only the bundle carries the entitlements and --deep.
+            # Only the outer bundle carries entitlements; inside-out signing never uses
+            # deprecated `--deep` when signing (only `--verify --deep --strict` uses it).
             for command in calls.made[:4]:
                 self.assertNotIn("--deep", command)
                 self.assertNotIn("--entitlements", command)
                 self.assertIn("runtime", command)
-            self.assertIn("--deep", calls.made[4])
+            self.assertNotIn("--deep", calls.made[4])
             self.assertIn("/e.plist", calls.made[4])
             self.assertEqual(calls.made[5][:4], ["codesign", "--verify", "--deep", "--strict"])
+
+    def test_nested_frameworks_and_adhoc_sign_inside_out_without_deep(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            app = tree(Path(scratch))
+            fw = app / "Contents/Frameworks/Python.framework"
+            (fw / "Versions/3.12").mkdir(parents=True)
+            (fw / "Versions/3.12/Python").write_bytes(THIN)
+            calls = Calls()
+            signed = pack.sign_macos(app, "Developer ID Application: A (T)", Path("/e.plist"),
+                                     run=calls)
+            self.assertEqual(signed, 5)
+            targets = [command[-1] for command in calls.made]
+            self.assertEqual(targets[-3:], [str(fw), str(app), str(app)])
+            for command in calls.made[:-1]:
+                self.assertNotIn("--deep", command)
+            adhoc_calls = Calls()
+            self.assertEqual(pack.sign_macos_adhoc(app, run=adhoc_calls), 5)
+            for command in adhoc_calls.made[:-1]:
+                self.assertNotIn("--deep", command)
+            self.assertEqual(adhoc_calls.made[-1][:4], ["codesign", "--verify", "--deep", "--strict"])
+
+    def test_macos_plist_includes_bundle_version_and_minimum_os(self):
+        spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
+                              manifest_file=Path("/stage/bundle.json"), mod=pack.mod_files(),
+                              deploy=pack.deploy_files(), lanes=pack.lane_files(),
+                              version="2026.12.15", system="darwin")
+        self.assertIn("'CFBundleVersion': '2026.12.15'", spec)
+        self.assertIn("'LSMinimumSystemVersion': '12.0'", spec)
 
     def test_a_developer_id_build_asks_the_runtime_for_nothing(self):
         self.assertEqual(pack.ENTITLEMENTS, ())
@@ -182,6 +211,10 @@ class WindowsTest(unittest.TestCase):
         self.assertIn("C.exe", command)
         with self.assertRaises(SystemExit):
             pack.sign_command_for("signtool sign", Path("C.exe"))
+        win_amp = pack.sign_command_for("signtool sign {file}", Path("A&B/C.exe"), windows=True)
+        self.assertEqual(win_amp, 'signtool sign "A&B/C.exe"')
+        with self.assertRaises(SystemExit):
+            pack.sign_command_for("signtool sign {file}", Path('bad"path/C.exe'), windows=True)
 
 
 class InputsTest(unittest.TestCase):

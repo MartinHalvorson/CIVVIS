@@ -166,6 +166,7 @@ impl AdvancedAi {
                 // the denial edge against keeps the refusal. `false` off.
                 .filter(|other| {
                     self.score_friends_spare_the_converter(g, pid, other.id)
+                        || self.faith_war_v2_bars_pact(g, pid, other.id)
                         || self.edge_rush_spares_friendship(g, other.id)
                         || self.racer_friend_lapses_at_the_edge_at(g, pid, other.id)
                 })

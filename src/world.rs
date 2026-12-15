@@ -205,7 +205,7 @@ pub struct RememberedTile {
 
 /// JSON cannot directly encode tuple-keyed maps. Keep fast position lookup at
 /// runtime while serializing player map memory as a stable list of snapshots.
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(from = "Vec<RememberedTile>", into = "Vec<RememberedTile>")]
 pub struct TileMemory {
     tiles: std::sync::Arc<BTreeMap<Pos, RememberedTile>>,
@@ -216,25 +216,55 @@ pub struct TileMemory {
     /// every remembered tile — a few hundred hexes, each with its own
     /// strings — which is most of what refreshing a seat's map used to cost.
     ///
-    /// Hashed, not ordered: it is only ever asked about one position at a
-    /// time (`mark_seen` runs for every freshly seen tile of every refresh),
-    /// and saves are written from `tiles` in order, reading each stamp back
-    /// by position.
-    stamps: crate::fast_map::FastMap<Pos, u32>,
+    /// Wrapped in `Arc` so cloning a `Game` shares the stamp table until a
+    /// visibility refresh actually updates a turn stamp.
+    stamps: std::sync::Arc<crate::fast_map::FastMap<Pos, u32>>,
+}
+
+impl PartialEq for TileMemory {
+    fn eq(&self, other: &Self) -> bool {
+        (std::sync::Arc::ptr_eq(&self.tiles, &other.tiles) || *self.tiles == *other.tiles)
+            && (std::sync::Arc::ptr_eq(&self.stamps, &other.stamps)
+                || *self.stamps == *other.stamps)
+    }
 }
 
 impl TileMemory {
     /// The turn a tile was last seen on, or zero for one never seen.
+    #[inline]
     pub fn seen_turn(&self, position: &Pos) -> u32 {
         self.stamps.get(position).copied().unwrap_or_default()
     }
 
     /// Note that a remembered tile was looked at again. Cheap: it does not
-    /// touch the shared map.
+    /// touch the shared map, and avoids cloning `stamps` when already stamped.
+    #[inline]
     pub fn mark_seen(&mut self, position: Pos, turn: u32) {
-        if let Some(last) = self.stamps.get_mut(&position) {
-            if *last != turn {
+        if self.stamps.get(&position).is_some_and(|&last| last != turn) {
+            if let Some(last) = std::sync::Arc::make_mut(&mut self.stamps).get_mut(&position) {
                 *last = turn;
+            }
+        }
+    }
+
+    /// Batch version of [`Self::mark_seen`] that clones `stamps` at most once
+    /// across an entire visibility refresh.
+    pub fn mark_seen_many(&mut self, positions: impl Iterator<Item = Pos>, turn: u32) {
+        let mut iter = positions;
+        while let Some(position) = iter.next() {
+            if self.stamps.get(&position).is_some_and(|&last| last != turn) {
+                let stamps = std::sync::Arc::make_mut(&mut self.stamps);
+                if let Some(last) = stamps.get_mut(&position) {
+                    *last = turn;
+                }
+                for pos in iter {
+                    if let Some(last) = stamps.get_mut(&pos) {
+                        if *last != turn {
+                            *last = turn;
+                        }
+                    }
+                }
+                break;
             }
         }
     }
@@ -242,12 +272,29 @@ impl TileMemory {
     /// Record what a tile looks like now.
     pub fn remember(&mut self, position: Pos, tile: RememberedTile, turn: u32) {
         std::sync::Arc::make_mut(&mut self.tiles).insert(position, tile);
-        self.stamps.insert(position, turn);
+        std::sync::Arc::make_mut(&mut self.stamps).insert(position, turn);
+    }
+
+    /// Batch version of [`Self::remember`] that clones each `Arc` map at most once.
+    pub fn remember_many(&mut self, tiles: Vec<(Pos, RememberedTile)>, turn: u32) {
+        if tiles.is_empty() {
+            return;
+        }
+        let tile_map = std::sync::Arc::make_mut(&mut self.tiles);
+        let stamp_map = std::sync::Arc::make_mut(&mut self.stamps);
+        for (position, tile) in tiles {
+            tile_map.insert(position, tile);
+            stamp_map.insert(position, turn);
+        }
     }
 
     pub fn forget_all(&mut self) {
-        std::sync::Arc::make_mut(&mut self.tiles).clear();
-        self.stamps.clear();
+        if !self.tiles.is_empty() {
+            std::sync::Arc::make_mut(&mut self.tiles).clear();
+        }
+        if !self.stamps.is_empty() {
+            std::sync::Arc::make_mut(&mut self.stamps).clear();
+        }
     }
 }
 
@@ -285,7 +332,7 @@ impl From<Vec<RememberedTile>> for TileMemory {
                     .map(|remembered| (remembered.tile.pos, remembered))
                     .collect(),
             ),
-            stamps,
+            stamps: std::sync::Arc::new(stamps),
         }
     }
 }
@@ -2030,21 +2077,28 @@ pub struct TileBits {
 #[derive(Clone)]
 pub(crate) struct SharedSight {
     bits: std::sync::Arc<TileBits>,
-    span: std::ops::Range<usize>,
+    /// Compact non-zero `(word_index, word_mask)` entries of a unit/city sight
+    /// ray so unioning skips all zero words across row gaps and cylinder wrap
+    /// seams.
+    non_zero: std::sync::Arc<[(u32, u64)]>,
+    word_len: usize,
 }
 
 impl SharedSight {
     #[inline]
     pub(crate) fn new(bits: std::sync::Arc<TileBits>) -> Self {
         let words = &bits.words;
-        let span = match words.iter().position(|&word| word != 0) {
-            Some(first) => {
-                let last = first + words[first..].iter().rposition(|&word| word != 0).unwrap();
-                first..last + 1
-            }
-            None => 0..0,
-        };
-        Self { bits, span }
+        let word_len = words.len();
+        let non_zero: std::sync::Arc<[(u32, u64)]> = words
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, &word)| (word != 0).then_some((idx as u32, word)))
+            .collect();
+        Self {
+            bits,
+            non_zero,
+            word_len,
+        }
     }
 
     pub(crate) fn bits(&self) -> &std::sync::Arc<TileBits> {
@@ -2053,13 +2107,12 @@ impl SharedSight {
 
     #[inline]
     pub(crate) fn add_to(&self, into: &mut TileBits) {
-        let words = &self.bits.words;
-        if into.words.len() < words.len() {
-            into.words.resize(words.len(), 0);
+        if into.words.len() < self.word_len {
+            into.words.resize(self.word_len, 0);
         }
-        let target = &mut into.words[self.span.clone()];
-        for (word, from) in target.iter_mut().zip(&words[self.span.clone()]) {
-            *word |= *from;
+        let target = into.words.as_mut_slice();
+        for &(idx, mask) in self.non_zero.iter() {
+            target[idx as usize] |= mask;
         }
     }
 }
@@ -2131,7 +2184,10 @@ impl TileBits {
 
     /// Repeated views usually cover much the same ground. Remove the
     /// known bits a word at a time before visiting the remaining indices.
-    fn iter_except<'a>(&'a self, covered: Option<&'a Self>) -> impl Iterator<Item = usize> + 'a {
+    pub(crate) fn iter_except<'a>(
+        &'a self,
+        covered: Option<&'a Self>,
+    ) -> impl Iterator<Item = usize> + 'a {
         let skip = covered.map_or(&[][..], |set| set.words.as_slice());
         self.words.iter().enumerate().flat_map(move |(slot, word)| {
             let mut bits = word & !skip.get(slot).copied().unwrap_or(0);

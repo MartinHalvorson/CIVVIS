@@ -1828,9 +1828,12 @@ impl BasicAi {
             .filter(|pos| g.unit_can_traverse(uid, *pos))
             .collect();
         approaches.sort_by_key_shared(|pos| (g.wdist(current, *pos), *pos));
-        approaches
-            .into_iter()
-            .find(|pos| *pos == current || g.route_step(uid, *pos, 0).is_some())
+        let mut reachable_component = None;
+        approaches.into_iter().find(|pos| {
+            *pos == current
+                || g.route_step_with_unreachable(uid, *pos, 0, &mut reachable_component)
+                    .is_some()
+        })
     }
 
     fn naval_escort_objective(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
@@ -2329,10 +2332,14 @@ impl BasicAi {
                     std::cmp::Reverse(*target),
                 ))
             });
+            let mut reachable_component = None;
             candidates
                 .iter()
                 .take(EXPLORE_CONTACT_SWEEP_ROUTE_PROBES)
-                .find(|target| g.route_step(uid, **target, 0).is_some())
+                .find(|target| {
+                    g.route_step_with_unreachable(uid, **target, 0, &mut reachable_component)
+                        .is_some()
+                })
                 .copied()
                 // If the sampled long horizons are barred, return to the
                 // ordinary local commitment rather than holding a known-bad
@@ -2787,9 +2794,8 @@ impl BasicAi {
         let domain = g.rules.units[g.units[&uid].kind]
             .domain
             .as_deref()
-            .unwrap_or("land")
-            .to_string();
-        let posts = self.patrol_posts_for(g, pid, uid, &domain, false);
+            .unwrap_or("land");
+        let posts = self.patrol_posts_for(g, pid, uid, domain, false);
         if posts.is_empty() {
             return false;
         }
@@ -2799,6 +2805,9 @@ impl BasicAi {
             .unwrap_or(uid as usize % posts.len());
         // Trying a bounded number of distributed posts avoids an expensive
         // all-map path search when a unit is isolated on another landmass.
+        // If an A* probe exhausts the open set, record the unit's reachable
+        // component so remaining unreachable posts skip in O(1).
+        let mut reachable_component = None;
         for offset in 0..posts.len().min(24) {
             let target = posts[(start + offset) % posts.len()];
             // A post inside the footprint this unit has been circling is not a
@@ -2807,7 +2816,7 @@ impl BasicAi {
                 continue;
             }
             let Some(next) = g
-                .route_step(uid, target, 0)
+                .route_step_with_unreachable(uid, target, 0, &mut reachable_component)
                 .filter(|pos| g.can_move(uid, *pos))
             else {
                 continue;

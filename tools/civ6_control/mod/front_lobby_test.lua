@@ -870,6 +870,35 @@ do
 	check(count(setup2, "OnConfirmClick") == 0, "returning after hide never auto-confirms")
 end
 
+-- 9: Low-difficulty quick tables (Settler, Chieftain, Warlord) keep CIVVIS
+-- Human rows (SS_TAKEN, id ~= 0) at DIFFICULTY_PRINCE so Civ VI's
+-- PLAYER_IS_LOW_DIFFICULTY_HUMAN modifiers never give CIVVIS combat or XP
+-- bonuses, while row 0 (the person) and Firaxis AI rows (SS_COMPUTER) get
+-- the requested low Difficulty.
+for _, low in ipairs({ "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY_WARLORD" }) do
+	local values = {}
+	local tbl = { Map = "Continents.lua", MapSize = "MAPSIZE_SMALL", StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = low, ModesOff = true }
+	-- Row 0 = person (SS_TAKEN), rows 1-2 = CIVVIS (seated to SS_TAKEN),
+	-- row 3 = Firaxis AI (left SS_COMPUTER), row 4 = closed.
+	local l = launch({ table = tbl, rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = CLOSED },
+		parameters = page(), values = values })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.menu.staging()
+	local rows = l.menu.rows
+	check(rows[0].values.HANDICAP_TYPE_ID == "#" .. low,
+		low .. ": row 0 (person) gets chosen difficulty")
+	check(rows[1].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE"
+		and rows[2].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE",
+		low .. ": CIVVIS human rows clamped to DIFFICULTY_PRINCE (no low-difficulty human cheats)")
+	check(rows[3].values.HANDICAP_TYPE_ID == "#" .. low,
+		low .. ": Firaxis AI row gets chosen difficulty")
+	check(rows[4].values.HANDICAP_TYPE_ID == nil,
+		low .. ": closed row untouched")
+end
+
 if failures > 0 then
 	print(failures .. " front lobby check(s) failed")
 	os.exit(1)

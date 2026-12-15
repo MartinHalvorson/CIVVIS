@@ -332,6 +332,9 @@ impl AdvancedAi {
         if self.score_friends_spare_the_converter(g, pid, other) {
             return Some("friendship-spares-the-converter: their faith is the one we must fight");
         }
+        if self.faith_war_v2_bars_pact(g, pid, other) {
+            return Some("faith-war-at-match-point-2: their faith threatens our religious veto");
+        }
         if g.pending_deals.iter().any(|deal| {
             ((deal.from == pid && deal.to == other) || (deal.from == other && deal.to == pid))
                 // `friendship-keeps-the-peace`: our own alliance proposal does

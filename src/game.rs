@@ -3926,6 +3926,7 @@ pub struct Units(
     std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
     u64,
     std::cell::Cell<Option<(usize, u64)>>,
+    std::cell::Cell<Option<(usize, u64)>>,
 );
 
 impl Clone for Units {
@@ -3941,6 +3942,7 @@ impl Clone for Units {
             std::cell::RefCell::new(self.5.borrow().clone()),
             self.6,
             std::cell::Cell::new(self.7.get()),
+            std::cell::Cell::new(self.8.get()),
         )
     }
 }
@@ -3957,6 +3959,7 @@ impl Units {
             std::cell::RefCell::new(None),
             0,
             std::cell::Cell::new(None),
+            std::cell::Cell::new(None),
         )
     }
 
@@ -3969,6 +3972,7 @@ impl Units {
         *self.5.get_mut() = None;
         self.6 = self.6.wrapping_add(1);
         self.7.set(None);
+        self.8.set(None);
     }
 
     #[inline]
@@ -4031,6 +4035,7 @@ impl Units {
         }
         if owner_changed || unit.kind != old_sight.0 {
             self.7.set(None);
+            self.8.set(None);
         }
         let patrol_changed = (unit.air_patrol, unit.air_patrol_pos) != old_patrol;
         if patrol_changed {
@@ -4101,6 +4106,36 @@ impl Units {
             }
         }
         self.7.set(Some((rules_addr, mask)));
+        mask
+    }
+
+    /// Bitmask of owners holding at least one unit with a positive
+    /// `adjacent_combat_bonus` (bits 0..63 for owners 0..63, bit 63 set if any
+    /// owner >= 63 holds one). Cached until unit roster/owner/kind changes.
+    #[inline]
+    pub(super) fn adj_combat_owners_mask(&self, rules: &Rules, adj_combat: &[f64]) -> u64 {
+        let rules_addr = std::ptr::from_ref(rules) as usize;
+        if let Some((cached_addr, mask)) = self.8.get() {
+            if cached_addr == rules_addr {
+                return mask;
+            }
+        }
+        let mut mask = 0u64;
+        for unit in self.0.values() {
+            if adj_combat
+                .get(unit.kind.id() as usize)
+                .copied()
+                .unwrap_or(0.0)
+                > 0.0
+            {
+                if unit.owner < 63 {
+                    mask |= 1u64 << unit.owner;
+                } else {
+                    mask |= 1u64 << 63;
+                }
+            }
+        }
+        self.8.set(Some((rules_addr, mask)));
         mask
     }
 
@@ -4190,6 +4225,7 @@ impl Units {
         *self.5.get_mut() = None;
         self.6 = self.6.wrapping_add(1);
         self.7.set(None);
+        self.8.set(None);
         let prev = Arc::make_mut(&mut self.0)
             .insert(id, Arc::new(unit))
             .map(arc_into_unit);
@@ -4207,6 +4243,7 @@ impl Units {
         *self.5.get_mut() = None;
         self.6 = self.6.wrapping_add(1);
         self.7.set(None);
+        self.8.set(None);
         let prev = Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit);
         if prev.as_ref().is_some_and(|u| u.air_patrol) {
             self.4 = self.4.wrapping_add(1);
@@ -4371,6 +4408,7 @@ impl FromIterator<(u32, Unit)> for Units {
             0,
             std::cell::RefCell::new(None),
             0,
+            std::cell::Cell::new(None),
             std::cell::Cell::new(None),
         )
     }
@@ -4582,6 +4620,10 @@ mod city_roster {
         wonder_owners: std::cell::Cell<Option<u64>>,
         /// Per-owner ascending city-id lists, cleared alongside `invalidate()`.
         ids_by_owner: std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
+        /// Per-owner Palace city id (the owner's original capital if still
+        /// held, else their lowest owned city id), cleared alongside
+        /// `invalidate()`.
+        palace_by_owner: std::cell::RefCell<Option<Arc<Vec<Option<u32>>>>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4601,7 +4643,42 @@ mod city_roster {
             *self.locations.get_mut() = None;
             *self.wonder_owners.get_mut() = None;
             *self.ids_by_owner.get_mut() = None;
+            *self.palace_by_owner.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
+        }
+
+        /// The Palace city id for `pid` (original capital if held by `pid`,
+        /// else lowest owned city id), cached until the city roster mutates.
+        #[inline]
+        pub(super) fn palace_city_id(&self, pid: usize) -> Option<u32> {
+            if let Some(cached) = self.palace_by_owner.borrow().as_ref() {
+                return cached.get(pid).copied().flatten();
+            }
+            let mut entries: Vec<Option<(bool, u32)>> = Vec::new();
+            for city in self.map.values() {
+                if city.owner >= entries.len() {
+                    entries.resize(city.owner + 1, None);
+                }
+                let is_orig_cap = city.original_owner == city.owner && city.is_capital;
+                match entries[city.owner] {
+                    Some((true, _)) => {}
+                    Some((false, cur)) => {
+                        if is_orig_cap {
+                            entries[city.owner] = Some((true, city.id));
+                        } else if city.id < cur {
+                            entries[city.owner] = Some((false, city.id));
+                        }
+                    }
+                    None => {
+                        entries[city.owner] = Some((is_orig_cap, city.id));
+                    }
+                }
+            }
+            let built: Arc<Vec<Option<u32>>> =
+                Arc::new(entries.into_iter().map(|e| e.map(|(_, id)| id)).collect());
+            let out = built.get(pid).copied().flatten();
+            *self.palace_by_owner.borrow_mut() = Some(built);
+            out
         }
 
         /// Ascending city ids owned by `pid`, cached on the roster until any
@@ -4789,6 +4866,7 @@ mod city_roster {
                 locations: std::cell::Cell::new(self.locations.get()),
                 wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
                 ids_by_owner: std::cell::RefCell::new(self.ids_by_owner.borrow().clone()),
+                palace_by_owner: std::cell::RefCell::new(self.palace_by_owner.borrow().clone()),
                 generation: self.generation,
             }
         }
@@ -4822,6 +4900,7 @@ mod city_roster {
                 locations: std::cell::Cell::new(None),
                 wonder_owners: std::cell::Cell::new(None),
                 ids_by_owner: std::cell::RefCell::new(None),
+                palace_by_owner: std::cell::RefCell::new(None),
                 generation: 0,
             }
         }

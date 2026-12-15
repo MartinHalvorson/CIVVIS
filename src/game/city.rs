@@ -23,6 +23,7 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
 mod mining_civilizations;
 /// Appeal and national parks. See `game/city/parks.rs`.
@@ -135,6 +136,48 @@ struct CityYieldNames {
     allied_suzerain_trade_food: Name,
     allied_suzerain_trade_production: Name,
     incoming_foreign_trade_gold: Name,
+    city_production_pct: Name,
+    city_faith_pct: Name,
+    reeds_production: Name,
+    volcanic_geothermal_faith: Name,
+    breathtaking_appeal_faith: Name,
+    unimproved_feature_gold: Name,
+    city_park: Name,
+    cereal_resource_food: Name,
+    fresh_water_tile_food: Name,
+    coast_tile_food: Name,
+    coast_tile_gold: Name,
+    unimproved_coast_production: Name,
+    coastal_resource_production: Name,
+    rainforest_marsh_science: Name,
+    reef_science: Name,
+    coast_resource_science: Name,
+    passable_feature_culture: Name,
+    passable_feature_faith: Name,
+    breathtaking_adjacent_food: Name,
+    breathtaking_adjacent_production: Name,
+    breathtaking_adjacent_gold: Name,
+    breathtaking_adjacent_science: Name,
+    breathtaking_adjacent_culture: Name,
+    breathtaking_adjacent_faith: Name,
+    charming_adjacent_food: Name,
+    charming_adjacent_gold: Name,
+    charming_adjacent_science: Name,
+    charming_adjacent_faith: Name,
+    city_floodplain_science: Name,
+    city_floodplain_production: Name,
+    city_coast_science: Name,
+    city_coast_culture: Name,
+    city_coast_faith: Name,
+    city_desert_food: Name,
+    city_desert_production: Name,
+    city_desert_gold: Name,
+    city_rainforest_culture: Name,
+    city_rainforest_production: Name,
+    city_tundra_food: Name,
+    city_tundra_production: Name,
+    city_tundra_culture: Name,
+    city_mine_quarry_production: Name,
 }
 
 impl CityYieldNames {
@@ -235,6 +278,48 @@ impl CityYieldNames {
             allied_suzerain_trade_food: Name::new("allied_suzerain_trade_food"),
             allied_suzerain_trade_production: Name::new("allied_suzerain_trade_production"),
             incoming_foreign_trade_gold: Name::new("incoming_foreign_trade_gold"),
+            city_production_pct: Name::new("city_production_pct"),
+            city_faith_pct: Name::new("city_faith_pct"),
+            reeds_production: Name::new("reeds_production"),
+            volcanic_geothermal_faith: Name::new("volcanic_geothermal_faith"),
+            breathtaking_appeal_faith: Name::new("breathtaking_appeal_faith"),
+            unimproved_feature_gold: Name::new("unimproved_feature_gold"),
+            city_park: Name::new("city_park"),
+            cereal_resource_food: Name::new("cereal_resource_food"),
+            fresh_water_tile_food: Name::new("fresh_water_tile_food"),
+            coast_tile_food: Name::new("coast_tile_food"),
+            coast_tile_gold: Name::new("coast_tile_gold"),
+            unimproved_coast_production: Name::new("unimproved_coast_production"),
+            coastal_resource_production: Name::new("coastal_resource_production"),
+            rainforest_marsh_science: Name::new("rainforest_marsh_science"),
+            reef_science: Name::new("reef_science"),
+            coast_resource_science: Name::new("coast_resource_science"),
+            passable_feature_culture: Name::new("passable_feature_culture"),
+            passable_feature_faith: Name::new("passable_feature_faith"),
+            breathtaking_adjacent_food: Name::new("breathtaking_adjacent_food"),
+            breathtaking_adjacent_production: Name::new("breathtaking_adjacent_production"),
+            breathtaking_adjacent_gold: Name::new("breathtaking_adjacent_gold"),
+            breathtaking_adjacent_science: Name::new("breathtaking_adjacent_science"),
+            breathtaking_adjacent_culture: Name::new("breathtaking_adjacent_culture"),
+            breathtaking_adjacent_faith: Name::new("breathtaking_adjacent_faith"),
+            charming_adjacent_food: Name::new("charming_adjacent_food"),
+            charming_adjacent_gold: Name::new("charming_adjacent_gold"),
+            charming_adjacent_science: Name::new("charming_adjacent_science"),
+            charming_adjacent_faith: Name::new("charming_adjacent_faith"),
+            city_floodplain_science: Name::new("city_floodplain_science"),
+            city_floodplain_production: Name::new("city_floodplain_production"),
+            city_coast_science: Name::new("city_coast_science"),
+            city_coast_culture: Name::new("city_coast_culture"),
+            city_coast_faith: Name::new("city_coast_faith"),
+            city_desert_food: Name::new("city_desert_food"),
+            city_desert_production: Name::new("city_desert_production"),
+            city_desert_gold: Name::new("city_desert_gold"),
+            city_rainforest_culture: Name::new("city_rainforest_culture"),
+            city_rainforest_production: Name::new("city_rainforest_production"),
+            city_tundra_food: Name::new("city_tundra_food"),
+            city_tundra_production: Name::new("city_tundra_production"),
+            city_tundra_culture: Name::new("city_tundra_culture"),
+            city_mine_quarry_production: Name::new("city_mine_quarry_production"),
         })
     }
 }
@@ -359,6 +444,8 @@ pub(crate) struct WorkedYieldTables {
     water_improvements: Vec<(Name, usize)>,
     improvement_has_replacement: Vec<bool>,
     improvement_replacements: Vec<(usize, String)>,
+    building_has_tile_yield_effect: Vec<bool>,
+    wonder_has_tile_yield_effect: Vec<bool>,
 }
 
 impl WorkedYieldTables {
@@ -515,6 +602,65 @@ impl WorkedYieldTables {
         land_improvements.sort();
         water_improvements.sort();
 
+        let names = CityYieldNames::get();
+        let mut building_has_tile_yield_effect = Vec::new();
+        for (&name, spec) in &rules.buildings {
+            let id = name.id() as usize;
+            if id >= building_has_tile_yield_effect.len() {
+                building_has_tile_yield_effect.resize(id + 1, false);
+            }
+            if !spec.effects.is_empty() {
+                building_has_tile_yield_effect[id] = spec.effects.iter_named().any(|(key, _)| {
+                    key == names.cereal_resource_food
+                        || key == names.fresh_water_tile_food
+                        || key == names.coast_tile_food
+                        || key == names.coast_tile_gold
+                        || key == names.unimproved_coast_production
+                        || key == names.coastal_resource_production
+                        || key == names.rainforest_marsh_science
+                        || key == names.reef_science
+                        || key == names.coast_resource_science
+                        || key == names.passable_feature_culture
+                        || key == names.passable_feature_faith
+                        || key == names.breathtaking_adjacent_food
+                        || key == names.breathtaking_adjacent_production
+                        || key == names.breathtaking_adjacent_gold
+                        || key == names.breathtaking_adjacent_science
+                        || key == names.breathtaking_adjacent_culture
+                        || key == names.breathtaking_adjacent_faith
+                        || key == names.charming_adjacent_food
+                        || key == names.charming_adjacent_gold
+                        || key == names.charming_adjacent_science
+                        || key == names.charming_adjacent_faith
+                });
+            }
+        }
+        let mut wonder_has_tile_yield_effect = Vec::new();
+        for (&name, spec) in &rules.wonders {
+            let id = name.id() as usize;
+            if id >= wonder_has_tile_yield_effect.len() {
+                wonder_has_tile_yield_effect.resize(id + 1, false);
+            }
+            if !spec.effects.is_empty() {
+                wonder_has_tile_yield_effect[id] = spec.effects.iter_named().any(|(key, _)| {
+                    key == names.city_floodplain_science
+                        || key == names.city_floodplain_production
+                        || key == names.city_coast_science
+                        || key == names.city_coast_culture
+                        || key == names.city_coast_faith
+                        || key == names.city_desert_food
+                        || key == names.city_desert_production
+                        || key == names.city_desert_gold
+                        || key == names.city_rainforest_culture
+                        || key == names.city_rainforest_production
+                        || key == names.city_tundra_food
+                        || key == names.city_tundra_production
+                        || key == names.city_tundra_culture
+                        || key == names.city_mine_quarry_production
+                });
+            }
+        }
+
         Self {
             terrain_yields,
             terrain_flags,
@@ -532,6 +678,8 @@ impl WorkedYieldTables {
             water_improvements,
             improvement_has_replacement,
             improvement_replacements,
+            building_has_tile_yield_effect,
+            wonder_has_tile_yield_effect,
         }
     }
 
@@ -1276,21 +1424,22 @@ impl Game {
                 }
             }
         }
+        let names = CityYieldNames::get();
         if player.pantheon.is_some() {
             if let Some(effects) = self
                 .player_pantheon_spec(pid)
                 .map(|belief| &belief.effects)
                 .filter(|effects| !effects.is_empty())
             {
-                ctx.reeds_production = effects
-                    .get_name(crate::name!("reeds_production"))
-                    .unwrap_or(0.0);
-                ctx.volcanic_geothermal_faith = effects
-                    .get_name(crate::name!("volcanic_geothermal_faith"))
-                    .unwrap_or(0.0);
-                ctx.breathtaking_faith = effects
-                    .get_name(crate::name!("breathtaking_appeal_faith"))
-                    .unwrap_or(0.0);
+                for (key, value) in effects.iter_named() {
+                    if key == names.reeds_production {
+                        ctx.reeds_production = value;
+                    } else if key == names.volcanic_geothermal_faith {
+                        ctx.volcanic_geothermal_faith = value;
+                    } else if key == names.breathtaking_appeal_faith {
+                        ctx.breathtaking_faith = value;
+                    }
+                }
             }
         }
         if (!player.is_minor || !player.alliances.is_empty())
@@ -1301,38 +1450,24 @@ impl Game {
         if !player.governor_roster.is_empty() && self.city_has_established_governor(pid, city.id) {
             ctx.has_established_governor = true;
             ctx.unimproved_feature_gold =
-                self.governor_effect(pid, city.id, crate::name!("unimproved_feature_gold"));
-            ctx.renewable_gold = self.governor_effect(pid, city.id, crate::name!("renewable_gold"));
-            ctx.liang_fishery = self.governor_effect(pid, city.id, crate::name!("fishery")) > 0.0;
-            ctx.liang_city_park =
-                self.governor_effect(pid, city.id, crate::name!("city_park")) > 0.0;
+                self.governor_effect(pid, city.id, names.unimproved_feature_gold);
+            ctx.renewable_gold = self.governor_effect(pid, city.id, names.renewable_gold);
+            ctx.liang_fishery = self.governor_effect(pid, city.id, names.fishery) > 0.0;
+            ctx.liang_city_park = self.governor_effect(pid, city.id, names.city_park) > 0.0;
         }
         if !city.buildings.is_empty() {
             ctx.has_buildings = true;
             ctx.has_active_preserve = !city.districts.is_empty()
-                && self.city_has_active_district_family(city, crate::name!("preserve"));
-            let cereal_resource_food = crate::name!("cereal_resource_food");
-            let fresh_water_tile_food = crate::name!("fresh_water_tile_food");
-            let coast_tile_food = crate::name!("coast_tile_food");
-            let coast_tile_gold = crate::name!("coast_tile_gold");
-            let unimproved_coast_production = crate::name!("unimproved_coast_production");
-            let coastal_resource_production = crate::name!("coastal_resource_production");
-            let rainforest_marsh_science = crate::name!("rainforest_marsh_science");
-            let reef_science = crate::name!("reef_science");
-            let coast_resource_science = crate::name!("coast_resource_science");
-            let passable_feature_culture = crate::name!("passable_feature_culture");
-            let passable_feature_faith = crate::name!("passable_feature_faith");
-            let breathtaking_adjacent_food = crate::name!("breathtaking_adjacent_food");
-            let breathtaking_adjacent_production = crate::name!("breathtaking_adjacent_production");
-            let breathtaking_adjacent_gold = crate::name!("breathtaking_adjacent_gold");
-            let breathtaking_adjacent_science = crate::name!("breathtaking_adjacent_science");
-            let breathtaking_adjacent_culture = crate::name!("breathtaking_adjacent_culture");
-            let breathtaking_adjacent_faith = crate::name!("breathtaking_adjacent_faith");
-            let charming_adjacent_food = crate::name!("charming_adjacent_food");
-            let charming_adjacent_gold = crate::name!("charming_adjacent_gold");
-            let charming_adjacent_science = crate::name!("charming_adjacent_science");
-            let charming_adjacent_faith = crate::name!("charming_adjacent_faith");
+                && self.city_has_active_district_family(city, names.preserve);
+            let b_tile_flags = &tables.building_has_tile_yield_effect;
             for building in &city.buildings {
+                if !b_tile_flags
+                    .get(building.id() as usize)
+                    .copied()
+                    .unwrap_or(true)
+                {
+                    continue;
+                }
                 let effects = &self.rules.buildings[building].effects;
                 if effects.is_empty()
                     || city.pillaged_buildings.contains(building)
@@ -1341,47 +1476,47 @@ impl Game {
                     continue;
                 }
                 for (key, value) in effects.iter_named() {
-                    if key == cereal_resource_food {
+                    if key == names.cereal_resource_food {
                         ctx.cereal_resource_food += value;
-                    } else if key == fresh_water_tile_food {
+                    } else if key == names.fresh_water_tile_food {
                         ctx.fresh_water_tile_food += value;
-                    } else if key == coast_tile_food {
+                    } else if key == names.coast_tile_food {
                         ctx.coast_tile_food += value;
-                    } else if key == coast_tile_gold {
+                    } else if key == names.coast_tile_gold {
                         ctx.coast_tile_gold += value;
-                    } else if key == unimproved_coast_production {
+                    } else if key == names.unimproved_coast_production {
                         ctx.unimproved_coast_production += value;
-                    } else if key == coastal_resource_production {
+                    } else if key == names.coastal_resource_production {
                         ctx.coastal_resource_production += value;
-                    } else if key == rainforest_marsh_science {
+                    } else if key == names.rainforest_marsh_science {
                         ctx.rainforest_marsh_science += value;
-                    } else if key == reef_science {
+                    } else if key == names.reef_science {
                         ctx.reef_science += value;
-                    } else if key == coast_resource_science {
+                    } else if key == names.coast_resource_science {
                         ctx.coast_resource_science += value;
-                    } else if key == passable_feature_culture {
+                    } else if key == names.passable_feature_culture {
                         ctx.passable_feature_culture += value;
-                    } else if key == passable_feature_faith {
+                    } else if key == names.passable_feature_faith {
                         ctx.passable_feature_faith += value;
-                    } else if key == breathtaking_adjacent_food {
+                    } else if key == names.breathtaking_adjacent_food {
                         ctx.breathtaking_adjacent_food += value;
-                    } else if key == breathtaking_adjacent_production {
+                    } else if key == names.breathtaking_adjacent_production {
                         ctx.breathtaking_adjacent_production += value;
-                    } else if key == breathtaking_adjacent_gold {
+                    } else if key == names.breathtaking_adjacent_gold {
                         ctx.breathtaking_adjacent_gold += value;
-                    } else if key == breathtaking_adjacent_science {
+                    } else if key == names.breathtaking_adjacent_science {
                         ctx.breathtaking_adjacent_science += value;
-                    } else if key == breathtaking_adjacent_culture {
+                    } else if key == names.breathtaking_adjacent_culture {
                         ctx.breathtaking_adjacent_culture += value;
-                    } else if key == breathtaking_adjacent_faith {
+                    } else if key == names.breathtaking_adjacent_faith {
                         ctx.breathtaking_adjacent_faith += value;
-                    } else if key == charming_adjacent_food {
+                    } else if key == names.charming_adjacent_food {
                         ctx.charming_adjacent_food += value;
-                    } else if key == charming_adjacent_gold {
+                    } else if key == names.charming_adjacent_gold {
                         ctx.charming_adjacent_gold += value;
-                    } else if key == charming_adjacent_science {
+                    } else if key == names.charming_adjacent_science {
                         ctx.charming_adjacent_science += value;
-                    } else if key == charming_adjacent_faith {
+                    } else if key == names.charming_adjacent_faith {
                         ctx.charming_adjacent_faith += value;
                     }
                 }
@@ -1389,53 +1524,47 @@ impl Game {
         }
         if !city.wonders.is_empty() {
             ctx.has_wonders = true;
-            let city_floodplain_science = crate::name!("city_floodplain_science");
-            let city_floodplain_production = crate::name!("city_floodplain_production");
-            let city_coast_science = crate::name!("city_coast_science");
-            let city_coast_culture = crate::name!("city_coast_culture");
-            let city_coast_faith = crate::name!("city_coast_faith");
-            let city_desert_food = crate::name!("city_desert_food");
-            let city_desert_production = crate::name!("city_desert_production");
-            let city_desert_gold = crate::name!("city_desert_gold");
-            let city_rainforest_culture = crate::name!("city_rainforest_culture");
-            let city_rainforest_production = crate::name!("city_rainforest_production");
-            let city_tundra_food = crate::name!("city_tundra_food");
-            let city_tundra_production = crate::name!("city_tundra_production");
-            let city_tundra_culture = crate::name!("city_tundra_culture");
-            let city_mine_quarry_production = crate::name!("city_mine_quarry_production");
+            let w_tile_flags = &tables.wonder_has_tile_yield_effect;
             for wonder in city.wonders.keys() {
+                if !w_tile_flags
+                    .get(wonder.id() as usize)
+                    .copied()
+                    .unwrap_or(true)
+                {
+                    continue;
+                }
                 let effects = &self.rules.wonders[wonder].effects;
                 if effects.is_empty() {
                     continue;
                 }
                 for (key, value) in effects.iter_named() {
-                    if key == city_floodplain_science {
+                    if key == names.city_floodplain_science {
                         ctx.city_floodplain_science += value;
-                    } else if key == city_floodplain_production {
+                    } else if key == names.city_floodplain_production {
                         ctx.city_floodplain_production += value;
-                    } else if key == city_coast_science {
+                    } else if key == names.city_coast_science {
                         ctx.city_coast_science += value;
-                    } else if key == city_coast_culture {
+                    } else if key == names.city_coast_culture {
                         ctx.city_coast_culture += value;
-                    } else if key == city_coast_faith {
+                    } else if key == names.city_coast_faith {
                         ctx.city_coast_faith += value;
-                    } else if key == city_desert_food {
+                    } else if key == names.city_desert_food {
                         ctx.city_desert_food += value;
-                    } else if key == city_desert_production {
+                    } else if key == names.city_desert_production {
                         ctx.city_desert_production += value;
-                    } else if key == city_desert_gold {
+                    } else if key == names.city_desert_gold {
                         ctx.city_desert_gold += value;
-                    } else if key == city_rainforest_culture {
+                    } else if key == names.city_rainforest_culture {
                         ctx.city_rainforest_culture += value;
-                    } else if key == city_rainforest_production {
+                    } else if key == names.city_rainforest_production {
                         ctx.city_rainforest_production += value;
-                    } else if key == city_tundra_food {
+                    } else if key == names.city_tundra_food {
                         ctx.city_tundra_food += value;
-                    } else if key == city_tundra_production {
+                    } else if key == names.city_tundra_production {
                         ctx.city_tundra_production += value;
-                    } else if key == city_tundra_culture {
+                    } else if key == names.city_tundra_culture {
                         ctx.city_tundra_culture += value;
-                    } else if key == city_mine_quarry_production {
+                    } else if key == names.city_mine_quarry_production {
                         ctx.city_mine_quarry_production += value;
                     }
                 }
@@ -3779,8 +3908,14 @@ impl Game {
         // A city's yields reach for two empire-wide derivations — its Amenity
         // band and its housed Great Works. Opening a scope here means they are
         // taken once per city rather than once per lookup, and nests harmlessly
-        // inside a caller that already holds one.
-        let _amenity_memo = self.query_memo();
+        // inside a caller that already holds one. When this call opens the
+        // outermost scope for just one city, leave `tile_yields` disabled so
+        // `city_citizen_plan_jobs_for_yields` does not allocate, hash-insert,
+        // and immediately discard a one-shot tile-yield map.
+        let amenity_memo = self.query_memo();
+        if amenity_memo.outermost {
+            *self.query_memo.tile_yields.borrow_mut() = None;
+        }
         let base = self.city_yields_before_palace(cid, weights);
         self.city_yields_from_palace(cid, base, apply_observation)
     }
@@ -3981,13 +4116,28 @@ impl Game {
             .flatten()
             .map(|civ| &civ.effects)
             .filter(|effects| !effects.is_empty() && self.uses_civ6_content(city.owner));
+        let mut happy_science = 0.0;
+        let mut happy_production = 0.0;
         if let Some(civ_effects) = civ_effects {
-            ys.food += civ_effects.get_name(names.city_food).unwrap_or(0.0);
-            ys.production += civ_effects.get_name(names.city_production).unwrap_or(0.0);
-            ys.gold += civ_effects.get_name(names.city_gold).unwrap_or(0.0);
-            ys.science += civ_effects.get_name(names.city_science).unwrap_or(0.0);
-            ys.culture += civ_effects.get_name(names.city_culture).unwrap_or(0.0);
-            ys.faith += civ_effects.get_name(names.city_faith).unwrap_or(0.0);
+            for (key, value) in civ_effects.iter_named() {
+                if key == names.city_food {
+                    ys.food += value;
+                } else if key == names.city_production {
+                    ys.production += value;
+                } else if key == names.city_gold {
+                    ys.gold += value;
+                } else if key == names.city_science {
+                    ys.science += value;
+                } else if key == names.city_culture {
+                    ys.culture += value;
+                } else if key == names.city_faith {
+                    ys.faith += value;
+                } else if key == names.happy_science_pct {
+                    happy_science = value;
+                } else if key == names.happy_production_pct {
+                    happy_production = value;
+                }
+            }
         }
         if can_have_cs_bonus && self.grants_city_state_unique_bonus(city.owner, "Johannesburg") {
             let improved_resources: BTreeSet<Name> = city
@@ -4150,7 +4300,7 @@ impl Game {
                     .unwrap_or(0.0);
         }
         if !player.is_minor {
-            ys.add(self.envoy_yields(city.owner, city));
+            ys.add(self.envoy_yields_with_palace(city.owner, city, has_palace));
         }
         if !city.pressure.is_empty()
             && (!city.buildings.is_empty()
@@ -4323,30 +4473,50 @@ impl Game {
                         })
                         .count() as f64
                 };
-            let pantheon_val = |effect: Name| pantheon_effects.get_name(effect).unwrap_or(0.0);
-            let pasture_culture = pantheon_val(names.pasture_culture);
+            let mut pasture_culture = 0.0;
+            let mut fishing_boats_production = 0.0;
+            let mut camp_food = 0.0;
+            let mut camp_production = 0.0;
+            let mut quarry_faith = 0.0;
+            let mut plantation_culture = 0.0;
+            let mut resource_mine_faith = 0.0;
+            let mut strategic_production = 0.0;
+            let mut strategic_faith = 0.0;
+            for (key, value) in pantheon_effects.iter_named() {
+                if key == names.pasture_culture {
+                    pasture_culture = value;
+                } else if key == names.fishing_boats_production {
+                    fishing_boats_production = value;
+                } else if key == names.camp_food {
+                    camp_food = value;
+                } else if key == names.camp_production {
+                    camp_production = value;
+                } else if key == names.quarry_faith {
+                    quarry_faith = value;
+                } else if key == names.plantation_culture {
+                    plantation_culture = value;
+                } else if key == names.resource_mine_faith {
+                    resource_mine_faith = value;
+                } else if key == names.strategic_improved_production {
+                    strategic_production = value;
+                } else if key == names.strategic_improved_faith {
+                    strategic_faith = value;
+                }
+            }
             ys.culture += pasture_culture * active_improvements(names.pasture, pasture_culture);
-            let fishing_boats_production = pantheon_val(names.fishing_boats_production);
             ys.production += fishing_boats_production
                 * active_improvements(names.fishing_boats, fishing_boats_production);
-            let camp_food = pantheon_val(names.camp_food);
             ys.food += camp_food * active_improvements(names.camp, camp_food);
-            let camp_production = pantheon_val(names.camp_production);
             ys.production += camp_production * active_improvements(names.camp, camp_production);
-            let quarry_faith = pantheon_val(names.quarry_faith);
             ys.faith += quarry_faith * active_improvements(names.quarry, quarry_faith);
-            let plantation_culture = pantheon_val(names.plantation_culture);
             ys.culture +=
                 plantation_culture * active_improvements(names.plantation, plantation_culture);
-            let resource_mine_faith = pantheon_val(names.resource_mine_faith);
             ys.faith += resource_mine_faith
                 * improved_resource_tiles(
                     Some(names.mine),
                     &["bonus", "luxury"],
                     resource_mine_faith != 0.0,
                 );
-            let strategic_production = pantheon_val(names.strategic_improved_production);
-            let strategic_faith = pantheon_val(names.strategic_improved_faith);
             let improved_strategics = improved_resource_tiles(
                 None,
                 &["strategic"],
@@ -4559,21 +4729,31 @@ impl Game {
         }
         let has_any_wonder = self.cities.player_has_any_wonder(city.owner);
         if !city.wonders.is_empty() {
-            let local_wonder_effect = |effect: Name| {
-                city.wonders
-                    .keys()
-                    .map(|wonder| {
-                        self.rules.wonders[wonder]
-                            .effects
-                            .get_name(effect)
-                            .unwrap_or(0.0)
-                    })
-                    .sum::<f64>()
-            };
-            pct.production += local_wonder_effect(crate::name!("city_production_pct"));
-            pct.science += local_wonder_effect(names.city_science_pct);
-            pct.culture += local_wonder_effect(names.city_culture_pct);
-            pct.faith += local_wonder_effect(crate::name!("city_faith_pct"));
+            let mut local_prod = 0.0;
+            let mut local_sci = 0.0;
+            let mut local_cul = 0.0;
+            let mut local_faith = 0.0;
+            for wonder in city.wonders.keys() {
+                let effects = &self.rules.wonders[wonder].effects;
+                if effects.is_empty() {
+                    continue;
+                }
+                for (key, value) in effects.iter_named() {
+                    if key == names.city_production_pct {
+                        local_prod += value;
+                    } else if key == names.city_science_pct {
+                        local_sci += value;
+                    } else if key == names.city_culture_pct {
+                        local_cul += value;
+                    } else if key == names.city_faith_pct {
+                        local_faith += value;
+                    }
+                }
+            }
+            pct.production += local_prod;
+            pct.science += local_sci;
+            pct.culture += local_cul;
+            pct.faith += local_faith;
         }
         let mut foreign_continent: Option<bool> = None;
         if has_any_wonder {
@@ -4704,16 +4884,10 @@ impl Game {
         // then +10% at Ecstatic. Like every other city-yield modifier, these
         // are terms in Civ VI's one additive percentage sum, not a chained
         // multiplier over the ordinary +10% / +20% Happiness bonus.
-        if let Some(civ_effects) = civ_effects {
-            let happy_science = civ_effects.get_name(names.happy_science_pct).unwrap_or(0.0);
-            let happy_production = civ_effects
-                .get_name(names.happy_production_pct)
-                .unwrap_or(0.0);
-            if happy_science != 0.0 || happy_production != 0.0 {
-                let scottish_happiness = self.scottish_enlightenment_happiness_scale(city);
-                pct.science += scottish_happiness * happy_science;
-                pct.production += scottish_happiness * happy_production;
-            }
+        if happy_science != 0.0 || happy_production != 0.0 {
+            let scottish_happiness = self.scottish_enlightenment_happiness_scale(city);
+            pct.science += scottish_happiness * happy_science;
+            pct.production += scottish_happiness * happy_production;
         }
         // Loyalty bands the non-Food yields only. `LoyaltyLevels.YieldChange`
         // (-25% / -50% / -100%) never reaches Food; the level's `GrowthChange`
@@ -4882,19 +5056,7 @@ impl Game {
         {
             return true;
         }
-        let mut min_owned_city_id: Option<u32> = None;
-        for candidate in self.cities.values() {
-            if candidate.owner == city.owner {
-                if candidate.original_owner == city.owner && candidate.is_capital {
-                    return false;
-                }
-                min_owned_city_id = Some(match min_owned_city_id {
-                    Some(current) => current.min(candidate.id),
-                    None => candidate.id,
-                });
-            }
-        }
-        min_owned_city_id == Some(city.id)
+        self.cities.palace_city_id(city.owner) == Some(city.id)
     }
 
     pub(super) fn can_establish_industry(&self, pid: usize, pos: Pos) -> bool {
@@ -4953,10 +5115,10 @@ impl Game {
     /// world wonders and city sites all have to leave those tiles alone, and
     /// so does every Builder improvement bar the National Park.
     pub fn tile_is_natural_wonder(&self, tile: &crate::world::Tile) -> bool {
-        tile.feature.as_ref().is_some_and(|feature| {
+        tile.feature.is_some_and(|feature| {
             self.rules
                 .features
-                .get(feature.as_str())
+                .get_interned(feature)
                 .is_some_and(|spec| spec.natural_wonder)
         })
     }
