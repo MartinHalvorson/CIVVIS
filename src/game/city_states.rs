@@ -1025,6 +1025,7 @@ impl Game {
         (mask, worship)
     }
 
+    #[cfg(test)]
     pub(super) fn envoy_yields(&self, pid: usize, city: &City) -> Yields {
         self.envoy_yields_with_palace(pid, city, self.city_has_palace(city))
     }
