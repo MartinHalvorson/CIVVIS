@@ -188,32 +188,48 @@ impl Game {
     }
 
     pub(super) fn connected_resource_count_unchecked(&self, pid: usize, res: &str) -> i32 {
-        if self.rules.resources.get(res).is_none() {
+        let Some(spec) = self.rules.resources.get(res) else {
             return 0;
-        }
+        };
         let resource = Name::new(res);
-        self.cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .flat_map(|city| {
-                city.owned_tiles
-                    .iter()
-                    .map(move |position| (city, position))
-            })
-            .filter(|(city, position)| {
-                let tile = &self.map.tiles[position];
-                self.tile_connects_resource(tile, resource, **position == city.pos)
-            })
-            .count() as i32
+        let map_tiles = self.map.tiles.values().as_slice();
+        self.cities.with_ids_for_owner(pid, |cids| {
+            let mut count = 0i32;
+            for &cid in cids {
+                let city = &self.cities[&cid];
+                for &position in &city.owned_tiles {
+                    let tile = match self.map.tiles.index_of(position) {
+                        Some(index) => &map_tiles[index],
+                        None => &self.map.tiles[&position],
+                    };
+                    if tile.resource != Some(resource) || tile.pillaged {
+                        continue;
+                    }
+                    let connects = position == city.pos
+                        || tile.improvement.is_some_and(|improvement| {
+                            spec.improvement == improvement.as_str()
+                                || self
+                                    .rules
+                                    .improvements
+                                    .get_interned(improvement)
+                                    .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
+                                || matches!(improvement.as_str(), "industry" | "corporation")
+                        });
+                    if connects {
+                        count += 1;
+                    }
+                }
+            }
+            count
+        })
     }
 
     /// Improved map copies controlled for the Monopolies & Corporations mode.
     /// Unlike ordinary resource access this includes suzerain city-states, but
     /// deliberately excludes diplomatic imports and synthetic luxury grants.
     pub fn controlled_resource_count(&self, pid: usize, res: &str) -> i32 {
-        let own = self.connected_resource_count(pid, res);
         if !self.resource_visible_to(pid, res) {
-            return own;
+            return 0;
         }
         self.controlled_resource_count_via(pid, res, &self.suzerained_minors(pid))
     }
@@ -224,14 +240,11 @@ impl Game {
         res: &str,
         minors: &[usize],
     ) -> i32 {
-        let own = self.connected_resource_count(pid, res);
-        if !self.resource_visible_to(pid, res) {
-            return own;
+        let mut total = self.connected_resource_count_unchecked(pid, res);
+        for &minor in minors {
+            total += self.connected_resource_count_unchecked(minor, res);
         }
-        own + minors
-            .iter()
-            .map(|minor| self.connected_resource_count_unchecked(*minor, res))
-            .sum::<i32>()
+        total
     }
 
     /// How many copies of every resource the world holds, in one pass.

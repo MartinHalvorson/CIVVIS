@@ -743,7 +743,11 @@ impl Game {
         let names = movement_names();
         let spec = &self.rules.units[unit.kind];
         let terms = MoveTerms {
-            promotion_movement: self.promotion_effect(unit, names.movement),
+            promotion_movement: if unit.promotions.is_empty() {
+                0.0
+            } else {
+                self.promotion_effect(unit, names.movement)
+            },
             civilization_movement: self.civ_effect(unit.owner, names.unit_movement)
                 + if unit.levied_from.is_some() {
                     self.civ_effect(unit.owner, names.levied_unit_movement)
@@ -751,6 +755,7 @@ impl Game {
                     0.0
                 },
             guru_adjacent: spec.class == "religious"
+                && self.cities.player_has_any_wonder(unit.owner)
                 && self.map.tiles.index_of(unit.pos).is_some_and(|origin| {
                     let has_guru = |slot: usize| {
                         self.occ.get_index(slot).iter().any(|other| {
@@ -1041,9 +1046,12 @@ impl Game {
         // Most hexes have no river edges at all; check the inline 6-byte flag
         // array before terrain lookups or `direction_to`, and read `a.river_edges`
         // directly instead of re-looking up `a.pos` inside `has_river_edge`.
-        a.river_edges != [false; 6]
-            && !self.rules.is_water(a)
-            && !self.rules.is_water(b)
+        if a.river_edges == [false; 6] {
+            return false;
+        }
+        let tables = movement_tables(&self.rules);
+        !tables.is_water(a)
+            && !tables.is_water(b)
             && self
                 .map
                 .direction_to(a.pos, b.pos)
@@ -1053,10 +1061,11 @@ impl Game {
     fn crosses_cliff(&self, from: &Tile, to: &Tile) -> bool {
         // has_cliff_edge requires a flag at both ends. Most origins have
         // none, so avoid testing both terrains on every outgoing step.
-        from.cliff_edges != [false; 6]
-            && to.cliff_edges != [false; 6]
-            && self.rules.is_water(from) != self.rules.is_water(to)
-            && self.map.has_cliff_edge(from.pos, to.pos)
+        if from.cliff_edges == [false; 6] || to.cliff_edges == [false; 6] {
+            return false;
+        }
+        let tables = movement_tables(&self.rules);
+        tables.is_water(from) != tables.is_water(to) && self.map.has_cliff_edge(from.pos, to.pos)
     }
 
     pub(super) fn unit_can_cross_cliff(&self, uid: u32, from: Pos, to: Pos) -> bool {
@@ -1071,7 +1080,7 @@ impl Game {
             return true;
         }
         let unit = &self.units[&uid];
-        let water_side = if self.rules.is_water(from) {
+        let water_side = if movement_tables(&self.rules).is_water(from) {
             from.pos
         } else {
             to.pos
@@ -1112,10 +1121,7 @@ impl Game {
             AllowanceTerrain::Ordinary
         };
         let emergency = !self.active_emergencies.is_empty() && {
-            let territory_owner = tile
-                .owner_city
-                .and_then(|city| self.cities.get(&city))
-                .map(|city| city.owner);
+            let territory_owner = tile.owner_city.and_then(|city| self.cities.owner_of(city));
             self.active_emergencies.iter().any(|emergency| {
                 emergency.ends > self.turn
                     && emergency.members.contains(&u.owner)
@@ -1165,7 +1171,7 @@ impl Game {
                         .feature
                         .is_some_and(|f| f == names.forest || f == names.jungle)
                     && self.rules.is_passable(tile)
-                    && !self.rules.is_water(tile)
+                    && !movement_tables(&self.rules).is_water(tile)
             })
         {
             moves += spec.clear_terrain_start_movement;
@@ -1406,17 +1412,17 @@ impl Game {
         {
             return false;
         }
-        if !self.can_pay_step_for(u, u.pos, pos) {
-            return false;
-        }
         if !admits(self, uid, u.pos, pos) {
             return false;
         }
-        if let Some(peer) = u.linked_to.filter(|_| self.is_linked_leader(uid)) {
+        if !self.can_pay_step_for(u, u.pos, pos) {
+            return false;
+        }
+        if let Some(peer) = u.linked_to {
             let peer_unit = &self.units[&peer];
             let peer_pos = peer_unit.pos;
-            return self.can_pay_step_for(peer_unit, peer_pos, pos)
-                && admits(self, peer, peer_pos, pos);
+            return admits(self, peer, peer_pos, pos)
+                && self.can_pay_step_for(peer_unit, peer_pos, pos);
         }
         true
     }
@@ -1448,8 +1454,7 @@ impl Game {
         self.map
             .get(pos)
             .and_then(|tile| tile.owner_city)
-            .and_then(|city| self.cities.get(&city))
-            .map(|city| city.owner)
+            .and_then(|city| self.cities.owner_of(city))
     }
 
     /// Units which Gathering Storm lets cross an enforced border without a
@@ -1979,7 +1984,15 @@ impl Game {
         through_units: bool,
     ) -> Entry {
         let uid = u.id;
-        if !traversal.is_some_and(|class| self.class_can_enter(class, pos)) {
+        let Some(class) = traversal else {
+            return Entry::Blocked;
+        };
+        let Some(to_index) = self.map.tiles.index_of(pos) else {
+            return Entry::Blocked;
+        };
+        let to_tile = &self.map.tiles.values().as_slice()[to_index];
+        let tables = movement_tables(&self.rules);
+        if !self.class_can_enter_index(tables, class, to_index, to_tile) {
             return Entry::Blocked;
         }
         // Only a fighter actually flying a patrol over this very tile can
@@ -1996,13 +2009,17 @@ impl Game {
         {
             return Entry::Blocked;
         }
-        if !self.unit_can_cross_cliff(uid, from, pos) {
+        if to_tile.cliff_edges != [false; 6]
+            && self.map.get(from).is_some_and(|from_tile| {
+                !self.unit_can_cross_cliff_between(uid, from_tile, to_tile)
+            })
+        {
             return Entry::Blocked;
         }
         let spec = &self.rules.units[u.kind];
         // Music Censorship is part of the territory gate below, so the route
         // planner and this step can no longer disagree about it.
-        match self.territory_owner_at(pos) {
+        match to_tile.owner_city.and_then(|cid| self.cities.owner_of(cid)) {
             // The owner is on the board, so ordinary diplomacy is authoritative.
             Some(owner) => {
                 if !self.unit_has_territory_access(u, owner) {
@@ -2023,14 +2040,27 @@ impl Game {
                 }
             }
         }
-        if let Some(cid) = self.city_at(pos) {
-            if self.cities[&cid].owner != u.owner {
-                return Entry::Blocked;
-            }
+        let city_slot = self.city_by_pos.slots().get(to_index);
+        if pos_map::CityIndex::names_a_city(city_slot)
+            && self
+                .cities
+                .owner_of(*city_slot.unwrap())
+                .is_some_and(|owner| owner != u.owner)
+        {
+            return Entry::Blocked;
         }
-        if let Some(cid) = self.defending_district_at(pos) {
-            if self.cities[&cid].owner != u.owner {
-                return Entry::Blocked;
+        if let Some(district) = to_tile.district {
+            if !to_tile.pillaged && tables.district_is_defensible(district) {
+                if let Some(cid) = to_tile.owner_city {
+                    if self
+                        .cities
+                        .owner_of(cid)
+                        .is_some_and(|owner| owner != u.owner)
+                        && self.defending_district_at(pos).is_some()
+                    {
+                        return Entry::Blocked;
+                    }
+                }
             }
         }
         if through_units {
@@ -2058,7 +2088,7 @@ impl Game {
         }
         // Read the occupancy list in place: `units_at` copies it into a fresh
         // `Vec`, and `flow_past` asks this once per neighbour of every tile.
-        for oid in self.unit_ids_at(pos) {
+        for oid in self.occ.get_index(to_index) {
             let o = &self.units[oid];
             let ospec = &self.rules.units[o.kind];
             if o.owner != u.owner {

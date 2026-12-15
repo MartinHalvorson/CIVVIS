@@ -177,6 +177,7 @@ impl SettlerDecisionCache {
                 let class = g.unit_traversal(uid)?;
                 let _memo = g.query_memo();
                 let tiles = g.map.tiles.values().as_slice();
+                let tables = g.movement_tables();
                 let territory_access: Vec<bool> = (0..g.players.len())
                     .map(|owner| {
                         owner == unit.owner
@@ -202,7 +203,7 @@ impl SettlerDecisionCache {
                             continue;
                         }
                         let tile = &tiles[idx];
-                        if !g.class_can_enter(class, tile.pos) {
+                        if !g.class_can_enter_index(tables, class, idx, tile) {
                             continue;
                         }
                         if tile
@@ -935,6 +936,7 @@ impl AdvancedAi {
         // directly when `radius` covers the whole flat map) so we never
         // allocate or quicksort a full `wdisk` vector.
         let tiles = g.map.tiles.values().as_slice();
+        let tables = g.movement_tables();
         let has_blocked_sites = !g.blocked_city_sites.is_empty();
         let is_eligible_index = |index: usize| -> bool {
             if city_exclusion.contains(index) || city_state_exclusion.contains(index) {
@@ -942,9 +944,9 @@ impl AdvancedAi {
             }
             let tile = &tiles[index];
             (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
-                && !g.rules.is_water(tile)
+                && !tables.is_water(tile)
                 && g.rules.is_passable(tile)
-                && !g.tile_is_natural_wonder(tile)
+                && (tile.feature.is_none() || !g.tile_is_natural_wonder(tile))
                 && tile.owner_city.is_none_or(|cid| {
                     // A tile can name a city absent from the current table.
                     g.cities.get(&cid).is_some_and(|city| city.owner == pid)
@@ -974,7 +976,11 @@ impl AdvancedAi {
                 .get(&pid)
                 .is_some_and(|leader| leader == "LEADER_MENELIK")
             && g.cities.values().any(|city| city.owner == pid);
-        let check_contested = prefilter_limit.is_some() && self.contested_land_first();
+        let check_contested = prefilter_limit.is_some()
+            && self.contested_land_first()
+            && !self.base.minor
+            && !self.base.barb
+            && self.contested_land_frame(g, pid).posture;
         let mut prefilter_for_slot = |index: usize, pos: Pos| -> f64 {
             if prefilter_limit.is_none() {
                 return 0.0;
@@ -1041,10 +1047,7 @@ impl AdvancedAi {
                     }
                     let mut min_word = word_count;
                     let mut max_word = 0usize;
-                    g.map.for_each_disk(from, radius, |pos| {
-                        let Some(index) = g.map.tiles.index_of(pos) else {
-                            return;
-                        };
+                    let mut mark_eligible = |index: usize| {
                         let w = index >> 6;
                         let bit = 1u64 << (index & 63);
                         if (words[w] & bit) != 0 {
@@ -1059,7 +1062,49 @@ impl AdvancedAi {
                                 max_word = w;
                             }
                         }
-                    });
+                    };
+                    if g.map.sphere().is_none()
+                        && g.map.tiles.is_complete_dense()
+                        && matches!(
+                            g.map.topology,
+                            crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                        )
+                    {
+                        let width = g.map.width;
+                        let height = g.map.height;
+                        let wraps = g.map.topology == crate::world::Topology::Cylinder;
+                        let slot = g.map.tiles.slot_arc().as_slice();
+                        let row_lo = -from.1;
+                        let row_hi = height - 1 - from.1;
+                        for dq in -radius..=radius {
+                            let lo = (-radius).max(-dq - radius).max(row_lo);
+                            let hi = radius.min(-dq + radius).min(row_hi);
+                            if lo > hi {
+                                continue;
+                            }
+                            let q = from.0 + dq;
+                            for dr in lo..=hi {
+                                let r = from.1 + dr;
+                                let mut col = q + (r >> 1);
+                                if wraps {
+                                    if col < 0 || col >= width {
+                                        col = col.rem_euclid(width);
+                                    }
+                                } else if col < 0 || col >= width {
+                                    continue;
+                                }
+                                let index = slot[(r * width + col) as usize] as usize;
+                                mark_eligible(index);
+                            }
+                        }
+                    } else {
+                        g.map.for_each_disk(from, radius, |pos| {
+                            let Some(index) = g.map.tiles.index_of(pos) else {
+                                return;
+                            };
+                            mark_eligible(index);
+                        });
+                    }
                     if min_word > max_word {
                         return;
                     }
