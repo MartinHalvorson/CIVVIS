@@ -3591,7 +3591,8 @@ fn play_game_with_target(
     // The turns each seat founded its second and third city. See
     // `note_city_milestones`.
     let mut city_milestones: Vec<[Option<u32>; 2]> = vec![[None; 2]; world.players.len()];
-    // Each measured seat's road to the Statue. See `note_statue_marks`.
+    // Every major's road to the Statue, the pinned live seat's included. See
+    // `note_statue_marks`.
     let mut statue_marks: Vec<[Option<u32>; 4]> = vec![[None; 4]; world.players.len()];
     let mut trajectories = vec![Vec::new(); world.players.len()];
     let mut traces: Vec<Vec<TraceSample>> = vec![Vec::new(); world.players.len()];
@@ -3716,7 +3717,7 @@ fn play_game_with_target(
             g.players.iter().map(|p| g.player_city_ids(p.id).len()),
             g.turn,
         );
-        note_statue_marks(&mut statue_marks, g, &measured);
+        note_statue_marks(&mut statue_marks, g, &majors);
     };
     let mut rival_war_turns: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
     // ⭐ `--rival-host-tactics` / `--chair-tactics-census`: the chairs play
