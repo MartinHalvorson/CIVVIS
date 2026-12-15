@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Build and run some of the library's unit tests: a share, or the files you name.
+"""Build and run some of the library's unit tests: a share, the files you
+name, or the files your branch changed.
 
+    python3 tools/harness_share.py --changed
     python3 tools/harness_share.py --only src/game/city/tests.rs
     python3 tools/harness_share.py --only src/ai/advanced/tests/settling_tests.rs src/mapgen
     python3 tools/harness_share.py --only src/game/city -- cargo test --profile ci --locked --lib founding
@@ -8,7 +10,7 @@
     python3 tools/harness_share.py 2/3 -- cargo test --profile ci --locked --lib --no-fail-fast
 
 The last form is the gate's: its unit-test jobs run one share each. The
-first three are for your own machine, while you work on a file.
+others are for your own machine, while you work.
 
 ON YOUR OWN MACHINE: THE TESTS OF THE FILES YOU NAME. `cargo test` builds
 every unit test of the library into one binary before it runs the one you
@@ -29,7 +31,9 @@ no other. Measured on one gate runner, each from nothing (#7734):
 What sets the cost is how much of the library the tests you kept reach. On
 a 16 GB laptop (an M4 MacBook Air) the first of those rows was 34 s and
 3.7 GB, from nothing, with cargo found in `~/.cargo/bin` because the shell's
-path did not have it. The build directory comes to about half a gigabyte.
+path did not have it. The build directory comes to about half a gigabyte
+then, and grows as it is used (1.8 GB after two files' tests in two
+settings); it is safe to delete.
 
 * A path means what it names, from the repository's root: a file is that
   file, a directory is every file under it. The tests of `src/game/city.rs`
@@ -45,7 +49,43 @@ path did not have it. The build directory comes to about half a gigabyte.
   for is still the whole suite, and the gate runs every test whatever you
   ran.
 
-TWO THINGS TO KNOW ABOUT A RUN ON YOUR OWN MACHINE, either form.
+THE TESTS OF WHAT YOUR BRANCH CHANGED. `--changed` is `--only` with the
+paths worked out for you: every file of the library that differs from where
+the branch left `origin/main` (committed or not, and new files git does not
+ignore), and the small test modules beside each of them:
+
+    src/game/city.rs changed    also builds, where each holds 1 to 100 tests
+    the module's directory      src/game/city/
+    its tests by name           src/game/city_tests.rs
+    its directory's tests       src/game/tests.rs and src/game/tests/
+
+(the last two not at the crate's root, where `src/tests.rs` is the whole
+games.) A hundred is where it stops because beside `src/ai/advanced.rs` is
+every test of the AI.
+
+It is the tests you wrote and the ones nearest your change, in a build of a
+minute or two. From 12-09 to 12-15 the gate failed on a unit test 70 times,
+in 52 pull requests. Counted on today's tree, in 42 of the 70 a failing
+test was one this would have built (in 39, one in a file the pull request
+itself changed), and it would have built a median of 68 tests, 354 or fewer
+nine times in ten. In 9 of the 70 it would have found nothing to build. What
+it does not reach is mostly two kinds: a change to the gene list failing
+some gene's own tests, and a change of play failing the whole-game pins of
+`src/tests.rs`. Those the gate finds, as it runs everything. (Every module
+beside a changed file, however large, would have reached 57 of the 70, and
+built 2,965 tests or more one time in four: by then a push is as quick.)
+
+After a first build, the next is short, because on your own machine the
+`ci` profile builds incrementally. On a 16 GB laptop, the tests of
+`src/ai/advanced/tests/settling_tests.rs`: 96 s and 5.7 GB from nothing,
+26 s after a changed line in the test file, 52 s after one in a source file
+it reaches, 8 s with nothing changed (the floor: cargo looks at every
+rewritten file again). The tests of `src/rules/tests.rs`: 7 s, 12 s and 6 s.
+More codegen units (256) changed none of these. And `--changed` itself, from
+nothing, with a line changed in `src/game/victory_conditions.rs` and in
+`src/rules/tests.rs`: 136 tests, 56 s, 5.1 GB.
+
+TWO THINGS TO KNOW ABOUT A RUN ON YOUR OWN MACHINE, any form.
 
 * It builds into `target/harness-share`, and nowhere else. The tool puts the
   sources back with the times they had so that cargo takes the build for
@@ -176,6 +216,12 @@ THE_GATES_COMMAND = ("cargo", "test", "--profile", "ci", "--locked", "--lib", "-
 #: Where a run that is not on a gate runner builds, under the repository's
 #: root, and where nothing else does (the module's account says why).
 OWN_TARGET = Path("target") / "harness-share"
+#: The most tests a module beside a changed file may hold for `--changed` to
+#: build it too. Beside `src/ai/advanced.rs` is every test of the AI.
+NEARBY_MOST = 100
+#: Where a branch left main, in the order tried: a clone made by the
+#: collaboration tool has the first.
+MAINS = ("origin/main", "main")
 
 #: Which tests of a file stay in the build: asked once for each file, with
 #: the file and the number of tests in the files before it, and answers for
@@ -273,6 +319,58 @@ def the_files(root: Path, named: Sequence[str]) -> Choice:
         return lambda _number: kept
 
     return chosen
+
+
+def git(root: Path, *arguments: str) -> str:
+    try:
+        done = subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise Refused("--changed asks git what changed, and there is no git to run") from None
+    if done.returncode:
+        raise Refused(f"`git {' '.join(arguments)}` failed: {done.stderr.strip()[:300]}")
+    return done.stdout
+
+
+def what_changed(root: Path) -> tuple[str, list[Path]]:
+    """Where this branch left main, and the library's files that differ from
+    it now: committed or not, and new files that git does not ignore."""
+    for main in MAINS:
+        try:
+            base = git(root, "merge-base", main, "HEAD").strip()
+            break
+        except Refused:
+            continue
+    else:
+        raise Refused(f"--changed needs a git checkout with {' or '.join(MAINS)} in it, to "
+                      "know what this branch changed; name the files with --only")
+    names = set(git(root, "diff", "--name-only", "-z", base, "--", "src").split("\0"))
+    names |= set(git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", "src").split("\0"))
+    library = set(library_sources(root))
+    return base, sorted(root / name for name in names if name and root / name in library)
+
+
+def tests_in(path: Path) -> int:
+    """How many tests a file holds, or every file under a directory."""
+    files = sorted(path.rglob("*.rs")) if path.is_dir() else [path] if path.is_file() else []
+    return sum(sum(is_test(line) for line in file.read_bytes().split(b"\n")) for file in files)
+
+
+def beside(root: Path, changed: Sequence[Path]) -> list[Path]:
+    """The small test modules beside the changed files: for each, the
+    module's directory, its tests by name, and (not at the crate's root) its
+    directory's `tests.rs` and `tests/`, where they hold a test and no more
+    than `NEARBY_MOST`."""
+    src = root / "src"
+    found: list[Path] = []
+    for path in changed:
+        near = [path.with_suffix(""), path.with_name(path.stem + "_tests.rs")]
+        if path.parent != src:
+            near += [path.parent / "tests.rs", path.parent / "tests"]
+        for candidate in near:
+            if candidate not in found and candidate not in changed \
+                    and 0 < tests_in(candidate) <= NEARBY_MOST:
+                found.append(candidate)
+    return found
 
 
 @dataclass
@@ -437,7 +535,8 @@ def the_gates_command(env: dict[str, str]) -> list[str]:
     return command
 
 
-USAGE = """usage: harness_share.py --only PATH [PATH ...] [-- COMMAND [ARGUMENT ...]]
+USAGE = """usage: harness_share.py --changed [-- COMMAND [ARGUMENT ...]]
+       harness_share.py --only PATH [PATH ...] [-- COMMAND [ARGUMENT ...]]
        harness_share.py --undo
        harness_share.py K/N -- COMMAND [ARGUMENT ...]"""
 
@@ -448,10 +547,12 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
         return undo(root)
     at = argv.index("--") if "--" in argv else len(argv)
     asked, command = argv[:at], argv[at + 1:]
-    only = asked[:1] == ["--only"]
+    by_change = asked == ["--changed"]
+    only = asked[:1] == ["--only"] or by_change
     # A path does not begin with a hyphen: what does is an option this tool
     # does not have, or one of its own in the wrong place.
-    if (only and (len(asked) < 2 or any(name.startswith("-") for name in asked[1:]))) \
+    if (only and not by_change
+            and (len(asked) < 2 or any(name.startswith("-") for name in asked[1:]))) \
             or (not only and (len(asked) != 1 or not command)) \
             or (at < len(argv) and not command):
         print(USAGE, file=sys.stderr)
@@ -463,8 +564,27 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
         raise Stopped(signum)
 
     try:
+        if by_change:
+            what = "changed"
+            base, changed_files = what_changed(root)
+            if not changed_files:
+                say(f"changed: no file of the library differs from where this branch left "
+                    f"main ({base[:10]}): there is nothing to build")
+                return 0
+            near = beside(root, changed_files)
+            asked = ["--only"] + [str(path.relative_to(root)) for path in changed_files + near]
+            say(f"changed: {len(changed_files)} of the library's files differ from where this "
+                f"branch left main ({base[:10]}): "
+                + " ".join(str(path.relative_to(root)) for path in changed_files))
+            if near:
+                say("changed: and the small test modules beside them: "
+                    + " ".join(str(path.relative_to(root)) for path in near))
+            if not sum(tests_in(path) for path in changed_files + near):
+                say("changed: no test is in those files: there is nothing to build. Name "
+                    "what to run with --only.")
+                return 0
         if only:
-            what = "only " + ", ".join(asked[1:])
+            what = what if by_change else "only " + ", ".join(asked[1:])
             applied = plan(root, the_files(root, asked[1:]))
             if not applied.kept:
                 raise Refused(f"no test of the library is in {', '.join(asked[1:])}")
