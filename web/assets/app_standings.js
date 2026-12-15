@@ -122,9 +122,18 @@ function averageTitle(name, value, signed = true) {
 // the city list's names use (`focusHudCity`): the map goes to the city and the
 // spectator's side panel opens on it. A view that is not shown the city, or a
 // page that has not got it, keeps the watch action every other figure has.
+let P10_CITY_INDEX_LIST = null, P10_CITY_INDEX = null;
 function p10HappinessCity(player) {
   const id = player.p10_amenity_city;
-  return Number.isInteger(id) ? (state?.cities || []).find(city => city.id === id) || null : null;
+  if (!Number.isInteger(id)) return null;
+  const cities = state?.cities;
+  if (!Array.isArray(cities) || !cities.length) return null;
+  if (cities !== P10_CITY_INDEX_LIST) {
+    P10_CITY_INDEX_LIST = cities;
+    P10_CITY_INDEX = new Map();
+    for (let i = 0; i < cities.length; i++) P10_CITY_INDEX.set(cities[i].id, cities[i]);
+  }
+  return P10_CITY_INDEX.get(id) || null;
 }
 function p10HappinessRow(key, player) {
   const value = averageStat(player.p10_amenity_surplus), city = p10HappinessCity(player);

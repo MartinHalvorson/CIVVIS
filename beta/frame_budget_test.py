@@ -1498,6 +1498,106 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         for k, v in out.items():
             self.assertTrue(v, k)
 
+    def test_wave8_stack_slots_cache_and_p10_city_index(self):
+        app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
+        standings_src = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        stack_block = app_src[
+            app_src.index("const UNIT_STACK_BASE_SLOTS ="):
+            app_src.index("function strategicUnitStackPlacement(")
+        ]
+        p10_block = standings_src[
+            standings_src.index("let P10_CITY_INDEX_LIST ="):
+            standings_src.index("function p10HappinessRow(")
+        ]
+        out = node(
+            "let keyCalls = 0;\n"
+            "const key = p => { keyCalls++; return p[0] + ',' + p[1]; };\n"
+            "const UNIT_STACK_SINGLE_SLOT = {x: 0, y: 0, r: 1};\n"
+            "const unitStackIdOrder = (a, b) => a.id - b.id;\n"
+            "const unitStackSlots = n => Array.from({length: n}, (_, i) => ({x: i + 1, y: 0, r: 0.8}));\n"
+            "const easeIO = t => t;\n"
+            "const anim = {slotMoves: new Map()};\n"
+            + stack_block + "\n"
+            "let state = {cities: [{id: 10, name: 'Rome'}, {id: 20, name: 'Athens'}]};\n"
+            + p10_block + "\n"
+            "const empty = strategicUnitStackSlots([], 100);\n"
+            "const units = [{id: 1, pos: [2, 3]}, {id: 2, pos: [2, 3]}, {id: 3, pos: [5, 5]}];\n"
+            "const s1 = strategicUnitStackSlots(units, 100);\n"
+            "const keysAfter1 = keyCalls;\n"
+            "const s2 = strategicUnitStackSlots(units, 200);\n"
+            "const keysAfter2 = keyCalls;\n"
+            "anim.slotMoves.set(1, {from: {x: 0, y: 0, r: 1}, t0: 100, dur: 100});\n"
+            "const sAnim = strategicUnitStackSlots(units, 150);\n"
+            "const sAfter = strategicUnitStackSlots(units, 250);\n"
+            "const sFinal = strategicUnitStackSlots(units, 300);\n"
+            "const c1 = p10HappinessCity({p10_amenity_city: 20});\n"
+            "const cMiss = p10HappinessCity({p10_amenity_city: 99});\n"
+            "const cNull = p10HappinessCity({p10_amenity_city: null});\n"
+            "state = {cities: [{id: 20, name: 'Sparta'}]};\n"
+            "const c2 = p10HappinessCity({p10_amenity_city: 20});\n"
+            "console.log(JSON.stringify({\n"
+            "  emptyOk: empty === EMPTY_UNIT_STACK_SLOTS && empty.size === 0,\n"
+            "  sameCached: s1 === s2 && keysAfter1 === 3 && keysAfter2 === 3,\n"
+            "  animCloned: sAnim !== s1 && Math.abs(sAnim.get(1).x - 0.5) < 1e-9 && s1.get(1).x === 1,\n"
+            "  expiredReturnsBase: anim.slotMoves.size === 0 && sAfter.get(1).x === 1 && sFinal === s1,\n"
+            "  p10Ok: c1?.name === 'Athens' && cMiss === null && cNull === null && c2?.name === 'Sparta',\n"
+            "}));\n"
+        )
+        for k, v in out.items():
+            self.assertTrue(v, k)
+
+    def test_wave8_lean_blurs_nameplate_width_cache_and_globe_culling(self):
+        app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
+        out = node(
+            "let lean = true; const leanEffects = () => lean;\n"
+            "const YIELD_PLATE_SHADOW = 'rgba(0,0,0,.5)', YIELD_PLATE_FILL = '#111';\n"
+            "let traced = 0, measureCalls = 0, maxBlur = 0, blurVal = 0;\n"
+            "const traceYieldPlate = () => { traced++; };\n"
+            "const cx = {font: '', fillStyle: '', strokeStyle: '', lineWidth: 0, textAlign: '', textBaseline: '',\n"
+            "  shadowColor: '', shadowOffsetY: 0,\n"
+            "  get shadowBlur() { return blurVal; },\n"
+            "  set shadowBlur(v) { blurVal = v; if (v > maxBlur) maxBlur = v; },\n"
+            "  save() {}, restore() {}, beginPath() {}, roundRect() {}, fill() {}, stroke() {},\n"
+            "  fillRect() {}, fillText() {}, strokeText() {}, arc() {},\n"
+            "  getTransform: () => ({a: 1, b: 0, c: 0, d: 1, e: 0, f: 0}),\n"
+            "  measureText: s => { measureCalls++; return {width: s.length * 7}; }};\n"
+            "const DPR = 1, SPEC = true;\n"
+            "let cityPlateBoxes = [];\n"
+            "const CITY_NAMEPLATE_WIDTHS = new Map();\n"
+            "const state = {players: [{is_minor: false}]};\n"
+            "const cityBannerColor = () => '#d44', pcol2 = () => '#fff', shade = c => c,\n"
+            "      cityNameInk = (_, d) => d, cityGovernor = () => null;\n"
+            + function("app.js", "drawYieldPlate") + "\n}\n"
+            + function("app.js", "drawCityNameplate") + "\n}\n"
+            "drawYieldPlate([{r: 5}, {r: 8}], 0, 0);\n"
+            "const yieldLeanBlur = maxBlur;\n"
+            "lean = false; drawYieldPlate([{r: 5}, {r: 8}], 0, 0);\n"
+            "const yieldFullBlur = maxBlur;\n"
+            "const city = {id: 1, owner: 0, name: 'Rome', is_capital: true, pop: 5, hp: 200};\n"
+            "lean = true; maxBlur = 0;\n"
+            "drawCityNameplate(city, 100, 100, 20);\n"
+            "drawCityNameplate(city, 120, 100, 20);\n"
+            "drawCityNameplate(city, 140, 100, 20);\n"
+            "const plateLeanBlur = maxBlur, measuresAfter3 = measureCalls;\n"
+            "lean = false; maxBlur = 0;\n"
+            "drawCityNameplate(city, 140, 100, 20);\n"
+            "const plateFullBlur = maxBlur, measuresAfter4 = measureCalls;\n"
+            "console.log(JSON.stringify({traced, yieldLeanBlur, yieldFullBlur, plateLeanBlur, plateFullBlur,\n"
+            "  measuresAfter3, measuresAfter4, boxes: cityPlateBoxes.length}));\n"
+        )
+        self.assertEqual(out["traced"], 2)
+        self.assertEqual(out["yieldLeanBlur"], 0)
+        self.assertGreater(out["yieldFullBlur"], 0)
+        self.assertEqual(out["plateLeanBlur"], 0)
+        self.assertEqual(out["plateFullBlur"], 7)
+        self.assertEqual(out["measuresAfter3"], 1)
+        self.assertEqual(out["measuresAfter4"], 1)
+        self.assertEqual(out["boxes"], 4)
+        planet = function("app.js", "drawPlanetMap")
+        self.assertIn("const cullScreen = !camera.chart && planetGroundProjection() >= .999999;", planet)
+        self.assertIn("if (cullScreen && (hit.center.x < -200 || hit.center.x > MAPW + 200 ||", planet)
+        self.assertIn("if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;", planet)
+
 
 if __name__ == "__main__":
     unittest.main()
