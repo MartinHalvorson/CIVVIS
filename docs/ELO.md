@@ -648,7 +648,7 @@ Prince's, and a dash until then:
 | Every CIVVIS AI strategy Civilization VI can test (`elo_page.TESTABLE`, above), played there yet or not | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
 | A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
-| An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta, AI+ of 2019-03-15) | 0-4 | T12's games, T13's tables |
+| An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta, AI+ of 2019-03-15) | 0-6 | T12's games, T13's tables |
 | Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI, and the games they left unfinished by their standing |
 | A centaur, `dev-48-jackofalltrades`: a person who began the game, the Online turn they handed it over at, the agent closing it out; listed under Include centaur games | 0 | the same record, `closer` and `taken_over` |
 
@@ -658,11 +658,15 @@ VI with its own AI at the table, stock or on a mod, at one of the four
 tables. No simulator figure is read, and a person's duel against our agents
 alone (no Firaxis AI seat) is not in this reading; it still rates them in the
 one table's self-play columns. The mods rated are T13's AI mods (Real Strategy
-v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta and AI+ of 2019-03-15), each placed on
-the scale by its Civilization VI difficulty level (RHAI v5.222 Beta includes its
-scripted Settler gold discount and is rated beside RHAI v3.2.8 by operator
-choice of 2026-12-13); the difficulty mods and other bonus-only AI mods are in
-no reading.
+v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta and AI+ of 2019-03-15). Mods without
+AI-only cheats (Real Strategy v2.3.1 and AI+) sit on the scale by their
+Civilization VI difficulty level (0–4); RHAI v3.2.8 (+1 mod step: 1–5 stars)
+and RHAI v5.222 Beta (+2 mod steps: 2–6 stars) carry their audited AI-only
+bonuses in `elo_page.MOD_CHEAT_LEVELS` (`docs/CHEAT_SCALE.md`), so every level
+of both RHAI versions stands under **Cheating** rather than **Non-cheating**.
+Hovering over the Scale of Cheating cell on any ELO table explains the audited
+rules changes for every rated mod (`elo_page.MOD_CHEAT_NOTES`). The difficulty
+mods and other bonus-only AI mods remain in no reading.
 
 **One fit for all of them.** `elo_page.fit_tables` is the model
 `strategy_elo` fits, for any table: a player wins with probability its seats
