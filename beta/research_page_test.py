@@ -1194,6 +1194,8 @@ class RunSummaries(unittest.TestCase):
         "runs/e with a space/summary.json": json.dumps({"speed": "GAMESPEED_QUICK", "max_turns": 330}),
         "runs/f/summary.json": json.dumps({"speed": "GAMESPEED_STANDARD"}),
         "runs/f/deeper/summary.json": json.dumps({"speed": "not this one"}),
+        # A name git writes in quotes where it is not asked for names as they are.
+        'runs/g "quoted"/summary.json': json.dumps({"speed": "GAMESPEED_EPIC"}),
     }
 
     def ledger(self, files: dict | None = None) -> pathlib.Path:
@@ -1214,9 +1216,10 @@ class RunSummaries(unittest.TestCase):
 
     def test_each_run_that_has_a_readable_summary_is_answered(self):
         source = self.ledger()
-        asked = ["f", "no such run", "a", "b", "c", "d", "e with a space", "README.md", "a", "f/deeper"]
+        asked = ["f", "no such run", "a", "b", "c", "d", "e with a space", "README.md", "a", "f/deeper", 'g "quoted"']
         self.assertEqual(research_page.summaries(source, asked, self.speed), {
             "a": "GAMESPEED_ONLINE", "e with a space": "GAMESPEED_QUICK", "f": "GAMESPEED_STANDARD",
+            'g "quoted"': "GAMESPEED_EPIC",
             # A name that is a path below a run is asked by its path, as every name was.
             "f/deeper": "not this one"})
         self.assertEqual(research_page.summaries(source, ["a/nothing", "f/deeper", "/a", "a/", "f"], self.speed),
@@ -1255,7 +1258,7 @@ class RunSummaries(unittest.TestCase):
     def test_the_runs_are_the_directories_of_runs_and_nothing_else(self):
         source = self.ledger()
         trees = research_page.run_trees(source)
-        self.assertEqual(sorted(trees), ["a", "b", "c", "d", "e with a space", "f"])
+        self.assertEqual(sorted(trees), ["a", "b", "c", "d", "e with a space", "f", 'g "quoted"'])
         for tag, tree in trees.items():
             shown = subprocess.run(["git", "-C", str(source), "rev-parse", f"refs/remotes/origin/ledger:runs/{tag}"],
                                    check=True, capture_output=True, text=True)
