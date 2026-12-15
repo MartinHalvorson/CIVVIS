@@ -218,7 +218,7 @@ impl Game {
         uid: u32,
         to: Pos,
         stop_range: i32,
-        mut reachable_component: Option<&mut Option<TileBits>>,
+        reachable_component: Option<&mut Option<TileBits>>,
     ) -> Option<(Pos, usize)> {
         let unit = self.units.get(&uid)?;
         let start = unit.pos;
