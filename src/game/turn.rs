@@ -184,6 +184,7 @@ struct UnitResetUpdate {
     improvement_fortification: i32,
     land_military: bool,
     acted: bool,
+    started_in_zoc: bool,
 }
 
 thread_local! {
@@ -204,7 +205,16 @@ impl Game {
     /// same removal path as any other death, so a unit killed by fallout is
     /// counted, logged and unlinked like one killed in battle.
     pub(super) fn irradiate_units(&mut self, pid: usize) {
-        for uid in self.player_unit_ids(pid) {
+        let mut affected = Vec::new();
+        for unit in self.units.values() {
+            if unit.owner == pid && self.fallout_at(unit.pos) {
+                affected.push(unit.id);
+            }
+        }
+        if affected.is_empty() {
+            return;
+        }
+        for uid in affected {
             let Some(unit) = self.units.get(&uid) else {
                 continue;
             };
@@ -279,11 +289,19 @@ impl Game {
                     self.policy_effect(pid, crate::name!("enemy_start_movement"));
                 let heal_after_attack_name = crate::name!("heal_after_attack");
                 let heal_on_patrol_name = crate::name!("heal_on_patrol");
+                let war_mask = self.war_mask_cached(pid);
+                let at_war_with_any = match war_mask {
+                    Some(mask) => mask != 0,
+                    None => (0..self.players.len())
+                        .any(|other| other != pid && self.is_at_war(pid, other)),
+                };
+                let enemy_has_cities = self.zoc_enemy_has_cities_for_mask(war_mask);
                 let map_tiles = self.map.tiles.values().as_slice();
                 with_turn_unit_land_military(&self.rules, |land_mil_table| {
                     for uid in turn_unit_ids.iter().copied() {
                         let u = &self.units[&uid];
-                        let pos_tile = self.map.tiles.index_of(u.pos).map(|i| &map_tiles[i]);
+                        let pos_index = self.map.tiles.index_of(u.pos);
+                        let pos_tile = pos_index.map(|i| &map_tiles[i]);
                         let territory_bonus =
                             if friendly_start_bonus == 0.0 && enemy_start_bonus == 0.0 {
                                 0.0
@@ -325,6 +343,17 @@ impl Game {
                             .map_or(0, |_| self.improvement_fortification_at(u.pos));
                         let land_military =
                             !embarked && land_mil_table.is_land_military(&self.rules, u.kind);
+                        // Snapshot ZOC for the new turn: none of the per-turn
+                        // fields updated below affect enemy ZOC projection onto
+                        // `u`, so computing it inside the active QueryMemo
+                        // avoids a second pass and keeps `war_mask` hot.
+                        let started_in_zoc = if !at_war_with_any && u.religion.is_none() {
+                            false
+                        } else if let Some(idx) = pos_index {
+                            self.unit_in_enemy_zoc_with_war_mask(u, idx, war_mask, enemy_has_cities)
+                        } else {
+                            false
+                        };
                         updates.push(UnitResetUpdate {
                             uid,
                             moves,
@@ -333,6 +362,7 @@ impl Game {
                             improvement_fortification,
                             land_military,
                             acted,
+                            started_in_zoc,
                         });
                     }
                 });
@@ -343,6 +373,7 @@ impl Game {
                     u.attacks_left = upd.attacks;
                     u.moved = false;
                     u.zoc_stopped = false;
+                    u.started_turn_in_zoc = upd.started_in_zoc;
                     u.hp = (u.hp + upd.heal).min(100);
                     if upd.land_military && (u.fortified || !upd.acted) {
                         u.fortify_turns = (u.fortify_turns + 1).min(2);
@@ -361,25 +392,6 @@ impl Game {
                 }
             });
         }
-        // Snapshot ZOC after every per-turn stop flag has been cleared. This
-        // distinguishes beginning a turn in ZOC from entering one mid-turn.
-        if !turn_unit_ids.is_empty() {
-            let at_war_with_any =
-                (0..self.players.len()).any(|other| other != pid && self.is_at_war(pid, other));
-            for uid in turn_unit_ids.iter().copied() {
-                let u = &self.units[&uid];
-                let prev = u.started_turn_in_zoc;
-                let started_in_zoc = if !at_war_with_any && u.religion.is_none() {
-                    false
-                } else {
-                    !self.unit_ignores_zoc(uid) && self.in_enemy_zoc_for(uid, u.pos)
-                };
-                if started_in_zoc != prev {
-                    self.units
-                        .update_in_place(&uid, |u| u.started_turn_in_zoc = started_in_zoc);
-                }
-            }
-        }
         let mut sci = 0.0;
         let mut cul = 0.0;
         let mut gold = 0.0;
@@ -387,12 +399,17 @@ impl Game {
         let mut production = 0.0;
         // City processing already has the complete local state needed to
         // price infrastructure. Keep the derived per-city answers in a
-        // stable ledger so upkeep is reduced once here rather than by a
-        // second empire-wide district/building scan. A later wonder can add a
-        // free building to a city that has already been processed; the
-        // returned correction below keeps that observable order exact.
-        let mut infrastructure_upkeep = BTreeMap::new();
+        // stable ascending-id ledger so upkeep is reduced once here rather
+        // than by a second empire-wide district/building scan. A later wonder
+        // can add a free building to a city that has already been processed;
+        // the returned correction below keeps that observable order exact.
         let turn_city_ids = self.player_city_ids(pid);
+        let mut single_upkeep = 0.0;
+        let mut multi_upkeeps = if turn_city_ids.len() >= 2 {
+            vec![0.0; turn_city_ids.len()]
+        } else {
+            Vec::new()
+        };
         let mut city_memo = if turn_city_ids.len() >= 2 {
             let mut m = CITY_TURN_MEMO_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
             m.invalidate();
@@ -400,7 +417,7 @@ impl Game {
         } else {
             None
         };
-        for cid in turn_city_ids.iter().copied() {
+        for (slot, cid) in turn_city_ids.iter().copied().enumerate() {
             let (ys, city_upkeep, upkeep_updates) =
                 self.process_city_with_upkeep_with_memo(pid, cid, city_memo.as_mut());
             sci += ys.science;
@@ -408,16 +425,33 @@ impl Game {
             gold += ys.gold;
             faith += ys.faith;
             production += ys.production;
-            infrastructure_upkeep.insert(cid, city_upkeep);
-            for (changed_city, upkeep) in upkeep_updates {
-                // A city not reached yet will derive its post-wonder answer
-                // when its own turn runs. Only an earlier city needs a
-                // correction in the reduction ledger.
-                if infrastructure_upkeep.contains_key(&changed_city) {
-                    infrastructure_upkeep.insert(changed_city, upkeep);
+            if multi_upkeeps.is_empty() {
+                single_upkeep = city_upkeep;
+                for (changed_city, upkeep) in upkeep_updates {
+                    if changed_city == cid {
+                        single_upkeep = upkeep;
+                    }
+                }
+            } else {
+                multi_upkeeps[slot] = city_upkeep;
+                if !upkeep_updates.is_empty() {
+                    let processed = &turn_city_ids[..=slot];
+                    for (changed_city, upkeep) in upkeep_updates {
+                        // A city not reached yet will derive its post-wonder
+                        // answer when its own turn runs. Only an earlier city
+                        // needs a correction in the reduction ledger.
+                        if let Ok(idx) = processed.binary_search(&changed_city) {
+                            multi_upkeeps[idx] = upkeep;
+                        }
+                    }
                 }
             }
         }
+        let infrastructure_upkeep_total = if multi_upkeeps.is_empty() {
+            single_upkeep
+        } else {
+            multi_upkeeps.iter().copied().sum::<f64>()
+        };
         if let Some(mut m) = city_memo {
             m.invalidate();
             CITY_TURN_MEMO_SCRATCH.with(|cell| {
@@ -436,14 +470,21 @@ impl Game {
         cul += policy_yields.culture;
         gold += policy_yields.gold;
         faith += policy_yields.faith;
-        let cultural_alliance_partner = self.alliance_partner(pid, "cultural", 3);
+        let has_alliances = !self.players[pid].alliances.is_empty();
+        let cultural_alliance_partner = if has_alliances {
+            self.alliance_partner(pid, "cultural", 3)
+        } else {
+            None
+        };
         if let Some(partner) = cultural_alliance_partner {
             cul += self.cached_owner_city_science_culture_sums(partner).1 * 0.10;
         }
         // ALLIANCE_SCIENCE_SHARING_FROM_ALLY is the Research tier's twin of the
         // Cultural one above, at the same Level 3 and the same 10 percent.
-        if let Some(partner) = self.alliance_partner(pid, "research", 3) {
-            sci += self.cached_owner_city_science_culture_sums(partner).0 * 0.10;
+        if has_alliances {
+            if let Some(partner) = self.alliance_partner(pid, "research", 3) {
+                sci += self.cached_owner_city_science_culture_sums(partner).0 * 0.10;
+            }
         }
         // An arena is granted its economy rather than earning it. Both sides
         // receive the same flat Gold and the same Science pace whatever they
@@ -489,7 +530,7 @@ impl Game {
             gold += self.monopoly_bonuses(pid).0;
         }
         gold -= self.unit_gold_maintenance(pid);
-        gold -= infrastructure_upkeep.values().copied().sum::<f64>();
+        gold -= infrastructure_upkeep_total;
         gold -= self.nuclear_gold_maintenance(pid);
         // The result screen's graphs: what this turn paid, net of upkeep.
         // A planning world is a copy the search throws away, so only the
