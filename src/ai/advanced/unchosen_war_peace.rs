@@ -67,7 +67,13 @@
 //!   answered, so there the offer is necessary, not sufficient). Emperor
 //!   20261211T190455Z: 14 turns against Rome.
 //!
-//! A war we out-gun, and every veto after this gate, is unchanged.
+//! On another front the same army may be needed at home. In 184227Z
+//! Persia kept a war with Poland at 360 power against 238 when Macedon
+//! declared at 939 on turn 61. A theoretical siege kept the peace gate
+//! closed until turn 72. Poland signed that turn. When a different major
+//! at war already clears the same power threshold by itself, don't count
+//! the entire army as available to take this rival's city. An actual siege
+//! in progress or mobilizing still keeps its war.
 //!
 //! **The host's minimum is read off the seat's own record on a live frame**
 //! (2026-12-12). A live frame's board is rebuilt from the export and holds no
@@ -201,6 +207,24 @@ impl AdvancedAi {
         // city count or a paper-feasible roster must not block early peace.
         let peaceful_culture = self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && (plan.strategy != GrandStrategy::Conquest || plan.target_player != Some(rival));
+        let stronger_front = if since.is_some() && !peaceful_culture && !outgunned {
+            g.players.iter().find_map(|other| {
+                if other.id == pid
+                    || other.id == rival
+                    || !other.alive
+                    || other.is_minor
+                    || other.is_barbarian
+                    || !g.players[pid].met.contains(&other.id)
+                    || !g.is_at_war(pid, other.id)
+                {
+                    return None;
+                }
+                let power = g.military_power(other.id);
+                (ours < power * UNCHOSEN_SIEGE_KEEP_RATIO).then_some((other.id, power))
+            })
+        } else {
+            None
+        };
         // Report the first binding predicate, in the same order as the gate.
         // A siege journal describes a different force from the whole-roster
         // feasibility test; it cannot establish why this offer was withheld.
@@ -220,6 +244,7 @@ impl AdvancedAi {
             }
             _ if !peaceful_culture
                 && !outgunned
+                && stronger_front.is_none()
                 && self.war_policy_siege_against(g, pid, rival).0 =>
             {
                 Some("whole-roster siege feasibility")
@@ -246,12 +271,16 @@ impl AdvancedAi {
             _ => None,
         };
         if self.journal().wants(crate::reasoning::Level::Detail) {
-            let reading = match blocked {
-                Some(blocked) => blocked.to_string(),
-                None if outgunned && self.war_policy_siege_against(g, pid, rival).0 => format!(
+            let reading = match (blocked, stronger_front) {
+                (Some(blocked), _) => blocked.to_string(),
+                (None, Some((other, power))) if self.war_policy_siege_against(g, pid, rival).0 => format!(
+                    "eligible: the army is needed on a second front, {ours:.0} power against {} at {power:.0}; later diplomacy vetoes still apply",
+                    g.players[other].civ
+                ),
+                (None, _) if outgunned && self.war_policy_siege_against(g, pid, rival).0 => format!(
                     "eligible: a siege reads feasible, but {ours:.0} power against their {theirs:.0} is under {UNCHOSEN_SIEGE_KEEP_RATIO} of it, so it does not keep the war; later diplomacy vetoes still apply"
                 ),
-                None => "eligible; later diplomacy vetoes still apply".to_string(),
+                (None, _) => "eligible; later diplomacy vetoes still apply".to_string(),
             };
             think!(self.journal(), Diplomacy, Detail,
                    "Early peace gate for {}", g.players[rival].civ;
