@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import http.server
 import json
 import pathlib
@@ -193,7 +194,14 @@ const deployedEnv = (files, bare, retained = []) => ({
       }
       const type = path.endsWith(".wasm") ? "application/wasm"
         : path.endsWith(".js") ? "text/javascript" : "application/octet-stream";
-      return new Response(request.method === "HEAD" ? null : "asset:" + path,
+      // A part of the file, as Pages answers a request that names one (a
+      // browser resuming a download it was cut off in asks for the rest).
+      const whole = "asset:" + path;
+      if (request.headers.get("Range") === "bytes=0-5") {
+        return new Response(request.method === "HEAD" ? null : whole.slice(0, 6),
+          { status: 206, headers: { "Content-Type": type, ETag: validator, "Content-Range": `bytes 0-5/${whole.length}` } });
+      }
+      return new Response(request.method === "HEAD" ? null : whole,
         { status: 200, headers: { "Content-Type": type, ETag: validator } });
     },
   },
@@ -244,19 +252,71 @@ const listingEnv = (listed, simulator = {}) => ({
   },
 });
 
-window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, listed, simulator, ask, linked, deployed, bare, retained }) => {
+// What a deployment says it holds, by version: each lane's `versions.json`
+// (beta/held_versions.py). Every stand-in above holds these files, each at
+// `__HELD__`, unless a check says what its lanes hold: `held` is the list
+// per lane, "" and "/test", as an object, or as the text of the file where
+// a check wants one that is no list; a lane it leaves out has no file, and
+// `held: null` is a deployment from before there was one. The file is
+// answered ahead of whatever the stand-in would have said of its address,
+// and counted: a deployment's list is read once, not once a request.
+const heldByDefault = Object.fromEntries([
+  "civvis.wasm", "shim.js", "worker.js", "assets/app.js", "assets/app_setup.js",
+  "assets/feature-atlas.webp", "home/assets/civvis-sim.webp", "assets/openings/123.json.gz",
+  "assets/openings/0123456789ab-77.json.gz",
+].map((name) => [name, "__HELD__"]));
+const sayingWhatItHolds = (chosen, held, count) => {
+  const lists = held === undefined ? { "": heldByDefault, "/test": heldByDefault } : held;
+  const assets = chosen.ASSETS;
+  return {
+    ...chosen,
+    ASSETS: {
+      fetch: (request) => {
+        const path = new URL(request.url).pathname;
+        const lane = path === "/versions.json" ? "" : path === "/test/versions.json" ? "/test" : null;
+        if (lane === null) return assets.fetch(request);
+        count.lists += 1;
+        if (lists && lists[lane] === "down") throw new Error("the asset layer is down");
+        if (!lists || lists[lane] === undefined) return assets.fetch(request);
+        return new Response(typeof lists[lane] === "string" ? lists[lane] : JSON.stringify(lists[lane]),
+          { status: 200, headers: { "Content-Type": "application/json" } });
+      },
+    },
+  };
+};
+
+// `again` asks the same deployment that many more times first, the same
+// request each time, and `then` is a second address asked of it after (or a
+// list of addresses, asked in turn):
+// what comes back is the last answer, with `lists`, how many times the
+// deployment was asked for a list of what it holds.
+window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, listed, simulator, ask, linked, deployed, bare, retained, held, again = 0, then }) => {
   const init = { method, redirect: "manual" };
   if (body) init.body = new URLSearchParams(body);
   if (json !== undefined) init.body = JSON.stringify(json);
   if (cookie || ask) init.headers = { ...(cookie ? { Cookie: cookie } : {}), ...(ask || {}) };
-  const request = new Request("https://civvis.ai" + path, init);
-  if (accepts) Object.defineProperty(request, "cf", { value: { clientAcceptEncoding: accepts } });
-  const response = await worker.fetch(
-    request,
+  const asking = (address) => {
+    const request = new Request("https://civvis.ai" + address, init);
+    if (accepts) Object.defineProperty(request, "cf", { value: { clientAcceptEncoding: accepts } });
+    return request;
+  };
+  const count = { lists: 0 };
+  const deployment = sayingWhatItHolds(
     { ...env, ...(compressed ? compressedEnv : {}), ...(listed ? listingEnv(listed, simulator) : {}),
       ...(linked ? linkedEnv : {}), ...(deployed ? deployedEnv(deployed, bare, retained || []) : {}), ...(overrides || {}) },
+    held, count,
   );
+  let response = await worker.fetch(asking(path), deployment);
+  for (let more = 0; more < again; more += 1) {
+    await response.body?.cancel();
+    response = await worker.fetch(asking(path), deployment);
+  }
+  for (const next of [].concat(then || [])) {
+    await response.body?.cancel();
+    response = await worker.fetch(asking(next), deployment);
+  }
   return {
+    lists: count.lists,
     status: response.status,
     location: response.headers.get("Location"),
     setCookie: response.headers.get("Set-Cookie") || "",
@@ -274,6 +334,13 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
 window.ready = true;
 </script>
 """
+
+
+# The version every stand-in deployment holds each of its files at, and the
+# address of one asked for by it. A version is a sha256: sixty-four digits.
+HELD = "c1" * 32
+V = "?v=" + HELD
+HARNESS = HARNESS.replace("__HELD__", HELD)
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -510,7 +577,7 @@ def main(argv: list[str] | None = None) -> int:
               f"got {nothing['status']} {nothing['etag']!r}")
 
         print("==> the game page is served at maximum compression")
-        engine = hit(path="/test/civvis.wasm?v=abc", accepts="gzip, br", compressed=True)
+        engine = hit(path="/test/civvis.wasm" + V, accepts="gzip, br", compressed=True)
         check(problems, "the engine is served from its .br copy",
               engine["body"] == "asset:/test/civvis.wasm.br" and engine["contentEncoding"] == "br",
               f"got {engine['body']!r} {engine['contentEncoding']!r}")
@@ -520,25 +587,25 @@ def main(argv: list[str] | None = None) -> int:
               "immutable" in (engine["cacheControl"] or ""), f"got {engine['cacheControl']!r}")
         check(problems, "the copy says it varies by encoding",
               engine["vary"] == "Accept-Encoding", f"got {engine['vary']!r}")
-        lane = hit(path="/test/assets/app.js?v=abc", accepts="br", compressed=True)
+        lane = hit(path="/test/assets/app.js" + V, accepts="br", compressed=True)
         check(problems, "the test lane has its own copy",
               lane["body"] == "asset:/test/assets/app.js.br" and lane["contentEncoding"] == "br"
               and "javascript" in (lane["contentType"] or ""),
               f"got {lane['body']!r} {lane['contentEncoding']!r} {lane['contentType']!r}")
-        plain = hit(path="/test/civvis.wasm?v=abc", accepts="gzip", compressed=True)
+        plain = hit(path="/test/civvis.wasm" + V, accepts="gzip", compressed=True)
         check(problems, "a browser without brotli gets the plain file",
               plain["body"] == "asset:/test/civvis.wasm" and plain["contentEncoding"] is None,
               f"got {plain['body']!r} {plain['contentEncoding']!r}")
-        missing = hit(path="/test/civvis.wasm?v=abc", accepts="br")
+        missing = hit(path="/test/civvis.wasm" + V, accepts="br")
         check(problems, "a build with no copies falls back to the plain file",
               missing["body"] == "asset:/test/civvis.wasm" and missing["contentEncoding"] is None,
               f"got {missing['body']!r} {missing['contentEncoding']!r}")
-        setup = hit(path="/test/assets/app_setup.js?v=abc", accepts="br", compressed=True)
+        setup = hit(path="/test/assets/app_setup.js" + V, accepts="br", compressed=True)
         check(problems, "every viewer script has its copy",
               setup["body"] == "asset:/test/assets/app_setup.js.br"
               and "javascript" in (setup["contentType"] or ""),
               f"got {setup['body']!r} {setup['contentType']!r}")
-        shim = hit(path="/shim.js?v=abc", accepts="br", compressed=True)
+        shim = hit(path="/shim.js" + V, accepts="br", compressed=True)
         check(problems, "and the shim",
               shim["body"] == "asset:/shim.js.br" and "javascript" in (shim["contentType"] or ""),
               f"got {shim['body']!r} {shim['contentType']!r}")
@@ -547,24 +614,24 @@ def main(argv: list[str] | None = None) -> int:
         # a browser that reads brotli is sent that, as the JSON it is.
         for banked in ("/assets/openings/123.json.gz", "/test/assets/openings/123.json.gz",
                        "/test/assets/openings/0123456789ab-77.json.gz"):
-            world = hit(path=banked + "?v=abc", accepts="gzip, br", compressed=True)
+            world = hit(path=banked + V, accepts="gzip, br", compressed=True)
             check(problems, f"{banked} is served from its text's brotli copy",
                   world["body"] == "asset:" + banked[:-len(".gz")] + ".br" and world["contentEncoding"] == "br"
                   and world["contentType"] == "application/json" and world["vary"] == "Accept-Encoding"
                   and "immutable" in (world["cacheControl"] or ""),
                   f"got {world['body']!r} {world['contentEncoding']!r} {world['contentType']!r} "
                   f"{world['vary']!r} {world['cacheControl']!r}")
-            gzip_only = hit(path=banked + "?v=abc", accepts="gzip", compressed=True)
+            gzip_only = hit(path=banked + V, accepts="gzip", compressed=True)
             check(problems, f"a browser without brotli gets {banked} itself",
                   gzip_only["body"] == "asset:" + banked and gzip_only["contentEncoding"] is None,
                   f"got {gzip_only['body']!r} {gzip_only['contentEncoding']!r}")
-            uncopied = hit(path=banked + "?v=abc", accepts="br")
+            uncopied = hit(path=banked + V, accepts="br")
             check(problems, f"and so does any browser from a build with no copies ({banked})",
                   uncopied["body"] == "asset:" + banked and uncopied["contentEncoding"] is None,
                   f"got {uncopied['body']!r} {uncopied['contentEncoding']!r}")
         for other in ("/assets/openings/deeper/123.json.gz", "/assets/engine-deltas/abc.bin.gz",
                       "/home/assets/openings/123.json.gz", "/assets/openings/123.json.gz.sig"):
-            unbanked = hit(path=other + "?v=abc", accepts="br", compressed=True)
+            unbanked = hit(path=other + V, accepts="br", compressed=True)
             check(problems, f"{other} is no file of the bank and looks for no copy",
                   unbanked["body"] == "asset:" + other and unbanked["contentEncoding"] is None,
                   f"got {unbanked['body']!r} {unbanked['contentEncoding']!r}")
@@ -577,18 +644,18 @@ def main(argv: list[str] | None = None) -> int:
                   f"got {page['body']!r} {page['contentEncoding']!r}")
             check(problems, f"{door} is still revalidated on every visit",
                   "must-revalidate" in (page["cacheControl"] or ""), f"got {page['cacheControl']!r}")
-        art = hit(path="/test/assets/civ6-unit-flags.webp?v=abc", accepts="br", compressed=True)
+        art = hit(path="/test/assets/civ6-unit-flags.webp" + V, accepts="br", compressed=True)
         check(problems, "images, already compressed, look for no copy",
               art["body"] == "asset:/test/assets/civ6-unit-flags.webp", f"got {art['body']!r}")
         landing = hit(path="/home/", accepts="br", compressed=True)
         check(problems, "nor does a page outside the game",
               landing["body"] == "asset:/home/", f"got {landing['body']!r}")
-        root = hit(path="/civvis.wasm?v=abc", accepts="br", compressed=True)
+        root = hit(path="/civvis.wasm" + V, accepts="br", compressed=True)
         check(problems, "the front page serves its own copy",
               root["body"] == "asset:/civvis.wasm.br" and root["contentEncoding"] == "br"
               and root["contentType"] == "application/wasm",
               f"got {root['body']!r} {root['contentEncoding']!r} {root['contentType']!r}")
-        renderer = hit(path="/assets/app.js?v=abc", accepts="br", compressed=True)
+        renderer = hit(path="/assets/app.js" + V, accepts="br", compressed=True)
         check(problems, "and its renderer",
               renderer["body"] == "asset:/assets/app.js.br" and renderer["contentEncoding"] == "br",
               f"got {renderer['body']!r} {renderer['contentEncoding']!r}")
@@ -606,7 +673,7 @@ def main(argv: list[str] | None = None) -> int:
         for lane in ("", "/test"):
             engine = f"{lane}/civvis.wasm"
             br, gz = engine + ".br", engine + ".gz"
-            asked = engine + "?v=abc"
+            asked = engine + V
 
             def served(got, body, encoding, status=200):
                 return (got["status"] == status and got["body"] == body
@@ -745,22 +812,22 @@ def main(argv: list[str] | None = None) -> int:
                   served(got, "asset:" + gz, "gzip"), said(got))
         # The engine alone: no other file is looked for as gzip.
         script = "/test/assets/app.js"
-        got = hit(path=script + "?v=abc", accepts="gzip", deployed=[script, script + ".gz"])
+        got = hit(path=script + V, accepts="gzip", deployed=[script, script + ".gz"])
         check(problems, "a script has no gzip copy to be served from",
               got["body"] == "asset:" + script and got["contentEncoding"] is None,
               f"got {got['body']!r} {got['contentEncoding']!r}")
-        got = hit(path=script + "?v=abc", accepts=None, deployed=[script + ".gz"])
+        got = hit(path=script + V, accepts=None, deployed=[script + ".gz"])
         check(problems, "nor is one sent in a missing script's place", got["status"] == 404 and got["contentEncoding"] is None,
               f"got {got['status']} {got['contentEncoding']!r}")
         check(problems, "and a versioned script that is not there is asked for again",
               "immutable" not in (got["cacheControl"] or "") and "must-revalidate" in (got["cacheControl"] or ""),
               f"got {got['cacheControl']!r}")
         art = "/home/assets/civvis-sim.webp"
-        got = hit(path=art + "?v=abc", deployed=[art], ask={"If-None-Match": f'"of:{art}"'})
+        got = hit(path=art + V, deployed=[art], ask={"If-None-Match": f'"of:{art}"'})
         check(problems, "an image whose copy is still good is told so and kept",
               got["status"] == 304 and "immutable" in (got["cacheControl"] or ""),
               f"got {got['status']} {got['cacheControl']!r}")
-        got = hit(path=script + "?v=abc", accepts="gzip", deployed=[script, script + ".br"],
+        got = hit(path=script + V, accepts="gzip", deployed=[script, script + ".br"],
                   ask={"If-None-Match": f'"of:{script}"'})
         check(problems, "and so is a script's, in a browser that does not read brotli",
               got["status"] == 304 and "immutable" in (got["cacheControl"] or "") and got["contentEncoding"] is None,
@@ -1217,11 +1284,236 @@ def main(argv: list[str] | None = None) -> int:
                   "must-revalidate" in (atlas["cacheControl"] or ""),
                   f"got {atlas['cacheControl']!r}")
             for filename in ("shim.js", "worker.js", "civvis.wasm", "assets/feature-atlas.webp"):
-                versioned = hit(path=f"{prefix}/{filename}?v=content-hash")
+                versioned = hit(path=f"{prefix}/{filename}{V}")
                 check(problems, f"{which} versioned {filename} is immutable",
                       "max-age=31536000" in (versioned["cacheControl"] or "")
                       and "immutable" in (versioned["cacheControl"] or ""),
                       f"got {versioned['cacheControl']!r}")
+
+        # An address that names a version is kept for ever only when it is
+        # answered with that version. For some seconds after a deploy the
+        # deployment before answers some requests, and a page left open
+        # across a deploy asks the new one for the versions it was built
+        # with: either way the file sent is this deployment's, and a browser
+        # told to keep it for a year has the wrong bytes at that address for
+        # a year (seen on the live site on 2026-12-15, of the engine), and so
+        # has everyone Cloudflare serves from the copy it keeps of that
+        # answer. Each lane says what it holds (`versions.json`,
+        # beta/held_versions.py). A file held at another version is for
+        # this visit and for no cache; where the deployment cannot say, the
+        # answer is asked about again, as an address with no version is.
+        print("==> a versioned address is kept for ever only when it is answered with that version")
+
+        def kept(got):
+            return "max-age=31536000" in (got["cacheControl"] or "") and "immutable" in (got["cacheControl"] or "")
+
+        def asked_again(got):
+            return (got["cacheControl"] or "") == "public, max-age=0, must-revalidate"
+
+        def for_no_cache(got):
+            return (got["cacheControl"] or "") == "no-store"
+
+        other = "5e" * 32
+        script, engine, art = "/test/assets/app.js", "/test/civvis.wasm", "/home/assets/civvis-sim.webp"
+        for name, how in (
+            (script, dict(accepts="br", compressed=True)),
+            (script, dict(accepts="gzip", deployed=[script, script + ".br"])),
+            (engine, dict(accepts="gzip, br", deployed=[engine + ".br", engine + ".gz"])),
+            (engine, dict(accepts=None, deployed=[engine + ".br", engine + ".gz"])),
+            (engine, dict(method="HEAD", accepts=None, deployed=[engine + ".br", engine + ".gz"])),
+            ("/test/assets/openings/123.json.gz", dict(accepts="gzip, br", compressed=True)),
+            (art, dict(deployed=[art])),
+            (art, dict(deployed=[art], ask={"If-None-Match": f'"of:{art}"'})),
+            ("/shim.js", {}),
+        ):
+            told = ", ".join(f"{key}={value!r}" for key, value in how.items() if key in ("accepts", "method", "ask")) or "as it comes"
+            right = hit(path=name + V, **how)
+            check(problems, f"{name} at the version held is kept ({told})",
+                  right["status"] in (200, 304) and kept(right), f"got {right['status']} {right['cacheControl']!r}")
+            wrong = hit(path=f"{name}?v={other}", **how)
+            # The file is sent all the same: for this visit, and for no
+            # cache. So is word that a copy is still good (a 304): the copy
+            # the browser has is this deployment's file, which is not what
+            # the address names, and it is not to be kept either.
+            check(problems, f"{name} at another build's version is sent, for no cache ({told})",
+                  wrong["status"] == right["status"] and wrong["body"] == right["body"]
+                  and wrong["contentEncoding"] == right["contentEncoding"] and wrong["contentType"] == right["contentType"]
+                  and for_no_cache(wrong),
+                  f"got {wrong['status']} {wrong['body']!r} {wrong['contentEncoding']!r} {wrong['cacheControl']!r}")
+
+        # The bank's files and the engine's differences are asked for by the
+        # first sixteen digits of their version, and nothing by fewer.
+        for digits, is_kept in ((64, True), (40, True), (16, True), (15, False), (1, False), (0, False)):
+            got = hit(path=f"{script}?v={HELD[:digits]}")
+            check(problems, f"{digits} digits of the version held: {'kept' if is_kept else 'asked about again'}",
+                  kept(got) if is_kept else asked_again(got), f"got {got['cacheControl']!r}")
+        # What is no version at all names no build's bytes: a moving pointer.
+        for said, version in (
+            ("in capitals", HELD.upper()),
+            ("with more after it", HELD + "0"),
+            ("with a space before it", "%20" + HELD),
+            ("that is no hash", "content-hash"),
+            ("of letters past f", "g" * 64),
+        ):
+            got = hit(path=f"{script}?v={version}")
+            check(problems, f"a version {said} is no version: asked about again", asked_again(got), f"got {got['cacheControl']!r}")
+        # And a version that is one, and not the one held, is another build's.
+        for said, version in (
+            ("that is the held one's digits in another order", HELD[1:] + HELD[:1]),
+            ("that ends where the held one does", HELD[-16:] + "00"),
+            ("that begins as the held one does and goes on otherwise", HELD[:16] + "00"),
+            ("that has the held one inside it", "00" + HELD[:40]),
+        ):
+            got = hit(path=f"{script}?v={version}")
+            check(problems, f"a version {said} is not the version held", for_no_cache(got), f"got {got['cacheControl']!r}")
+        # `HELD` is "c1" over and over, so every piece of it that starts on a
+        # "c" is also its beginning, and its end. A version held that repeats
+        # nothing tells a version that begins it from one found elsewhere in it.
+        varied = hashlib.sha256(b"a version that repeats nothing").hexdigest()
+        for said, version, told, means in (
+            ("its first sixteen digits", varied[:16], kept, "kept"),
+            ("its last sixteen digits", varied[-16:], for_no_cache, "for no cache"),
+            ("sixteen digits from inside it", varied[20:36], for_no_cache, "for no cache"),
+        ):
+            got = hit(path=f"/assets/app.js?v={version}", held={"": {"assets/app.js": varied}})
+            check(problems, f"{said} of a version that repeats nothing: {means}", told(got), f"got {got['cacheControl']!r}")
+        got = hit(path=f"{script}?v={other}&v={HELD}")
+        check(problems, "the first version an address names is the one it asks for", for_no_cache(got), f"got {got['cacheControl']!r}")
+        got = hit(path=f"{script}?v={HELD}&v={other}")
+        check(problems, "and the second is not", kept(got), f"got {got['cacheControl']!r}")
+        got = hit(path=f"{script}?V={HELD}")
+        check(problems, "`V` is not `v`", asked_again(got), f"got {got['cacheControl']!r}")
+
+        # Each lane holds its own build, and a file is its lane's.
+        lanes = {"": {"assets/app.js": HELD, "test/assets/app.js": other, "test/assets/only.js": HELD, "assets/a b.js": HELD,
+                      "assets/\u00e9t\u00e9.js": HELD, "assets/a#b.js": HELD},
+                 "/test": {"assets/app.js": other}}
+        for address, version, told, means in (
+            ("/assets/app.js", HELD, kept, "kept"), ("/assets/app.js", other, for_no_cache, "for no cache"),
+            ("/test/assets/app.js", other, kept, "kept"), ("/test/assets/app.js", HELD, for_no_cache, "for no cache"),
+            ("/assets/a%20b.js", HELD, kept, "kept"), ("/assets/a%20b.js", other, for_no_cache, "for no cache"),
+            # A file the lane's list does not name is one it cannot speak of.
+            ("/assets/a%2520b.js", HELD, asked_again, "asked about again"),
+            ("/assets/%E0%A4%A.js", HELD, asked_again, "asked about again"),
+            ("/assets/app_setup.js", HELD, asked_again, "asked about again"),
+            ("/assets/app.js/", HELD, asked_again, "asked about again"),
+            ("/home/assets/app.js", HELD, asked_again, "asked about again"),
+            ("/Assets/app.js", HELD, asked_again, "asked about again"),
+            ("/test/test/assets/app.js", other, asked_again, "asked about again"),
+            # Nor is the head lane's file the stable lane's to speak of.
+            ("/test/assets/only.js", HELD, asked_again, "asked about again"),
+            # A name outside ASCII is asked for as its UTF-8, and one with a
+            # character an address keeps for itself as its escape.
+            ("/assets/%C3%A9t%C3%A9.js", HELD, kept, "kept"),
+            ("/assets/a%23b.js", HELD, kept, "kept"),
+        ):
+            got = hit(path=f"{address}?v={version}", held=lanes)
+            check(problems, f"{address} at {version[:4]}: {means}, by its own lane's list",
+                  told(got), f"got {got['status']} {got['cacheControl']!r}")
+
+        # A deployment that does not say what it holds is told nothing of to
+        # keep for a year: a file asked about again is a round trip, and a
+        # wrong file kept is a wrong site. Nor is its file said to be another
+        # build's, which it is not known to be: `no-store` of every file of a
+        # lane would be the whole site downloaded again on every visit.
+        for said, held in (
+            ("from before there was a list", None),
+            ("whose other lane alone has one", {"": {"assets/app.js": HELD}}),
+            ("whose list is no JSON", {"/test": "{"}),
+            ("whose list is empty text", {"/test": ""}),
+            ("whose list is a list", {"/test": [HELD]}),
+            ("whose list is a word", {"/test": '"' + HELD + '"'}),
+            ("whose list is null", {"/test": "null"}),
+            ("whose list has no such file", {"/test": {"assets/app_setup.js": HELD}}),
+            ("whose list has a number for it", {"/test": {"assets/app.js": 7}}),
+            ("whose list has a list for it", {"/test": {"assets/app.js": [HELD]}}),
+            ("whose list has a short version for it", {"/test": {"assets/app.js": HELD[:40]}}),
+            ("whose list has it in capitals", {"/test": {"assets/app.js": HELD.upper()}}),
+            ("whose list has more after the version", {"/test": {"assets/app.js": HELD + "0"}}),
+            ("whose list has more before the version", {"/test": {"assets/app.js": "0" + HELD}}),
+            ("whose asset layer fails at the list", {"/test": "down"}),
+        ):
+            got = hit(path=script + V, held=held)
+            check(problems, f"a deployment {said}: the file is sent, and asked about again",
+                  got["status"] == 200 and got["body"] == "asset:" + script and asked_again(got),
+                  f"got {got['status']} {got['body']!r} {got['cacheControl']!r}")
+        # The names every object has are no files of a lane.
+        for name in ("constructor", "__proto__", "toString", "hasOwnProperty"):
+            got = hit(path=f"/assets/{name}?v={HELD}", held={"": {}})
+            check(problems, f"/assets/{name} is not held by a lane that lists nothing", asked_again(got), f"got {got['cacheControl']!r}")
+        # A deployment with no 404 page sends its root page for an address
+        # with nothing at it, the list's too, and a page is no list.
+        got = hit(path=engine + V, accepts=None, deployed=[engine + ".gz"], bare="root", held=None)
+        check(problems, "a page where the list would be is not a list",
+              got["status"] == 200 and got["contentEncoding"] == "gzip" and asked_again(got),
+              f"got {got['status']} {got['contentEncoding']!r} {got['cacheControl']!r}")
+        # A part of the file (`206`) is of the file's bytes as the whole is.
+        for version, told, means in ((HELD, kept, "kept"), (other, for_no_cache, "for no cache")):
+            got = hit(path=f"{art}?v={version}", deployed=[art], ask={"Range": "bytes=0-5"})
+            check(problems, f"a part of {art} at {version[:4]}: {means}", got["status"] == 206 and told(got),
+                  f"got {got['status']} {got['cacheControl']!r}")
+        # An answer that is not the file is not one to keep, whatever is held,
+        # and is asked about again, whatever is asked for: the file may be
+        # there the next time.
+        for said, version in (("the held version", HELD), ("another version", other)):
+            got = hit(path=f"{script}?v={version}", deployed=[])
+            check(problems, f"{said} of a file that is not there: the 404, asked about again",
+                  got["status"] == 404 and asked_again(got) and got["lists"] == 0,
+                  f"got {got['status']} {got['cacheControl']!r}, {got['lists']} reads")
+            got = hit(path=f"{script}?v={version}", accepts=None, deployed=[], bare="down")
+            check(problems, f"{said} from an asset layer that fails: its answer, asked about again",
+                  got["status"] == 503 and asked_again(got) and got["lists"] == 0,
+                  f"got {got['status']} {got['cacheControl']!r}, {got['lists']} reads")
+
+        # The list is read once for a deployment, and only for an address
+        # that could be told to be kept.
+        got = hit(path=script + V, again=4)
+        check(problems, "five requests read the lane's list once", got["lists"] == 1 and kept(got),
+              f"got {got['lists']} reads, {got['cacheControl']!r}")
+        got = hit(path=script + V, then="/assets/app.js" + V)
+        check(problems, "each lane's list is read, once", got["lists"] == 2 and kept(got),
+              f"got {got['lists']} reads, {got['cacheControl']!r}")
+        got = hit(path=script + V, again=2, then=engine + V)
+        check(problems, "and a second file of a lane reads none", got["lists"] == 1 and kept(got),
+              f"got {got['lists']} reads, {got['cacheControl']!r}")
+        got = hit(path=f"{script}?v={other}", again=3, then=script + V)
+        check(problems, "nor does a version the lane does not hold read it again", got["lists"] == 1 and kept(got),
+              f"got {got['lists']} reads, {got['cacheControl']!r}")
+        for address, why in ((script, "no version"), (f"{script}?v=abc", "a version that is no hash"),
+                             ("/test/" + V, "a page"), ("/test/build.json" + V, "a file that is never kept"),
+                             ("/test/home/" + V, "a page in a folder")):
+            got = hit(path=address)
+            check(problems, f"an address with {why} reads no list", got["lists"] == 0 and asked_again(got),
+                  f"got {got['lists']} reads, {got['cacheControl']!r}")
+        # One that could not be read is not remembered: the next request for
+        # a versioned file reads it again.
+        got = hit(path=script + V, again=2, held={"/test": "down"})
+        check(problems, "a list that could not be read is asked for again", got["lists"] == 3 and asked_again(got),
+              f"got {got['lists']} reads, {got['cacheControl']!r}")
+        got = hit(path=script + V, again=2, held={"/test": "{"})
+        check(problems, "and so is one that was no list", got["lists"] == 3 and asked_again(got),
+              f"got {got['lists']} reads, {got['cacheControl']!r}")
+        got = hit(path=script + V, again=2, held=None)
+        check(problems, "and so is one that was not there", got["lists"] == 3 and asked_again(got),
+              f"got {got['lists']} reads, {got['cacheControl']!r}")
+        for said, listed in (("a word", '"' + HELD + '"'), ("a number", "7"), ("a list", [HELD])):
+            got = hit(path=script + V, again=2, held={"/test": listed})
+            check(problems, f"and so is one that was {said}", got["lists"] == 3 and asked_again(got),
+                  f"got {got['lists']} reads, {got['cacheControl']!r}")
+        got = hit(path="/assets/app.js" + V, then=[script + V, "/assets/app.js" + V],
+                  held={"": {"assets/app.js": HELD}, "/test": "down"})
+        check(problems, "a list one lane could not read costs the other lane's nothing", got["lists"] == 2 and kept(got),
+              f"got {got['lists']} reads, {got['cacheControl']!r}")
+        # A lane whose list could not be written is published with an empty
+        # one (beta/publish.sh), so that its file is its own: an address with
+        # no file at it would be answered with the list Pages kept of the
+        # deployment before. An empty list is a list. Nothing of the lane is
+        # kept, nothing is said to be another build's, and it is read once.
+        for said, empty in (("as publish.sh writes it", "{}\n"), ("as an object", {})):
+            got = hit(path=script + V, again=2, then=f"{engine}?v={other}", held={"": empty, "/test": empty})
+            check(problems, f"an empty list, {said}: asked about again, and read once",
+                  got["lists"] == 1 and got["status"] == 200 and asked_again(got),
+                  f"got {got['lists']} reads, {got['status']} {got['cacheControl']!r}")
 
         # The home page's report dialog files GitHub issues through POST
         # /report. The GitHub call itself is stubbed in the harness, so these
