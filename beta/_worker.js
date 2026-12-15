@@ -388,12 +388,28 @@ async function engineFromItsGzipCopy(request, env, url) {
 // was sent the new files under the old addresses to keep: wrong for that
 // browser from the day a lane is promoted back to the build that had them.
 //
+// And it is not one browser's matter. Cloudflare, in front of this Worker,
+// keeps an answer for a `.js`, a picture or a `.gz` at its edge as long as
+// the answer says it may be kept, and sends that copy to whoever asks next
+// without asking here (2026-12-15: 21 of the 55 versioned files the site's
+// pages ask for came from such a copy, the oldest 18 hours old). A wrong
+// file told to be kept for a year is everyone's who is served from there.
+//
 // So each lane says what it holds, by version: `versions.json` at its root
 // (beta/held_versions.py writes it last, of every file such an address can
 // name), which is this deployment's own in every deployment that has this
 // rule. An answer is one to keep only when the version asked for is the
-// one held. Any other is a moving pointer, asked about again on the next
-// visit, when the deployment that has that version answers.
+// one held.
+//
+// Where the lane holds the file at another version, what is sent is known
+// not to be what the address names, and nothing is to keep it: `no-store`.
+// Asked about again is not enough there. Cloudflare turns a `max-age=0` on
+// such a file into four hours for the browser (`max-age=14400,
+// must-revalidate`, as /shim.js was answered that day), and four hours of
+// an older script under a newer page is a site that stays broken through
+// a reload. Where this deployment cannot say (no list, a file the list
+// does not name, a `v` that is no version) the answer is the moving
+// pointer it always was, asked about again.
 //
 // A version is the file's whole sha256, or its first sixteen digits or
 // more: the opening bank and the engine's differences are asked for by
@@ -436,20 +452,22 @@ function heldVersions(env, url, lane) {
   return reading;
 }
 
-/// Whether the version this address asks for is the one this deployment
-/// holds of the file it names.
-async function holdsTheVersionAsked(env, url) {
+/// What this deployment holds of the file a versioned address names:
+/// "asked" when it is the version asked for, "other" when the lane holds
+/// the file at another, and null when it cannot say.
+async function versionHeld(env, url) {
   const version = url.searchParams.get("v") || "";
   const file = LANE_FILE.exec(url.pathname);
-  if (!VERSION.test(version) || !file) return false;
+  if (!VERSION.test(version) || !file) return null;
   let name;
   try {
     name = decodeURIComponent(file[2]);
   } catch {
-    return false;
+    return null;
   }
-  const held = await heldVersions(env, url, file[1] || "");
-  return Boolean(held?.get(name)?.startsWith(version));
+  const held = (await heldVersions(env, url, file[1] || ""))?.get(name);
+  if (!held) return null;
+  return held.startsWith(version) ? "asked" : "other";
 }
 
 // The address of one of a lane's pages: `<lane>/<name>` or, for a page in a
@@ -798,7 +816,8 @@ async function asset(request, env, gated) {
   const versionedBuildFile = url.searchParams.has("v") && (
     path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/")
   );
-  if (versionedBuildFile && (response.ok || response.status === 304) && await holdsTheVersionAsked(env, url)) {
+  const held = versionedBuildFile && (response.ok || response.status === 304) ? await versionHeld(env, url) : null;
+  if (held === "asked") {
     // publish.sh derives `v` from these exact bytes. They may therefore live
     // in a browser cache indefinitely: changed content always has a new URL.
     // Only the file itself, though, or word that the browser's copy of it is
@@ -811,10 +830,15 @@ async function asset(request, env, gated) {
     // (the note at `VERSION`): an address that names another build's bytes
     // has been answered with this build's, which are not what it names.
     headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  } else if (held === "other" && response.ok) {
+    // The file, at a version that is not the one the address names: for
+    // this visit, and for no cache (the note at `VERSION`). Not said of a
+    // 304, which is word about a copy the browser already has and will ask
+    // about again.
+    headers.set("Cache-Control", "no-store");
   } else {
     // HTML and legacy/unversioned URLs are moving pointers. Revalidate them on
     // every visit so an old page or hand-written URL cannot pin a past build.
-    // So is an address with a version this deployment does not hold.
     headers.set("Cache-Control", "public, max-age=0, must-revalidate");
   }
   if (copy) {

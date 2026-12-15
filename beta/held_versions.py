@@ -23,15 +23,18 @@ deployment before, byte for byte, by that deployment's own record. Twenty
 seconds later the same request got the engine it named. A browser in those
 seconds would have kept the older engine under the new address, and for a
 file that changes seldom (a picture atlas, a small script) gone on using
-the old one until the file changed again, with nothing on the site wrong
-and no other visitor seeing it.
+the old one until the file changed again, with nothing on the site wrong.
+Nor is it one browser's matter: Cloudflare keeps such an answer for a
+script or a picture at its edge and sends it to whoever asks next.
 
 So each lane says what it holds: this file, `versions.json` at the lane's
 root, the sha256 of every file a versioned address can name. The Worker
 reads the list of the deployment it is part of, and says "for a year" only
-of an answer whose version is the one asked for. Anything else it sends as
-a moving pointer, asked about again on the next visit, when the deployment
-that has the version will answer.
+of an answer whose version is the one asked for. A file the lane holds at
+another version is sent for that visit and for no cache (`no-store`), and
+the next request is answered by whichever deployment answers it. Where
+there is no list, or the list does not name the file, the answer is what
+an address with no version gets: asked about again.
 
 What is listed is what the Worker's rule can be asked of with a `?v=`
 (`versioned`, the same three tests): every `.js`, the engine, and
@@ -45,9 +48,11 @@ and the differences are asked for by sixteen.
 
 It is written last, when every file is what will be published. It also
 reads the lane's pages and scripts and warns (never fails) of a `?v=` that
-is not the version of the file it names: such a file would only be asked
-about on every visit, which costs a round trip and breaks nothing, and a
-publish is not refused for it.
+is not the version of the file it names: such a file is kept by no cache
+and downloaded again on every visit, which is slow and breaks nothing, and
+a publish is not refused for it. (`beta/publish_lanes_test.py` holds a
+lane `publish.sh` builds to having none, where a change that makes one can
+still be mended: in its pull request.)
 """
 
 from __future__ import annotations
@@ -129,7 +134,7 @@ def main(argv=None) -> int:
     (args.lane / NAME).write_text(json.dumps(listed, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"  versions    {len(listed)} files a versioned address can name, in {NAME}")
     for line in strangers(args.lane, listed):
-        print(f"::warning title=A version that names no file here::{line}; it is asked about on every visit")
+        print(f"::warning title=A version that names no file here::{line}; no cache keeps it, and it is downloaded on every visit")
     return 0
 
 

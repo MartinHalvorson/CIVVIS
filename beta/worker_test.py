@@ -1287,8 +1287,12 @@ def main(argv: list[str] | None = None) -> int:
         # across a deploy asks the new one for the versions it was built
         # with: either way the file sent is this deployment's, and a browser
         # told to keep it for a year has the wrong bytes at that address for
-        # a year (seen on the live site on 2026-12-15, of the engine). Each
-        # lane says what it holds (`versions.json`, beta/held_versions.py).
+        # a year (seen on the live site on 2026-12-15, of the engine), and so
+        # has everyone Cloudflare serves from the copy it keeps of that
+        # answer. Each lane says what it holds (`versions.json`,
+        # beta/held_versions.py). A file held at another version is for
+        # this visit and for no cache; where the deployment cannot say, the
+        # answer is asked about again, as an address with no version is.
         print("==> a versioned address is kept for ever only when it is answered with that version")
 
         def kept(got):
@@ -1296,6 +1300,9 @@ def main(argv: list[str] | None = None) -> int:
 
         def asked_again(got):
             return (got["cacheControl"] or "") == "public, max-age=0, must-revalidate"
+
+        def for_no_cache(got):
+            return (got["cacheControl"] or "") == "no-store"
 
         other = "5e" * 32
         script, engine, art = "/test/assets/app.js", "/test/civvis.wasm", "/home/assets/civvis-sim.webp"
@@ -1315,9 +1322,13 @@ def main(argv: list[str] | None = None) -> int:
             check(problems, f"{name} at the version held is kept ({told})",
                   right["status"] in (200, 304) and kept(right), f"got {right['status']} {right['cacheControl']!r}")
             wrong = hit(path=f"{name}?v={other}", **how)
-            check(problems, f"{name} at another build's version is sent and asked about again ({told})",
+            # The file is sent all the same: for this visit, and for no
+            # cache. Word that a copy is still good (a 304) is of a copy the
+            # browser has and asks about again, and stays that.
+            check(problems, f"{name} at another build's version is sent, for no cache ({told})",
                   wrong["status"] == right["status"] and wrong["body"] == right["body"]
-                  and wrong["contentEncoding"] == right["contentEncoding"] and asked_again(wrong),
+                  and wrong["contentEncoding"] == right["contentEncoding"] and wrong["contentType"] == right["contentType"]
+                  and (asked_again(wrong) if wrong["status"] == 304 else for_no_cache(wrong)),
                   f"got {wrong['status']} {wrong['body']!r} {wrong['contentEncoding']!r} {wrong['cacheControl']!r}")
 
         # The bank's files and the engine's differences are asked for by the
@@ -1326,39 +1337,58 @@ def main(argv: list[str] | None = None) -> int:
             got = hit(path=f"{script}?v={HELD[:digits]}")
             check(problems, f"{digits} digits of the version held: {'kept' if is_kept else 'asked about again'}",
                   kept(got) if is_kept else asked_again(got), f"got {got['cacheControl']!r}")
+        # What is no version at all names no build's bytes: a moving pointer.
         for said, version in (
             ("in capitals", HELD.upper()),
             ("with more after it", HELD + "0"),
             ("with a space before it", "%20" + HELD),
-            ("that is the held one's digits in another order", HELD[1:] + HELD[:1]),
-            ("that ends where the held one does", HELD[-16:] + "00"),
             ("that is no hash", "content-hash"),
         ):
             got = hit(path=f"{script}?v={version}")
-            check(problems, f"a version {said} is not the version held", asked_again(got), f"got {got['cacheControl']!r}")
+            check(problems, f"a version {said} is no version: asked about again", asked_again(got), f"got {got['cacheControl']!r}")
+        # And a version that is one, and not the one held, is another build's.
+        for said, version in (
+            ("that is the held one's digits in another order", HELD[1:] + HELD[:1]),
+            ("that ends where the held one does", HELD[-16:] + "00"),
+            ("that begins as the held one does and goes on otherwise", HELD[:16] + "00"),
+            ("that has the held one inside it", "00" + HELD[:40]),
+        ):
+            got = hit(path=f"{script}?v={version}")
+            check(problems, f"a version {said} is not the version held", for_no_cache(got), f"got {got['cacheControl']!r}")
         got = hit(path=f"{script}?v={other}&v={HELD}")
-        check(problems, "the first version an address names is the one it asks for", asked_again(got), f"got {got['cacheControl']!r}")
+        check(problems, "the first version an address names is the one it asks for", for_no_cache(got), f"got {got['cacheControl']!r}")
+        got = hit(path=f"{script}?v={HELD}&v={other}")
+        check(problems, "and the second is not", kept(got), f"got {got['cacheControl']!r}")
         got = hit(path=f"{script}?V={HELD}")
         check(problems, "`V` is not `v`", asked_again(got), f"got {got['cacheControl']!r}")
 
         # Each lane holds its own build, and a file is its lane's.
-        lanes = {"": {"assets/app.js": HELD, "test/assets/app.js": other, "assets/a b.js": HELD},
+        lanes = {"": {"assets/app.js": HELD, "test/assets/app.js": other, "test/assets/only.js": HELD, "assets/a b.js": HELD},
                  "/test": {"assets/app.js": other}}
-        for address, version, is_kept in (
-            ("/assets/app.js", HELD, True), ("/assets/app.js", other, False),
-            ("/test/assets/app.js", other, True), ("/test/assets/app.js", HELD, False),
-            ("/assets/a%20b.js", HELD, True), ("/assets/a%2520b.js", HELD, False),
-            ("/assets/%E0%A4%A.js", HELD, False),
-            ("/assets/app_setup.js", HELD, False), ("/assets/app.js/", HELD, False),
-            ("/home/assets/app.js", HELD, False), ("/Assets/app.js", HELD, False),
+        for address, version, told, means in (
+            ("/assets/app.js", HELD, kept, "kept"), ("/assets/app.js", other, for_no_cache, "for no cache"),
+            ("/test/assets/app.js", other, kept, "kept"), ("/test/assets/app.js", HELD, for_no_cache, "for no cache"),
+            ("/assets/a%20b.js", HELD, kept, "kept"), ("/assets/a%20b.js", other, for_no_cache, "for no cache"),
+            # A file the lane's list does not name is one it cannot speak of.
+            ("/assets/a%2520b.js", HELD, asked_again, "asked about again"),
+            ("/assets/%E0%A4%A.js", HELD, asked_again, "asked about again"),
+            ("/assets/app_setup.js", HELD, asked_again, "asked about again"),
+            ("/assets/app.js/", HELD, asked_again, "asked about again"),
+            ("/home/assets/app.js", HELD, asked_again, "asked about again"),
+            ("/Assets/app.js", HELD, asked_again, "asked about again"),
+            ("/test/test/assets/app.js", other, asked_again, "asked about again"),
+            # Nor is the head lane's file the stable lane's to speak of.
+            ("/test/assets/only.js", HELD, asked_again, "asked about again"),
         ):
             got = hit(path=f"{address}?v={version}", held=lanes)
-            check(problems, f"{address} at {version[:4]}: {'kept' if is_kept else 'asked about again'}, by its own lane's list",
-                  kept(got) if is_kept else asked_again(got), f"got {got['status']} {got['cacheControl']!r}")
+            check(problems, f"{address} at {version[:4]}: {means}, by its own lane's list",
+                  told(got), f"got {got['status']} {got['cacheControl']!r}")
 
         # A deployment that does not say what it holds is told nothing of to
         # keep: a file asked about on every visit is a round trip, and a
-        # wrong file kept is a wrong site.
+        # wrong file kept is a wrong site. Nor is its file said to be another
+        # build's, which it is not known to be: `no-store` of every file of a
+        # lane would be the whole site downloaded again on every visit.
         for said, held in (
             ("from before there was a list", None),
             ("whose other lane alone has one", {"": {"assets/app.js": HELD}}),
@@ -1388,10 +1418,18 @@ def main(argv: list[str] | None = None) -> int:
         check(problems, "a page where the list would be is not a list",
               got["status"] == 200 and got["contentEncoding"] == "gzip" and asked_again(got),
               f"got {got['status']} {got['contentEncoding']!r} {got['cacheControl']!r}")
-        # An answer that is not the file is not one to keep, whatever is held.
-        got = hit(path=script + V, deployed=[])
-        check(problems, "a held version of a file that is not there is still not kept",
-              got["status"] == 404 and asked_again(got), f"got {got['status']} {got['cacheControl']!r}")
+        # An answer that is not the file is not one to keep, whatever is held,
+        # and is asked about again, whatever is asked for: the file may be
+        # there the next time.
+        for said, version in (("the held version", HELD), ("another version", other)):
+            got = hit(path=f"{script}?v={version}", deployed=[])
+            check(problems, f"{said} of a file that is not there: the 404, asked about again",
+                  got["status"] == 404 and asked_again(got) and got["lists"] == 0,
+                  f"got {got['status']} {got['cacheControl']!r}, {got['lists']} reads")
+            got = hit(path=f"{script}?v={version}", accepts=None, deployed=[], bare="down")
+            check(problems, f"{said} from an asset layer that fails: its answer, asked about again",
+                  got["status"] == 503 and asked_again(got) and got["lists"] == 0,
+                  f"got {got['status']} {got['cacheControl']!r}, {got['lists']} reads")
 
         # The list is read once for a deployment, and only for an address
         # that could be told to be kept.
@@ -1403,6 +1441,9 @@ def main(argv: list[str] | None = None) -> int:
               f"got {got['lists']} reads, {got['cacheControl']!r}")
         got = hit(path=script + V, again=2, then=engine + V)
         check(problems, "and a second file of a lane reads none", got["lists"] == 1 and kept(got),
+              f"got {got['lists']} reads, {got['cacheControl']!r}")
+        got = hit(path=f"{script}?v={other}", again=3, then=script + V)
+        check(problems, "nor does a version the lane does not hold read it again", got["lists"] == 1 and kept(got),
               f"got {got['lists']} reads, {got['cacheControl']!r}")
         for address, why in ((script, "no version"), (f"{script}?v=abc", "a version that is no hash"),
                              ("/test/" + V, "a page"), ("/test/build.json" + V, "a file that is never kept"),

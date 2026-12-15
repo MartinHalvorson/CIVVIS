@@ -252,7 +252,7 @@ class StrangersTests(Lane):
         code, said, failed = self.run_it()
         self.assertEqual((code, failed), (0, ""))
         self.assertIn("::warning title=A version that names no file here::index.html asks for assets/app.js by ", said)
-        self.assertIn("it is asked about on every visit", said)
+        self.assertIn("no cache keeps it, and it is downloaded on every visit", said)
         self.assertEqual(json.loads((self.lane / "versions.json").read_text()), {"assets/app.js": sha(b"app")})
 
     def test_a_lane_as_cache_bust_leaves_it_has_no_stranger(self):
