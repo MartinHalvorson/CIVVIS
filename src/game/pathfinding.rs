@@ -2100,14 +2100,23 @@ impl Game {
     /// move a unit by it: a step onto an occupied tile is illegal and asking
     /// this does not make it legal.
     pub fn threat_reach(&self, uid: u32) -> Vec<Pos> {
+        self.threat_reach_arc(uid).to_vec()
+    }
+
+    /// Shared sorted slice counterpart to [`Self::threat_reach`] so callers
+    /// that only test membership avoid cloning and re-sorting the kept flood.
+    pub(crate) fn threat_reach_arc(&self, uid: u32) -> Arc<[Pos]> {
         let Some(start) = self.units.get(&uid).map(|u| u.pos) else {
-            return vec![];
+            return Arc::from([]);
         };
-        if let Some(reach) = self.kept_flood_answer(uid, KeptFloodKind::Threat) {
+        if let Some(reach) =
+            self.kept_flood_read(uid, KeptFloodKind::Threat, |entry| Arc::clone(&entry.reach))
+        {
             if Self::threat_reach_audit_enabled() {
                 let fresh = self.threat_reach_flood(uid, start);
                 assert_eq!(
-                    reach, fresh,
+                    &*reach,
+                    fresh.as_slice(),
                     "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept threat reach \
                      differs from a fresh flood on turn {}",
                     self.turn
@@ -2115,21 +2124,16 @@ impl Game {
             }
             return reach;
         }
-        let reach = self.threat_reach_flood(uid, start);
+        let reach: Arc<[Pos]> = Arc::from(self.threat_reach_flood(uid, start));
         let (region, occupants) = self.flood_region_and_occupants(start, reach.iter().copied());
-        let entry = self.kept_flood_with_occupants(uid, &reach, region, occupants);
+        let entry = self.kept_flood_with_occupants_arc(uid, Arc::clone(&reach), region, occupants);
         self.keep_flood(uid, KeptFloodKind::Threat, entry);
         reach
     }
 
-    /// The kept answer of `kind` for `uid`, if the board still answers it the
-    /// same; otherwise `None`, and whatever no longer holds is let go.
-    fn kept_flood_answer(&self, uid: u32, kind: KeptFloodKind) -> Option<Vec<Pos>> {
-        self.kept_flood_read(uid, kind, |entry| entry.reach.to_vec())
-    }
-
-    /// [`Self::kept_flood_answer`], reading what `read` takes from the kept
-    /// entry.
+    /// Read what `read` takes from the kept flood entry of `kind` for `uid`, if
+    /// the board still answers it the same; otherwise `None`, and whatever no
+    /// longer holds is let go.
     fn kept_flood_read<R>(
         &self,
         uid: u32,
@@ -2294,6 +2298,16 @@ impl Game {
         region: Box<[Pos]>,
         occupants: Vec<Arc<Unit>>,
     ) -> Option<KeptThreatReach> {
+        self.kept_flood_with_occupants_arc(uid, Arc::from(answer), region, occupants)
+    }
+
+    fn kept_flood_with_occupants_arc(
+        &self,
+        uid: u32,
+        reach: Arc<[Pos]>,
+        region: Box<[Pos]>,
+        occupants: Vec<Arc<Unit>>,
+    ) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
         let mut movers = vec![Arc::clone(mover)];
         if let Some(peer) = mover
@@ -2303,7 +2317,7 @@ impl Game {
             movers.push(Arc::clone(peer));
         }
         Some(KeptThreatReach {
-            reach: Arc::from(answer),
+            reach,
             units_epoch: self.units.vision_epoch(),
             movers,
             region,
