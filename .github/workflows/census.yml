@@ -108,7 +108,17 @@ jobs:
           # The conflict-hotspot reading counts merges, so it needs the history
           # to count. A shallow clone reads every file at 0%, which the tool
           # refuses rather than passing vacuously.
+          #
+          # The history, and no file of it: `--check` asks which paths each
+          # merge changed (202 git commands on #7709, none of which reads a
+          # file's content), and the same reading came out of a checkout
+          # without the files as out of one with them. With them it is every
+          # file of every branch, 38 GB since the ledger's game logs: 192 to
+          # 548 s of this job's ten minutes over sixteen nights, against 21 s.
+          # `--modes` does read files, one request each from a checkout like
+          # this one; nothing here runs it.
           fetch-depth: 0
+          filter: blob:none
       - run: python3 tools/conflict_hotspots.py --check
 
   census:

@@ -8730,6 +8730,12 @@ pub struct AdvancedAi {
     /// stranded Faith bank and no Government Plaza founds one, for the
     /// Chapel. See `advanced/faith_bank_founds_the_plaza.rs`. Opt-in.
     faith_bank_founds_the_plaza: bool,
+    /// `faith-war-at-match-point-2`: standalone match-point and imminent-veto
+    /// defensive faith war without requiring `faith-war-before-the-flip-2`,
+    /// universal heretic hunt with pursuit, converter pact guard, and
+    /// emergency home condemner recruitment. See
+    /// `advanced/faith_war_at_match_point_2.rs`. Opt-in.
+    faith_war_at_match_point_2: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -13329,6 +13335,8 @@ mod city_memory;
 mod faith_strike;
 /// `faith-war-at-match-point`: see `advanced/faith_war_at_match_point.rs`.
 mod faith_war_at_match_point;
+/// `faith-war-at-match-point-2`: see `advanced/faith_war_at_match_point_2.rs`.
+mod faith_war_at_match_point_2;
 /// `faith-war-before-the-flip`: see `advanced/faith_war_before_the_flip.rs`.
 mod faith_war_before_the_flip;
 /// `faith-war-is-no-front`: see `advanced/faith_war_is_no_front.rs`.
@@ -30316,6 +30324,10 @@ impl AdvancedAi {
         // the wall-breaker a held siege is waiting for. See
         // `advanced/siege_train/breaker_purchase.rs`.
         if !emergency_city_defense && !surprise_defense_purchase {
+            // `faith-war-at-match-point-2`: buy a fast/cheap home condemner
+            // when match-point spreaders stand at our cities and we lack home
+            // military bodies to condemn them. Exact no-op while off.
+            let bought_condemner = self.buy_emergency_heretic_condemner(g, pid);
             // `domination-target-gets-its-breaker`: the Domination target's
             // breaker, when the war or the declaration waits on it. Exact
             // no-op while the gene is off.
@@ -30323,7 +30335,8 @@ impl AdvancedAi {
             // under `breaker-bought-for-the-siege`. `false` with it off.
             // The stepping stone's missing melee bodies after its Ram. `false`
             // with `city-state-before-the-first-capital` off.
-            if !self.buy_domination_breaker(g, pid, &plan)
+            if !bought_condemner
+                && !self.buy_domination_breaker(g, pid, &plan)
                 && !self.city_state_stone_breaker_purchase(g, pid)
                 && !self.city_state_stone_body_purchase(g, pid)
             {
@@ -30821,6 +30834,10 @@ impl AdvancedAi {
                     wall_breaker_claims.push(claim);
                 }
             }
+            // `faith-war-at-match-point-2`: queue a cheap fast home condemner
+            // when match-point spreaders stand at our cities and we lack home
+            // land military units. Exact no-op while off.
+            self.claim_emergency_heretic_condemner(g, pid);
             // `domination-target-gets-its-breaker`: the target's Ram, Tower or
             // gun, before the war as well as during it. Exact no-op while the
             // gene is off. See `advanced/domination_target_gets_its_breaker.rs`.

@@ -9586,6 +9586,17 @@
           "expansion-best-idle-city-2": null
         }
       },
+      "faith-war-at-match-point": {
+        "rule_on": [
+          "faith-war-at-match-point"
+        ],
+        "head": null,
+        "ships": "faith-war-at-match-point",
+        "versions": {
+          "faith-war-at-match-point": null,
+          "faith-war-at-match-point-2": null
+        }
+      },
       "faith-war-before-the-flip": {
         "rule_on": [],
         "head": null,
