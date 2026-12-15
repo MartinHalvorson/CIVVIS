@@ -347,9 +347,14 @@ class HomeRankings(unittest.TestCase):
                 self.assertIsNone(home_rankings.civs(odd))
                 self.assertEqual(home_rankings.rankings(odd), {"civs": None, "strategies": None, "tournaments": None})
             self.assertIn("could not be ranked", said.getvalue())
-        # The publish workflow is what fetches it: every branch, on checkout.
+        # The publish workflow is what fetches it: the ledger by name, in the
+        # step after its checkout. (Until 2026-12-14 the checkout fetched
+        # every branch, and this line went on passing afterwards on a comment
+        # that says so.)
         workflow = (ROOT / ".github" / "workflows" / "to-test-auto-30.yml").read_text(encoding="utf-8")
-        self.assertIn("fetch-depth: 0", workflow)
+        self.assertIn("        run: bash .github/scripts/publish-fetch.sh\n", workflow)
+        fetch = (ROOT / ".github" / "scripts" / "publish-fetch.sh").read_text(encoding="utf-8")
+        self.assertIn(f'"+refs/heads/{civ6_ladder.LEDGER_BRANCH}:refs/remotes/origin/{civ6_ladder.LEDGER_BRANCH}"', fetch)
         self.assertEqual(home_rankings.RESULTS_REF, f"refs/remotes/origin/{civ6_ladder.LEDGER_BRANCH}:{civ6_ladder.RESULTS_PATH}")
 
     def test_the_reader_counts_in_the_ladders_own_words(self):
