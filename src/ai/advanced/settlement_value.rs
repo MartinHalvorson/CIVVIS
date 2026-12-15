@@ -520,6 +520,7 @@ impl AdvancedAi {
         flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
         work_cache: Option<&mut SettlementWorkCache>,
+        wonder_prox: Option<&super::settling::BoardWonderProximity>,
     ) -> SettlementGrowthSummary {
         self.settlement_growth_forecast_core_indexed(
             g,
@@ -531,6 +532,7 @@ impl AdvancedAi {
             flat_dist,
             rules_tbl,
             work_cache,
+            wonder_prox,
             None,
         )
     }
@@ -585,6 +587,7 @@ impl AdvancedAi {
             flat_dist,
             rules_tbl,
             work_cache,
+            None,
             worked_out,
         )
     }
@@ -601,6 +604,7 @@ impl AdvancedAi {
         flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
         mut work_cache: Option<&mut SettlementWorkCache>,
+        wonder_prox: Option<&super::settling::BoardWonderProximity>,
         mut worked_out: Option<&mut Vec<SettlementWorkTile>>,
     ) -> SettlementGrowthSummary {
         let map_tiles = g.map.tiles.values().as_slice();
@@ -609,7 +613,9 @@ impl AdvancedAi {
             None => &g.map.tiles[&pos],
         };
         let mut center = Self::founding_yields(*tile, |t| match center_idx {
-            Some(idx) => self.site_work_yields_indexed(g, idx, t, map_tiles, rules_tbl),
+            Some(idx) => {
+                self.site_work_yields_indexed(g, idx, t, map_tiles, rules_tbl, wonder_prox)
+            }
             None => self.site_work_yields(g, pos, t),
         });
         center.add(self.mother_russia_tile_yields(g, pid, tile));
@@ -642,8 +648,14 @@ impl AdvancedAi {
                             let resource_value = tile
                                 .resource
                                 .map_or(0.0, |resource| rules_tbl.resource_val(resource));
-                            let mut paid =
-                                self.site_work_yields_indexed(g, idx, tile, map_tiles, rules_tbl);
+                            let mut paid = self.site_work_yields_indexed(
+                                g,
+                                idx,
+                                tile,
+                                map_tiles,
+                                rules_tbl,
+                                wonder_prox,
+                            );
                             // `russia-settles-the-tundra`: zero with the gene off and
                             // for any other civilization.
                             paid.add(self.mother_russia_tile_yields(g, pid, tile));
@@ -684,7 +696,8 @@ impl AdvancedAi {
                 let resource_value = tile
                     .resource
                     .map_or(0.0, |resource| rules_tbl.resource_val(resource));
-                let mut paid = self.site_work_yields_indexed(g, idx, tile, map_tiles, rules_tbl);
+                let mut paid =
+                    self.site_work_yields_indexed(g, idx, tile, map_tiles, rules_tbl, wonder_prox);
                 // `russia-settles-the-tundra`: zero with the gene off and
                 // for any other civilization.
                 paid.add(self.mother_russia_tile_yields(g, pid, tile));
@@ -1142,7 +1155,6 @@ impl AdvancedAi {
         } else {
             other_overflow.as_slice()
         };
-        let mut disk_buf = Vec::with_capacity(19);
         let flat_dist = FlatDist::of(&g.map);
         SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
             self.settlement_static_value_sharing_with(
@@ -1151,7 +1163,6 @@ impl AdvancedAi {
                 pos,
                 plots,
                 other_cities,
-                &mut disk_buf,
                 flat_dist,
                 rules_tbl,
                 None,
@@ -1167,17 +1178,15 @@ impl AdvancedAi {
         pos: Pos,
         plots: &mut PlotAdjacencies,
         other_cities: &[Pos],
-        disk_buf: &mut Vec<Pos>,
         flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
         work_cache: Option<&mut SettlementWorkCache>,
     ) -> f64 {
-        let fallback_disk;
         let mut indexed_stack = [(Pos::default(), 0usize); 19];
         let mut indexed_len = 0usize;
         let mut indexed_overflow: Vec<(Pos, usize)> = Vec::new();
         let center_idx: Option<usize>;
-        let positions: &[Pos] = if g.map.sphere().is_none()
+        if g.map.sphere().is_none()
             && g.map.tiles.is_complete_dense()
             && g.map.width > 4
             && g.map.height > 4
@@ -1185,21 +1194,20 @@ impl AdvancedAi {
             && {
                 let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
                 col >= 2 && row >= 2 && col < g.map.width - 2 && row < g.map.height - 2
-            } {
+            }
+        {
             let width = g.map.width;
             let slots = g.map.tiles.slot_slice();
             let (ccol, crow) = crate::hex::axial_to_offset(pos.0, pos.1);
             center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
-            disk_buf.clear();
             for dq in -2..=2 {
                 let lo = (-2i32).max(-dq - 2);
                 let hi = 2i32.min(-dq + 2);
                 let q = pos.0 + dq;
                 for dr in lo..=hi {
-                    let r = pos.1 + dr;
-                    let p = (q, r);
-                    disk_buf.push(p);
                     if dq != 0 || dr != 0 {
+                        let r = pos.1 + dr;
+                        let p = (q, r);
                         let col = q + (r >> 1);
                         let idx = slots[(r * width + col) as usize] as usize;
                         indexed_stack[indexed_len] = (p, idx);
@@ -1207,10 +1215,9 @@ impl AdvancedAi {
                     }
                 }
             }
-            disk_buf.as_slice()
         } else {
             center_idx = g.map.tiles.index_of(pos);
-            fallback_disk = g.wdisk(pos, 2);
+            let fallback_disk = g.wdisk(pos, 2);
             for &p in &fallback_disk {
                 if p == pos {
                     continue;
@@ -1229,8 +1236,7 @@ impl AdvancedAi {
                     indexed_overflow.push((p, idx));
                 }
             }
-            fallback_disk.as_slice()
-        };
+        }
         let positions_indexed = if indexed_overflow.is_empty() {
             &indexed_stack[..indexed_len]
         } else {
@@ -1244,6 +1250,8 @@ impl AdvancedAi {
         } else {
             2.0
         };
+        let wonder_prox = super::settling::board_wonder_proximity(g);
+        let map_tiles = g.map.tiles.values().as_slice();
         let forecast = self.settlement_growth_forecast_summary_indexed(
             g,
             pid,
@@ -1254,6 +1262,7 @@ impl AdvancedAi {
             flat_dist,
             rules_tbl,
             work_cache,
+            Some(&wonder_prox),
         );
         let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON) as f64;
         let growth_readiness = forecast.turns_to_four.map_or_else(
@@ -1274,7 +1283,8 @@ impl AdvancedAi {
             positions_indexed,
             plots,
         );
-        value += self.coastal_city_site_bonus(g, pos, positions);
+        value +=
+            self.coastal_city_site_bonus_indexed(g, pos, center_idx, positions_indexed, map_tiles);
         // Match the shortlist's fresh-water credit beyond base housing.
         if fresh {
             value += self.fresh_water_site_bonus(g, pid, pos);
@@ -1282,13 +1292,15 @@ impl AdvancedAi {
         // `nusantara-settles-the-shore`: zero with the gene off and for any
         // other civilization. See `advanced/nusantara_settles_the_shore.rs`.
         value += self.nusantara_shore_site_bonus(g, pid, pos);
-        value += self.wonder_footprint_value_with_table(
-            g,
-            positions,
-            g.map.tiles.values().as_slice(),
+        value += self.wonder_footprint_value_indexed(
+            center_idx,
+            positions_indexed,
+            map_tiles,
             rules_tbl,
+            &wonder_prox,
         );
-        value += self.water_science_wonder_site_value(g, pid, pos);
+        value +=
+            self.water_science_wonder_site_value_with_prox(g, pid, pos, center_idx, &wonder_prox);
         if !fresh && !coastal {
             value += Self::early_city_water_adjustment(g, pid, pos);
         }
@@ -1347,7 +1359,6 @@ impl AdvancedAi {
                 SETTLEMENT_SCORE_MAX_WORKERS,
                 states,
                 move |(game, ai), indices| {
-                    let mut disk_buf = Vec::with_capacity(19);
                     let flat_dist = FlatDist::of(&game.map);
                     let tile_count = game.map.tiles.len();
                     PlotAdjacencies::with_scratch(|plots| {
@@ -1364,7 +1375,6 @@ impl AdvancedAi {
                                             pos,
                                             plots,
                                             &worker_cities,
-                                            &mut disk_buf,
                                             flat_dist,
                                             rules_tbl,
                                             Some(&mut work_cache),
@@ -1402,7 +1412,6 @@ impl AdvancedAi {
         } else {
             other_overflow.as_slice()
         };
-        let mut disk_buf = Vec::with_capacity(19);
         let flat_dist = FlatDist::of(&g.map);
         let tile_count = g.map.tiles.len();
         PlotAdjacencies::with_scratch(|plots| {
@@ -1425,7 +1434,6 @@ impl AdvancedAi {
                                     pos,
                                     plots,
                                     other_cities,
-                                    &mut disk_buf,
                                     flat_dist,
                                     rules_tbl,
                                     use_cache.then_some(&mut work_cache),
@@ -1649,7 +1657,6 @@ impl AdvancedAi {
             .filter(|c| c.owner != pid && !g.players[c.owner].is_barbarian)
             .map(|c| c.pos)
             .collect();
-        let mut disk_buf = Vec::with_capacity(19);
         let flat_dist = FlatDist::of(&g.map);
         PlotAdjacencies::with_scratch(|plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
@@ -1660,7 +1667,6 @@ impl AdvancedAi {
                         pos,
                         plots,
                         &other_cities,
-                        &mut disk_buf,
                         flat_dist,
                         rules_tbl,
                         None,

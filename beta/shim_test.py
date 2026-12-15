@@ -447,6 +447,90 @@ def wait_for_harness(dev, url_part: str) -> None:
 BAKED_SEED = 424242
 
 
+#: What a visit leaves in the browser for the visit after it.
+KEPT_BY_A_VISIT = ("civvis-watch-pace", "civvis-between-game-countdown", "civvis-engine-seen")
+#: A page of this server that runs no shim (`main` writes it).
+NOTHING = "nothing.html"
+
+
+def forget_the_visits_before(dev, port: int) -> None:
+    """Leave the page that is up, then clear what a visit keeps
+    (`KEPT_BY_A_VISIT`): in that order, so that the next page opened is a
+    first visit.
+
+    Cleared the other way round, on the page that is up, the keys can be
+    written again before that page is gone. The stand-in engine answers on a
+    timer, and what it says of its download with its first answer
+    (`engineSays`: held) is what makes the shim note the engine as held
+    (`civvis-engine-seen`). A check that ends by letting held answers go
+    (`releaseRuntime()`) leaves that timer running, and the check after it
+    cleared the note and then opened its page: two DevTools calls, raced by
+    a timer. Lost, the next page found the engine held, drew no baked world
+    and asked for none, and `check_a_world_stands_still_until_its_engine_
+    plays_it` failed on `order.index(...)`: "x not in list". It did so on
+    2026-12-15, twice in one job, in a pull request that had touched none of
+    this, and passed when the job was run again. (With the answer made 40 ms
+    late and half a second put between the clear and the leaving, it fails
+    with that error; with the page left first, the same lateness passes.)
+
+    A page that is gone writes nothing. `NOTHING` is this server's, so the
+    keys are the same ones, and it runs no shim."""
+    dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/{NOTHING}"})
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            if dev.evaluate(f"location.pathname === '/{NOTHING}' && document.readyState === 'complete'"):
+                break
+        except Exception:
+            pass
+        time.sleep(0.05)
+    else:
+        raise AssertionError("the page before was never left")
+    dev.evaluate(f"{json.dumps(list(KEPT_BY_A_VISIT))}.forEach((key) => localStorage.removeItem(key)), true")
+
+
+def check_a_page_that_is_left_writes_nothing(dev, port: int) -> None:
+    """What `forget_the_visits_before` is for, held to it: whatever the
+    page that is up writes, as late as a page can write, is not there for
+    the visit after it."""
+    seen = "localStorage.getItem('civvis-engine-seen')"
+    left = "written as the page went"
+
+    def open_a_page_that_writes_as_it_goes(visit: str) -> None:
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?site=1&cold=1&visit={visit}"})
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                if dev.evaluate(f"location.href.includes('visit={visit}') && !!window.__civvisBeta"):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.05)
+        else:
+            raise AssertionError(f"the {visit} visit never started")
+        # The last moment a page has: later than any timer of its own.
+        dev.evaluate(
+            f"addEventListener('pagehide', () => localStorage.setItem('civvis-engine-seen', {json.dumps(left)})), true")
+
+    # A page does write as it goes, and what it wrote is there afterwards:
+    # clearing before the page is left clears nothing of this.
+    forget_the_visits_before(dev, port)
+    open_a_page_that_writes_as_it_goes("goes")
+    dev.evaluate(f"localStorage.removeItem('civvis-engine-seen'), true")
+    dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/{NOTHING}?after=goes"})
+    deadline = time.time() + 15
+    while time.time() < deadline and dev.evaluate("location.search") != "?after=goes":
+        time.sleep(0.05)
+    assert dev.evaluate(seen) == left, dev.evaluate(seen)
+
+    # Left first and cleared after, it is gone.
+    forget_the_visits_before(dev, port)
+    assert dev.evaluate(seen) is None, dev.evaluate(seen)
+    open_a_page_that_writes_as_it_goes("forgotten")
+    forget_the_visits_before(dev, port)
+    assert dev.evaluate(seen) is None, f"the page before left {dev.evaluate(seen)!r} for the visit after it"
+
+
 def stage_a_baked_opening(stage: pathlib.Path) -> None:
     """A copy of the harness whose shim carries a bank of one baked opening,
     as `bake_openings.mjs` leaves a published lane."""
@@ -489,10 +573,7 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     """While the engine is still on its way, a first visit's opening reads are
     answered from the baked bank, on the bank's seed, and the engine is asked
     them all the same; once this browser holds the engine, it is not."""
-    dev.evaluate(
-        "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-        ".forEach((key) => localStorage.removeItem(key)), true"
-    )
+    forget_the_visits_before(dev, port)
     dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/baked.html?site=1&cold=1&visit=baked"})
     deadline = time.time() + 15
     while time.time() < deadline:
@@ -607,10 +688,7 @@ def check_a_mode_page_draws_its_baked_world(dev, port: int) -> None:
     waiting for the one to be answered; a link that names its own settings
     has a world no build baked, and waits for the engine as before."""
     def visit(query: str, marker: str) -> None:
-        dev.evaluate(
-            "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-            ".forEach((key) => localStorage.removeItem(key)), true"
-        )
+        forget_the_visits_before(dev, port)
         dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/mode.html?site=1&cold=1&{query}&visit={marker}"})
         deadline = time.time() + 15
         while time.time() < deadline:
@@ -749,9 +827,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
         """A first visit to the staging `name`, its engine not yet in, and
         (`world`) the page handed its world from the bank. `more` is more of
         the address: what the harness is to do with a file (`hold`, `lose`)."""
-        dev.evaluate(
-            "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-            ".forEach((key) => localStorage.removeItem(key)), true")
+        forget_the_visits_before(dev, port)
         dev.call("Page.navigate", {
             "url": f"http://127.0.0.1:{port}/{name}.html?site=1&cold=1&opening=check&visit={visit}{more}"})
         deadline = time.time() + 15
@@ -893,9 +969,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     # page that plays, or watches from above, is told nothing of eyes
     # (`check_a_mode_page_draws_its_baked_world`: its second request is the
     # opening settings).
-    dev.evaluate(
-        "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-        ".forEach((key) => localStorage.removeItem(key)), true")
+    forget_the_visits_before(dev, port)
     dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/eyes.html?site=1&cold=1&mode=fronts&visit=eyes"})
     deadline = time.time() + 15
     while time.time() < deadline:
@@ -948,9 +1022,7 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
     site = f"http://127.0.0.1:{port}"
 
     def visit(name: str, seen: str | None, patched: bool) -> None:
-        dev.evaluate(
-            "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-            ".forEach((key) => localStorage.removeItem(key)), true")
+        forget_the_visits_before(dev, port)
         if seen is not None:
             dev.evaluate(f"localStorage.setItem('civvis-engine-seen', {json.dumps(seen)}), true")
         dev.call("Page.navigate", {
@@ -1126,6 +1198,7 @@ def main() -> int:
     profile = fresh_profile("civvis-shim-profile-")
     shutil.copy(here / "shim.js", stage / "shim.js")
     (stage / "index.html").write_text(HARNESS, encoding="utf-8")
+    (stage / NOTHING).write_text("<!doctype html><title>nothing</title>\n", encoding="utf-8")
     build = stage / "build.json"
     build.write_text(BUILD_MANIFEST, encoding="utf-8")
 
@@ -1429,6 +1502,7 @@ def main() -> int:
         calls = dev.evaluate("window.workerCalls")
         assert calls[0] == "/new", calls
         assert not [path for path in calls if "have=11:" in path], calls
+        check_a_page_that_is_left_writes_nothing(dev, port)
         check_a_first_visit_draws_a_baked_opening(dev, port)
         check_a_mode_page_draws_its_baked_world(dev, port)
         check_a_world_stands_still_until_its_engine_plays_it(dev, port, build)

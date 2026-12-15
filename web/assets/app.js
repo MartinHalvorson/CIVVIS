@@ -25547,6 +25547,8 @@ function drawPlanetMap() {
         inkOnly || gpuMap ? cell => planetCellCenter(cell, camera, scale, centerX, centerY, cellBehind) : null)
     : new Map();
   const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
+  const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
+    planetGpuOverlayBegin(PLANET_GPU, spectator);
   for (const city of state.cities) {
     const cityState = ownerIsCityState(city.owner);
     const needsPlate = scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE);
@@ -25641,6 +25643,8 @@ function drawPlanetMap() {
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
+    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || commandTokenClip || isNaturalWonder(cell.tile.feature));
+    if (pauseOverlay) planetGpuOverlayPause(true);
     if (unitAlpha !== 1 || commandTokenClip) {
       cx.save();
       if (unitAlpha !== 1) cx.globalAlpha = unitAlpha;
@@ -25650,6 +25654,7 @@ function drawPlanetMap() {
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
     if (unitAlpha !== 1 || commandTokenClip) cx.restore();
+    if (pauseOverlay) planetGpuOverlayPause(false);
   }
   drawPlanetCombatEffects(cellByKey, onSheet, now);
   for (const tack of empireLens ? [] : tacks) {
@@ -25669,7 +25674,7 @@ function drawPlanetMap() {
   if (!camera.chart && !camera.solid) {
     const rimInner = radius * .91;
     const rimOff = cullScreen && Math.hypot(Math.max(centerX, MAPW - centerX), Math.max(centerY, MAPH - centerY)) < rimInner - 2;
-    if (!rimOff) {
+    if (!rimOff && !(gpuOverlay && planetGpuOverlayQueueRim(centerX, centerY, radius))) {
       const rim = cx.createRadialGradient(centerX, centerY, rimInner, centerX, centerY, radius * 1.04);
       rim.addColorStop(0, "rgba(110,201,255,0)"); rim.addColorStop(.7, "rgba(110,201,255,.06)");
       rim.addColorStop(.92, "rgba(133,216,255,.42)"); rim.addColorStop(1, "rgba(133,216,255,0)");
@@ -25679,6 +25684,7 @@ function drawPlanetMap() {
       cx.beginPath(); cx.arc(centerX, centerY, radius, 0, 7); cx.stroke();
     }
   }
+  if (gpuOverlay) planetGpuOverlayFlush();
   // At the same scale where major-city names leave the globe, cartographic
   // empire names replace them. They are the top of the map, over every city,
   // army and marker on the ground, and only what is flying goes over them,

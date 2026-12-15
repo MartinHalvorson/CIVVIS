@@ -23,6 +23,7 @@
 //! tile in rings one and two, which makes the closest workable site win while
 //! still recognizing a durable, purchasable third-ring science asset.
 
+use super::settling::{board_wonder_proximity, BoardWonderProximity};
 use super::{AdvancedAi, SETTLEMENT_FORECAST_POPULATION};
 use crate::game::Game;
 use crate::rules::Yields;
@@ -99,17 +100,40 @@ impl AdvancedAi {
             })
     }
 
-    /// The strongest known water-wonder Science jobs just beyond the ordinary
-    /// two-ring forecast. The sort both caps the reservation at the four
-    /// workers the forecast models and makes the returned selection stable in
-    /// value regardless of map iteration order.
+    #[cfg(test)]
     fn water_science_wonder_ring_three_science(
         &self,
         g: &Game,
         pid: usize,
         city_pos: Pos,
     ) -> Vec<f64> {
-        if !self.wonder_adjacent_sites_on() || !g.annexes_tiles_with_own_yields(pid) {
+        let wonder_prox = super::settling::board_wonder_proximity(g);
+        self.water_science_wonder_ring_three_science_with_prox(
+            g,
+            pid,
+            city_pos,
+            g.map.tiles.index_of(city_pos),
+            &wonder_prox,
+        )
+    }
+
+    /// The strongest known water-wonder Science jobs just beyond the ordinary
+    /// two-ring forecast. The sort both caps the reservation at the four
+    /// workers the forecast models and makes the returned selection stable in
+    /// value regardless of map iteration order.
+    fn water_science_wonder_ring_three_science_with_prox(
+        &self,
+        g: &Game,
+        pid: usize,
+        city_pos: Pos,
+        center_idx: Option<usize>,
+        wonder_prox: &BoardWonderProximity,
+    ) -> Vec<f64> {
+        if !self.wonder_adjacent_sites_on()
+            || !wonder_prox.has_any_water_science_within_4
+            || center_idx.is_some_and(|ci| !wonder_prox.water_science_within_4_bits.contains(ci))
+            || !g.annexes_tiles_with_own_yields(pid)
+        {
             return Vec::new();
         }
         let tiles = g.map.tiles.values().as_slice();
@@ -155,21 +179,49 @@ impl AdvancedAi {
     /// charging each ring-three job once at the canonical settlement yield
     /// weights prefers closeness without pretending every future citizen is
     /// working from turn one.
+    pub(super) fn water_science_wonder_site_value_with_prox(
+        &self,
+        g: &Game,
+        pid: usize,
+        city_pos: Pos,
+        center_idx: Option<usize>,
+        wonder_prox: &BoardWonderProximity,
+    ) -> f64 {
+        if !self.wonder_adjacent_sites_on()
+            || !wonder_prox.has_any_water_science_within_4
+            || center_idx.is_some_and(|ci| !wonder_prox.water_science_within_4_bits.contains(ci))
+        {
+            return 0.0;
+        }
+        self.water_science_wonder_ring_three_science_with_prox(
+            g,
+            pid,
+            city_pos,
+            center_idx,
+            wonder_prox,
+        )
+        .into_iter()
+        .map(|science| {
+            Self::settlement_yield_value(Yields {
+                science,
+                ..Yields::default()
+            })
+        })
+        .sum()
+    }
+
     pub(super) fn water_science_wonder_site_value(
         &self,
         g: &Game,
         pid: usize,
         city_pos: Pos,
     ) -> f64 {
-        self.water_science_wonder_ring_three_science(g, pid, city_pos)
-            .into_iter()
-            .map(|science| {
-                Self::settlement_yield_value(Yields {
-                    science,
-                    ..Yields::default()
-                })
-            })
-            .sum()
+        if !self.wonder_adjacent_sites_on() {
+            return 0.0;
+        }
+        let wonder_prox = board_wonder_proximity(g);
+        let center_idx = g.map.tiles.index_of(city_pos);
+        self.water_science_wonder_site_value_with_prox(g, pid, city_pos, center_idx, &wonder_prox)
     }
 
     /// Keep the global shortlist in agreement with the final site score.
