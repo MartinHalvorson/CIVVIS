@@ -14433,7 +14433,7 @@ CivvisTrade.SESSION_ORDER_KINDS = { peace = true, friendship = true, alliance = 
 CivvisTrade.concertWaits = function(turn)
 	return try(function() return CivvisTrade.holdsEndTurn(turn); end, false) == true;
 end;
-CivvisTrade.ask = function(pid, subject, action, kind, turn)
+CivvisTrade.ask = function(pid, subject, action, kind, turn, peaceCounterCap)
 	local trade = CivvisTrade;
 	local lastQuarantined = CivvisTrade.quarantinedUntil(subject);
 	local peaceLast = kind == "peace" and CivvisTrade.peaceQuarantinedUntil(subject) or nil;
@@ -14454,6 +14454,7 @@ CivvisTrade.ask = function(pid, subject, action, kind, turn)
 		return "direct";
 	end
 	trade.sessions[subject] = { kind = kind, action = action, turn = turn, sent = false,
+		peace_counter_cap = peaceCounterCap,
 		opened_at = try(function() return CivvisClock.now(); end, nil) };
 	pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
 	DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
@@ -15137,9 +15138,9 @@ CivvisTrade.askDeferred = function()
 	end
 end;
 
--- ★★ RECORD ONLY: WHAT A RIVAL ASKS FOR WHEN IT ANSWERS A PEACE PROPOSAL WITH
--- A PACKAGE OF ITS OWN. Every such package is sent REJECTED with its terms
--- unread. Live 2026-12-11 04:20Z to 12-12 04:40Z, 46 games on one host: 200
+-- Record what a rival asks for when it answers a peace proposal with a
+-- package of its own. Before the bounded retry these went unread.
+-- Live 2026-12-11 04:20Z to 12-12 04:40Z, 46 games on one host: 200
 -- answered peace proposals, 48 ACCEPTED, 140 REJECTED, 10 ADJUSTED and 2
 -- EQUALIZE_FAILED, and 15 answers were followed by the rival's counter
 -- (`counter_answered`, statement POSITIVE, deal action ADJUSTED). What the
@@ -15179,6 +15180,83 @@ CivvisTrade.counterTerms = function(pid, other, into)
 	into.terms_equal = try(function() return DealManager.AreWorkingDealsEqual(pid, other); end, nil);
 	into.terms_pending = try(function() return DealManager.HasPendingDeal(pid, other); end, nil);
 	return into;
+end;
+
+-- Read both working deals in full. A truncated report, an unknown supplier
+-- or a second cost cannot authorize a payment. The only allowed exchange is
+-- mutual peace plus a single 30-turn payment from our seat.
+CivvisTrade.peaceCounterRate = function(deal, pid, other)
+	if deal:GetItemCount() ~= 3 then return nil; end
+	local peace, rate = {}, nil;
+	for item in deal:Items() do
+		local from = item:GetFromPlayerID();
+		if item:GetType() == DealItemTypes.AGREEMENTS and item:GetSubType() == DealAgreementTypes.MAKE_PEACE
+				and (from == pid or from == other) and not peace[from] and item:GetDuration() == 0 then
+			peace[from] = true;
+		elseif item:GetType() == DealItemTypes.GOLD and from == pid and rate == nil
+				and item:GetDuration() == 30 then
+			rate = item:GetAmount();
+			if type(rate) ~= "number" or rate < 1 or rate > 5 or rate % 1 ~= 0 then return nil; end
+		else
+			return nil;
+		end
+	end
+	if peace[pid] and peace[other] then return rate; end
+end;
+
+-- DiplomacyDealView.lua:421-448 and 537-544 allow acceptance of a valid
+-- ADJUSTED deal when both copies match and there is no pending proposal.
+-- Check the live budget again because earlier orders can spend treasury.
+CivvisTrade.acceptPeaceCounter = function(pid, other, session, turn, statement)
+	local trade = CivvisTrade;
+	local wait = session.counter_wait;
+	if not session.peace_counter_cap or cfg.Hotseat == true or session.kind ~= "peace"
+			or trade.peace_counter_turn == turn
+			or session.turn ~= turn or session.action ~= "PROPOSED" or not session.sent
+			or session.unasked or session.end_turn_hold_expired or session.withdraw_attempted
+			or session.peace_adjusted or (wait and (wait.silent or wait.refused or wait.answering))
+			or statement.DealAction ~= DealProposalAction.ADJUSTED then return false; end
+	local rate = try(function()
+		if DiplomacyManager.GetKeyName(statement.StatementSubType) ~= "POSITIVE"
+				or Players[other]:IsHuman() ~= false or Players[other]:IsMajor() ~= true
+				or trade.peaceAtWar(pid, other) ~= true then return nil; end
+		local live = trade.dealState(pid, other, session.sessionID);
+		if live.session ~= session.sessionID or live.asked_open ~= true or live.initiator ~= pid
+				or live.pending ~= false or live.incoming ~= 3 or live.outgoing ~= 3 then return nil; end
+		local incoming = DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
+		local outgoing = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
+		local cost = trade.peaceCounterRate(incoming, pid, other);
+		if not cost or cost > session.peace_counter_cap then return nil; end
+		local treasury = Players[pid]:GetTreasury();
+		local income = treasury:GetGoldYield() - treasury:GetTotalMaintenance();
+		if not (income >= 10 * cost and treasury:GetGoldBalance() >= 30 * cost) then return nil; end
+		outgoing:Validate();
+		if outgoing:IsValid() ~= true
+				or trade.peaceCounterRate(outgoing, pid, other) ~= cost
+				or DealManager.AreWorkingDealsEqual(pid, other) ~= true
+				or DealManager.HasPendingDeal(pid, other) ~= false then return nil; end
+		return cost;
+	end, nil);
+	if rate == nil or trade.sessions[other] ~= session then return false; end
+
+	-- The send can synchronously call back, including closing the session.
+	trade.peace_counter_turn = turn;
+	session.counter_wait = nil;
+	session.peace_pending = { turn = turn };
+	trade.unanswered = 0;
+	CivvisK.guard(function()
+		LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4);
+	end);
+	local submitted = pcall(function()
+		DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, pid, other);
+	end);
+	emit("peace_counter", { turn = turn, target = other, gold_per_turn = rate,
+		duration = 30, cap = session.peace_counter_cap, submitted = submitted });
+	if trade.sessions[other] == session then
+		if submitted then trade.pollPeace();
+		else trade.close(pid, other, "peace_counter_send_failed"); end
+	end
+	return true;
 end;
 
 -- Every diplomacy statement that touches the local seat. Ours opens the
@@ -15287,6 +15365,9 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	-- SendWorkingDeal can dispatch these statements before returning.
 	if session.kind == "peace" and session.peace_pending ~= nil then
 		CivvisTrade.pollPeace();
+		return;
+	end
+	if session.peace_counter_cap and trade.acceptPeaceCounter(pid, other, session, turn, kVariants) then
 		return;
 	end
 	-- ★★ A REFUSED ALLIANCE IS FOLLOWED BY THE RIVAL'S COUNTER. Live King
@@ -17986,7 +18067,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- 200-register main-chunk ceiling and make the entire mod fail to compile.
 	-- Returns `(submitted, concession, reason)`.  `submitted` names an actual
 	-- `SendWorkingDeal` call, deliberately not merely a `pcall` that did not throw.
-	local function submitMajorPeaceDeal(subject, asked, cap, askCity)
+	local function submitMajorPeaceDeal(subject, asked, cap, askCity, counterCap)
 		if DealManager.HasPendingDeal(pid, subject) then
 			return false, 0, "pending";
 		end
@@ -18065,7 +18146,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- session), because a session-less PROPOSED is never evaluated — 253 of
 		-- them were submitted over 42 runs without one answer. With
 		-- `DealSessions = false` this is the direct send it used to be.
-		local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "peace", turn);
+		-- y=1 asks for a city. A larger value can authorize an answer to
+		-- the AI on a recent white retry. The initial package stays free.
+		local wait = cfg.PeaceRetryTurns or 5;
+		if not (type(asked) == "number" and turn - asked >= wait and turn - asked <= 2 * wait
+				and cap == 0 and not askCity and type(counterCap) == "number"
+				and counterCap >= 2 and counterCap <= 5 and counterCap % 1 == 0) then
+			counterCap = nil;
+		end
+		local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "peace", turn, counterCap);
 		if sent == "quarantined" then
 			return false, 0, "quarantined";
 		end
@@ -18755,7 +18844,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local askCity = y == 1 and cfg.PeaceAsksACity ~= false
 				and (asked == nil or (turn - asked) > 2 * (cfg.PeaceRetryTurns or 5))
 				and not (CivvisK.peaceCityFailed and CivvisK.peaceCityFailed[subject]);
-			ran, submitted, concession, reason = pcall(submitMajorPeaceDeal, subject, asked, x, askCity);
+			ran, submitted, concession, reason = pcall(submitMajorPeaceDeal, subject, asked, x, askCity, y);
 			if not ran then
 				submitted, concession, reason = false, 0, "throw";
 			end
