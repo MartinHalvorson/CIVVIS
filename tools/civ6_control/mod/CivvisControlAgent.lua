@@ -14095,14 +14095,20 @@ CivvisTrade.onHoldExpired = function(screen, subject, dealUp)
 	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
 	if pid == nil or pid < 0 then return; end
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	trade.refuseInSession(pid, subject, session, turn, screen, dealUp);
+end;
+CivvisTrade.refuseInSession = function(pid, subject, session, turn, screen, dealUp)
+	local trade = CivvisTrade;
+	local wait = session.counter_wait;
 	local grace = tonumber(cfg.DealCounterRefuseGraceSeconds) or trade.COUNTER_REFUSE_GRACE_SECONDS;
 	wait.refused = { at = try(function() return CivvisClock.now(); end, nil) };
 	emit("deal_session", { turn = turn, target = subject, kind = session.kind,
 		session = session.sessionID or -1, phase = "refusing", screen = screen,
-		deal_up = dealUp, grace = grace });
+		deal_up = dealUp, grace = grace, unanswered = wait.silent });
 	-- Re-armed before the send, as `putQuestion` does: a close delivered
 	-- inside the send releases the hold, and that must be the last word.
 	pcall(function() LuaEvents.CivvisDealSession(subject, true, grace); end);
+	if trade.sessions[subject] ~= session then return; end
 	local sent = CivvisK.attempt(function()
 		DealManager.SendWorkingDeal(DealProposalAction.REJECTED, pid, subject);
 	end);
@@ -14110,10 +14116,66 @@ CivvisTrade.onHoldExpired = function(screen, subject, dealUp)
 		-- Nothing went out: hand the screen straight back to the closer.
 		wait.refused = nil;
 		wait.refuse_failed = true;
+		if wait.silent then session.counter_wait = nil; end
 		emit("deal_session", { turn = turn, target = subject, kind = session.kind,
 			session = session.sessionID or -1, phase = "refuse_failed" });
 		pcall(function() LuaEvents.CivvisDealSession(subject, true, 0); end);
 	end
+end;
+
+-- The original MAKE_DEAL session must still own the working deals. In 25
+-- freezes on Dec 14-15, withdrawing after session_closed opened a second
+-- session while the rival's counter was still pending in the first one.
+-- The deal view checks the session and pending deal before refusing an AI
+-- (Expansion2/UI/Replacements/DiplomacyDealView.lua, OnRefuseDeal).
+-- Leave enough time for a real answer. Of 513 answered peace requests in
+-- the same local sample, none accepted after three seconds.
+CivvisTrade.SILENT_PROPOSAL_SECONDS = 4;
+CivvisTrade.withdrawSilentProposal = function(subject, session)
+	if cfg.UnansweredProposalWithdraw ~= true or cfg.Hotseat == true
+			or (session.kind ~= "peace" and session.kind ~= "alliance")
+			or session.action ~= "PROPOSED" or not session.sent
+			or session.unasked or session.end_turn_hold_expired or session.refusal_dialogue
+			or session.counter_wait or session.peace_pending or session.peace_adjusted
+			or session.withdraw_attempted or type(session.sessionID) ~= "number"
+			or type(session.reply_at) ~= "number" then return false; end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" or not (now - session.reply_at >= CivvisTrade.SILENT_PROPOSAL_SECONDS)
+			or (session.withdraw_checked and now - session.withdraw_checked < 0.25) then
+		return false;
+	end
+	session.withdraw_checked = now;
+	local trade = CivvisTrade;
+	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	if type(pid) ~= "number" or pid < 0 or pid == subject or turn ~= session.turn
+			or try(function() return Players[subject]:IsHuman(); end, nil) ~= false then
+		return false;
+	end
+	local before = trade.dealState(pid, subject, session.sessionID);
+	local ready = before.session == session.sessionID and before.asked_open == true
+		and before.initiator == pid and before.pending == false
+		and (before.incoming or 0) > 0 and (before.outgoing or 0) > 0;
+	if ready and session.kind == "peace" then
+		ready = trade.peaceAtWar(pid, subject) == true;
+	elseif ready then
+		ready = try(function()
+			return Players[pid]:GetDiplomacy():GetAllianceType(subject);
+		end, nil) == -1;
+	end
+	if not session.withdraw_reported or ready then
+		session.withdraw_reported = true;
+		emit("deal_session", { turn = turn, target = subject, ask = session.kind,
+			phase = "withdraw_check", state = before, ready = ready,
+			waited = math.floor((now - session.reply_at) * 100 + 0.5) / 100 });
+	end
+	if not ready or trade.sessions[subject] ~= session then return false; end
+	-- Register before sending. A synchronous close or a late counter can
+	-- arrive inside SendWorkingDeal, just as for a refusal on the deal view.
+	session.withdraw_attempted = true;
+	session.counter_wait = { silent = true };
+	trade.refuseInSession(pid, subject, session, turn, "open_session", nil);
+	return true;
 end;
 -- Backstop for the close above: a declined session the game has closed
 -- without a `DiplomacySessionClosed` reaching us is settled from the tick,
@@ -14121,6 +14183,7 @@ end;
 CivvisTrade.settleRefused = function()
 	if cfg.DealCounterRefuse ~= true then return; end
 	for subject, session in pairs(CivvisTrade.sessions) do
+		if CivvisTrade.withdrawSilentProposal(subject, session) then return; end
 		local refused = session.counter_wait and session.counter_wait.refused;
 		if refused ~= nil and session.sessionID ~= nil and try(function()
 				return DiplomacyManager.IsSessionIDOpen(session.sessionID);
@@ -15097,6 +15160,17 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	-- it is refused the way DiplomacyDealView.lua OnRefuseDeal does
 	-- (SendWorkingDeal REJECTED, then CloseSession).
 	if session.counter_wait ~= nil then
+		-- A withdrawal can echo the old decision or its own REJECTED.
+		-- Only a distinct counter may need an answer. Never submit a late
+		-- acceptance after abandoning the question.
+		if session.counter_wait.silent then
+			if session.counter_wait.answering or (kVariants.DealAction ~= DealProposalAction.ADJUSTED
+					and kVariants.DealAction ~= DealProposalAction.PROPOSED) then return; end
+			local live = trade.dealState(pid, other, sessionID);
+			if live.session ~= sessionID or live.asked_open ~= true or live.initiator ~= pid
+					or live.pending ~= false or trade.sessions[other] ~= session then return; end
+			session.counter_wait.answering = true;
+		end
 		if session.counter_wait.resource_cash and session.counter_wait.answering then return; end
 		local afterRefusal = session.counter_wait.refused ~= nil;
 		if afterRefusal and try(function()
@@ -15138,7 +15212,9 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			statement = try(function()
 				return DiplomacyManager.GetKeyName(kVariants.StatementSubType);
 			end, nil) });
-		CivvisTrade.close(pid, other, "counter_answered");
+		if trade.sessions[other] == session then
+			CivvisTrade.close(pid, other, "counter_answered");
+		end
 		return;
 	end
 	local dealAction = kVariants.DealAction;
