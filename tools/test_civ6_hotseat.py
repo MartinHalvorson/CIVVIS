@@ -4412,5 +4412,88 @@ class HotseatTestingLedgerWiringTest(unittest.TestCase):
         self.assertIn("monitor.unattended and summary.get(\"result\")", source)
 
 
+class HarnessSpeedAndReloadHardeningTest(unittest.TestCase):
+    """PR 2: HarnessBeat persistence, Monitor progress clock, and in-place reload storage reset."""
+
+    def test_harness_beat_retries_immediately_after_transient_sqlite_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "orders.sqlite"
+            now = [100.0]
+            beat = hotseat.HarnessBeat(db, "run1", every_s=5.0, clock=lambda: now[0])
+            try:
+                with patch.object(beat, "_connect", side_effect=hotseat.sqlite3.OperationalError("locked")):
+                    self.assertFalse(beat.beat())
+                self.assertIsNone(beat.last, "failed beat must not silence the next retry")
+                self.assertTrue(beat.beat())
+                self.assertEqual(beat.last, 100.0)
+                first_conn = beat._conn
+                now[0] = 106.0
+                self.assertTrue(beat.beat())
+                self.assertIs(beat._conn, first_conn, "reuses the persistent connection")
+            finally:
+                beat.close()
+
+    def test_monitor_stalled_ignores_diagnostic_events_and_handles_sparse_seats(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            args = argparse.Namespace(auto_human=False, no_notify=True, victory="domination",
+                                      agents=None, civvis_seats=None, name=None)
+            log = hotseat.Log(run_dir / "hotseat.log")
+            monitor = hotseat.Monitor(run_dir, "hs", [2, 5], args, log)
+            try:
+                self.assertIn(2, monitor.names)
+                self.assertIn(5, monitor.names)
+                monitor.active = 2
+                monitor.active_human = False
+                monitor.last_progress = hotseat.time.monotonic() - 200.0
+                monitor.feed_base({"kind": "seat_quiet", "player": 2, "turn": 3})
+                self.assertTrue(monitor.stalled(60.0), "diagnostic heartbeats must not hide a stall")
+                monitor.note_progress()
+                self.assertFalse(monitor.stalled(60.0), "real progress resets the stall clock")
+            finally:
+                monitor.close()
+
+    def test_reset_session_storage_archives_old_game_and_preserves_new_loaded(self) -> None:
+        import civ6_brain
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            db = run_dir / "orders.sqlite"
+            conn = civ6_brain.connect(db)
+            try:
+                civ6_brain.write_turn(conn, "hs-p1", 5, [("unit", 1, "MOVE_TO", 1, 2)], frame=0)
+                with conn:
+                    conn.execute(
+                        "INSERT INTO orders (run, turn, seq, kind, subject, verb, x, y, frame)"
+                        " VALUES ('hs-p1', 5, 999999, 'pace', 0, 'ms', 100, 0, 998)"
+                    )
+            finally:
+                conn.close()
+            # Seat 1: game 2's loaded already arrived; Seat 2: only game 1's loaded exists.
+            p1 = run_dir / "hs-p1"
+            p2 = run_dir / "hs-p2"
+            p1.mkdir()
+            p2.mkdir()
+            (p1 / "events.jsonl").write_text(
+                '{"kind":"loaded","run":"hs-p1"}\n{"kind":"state","turn":1}\n'
+                '{"kind":"loaded","run":"hs-p1"}\n{"kind":"state","turn":10}\n',
+                encoding="utf-8",
+            )
+            (p2 / "events.jsonl").write_text(
+                '{"kind":"loaded","run":"hs-p2"}\n{"kind":"state","turn":1}\n',
+                encoding="utf-8",
+            )
+            hotseat._reset_session_storage(db, run_dir, "hs", [1, 2], 1)
+            self.assertEqual(
+                (p1 / "events.jsonl").read_text(encoding="utf-8").splitlines(),
+                ['{"kind":"loaded","run":"hs-p1"}', '{"kind":"state","turn":10}'],
+            )
+            self.assertEqual((p2 / "events.jsonl").read_text(encoding="utf-8"), "")
+            self.assertTrue((p1 / "events.session-1.jsonl").is_file())
+            self.assertTrue((p2 / "events.session-1.jsonl").is_file())
+            with hotseat.closing(hotseat.sqlite3.connect(str(db))) as check:
+                self.assertEqual(check.execute("SELECT COUNT(*) FROM ready").fetchone()[0], 0)
+                self.assertEqual(check.execute("SELECT frame FROM orders").fetchall(), [(998,)])
+
+
 if __name__ == "__main__":
     unittest.main()

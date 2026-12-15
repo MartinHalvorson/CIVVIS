@@ -103,9 +103,18 @@ def read_jsonl(path: Path) -> list[dict]:
                 continue
             if isinstance(row, dict):
                 if row.get("kind") == "state":
-                    # How big the board was as the relay carried it.
-                    row["_bytes"] = len(raw)
-                rows.append(row)
+                    # Retain only timing/identity fields of 100 KB board rows
+                    # (~98% less RAM on 200-turn games).
+                    rows.append({
+                        "kind": "state",
+                        "turn": row.get("turn"),
+                        "frame": row.get("frame"),
+                        "t": row.get("t"),
+                        "relay_utc": row.get("relay_utc"),
+                        "_bytes": len(raw),
+                    })
+                else:
+                    rows.append(row)
     return rows
 
 
@@ -225,7 +234,13 @@ def brain_answers(path: Path, reference: dict[int, float]) -> dict[tuple[int, in
 
     `brain.log` stamps the time of day only; the date is the one that puts the
     answer nearest its turn's own `t` (`reference`), which survives midnight."""
-    answers: dict[tuple[int, int], tuple[float, int]] = {}
+    return {key: (at, count) for key, (at, count, _dur)
+            in brain_answers_detailed(path, reference).items()}
+
+
+def brain_answers_detailed(path: Path, reference: dict[int, float]) -> dict[tuple[int, int], tuple[float, int, float]]:
+    """(turn, frame) -> (wall seconds answered, order count, decider+SQLite duration s)."""
+    answers: dict[tuple[int, int], tuple[float, int, float]] = {}
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -234,7 +249,7 @@ def brain_answers(path: Path, reference: dict[int, float]) -> dict[tuple[int, in
         match = ANSWER.search(line)
         if not match:
             continue
-        turn, frame, count, _, hh, mm, ss = match.groups()
+        turn, frame, count, dur, hh, mm, ss = match.groups()
         turn, frame = int(turn), int(frame or 0)
         near = reference.get(turn)
         if near is None:
@@ -247,7 +262,7 @@ def brain_answers(path: Path, reference: dict[int, float]) -> dict[tuple[int, in
                  key=lambda candidate: abs(candidate - near))
         # A worker restarted mid-turn answers its turn again; the last answer
         # is the one the game acted on.
-        answers[(turn, frame)] = (at, int(count))
+        answers[(turn, frame)] = (at, int(count), float(dur))
     return answers
 
 

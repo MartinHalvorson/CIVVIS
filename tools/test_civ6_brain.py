@@ -1280,3 +1280,72 @@ class LiveTurnClockTest(unittest.TestCase):
         self.assertNotIn("wait", by_turn[16])  # its orders line carried no stamp
         self.assertIn("turns 2", out.getvalue())
         self.assertIn("  14  18:27:54   99.0", out.getvalue())
+
+
+class DeciderHardeningTest(unittest.TestCase):
+    """PR 2: `--no-explain`, bounded ask timeout, control-frame protection, and `request_retire`."""
+
+    def test_explain_false_omits_flag_from_command(self) -> None:
+        decider = civ6_brain.Decider(
+            Path("/tmp/civvis-orders"), Path("/tmp/run"), "domination", explain=False)
+        self.assertNotIn("--explain", decider.command())
+
+    def test_ask_times_out_and_kills_hung_decider_process(self) -> None:
+        import queue
+
+        class HungProc:
+            def __init__(self) -> None:
+                self.stdin = io.StringIO()
+                self.stdout = io.StringIO()
+                self.terminated = False
+                self.killed = False
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                self.terminated = True
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self):
+                self.killed = True
+
+        decider = civ6_brain.Decider(
+            Path("/tmp/civvis-orders"), Path("/tmp/run"), "domination", ask_timeout_s=0.05)
+        proc = HungProc()
+        decider.proc = proc
+        decider._lines = queue.Queue()
+        with mock.patch("sys.stdout", io.StringIO()):
+            rows, note = decider.ask(1)
+        self.assertEqual(rows, [])
+        self.assertEqual(note, "decider timed out")
+        self.assertTrue(proc.killed)
+        self.assertIsNone(decider.proc)
+
+    def test_forget_answers_from_preserves_control_frames(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "orders.sqlite"
+            conn = civ6_brain.connect(db_path)
+            try:
+                civ6_brain.write_turn(conn, "seat1", 5, [("unit", 1, "MOVE_TO", 2, 3)], frame=0)
+                with conn:
+                    conn.execute(
+                        "INSERT INTO orders (run, turn, seq, kind, subject, verb, x, y, frame)"
+                        " VALUES ('seat1', 5, 999999, 'retire', 0, 'operator', 0, 0, 999)"
+                    )
+                civ6_brain.forget_answers_from(conn, "seat1", 5)
+                rows = conn.execute(
+                    "SELECT frame, kind FROM orders WHERE run = 'seat1'"
+                ).fetchall()
+                self.assertEqual(rows, [(999, "retire")])
+            finally:
+                conn.close()
+
+    def test_request_retire_does_not_create_missing_database(self) -> None:
+        from civ6_control import orders as orders_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "missing.sqlite"
+            self.assertFalse(orders_mod.request_retire(missing, "run1", 1))
+            self.assertFalse(missing.exists())

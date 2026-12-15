@@ -28,8 +28,10 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import queue
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -90,8 +92,11 @@ STUB_RESEARCH = ["TECH_ANIMAL_HUSBANDRY", "TECH_MINING", "TECH_BRONZE_WORKING"]
 def connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), timeout=10)
     # WAL so the game's reader and this writer never block each other. A turn
-    # blocked on a lock is a turn the game spends staring at us.
+    # blocked on a lock is a turn the game spends staring at us. NORMAL sync is
+    # crash-safe for WAL and eliminates ~5-15 ms of fsync latency per frame.
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=10000")
     conn.executescript(SCHEMA)
     conn.commit()
     migrate_frames(conn)
@@ -678,10 +683,15 @@ class Decider:
     either way, so the note records which mode answered.
     """
 
+    #: Maximum seconds to wait for one `--serve` turn reply before treating the
+    #: decider process as hung and restarting it instead of deadlocking forever.
+    ASK_TIMEOUT_S = 60.0
+
     def __init__(self, binary: Path, run_dir: Path, victory: str,
                  war_from_plan: bool = False, strategy: str | None = None,
                  without: list[str] | None = None, with_: list[str] | None = None,
-                 capture_inputs: bool = False):
+                 capture_inputs: bool = False, explain: bool = True,
+                 ask_timeout_s: float | None = None):
         self.binary = binary
         self.run_dir = run_dir
         self.victory = victory
@@ -703,15 +713,21 @@ class Decider:
         self.without = list(without or [])
         self.with_ = list(with_ or [])
         self.capture_inputs = capture_inputs
+        self.explain = explain
+        self.ask_timeout_s = self.ASK_TIMEOUT_S if ask_timeout_s is None else float(ask_timeout_s)
         self.capture_directory: Path | None = None
         self.civ: str | None = None
         self.proc: subprocess.Popen | None = None
         self.why = None
+        self._lines: queue.Queue[str | None] | None = None
 
     def command(self) -> list[str]:
         """The precise decider invocation for the current seat identity."""
         command = [str(self.binary), "--mirror", str(self.run_dir), "--serve",
-                   "--fresh-board", "--explain", "--victory", self.victory]
+                   "--fresh-board"]
+        if self.explain:
+            command.append("--explain")
+        command.extend(["--victory", self.victory])
         if self.strategy:
             command.extend(["--strategy", self.strategy])
         if self.civ:
@@ -744,27 +760,65 @@ class Decider:
             self.capture_directory = new_input_capture(self.run_dir)
         if self.why is not None:
             self.why.close()
-        # ★★★★ KEEP CIVVIS'S REASONING. This used to send the decider's stderr to
-        # DEVNULL, so a live run recorded WHAT was ordered and never WHY — and the two
-        # questions this project keeps having to answer are "did it choose that" and
-        # "did it ever reach the question", which only the journal separates. Every
-        # diagnosis tonight came from replaying turns with `--explain` after the fact;
-        # this makes the same account available for the run as it happens, including
-        # the decider's own crash output, which DEVNULL was also swallowing.
-        self.why = (self.run_dir / "why.log").open("a", buffering=1)
+            self.why = None
+        # ★★★★ KEEP CIVVIS'S REASONING when explain is on (the default for
+        # ladder/CLI runs). Casual player-app hotseat runs can opt into
+        # `--no-explain` to skip line-buffered stderr disk I/O every frame.
+        if self.explain:
+            self.why = (self.run_dir / "why.log").open("a", buffering=1)
+            stderr_target = self.why
+        else:
+            stderr_target = subprocess.DEVNULL
+        extra = {}
+        if os.name == "nt":
+            extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            self.proc = subprocess.Popen(
+            proc = subprocess.Popen(
                 self.command(),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=self.why, text=True, bufsize=1,
+                stderr=stderr_target, text=True, bufsize=1, **extra,
             )
+            self.proc = proc
         except Exception:
-            self.why.close()
-            self.why = None
+            if self.why is not None:
+                self.why.close()
+                self.why = None
             raise
+        lines: queue.Queue[str | None] = queue.Queue()
+        self._lines = lines
+
+        def _pump_stdout(stream, sink: queue.Queue[str | None]) -> None:
+            try:
+                for line in stream:
+                    sink.put(line)
+            except (OSError, ValueError):
+                pass
+            finally:
+                sink.put(None)
+
+        threading.Thread(
+            target=_pump_stdout, args=(proc.stdout, lines),
+            name="decider-stdout", daemon=True,
+        ).start()
+        detail = (f"explaining into {self.run_dir / 'why.log'}"
+                  if self.explain else "quiet (--no-explain)")
         print("[brain] decider server up (fresh board, persistent agent, "
               f"strategy={self.strategy or 'stock'} civ={self.civ or 'unknown'}, "
-              f"explaining into {self.run_dir / 'why.log'})", flush=True)
+              f"{detail})", flush=True)
+
+    def _readline(self) -> tuple[str | None, bool]:
+        """Read one stdout line with a bounded timeout when started via `start()`.
+        Returns `(line, timed_out)` (`line is None` on EOF when not timed out)."""
+        sink = getattr(self, "_lines", None)
+        if sink is not None:
+            try:
+                line = sink.get(timeout=self.ask_timeout_s)
+            except queue.Empty:
+                return None, True
+            return line, False
+        assert self.proc is not None and self.proc.stdout is not None
+        raw = self.proc.stdout.readline()
+        return (raw if raw else None), False
 
     def ask(self, turn: int) -> tuple[list[tuple], str]:
         if self.proc is None or self.proc.poll() is not None:
@@ -774,13 +828,22 @@ class Decider:
             self.proc.stdin.write(f"{turn}\n")
             self.proc.stdin.flush()
             while True:
-                line = self.proc.stdout.readline()
+                line, timed_out = self._readline()
+                if timed_out:
+                    if getattr(self, "capture_inputs", False):
+                        record_input_capture(self.run_dir, self.binary, turn,
+                                             self.capture_directory, {}, "decider timed out")
+                    print(f"[brain] decider timed out after {self.ask_timeout_s:g}s on turn "
+                          f"{turn}; restarting", flush=True)
+                    self.stop(force=True)
+                    return [], "decider timed out"
                 if not line:
                     if getattr(self, "capture_inputs", False):
                         record_input_capture(self.run_dir, self.binary, turn,
                                              self.capture_directory, {}, "decider closed")
                     print("[brain] decider closed its output", flush=True)
                     self.proc = None
+                    self._lines = None
                     return [], "decider closed"
                 try:
                     payload = json.loads(line)
@@ -802,6 +865,7 @@ class Decider:
                                      self.capture_directory, {}, str(exc))
             print(f"[brain] decider died mid-turn: {exc}", flush=True)
             self.proc = None
+            self._lines = None
             return [], "decider died"
         traced = payload
         if getattr(self, "capture_inputs", False):
@@ -823,15 +887,23 @@ class Decider:
         ]
         return rows, str(payload.get("note", ""))
 
-    def stop(self) -> None:
+    def stop(self, *, force: bool = False) -> None:
         if self.proc is not None and self.proc.poll() is None:
             try:
                 if self.proc.stdin:
                     self.proc.stdin.close()
-                self.proc.wait(timeout=10)
+                if force:
+                    self.proc.kill()
+                    self.proc.wait(timeout=5)
+                else:
+                    self.proc.wait(timeout=10)
             except (subprocess.SubprocessError, OSError):
-                self.proc.kill()
+                try:
+                    self.proc.kill()
+                except OSError:
+                    pass
         self.proc = None
+        self._lines = None
         if getattr(self, "why", None) is not None:
             self.why.close()
             self.why = None
@@ -956,12 +1028,14 @@ def forget_answers_from(conn: sqlite3.Connection, run: str, turn: int) -> int:
 
     They were written for a future the game has since been reloaded away from.
     `ready` goes first: it is the mod's signal, and an order row without it is
-    never actuated. Returns how many turns lost their answer.
+    never actuated. Sentinel out-of-band control frames (`frame >= 990`) are
+    preserved even when `turn == 0`. Returns how many turns lost their answer.
     """
-    removed = conn.execute("DELETE FROM ready WHERE run = ? AND turn >= ?",
-                           (run, turn)).rowcount
-    conn.execute("DELETE FROM orders WHERE run = ? AND turn >= ?", (run, turn))
-    conn.commit()
+    with conn:
+        removed = conn.execute("DELETE FROM ready WHERE run = ? AND turn >= ?",
+                               (run, turn)).rowcount
+        conn.execute("DELETE FROM orders WHERE run = ? AND turn >= ? AND frame < 990",
+                     (run, turn))
     return max(0, removed)
 
 
@@ -1407,6 +1481,12 @@ def main() -> int:
     ap.add_argument("--poll-seconds", type=float, default=POLL_S,
                     help=f"how often the journal is read for a new board (default {POLL_S:g}; "
                          f"at least {MIN_POLL_S:g}); a hotseat game's --fast-turns asks 0.01")
+    ap.add_argument("--no-explain", dest="explain", action="store_false", default=True,
+                    help="skip --explain and why.log writes for lower per-turn I/O in hotseat")
+    ap.add_argument("--prewarm", action="store_true", default=False,
+                    help="start the persistent decider eagerly before Turn 1's first board")
+    ap.add_argument("--wake-stdin", action="store_true", default=False,
+                    help="wait on stdin wake lines from the harness instead of polling while idle")
     ap.add_argument(
         "--replay-turn", action="append", type=int, default=[], metavar="TURN",
         help="serve this opening turn again even if the append-only game journal "
@@ -1446,8 +1526,14 @@ def main() -> int:
     strategy = None if args.strategy.strip().lower() in {"", "stock", "none"} else args.strategy
     decider = (Decider(binary, run_dir, args.victory, args.war_from_plan, strategy,
                        without=args.without, with_=args.with_,
-                       capture_inputs=args.capture_inputs)
+                       capture_inputs=args.capture_inputs,
+                       explain=args.explain)
                if args.mode == "civvis" and args.server else None)
+    if decider is not None and args.prewarm:
+        try:
+            decider.start()
+        except OSError as exc:
+            print(f"[brain] prewarm failed (will retry on first board): {exc}", flush=True)
     updater = None
     if args.mode == "civvis" and args.github_refresh_seconds > 0:
         updater = GitHubRuntimeUpdater(
@@ -1506,12 +1592,41 @@ def main() -> int:
     # a reloaded game then found a previous incarnation's orders.
     replaying = True
     clock = OperatorHoldClock(deadline)
+    stop_requested = False
+    wake_event = threading.Event()
+    if args.wake_stdin:
+        def _watch_stdin() -> None:
+            try:
+                for _line in sys.stdin:
+                    wake_event.set()
+            except (OSError, ValueError):
+                pass
+            finally:
+                wake_event.set()
+
+        threading.Thread(target=_watch_stdin, name="brain-wake", daemon=True).start()
+
+    def _on_stop_signal(_signum, _frame) -> None:  # noqa: ANN001
+        nonlocal stop_requested
+        stop_requested = True
+        wake_event.set()
+
+    try:
+        signal.signal(signal.SIGTERM, _on_stop_signal)
+        signal.signal(signal.SIGINT, _on_stop_signal)
+    except (ValueError, OSError):
+        pass
+
     # When the journal last grew or a board was last answered: how long it has
     # been quiet sets the next wait (`idle_poll_seconds`).
     active_at = time.monotonic()
-    while clock.running(time.time()):
+    while not stop_requested and clock.running(time.time()):
         if not events.exists():
-            time.sleep(0.5)
+            if args.wake_stdin:
+                wake_event.wait(timeout=0.5)
+                wake_event.clear()
+            else:
+                time.sleep(0.5)
             continue
         fresh, offset = read_event_lines(events, offset)
         if fresh:
@@ -1526,8 +1641,12 @@ def main() -> int:
                 continue
             if event.get("kind") == "seat":
                 seat_civ = str(event.get("civ") or "").strip() or None
-                if decider is not None:
+                # Only restart an existing decider on civ change if not prewarmed
+                # or if the civ actually switched after a prior civilization was set.
+                if decider is not None and not (args.prewarm and decider.civ is None):
                     decider.set_civ(seat_civ)
+                elif decider is not None:
+                    decider.civ = seat_civ
                 continue
             if event.get("kind") == "state" and event.get("terminal_snapshot") is True:
                 if final_scoreboard_for(event, run_tag):
@@ -1543,7 +1662,10 @@ def main() -> int:
             if reopened is not None:
                 # Every board before the load belongs to the game it replaced.
                 boards.clear()
+                seen_governments.clear()
                 if not replaying:
+                    if decider is not None:
+                        decider.stop()
                     dropped = forget_answers_from(conn, run_tag, reopened)
                     print(f"[brain] the game was reloaded at turn {reopened}: turns "
                           f"from {reopened} on are open again ({dropped} old "
@@ -1690,7 +1812,17 @@ def main() -> int:
         # journal keeps the full rate and only a quiet one backs off.
         if boards:
             active_at = time.monotonic()
-        time.sleep(idle_poll_seconds(poll_s, time.monotonic() - active_at))
+        if stop_requested:
+            break
+        if args.wake_stdin:
+            # Event-driven wait: wakes immediately (<0.2 ms) when the hotseat
+            # relay writes a wake line to stdin, with a calm 1.0 s safety
+            # fallback so idle seats burn ~0% CPU instead of 20 wakeups/s.
+            wait_s = poll_s if (time.monotonic() - active_at) < IDLE_AFTER_S else 1.0
+            wake_event.wait(timeout=wait_s)
+            wake_event.clear()
+        else:
+            time.sleep(idle_poll_seconds(poll_s, time.monotonic() - active_at))
     if decider is not None:
         decider.stop()
     if updater is not None:

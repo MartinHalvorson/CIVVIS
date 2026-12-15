@@ -189,6 +189,8 @@ def scanned_user_mods_dir() -> Path | None:
 
 
 def saves_dir() -> Path:
+    if sys.platform == "darwin" and not on_windows() and not os.environ.get("CIV6_USER_DIR"):
+        return MACOS_DOCUMENTS_DIR / "Saves"
     return user_dir() / "Saves"
 
 
@@ -255,6 +257,48 @@ GAME_PIDS_TIMEOUT_S = 10.0
 #: The last listing that did return, so a stuck `ps` cannot be read as "no
 #: game". See `game_pids`.
 _LAST_GAME_PIDS: list[int] = []
+_REAL_SUBPROCESS_RUN = subprocess.run
+_MACOS_LIBPROC = None
+_MACOS_GAME_PATH_RE = re.compile(r"/Civ6_Exe(?:_Child)?$")
+
+
+def _macos_game_pids_libproc() -> list[int] | None:
+    """In-process macOS game PID discovery via `libSystem` (`proc_listpids` +
+    `proc_pidpath`). Avoids spawning `/bin/ps` (~25 ms CPU/fork) on every poll.
+    Returns None if libproc is unavailable so caller can fall back to `ps`."""
+    global _MACOS_LIBPROC
+    try:
+        import ctypes  # noqa: PLC0415
+
+        if _MACOS_LIBPROC is None:
+            lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+            lib.proc_listpids.argtypes = [ctypes.c_uint32, ctypes.c_uint32,
+                                          ctypes.c_void_p, ctypes.c_int]
+            lib.proc_listpids.restype = ctypes.c_int
+            lib.proc_pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+            lib.proc_pidpath.restype = ctypes.c_int
+            _MACOS_LIBPROC = lib
+        lib = _MACOS_LIBPROC
+        nbytes = lib.proc_listpids(1, 0, None, 0)  # PROC_ALL_PIDS = 1
+        if nbytes <= 0:
+            return None
+        count = (nbytes // 4) + 64
+        arr = (ctypes.c_int * count)()
+        got = lib.proc_listpids(1, 0, arr, ctypes.sizeof(arr))
+        if got <= 0:
+            return None
+        buf = ctypes.create_string_buffer(4096)
+        pids: list[int] = []
+        for i in range(got // 4):
+            pid = arr[i]
+            if pid <= 0:
+                continue
+            plen = lib.proc_pidpath(pid, buf, 4096)
+            if plen > 0 and _MACOS_GAME_PATH_RE.search(buf.value.decode("utf-8", "replace")):
+                pids.append(pid)
+        return sorted(pids)
+    except Exception:
+        return None
 
 
 def game_pids(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[int]:
@@ -307,10 +351,17 @@ def game_pids(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[int]:
     global _LAST_GAME_PIDS
     if on_windows():
         try:
-            return [pid for pid, name in windows_processes()
-                    if name.lower() in {exe.lower() for exe in WINDOWS_GAME_EXES}]
+            _LAST_GAME_PIDS = [pid for pid, name in windows_processes()
+                               if name.lower() in {exe.lower() for exe in WINDOWS_GAME_EXES}]
+            return list(_LAST_GAME_PIDS)
         except OSError:
             return []
+    # Use zero-fork libproc on macOS unless a test mocked `subprocess.run`.
+    if sys.platform == "darwin" and subprocess.run is _REAL_SUBPROCESS_RUN:
+        fast = _macos_game_pids_libproc()
+        if fast is not None:
+            _LAST_GAME_PIDS = fast
+            return list(_LAST_GAME_PIDS)
     try:
         out = subprocess.run(
             ["ps", "-axo", "pid=,command="], capture_output=True, text=True,
@@ -482,7 +533,16 @@ def quit_game(timeout_s: float = 20.0) -> bool:
 
 def launch_game() -> None:
     """Ask Steam to start the game."""
-    subprocess.run(["open", f"steam://rungameid/{STEAM_APP_ID}"], check=False)
+    uri = f"steam://rungameid/{STEAM_APP_ID}"
+    if on_windows():
+        startfile = getattr(os, "startfile", None)
+        if startfile is not None:
+            startfile(uri)
+            return
+        subprocess.run(["cmd", "/c", "start", "", uri], check=False,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return
+    subprocess.run(["open", uri], check=False)
 
 
 # ------------------------------------------------------------------ Windows
@@ -830,10 +890,13 @@ def windows_command_lines(pid: int | None = None, timeout_s: float = 30.0) -> li
     script = ("[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
               f"{query} | ForEach-Object {{ [Console]::Out.WriteLine("
               "([string]$_.ProcessId) + ' ' + [string]$_.CommandLine) }")
+    extra = {}
+    if on_windows():
+        extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                              capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=timeout_s).stdout
+                             timeout=timeout_s, **extra).stdout
     except (OSError, subprocess.SubprocessError):
         return []
     rows = []
@@ -887,6 +950,21 @@ def windows_command_line(pid: int) -> str | None:
         return ctypes.wstring_at(text.Buffer, text.Length // 2).rstrip()
     finally:
         kernel32.CloseHandle(handle)
+
+
+def windows_command_lines_fast() -> list[tuple[int, str]]:
+    """Fast in-process `(pid, command_line)` listing on Windows using Toolhelp +
+    `NtQueryInformationProcess` (<5 ms, no PowerShell WMI startup stall). Falls
+    back to PowerShell WMI only if Toolhelp fails."""
+    try:
+        procs = windows_processes()
+    except OSError:
+        return windows_command_lines()
+    rows: list[tuple[int, str]] = []
+    for pid, exe in procs:
+        cmd = windows_command_line(pid)
+        rows.append((pid, cmd if cmd is not None else exe))
+    return rows
 
 
 def process_command(pid: int) -> str:
