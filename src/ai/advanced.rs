@@ -30016,6 +30016,7 @@ impl AdvancedAi {
             self.culture_pingala_stays_home(g).map(|(_, runway)| runway);
         // `districts-price-the-improvement`: what a District could bulldoze.
         self.snapshot_bulldoze_sites(g, pid);
+        let idle_for_district_plan = self.empty_queues_for_district_plan(g, pid);
         // `breach-support-reads-the-wall-tier`: see `Game::observed_wall_tier_rules`.
         let next_wall_tier = self.breach_support_reads_the_wall_tier;
         // `builders-route-around-mountains`: see
@@ -31332,6 +31333,7 @@ impl AdvancedAi {
         // objective. The final queue and the projected post-movement screen
         // still have to qualify, so the claim cannot displace a defender.
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
+        self.place_early_planned_sites(g, pid, &plan, &idle_for_district_plan);
         if let Some(review) = builder_review {
             self.finish_host_builder_review(g, pid, review);
         }

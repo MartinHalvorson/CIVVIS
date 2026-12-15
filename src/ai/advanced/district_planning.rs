@@ -46,6 +46,8 @@ use crate::world::DistrictFoundation;
 use crate::Pos;
 use std::collections::BTreeMap;
 
+mod early_sites;
+
 /// A purchased site must carry at least this much raw adjacency — Gold buys
 /// ground for very valuable districts only, and plots at or above this bar
 /// are under a few percent of any map.
