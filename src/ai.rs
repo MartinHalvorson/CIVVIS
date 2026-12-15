@@ -1329,13 +1329,26 @@ type CoveredTiles = (
 
 /// The three route priorities used by a recovering unit. They are immutable
 /// while a board and hostile-envelope table are unchanged, so frontier clones
-/// can share one full-map scan instead of repeating it per unit.
-#[derive(Debug, PartialEq, Eq)]
+/// can share one scan instead of repeating it per unit. `neutral_tiles` (which
+/// spans most of the fogged map) is built lazily only when both `cities` and
+/// `friendly_tiles` fail to find a route.
+#[derive(Debug)]
 struct SafeHealingTargets {
     cities: crate::fast_map::FastSet<Pos>,
     friendly_tiles: crate::fast_map::FastSet<Pos>,
-    neutral_tiles: crate::fast_map::FastSet<Pos>,
+    neutral_tiles: std::sync::OnceLock<crate::fast_map::FastSet<Pos>>,
+    struck_tiles: crate::fast_map::FastSet<Pos>,
 }
+
+impl PartialEq for SafeHealingTargets {
+    fn eq(&self, other: &Self) -> bool {
+        self.cities == other.cities
+            && self.friendly_tiles == other.friendly_tiles
+            && self.struck_tiles == other.struck_tiles
+    }
+}
+
+impl Eq for SafeHealingTargets {}
 
 /// A cache slot that a clone does NOT inherit.
 ///

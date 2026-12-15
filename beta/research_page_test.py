@@ -1179,6 +1179,118 @@ class SelfPlay(unittest.TestCase):
             self.assertTrue(all(1 <= int(turn) <= 251 for turns in batch["turns"].values() for turn in turns))
 
 
+class RunSummaries(unittest.TestCase):
+    """`summaries`: what each run's summary says, asked of the run's own
+    directory, so that `runs` is read once however many runs are asked for."""
+
+    FILES = {
+        "results.jsonl": "",
+        "runs/README.md": "a file among the runs, which is not a run\n",
+        "runs/a/summary.json": json.dumps({"speed": "GAMESPEED_ONLINE", "max_turns": 250}),
+        "runs/a/events.jsonl.gz": "the log of a",
+        "runs/b/events.jsonl.gz": "a run with a log and no summary",
+        "runs/c/summary.json": "{ not json",
+        "runs/d/summary.json": json.dumps(["a", "list"]),
+        "runs/e with a space/summary.json": json.dumps({"speed": "GAMESPEED_QUICK", "max_turns": 330}),
+        "runs/f/summary.json": json.dumps({"speed": "GAMESPEED_STANDARD"}),
+        "runs/f/deeper/summary.json": json.dumps({"speed": "not this one"}),
+        # A name git writes in quotes where it is not asked for names as they are.
+        'runs/g "quoted"/summary.json': json.dumps({"speed": "GAMESPEED_EPIC"}),
+    }
+
+    def ledger(self, files: dict | None = None) -> pathlib.Path:
+        scratch = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch, ignore_errors=True)
+        git = lambda *args: subprocess.run(["git", "-C", str(scratch), *args], check=True, capture_output=True, text=True)
+        git("init", "-q")
+        for path, text in (self.FILES if files is None else files).items():
+            (scratch / path).parent.mkdir(parents=True, exist_ok=True)
+            (scratch / path).write_text(text, encoding="utf-8")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "ledger")
+        git("update-ref", "refs/remotes/origin/ledger", "HEAD")
+        return scratch
+
+    def speed(self, summary: dict):
+        return summary.get("speed")
+
+    def test_each_run_that_has_a_readable_summary_is_answered(self):
+        source = self.ledger()
+        asked = ["f", "no such run", "a", "b", "c", "d", "e with a space", "README.md", "a", "f/deeper", 'g "quoted"']
+        self.assertEqual(research_page.summaries(source, asked, self.speed), {
+            "a": "GAMESPEED_ONLINE", "e with a space": "GAMESPEED_QUICK", "f": "GAMESPEED_STANDARD",
+            'g "quoted"': "GAMESPEED_EPIC",
+            # A name that is a path below a run is asked by its path, as every name was.
+            "f/deeper": "not this one"})
+        self.assertEqual(research_page.summaries(source, ["a/nothing", "f/deeper", "/a", "a/", "f"], self.speed),
+                         {"f/deeper": "not this one", "f": "GAMESPEED_STANDARD"})
+        # Each answer is its own run's, whatever stands between two of them.
+        both = lambda summary: (summary.get("speed"), summary.get("max_turns"))  # noqa: E731
+        self.assertEqual(research_page.summaries(source, ["b", "e with a space", "c", "a", "d", "f"], both), {
+            "e with a space": ("GAMESPEED_QUICK", 330), "a": ("GAMESPEED_ONLINE", 250), "f": ("GAMESPEED_STANDARD", None)})
+        self.assertEqual(research_page.summaries(source, [], self.speed), {})
+        self.assertEqual(research_page.summaries(source, ["no such run", "b"], self.speed), {})
+        self.assertEqual(research_page.limits(source, ["a", "f"]), {"a": ("GAMESPEED_ONLINE", 250), "f": ("GAMESPEED_STANDARD", None)})
+
+    def test_the_runs_are_listed_once_and_each_summary_asked_of_its_own_directory(self):
+        """By its path from the top of the branch, each summary has git read
+        `runs` again, and `runs` holds every run."""
+        source = self.ledger()
+        calls, real = [], subprocess.run
+
+        def recorded(argv, **more):
+            calls.append((argv[3:], more.get("input")))
+            return real(argv, **more)
+
+        with mock.patch.object(research_page.subprocess, "run", recorded):
+            found = research_page.summaries(source, ["a", "b", "no such run", "e with a space", "f/deeper", "f"], self.speed)
+        self.assertEqual(sorted(found), ["a", "e with a space", "f", "f/deeper"])
+        self.assertEqual([argv for argv, _ in calls], [["ls-tree", "-z", "refs/remotes/origin/ledger:runs"], ["cat-file", "--batch"]])
+        lines = calls[1][1].decode().splitlines()
+        by_path = "refs/remotes/origin/ledger:runs/f/deeper/summary.json"
+        self.assertEqual(lines.pop(3), by_path)               # the one name that is not a directory of `runs`
+        self.assertEqual(len(lines), 4)                       # the four runs `runs` lists, and not the one it does not
+        for line in lines:
+            self.assertRegex(line, r"^[0-9a-f]{40}:summary\.json$")
+        trees = research_page.run_trees(source)
+        self.assertEqual(lines, [f"{trees[tag]}:summary.json" for tag in ("a", "b", "e with a space", "f")])
+
+    def test_the_runs_are_the_directories_of_runs_and_nothing_else(self):
+        source = self.ledger()
+        trees = research_page.run_trees(source)
+        self.assertEqual(sorted(trees), ["a", "b", "c", "d", "e with a space", "f", 'g "quoted"'])
+        for tag, tree in trees.items():
+            shown = subprocess.run(["git", "-C", str(source), "rev-parse", f"refs/remotes/origin/ledger:runs/{tag}"],
+                                   check=True, capture_output=True, text=True)
+            self.assertEqual(tree, shown.stdout.strip())
+
+    def test_no_ledger_is_no_answer_and_nothing_more_is_asked(self):
+        scratch = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch, ignore_errors=True)
+        subprocess.run(["git", "-C", str(scratch), "init", "-q"], check=True, capture_output=True)
+        calls, real = [], subprocess.run
+
+        def recorded(argv, **more):
+            calls.append(argv[3:])
+            return real(argv, **more)
+
+        for source in (scratch, scratch / "not a directory at all", self.ledger({"results.jsonl": ""})):
+            with self.subTest(source=source.name), mock.patch.object(research_page.subprocess, "run", recorded):
+                calls.clear()
+                self.assertEqual(research_page.run_trees(source), {})
+                self.assertEqual(research_page.summaries(source, ["a"], self.speed), {})
+                self.assertEqual([argv[0] for argv in calls], ["ls-tree", "ls-tree"])
+        with mock.patch.object(research_page.subprocess, "run", side_effect=OSError("no git")):
+            self.assertEqual(research_page.run_trees(scratch), {})
+            self.assertEqual(research_page.summaries(scratch, ["a"], self.speed), {})
+
+    def test_the_two_addresses_are_one_address_in_two_parts(self):
+        self.assertEqual(research_page.RUNS_REF, "refs/remotes/origin/ledger:runs")
+        self.assertEqual(research_page.RUNS_REF + "/{tag}/" + research_page.SUMMARY_IN_RUN.split(":", 1)[1].strip(),
+                         research_page.SUMMARY_REF)
+        self.assertEqual(research_page.SUMMARY_IN_RUN.format(tree="0" * 40), "0" * 40 + ":summary.json\n")
+
+
 class Page(unittest.TestCase):
     def test_the_page_carries_one_empty_slot_and_publishing_fills_it(self):
         self.assertEqual(PAGE.count('<script type="application/json" id="research-data">null</script>'), 1)

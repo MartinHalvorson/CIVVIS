@@ -44,9 +44,11 @@ mod strike_boundary_tests;
 /// Apply the cutoff *before* zones of control. A ZOC stop with movement
 /// to spare can still strike in the stricter approach flood. Keeping that
 /// zero score here watches the adjacent unit responsible for the stop.
+#[cfg(test)]
 #[derive(Default)]
 struct AttackFootprint(Vec<(Pos, f64)>);
 
+#[cfg(test)]
 impl MovementFloodOutput<f64> for AttackFootprint {
     const NEEDS_MOVEMENT_LEFT: bool = true;
 
@@ -56,6 +58,44 @@ impl MovementFloodOutput<f64> for AttackFootprint {
 
     fn push_reached(&mut self, pos: Pos, remaining: f64) {
         self.0.push((pos, remaining));
+    }
+}
+
+#[derive(Default)]
+struct AttackFootprintIndexed(Vec<(usize, Pos, f64)>);
+
+impl MovementFloodOutput<f64> for AttackFootprintIndexed {
+    const NEEDS_MOVEMENT_LEFT: bool = true;
+
+    fn reserve_reached(&mut self, count: usize) {
+        self.0.reserve(count);
+    }
+
+    fn push_reached(&mut self, pos: Pos, remaining: f64) {
+        self.0.push((usize::MAX, pos, remaining));
+    }
+
+    #[inline]
+    fn push_reached_indexed(&mut self, index: usize, pos: Pos, remaining: f64) {
+        self.0.push((index, pos, remaining));
+    }
+}
+
+#[derive(Default)]
+struct IndexedFlood(Vec<(usize, Pos, f64)>);
+
+impl MovementFloodOutput<f64> for IndexedFlood {
+    fn reserve_reached(&mut self, count: usize) {
+        self.0.reserve(count);
+    }
+
+    fn push_reached(&mut self, pos: Pos, remaining: f64) {
+        self.0.push((usize::MAX, pos, remaining));
+    }
+
+    #[inline]
+    fn push_reached_indexed(&mut self, index: usize, pos: Pos, remaining: f64) {
+        self.0.push((index, pos, remaining));
     }
 }
 
@@ -196,6 +236,7 @@ impl Game {
     fn melee_target_domain<'a>(&'a self, unit: &Unit) -> impl Fn(&Tile) -> bool + 'a {
         let land_only = self.rules.units[unit.kind].domain.as_deref() != Some("sea")
             && unit.kind != "giant_death_robot";
+        let tables = movement::movement_tables(&self.rules);
         let traversal = if land_only {
             None
         } else {
@@ -205,7 +246,7 @@ impl Game {
             // Land units may disembark into a melee attack, but may never
             // initiate one into a water tile.
             if land_only {
-                !self.rules.is_water(tile)
+                !tables.is_water(tile)
             } else {
                 traversal.is_some_and(|class| self.class_can_traverse(class, tile))
             }
@@ -635,14 +676,16 @@ impl Game {
         // rather than allocating an intermediate `BTreeMap<Pos, f64>` merely to
         // immediately walk it again.
         let positions = if for_cache {
-            let mut footprint = AttackFootprint::default();
+            let mut footprint = AttackFootprintIndexed::default();
             self.flow_past_into(uid, start, max_moves, true, &mut footprint);
             footprint.0
         } else {
-            self.flow_past_unordered(uid, start, max_moves, true)
+            let mut flood = IndexedFlood::default();
+            self.flow_past_into(uid, start, max_moves, true, &mut flood);
+            flood.0
         };
         let flood: Vec<Pos> = if need_flood {
-            positions.iter().map(|(position, _)| *position).collect()
+            positions.iter().map(|(_, position, _)| *position).collect()
         } else {
             Vec::new()
         };
@@ -658,6 +701,7 @@ impl Game {
         let siege_after_move = !spec.siege || self.siege_may_attack_after_moving(unit);
         let see_through_woods =
             has_ranged && attack_range >= 2 && self.unit_effect(unit, "see_through_woods") > 0.0;
+        let tables = movement::movement_tables(&self.rules);
         // Each melee edge is priced for the same unit on the same board.
         // Share its movement terms and attack domain across the whole flood.
         let melee = spec.is_melee_capable().then(|| {
@@ -698,11 +742,15 @@ impl Game {
                 && self.map.width > 4;
             let width = self.map.width;
             let grid = &self.map.tiles;
-            for (from, remaining) in positions {
+            for (raw_idx, from, remaining) in positions {
                 if remaining <= 0.0 {
                     continue;
                 }
-                let from_idx = grid.index_of(from);
+                let from_idx = if raw_idx != usize::MAX {
+                    Some(raw_idx)
+                } else {
+                    grid.index_of(from)
+                };
 
                 if let Some(is_embarked) = &embarked_test {
                     let from_tile = from_idx.map(|i| &tiles[i]);
@@ -851,6 +899,7 @@ impl Game {
                     let origin_has_cliff = origin.cliff_edges != [false; 6];
                     let fresh = from == start && remaining >= max_moves;
                     let source = (!fresh).then(|| step(origin));
+                    let source_is_water = !fresh && tables.is_water(origin);
                     // The answer is the union over every stride, so a tile some
                     // earlier stride already reaches is in it whatever this one
                     // finds: skip its domain, cliff and step-cost tests. A melee
@@ -871,7 +920,14 @@ impl Game {
                         }
                         if fresh
                             || remaining
-                                >= self.price_step(unit, terms, source.unwrap(), step(tile))
+                                >= self.price_step_with_tables(
+                                    unit,
+                                    terms,
+                                    tables,
+                                    source.unwrap(),
+                                    source_is_water,
+                                    step(tile),
+                                )
                         {
                             mark_word(&mut words, &mut min_word, &mut max_word, index);
                         }
@@ -881,7 +937,11 @@ impl Game {
             if min_word > max_word {
                 return Vec::new();
             }
-            let mut out = Vec::new();
+            let total_bits: usize = words[min_word..=max_word]
+                .iter()
+                .map(|w| w.count_ones() as usize)
+                .sum();
+            let mut out = Vec::with_capacity(total_bits);
             for (word_idx, word) in words
                 .iter_mut()
                 .enumerate()
@@ -909,6 +969,7 @@ impl Game {
     /// attack-envelope path, whose two consumers either sort later or use set
     /// membership and therefore do not observe `flow_past`'s ordered-map
     /// contract.
+    #[cfg(test)]
     pub(super) fn flow_past_unordered(
         &self,
         uid: u32,

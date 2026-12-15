@@ -873,12 +873,10 @@ impl Game {
         let _memo = self.query_memo();
         let extras = self.player_yield_extras_inner(pid, false);
         let (mut science, mut culture) = (extras.science, extras.culture);
-        for city in self.cities.values() {
-            if city.owner == pid {
-                let yields = self.city_yields(city.id);
-                science += yields.science;
-                culture += yields.culture;
-            }
+        for cid in self.player_city_ids(pid) {
+            let yields = self.city_yields(cid);
+            science += yields.science;
+            culture += yields.culture;
         }
         (science, culture)
     }

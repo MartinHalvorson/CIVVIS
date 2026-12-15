@@ -500,7 +500,11 @@ impl Game {
         // else a move writes (the unit itself, sight, trails, zone-of-control
         // flags) no city yield reads. `Fortify` writes only the unit.
         let ordinary = match action {
-            Action::Move { unit, .. } | Action::MoveTo { unit, .. } => Some(*unit),
+            Action::Move { unit, .. }
+            | Action::MoveTo { unit, .. }
+            | Action::AirRebase { unit, .. }
+            | Action::AirPatrol { unit, .. } => Some((*unit, None)),
+            Action::Swap { unit, other } => Some((*unit, Some(*other))),
             _ => None,
         };
         //
@@ -602,8 +606,9 @@ impl Game {
         // ticks only `nxt` via `begin_turn(nxt)`. Snapshot every cross-player
         // input a rival's `city_yields` can read so untouched rivals stay warm
         // across all seats of the turn whenever nothing cross-player changed.
+        let keeps_rivals = self.query_memo.keeps_rival_yields.get();
         let end_turn_watch = if matches!(action, Action::EndTurn)
-            && self.query_memo.keeps_rival_yields.get()
+            && keeps_rivals
             && self.planning_role != PlanningRole::Seat
             && !self.is_finished()
         {
@@ -616,6 +621,8 @@ impl Game {
                     nxt,
                     self.turn,
                     self.own_settings_stamp_for(self.current),
+                    self.map.tiles.epoch(),
+                    self.map.tiles.write_chain(),
                     self.end_turn_rival_watch(nxt),
                 )),
                 _ => None,
@@ -623,43 +630,129 @@ impl Game {
         } else {
             None
         };
+        let combat_watch = if no_host_gate
+            && keeps_rivals
+            && matches!(
+                action,
+                Action::Attack { .. }
+                    | Action::Ranged { .. }
+                    | Action::CityStrike { .. }
+                    | Action::EncampmentStrike { .. }
+                    | Action::DistrictStrike { .. }
+                    | Action::AirStrike { .. }
+                    | Action::PriorityTarget { .. }
+            ) {
+            Some(self.combat_yield_watch(pid))
+        } else {
+            None
+        };
+        let local_tile_watch =
+            if no_host_gate && keeps_rivals && self.players.get(pid).is_some_and(|p| !p.is_minor) {
+                match action {
+                    Action::BuildRailroad { .. } => Some((
+                        true,
+                        self.map.tiles.epoch(),
+                        self.map.tiles.write_chain(),
+                        self.end_turn_rival_watch(pid),
+                    )),
+                    Action::Improve { unit, .. } | Action::RepairImprovement { unit }
+                        if self
+                            .units
+                            .get(unit)
+                            .and_then(|u| self.map.tiles.get(&u.pos))
+                            .is_some_and(Self::tile_safe_for_rival_yields) =>
+                    {
+                        Some((
+                            false,
+                            self.map.tiles.epoch(),
+                            self.map.tiles.write_chain(),
+                            self.end_turn_rival_watch(pid),
+                        ))
+                    }
+                    Action::BuyPlot { pos, .. }
+                        if self
+                            .map
+                            .tiles
+                            .get(pos)
+                            .is_some_and(Self::tile_safe_for_rival_yields) =>
+                    {
+                        Some((
+                            false,
+                            self.map.tiles.epoch(),
+                            self.map.tiles.write_chain(),
+                            self.end_turn_rival_watch(pid),
+                        ))
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
         let reach = match action {
             Action::Produce { city, .. } if produce_watch.is_some() => ActionReach::OwnCity(*city),
             Action::Produce { .. } => ActionReach::OwnCities,
             _ if ordinary.is_some()
                 || deck_card
                 || unit_only_action
-                || end_turn_watch.is_some() =>
+                || end_turn_watch.is_some()
+                || combat_watch.is_some() =>
             {
                 ActionReach::UnitOnly
             }
-            _ if own_only_action => ActionReach::OwnCities,
+            _ if own_only_action || local_tile_watch.is_some() => ActionReach::OwnCities,
             _ => ActionReach::Board,
         };
-        let watch = ordinary.map(|uid| self.ordinary_move_watch(uid));
+        let watch = ordinary.map(|(uid, other)| self.ordinary_move_watch_pair(uid, other));
         self.query_memo.action_begins(reach);
         let result = self.apply_unbracketed(pid, action);
-        if let Some((nxt, turn_before, ending_own_stamp, before_watch)) = end_turn_watch {
+        if let Some((
+            nxt,
+            turn_before,
+            ending_own_stamp,
+            epoch_before,
+            chain_before,
+            before_watch,
+        )) = end_turn_watch
+        {
+            let epoch_after = self.map.tiles.epoch();
             if result.is_ok()
                 && !self.is_finished()
                 && self.current == nxt
                 && self.turn == turn_before
                 && self.end_turn_rival_watch(nxt) == before_watch
+                && (epoch_after == epoch_before
+                    || self.tiles_written_only_for_owner(nxt, chain_before))
             {
                 self.query_memo.finish_end_turn_transition(
                     nxt,
                     &self.cities,
                     ending_own_stamp,
-                    self.map.tiles.epoch(),
+                    epoch_before,
+                    epoch_after,
                 );
             } else {
                 self.query_memo.action_ends(ActionReach::Board);
             }
             return result;
         }
+        if let Some((is_railroad, epoch_before, chain_before, before_watch)) = local_tile_watch {
+            let epoch_after = self.map.tiles.epoch();
+            if result.is_ok()
+                && self.end_turn_rival_watch(pid) == before_watch
+                && (epoch_after == epoch_before
+                    || is_railroad
+                    || self.tiles_written_only_for_owner(pid, chain_before))
+            {
+                self.query_memo
+                    .finish_local_tile_action(epoch_before, epoch_after);
+            } else {
+                self.query_memo.action_ends(ActionReach::Board);
+            }
+            return result;
+        }
         let reached = match (ordinary, watch) {
-            (Some(uid), Some(before)) => {
-                let after = self.ordinary_move_watch(uid);
+            (Some((uid, other)), Some(before)) => {
+                let after = self.ordinary_move_watch_pair(uid, other);
                 if before.on_a_city_centre || after.on_a_city_centre || before != after {
                     ActionReach::Board
                 } else {
@@ -668,6 +761,17 @@ impl Game {
             }
             _ if deck_card && result.is_err() => ActionReach::UnitOnly,
             _ if deck_card => ActionReach::Board,
+            _ if combat_watch.is_some() => {
+                let (before_rival, before_own) = combat_watch.unwrap();
+                let (after_rival, after_own) = self.combat_yield_watch(pid);
+                if after_rival == before_rival && after_own == before_own {
+                    ActionReach::UnitOnly
+                } else if after_rival == before_rival {
+                    ActionReach::OwnCities
+                } else {
+                    ActionReach::Board
+                }
+            }
             _ => match produce_watch {
                 Some((cid, before)) if self.produce_watch(pid) == before => {
                     ActionReach::OwnCity(cid)
@@ -678,6 +782,112 @@ impl Game {
         };
         self.query_memo.action_ends(reached);
         result
+    }
+
+    #[inline]
+    fn tile_safe_for_rival_yields(tile: &crate::world::Tile) -> bool {
+        tile.wonder.is_none()
+            && tile.district.is_none()
+            && tile.resource.is_none()
+            && tile.improvement != Some(crate::name!("feitoria"))
+    }
+
+    /// True when every tile written since `chain_before` leaves every other
+    /// player's `city_yields`, citizen plans, and luxury splits untouched:
+    /// owned by `owner` (or unowned), carrying no wonder/district/resource/
+    /// feitoria, and strictly beyond distance 4 (worked ring 3 + neighbor
+    /// appeal/adjacency ring 1) of every city owned by another seat.
+    fn tiles_written_only_for_owner(&self, owner: usize, chain_before: u64) -> bool {
+        if self.players.get(owner).is_none_or(|p| p.is_minor) {
+            return false;
+        }
+        let Some(written) = self.map.tiles.writes_since(chain_before) else {
+            return false;
+        };
+        for pos in written {
+            let Some(tile) = self.map.tiles.get(&pos) else {
+                return false;
+            };
+            if !Self::tile_safe_for_rival_yields(tile) {
+                return false;
+            }
+            if let Some(cid) = tile.owner_city {
+                if !self.cities.get(&cid).is_some_and(|c| c.owner == owner) {
+                    return false;
+                }
+            }
+            if self
+                .cities
+                .values()
+                .any(|c| c.owner != owner && self.wdist(pos, c.pos) <= 4)
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Split `(rival_hash, own_hash)` snapshot around combat actions so field
+    /// skirmishes that touch no tiles, cities, garrisons, war weariness,
+    /// contacts, or counters preserve kept city yields.
+    fn combat_yield_watch(&self, pid: usize) -> (u64, u64) {
+        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mix = |hash: u64, value: u64| {
+            let state = (hash ^ value).wrapping_mul(SEED);
+            state ^ (state >> 29)
+        };
+        let mut rh = self.map.tiles.epoch();
+        rh = mix(rh, self.cities.len() as u64);
+        rh = mix(rh, self.at_war.len() as u64);
+        rh = mix(
+            rh,
+            self.players.iter().map(|p| p.met.len()).sum::<usize>() as u64,
+        );
+        let mut oh = rh;
+        for p in &self.players {
+            let entry = mix(
+                mix(
+                    mix(
+                        mix(
+                            mix(
+                                mix(u64::from(p.alive), p.war_weariness.to_bits()),
+                                u64::from(p.gold < 0.0),
+                            ),
+                            p.counters.len() as u64,
+                        ),
+                        p.envoys.len() as u64,
+                    ),
+                    ((p.techs.len() as u64) << 16) | (p.civics.len() as u64),
+                ),
+                p.era_score as u64,
+            );
+            rh = mix(rh, u64::from(p.alive));
+            rh = mix(rh, p.envoys.len() as u64);
+            if p.id == pid {
+                oh = mix(oh, entry);
+            } else {
+                rh = mix(rh, entry);
+            }
+        }
+        for c in self.cities.values() {
+            let mut ch = mix(u64::from(c.id), c.owner as u64);
+            ch = mix(ch, c.pop as u64);
+            ch = mix(ch, c.loyalty.to_bits());
+            ch = mix(ch, c.occupied_from.unwrap_or(usize::MAX) as u64);
+            ch = mix(ch, c.pillaged_buildings.len() as u64);
+            ch = mix(ch, u64::from(c.encampment_pillaged));
+            let occ = self.unit_ids_at(c.pos);
+            ch = mix(ch, occ.len() as u64);
+            for &uid in occ {
+                ch = mix(ch, u64::from(uid));
+            }
+            if c.owner == pid {
+                oh = mix(oh, ch);
+            } else {
+                rh = mix(rh, ch);
+            }
+        }
+        (rh, oh)
     }
 
     /// Mirrors `Game::own_settings_stamp` for an explicit player id so
@@ -709,8 +919,7 @@ impl Game {
             let state = (hash ^ value).wrapping_mul(SEED);
             state ^ (state >> 29)
         };
-        let mut h = self.map.tiles.epoch();
-        h = mix(h, self.turn as u64);
+        let mut h = self.turn as u64;
         h = mix(h, self.cities.len() as u64);
         h = mix(h, self.at_war.len() as u64);
         for &(a, b) in &self.at_war {
@@ -768,6 +977,7 @@ impl Game {
                 h = mix(h, u64::from(c.id));
                 h = mix(h, c.owner as u64);
                 h = mix(h, c.pop as u64);
+                h = mix(h, c.owned_tiles.len() as u64);
                 h = mix(h, c.loyalty.to_bits());
                 h = mix(h, c.buildings.len() as u64);
                 h = mix(h, c.districts.len() as u64);
@@ -814,9 +1024,18 @@ impl Game {
         )
     }
 
+    #[cfg(test)]
+    pub(super) fn ordinary_move_watch(&self, uid: u32) -> OrdinaryMoveWatch {
+        self.ordinary_move_watch_pair(uid, None)
+    }
+
     /// What an ordinary move must leave alone for the yields kept for every
     /// city to stand. See the note in [`Game::apply`].
-    pub(super) fn ordinary_move_watch(&self, uid: u32) -> OrdinaryMoveWatch {
+    pub(super) fn ordinary_move_watch_pair(
+        &self,
+        uid: u32,
+        other: Option<u32>,
+    ) -> OrdinaryMoveWatch {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
         let mix = |hash: u64, value: u64| {
             let state = (hash ^ value).wrapping_mul(SEED);
@@ -848,11 +1067,17 @@ impl Game {
                     })
             },
         );
+        let on_a_city_centre = self
+            .units
+            .get(&uid)
+            .is_some_and(|unit| self.city_at(unit.pos).is_some())
+            || other.is_some_and(|oid| {
+                self.units
+                    .get(&oid)
+                    .is_some_and(|unit| self.city_at(unit.pos).is_some())
+            });
         OrdinaryMoveWatch {
-            on_a_city_centre: self
-                .units
-                .get(&uid)
-                .is_some_and(|unit| self.city_at(unit.pos).is_some()),
+            on_a_city_centre,
             contacts: self.players.iter().map(|player| player.met.len()).sum(),
             units,
             cities,
