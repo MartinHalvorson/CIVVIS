@@ -227,10 +227,10 @@ pub struct TileMemory {
     /// Wrapped in `Arc` so cloning a `Game` shares the stamp table until a
     /// visibility refresh actually updates a turn stamp.
     stamps: std::sync::Arc<crate::fast_map::FastMap<Pos, u32>>,
-    /// Sorted positions in `tiles` whose `tile.resource.is_some()`.
-    /// Decision-view hidden-resource redaction scans only these ~20-80 hexes
-    /// instead of walking every remembered tile on the map.
-    resource_positions: std::sync::Arc<Vec<Pos>>,
+    /// Sorted `(pos, resource)` pairs in `tiles` whose `tile.resource.is_some()`.
+    /// Decision-view hidden-resource redaction filters on `resource` before
+    /// touching `self.tiles` or `self.overrides`.
+    resource_positions: std::sync::Arc<Vec<(Pos, Name)>>,
     /// Sparse sorted overlay of updated or newly added entries (for example,
     /// unrevealed strategic resources stripped in a decision view, or small
     /// visibility updates on a shared view). Keeping small updates here lets a
@@ -378,9 +378,16 @@ impl TileMemory {
 
     /// Whether any remembered tile still carries a resource matching `is_hidden`.
     pub(crate) fn has_hidden_resource(&self, mut is_hidden: impl FnMut(Name) -> bool) -> bool {
-        for pos in self.resource_positions.iter() {
+        let has_overrides = self.overrides.is_some();
+        for &(pos, res) in self.resource_positions.iter() {
+            if !is_hidden(res) {
+                continue;
+            }
+            if !has_overrides {
+                return true;
+            }
             if self
-                .get(pos)
+                .get(&pos)
                 .is_some_and(|entry| entry.tile.resource.is_some_and(&mut is_hidden))
             {
                 return true;
@@ -391,8 +398,14 @@ impl TileMemory {
 
     /// Redact hidden resources into the sparse overlay without cloning `self.tiles`.
     pub(crate) fn redact_resources(&mut self, mut is_hidden: impl FnMut(Name) -> bool) {
+        if self.resource_positions.is_empty() {
+            return;
+        }
         let mut redacted: Vec<(Pos, RememberedTile)> = Vec::new();
-        for &pos in self.resource_positions.iter() {
+        for &(pos, res) in self.resource_positions.iter() {
+            if !is_hidden(res) {
+                continue;
+            }
             if let Some(&entry) = self.get(&pos) {
                 if entry.tile.resource.is_some_and(&mut is_hidden) {
                     let mut copy = entry;
@@ -495,12 +508,16 @@ impl TileMemory {
             let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
             for &(pos, tile) in ov.iter() {
                 tile_map.insert(pos, tile);
-                if tile.tile.resource.is_none() {
-                    if let Ok(i) = rp.binary_search(&pos) {
-                        rp.remove(i);
+                match tile.tile.resource {
+                    None => {
+                        if let Ok(i) = rp.binary_search_by_key(&pos, |&(p, _)| p) {
+                            rp.remove(i);
+                        }
                     }
-                } else if let Err(i) = rp.binary_search(&pos) {
-                    rp.insert(i, pos);
+                    Some(res) => match rp.binary_search_by_key(&pos, |&(p, _)| p) {
+                        Ok(i) => rp[i].1 = res,
+                        Err(i) => rp.insert(i, (pos, res)),
+                    },
                 }
             }
         }
@@ -650,23 +667,26 @@ impl TileMemory {
         }
         self.materialize_overrides();
         self.materialize_stamp_overrides();
-        let had_res = self
+        let old_res = self
             .tiles
             .get(&position)
-            .is_some_and(|prev| prev.tile.resource.is_some());
-        let has_res = tile.tile.resource.is_some();
+            .and_then(|prev| prev.tile.resource);
+        let new_res = tile.tile.resource;
         std::sync::Arc::make_mut(&mut self.tiles).insert(position, tile);
         std::sync::Arc::make_mut(&mut self.stamps).insert(position, turn);
-        if had_res != has_res {
+        if old_res != new_res {
             let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
-            match rp.binary_search(&position) {
-                Ok(i) if !has_res => {
+            match (rp.binary_search_by_key(&position, |&(p, _)| p), new_res) {
+                (Ok(i), None) => {
                     rp.remove(i);
                 }
-                Err(i) if has_res => {
-                    rp.insert(i, position);
+                (Ok(i), Some(res)) => {
+                    rp[i].1 = res;
                 }
-                _ => {}
+                (Err(i), Some(res)) => {
+                    rp.insert(i, (position, res));
+                }
+                (Err(_), None) => {}
             }
         }
         self.record_content_write(Some(position));
@@ -702,15 +722,13 @@ impl TileMemory {
                 }
                 deduped.push(entry);
             }
-            let mut res_changes: Vec<(Pos, bool)> = Vec::new();
+            let mut res_changes: Vec<(Pos, Option<Name>)> = Vec::new();
             let mut stamp_updates: Vec<(Pos, u32)> = Vec::with_capacity(deduped.len());
             for &(pos, tile) in &deduped {
-                let had_res = self
-                    .get(&pos)
-                    .is_some_and(|prev| prev.tile.resource.is_some());
-                let has_res = tile.tile.resource.is_some();
-                if had_res != has_res {
-                    res_changes.push((pos, has_res));
+                let old_res = self.get(&pos).and_then(|prev| prev.tile.resource);
+                let new_res = tile.tile.resource;
+                if old_res != new_res {
+                    res_changes.push((pos, new_res));
                 }
                 stamp_updates.push((pos, turn));
             }
@@ -759,15 +777,18 @@ impl TileMemory {
             }
             if !res_changes.is_empty() {
                 let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
-                for (position, has_res) in res_changes {
-                    match rp.binary_search(&position) {
-                        Ok(i) if !has_res => {
+                for (position, new_res) in res_changes {
+                    match (rp.binary_search_by_key(&position, |&(p, _)| p), new_res) {
+                        (Ok(i), None) => {
                             rp.remove(i);
                         }
-                        Err(i) if has_res => {
-                            rp.insert(i, position);
+                        (Ok(i), Some(res)) => {
+                            rp[i].1 = res;
                         }
-                        _ => {}
+                        (Err(i), Some(res)) => {
+                            rp.insert(i, (position, res));
+                        }
+                        (Err(_), None) => {}
                     }
                 }
             }
@@ -790,31 +811,34 @@ impl TileMemory {
         };
         let tile_map = std::sync::Arc::make_mut(&mut self.tiles);
         let stamp_map = std::sync::Arc::make_mut(&mut self.stamps);
-        let mut res_changes: Vec<(Pos, bool)> = Vec::new();
+        let mut res_changes: Vec<(Pos, Option<Name>)> = Vec::new();
         for (position, tile) in tiles {
             if track_positions {
                 written_positions.push(position);
             }
-            let has_res = tile.tile.resource.is_some();
-            let had_res = tile_map
+            let new_res = tile.tile.resource;
+            let old_res = tile_map
                 .insert(position, tile)
-                .is_some_and(|prev| prev.tile.resource.is_some());
+                .and_then(|prev| prev.tile.resource);
             stamp_map.insert(position, turn);
-            if had_res != has_res {
-                res_changes.push((position, has_res));
+            if old_res != new_res {
+                res_changes.push((position, new_res));
             }
         }
         if !res_changes.is_empty() {
             let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
-            for (position, has_res) in res_changes {
-                match rp.binary_search(&position) {
-                    Ok(i) if !has_res => {
+            for (position, new_res) in res_changes {
+                match (rp.binary_search_by_key(&position, |&(p, _)| p), new_res) {
+                    (Ok(i), None) => {
                         rp.remove(i);
                     }
-                    Err(i) if has_res => {
-                        rp.insert(i, position);
+                    (Ok(i), Some(res)) => {
+                        rp[i].1 = res;
                     }
-                    _ => {}
+                    (Err(i), Some(res)) => {
+                        rp.insert(i, (position, res));
+                    }
+                    (Err(_), None) => {}
                 }
             }
         }
@@ -861,9 +885,9 @@ impl From<Vec<RememberedTile>> for TileMemory {
             .into_iter()
             .map(|remembered| (remembered.tile.pos, remembered))
             .collect();
-        let resource_positions: Vec<Pos> = map
+        let resource_positions: Vec<(Pos, Name)> = map
             .iter()
-            .filter_map(|(&pos, remembered)| remembered.tile.resource.is_some().then_some(pos))
+            .filter_map(|(&pos, remembered)| remembered.tile.resource.map(|res| (pos, res)))
             .collect();
         let (content_epoch, writes) = if map.is_empty() {
             (0, std::sync::Arc::new(Vec::new()))
