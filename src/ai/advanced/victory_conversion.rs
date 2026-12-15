@@ -457,6 +457,12 @@ impl AdvancedAi {
             }
         }
         if band_window {
+            // The park shortlist can be on a different continent from
+            // every stage. Give the three tour probes their own origins,
+            // still requiring a real offer and a reachable venue below.
+            if self.band_buys_near_the_stage {
+                cities = self.band_purchase_cities(g, pid);
+            }
             let band_moves = future.rules.units["rock_band"].moves.max(1.0);
             let mut base_venues: Option<Vec<(Pos, f64)>> = None;
             let mut probed = 0;
