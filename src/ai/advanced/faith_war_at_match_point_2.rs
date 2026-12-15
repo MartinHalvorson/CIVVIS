@@ -18,9 +18,9 @@
 //!    yet endangered) when a founder stands at true match point against us
 //!    (`we_are_the_last_holdout` or `faith_at_match_point`) with visible
 //!    spreaders within six tiles of our cities — without waiting for a city to
-//!    flip first when we are the last holdout, and without opening premature
-//!    pre-match-point wars that break Open Borders, Rock Band stages, or let
-//!    other rivals free-ride.
+//!    flip first when we are the last holdout. Earlier, defend a home
+//!    majority already under active conversion when a visible wave can
+//!    finish it and a home soldier can condemn a spreader this turn.
 //! 2. **Universal heretic hunt and pursuit**: runs `plan_heretic_hunt` on every
 //!    lane (with a zero-allocation early exit when no condemnable spreader is
 //!    present), honours peacetime World Congress `world_religion` option B
@@ -28,8 +28,7 @@
 //!    pursue an uncondemned threatening spreader inside or near our borders.
 //! 3. **Converter pact guard**: refuses to offer, renew, or accept a declared
 //!    friendship or alliance with a founder whose religion is at match point
-//!    (or any rival founder on a 2-major world, or a founder holding at least
-//!    `living - 2` majors when not a Culture seat relying on peaceful borders),
+//!    or threatening our home majority (any rival founder in a duel),
 //!    so the defensive war is never locked behind a pact.
 //! 4. **Emergency home condemner**: when a founder stands at match point with
 //!    visible spreaders near our cities and we hold fewer than
@@ -178,12 +177,137 @@ impl AdvancedAi {
         ))
     }
 
+    /// Count only units that can still spread and require war to remove.
+    fn conversion_wave(&self, g: &Game, pid: usize, rival: usize, faith: &str) -> Vec<u32> {
+        let mut wave = visible_home_spreaders(g, pid, rival, faith);
+        wave.retain(|uid| {
+            let u = &g.units[uid];
+            u.charges > 0
+                && g.rules.units[u.kind].religious_spread > 0.0
+                && !self.world_religion_condemns(g, u)
+        });
+        wave
+    }
+
+    /// A founder can take our majority long before the world tally warns us.
+    /// In civvis-t12-20261214T233129Z Russia still held 1/6 majors as
+    /// Orthodoxy went from 0/7 to 3/7 here, then 5/7 two turns later.
+    /// Keep this local reading separate from the global match point: it
+    /// must never waive the counter-war floor or lock us into a losing war.
+    fn local_conversion_wave(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+        faith: &str,
+    ) -> Option<(MatchPoint, Vec<u32>)> {
+        let cities = g.player_city_ids(pid);
+        if cities.is_empty() || g.civ_follows_religion(pid, faith) {
+            return None;
+        }
+        let leaning = Self::our_cities_on_the_faith(g, pid, faith);
+        if leaning == 0 || self.faith_war_v2_own_faith_safe(g, pid, faith) {
+            return None;
+        }
+        let wave = self.conversion_wave(g, pid, rival, faith);
+        // Save early wars for a wave led by an Apostle. An ordinary
+        // Missionary push can still trigger the global match-point response.
+        if wave.len() < 2 || !wave.iter().any(|uid| g.units[uid].kind == "apostle") {
+            return None;
+        }
+        let needed = cities.len() / 2 + 1;
+        let converted = cities
+            .iter()
+            .filter(|cid| g.city_religion(&g.cities[cid]) == Some(faith))
+            .count();
+        // Early declarations can consume an entire research race. Demand
+        // evidence of sustained pressure: a second city here, or another
+        // converted civilization, as well as a real wave at our border.
+        let (following, majors) = self.religious_conversion_tally(g, rival);
+        if converted == 0 || (converted < 2 && following < 2) {
+            return None;
+        }
+        let threat: usize = wave
+            .iter()
+            .map(|uid| {
+                let u = &g.units[uid];
+                spreader_flip_threat(u.kind.as_str()).min(u.charges as usize)
+            })
+            .sum();
+        // Two visitors justify an early war only on the last flip. More
+        // distant danger needs a larger wave, counted from actual converts.
+        if converted + threat < needed || (converted + 1 < needed && wave.len() < 3) {
+            return None;
+        }
+        // A rival founder that has not converted still blocks this victory,
+        // even before it secures a majority for its own religion. Leave that
+        // contest to religious units and Congress until global match point.
+        if g.players.iter().any(|other| {
+            other.id != pid
+                && other.id != rival
+                && g.has_met(pid, other.id)
+                && Self::faith_war_faith(g, other.id)
+                    .is_some_and(|own| own != faith && !g.civ_follows_religion(other.id, faith))
+        }) {
+            return None;
+        }
+        Some((
+            MatchPoint {
+                majors,
+                race: 100 * following / majors.max(1),
+                leaning,
+                cities: cities.len(),
+            },
+            wave,
+        ))
+    }
+
+    /// Only spend peace early for an immediate interception. Borders, terrain
+    /// and movement left can all invalidate a hunter's nominal range. Probe
+    /// the same move and condemnation as the hunt on a post-declaration board.
+    fn can_intercept_wave(
+        &self,
+        g: &Game,
+        pid: usize,
+        spreaders: &[u32],
+        opening: &Action,
+    ) -> bool {
+        if !self.one_war_enemies(g, pid).is_empty()
+            || Self::our_cities_falling(g, pid)
+            || self.threatened_city(g, pid).is_some()
+        {
+            return false;
+        }
+        let mut board = g.speculative_clone();
+        if board.apply(pid, opening).is_err() {
+            return false;
+        }
+        board.player_unit_ids(pid).into_iter().any(|uid| {
+            let unit = &board.units[&uid];
+            let spec = &board.rules.units[unit.kind];
+            spec.class == "military"
+                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                && unit.hp >= V2_HOME_CONDEMNER_MIN_HP
+                && unit.moves_left > 0.0
+                && !unit.acted
+                && unit.linked_to.is_none()
+                && !board.is_embarked(unit)
+                && spreaders.iter().any(|id| {
+                    let Some(target) = board.units.get(id) else {
+                        return false;
+                    };
+                    board.wdist(unit.pos, target.pos) <= spec.moves.max(1.0) as i32
+                        && !self.preserve_competing_faith(&board, pid, target)
+                        && Self::hunt_actions(&board, pid, uid, *id, target.pos).is_some()
+                })
+        })
+    }
+
     /// Whether `faith-war-at-match-point-2` bars offering, renewing, or
     /// accepting a Declaration of Friendship or Alliance with `rival`, so a
     /// pact never locks out our religious defense war.
     pub(crate) fn faith_war_v2_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        let Some((_faith, majors, _converted)) = self.faith_war_v2_rival_tally(g, pid, rival)
-        else {
+        let Some((faith, majors, _converted)) = self.faith_war_v2_rival_tally(g, pid, rival) else {
             return false;
         };
         if majors <= 2 {
@@ -191,7 +315,9 @@ impl AdvancedAi {
             // point for a Religious Victory.
             return true;
         }
-        Self::we_are_the_last_holdout(g, pid, rival) || self.faith_at_match_point(g, rival)
+        Self::we_are_the_last_holdout(g, pid, rival)
+            || self.faith_at_match_point(g, rival)
+            || self.local_conversion_wave(g, pid, rival, faith).is_some()
     }
 
     /// Whether a match-point founder's visible spreaders and leaning cities
@@ -237,7 +363,7 @@ impl AdvancedAi {
     }
 
     /// Standalone version-2 opening: declares the defensive faith war on the
-    /// highest-priority match-point founder whose visible spreaders and leaning
+    /// most urgent founder (global match point first) whose spreaders and leaning
     /// cities actually threaten our veto margin (`cities / 2 + 1`), or
     /// denounces if the host bars a Surprise War. Returns `true` when a
     /// declaration or denouncement was made.
@@ -248,34 +374,49 @@ impl AdvancedAi {
         {
             return false;
         }
-        let mut candidates: Vec<(usize, usize, usize, MatchPoint)> = Vec::new();
+        let mut candidates = Vec::new();
         for player in &g.players {
             let rival = player.id;
             if rival == pid || g.is_at_war(pid, rival) || !g.has_met(pid, rival) {
                 continue;
             }
-            let Some((reading, _)) = self.faith_war_v2_reading(g, pid, rival) else {
-                continue;
-            };
             let Some(faith) = Self::faith_war_faith(g, rival) else {
                 continue;
             };
-            let home_spreaders = visible_home_spreaders(g, pid, rival, faith);
-            let spreaders = home_spreaders.len();
-            if spreaders == 0 {
+            if g.players[pid].religion.as_deref() == Some(faith) || g.same_team(pid, rival) {
                 continue;
             }
-            if !self.faith_war_v2_veto_endangered(g, pid, faith, reading, &home_spreaders) {
-                continue;
+            if let Some((reading, _)) = self.faith_war_v2_reading(g, pid, rival) {
+                let wave = self.conversion_wave(g, pid, rival, faith);
+                if !wave.is_empty()
+                    && self.faith_war_v2_veto_endangered(g, pid, faith, reading, &wave)
+                {
+                    candidates.push((true, reading, wave, rival));
+                }
+            } else if let Some((reading, wave)) = self.local_conversion_wave(g, pid, rival, faith) {
+                candidates.push((false, reading, wave, rival));
             }
-            candidates.push((reading.leaning, spreaders, rival, reading));
         }
-        candidates.sort_by_shared(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
-        for (_leaning, spreaders, rival, reading) in candidates {
+        candidates.sort_by_shared(|a, b| {
+            b.0.cmp(&a.0)
+                .then(b.1.leaning.cmp(&a.1.leaning))
+                .then(b.2.len().cmp(&a.2.len()))
+                .then(a.3.cmp(&b.3))
+        });
+        for (global, reading, wave, rival) in candidates {
+            let spreaders = wave.len();
+            let danger = if global {
+                "stands at match point"
+            } else {
+                "threatens our home majority"
+            };
             if !self.campaign_target_legal(g, pid, rival) {
                 continue;
             }
             let Some(opening) = self.faith_war_opening(g, pid, rival) else {
+                if !global {
+                    continue;
+                }
                 let why = format!(
                     "faith-war-at-match-point-2: {}'s faith stands at {}% of {} majors with {} spreader(s) at our cities; denouncing to open Formal War",
                     g.players[rival].civ, reading.race, reading.majors, spreaders
@@ -285,6 +426,9 @@ impl AdvancedAi {
                 }
                 continue;
             };
+            if !global && !self.can_intercept_wave(g, pid, &wave, &opening) {
+                continue;
+            }
             if g.apply(pid, &opening).is_err() {
                 continue;
             }
@@ -298,7 +442,7 @@ impl AdvancedAi {
             let steady = self.steady_rival_power(g, rival);
             think!(self.journal(), Military, Strategy,
                 "Opening defensive faith war on {civ}";
-                "faith-war-at-match-point-2: its faith stands at match point ({}% of {} majors), {} of our {} cities lean to it and {spreaders} spreader(s) stand at our cities; defensive, no siege: our soldiers hunt and condemn its spreaders; {ours:.0} power against their steady {steady:.0}",
+                "faith-war-at-match-point-2: its faith {danger} ({}% of {} majors), {} of our {} cities lean to it and {spreaders} spreader(s) stand at our cities; defensive, no siege: our soldiers hunt and condemn its spreaders; {ours:.0} power against their steady {steady:.0}",
                 reading.race, reading.majors, reading.leaning, reading.cities);
             return true;
         }
@@ -377,7 +521,7 @@ impl AdvancedAi {
             let Some(faith) = Self::faith_war_faith(g, rival) else {
                 continue;
             };
-            let home_spreaders = visible_home_spreaders(g, pid, rival, faith);
+            let home_spreaders = self.conversion_wave(g, pid, rival, faith);
             if home_spreaders.is_empty()
                 || !self.faith_war_v2_veto_endangered(g, pid, faith, reading, &home_spreaders)
             {

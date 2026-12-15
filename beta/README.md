@@ -850,23 +850,35 @@ two days of the growth as it now is would have used up. Between 12-13 and
 merged at about 190 commits a day, and 83% of that is the engine's own new
 code, not a thing to find and take out.
 
-So the number now stands where the one wall does. **Cloudflare Pages takes no
+So the number was put where the one wall stood. **Cloudflare Pages takes no
 file over 25 MiB, and the engine is one file.** With the 9.1 MB of everything
 else, 33 MiB of bundle is an engine of 24.3 MiB. `publish.sh` checks the wall
-by itself as well: it fails a lane with any file over 25 MiB, in words that
-say so, and the run carries a warning from 80% of it. On 2026-12-15 the
-engine was 17.9 MB, 68% of the wall, and at that pace reaches it between
-12-22 and 12-25. Before then the engine is served another way (only its
-compressed copies uploaded) or stops growing at this pace.
+by itself as well: it fails a lane with any file over 25 MiB that has to be
+uploaded, in words that say so, and the run carries a warning from 80% of
+it. On 2026-12-15 the engine was 17.9 MB, 68% of the wall, and at that pace
+would have reached it between 12-22 and 12-25.
 
-The first half of the other way is in place. Beside the engine a lane carries
-`civvis.wasm.br` (3.8 MB that day), which every browser is already sent, and
-`civvis.wasm.gz` (5.9 MB), which `_worker.js` sends to whatever reads gzip
-and not brotli. A deployment that held those two and not the engine itself
-would answer every request for the engine: the Worker falls back to the gzip
-copy, said to be gzip, when the file is not there (`worker_test.py`, "the
-engine is served from whatever the deployment holds of it"). No lane is
-published that way yet.
+The engine is served the other way since 2026-12-15, and the wall no longer
+stands before it. Beside the engine a lane carries `civvis.wasm.br` (3.8 MB
+that day), which every browser was already sent, and `civvis.wasm.gz`
+(5.9 MB), which `_worker.js` sends to whatever reads gzip and not brotli. A
+deployment that holds those two and not the engine itself answers every
+request for the engine: the Worker falls back to the gzip copy, said to be
+gzip, when the file is not there (`worker_test.py`, "the engine is served
+from whatever the deployment holds of it").
+
+`upload_tree.py` is what leaves the engine out. The publish runs it on the
+assembled site after the checks and before the upload. It takes the engine
+out of `/test` every time, so that serving from copies is how a lane is
+served every day and not something first tried on the day it is needed, and
+out of any lane whose engine is over the limit. It does so only when the
+tree's Worker serves copies and both copies decode to that engine, and it
+fails the run, by name, on any file left that Pages would refuse. The kept
+site (the `civvis-site` artifact of a publish run) still has both engines.
+
+What the wall now stands before is the larger copy. At a third of the
+engine's size that is some two months of a megabyte a day away, and the
+budget above is reached long before: about 12-21 at that pace.
 
 The note beside the number in `publish.sh` has the measurements, where
 weight is known to be, and why the count itself (bytes on disk, not the 4.8 MB

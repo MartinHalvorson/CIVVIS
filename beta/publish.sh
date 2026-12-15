@@ -1181,10 +1181,20 @@ bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f !
 # The largest single file of everything that is uploaded, whatever it is:
 # the budget below is held to the bundle, and this to Cloudflare's own limit.
 # --- the largest file: tools/test_bundle_budget.py runs from here ---
+# The largest file that has to be uploaded. The engine itself does not: a
+# lane that has both of its copies can be served from them
+# (`engineOfLastResort` in beta/_worker.js), and beta/upload_tree.py leaves
+# the engine out of the upload, always when it is over what Cloudflare Pages
+# takes in one file. So such a lane is held to its copies and its other
+# files, and a lane with a copy missing is held to the engine as before.
+engine_stays_home=""
+if [ -f "$out/civvis.wasm.br" ] && [ -f "$out/civvis.wasm.gz" ]; then
+  engine_stays_home="$out/civvis.wasm"
+fi
 largest_bytes=0
 largest_file=""
 while read -r bytes name; do
-  if [ "$name" != total ] && [ "$bytes" -gt "$largest_bytes" ]; then
+  if [ "$name" != total ] && [ "$name" != "$engine_stays_home" ] && [ "$bytes" -gt "$largest_bytes" ]; then
     largest_bytes=$bytes
     largest_file=${name#"$out"/}
   fi
@@ -1295,10 +1305,20 @@ fi
 # a bundle of 33 MiB. From here the budget refuses a lane, in words that say
 # what happened, just before Cloudflare would refuse it in its own; and the
 # wall is checked by itself below, with a warning from 80% of it, because
-# the wall is what there is to act on. At this pace the engine reaches it
-# between 12-22 and 12-25. Either the engine is then served another way
-# (only its compressed copy uploaded: 3.8 MB of brotli today), or it stops
-# growing at this pace, and which is not this script's to decide.
+# the wall is what there is to act on. At that pace the engine would have
+# reached it between 12-22 and 12-25.
+#
+# ★ THE ENGINE NO LONGER MEETS THAT WALL, SO THIS NUMBER IS A CHOICE AGAIN.
+# Since 2026-12-15 the engine is served from its compressed copies and need
+# not be uploaded (the note at the largest file, above): the wall now stands
+# before the larger copy, 5.9 MB of gzip that day, which at a third of the
+# engine's size is some two months of this growth away. Nothing was changed
+# about the budget in the same breath. It is still 33 MiB of bytes on disk
+# with the engine counted whole, the engine still grows a megabyte a day, and
+# at that pace the budget is reached about 12-21, when every publish stops
+# here as it did on 12-14. What the number should be, and whether it should
+# count the engine at all now that the engine is not what is uploaded, is
+# the owner's to say and was not settled by any of the three raises.
 #
 # What the budget counts has not changed and is still the open question. It
 # counts bytes on disk, the engine whole. What a visitor is sent is
