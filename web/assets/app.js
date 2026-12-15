@@ -13714,31 +13714,28 @@ function drawCityNameplate(c, x, y, S) {
     x: (toPage.a * bx + toPage.c * by + toPage.e) / DPR,
     y: (toPage.b * bx + toPage.d * by + toPage.f) / DPR,
     width: tw * toPage.a / DPR, height: bannerHeight * toPage.d / DPR});
-  cx.fillStyle = shade(bannerColor, minorPlate ? .43 : .31);
+  const strokeColor = minorPlate ? bannerColor : pcol2(c.owner);
+  const nameInk = cityNameInk(c.owner, minorPlate ? "#d8ddd9" : "#fff3cf");
   const plateBlur = !minorPlate && !(typeof leanEffects === "function" && leanEffects());
-  if (plateBlur) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
-  cx.beginPath(); cx.roundRect(bx, by, tw, bannerHeight, bannerHeight / 2); cx.fill();
-  cx.strokeStyle = minorPlate ? bannerColor : pcol2(c.owner);
-  cx.lineWidth = minorPlate ? 1 : 2.5; cx.stroke();
-  if (plateBlur) cx.shadowBlur = 0;
-  if (!minorPlate) {
-    cx.strokeStyle = bannerColor; cx.lineWidth = 1;
-    cx.beginPath();
-    cx.roundRect(bx + 2, by + 2, tw - 4, bannerHeight - 4, (bannerHeight - 4) / 2);
-    cx.stroke();
+  if (!(typeof stampCityNameplateShell === "function" && !plateBlur &&
+        stampCityNameplateShell(cx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, c.pop, name, nameFont, toPage))) {
+    cx.fillStyle = shade(bannerColor, minorPlate ? .43 : .31);
+    if (plateBlur) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
+    cx.beginPath(); cx.roundRect(bx, by, tw, bannerHeight, bannerHeight / 2); cx.fill();
+    cx.strokeStyle = strokeColor; cx.lineWidth = minorPlate ? 1 : 2.5; cx.stroke();
+    if (plateBlur) cx.shadowBlur = 0;
+    if (!minorPlate) {
+      cx.strokeStyle = bannerColor; cx.lineWidth = 1;
+      cx.beginPath(); cx.roundRect(bx + 2, by + 2, tw - 4, bannerHeight - 4, (bannerHeight - 4) / 2); cx.stroke();
+    }
+    cx.fillStyle = bannerColor;
+    cx.beginPath(); cx.roundRect(bx + 2, by + 2, popWidth, bannerHeight - 4, (bannerHeight - 4) / 2); cx.fill();
+    cx.fillStyle = "#10151d"; cx.font = `700 ${minorPlate ? 10 : 12}px Georgia, serif`;
+    cx.fillText(c.pop, bx + 2 + popWidth / 2, by + bannerHeight / 2 + .5);
+    cx.fillStyle = nameInk; cx.font = nameFont; cx.textAlign = "left";
+    cx.fillText(name, bx + popWidth + 7, by + bannerHeight / 2 + .5);
+    cx.textAlign = "center";
   }
-  cx.fillStyle = bannerColor;
-  cx.beginPath();
-  cx.roundRect(bx + 2, by + 2, popWidth, bannerHeight - 4, (bannerHeight - 4) / 2);
-  cx.fill();
-  cx.fillStyle = "#10151d";
-  cx.font = `700 ${minorPlate ? 10 : 12}px Georgia, serif`;
-  cx.fillText(c.pop, bx + 2 + popWidth / 2, by + bannerHeight / 2 + .5);
-  cx.fillStyle = cityNameInk(c.owner, minorPlate ? "#d8ddd9" : "#fff3cf");
-  cx.font = nameFont;
-  cx.textAlign = "left";
-  cx.fillText(name, bx + popWidth + 7, by + bannerHeight / 2 + .5);
-  cx.textAlign = "center";
   if (governor) {
     const waiting = governor.status === "established"
       ? "" : ` · ${governor.turns_remaining}T`;
@@ -28883,9 +28880,14 @@ function patchHudSelect(select) {
 }
 
 function patchHudMarkup(root, markup) {
-  const next = document.createElement("template");
-  next.innerHTML = markup;
-  patchHudChildren(root, next.content);
+  const parts = typeof pendingHudParts !== "undefined" && pendingHudParts?.root === root ? pendingHudParts : null;
+  if (parts) pendingHudParts = null;
+  if (parts && typeof patchPlayerHudFast === "function" && patchPlayerHudFast(root, parts)) return;
+  const next = typeof hudPatchParse === "function" ? null : document.createElement("template");
+  const content = next ? (next.innerHTML = markup, next.content) : hudPatchParse(markup);
+  patchHudChildren(root, content);
+  if (!next) clearHudPatchTemplate();
+  if (parts && typeof playerHudPartsCache !== "undefined") playerHudPartsCache.set(root, parts);
 }
 
 // The major civilizations in the order the masthead lists them, under whatever
@@ -28999,18 +29001,8 @@ function drawPlayerHud() {
   // The corner ✕ folds the standings in place and leaves the turn box; the
   // whole masthead is still switched from Display Settings. Each collapsed
   // half leaves a slim strip that brings it back.
-  const html =
-    `<button class="overlay-close" type="button" data-hud-fold="standings" aria-label="Collapse player standings; the turn box stays" title="Collapse player standings · the turn box stays">✕</button>` +
-    `<button class="hud-restore turn-plate-restore" type="button" data-hud-fold="turnplate" aria-label="Show the turn box" title="Show the turn box">▸</button>` +
-    `<button class="hud-restore standings-restore" type="button" data-hud-fold="standings" aria-label="Show player standings" title="Show player standings">▸</button>` +
-    hudTurnPlate() +
-    `<button class="turn-plate-seam" type="button" data-turn-plate-seam role="separator" ` +
-    `aria-orientation="vertical" aria-label="Turn plate width; drag or use arrow keys, double-click resets" ` +
-    `title="Drag to size the turn plate · double-click resets"></button>` +
-    `<div class="player-standings" tabindex="0" aria-label="Player statistics; scroll horizontally for every column">` +
-    `<div class="ribbon-stat-heading" data-key="standings-heading"></div>` +
-    `<div class="diplomacy-ribbon${hudWindow ? " hud-windowed" : ""}" role="list" aria-label="Player statistics" ` +
-    `style="--hud-rows:${rows}">` + majors.map((p, seatIndex) => {
+  const turnPlate = hudTurnPlate();
+  const rawRowStrings = majors.map((p, seatIndex) => {
       const color = pcol(p.id);
       const leader = p.leader || "Unknown leader";
       const rank = rankById.get(p.id);
@@ -29233,7 +29225,19 @@ function drawPlayerHud() {
       return `<div class="diplomacy-card jersey-row ${stateClass} ${expanded ? "expanded" : ""}${locked ? " locked" : ""}${liveSeat ? " live-seat" : ""}${citiesOpen ? " cities-open" : ""}${p.id === focusSeat ? " focus-player" : ""}${jersey ? " jersey-plate" : ""}" style="--civ:${color};--civ-border:${pcol2(p.id)};--civ-ink:${hudJerseyInk(p.id)};--civ-wash:${hudRowWash(color)}${jerseyStyle}" role="listitem">` +
         visibleColumns.map(rowCell).join("") + `</div>` +
         (citiesOpen ? playerHudCityRows(p, openCities, hiddenCities, visibleColumns) : "");
-    }).join("") + `</div>` + hudResizeHandles("player standings", ["n", "s"]);
+    });
+  const html =
+    `<button class="overlay-close" type="button" data-hud-fold="standings" aria-label="Collapse player standings; the turn box stays" title="Collapse player standings · the turn box stays">✕</button>` +
+    `<button class="hud-restore turn-plate-restore" type="button" data-hud-fold="turnplate" aria-label="Show the turn box" title="Show the turn box">▸</button>` +
+    `<button class="hud-restore standings-restore" type="button" data-hud-fold="standings" aria-label="Show player standings" title="Show player standings">▸</button>` +
+    turnPlate +
+    `<button class="turn-plate-seam" type="button" data-turn-plate-seam role="separator" ` +
+    `aria-orientation="vertical" aria-label="Turn plate width; drag or use arrow keys, double-click resets" ` +
+    `title="Drag to size the turn plate · double-click resets"></button>` +
+    `<div class="player-standings" tabindex="0" aria-label="Player statistics; scroll horizontally for every column">` +
+    `<div class="ribbon-stat-heading" data-key="standings-heading"></div>` +
+    `<div class="diplomacy-ribbon${hudWindow ? " hud-windowed" : ""}" role="list" aria-label="Player statistics" ` +
+    `style="--hud-rows:${rows}">` + rawRowStrings.join("") + `</div>` + hudResizeHandles("player standings", ["n", "s"]);
   drawDossierWindows(scoreRankedMajors, rankById, relationById);
   // Sorting tied rows can change the heading alone. Invalidate the table
   // stamp so that change goes through the same gesture and focus guards.
@@ -29259,17 +29263,15 @@ function drawPlayerHud() {
     const next = document.createElement("template");
     next.innerHTML = html;
     liveRibbon.replaceChildren(...next.content.querySelector(".diplomacy-ribbon").children);
+    if (typeof playerHudPartsCache !== "undefined") playerHudPartsCache.delete(hud);
     hudHtml = null;
     syncPlayerLockPins();
     reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
     return;
   }
   hudHtml = html;
-  // The standings change a few figures a turn. Writing them as new markup made
-  // the browser build, style and lay out all five hundred of its boxes again
-  // on every turn, and gave the type fitter a hundred runs it had never seen;
-  // patched in place, the rows that did not change are not touched at all, and
-  // a press, a hover or the keyboard's place in the table outlives the turn.
+  // Patch changed turn-plate and standings rows in place so unchanged rows skip HTML parsing.
+  if (typeof pendingHudParts !== "undefined") pendingHudParts = {root: hud, turnPlate, rowStrings: rawRowStrings.filter(Boolean), rows, windowed: Boolean(hudWindow)};
   patchHudMarkup(hud, html);
   const headingChanged = syncPlayerHudHeading(hud, headingHtml);
   const eloFloorMoved = syncPlayerHudEloFloor();

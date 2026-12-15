@@ -537,6 +537,53 @@ console.log(JSON.stringify({after1, after2, afterAtlasFlip}));
         # Atlas readiness flip still invalidates the key and repaints.
         self.assertEqual(said["afterAtlasFlip"], {"plateCalls": 121, "iconCalls": 121, "paintCalls": 121, "places": 121})
 
+    def test_city_nameplate_shell_is_rasterized_once_and_stamped_from_shared_lean_sheet(self):
+        setup_src = text(ASSETS / "app_setup.js")
+        start = setup_src.index("const CITY_PLATE_SCALE_STEP = ")
+        end = setup_src.index("// ── deferred cross-file init")
+        plate_block = setup_src[start:end]
+        stand_in = """
+const window = {CIVVIS_LEAN_FX: "memory"};
+const shade = c => c;
+let sheetTextDraws = 0, mapStamps = 0;
+const canvases = [];
+const makeCtx = (isSheet) => ({
+  globalAlpha: 1, fillStyle: "", strokeStyle: "", lineWidth: 1, font: "", textAlign: "", textBaseline: "",
+  save(){}, restore(){}, setTransform(){}, beginPath(){}, rect(){}, clip(){}, clearRect(){},
+  roundRect(){}, fill(){}, stroke(){},
+  fillText() { if (isSheet) sheetTextDraws++; },
+  drawImage() { if (!isSheet) mapStamps++; },
+});
+const mapCtx = makeCtx(false);
+const document = { createElement: () => {
+  const c = { width: 0, height: 0, ctx: makeCtx(true), getContext() { return this.ctx; } };
+  canvases.push(c); return c;
+}};
+"""
+        steps = """
+const ok1 = stampCityNameplateShell(mapCtx, 10, 20, 80, 21, 19, false, "#d44", "#fff", "#ff0", 5, "★ ROME", "800 12px Georgia, serif", {a: 1.2, b: 0, c: 0, d: 1.2});
+const after1 = {ok1, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size, size: [canvases[0].width, canvases[0].height]};
+// Same city on same 1.25x scale rung -> stamped from sheet with 0 extra sheet draws.
+const ok2 = stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 5, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
+const after2 = {ok2, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size};
+// Pop changes 5 -> 6 -> new slot painted on the same single sheet.
+const ok3 = stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
+const after3 = {ok3, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size, canvases: canvases.length};
+// Rotated transform or non-lean or alpha < 1 cleanly returns false to fall back to live paint.
+const rotRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0.2, c: -0.2, d: 1});
+mapCtx.globalAlpha = 0.5;
+const alphaRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0, c: 0, d: 1});
+mapCtx.globalAlpha = 1;
+window.CIVVIS_LEAN_FX = "full";
+const fullRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0, c: 0, d: 1});
+console.log(JSON.stringify({after1, after2, after3, rotRejected, alphaRejected, fullRejected}));
+"""
+        said = node(stand_in + function("app.js", "leanEffects") + "\n" + plate_block + "\n" + steps)
+        self.assertEqual(said["after1"], {"ok1": True, "sheetTextDraws": 2, "mapStamps": 1, "places": 1, "size": [512, 512]})
+        self.assertEqual(said["after2"], {"ok2": True, "sheetTextDraws": 2, "mapStamps": 2, "places": 1})
+        self.assertEqual(said["after3"], {"ok3": True, "sheetTextDraws": 4, "mapStamps": 3, "places": 2, "canvases": 1})
+        self.assertEqual((said["rotRejected"], said["alphaRejected"], said["fullRejected"]), (False, False, False))
+
 
 class RenderPaintsANewWorldOnce(unittest.TestCase):
     def test_a_refit_on_render_s_way_to_its_paint_leaves_the_paint_to_render(self):
