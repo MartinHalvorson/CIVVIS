@@ -453,8 +453,10 @@ impl AdvancedAi {
     ) -> Option<Pos> {
         let _memo = g.query_memo();
         let origin = g.units[&uid].pos;
+        let class = g.unit_traversal(uid)?;
         let explored = &g.players[pid].explored;
-        let mut explored_bits = crate::world::TileBits::with_capacity(g.map.tiles.len());
+        let tile_count = g.map.tiles.len();
+        let mut explored_bits = crate::world::TileBits::with_capacity(tile_count);
         let mut explored_on_map = 0usize;
         for &pos in explored {
             if let Some(idx) = g.map.tiles.index_of(pos) {
@@ -464,9 +466,11 @@ impl AdvancedAi {
                 }
             }
         }
-        if explored_on_map >= g.map.tiles.len() {
+        if explored_on_map >= tile_count {
             return None;
         }
+        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let tables = g.movement_tables();
         let mut candidates: Vec<(Pos, i32)> = g
             .map
             .tiles
@@ -476,11 +480,11 @@ impl AdvancedAi {
                 if tile.pos == origin || explored_bits.contains(idx) {
                     return None;
                 }
-                let dist = g.wdist_capped(origin, tile.pos, MISSIONARY_EXPEDITION_RADIUS);
+                let dist = flat_dist.dist_capped(g, origin, tile.pos, MISSIONARY_EXPEDITION_RADIUS);
                 if dist > MISSIONARY_EXPEDITION_RADIUS
+                    || tables.is_water(tile)
+                    || !g.class_can_enter_index(tables, class, idx, tile)
                     || !g.rules.is_passable(tile)
-                    || g.rules.is_water(tile)
-                    || !g.unit_can_traverse(uid, tile.pos)
                     || Self::religious_tile_in_reach(g, pid, tile.pos, threats)
                 {
                     return None;
@@ -497,18 +501,58 @@ impl AdvancedAi {
         // order is the same, because the key ends in the tile itself and no
         // two candidates share one.
         let sight = g.unit_sight(uid);
+        let width = g.map.width;
+        let height = g.map.height;
+        let slots = g.map.tiles.slot_slice();
+        let dense_cylinder_disk = g.map.topology.wraps_east_west()
+            && g.map.sphere().is_none()
+            && !g.map.turns_over()
+            && g.map.tiles.is_complete_dense()
+            && sight >= 0
+            && width > 2 * sight
+            && height > 0
+            && slots.len() == (width * height) as usize;
         candidates.sort_by_cached_key(|&(position, dist)| {
-            let reveal = g.map.disk_count(position, sight, |pos| {
-                !g.map
-                    .tiles
-                    .index_of(pos)
-                    .is_some_and(|idx| explored_bits.contains(idx))
-            });
+            let reveal = if dense_cylinder_disk {
+                let mut count = 0usize;
+                let dr_lo = (-sight).max(-position.1);
+                let dr_hi = sight.min(height - 1 - position.1);
+                for dr in dr_lo..=dr_hi {
+                    let row = position.1 + dr;
+                    let row_base = (row * width) as usize;
+                    let col_base = position.0 + (row >> 1);
+                    let dq_lo = (-sight).max(-dr - sight);
+                    let dq_hi = sight.min(-dr + sight);
+                    for dq in dq_lo..=dq_hi {
+                        let mut col = col_base + dq;
+                        if col < 0 {
+                            col += width;
+                        } else if col >= width {
+                            col -= width;
+                        }
+                        let idx = slots[row_base + col as usize] as usize;
+                        if !explored_bits.contains(idx) {
+                            count += 1;
+                        }
+                    }
+                }
+                count
+            } else {
+                g.map.disk_count(position, sight, |pos| {
+                    !g.map
+                        .tiles
+                        .index_of(pos)
+                        .is_some_and(|idx| explored_bits.contains(idx))
+                })
+            };
             std::cmp::Reverse((reveal, dist, std::cmp::Reverse(position)))
         });
-        candidates
-            .into_iter()
-            .find_map(|(position, _)| g.route_step(uid, position, 0).is_some().then_some(position))
+        let mut unreachable: Option<crate::world::TileBits> = None;
+        candidates.into_iter().find_map(|(position, _)| {
+            g.route_step_with_unreachable(uid, position, 0, &mut unreachable)
+                .is_some()
+                .then_some(position)
+        })
     }
 
     /// `missionary_last_charge_explores`: a Missionary on its last charge
