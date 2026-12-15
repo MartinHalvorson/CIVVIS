@@ -107,6 +107,7 @@ impl AdvancedAi {
     /// `air-surge-2`, and every seat under the gene.
     pub(super) fn heretic_hunt_runs(&self, g: &Game) -> bool {
         self.every_lane_fights_the_conversion
+            || self.faith_war_at_match_point_2
             || (self.air_surge_2
                 && self.active_victory_target(g) == Some(VictoryTarget::Domination))
     }
