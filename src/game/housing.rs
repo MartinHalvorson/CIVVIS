@@ -269,7 +269,7 @@ impl Game {
                     has_aqueduct = true;
                 }
                 specialty_districts += usize::from(self.rules.districts[district].specialty);
-                s.districts += self.district_housing(district, *position);
+                s.districts += self.district_housing_for_family(*district, family, *position);
                 if has_governor_roster && (family == names.neighborhood || family == names.aqueduct)
                 {
                     s.districts +=
@@ -386,18 +386,20 @@ impl Game {
                 }
             }
             if !city.pressure.is_empty() {
-                let has_shrine = self.city_has_active_building_family(city, names.shrine);
-                let has_temple = self.city_has_active_building_family(city, names.temple);
-                if has_shrine || has_temple {
-                    if let Some(religion) = self.city_religion(city) {
-                        if has_shrine {
-                            s.buildings +=
-                                self.religion_belief_effect(religion, names.shrine_housing);
-                        }
-                        if has_temple {
-                            s.buildings +=
-                                self.religion_belief_effect(religion, names.temple_housing);
-                        }
+                if let Some(religion) = self.city_religion(city) {
+                    let shrine_housing =
+                        self.religion_belief_effect(religion, names.shrine_housing);
+                    if shrine_housing != 0.0
+                        && self.city_has_active_building_family(city, names.shrine)
+                    {
+                        s.buildings += shrine_housing;
+                    }
+                    let temple_housing =
+                        self.religion_belief_effect(religion, names.temple_housing);
+                    if temple_housing != 0.0
+                        && self.city_has_active_building_family(city, names.temple)
+                    {
+                        s.buildings += temple_housing;
                     }
                 }
             }
