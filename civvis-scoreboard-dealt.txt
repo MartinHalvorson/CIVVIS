@@ -335,3 +335,6 @@ civvis-t12-20261215T190102Z -> domination c6 DIFFICULTY_IMMORTAL ai-plus
 civvis-t12-20261215T192423Z -> domination c6 DIFFICULTY_KING ai-plus
 civvis-t12-20261215T193740Z -> domination c6 DIFFICULTY_EMPEROR ai-plus
 civvis-t12-20261215T195601Z -> religious c6nd DIFFICULTY_DEITY ai-plus
+civvis-t12-20261215T200850Z -> science duel DIFFICULTY_PRINCE
+civvis-t11-20261215T202507Z -> domination c6ndr DIFFICULTY_IMMORTAL rhai
+civvis-t12-20261215T203510Z -> religious c6nd DIFFICULTY_DEITY rhai
