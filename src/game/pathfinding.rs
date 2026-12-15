@@ -177,11 +177,49 @@ impl Game {
     /// minimum. The returned step is still validated against the current
     /// turn by the caller's normal Move action.
     pub fn route_step(&self, uid: u32, to: Pos, stop_range: i32) -> Option<Pos> {
-        self.route_step_and_len(uid, to, stop_range)
+        self.route_step_and_len_with_unreachable(uid, to, stop_range, None)
+            .map(|(step, _)| step)
+    }
+
+    /// Like [`Self::route_step`], and when `stop_range == 0` caches the exact
+    /// reachable tile component if an A* search exhausts the open set without
+    /// reaching `to`. Callers probing many targets for the same unmoved unit
+    /// (patrol posts, exploration sweeps, naval approaches) then reject any
+    /// further target outside that component in O(1) without re-flooding.
+    pub(crate) fn route_step_with_unreachable(
+        &self,
+        uid: u32,
+        to: Pos,
+        stop_range: i32,
+        reachable_component: &mut Option<TileBits>,
+    ) -> Option<Pos> {
+        if stop_range <= 0 {
+            if let Some(component) = reachable_component.as_ref() {
+                if !self
+                    .map
+                    .tiles
+                    .index_of(to)
+                    .is_some_and(|index| component.contains(index))
+                {
+                    return None;
+                }
+            }
+        }
+        self.route_step_and_len_with_unreachable(uid, to, stop_range, Some(reachable_component))
             .map(|(step, _)| step)
     }
 
     fn route_step_and_len(&self, uid: u32, to: Pos, stop_range: i32) -> Option<(Pos, usize)> {
+        self.route_step_and_len_with_unreachable(uid, to, stop_range, None)
+    }
+
+    fn route_step_and_len_with_unreachable(
+        &self,
+        uid: u32,
+        to: Pos,
+        stop_range: i32,
+        reachable_component: Option<&mut Option<TileBits>>,
+    ) -> Option<(Pos, usize)> {
         let unit = self.units.get(&uid)?;
         let start = unit.pos;
         let range = stop_range.max(0);
@@ -314,6 +352,11 @@ impl Game {
         let map_tiles = self.map.tiles.values().as_slice();
         let city_slots = self.city_by_pos.slots().as_slice();
         let any_territory_denied = territory_access.iter().any(|&ok| !ok);
+        let (city_bits_fit, denied_city_bits, foreign_city_bits) = self.build_route_city_masks(
+            unit.owner,
+            territory_access.as_slice(),
+            any_territory_denied,
+        );
         // Every tile queued is measured against `to`. On a globe whose shared
         // table already holds the target's row, that is one read a tile; on a
         // planar cylinder map, hoist the width so the inner loop skips
@@ -376,6 +419,9 @@ impl Game {
                         index,
                         territory_access.as_slice(),
                         any_territory_denied,
+                        city_bits_fit,
+                        &denied_city_bits,
+                        &foreign_city_bits,
                         map_tiles,
                         city_slots,
                     );
@@ -412,7 +458,18 @@ impl Game {
                 scratch.astar_frontier.push(estimate, next_distance, index);
             }
         }
-        let mut cursor = goal?;
+        let Some(mut cursor) = goal else {
+            if range == 0 {
+                if let Some(slot) = reachable_component {
+                    let mut bits = TileBits::with_capacity(tile_count);
+                    for &index in &scratch.astar_touched {
+                        bits.insert(index);
+                    }
+                    *slot = Some(bits);
+                }
+            }
+            return None;
+        };
         scratch.path.push(map_tiles[cursor].pos);
         while cursor != start_index {
             let previous = scratch.parent[cursor];
@@ -585,6 +642,30 @@ impl Game {
     /// expand, and the position form found the unit, the tile and the city
     /// slot again by hash and by cell each time.
     #[inline]
+    fn build_route_city_masks(
+        &self,
+        owner: usize,
+        territory_access: &[bool],
+        any_territory_denied: bool,
+    ) -> (bool, [u64; 8], [u64; 8]) {
+        let mut denied_city_bits = [0u64; 8];
+        let mut foreign_city_bits = [0u64; 8];
+        for city in self.cities.values() {
+            let cid = city.id as usize;
+            if cid >= 512 {
+                return (false, [0u64; 8], [0u64; 8]);
+            }
+            if any_territory_denied && !territory_access[city.owner] {
+                denied_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+            }
+            if city.owner != owner {
+                foreign_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+            }
+        }
+        (true, denied_city_bits, foreign_city_bits)
+    }
+
+    #[inline]
     fn can_path_through_index(
         &self,
         owner: usize,
@@ -592,16 +673,21 @@ impl Game {
         territory_access: &[bool],
         city_slots: &[u32],
     ) -> bool {
+        let empty = [0u64; 8];
         self.can_path_through_index_fast(
             owner,
             index,
             territory_access,
             true,
+            false,
+            &empty,
+            &empty,
             self.map.tiles.values().as_slice(),
             city_slots,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[inline]
     fn can_path_through_index_fast(
         &self,
@@ -609,20 +695,36 @@ impl Game {
         index: usize,
         territory_access: &[bool],
         any_territory_denied: bool,
+        city_bits_fit: bool,
+        denied_city_bits: &[u64; 8],
+        foreign_city_bits: &[u64; 8],
         map_tiles: &[Tile],
         city_slots: &[u32],
     ) -> bool {
-        if any_territory_denied
-            && map_tiles[index]
-                .owner_city
-                .and_then(|city| self.cities.get(&city))
-                .is_some_and(|city| !territory_access[city.owner])
-        {
-            return false;
+        if any_territory_denied {
+            if let Some(cid) = map_tiles[index].owner_city {
+                let denied = if city_bits_fit {
+                    let c = cid as usize;
+                    c < 512 && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                } else {
+                    self.cities
+                        .get(&cid)
+                        .is_some_and(|city| !territory_access[city.owner])
+                };
+                if denied {
+                    return false;
+                }
+            }
         }
         let slot = city_slots.get(index);
         if pos_map::CityIndex::names_a_city(slot) {
-            self.cities[slot.unwrap()].owner == owner
+            let cid = *slot.unwrap();
+            if city_bits_fit {
+                let c = cid as usize;
+                c < 512 && (foreign_city_bits[c >> 6] & (1u64 << (c & 63))) == 0
+            } else {
+                self.cities[&cid].owner == owner
+            }
         } else {
             true
         }
@@ -877,7 +979,7 @@ impl Game {
         O: MovementFloodOutput<V>,
     {
         let map_tiles = self.map.tiles.values().as_slice();
-        self.relax_movement_indexed_core(
+        self.relax_movement_indexed_core::<V, P, _, O, false>(
             uid,
             start,
             moves,
@@ -887,7 +989,7 @@ impl Game {
         );
     }
 
-    fn relax_movement_indexed_core<V, P, R, O>(
+    fn relax_movement_indexed_core<V, P, R, O, const MAX_FIRST: bool>(
         &self,
         uid: u32,
         start: Pos,
@@ -928,7 +1030,11 @@ impl Game {
             }
             scratch.movement_touched.clear();
         }
-        scratch.movement_frontier.clear();
+        if MAX_FIRST {
+            scratch.movement_heap.clear();
+        } else {
+            scratch.movement_frontier.clear();
+        }
         let start_index =
             self.map.tiles.index_of(start).unwrap_or_else(|| {
                 panic!("movement flood started outside the world map at {start:?}")
@@ -936,17 +1042,38 @@ impl Game {
         scratch.movement_score[start_index] = moves;
         scratch.movement_touched.push(start_index);
         if moves > 0.0 {
-            scratch.movement_frontier.push(start_index);
+            if MAX_FIRST {
+                scratch.movement_heap.push((moves.to_bits(), start_index));
+            } else {
+                scratch.movement_frontier.push(start_index);
+            }
         }
         let map_tiles = self.map.tiles.values().as_slice();
-        while let Some(cur_index) = scratch.movement_frontier.pop() {
-            let rem = scratch.movement_score[cur_index];
-            // A tile improved twice can sit on the LIFO stack twice; once it
-            // has been expanded at `rem`, any older duplicate entry pops with
-            // the same score and cannot improve any neighbor.
-            if scratch.movement_expanded[cur_index] >= rem {
-                continue;
-            }
+        loop {
+            let (cur_index, rem) = if MAX_FIRST {
+                let Some((rem_bits, cur_index)) = scratch.movement_heap.pop() else {
+                    break;
+                };
+                let rem = f64::from_bits(rem_bits);
+                if rem < scratch.movement_score[cur_index]
+                    || scratch.movement_expanded[cur_index] >= rem
+                {
+                    continue;
+                }
+                (cur_index, rem)
+            } else {
+                let Some(cur_index) = scratch.movement_frontier.pop() else {
+                    break;
+                };
+                let rem = scratch.movement_score[cur_index];
+                // A tile improved twice can sit on the LIFO stack twice; once it
+                // has been expanded at `rem`, any older duplicate entry pops with
+                // the same score and cannot improve any neighbor.
+                if scratch.movement_expanded[cur_index] >= rem {
+                    continue;
+                }
+                (cur_index, rem)
+            };
             scratch.movement_expanded[cur_index] = rem;
             let cur_tile = &map_tiles[cur_index];
             debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
@@ -1037,7 +1164,11 @@ impl Game {
                     scratch.movement_score[index] = score;
                     record_parent_index(index, cur_index);
                     if score > 0.0 && !arrival.stopped() {
-                        scratch.movement_frontier.push(index);
+                        if MAX_FIRST {
+                            scratch.movement_heap.push((score.to_bits(), index));
+                        } else {
+                            scratch.movement_frontier.push(index);
+                        }
                     }
                 }
             }
@@ -1141,7 +1272,7 @@ impl Game {
         }
         let cur_gen = flat.gen;
         let _memo = self.query_memo();
-        self.relax_movement_indexed_core::<f64, _, _, _>(
+        self.relax_movement_indexed_core::<f64, _, _, _, false>(
             uid,
             start,
             moves,
@@ -2448,6 +2579,8 @@ impl Game {
         let owner = self.units[&uid].owner;
         let city_slots = self.city_by_pos.slots().as_slice();
         let any_territory_denied = territory_access.iter().any(|&ok| !ok);
+        let (city_bits_fit, denied_city_bits, foreign_city_bits) =
+            self.build_route_city_masks(owner, territory_access, any_territory_denied);
         let distance = Arc::make_mut(&mut field.distance);
         let frontier = &mut field.frontier;
         while !frontier.is_empty() {
@@ -2466,6 +2599,9 @@ impl Game {
                         index,
                         territory_access,
                         any_territory_denied,
+                        city_bits_fit,
+                        &denied_city_bits,
+                        &foreign_city_bits,
                         map_tiles,
                         city_slots,
                     );
@@ -2517,7 +2653,11 @@ impl Game {
             return;
         }
         let _memo = self.query_memo();
-        self.relax_movement_indexed_into(
+        // `flow_past_into` never records parents and every consumer sorts or
+        // unions the reached set, so Dijkstra max-remaining-movement order
+        // produces identical scores while expanding each reached tile at most
+        // once.
+        self.relax_movement_indexed_core::<f64, _, _, _, true>(
             uid,
             start,
             moves,

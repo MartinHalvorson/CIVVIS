@@ -1025,9 +1025,18 @@ impl Game {
         (mask, worship)
     }
 
+    #[cfg(test)]
     pub(super) fn envoy_yields(&self, pid: usize, city: &City) -> Yields {
+        self.envoy_yields_with_palace(pid, city, self.city_has_palace(city))
+    }
+
+    pub(super) fn envoy_yields_with_palace(
+        &self,
+        pid: usize,
+        city: &City,
+        has_palace: bool,
+    ) -> Yields {
         let mut yields = Yields::default();
-        let has_palace = self.city_has_palace(city);
         if !has_palace && city.buildings.is_empty() {
             return yields;
         }

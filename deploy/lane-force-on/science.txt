@@ -8,13 +8,21 @@
 #   conflicts with `deploy/live-force-on.txt`). Strictly out-of-sample over 96
 #   fresh paired calibrated seeds (64 Deity + 32 Immortal): +14/-7 = +7
 #   (+7.3 pp, 0 elim regression; Deity 20/64 -> 23/64, Immortal 21/32 -> 25/32).
+# - 2026-12-15 wave 2: added `aqueduct-claims-the-capped-queue` and
+#   `chop-feeds-the-long-build` (zero family conflicts with `live-force-on.txt`,
+#   which already pairs `chop-spares-the-worked-tile`). Strictly out-of-sample
+#   over 576 fresh paired calibrated seeds: 384 Deity Science across 3
+#   independent 128-seed splits (41->47, 41->47, 39->44; combined 121/384 ->
+#   138/384, +4.4 pp, +33/-16, McNemar p=0.0213, elims 6->6) + 192 Immortal
+#   Science (135/192 -> 136/192, +0.5 pp, elims 0->0).
 #
 # Drops `campus-claims-the-free-slot-2` (P(>0)=1.0%, -0.87pp, hurt Science in
 # 2026-12-13 Elo study) and arms the Space Race / power-grid / research ladder
 # genes specifically on Science seats so Culture and Domination seats do not
 # pay their off-lane cost.
 
-# Science pace, research ladder, and allies.
+# Science pace, research ladder, growth, and allies.
+aqueduct-claims-the-capped-queue
 science-gold-buys-the-library
 science-heads-keep-their-queue
 science-ladder-reads-the-clock
@@ -39,6 +47,7 @@ revealed-launch-tech-takes-the-slot
 embassy-finds-the-capital-2
 
 # Spaceport, chops, space-race projects, Great People, and launch trade.
+chop-feeds-the-long-build
 chop-feeds-the-space-race
 first-pad-in-the-forge
 launch-pad-holds-its-queue

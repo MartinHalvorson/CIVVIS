@@ -2292,6 +2292,9 @@ pub struct QueryCache {
     /// over three hundred tiles asked the same questions three hundred times.
     /// The answers are computed once per unit per memo scope instead.
     movement: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, MovementProfile>>>,
+    /// Per-player pre-filtered unlocked & owned builder-buildable improvements
+    /// split by water/land, shared across tile scans within a `QueryMemo`.
+    builder_candidates: std::cell::RefCell<Option<BuilderCandidatesByPlayer>>,
     /// `Game::threat_reach` per unit, kept across scopes while nothing it
     /// reads has changed. See [`ThreatReaches`].
     threat_reaches: std::cell::RefCell<ThreatReaches>,
@@ -2482,6 +2485,10 @@ pub struct QueryCache {
     /// Bitset marking tile indices adjacent to any feature with `adjacent_yields`
     /// or any `nazca_line` improvement, keyed by `(epoch, write_chain, tile_count, rules)`.
     adj_yield_neighbors: std::cell::RefCell<Option<Arc<city::AdjYieldNeighborMask>>>,
+    /// Per-owner cached city `(science, culture)` rates for authoritative
+    /// `player_decision_view_inner` readbacks, kept across turns while nothing
+    /// affecting that owner's cities has changed. Starts empty on clone.
+    pub(in crate::game) public_city_rates: std::cell::RefCell<player_view::PublicCityRatesCache>,
 }
 
 /// What one read-only sweep asked a seat's policy deck — see
@@ -2657,6 +2664,24 @@ impl QueryCache {
         }
     }
 
+    /// Finish an own-city local tile action (`Improve`, `RepairImprovement`,
+    /// `BuyPlot`, `BuildRailroad`) after proving every written tile leaves
+    /// every other player's city yields untouched: drop `own_yields` and
+    /// advance `rival_yields_epoch` from `epoch_before` to `map_epoch`.
+    fn finish_local_tile_action(&self, epoch_before: u64, map_epoch: u64) {
+        self.acting.set(self.acting.get().saturating_sub(1));
+        if !self.keeps_rival_yields.get() {
+            return;
+        }
+        self.own_yields.borrow_mut().clear();
+        if self.rival_yields_epoch.get() == epoch_before {
+            self.rival_yields_epoch.set(map_epoch);
+        } else if self.rival_yields_epoch.get() != map_epoch {
+            self.rival_yields.borrow_mut().clear();
+            self.rival_yields_epoch.set(map_epoch);
+        }
+    }
+
     /// Finish a non-wrapping `Action::EndTurn` when nothing visible to other
     /// seats' city yields changed during `begin_turn(next)`: drop `next`'s
     /// cities (just ticked), promote `ending`'s still-valid `own_yields` into
@@ -2666,17 +2691,21 @@ impl QueryCache {
         next: usize,
         cities: &city_roster::Cities,
         ending_own_stamp: u64,
+        epoch_before: u64,
         map_epoch: u64,
     ) {
         self.acting.set(self.acting.get().saturating_sub(1));
         if !self.keeps_rival_yields.get() {
             return;
         }
-        if self.rival_yields_epoch.get() != map_epoch {
+        if self.rival_yields_epoch.get() != epoch_before {
             self.own_yields.borrow_mut().clear();
             self.rival_yields.borrow_mut().clear();
             self.rival_yields_epoch.set(map_epoch);
             return;
+        }
+        if map_epoch != epoch_before {
+            self.rival_yields_epoch.set(map_epoch);
         }
         let mut rival = self.rival_yields.borrow_mut();
         rival
@@ -2725,6 +2754,9 @@ type AirPatrols = Arc<Vec<(usize, Pos)>>;
 /// `true` at `Name::id` for improvements that grant passage — see
 /// `Game::passage_improvements`.
 type PassageTable = Arc<Vec<bool>>;
+/// Per-`(pid, water)` pre-filtered builder improvements — see
+/// `Game::builder_improvement_candidates`.
+type BuilderCandidatesByPlayer = crate::fast_map::FastMap<(usize, bool), Arc<Vec<(Name, usize)>>>;
 
 /// What a movement flood asks about one unit and gets the same answer for at
 /// every tile it considers — see [`Game::step_terms`], [`Game::move_terms`]
@@ -2760,6 +2792,8 @@ struct StepTerms {
     hills_move_cost: f64,
     /// `promotion_effect(unit, crate::name!("amphibious"))`.
     amphibious: f64,
+    /// `has_ability(unit.owner, "knarr")`.
+    has_knarr: bool,
 }
 
 /// The terms of `Game::unit_base_max_moves_at` that do not read the tile.
@@ -2817,6 +2851,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.air_patrols.borrow_mut() = None;
             *self.game.query_memo.passage_improvements.borrow_mut() = None;
             *self.game.query_memo.movement.borrow_mut() = None;
+            *self.game.query_memo.builder_candidates.borrow_mut() = None;
             *self.game.query_memo.amenities.borrow_mut() = None;
             *self.game.query_memo.housing.borrow_mut() = None;
             *self.game.query_memo.purchase_price.borrow_mut() = None;
@@ -3316,6 +3351,10 @@ struct RouteScratch {
     /// and LIFO visitation order while replacing tree descent with array
     /// reads. `movement_touched` is the only part reset between floods.
     movement_frontier: Vec<usize>,
+    /// Max-remaining-movement frontier `(rem.to_bits(), tile_index)` for
+    /// non-parent-recording floods (`flow_past_into`), guaranteeing each
+    /// reached tile is expanded at most once.
+    movement_heap: std::collections::BinaryHeap<(u64, usize)>,
     movement_touched: Vec<usize>,
     /// Negative infinity until reached. A spent arrival has a real score
     /// of zero, and may still get a better route later in the same flood.
@@ -3503,7 +3542,7 @@ impl Players {
     /// Per-seat non-sight write epoch: only changes when `index` itself is
     /// mutably accessed outside [`Self::sight_mut`].
     #[inline]
-    fn seat_epoch(&self, index: usize) -> Option<u64> {
+    pub(in crate::game) fn seat_epoch(&self, index: usize) -> Option<u64> {
         self.0.get(index).map(|(_, epoch)| *epoch)
     }
 }
@@ -3900,6 +3939,7 @@ pub struct Units(
     std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
     u64,
     std::cell::Cell<Option<(usize, u64)>>,
+    std::cell::Cell<Option<(usize, u64)>>,
 );
 
 impl Clone for Units {
@@ -3915,6 +3955,7 @@ impl Clone for Units {
             std::cell::RefCell::new(self.5.borrow().clone()),
             self.6,
             std::cell::Cell::new(self.7.get()),
+            std::cell::Cell::new(self.8.get()),
         )
     }
 }
@@ -3931,6 +3972,7 @@ impl Units {
             std::cell::RefCell::new(None),
             0,
             std::cell::Cell::new(None),
+            std::cell::Cell::new(None),
         )
     }
 
@@ -3943,6 +3985,7 @@ impl Units {
         *self.5.get_mut() = None;
         self.6 = self.6.wrapping_add(1);
         self.7.set(None);
+        self.8.set(None);
     }
 
     #[inline]
@@ -4005,6 +4048,7 @@ impl Units {
         }
         if owner_changed || unit.kind != old_sight.0 {
             self.7.set(None);
+            self.8.set(None);
         }
         let patrol_changed = (unit.air_patrol, unit.air_patrol_pos) != old_patrol;
         if patrol_changed {
@@ -4075,6 +4119,36 @@ impl Units {
             }
         }
         self.7.set(Some((rules_addr, mask)));
+        mask
+    }
+
+    /// Bitmask of owners holding at least one unit with a positive
+    /// `adjacent_combat_bonus` (bits 0..63 for owners 0..63, bit 63 set if any
+    /// owner >= 63 holds one). Cached until unit roster/owner/kind changes.
+    #[inline]
+    pub(super) fn adj_combat_owners_mask(&self, rules: &Rules, adj_combat: &[f64]) -> u64 {
+        let rules_addr = std::ptr::from_ref(rules) as usize;
+        if let Some((cached_addr, mask)) = self.8.get() {
+            if cached_addr == rules_addr {
+                return mask;
+            }
+        }
+        let mut mask = 0u64;
+        for unit in self.0.values() {
+            if adj_combat
+                .get(unit.kind.id() as usize)
+                .copied()
+                .unwrap_or(0.0)
+                > 0.0
+            {
+                if unit.owner < 63 {
+                    mask |= 1u64 << unit.owner;
+                } else {
+                    mask |= 1u64 << 63;
+                }
+            }
+        }
+        self.8.set(Some((rules_addr, mask)));
         mask
     }
 
@@ -4164,6 +4238,7 @@ impl Units {
         *self.5.get_mut() = None;
         self.6 = self.6.wrapping_add(1);
         self.7.set(None);
+        self.8.set(None);
         let prev = Arc::make_mut(&mut self.0)
             .insert(id, Arc::new(unit))
             .map(arc_into_unit);
@@ -4181,6 +4256,7 @@ impl Units {
         *self.5.get_mut() = None;
         self.6 = self.6.wrapping_add(1);
         self.7.set(None);
+        self.8.set(None);
         let prev = Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit);
         if prev.as_ref().is_some_and(|u| u.air_patrol) {
             self.4 = self.4.wrapping_add(1);
@@ -4345,6 +4421,7 @@ impl FromIterator<(u32, Unit)> for Units {
             0,
             std::cell::RefCell::new(None),
             0,
+            std::cell::Cell::new(None),
             std::cell::Cell::new(None),
         )
     }
@@ -4556,6 +4633,14 @@ mod city_roster {
         wonder_owners: std::cell::Cell<Option<u64>>,
         /// Per-owner ascending city-id lists, cleared alongside `invalidate()`.
         ids_by_owner: std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
+        /// Per-owner Palace city id (the owner's original capital if still
+        /// held, else their lowest owned city id), cleared alongside
+        /// `invalidate()`.
+        palace_by_owner: std::cell::RefCell<Option<Arc<Vec<Option<u32>>>>>,
+        /// Dense `cid -> owner` lookup (`u16::MAX` when absent) cached until
+        /// `invalidate()`; inner `None` indicates sparse/large city IDs or
+        /// owners requiring fallback to `self.map.get(&cid)`.
+        owner_by_id: std::cell::RefCell<Option<Option<Arc<Vec<u16>>>>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4575,26 +4660,128 @@ mod city_roster {
             *self.locations.get_mut() = None;
             *self.wonder_owners.get_mut() = None;
             *self.ids_by_owner.get_mut() = None;
+            *self.palace_by_owner.get_mut() = None;
+            *self.owner_by_id.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
+        }
+
+        /// Dense `cid -> owner` table (`u16::MAX` when absent), cached until
+        /// `invalidate()`, or `None` if any city id >= 2048 or owner >= u16::MAX.
+        #[inline]
+        pub(super) fn dense_owners(&self) -> Option<Arc<Vec<u16>>> {
+            if let Some(cached) = self.owner_by_id.borrow().as_ref() {
+                return cached.clone();
+            }
+            const MAX_DENSE_CITY_ID: usize = 2048;
+            let mut max_id = 0usize;
+            let mut dense_ok = true;
+            for city in self.map.values() {
+                let id = city.id as usize;
+                if id >= MAX_DENSE_CITY_ID || city.owner >= u16::MAX as usize {
+                    dense_ok = false;
+                    break;
+                }
+                if id >= max_id {
+                    max_id = id + 1;
+                }
+            }
+            let built = dense_ok.then(|| {
+                let mut table = vec![u16::MAX; max_id];
+                for city in self.map.values() {
+                    table[city.id as usize] = city.owner as u16;
+                }
+                Arc::new(table)
+            });
+            *self.owner_by_id.borrow_mut() = Some(built.clone());
+            built
+        }
+
+        /// Fast city owner lookup using the cached dense table when available.
+        #[inline]
+        pub(super) fn owner_of(&self, cid: u32) -> Option<usize> {
+            if let Some(cached) = self.owner_by_id.borrow().as_ref() {
+                return match cached.as_deref() {
+                    Some(table) => table
+                        .get(cid as usize)
+                        .copied()
+                        .filter(|&o| o != u16::MAX)
+                        .map(usize::from),
+                    None => self.map.get(&cid).map(|c| c.owner),
+                };
+            }
+            match self.dense_owners().as_deref() {
+                Some(table) => table
+                    .get(cid as usize)
+                    .copied()
+                    .filter(|&o| o != u16::MAX)
+                    .map(usize::from),
+                None => self.map.get(&cid).map(|c| c.owner),
+            }
+        }
+
+        /// The Palace city id for `pid` (original capital if held by `pid`,
+        /// else lowest owned city id), cached until the city roster mutates.
+        #[inline]
+        pub(super) fn palace_city_id(&self, pid: usize) -> Option<u32> {
+            if let Some(cached) = self.palace_by_owner.borrow().as_ref() {
+                return cached.get(pid).copied().flatten();
+            }
+            let mut entries: Vec<Option<(bool, u32)>> = Vec::new();
+            for city in self.map.values() {
+                if city.owner >= entries.len() {
+                    entries.resize(city.owner + 1, None);
+                }
+                let is_orig_cap = city.original_owner == city.owner && city.is_capital;
+                match entries[city.owner] {
+                    Some((true, _)) => {}
+                    Some((false, cur)) => {
+                        if is_orig_cap {
+                            entries[city.owner] = Some((true, city.id));
+                        } else if city.id < cur {
+                            entries[city.owner] = Some((false, city.id));
+                        }
+                    }
+                    None => {
+                        entries[city.owner] = Some((is_orig_cap, city.id));
+                    }
+                }
+            }
+            let built: Arc<Vec<Option<u32>>> =
+                Arc::new(entries.into_iter().map(|e| e.map(|(_, id)| id)).collect());
+            let out = built.get(pid).copied().flatten();
+            *self.palace_by_owner.borrow_mut() = Some(built);
+            out
         }
 
         /// Ascending city ids owned by `pid`, cached on the roster until any
         /// mutable access invalidates it.
         #[inline]
         pub(super) fn ids_for_owner(&self, pid: usize) -> Vec<u32> {
-            if let Some(by_owner) = self.ids_by_owner.borrow().as_deref() {
-                return by_owner.get(pid).cloned().unwrap_or_default();
-            }
-            let mut by_owner: Vec<Vec<u32>> = Vec::new();
-            for city in self.map.values() {
-                if city.owner >= by_owner.len() {
-                    by_owner.resize_with(city.owner + 1, Vec::new);
+            self.with_ids_for_owner(pid, <[u32]>::to_vec)
+        }
+
+        /// Borrow the cached ascending city ids owned by `pid` without copying
+        /// into a fresh `Vec`. Releases the internal borrow before invoking `f`.
+        #[inline]
+        pub(super) fn with_ids_for_owner<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
+            let cached = self.ids_by_owner.borrow().as_ref().map(Arc::clone);
+            let arc = match cached {
+                Some(arc) => arc,
+                None => {
+                    let mut by_owner: Vec<Vec<u32>> = Vec::new();
+                    for city in self.map.values() {
+                        if city.owner >= by_owner.len() {
+                            by_owner.resize_with(city.owner + 1, Vec::new);
+                        }
+                        by_owner[city.owner].push(city.id);
+                    }
+                    let built = Arc::new(by_owner);
+                    *self.ids_by_owner.borrow_mut() = Some(Arc::clone(&built));
+                    built
                 }
-                by_owner[city.owner].push(city.id);
-            }
-            let out = by_owner.get(pid).cloned().unwrap_or_default();
-            *self.ids_by_owner.borrow_mut() = Some(Arc::new(by_owner));
-            out
+            };
+            let slice = arc.get(pid).map(Vec::as_slice).unwrap_or(&[]);
+            f(slice)
         }
 
         /// See the `generation` field doc: a cheap "did any city change"
@@ -4751,6 +4938,8 @@ mod city_roster {
                 locations: std::cell::Cell::new(self.locations.get()),
                 wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
                 ids_by_owner: std::cell::RefCell::new(self.ids_by_owner.borrow().clone()),
+                palace_by_owner: std::cell::RefCell::new(self.palace_by_owner.borrow().clone()),
+                owner_by_id: std::cell::RefCell::new(self.owner_by_id.borrow().clone()),
                 generation: self.generation,
             }
         }
@@ -4784,6 +4973,8 @@ mod city_roster {
                 locations: std::cell::Cell::new(None),
                 wonder_owners: std::cell::Cell::new(None),
                 ids_by_owner: std::cell::RefCell::new(None),
+                palace_by_owner: std::cell::RefCell::new(None),
+                owner_by_id: std::cell::RefCell::new(None),
                 generation: 0,
             }
         }

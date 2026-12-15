@@ -110,11 +110,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from hotseat_rating_profiles import named_profiles
+TOOLS = Path(__file__).resolve().parent
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+from hotseat_rating_profiles import named_profiles  # noqa: E402
 
 PYINSTALLER = "6.22.3"  # 2026-09-12
-REPO = Path(__file__).resolve().parent.parent
-TOOLS = REPO / "tools"
+REPO = TOOLS.parent
 MOD = TOOLS / "civ6_control" / "mod"
 APP = TOOLS / "civvis_hotseat_app.py"
 FIXTURE = TOOLS / "fixtures" / "hotseat_selfcheck_events.jsonl"
@@ -207,7 +210,7 @@ def git_revision() -> str:
         head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True,
                               text=True, timeout=30).stdout.strip()
         dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "--",
-                                "tools", "docs/CIV6_HOTSEAT_RELEASE.md"],
+                                "tools", "src", "deploy", "data", "docs/CIV6_HOTSEAT_RELEASE.md"],
                                capture_output=True, text=True, timeout=30).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return "unknown"
@@ -295,7 +298,8 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
         program("exe", NAME, False, None)
         lines.append(f"coll = COLLECT(exe, a.binaries, a.datas, name={NAME!r})")
         plist = {"CFBundleDisplayName": WINDOW_NAME, "CFBundleName": WINDOW_NAME,
-                 "CFBundleShortVersionString": version, "NSHighResolutionCapable": True,
+                 "CFBundleShortVersionString": version, "CFBundleVersion": version,
+                 "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
                  "LSApplicationCategoryType": "public.app-category.strategy-games"}
         lines.append(f"app = BUNDLE(coll, name={WINDOW_NAME + '.app'!r}, "
                      f"icon={str(ICONS / 'civvis.icns')!r}, bundle_identifier={BUNDLE_ID!r}, "
@@ -349,15 +353,39 @@ def codesign_command(identity: str, target: Path, entitlements: Path | None = No
     return command + ["--sign", identity, str(target)]
 
 
+def nested_bundles(player: Path) -> list[Path]:
+    """Nested `.framework`, `.app`, `.xpc`, or `.plugin` bundles inside `player`,
+    deepest first, to be signed after their Mach-O files and before `player`."""
+    suffixes = {".framework", ".app", ".xpc", ".plugin"}
+    found = [path for path in player.rglob("*")
+             if path.is_dir() and not path.is_symlink() and path.suffix in suffixes]
+    return sorted(found, key=lambda path: (-len(path.parts), str(path)))
+
+
 def sign_macos(player: Path, identity: str, entitlements: Path, run=subprocess.run) -> int:
-    """Sign the application for the notary service: every Mach-O file by itself
-    (those under Resources are not code to `--deep`, and the decider is one of
-    them on some layouts), then the bundle over them, then ask `codesign` to
-    check the whole. Returns how many files were signed."""
+    """Sign the application inside-out (Apple TN3127, no deprecated `--deep` signing):
+    every Mach-O file deepest-first, then any nested bundles, then the outer `.app`
+    with its entitlements, then verify the whole with `codesign --verify --deep --strict`.
+    Returns how many Mach-O files were signed."""
     files = macho_files(player)
     for path in files:
         run(codesign_command(identity, path), check=True)
-    run(codesign_command(identity, player, entitlements, deep=True), check=True)
+    for bundle in nested_bundles(player):
+        run(codesign_command(identity, bundle), check=True)
+    run(codesign_command(identity, player, entitlements, deep=False), check=True)
+    run(["codesign", "--verify", "--deep", "--strict", str(player)], check=True)
+    return len(files)
+
+
+def sign_macos_adhoc(player: Path, run=subprocess.run) -> int:
+    """Re-seal an unsigned macOS `.app` inside-out after adding resources (e.g. README.md),
+    avoiding deprecated `codesign --deep` signing."""
+    files = macho_files(player)
+    for path in files:
+        run(["codesign", "--force", "--sign", "-", str(path)], check=True)
+    for bundle in nested_bundles(player):
+        run(["codesign", "--force", "--sign", "-", str(bundle)], check=True)
+    run(["codesign", "--force", "--sign", "-", str(player)], check=True)
     run(["codesign", "--verify", "--deep", "--strict", str(player)], check=True)
     return len(files)
 
@@ -406,12 +434,19 @@ def notarize(archive: Path, player: Path, credentials: list[str], run=subprocess
     return submission
 
 
-def sign_command_for(template: str, target: Path) -> str:
+def sign_command_for(template: str, target: Path, *, windows: bool | None = None) -> str:
     """The publisher's signing command for one file: `{file}` is the path,
     quoted for the shell the command runs in."""
     if "{file}" not in template:
         raise SystemExit("--sign-command must name the file to sign as {file}")
-    quoted = subprocess.list2cmdline([str(target)]) if os.name == "nt" else shlex.quote(str(target))
+    on_win = (os.name == "nt") if windows is None else windows
+    raw = str(target)
+    if on_win:
+        if '"' in raw:
+            raise SystemExit(f"Windows signing path must not contain quotes: {raw!r}")
+        quoted = f'"{raw}"'
+    else:
+        quoted = shlex.quote(raw)
     return template.replace("{file}", quoted)
 
 
@@ -488,9 +523,8 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
                   f"runtime, entitlements {list(entitlements) or 'none'}", flush=True)
         else:
             # The guide was added after PyInstaller sealed the bundle: seal it
-            # again (ad hoc, as PyInstaller does, when no identity is given).
-            subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(player)],
-                           check=True)
+            # again inside-out (ad hoc, no deprecated --deep signing).
+            sign_macos_adhoc(player)
     else:
         shutil.copy2(GUIDE, player / "README.md")
         if sign_command and sys.platform == "win32":

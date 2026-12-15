@@ -269,7 +269,7 @@ impl Game {
                     has_aqueduct = true;
                 }
                 specialty_districts += usize::from(self.rules.districts[district].specialty);
-                s.districts += self.district_housing(district, *position);
+                s.districts += self.district_housing_for_family(*district, family, *position);
                 if has_governor_roster && (family == names.neighborhood || family == names.aqueduct)
                 {
                     s.districts +=
@@ -281,13 +281,22 @@ impl Game {
         if self.city_has_palace(city) {
             s.buildings += self.rules.buildings[names.palace].housing;
         }
-        // The owner's civics, read once via the fast bitset rather than at every improved plot.
-        let colonialism = self.has_civic(owner, names.colonialism);
-        let cultural_heritage = self.has_civic(owner, names.cultural_heritage);
-        let civil_service = self.has_civic(owner, names.civil_service);
-        let civil_engineering = self.has_civic(owner, names.civil_engineering);
+        // The owner's civics, read once via a single bitset snapshot rather than
+        // four separate bitset derivations.
+        let tech_civic_bits = self.player_tech_civic_bits(owner);
+        let colonialism = self.has_civic_with_bits(owner, tech_civic_bits, names.colonialism);
+        let cultural_heritage =
+            self.has_civic_with_bits(owner, tech_civic_bits, names.cultural_heritage);
+        let civil_service = self.has_civic_with_bits(owner, tech_civic_bits, names.civil_service);
+        let civil_engineering =
+            self.has_civic_with_bits(owner, tech_civic_bits, names.civil_engineering);
         let any_improvement_civic =
             colonialism || cultural_heritage || civil_service || civil_engineering;
+        let flat_cylinder_width = (self.map.sphere().is_none()
+            && self.map.topology == crate::world::Topology::Cylinder)
+            .then_some(self.map.width);
+        let flat_rectangle =
+            self.map.sphere().is_none() && self.map.topology == crate::world::Topology::Rectangle;
         super::amenities::with_amenity_rule_tables(&self.rules, |tables| {
             let imp_housing = &tables.improvement_housing;
             let imp_civic = &tables.improvement_housing_civic;
@@ -300,7 +309,14 @@ impl Game {
                 let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
                     continue;
                 };
-                if self.wdist_capped(city.pos, *pos, 3) > 3 {
+                let dist = if let Some(width) = flat_cylinder_width {
+                    crate::hex::wdistance(city.pos, *pos, width)
+                } else if flat_rectangle {
+                    crate::hex::distance(city.pos, *pos)
+                } else {
+                    self.wdist_capped(city.pos, *pos, 3)
+                };
+                if dist > 3 {
                     continue;
                 }
                 let iid = improvement.id() as usize;
@@ -386,18 +402,20 @@ impl Game {
                 }
             }
             if !city.pressure.is_empty() {
-                let has_shrine = self.city_has_active_building_family(city, names.shrine);
-                let has_temple = self.city_has_active_building_family(city, names.temple);
-                if has_shrine || has_temple {
-                    if let Some(religion) = self.city_religion(city) {
-                        if has_shrine {
-                            s.buildings +=
-                                self.religion_belief_effect(religion, names.shrine_housing);
-                        }
-                        if has_temple {
-                            s.buildings +=
-                                self.religion_belief_effect(religion, names.temple_housing);
-                        }
+                if let Some(religion) = self.city_religion(city) {
+                    let shrine_housing =
+                        self.religion_belief_effect(religion, names.shrine_housing);
+                    if shrine_housing != 0.0
+                        && self.city_has_active_building_family(city, names.shrine)
+                    {
+                        s.buildings += shrine_housing;
+                    }
+                    let temple_housing =
+                        self.religion_belief_effect(religion, names.temple_housing);
+                    if temple_housing != 0.0
+                        && self.city_has_active_building_family(city, names.temple)
+                    {
+                        s.buildings += temple_housing;
                     }
                 }
             }

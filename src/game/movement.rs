@@ -163,7 +163,7 @@ impl MovementTables {
     }
 
     #[inline]
-    pub(super) fn is_water(&self, tile: &Tile) -> bool {
+    pub(crate) fn is_water(&self, tile: &Tile) -> bool {
         (self
             .terrain_flags
             .get(tile.terrain.id() as usize)
@@ -174,7 +174,18 @@ impl MovementTables {
     }
 
     #[inline]
-    fn move_cost(&self, rules: &crate::rules::Rules, t: &Tile) -> f64 {
+    pub(crate) fn is_unknown(&self, tile: &Tile) -> bool {
+        (self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0)
+            & MOV_T_UNKNOWN)
+            != 0
+    }
+
+    #[inline]
+    pub(crate) fn move_cost(&self, rules: &crate::rules::Rules, t: &Tile) -> f64 {
         let tid = t.terrain.id() as usize;
         let mut c = if tid < self.terrain_move_cost.len() {
             self.terrain_move_cost[tid]
@@ -552,6 +563,34 @@ impl Game {
         })
     }
 
+    /// Precomputed movement/traversal rule tables for this game's ruleset.
+    #[inline]
+    pub(crate) fn movement_tables(&self) -> &MovementTables {
+        movement_tables(&self.rules)
+    }
+
+    /// City id standing on `index` in `self.map.tiles`, if any.
+    #[inline]
+    pub(crate) fn city_id_at_index(&self, index: usize) -> Option<u32> {
+        self.city_by_pos.get_index(index)
+    }
+
+    /// Indexed equivalent of [`Self::class_can_enter`] for floods that already
+    /// hold `(index, tile)` in `self.map.tiles` and `tables`.
+    #[inline]
+    pub(crate) fn class_can_enter_index(
+        &self,
+        tables: &MovementTables,
+        class: TraversalClass,
+        index: usize,
+        tile: &Tile,
+    ) -> bool {
+        let city_slots = self.city_by_pos.slots().as_slice();
+        tables.class_can_traverse_with_city(Some(self), class, tile, || {
+            pos_map::CityIndex::names_a_city(city_slots.get(index))
+        })
+    }
+
     /// The tile half of [`Game::unit_can_traverse`]: whether a unit moving
     /// as `class` could stand on `pos`. Delegating to the class predicate
     /// keeps this answer and the cached connectivity regions incapable of
@@ -677,6 +716,7 @@ impl Game {
             woods_move_cost: self.unit_effect(unit, "woods_move_cost"),
             hills_move_cost: self.unit_effect(unit, "hills_move_cost"),
             amphibious: self.promotion_effect(unit, names.amphibious),
+            has_knarr: self.has_ability(unit.owner, "knarr"),
         };
         if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
             memo.entry(unit.id).or_default().step = Some(terms);
@@ -893,7 +933,7 @@ impl Game {
     #[inline]
     pub(super) fn price_step_with_tables(
         &self,
-        unit: &Unit,
+        _unit: &Unit,
         terms: &StepTerms,
         tables: &MovementTables,
         source: StepPosition<'_>,
@@ -964,7 +1004,7 @@ impl Game {
         let changes_embarkation = source.embarked != destination.embarked;
         if changes_embarkation
             && terms.amphibious <= 0.0
-            && !self.has_ability(unit.owner, "knarr")
+            && !terms.has_knarr
             && !self.embarkation_facility_at(from)
             && !self.embarkation_facility_at(to)
         {
@@ -1623,11 +1663,22 @@ impl Game {
         let check_closed_borders = !self.closed_borders.is_empty()
             && unit.is_some_and(|u| !self.unit_ignores_closed_borders(u));
         let city_slots = self.city_by_pos.slots().as_slice();
+        let city_owners = self.cities.dense_owners();
         let has_great_person_plots = !self.great_person_plots.is_empty();
         let uflags = unit.map_or(0, |u| tables.unit_flags(u.kind));
         let unit_is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
         let unit_is_military = (uflags & MOV_U_MILITARY) != 0;
         move |_from_index, to_index, from_tile, to_tile| {
+            let owner_of = |cid: u32| -> Option<usize> {
+                match city_owners.as_deref() {
+                    Some(table) => table
+                        .get(cid as usize)
+                        .copied()
+                        .filter(|&o| o != u16::MAX)
+                        .map(usize::from),
+                    None => self.cities.get(&cid).map(|c| c.owner),
+                }
+            };
             let Some(u) = unit else {
                 return self.entry_at_neighbor(uid, from_tile.pos, to_tile.pos, through_units)
                     != Entry::Blocked;
@@ -1659,11 +1710,7 @@ impl Game {
                 return false;
             }
             if any_territory_denied || check_closed_borders {
-                match to_tile
-                    .owner_city
-                    .and_then(|cid| self.cities.get(&cid))
-                    .map(|city| city.owner)
-                {
+                match to_tile.owner_city.and_then(owner_of) {
                     Some(owner) => {
                         if territory_access
                             .as_ref()
@@ -1681,14 +1728,14 @@ impl Game {
             }
             let city_slot = city_slots.get(to_index);
             if pos_map::CityIndex::names_a_city(city_slot)
-                && self.cities[city_slot.unwrap()].owner != u.owner
+                && owner_of(*city_slot.unwrap()).is_some_and(|owner| owner != u.owner)
             {
                 return false;
             }
             if let Some(district) = to_tile.district {
                 if !to_tile.pillaged && tables.district_is_defensible(district) {
                     if let Some(cid) = to_tile.owner_city {
-                        if self.cities.get(&cid).is_some_and(|c| c.owner != u.owner)
+                        if owner_of(cid).is_some_and(|owner| owner != u.owner)
                             && self.defending_district_at(pos).is_some()
                         {
                             return false;

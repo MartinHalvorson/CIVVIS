@@ -232,7 +232,9 @@ impl AdvancedAi {
     /// of the gene, or `faith-strike-wipes-the-spreaders`, whose war is the
     /// same defensive war with a different opening.
     fn faith_war_is_run(&self) -> bool {
-        self.faith_war_active() || self.faith_strike_wipes_the_spreaders
+        self.faith_war_active()
+            || self.faith_strike_wipes_the_spreaders
+            || self.faith_war_at_match_point_2
     }
 
     /// The journal's name for the gene running the war.
@@ -641,10 +643,16 @@ impl AdvancedAi {
     /// whose spreaders are working our cities. The turn's one declaration;
     /// `false` with the gene off or when no founder qualifies.
     pub(super) fn faith_war_before_the_flip_opening(&mut self, g: &mut Game, pid: usize) -> bool {
-        if !self.faith_war_active()
-            || !g.victory_conditions.religious
-            || self.faith_war_before_the_flip_war.is_some()
-        {
+        if !g.victory_conditions.religious || self.faith_war_before_the_flip_war.is_some() {
+            return false;
+        }
+        // `faith-war-at-match-point-2`: standalone match-point and imminent-veto
+        // defensive war without requiring `faith-war-before-the-flip-2`.
+        // `false` with the gene off. See `advanced/faith_war_at_match_point_2.rs`.
+        if self.faith_war_at_match_point_2_opening(g, pid) {
+            return true;
+        }
+        if !self.faith_war_active() {
             return false;
         }
         // `faith-war-at-match-point`: a founder at match point against a
@@ -869,7 +877,8 @@ impl AdvancedAi {
         {
             return false;
         }
-        self.faith_war_match_point_keeps(g, pid, rival).is_some()
+        self.faith_war_v2_keeps(g, pid, rival)
+            || self.faith_war_match_point_keeps(g, pid, rival).is_some()
             || ((Self::faith_war_converting(g, pid, rival) > 0
                 || self.faith_war_small_world_keeps(g, pid, rival).is_some()
                 || self.own_flip_keeps(g, pid, rival).is_some())

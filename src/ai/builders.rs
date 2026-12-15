@@ -30,7 +30,7 @@ impl BasicAi {
                     .map
                     .get(*pos)
                     .is_some_and(|tile| tile.pillaged && tile.improvement.is_some());
-                repairable || !g.valid_builder_improvements(pid, *pos).is_empty()
+                repairable || g.has_valid_builder_improvement(pid, *pos)
             })
         })
     }
@@ -358,7 +358,7 @@ impl BasicAi {
             // here starts mutating.
             let _memo = g.query_memo();
             for cid in g.player_city_ids(pid) {
-                for pos in g.cities[&cid].owned_tiles.clone() {
+                for &pos in &g.cities[&cid].owned_tiles {
                     // ⚠⚠ A PILLAGED IMPROVEMENT IS WORK, AND THIS SWEEP COULD
                     // NOT SEE IT. Repair was handled above for the tile the
                     // Builder already stands on and nowhere else, so a razed
@@ -383,7 +383,7 @@ impl BasicAi {
                                 .and_then(|city| g.cities.get(&city))
                                 .is_some_and(|city| city.owner == pid)
                     });
-                    if repairable || !g.valid_builder_improvements(pid, pos).is_empty() {
+                    if repairable || g.has_valid_builder_improvement(pid, pos) {
                         let urgent = Self::unopened_strategic_source(g, pos);
                         let d = g.wdist(upos, pos);
                         let candidate = (!urgent, d, pos);

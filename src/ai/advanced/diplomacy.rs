@@ -216,6 +216,13 @@ impl AdvancedAi {
         {
             return -1_000.0;
         }
+        // `faith-war-at-match-point-2`: never lock out a defensive faith war
+        // behind a friendship or alliance with an imminent religious victor.
+        if (deal.friendship || deal.alliance.is_some())
+            && self.faith_war_v2_bars_pact(g, pid, partner)
+        {
+            return -1_000.0;
+        }
         if deal.friendship {
             value += if plan.strategy == GrandStrategy::Diplomacy {
                 80.0
@@ -574,6 +581,9 @@ impl AdvancedAi {
                     // `alliance-remembers-the-refusal`: nor a partner asked
                     // within thirty turns that did not ally. Never off.
                     && !self.alliance_refusal_barred(g, pid, other.id)
+                    // `faith-war-at-match-point-2`: nor a founder whose faith
+                    // threatens our religious veto. Never off.
+                    && !self.faith_war_v2_bars_pact(g, pid, other.id)
             })
             .max_by(|left, right| {
                 let score = |other: usize| {

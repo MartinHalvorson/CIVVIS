@@ -14,6 +14,28 @@
 //! method of `ai` had; the code is otherwise unchanged.
 
 use super::*;
+use std::cell::RefCell;
+
+struct SensitiveScratch {
+    gen: u32,
+    seen_gen: Vec<u32>,
+    touched: Vec<u32>,
+}
+
+impl SensitiveScratch {
+    const fn new() -> Self {
+        Self {
+            gen: 0,
+            seen_gen: Vec::new(),
+            touched: Vec::new(),
+        }
+    }
+}
+
+thread_local! {
+    static ENVELOPE_SENSITIVE_SCRATCH: RefCell<SensitiveScratch> =
+        const { RefCell::new(SensitiveScratch::new()) };
+}
 
 impl BasicAi {
     /// The next-turn attack envelopes of hostile units the controller can see.
@@ -269,59 +291,81 @@ impl BasicAi {
         unit: &crate::game::Unit,
         flood: &[Pos],
     ) -> EnvelopeReach {
-        let mut marked = crate::world::TileBits::with_capacity(g.map.tiles.len());
-        Self::envelope_sensitive_tiles_with_scratch(g, unit, flood, &mut marked)
+        Self::envelope_sensitive_tiles_fast(g, unit, flood)
     }
 
-    fn envelope_sensitive_tiles_with_scratch(
+    fn envelope_sensitive_tiles_fast(
         g: &Game,
         unit: &crate::game::Unit,
         flood: &[Pos],
-        marked: &mut crate::world::TileBits,
     ) -> EnvelopeReach {
         // Adjacent stands repeatedly mark the same tiles. Deduplicate by
-        // index while this map is in hand, then keep positions so a later
-        // board never has to interpret indices from another tile grid.
-        marked.clear();
-        let mut extra = Vec::new();
-        // ★★★★★ AN EMPTY FLOOD IS NOT AN EMPTY SENSITIVITY. `flow_past` returns
-        // nothing at all when `formation_movement_locked_by_zoc` holds, and a
-        // set built only from the flood is then empty — so no board change ever
-        // touches it and the envelope is frozen for the rest of the game, still
-        // empty long after the lock lifts. That is the leak `speed_ab.py`
-        // refused twice in #2159 and inspection missed twice: the audit found
-        // it in one run, every report showing tiles *gained* and none lost,
-        // around a unit whose cached envelope was empty.
-        //
-        // The lock is read off this unit's own ground — its `zoc_stopped`,
-        // whether it acted without moving, and `in_enemy_zoc_for` at its own
-        // tile — so its own tile and their neighbours are always sensitive,
-        // flood or no flood. The same goes for a linked peer, whose lock locks
-        // the leader.
-        let mut seed = |pos: Pos| {
-            if let Some(index) = g.map.tiles.index_of(pos) {
-                marked.insert(index);
-                for &neighbor in g.map.neighbor_indices(index).as_slice() {
-                    marked.insert(neighbor as usize);
-                }
-            } else {
-                // A partial observation can leave a peer off the grid.
-                extra.push(pos);
-                extra.extend(g.nbrs(pos));
-            }
-        };
-        seed(unit.pos);
-        if let Some(peer) = unit.linked_to.and_then(|id| g.units.get(&id)) {
-            seed(peer.pos);
-        }
-        for &tile in flood {
-            seed(tile);
-        }
+        // generation-stamped tile index in TLS scratch without allocating a
+        // full-map bitset or scanning all 3,400+ map bits per envelope miss.
         let tiles = g.map.tiles.values().as_slice();
-        let mut positions = Vec::with_capacity(flood.len() + 7 + extra.len());
-        positions.extend(marked.iter().map(|index| tiles[index].pos));
-        positions.extend(extra);
-        EnvelopeReach::from_tiles(positions)
+        let len = tiles.len();
+        ENVELOPE_SENSITIVE_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.seen_gen.len() < len {
+                scratch.seen_gen.resize(len, 0);
+            }
+            scratch.gen = scratch.gen.wrapping_add(1);
+            if scratch.gen == 0 {
+                scratch.seen_gen.fill(0);
+                scratch.gen = 1;
+            }
+            let cur_gen = scratch.gen;
+            scratch.touched.clear();
+            let SensitiveScratch {
+                seen_gen, touched, ..
+            } = &mut *scratch;
+            let mut extra = Vec::new();
+            // ★★★★★ AN EMPTY FLOOD IS NOT AN EMPTY SENSITIVITY. `flow_past` returns
+            // nothing at all when `formation_movement_locked_by_zoc` holds, and a
+            // set built only from the flood is then empty — so no board change ever
+            // touches it and the envelope is frozen for the rest of the game, still
+            // empty long after the lock lifts. That is the leak `speed_ab.py`
+            // refused twice in #2159 and inspection missed twice: the audit found
+            // it in one run, every report showing tiles *gained* and none lost,
+            // around a unit whose cached envelope was empty.
+            //
+            // The lock is read off this unit's own ground — its `zoc_stopped`,
+            // whether it acted without moving, and `in_enemy_zoc_for` at its own
+            // tile — so its own tile and their neighbours are always sensitive,
+            // flood or no flood. The same goes for a linked peer, whose lock locks
+            // the leader.
+            let mut seed = |pos: Pos| {
+                if let Some(index) = g.map.tiles.index_of(pos) {
+                    if seen_gen[index] != cur_gen {
+                        seen_gen[index] = cur_gen;
+                        touched.push(index as u32);
+                    }
+                    for &neighbor in g.map.neighbor_indices(index).as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
+                    }
+                } else {
+                    // A partial observation can leave a peer off the grid.
+                    extra.push(pos);
+                    extra.extend(g.nbrs(pos));
+                }
+            };
+            seed(unit.pos);
+            if let Some(peer) = unit.linked_to.and_then(|id| g.units.get(&id)) {
+                seed(peer.pos);
+            }
+            for &tile in flood {
+                seed(tile);
+            }
+            touched.sort_unstable();
+            let mut positions = Vec::with_capacity(touched.len() + extra.len());
+            positions.extend(touched.iter().map(|&index| tiles[index as usize].pos));
+            positions.extend(extra);
+            EnvelopeReach::from_tiles(positions)
+        })
     }
 
     /// Whether `CIVVIS_ENVELOPE_AUDIT` asked for the reuse audit. Read once:
@@ -791,7 +835,9 @@ impl BasicAi {
             });
         }
         let mut war = crate::ai::WarMemo::new(g, pid);
-        let mut sensitive_scratch: Option<crate::world::TileBits> = None;
+        let flat_cylinder_width = (g.map.sphere().is_none()
+            && g.map.topology == crate::world::Topology::Cylinder)
+            .then_some(g.map.width);
         let mut out = AttackEnvelopes::with_capacity(store.len());
         for unit in g.units.values() {
             if unit.owner == pid || !war.at_war_with(unit.owner) {
@@ -849,15 +895,20 @@ impl BasicAi {
                 // envelope; see `envelope_board_change`.
                 let flood = cached.flood();
                 let sight = (!flood.is_empty()).then(|| {
-                    let farthest = flood
-                        .iter()
-                        .map(|tile| g.wdist(unit.pos, *tile))
-                        .max()
-                        .unwrap_or(0);
+                    let farthest = if let Some(width) = flat_cylinder_width {
+                        flood
+                            .iter()
+                            .map(|tile| crate::hex::wdistance(unit.pos, *tile, width))
+                            .max()
+                            .unwrap_or(0)
+                    } else {
+                        flood
+                            .iter()
+                            .map(|tile| g.wdist(unit.pos, *tile))
+                            .max()
+                            .unwrap_or(0)
+                    };
                     (unit.pos, farthest + g.unit_attack_range(unit.id).max(1))
-                });
-                let marked = sensitive_scratch.get_or_insert_with(|| {
-                    crate::world::TileBits::with_capacity(g.map.tiles.len())
                 });
                 store.insert(
                     unit.id,
@@ -865,12 +916,7 @@ impl BasicAi {
                         sight,
                         air,
                         reach: std::sync::Arc::clone(&reach),
-                        sensitive: Self::envelope_sensitive_tiles_with_scratch(
-                            g,
-                            unit,
-                            cached.flood(),
-                            marked,
-                        ),
+                        sensitive: Self::envelope_sensitive_tiles_fast(g, unit, cached.flood()),
                     },
                 );
             }

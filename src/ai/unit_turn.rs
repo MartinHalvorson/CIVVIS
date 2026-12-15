@@ -15,8 +15,131 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+use std::cell::RefCell;
+
+thread_local! {
+    static EXPLORE_RING_SEEN: RefCell<(u32, Vec<u32>)> = const { RefCell::new((0, Vec::new())) };
+}
+
+impl SafeHealingTargets {
+    pub(super) fn neutral_tiles_for(
+        &self,
+        g: &Game,
+        pid: usize,
+        covered: &crate::fast_map::FastSet<Pos>,
+    ) -> &crate::fast_map::FastSet<Pos> {
+        self.neutral_tiles.get_or_init(|| {
+            let has_covered = !covered.is_empty();
+            let has_struck = !self.struck_tiles.is_empty();
+            let covered_or_struck = |position: Pos| {
+                (has_covered && covered.contains(&position))
+                    || (has_struck && self.struck_tiles.contains(&position))
+            };
+            let tiles_slice = g.map.tiles.values().as_slice();
+            let mut neutral_tiles = crate::fast_map::FastSet::default();
+            neutral_tiles.reserve(tiles_slice.len().saturating_sub(covered.len()));
+            let mut city_bits = crate::world::TileBits::with_capacity(tiles_slice.len());
+            for city in g.cities.values() {
+                if let Some(idx) = g.map.tiles.index_of(city.pos) {
+                    city_bits.insert(idx);
+                }
+            }
+            let has_blocked = has_covered || has_struck;
+            let blocked_bits = if has_blocked {
+                let mut bits = crate::world::TileBits::with_capacity(tiles_slice.len());
+                for &pos in covered.iter() {
+                    if let Some(idx) = g.map.tiles.index_of(pos) {
+                        bits.insert(idx);
+                    }
+                }
+                for &pos in &self.struck_tiles {
+                    if let Some(idx) = g.map.tiles.index_of(pos) {
+                        bits.insert(idx);
+                    }
+                }
+                bits
+            } else {
+                crate::world::TileBits::default()
+            };
+            let (friendly_mask, friendly_healing_mask) = BasicAi::healing_friendly_masks(g, pid);
+            let is_friendly = |owner: usize| match friendly_mask {
+                Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+                None => owner == pid || g.suzerain_of(owner) == Some(pid),
+            };
+            let is_friendly_healing = |owner: usize| match friendly_healing_mask {
+                Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+                None => {
+                    owner == pid
+                        || (g.players.get(owner).is_some_and(|p| p.is_minor)
+                            && g.suzerain_of(owner) == Some(pid))
+                }
+            };
+            for (index, raw_tile) in tiles_slice.iter().enumerate() {
+                let position = raw_tile.pos;
+                let aligned = g.map.tiles.index_of(position) == Some(index);
+                let (tile, city_here) = if aligned {
+                    let city_here = city_bits
+                        .contains(index)
+                        .then(|| g.city_at(position))
+                        .flatten();
+                    (raw_tile, city_here)
+                } else {
+                    let Some(tile) = g.map.get(position) else {
+                        continue;
+                    };
+                    (tile, g.city_at(position))
+                };
+                let is_blocked = || {
+                    if aligned {
+                        has_blocked && blocked_bits.contains(index)
+                    } else {
+                        covered_or_struck(position)
+                    }
+                };
+                if tile.owner_city.is_none() && city_here.is_none() && tile.district.is_none() {
+                    if !is_blocked() {
+                        neutral_tiles.insert(position);
+                    }
+                    continue;
+                }
+                let is_neutral = if aligned {
+                    let claim_owner = tile
+                        .owner_city
+                        .and_then(|city| g.cities.get(&city))
+                        .map(|city| city.owner);
+                    let friendly_owner = claim_owner.is_some_and(is_friendly);
+                    let rate = if tile.district.is_some() || city_here.is_some() {
+                        20
+                    } else if let Some(owner) = claim_owner {
+                        if is_friendly_healing(owner) {
+                            15
+                        } else {
+                            5
+                        }
+                    } else {
+                        10
+                    };
+                    !friendly_owner && rate == 10
+                } else {
+                    BasicAi::healing_priority(g, pid, position, tile.owner_city, city_here)
+                        == Some(HealingPriority::Neutral)
+                };
+                if !is_neutral {
+                    continue;
+                }
+                let garrisoned = city_here.is_some()
+                    || (tile.district.is_some() && g.defending_district_at(position).is_some());
+                if garrisoned || !is_blocked() {
+                    neutral_tiles.insert(position);
+                }
+            }
+            neutral_tiles
+        })
+    }
+}
 use crate::shared_sort::SharedSort;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum HealingPriority {
     City,
     Friendly,
@@ -355,34 +478,10 @@ impl BasicAi {
         };
         let mut cities = crate::fast_map::FastSet::default();
         let mut friendly_tiles = crate::fast_map::FastSet::default();
-        let mut neutral_tiles = crate::fast_map::FastSet::default();
-        // A planning view includes the entire fogged map. Most of it goes
-        // into this set. Route search only tests membership or sorts a copy.
+        // `neutral_tiles` spans most of the fogged map and is only consulted
+        // when both `cities` and `friendly_tiles` yield no route; populate it
+        // lazily via `SafeHealingTargets::neutral_tiles_for`.
         let tiles_slice = g.map.tiles.values().as_slice();
-        neutral_tiles.reserve(tiles_slice.len().saturating_sub(covered.len()));
-        let mut city_bits = crate::world::TileBits::with_capacity(tiles_slice.len());
-        for city in g.cities.values() {
-            if let Some(idx) = g.map.tiles.index_of(city.pos) {
-                city_bits.insert(idx);
-            }
-        }
-        let has_blocked = has_covered || has_struck;
-        let blocked_bits = if has_blocked {
-            let mut bits = crate::world::TileBits::with_capacity(tiles_slice.len());
-            for &pos in covered.iter() {
-                if let Some(idx) = g.map.tiles.index_of(pos) {
-                    bits.insert(idx);
-                }
-            }
-            for &pos in &struck_tiles {
-                if let Some(idx) = g.map.tiles.index_of(pos) {
-                    bits.insert(idx);
-                }
-            }
-            bits
-        } else {
-            crate::world::TileBits::default()
-        };
         let (friendly_mask, friendly_healing_mask) = Self::healing_friendly_masks(g, pid);
         let is_friendly = |owner: usize| match friendly_mask {
             Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
@@ -399,40 +498,26 @@ impl BasicAi {
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
             let position = raw_tile.pos;
             let aligned = g.map.tiles.index_of(position) == Some(index);
+            if aligned && raw_tile.owner_city.is_none() {
+                continue;
+            }
             let (tile, city_here) = if aligned {
-                let city_here = city_bits
-                    .contains(index)
-                    .then(|| g.city_at(position))
-                    .flatten();
-                (raw_tile, city_here)
+                (raw_tile, g.city_at(position))
             } else {
                 let Some(tile) = g.map.get(position) else {
                     continue;
                 };
                 (tile, g.city_at(position))
             };
-            let is_blocked = || {
-                if aligned {
-                    has_blocked && blocked_bits.contains(index)
-                } else {
-                    covered_or_struck(position)
-                }
-            };
-            // Without a territory claim, a city centre or a district, this
-            // is neutral ground and cannot shelter a garrison. Avoid asking
-            // healing_location and defending_district_at for the same facts.
-            if tile.owner_city.is_none() && city_here.is_none() && tile.district.is_none() {
-                if !is_blocked() {
-                    neutral_tiles.insert(position);
-                }
-                continue;
-            }
             let priority = if aligned {
                 let claim_owner = tile
                     .owner_city
                     .and_then(|city| g.cities.get(&city))
                     .map(|city| city.owner);
                 let friendly_owner = claim_owner.is_some_and(is_friendly);
+                if !friendly_owner {
+                    continue;
+                }
                 let rate = if tile.district.is_some() || city_here.is_some() {
                     20
                 } else if let Some(owner) = claim_owner {
@@ -444,15 +529,13 @@ impl BasicAi {
                 } else {
                     10
                 };
-                if (friendly_owner && rate < 15) || (!friendly_owner && rate != 10) {
+                if rate < 15 {
                     continue;
                 }
                 if city_here.is_some_and(|city| is_friendly(g.cities[&city].owner)) {
                     HealingPriority::City
-                } else if friendly_owner {
-                    HealingPriority::Friendly
                 } else {
-                    HealingPriority::Neutral
+                    HealingPriority::Friendly
                 }
             } else {
                 let Some(priority) =
@@ -460,24 +543,31 @@ impl BasicAi {
                 else {
                     continue;
                 };
+                if priority == HealingPriority::Neutral {
+                    continue;
+                }
                 priority
             };
             let garrisoned = city_here.is_some()
                 || (tile.district.is_some() && g.defending_district_at(position).is_some());
-            if !garrisoned && is_blocked() {
+            if !garrisoned && covered_or_struck(position) {
                 continue;
             }
-            let goals = match priority {
-                HealingPriority::City => &mut cities,
-                HealingPriority::Friendly => &mut friendly_tiles,
-                HealingPriority::Neutral => &mut neutral_tiles,
-            };
-            goals.insert(position);
+            match priority {
+                HealingPriority::City => {
+                    cities.insert(position);
+                }
+                HealingPriority::Friendly => {
+                    friendly_tiles.insert(position);
+                }
+                HealingPriority::Neutral => {}
+            }
         }
         let targets = std::sync::Arc::new(SafeHealingTargets {
             cities,
             friendly_tiles,
-            neutral_tiles,
+            neutral_tiles: std::sync::OnceLock::new(),
+            struck_tiles,
         });
         let mut slot = self.safe_healing_targets_cache.lock();
         *slot = Some(SafeHealingTargetCache {
@@ -515,7 +605,10 @@ impl BasicAi {
             return g
                 .route_step_to_any(uid, &targets.cities)
                 .or_else(|| g.route_step_to_any(uid, &targets.friendly_tiles))
-                .or_else(|| g.route_step_to_any(uid, &targets.neutral_tiles))
+                .or_else(|| {
+                    let covered = self.covered_tiles(envelopes);
+                    g.route_step_to_any(uid, targets.neutral_tiles_for(g, pid, &covered))
+                })
                 .filter(|next| g.can_move(uid, *next));
         }
         let cities = Self::healing_cities(g, pid);
@@ -524,7 +617,10 @@ impl BasicAi {
                 let targets = self.safe_healing_targets(g, pid, envelopes);
                 debug_assert_eq!(targets.cities, cities);
                 g.route_step_to_any(uid, &targets.friendly_tiles)
-                    .or_else(|| g.route_step_to_any(uid, &targets.neutral_tiles))
+                    .or_else(|| {
+                        let covered = self.covered_tiles(envelopes);
+                        g.route_step_to_any(uid, targets.neutral_tiles_for(g, pid, &covered))
+                    })
             })
             .filter(|next| g.can_move(uid, *next))
     }
@@ -1732,9 +1828,12 @@ impl BasicAi {
             .filter(|pos| g.unit_can_traverse(uid, *pos))
             .collect();
         approaches.sort_by_key_shared(|pos| (g.wdist(current, *pos), *pos));
-        approaches
-            .into_iter()
-            .find(|pos| *pos == current || g.route_step(uid, *pos, 0).is_some())
+        let mut reachable_component = None;
+        approaches.into_iter().find(|pos| {
+            *pos == current
+                || g.route_step_with_unreachable(uid, *pos, 0, &mut reachable_component)
+                    .is_some()
+        })
     }
 
     fn naval_escort_objective(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
@@ -1924,10 +2023,13 @@ impl BasicAi {
             } else {
                 Vec::new()
             };
+        let has_threats = !threats.is_empty();
         let threatened = |pos: Pos| {
-            threats
-                .iter()
-                .any(|t| g.wdist(*t, pos) <= EXPLORE_COMMIT_THREAT_RADIUS)
+            has_threats
+                && threats.iter().any(|t| {
+                    g.wdist_capped(*t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
+                        <= EXPLORE_COMMIT_THREAT_RADIUS
+                })
         };
         // See `wonder_ring_recon`: a natural-wonder pocket beside home is
         // walked before any frontier, held goal or not. V1 clears every nearby
@@ -2047,16 +2149,20 @@ impl BasicAi {
         // every line below as it was. See `charted_fog_goal.rs`.
         let traversal = g.unit_traversal(uid);
         let explored = &g.players[pid].explored;
-        let open = |pos: &Pos| {
+        let has_reserved = !reserved.is_empty();
+        let open_tile = |pos: &Pos, tile: &crate::world::Tile| {
             !explored.contains(pos)
                 && (dead.is_empty() || !dead.contains(pos))
                 && traversal.is_some_and(|class| g.class_can_enter(class, *pos))
-                && (!dry_only || g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile)))
-                && !reserved
-                    .iter()
-                    .any(|held| g.wdist(*pos, *held) <= EXPLORE_COMMIT_SEPARATION)
+                && (!dry_only || !g.rules.is_water(tile))
+                && (!has_reserved
+                    || !reserved.iter().any(|held| {
+                        g.wdist_capped(*pos, *held, EXPLORE_COMMIT_SEPARATION)
+                            <= EXPLORE_COMMIT_SEPARATION
+                    }))
                 && !threatened(*pos)
         };
+        let open = |pos: &Pos| g.map.get(*pos).is_some_and(|tile| open_tile(pos, tile));
         let mut candidates = Vec::new();
         let mut first_candidate_ring = None;
         let _memo = g.query_memo();
@@ -2103,15 +2209,11 @@ impl BasicAi {
                 .and_then(|sphere| sphere.outward_ring_search(origin));
             let use_flat_ring =
                 globe_rings.is_none() && g.map.topology != crate::world::Topology::Mobius;
-            let mut ring_seen = if use_flat_ring {
-                crate::world::TileBits::with_capacity(g.map.tiles.len())
-            } else {
-                crate::world::TileBits::default()
-            };
+            let tiles_slice = g.map.tiles.values().as_slice();
             // Each ranking below breaks ties by position, including the sort
             // before route probes. Only the radius of the first open tile
             // matters here, so walk each ring without sorting wrapped cells.
-            while examined < g.map.tiles.len() {
+            while examined < tiles_slice.len() {
                 let count = if let Some(search) = &mut globe_rings {
                     search.visit_next_ring(|pos| {
                         if open(&pos) {
@@ -2119,53 +2221,67 @@ impl BasicAi {
                         }
                     })
                 } else if use_flat_ring {
-                    let mut count = 0usize;
                     let map = &g.map;
                     let row_lo = -origin.1;
                     let row_hi = map.height - 1 - origin.1;
                     let wraps = map.topology.wraps_east_west();
-                    if wraps {
-                        ring_seen.clear();
-                    }
-                    let mut visit_cell = |pos: Pos| {
-                        if pos.1 < 0 || pos.1 >= map.height {
-                            return;
-                        }
-                        let canonical = map.folded(pos);
-                        let Some(index) = map.tiles.index_of(canonical) else {
-                            return;
+                    EXPLORE_RING_SEEN.with(|cell| {
+                        let mut guard = cell.borrow_mut();
+                        let (seen_gen, seen) = &mut *guard;
+                        let cur_gen = if wraps {
+                            if seen.len() < tiles_slice.len() {
+                                seen.resize(tiles_slice.len(), 0);
+                            }
+                            *seen_gen = seen_gen.wrapping_add(1);
+                            if *seen_gen == 0 {
+                                seen.fill(0);
+                                *seen_gen = 1;
+                            }
+                            *seen_gen
+                        } else {
+                            0
                         };
-                        if wraps {
-                            if ring_seen.contains(index) {
+                        let mut count = 0usize;
+                        let mut visit_cell = |pos: Pos| {
+                            if pos.1 < 0 || pos.1 >= map.height {
                                 return;
                             }
-                            ring_seen.insert(index);
+                            let canonical = map.folded(pos);
+                            let Some(index) = map.tiles.index_of(canonical) else {
+                                return;
+                            };
+                            if wraps {
+                                if seen[index] == cur_gen {
+                                    return;
+                                }
+                                seen[index] = cur_gen;
+                            }
+                            count += 1;
+                            if open_tile(&canonical, &tiles_slice[index]) {
+                                candidates.push(canonical);
+                            }
+                        };
+                        let left_lo = 0_i32.max(row_lo);
+                        let left_hi = radius.min(row_hi);
+                        let q_left = origin.0 - radius;
+                        for dr in left_lo..=left_hi {
+                            visit_cell((q_left, origin.1 + dr));
                         }
-                        count += 1;
-                        if open(&canonical) {
-                            candidates.push(canonical);
+                        for dq in (-radius + 1)..radius {
+                            let lo = (-radius).max(-dq - radius);
+                            let hi = radius.min(-dq + radius);
+                            let q = origin.0 + dq;
+                            visit_cell((q, origin.1 + lo));
+                            visit_cell((q, origin.1 + hi));
                         }
-                    };
-                    let left_lo = 0_i32.max(row_lo);
-                    let left_hi = radius.min(row_hi);
-                    let q_left = origin.0 - radius;
-                    for dr in left_lo..=left_hi {
-                        visit_cell((q_left, origin.1 + dr));
-                    }
-                    for dq in (-radius + 1)..radius {
-                        let lo = (-radius).max(-dq - radius);
-                        let hi = radius.min(-dq + radius);
-                        let q = origin.0 + dq;
-                        visit_cell((q, origin.1 + lo));
-                        visit_cell((q, origin.1 + hi));
-                    }
-                    let right_lo = (-radius).max(row_lo);
-                    let right_hi = 0_i32.min(row_hi);
-                    let q_right = origin.0 + radius;
-                    for dr in right_lo..=right_hi {
-                        visit_cell((q_right, origin.1 + dr));
-                    }
-                    count
+                        let right_lo = (-radius).max(row_lo);
+                        let right_hi = 0_i32.min(row_hi);
+                        let q_right = origin.0 + radius;
+                        for dr in right_lo..=right_hi {
+                            visit_cell((q_right, origin.1 + dr));
+                        }
+                        count
+                    })
                 } else {
                     let ring = g.wring(origin, radius);
                     let count = ring.len();
@@ -2216,10 +2332,14 @@ impl BasicAi {
                     std::cmp::Reverse(*target),
                 ))
             });
+            let mut reachable_component = None;
             candidates
                 .iter()
                 .take(EXPLORE_CONTACT_SWEEP_ROUTE_PROBES)
-                .find(|target| g.route_step(uid, **target, 0).is_some())
+                .find(|target| {
+                    g.route_step_with_unreachable(uid, **target, 0, &mut reachable_component)
+                        .is_some()
+                })
                 .copied()
                 // If the sampled long horizons are barred, return to the
                 // ordinary local commitment rather than holding a known-bad
@@ -2674,9 +2794,8 @@ impl BasicAi {
         let domain = g.rules.units[g.units[&uid].kind]
             .domain
             .as_deref()
-            .unwrap_or("land")
-            .to_string();
-        let posts = self.patrol_posts_for(g, pid, uid, &domain, false);
+            .unwrap_or("land");
+        let posts = self.patrol_posts_for(g, pid, uid, domain, false);
         if posts.is_empty() {
             return false;
         }
@@ -2686,6 +2805,9 @@ impl BasicAi {
             .unwrap_or(uid as usize % posts.len());
         // Trying a bounded number of distributed posts avoids an expensive
         // all-map path search when a unit is isolated on another landmass.
+        // If an A* probe exhausts the open set, record the unit's reachable
+        // component so remaining unreachable posts skip in O(1).
+        let mut reachable_component = None;
         for offset in 0..posts.len().min(24) {
             let target = posts[(start + offset) % posts.len()];
             // A post inside the footprint this unit has been circling is not a
@@ -2694,7 +2816,7 @@ impl BasicAi {
                 continue;
             }
             let Some(next) = g
-                .route_step(uid, target, 0)
+                .route_step_with_unreachable(uid, target, 0, &mut reachable_component)
                 .filter(|pos| g.can_move(uid, *pos))
             else {
                 continue;
@@ -2903,16 +3025,42 @@ impl BasicAi {
             return Some(self.fortify_or_stop(g, pid, uid));
         }
 
-        // The fast hasher, not SipHash: this set is built over the whole map
-        // for every unit that reaches this fallback, and `route_step_to_any`
-        // only asks it membership (or sorts a copy), so no order is read.
-        let friendly_tiles: crate::fast_map::FastSet<Pos> = g
-            .map
-            .tiles
-            .keys()
-            .filter(|pos| g.healing_location(pid, **pos).rate() >= 15)
-            .copied()
-            .collect();
+        // The fast hasher, not SipHash: scan the tile slice directly using
+        // cached friendly masks instead of re-indexing and calling suzerain_of
+        // on every plot of the map.
+        let (_, friendly_healing_mask) = Self::healing_friendly_masks(g, pid);
+        let is_friendly_healing = |owner: usize| match friendly_healing_mask {
+            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+            None => {
+                owner == pid
+                    || (g.players.get(owner).is_some_and(|p| p.is_minor)
+                        && g.suzerain_of(owner) == Some(pid))
+            }
+        };
+        let mut friendly_tiles = crate::fast_map::FastSet::default();
+        let tiles_slice = g.map.tiles.values().as_slice();
+        let mut city_bits = crate::world::TileBits::with_capacity(tiles_slice.len());
+        for city in g.cities.values() {
+            if let Some(idx) = g.map.tiles.index_of(city.pos) {
+                city_bits.insert(idx);
+            }
+        }
+        for (index, raw_tile) in tiles_slice.iter().enumerate() {
+            let pos = raw_tile.pos;
+            let qualifies = if g.map.tiles.index_of(pos) == Some(index) {
+                raw_tile.district.is_some()
+                    || (city_bits.contains(index) && g.city_at(pos).is_some())
+                    || raw_tile
+                        .owner_city
+                        .and_then(|cid| g.cities.get(&cid))
+                        .is_some_and(|city| is_friendly_healing(city.owner))
+            } else {
+                g.healing_location(pid, pos).rate() >= 15
+            };
+            if qualifies {
+                friendly_tiles.insert(pos);
+            }
+        }
         if let Some(next) = g
             .route_step_to_any(uid, &friendly_tiles)
             .filter(|pos| g.can_move(uid, *pos))

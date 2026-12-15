@@ -13,7 +13,6 @@
 use std::collections::BTreeMap;
 
 use crate::game::Game;
-use crate::obs::visibility;
 use crate::world::TileBits;
 use crate::Pos;
 
@@ -65,46 +64,56 @@ impl BeliefState {
     /// refreshed; a unit whose last known tile is currently visible and
     /// empty of it is forgotten, because the player can see it left.
     pub fn observe(&mut self, g: &Game, pid: usize) {
-        let (vis, _) = visibility(g, pid);
+        let vis = g.player_visibility_bits(pid);
         self.updated_turn = g.turn;
 
         let mut seen_now: Vec<u32> = Vec::new();
         for unit in g.units.values() {
-            if unit.owner == pid || !vis.contains(&unit.pos) {
+            if unit.owner == pid || !g.sees(&vis, unit.pos) {
                 continue;
             }
             if !g.unit_visible_to(unit.id, pid) {
                 continue;
             }
             seen_now.push(unit.id);
-            self.units.insert(
-                unit.id,
-                Sighting {
-                    pos: unit.pos,
-                    turn: g.turn,
-                    owner: unit.owner,
-                    kind: unit.kind.to_string(),
-                    strength: crate::game::effective_strength(
-                        g.unit_strength(unit, false),
-                        unit.hp,
-                    ),
-                },
-            );
+            let strength = crate::game::effective_strength(g.unit_strength(unit, false), unit.hp);
+            if let Some(existing) = self.units.get_mut(&unit.id) {
+                existing.pos = unit.pos;
+                existing.turn = g.turn;
+                existing.owner = unit.owner;
+                if existing.kind != unit.kind.as_str() {
+                    existing.kind.clear();
+                    existing.kind.push_str(unit.kind.as_str());
+                }
+                existing.strength = strength;
+            } else {
+                self.units.insert(
+                    unit.id,
+                    Sighting {
+                        pos: unit.pos,
+                        turn: g.turn,
+                        owner: unit.owner,
+                        kind: unit.kind.to_string(),
+                        strength,
+                    },
+                );
+            }
         }
+        debug_assert!(seen_now.windows(2).all(|w| w[0] < w[1]));
         // Forget what we can see is gone: a remembered tile now in view and
         // no longer holding that unit is positive evidence it moved.
         self.units.retain(|id, sighting| {
-            if seen_now.contains(id) {
+            if seen_now.binary_search(id).is_ok() {
                 return true;
             }
-            !vis.contains(&sighting.pos)
+            !g.sees(&vis, sighting.pos)
         });
         // Dead units stay remembered only until their last tile is seen.
         self.units
-            .retain(|id, sighting| g.units.contains_key(id) || !vis.contains(&sighting.pos));
+            .retain(|id, sighting| g.units.contains_key(id) || !g.sees(&vis, sighting.pos));
 
         for city in g.cities.values() {
-            if city.owner == pid || !vis.contains(&city.pos) {
+            if city.owner == pid || !g.sees(&vis, city.pos) {
                 continue;
             }
             self.cities.insert(
@@ -178,10 +187,10 @@ impl BeliefState {
 
     /// Enemy units we remember but cannot currently see.
     pub fn unseen_sightings(&self, g: &Game, pid: usize) -> Vec<&Sighting> {
-        let (vis, _) = visibility(g, pid);
+        let vis = g.player_visibility_bits(pid);
         self.units
             .values()
-            .filter(|s| s.owner != pid && !vis.contains(&s.pos))
+            .filter(|s| s.owner != pid && !g.sees(&vis, s.pos))
             .collect()
     }
 }

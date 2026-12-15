@@ -671,6 +671,9 @@ impl AdvancedAi {
         /// Opt-in gene `faith-bank-founds-the-plaza`; see
         /// `advanced/faith_bank_founds_the_plaza.rs`.
         faith_bank_founds_the_plaza => enable_faith_bank_founds_the_plaza, disable_faith_bank_founds_the_plaza;
+        /// Opt-in gene `faith-war-at-match-point-2`; see
+        /// `advanced/faith_war_at_match_point_2.rs`.
+        faith_war_at_match_point_2 => enable_faith_war_at_match_point_2, disable_faith_war_at_match_point_2;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.

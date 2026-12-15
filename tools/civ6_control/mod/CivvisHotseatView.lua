@@ -64,11 +64,19 @@ local function realLocal()
 	pcall(function() pid = realGame.GetLocalPlayer(); end);
 	return pid;
 end
--- The view seat, while it is not the seat that is playing (the only time the
--- events are judged: in the person's own turn they are theirs already).
+local function coverGlass()
+	local on = false;
+	pcall(function() on = ExposedMembers.CivvisCoverGlass == true; end);
+	return on;
+end
+-- The view seat while it is not the person's active turn: another seat is
+-- playing, OR the see-through cover is already up (between LocalPlayerTurnEnd
+-- and LocalPlayerChanged the engine has already switched the observer while
+-- realGame.GetLocalPlayer() still answers the person's seat).
 local function heldAway()
 	local seat = viewSeat();
-	if seat == nil or seat == realLocal() then return nil; end
+	if seat == nil then return nil; end
+	if seat == realLocal() and not coverGlass() then return nil; end
 	return seat;
 end
 -- The seat the layers are for right now.
@@ -112,17 +120,40 @@ local function flagShowing(owner, unitID)
 	end);
 	return ok and showing == true;
 end
-local function lower(state, own)
+local judged = { lowered = 0, dropped = 0, steady = 0 };
+-- Clamp an engine visibility state to the view seat's ground truth: never above
+-- what the view seat sees (no fog leaks), and never below when a temporary
+-- foreign observer reports HIDDEN/REVEALED for the view seat's own visible
+-- territory or live units/cities.
+local function clampTo(state, own)
 	if type(state) ~= "number" then return state; end
-	if own < state then return own; end
+	if own < state then
+		judged.lowered = judged.lowered + 1;
+		return own;
+	elseif own > state then
+		judged.steady = judged.steady + 1;
+		return own;
+	end
 	return state;
 end
-local judged = { lowered = 0, dropped = 0, steady = 0 };
--- Each takes the event's arguments and gives them back, the state never
--- above the view seat's own; `false` drops the event.
+-- Each takes the event's arguments and gives them back bounded to the view
+-- seat's visibility; `false` drops the event.
 local JUDGED = {
 	UnitVisibilityChanged = function(seat, owner, unitID, state, ...)
-		if owner == seat then return true, owner, unitID, state, ...; end
+		if owner == seat then
+			if state == VISIBLE then return true, owner, unitID, state, ...; end
+			local unit = nil;
+			pcall(function() unit = UnitManager.GetUnit(owner, unitID); end);
+			if unit ~= nil then
+				local alive = false;
+				pcall(function() alive = not unit:IsDead() and not unit:IsDelayedDeath(); end);
+				if alive then
+					judged.steady = judged.steady + 1;
+					return true, owner, unitID, VISIBLE, ...;
+				end
+			end
+			return true, owner, unitID, state, ...;
+		end
 		local hold = (state == HIDDEN or state == REVEALED) and flagShowing(owner, unitID);
 		if state == HIDDEN and not hold then return true, owner, unitID, state, ...; end
 		local unit = nil;
@@ -138,46 +169,50 @@ local JUDGED = {
 		return true, owner, unitID, state, ...;
 	end,
 	CityVisibilityChanged = function(seat, owner, cityID, state, ...)
-		if state == HIDDEN or owner == seat then return true, owner, cityID, state, ...; end
 		local x, y = nil, nil;
 		pcall(function()
 			local city = CityManager.GetCity(owner, cityID);
-			x, y = city:GetX(), city:GetY();
+			if city ~= nil then x, y = city:GetX(), city:GetY(); end
 		end);
-		if x == nil then return true, owner, cityID, state, ...; end
-		local own = lower(state, stateAt(seat, x, y));
-		if own ~= state then judged.lowered = judged.lowered + 1; end
-		return true, owner, cityID, own, ...;
+		if x == nil then
+			if type(state) == "number" and state ~= HIDDEN then
+				judged.lowered = judged.lowered + 1;
+				return true, owner, cityID, HIDDEN, ...;
+			end
+			return true, owner, cityID, state, ...;
+		end
+		local own = (owner == seat) and VISIBLE or stateAt(seat, x, y);
+		return true, owner, cityID, clampTo(state, own), ...;
 	end,
 	DistrictVisibilityChanged = function(seat, owner, districtID, state, ...)
-		if state == HIDDEN or owner == seat then return true, owner, districtID, state, ...; end
 		local x, y = nil, nil;
 		pcall(function()
 			local district = Players[owner]:GetDistricts():FindID(districtID);
-			x, y = district:GetX(), district:GetY();
+			if district ~= nil then x, y = district:GetX(), district:GetY(); end
 		end);
-		if x == nil then return true, owner, districtID, state, ...; end
-		local own = lower(state, stateAt(seat, x, y));
-		if own ~= state then judged.lowered = judged.lowered + 1; end
-		return true, owner, districtID, own, ...;
+		if x == nil then
+			if type(state) == "number" and state ~= HIDDEN then
+				judged.lowered = judged.lowered + 1;
+				return true, owner, districtID, HIDDEN, ...;
+			end
+			return true, owner, districtID, state, ...;
+		end
+		local own = (owner == seat) and VISIBLE or stateAt(seat, x, y);
+		return true, owner, districtID, clampTo(state, own), ...;
 	end,
 	-- (x, y, improvement, state), (x, y, state), (x, y, resource, state).
 	ImprovementVisibilityChanged = function(seat, x, y, kind, state, ...)
-		local own = lower(state, stateAt(seat, x, y));
-		if own ~= state then judged.lowered = judged.lowered + 1; end
-		return true, x, y, kind, own, ...;
+		return true, x, y, kind, clampTo(state, stateAt(seat, x, y)), ...;
 	end,
 	PlotVisibilityChanged = function(seat, x, y, state, ...)
-		local own = lower(state, stateAt(seat, x, y));
-		if own ~= state then judged.lowered = judged.lowered + 1; end
-		return true, x, y, own, ...;
+		return true, x, y, clampTo(state, stateAt(seat, x, y)), ...;
 	end,
 	ResourceVisibilityChanged = function(seat, x, y, kind, state, ...)
-		local own = lower(state, stateAt(seat, x, y));
-		if own ~= state then judged.lowered = judged.lowered + 1; end
-		return true, x, y, kind, own, ...;
+		return true, x, y, kind, clampTo(state, stateAt(seat, x, y)), ...;
 	end,
-	-- Another seat selecting its own unit or city: nothing of the view seat's.
+	-- Another seat selecting its own unit or city, or opening a wonder/cinematic
+	-- lens (CityBannerManager.lua:3623, WorldViewIconsManager.lua:630,
+	-- UnitFlagManager.lua:1910): nothing of the view seat's.
 	UnitSelectionChanged = function(seat, owner, ...)
 		if owner ~= seat then judged.dropped = judged.dropped + 1; return false; end
 		return true, owner, ...;
@@ -185,6 +220,79 @@ local JUDGED = {
 	CitySelectionChanged = function(seat, owner, ...)
 		if owner ~= seat then judged.dropped = judged.dropped + 1; return false; end
 		return true, owner, ...;
+	end,
+	BeginWonderReveal = function()
+		judged.dropped = judged.dropped + 1;
+		return false;
+	end,
+	EndWonderReveal = function()
+		judged.dropped = judged.dropped + 1;
+		return false;
+	end,
+	LensLayerOn = function()
+		judged.dropped = judged.dropped + 1;
+		return false;
+	end,
+	LensLayerOff = function()
+		judged.dropped = judged.dropped + 1;
+		return false;
+	end,
+	-- Base/Assets/UI/UnitFlagManager.lua:585-588, 697-729, 1714-1746.
+	-- OnCombatVisEnd calls SetForceHide(false) -> UpdateVisibility(), which sets
+	-- Anchor:SetHide(false) and reverses FlagRoot from alpha 1.0, flashing a
+	-- fogged combatant's flag onto the screen. Strip unseen rival units here.
+	CombatVisBegin = function(seat, kVisData, ...)
+		if type(kVisData) ~= "table" then return true, kVisData, ...; end
+		local kept, keptCount, stripped = {}, 0, false;
+		for role, member in pairs(kVisData) do
+			local show = true;
+			if type(member) == "table" and type(member.playerID) == "number" and member.componentID ~= nil then
+				local isUnit = ComponentType == nil or ComponentType.UNIT == nil
+					or member.componentType == ComponentType.UNIT;
+				if isUnit and member.playerID ~= seat then
+					local unit = nil;
+					pcall(function() unit = UnitManager.GetUnit(member.playerID, member.componentID); end);
+					if unit == nil or not seesUnit(seat, unit) then show = false; end
+				end
+			end
+			if show then kept[role] = member; keptCount = keptCount + 1; else stripped = true; end
+		end
+		if stripped then judged.dropped = judged.dropped + 1; end
+		if keptCount == 0 then return false; end
+		return true, kept, ...;
+	end,
+	CombatVisEnd = function(seat, kVisData, ...)
+		if type(kVisData) ~= "table" then return true, kVisData, ...; end
+		local kept, keptCount, stripped = {}, 0, false;
+		for role, member in pairs(kVisData) do
+			local show = true;
+			if type(member) == "table" and type(member.playerID) == "number" and member.componentID ~= nil then
+				local isUnit = ComponentType == nil or ComponentType.UNIT == nil
+					or member.componentType == ComponentType.UNIT;
+				if isUnit and member.playerID ~= seat then
+					local unit = nil;
+					pcall(function() unit = UnitManager.GetUnit(member.playerID, member.componentID); end);
+					if unit == nil or not seesUnit(seat, unit) then
+						show = false;
+						-- If this unit was visible at CombatVisBegin and then slipped
+						-- into fog before CombatVisEnd, clear m_IsForceHide quietly
+						-- without triggering UpdateVisibility()'s reverse-fade flash.
+						if NAME == "UnitFlagManager" and type(GetUnitFlag) == "function" then
+							pcall(function()
+								local flag = GetUnitFlag(member.playerID, member.componentID);
+								if flag ~= nil and flag.m_IsForceHide == true then
+									flag.m_IsForceHide = false;
+								end
+							end);
+						end
+					end
+				end
+			end
+			if show then kept[role] = member; keptCount = keptCount + 1; else stripped = true; end
+		end
+		if stripped then judged.dropped = judged.dropped + 1; end
+		if keptCount == 0 then return false; end
+		return true, kept, ...;
 	end,
 };
 local function pass(handler, ok, ...)
@@ -267,9 +375,12 @@ Events = setmetatable({}, { __index = function(_, name)
 end });
 
 -- The shipped script, unchanged and unread: a context's id is the name of the
--- script the game loads into it (CivvisControlAutoClose.lua). The Barbarian
--- Clans mode replaces the unit flags with its own file, which loads this one;
--- it is loaded instead where that mode is on.
+-- script the game loads into it (CivvisControlAutoClose.lua). Standard UI mods
+-- that replace these map layers (Better Builder Charges Tracking for
+-- UnitFlagManager, Sukritact's Simple UI Adjustments for CityBannerManager,
+-- Detailed Map Tacks for MapPinManager) and the Barbarian Clans mode wrap the
+-- shipped script in turn; try their VFS files first so both the UI mod and the
+-- see-through layer work together, falling back to the shipped file otherwise.
 local function modeOn(id)
 	local on = false;
 	pcall(function()
@@ -277,10 +388,6 @@ local function modeOn(id)
 		on = value == true or value == 1;
 	end);
 	return on;
-end
-CivvisView = { name = NAME, reload = nil };
-if NAME == "UnitFlagManager" and modeOn("GAMEMODE_BARBARIAN_CLANS") then
-	pcall(function() include("UnitFlagManager_BarbarianClansMode"); end);
 end
 -- Whether the shipped script is in this context (bare globals: `_G[name]` is
 -- not this context's, CivvisControlAutoClose.lua `haveScreen`).
@@ -290,6 +397,17 @@ local function loaded()
 	if NAME == "WorldViewIconsManager" then return type(Rebuild) == "function"; end
 	if NAME == "MapPinManager" then return type(Refresh) == "function"; end
 	return false;
+end
+CivvisView = { name = NAME, reload = nil };
+if NAME == "UnitFlagManager" then
+	pcall(function() include("UnitFlagManager_BuilderCharges"); end);
+	if not loaded() and modeOn("GAMEMODE_BARBARIAN_CLANS") then
+		pcall(function() include("UnitFlagManager_BarbarianClansMode"); end);
+	end
+elseif NAME == "CityBannerManager" then
+	pcall(function() include("CityBannerManager_Suk_UI"); end);
+elseif NAME == "MapPinManager" then
+	pcall(function() include("mappinmanager_dmt"); end);
 end
 if not loaded() then pcall(function() include(NAME); end); end
 
@@ -394,13 +512,18 @@ if NAME == "UnitFlagManager" then
 	CivvisView.reload = function(seat)
 		eachUnit(function(owner, unit)
 			if unit:IsDead() or unit:IsDelayedDeath() then return; end
+			local id = unit:GetID();
 			-- The shipped script's own globals, probed: a replacement that
-			-- dropped one leaves that step out, not the rebuild.
-			if type(CreateUnitFlag) == "function" then
-				CreateUnitFlag(owner, unit:GetID(), unit:GetX(), unit:GetY());
+			-- dropped one leaves that step out, not the rebuild. Skip
+			-- CreateUnitFlag when a flag already exists to avoid leaking instances.
+			if type(CreateUnitFlag) == "function"
+					and (type(GetUnitFlag) ~= "function" or GetUnitFlag(owner, id) == nil) then
+				CreateUnitFlag(owner, id, unit:GetX(), unit:GetY());
 			end
 			if owner == seat or seesUnit(seat, unit) then
-				OnUnitVisibilityChanged(owner, unit:GetID(), VISIBLE);
+				OnUnitVisibilityChanged(owner, id, VISIBLE);
+			elseif type(GetUnitFlag) == "function" and GetUnitFlag(owner, id) ~= nil then
+				OnUnitVisibilityChanged(owner, id, HIDDEN);
 			end
 		end);
 	end;
@@ -433,8 +556,58 @@ elseif NAME == "MapPinManager" then
 	CivvisView.reload = function() Refresh(); end;
 end
 
+-- Lightweight end-of-wait reconcile: touch only flags or banners whose current
+-- visibility disagrees with the person's ground truth, so already-steady flags
+-- never fade and no leaked opponent flag or hidden own unit/city survives.
+local function reconcile(glassOn)
+	if glassOn ~= false then return; end
+	local seat = viewSeat();
+	if seat == nil then return; end
+	if NAME == "UnitFlagManager" then
+		eachUnit(function(owner, unit)
+			if unit:IsDead() or unit:IsDelayedDeath() then return; end
+			local id = unit:GetID();
+			local want = (owner == seat or seesUnit(seat, unit)) and VISIBLE or HIDDEN;
+			local flag = type(GetUnitFlag) == "function" and GetUnitFlag(owner, id) or nil;
+			if flag == nil then
+				if want == VISIBLE and type(CreateUnitFlag) == "function" then
+					CreateUnitFlag(owner, id, unit:GetX(), unit:GetY());
+					OnUnitVisibilityChanged(owner, id, VISIBLE);
+				end
+			elseif flag.m_eVisibility ~= want then
+				OnUnitVisibilityChanged(owner, id, want);
+			end
+		end);
+	elseif NAME == "CityBannerManager" then
+		for _, player in ipairs(realGame.GetPlayers()) do
+			local owner = player:GetID();
+			pcall(function()
+				for _, city in player:GetCities():Members() do
+					local id = city:GetID();
+					local want = (owner == seat) and VISIBLE or stateAt(seat, city:GetX(), city:GetY());
+					local banner = type(GetCityBanner) == "function" and GetCityBanner(owner, id) or nil;
+					if banner ~= nil and banner.m_FogState ~= want then
+						OnCityVisibilityChanged(owner, id, want);
+					end
+				end
+			end);
+			pcall(function()
+				for _, district in player:GetDistricts():Members() do
+					local id = district:GetID();
+					local want = (owner == seat) and VISIBLE or stateAt(seat, district:GetX(), district:GetY());
+					local banner = type(GetMiniBanner) == "function" and GetMiniBanner(owner, id) or nil;
+					if banner ~= nil and banner.m_FogState ~= want and type(OnDistrictVisibilityChanged) == "function" then
+						OnDistrictVisibilityChanged(owner, id, want);
+					end
+				end
+			end);
+		end
+	end
+end
+
 realEvents.LocalPlayerChanged.Add(onLocalPlayerChanged);
 pcall(function() LuaEvents.CivvisViewSeat.Add(onViewChanged); end);
+pcall(function() LuaEvents.CivvisCoverGlass.Add(reconcile); end);
 local armed = loaded();
 if armed then
 	local seat = target();

@@ -23,11 +23,20 @@ def reset_orders_db(path: Path) -> None:
     Callers must stop the game first.  SQLite's sidecars belong to the same
     database generation and cannot safely survive into a new game.
     """
+    import time
+
     for suffix in ("", "-wal", "-shm"):
-        try:
-            Path(f"{path}{suffix}").unlink()
-        except FileNotFoundError:
-            pass
+        target = Path(f"{path}{suffix}")
+        for attempt in range(5):
+            try:
+                target.unlink()
+                break
+            except FileNotFoundError:
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
 
 #: Sequence and frame for the out-of-band retire row.  The frame is far above
 #: any replan frame the decider writes, so the row can never be mistaken for
@@ -63,7 +72,9 @@ def request_retire(path: Path, run_tag: str, turn: int, reason: str = "operator"
     try:
         import sqlite3
 
-        with closing(sqlite3.connect(str(path), timeout=5.0)) as connection, connection as db:
+        uri = Path(path).absolute().as_uri() + "?mode=rw"
+        with closing(sqlite3.connect(uri, uri=True, timeout=5.0)) as connection, connection as db:
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute(
                 "INSERT OR REPLACE INTO orders"
                 " (run, turn, seq, kind, subject, verb, x, y, frame)"
@@ -94,6 +105,7 @@ def request_restart(path: Path, run_tag: str, mode: int) -> bool:
 
         uri = Path(path).absolute().as_uri() + "?mode=rw"
         with closing(sqlite3.connect(uri, uri=True, timeout=5.0)) as connection, connection as db:
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute(
                 "INSERT OR REPLACE INTO orders"
                 " (run, turn, seq, kind, subject, verb, x, y, frame)"
@@ -133,6 +145,7 @@ def set_operator_pace(path: Path, run_tag: str, ms: int) -> bool:
 
         uri = Path(path).absolute().as_uri() + "?mode=rw"
         with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as connection, connection as db:
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute("DELETE FROM orders WHERE run = ? AND kind = 'pace'", (run_tag,))
             if int(ms) > 0:
                 db.execute(
@@ -169,6 +182,7 @@ def set_mirror_turn(path: Path, run_tag: str, turn: int | None) -> bool:
         # Short: the caller is the loop that relays boards to the brain, and
         # a busy channel is simply asked again on its next pass.
         with closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as connection, connection as db:
+            db.execute("PRAGMA synchronous=NORMAL")
             if turn is None:
                 db.execute("DELETE FROM orders WHERE run = ? AND kind = 'mirror'",
                            (run_tag,))
@@ -203,6 +217,7 @@ def set_operator_pause(path: Path, run_tag: str, turn: int | None, paused: bool)
         # be the one the game attaches, ahead of the brain's schema.
         uri = Path(path).absolute().as_uri() + "?mode=rw"
         with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as connection, connection as db:
+            db.execute("PRAGMA synchronous=NORMAL")
             if paused:
                 db.execute(
                     "INSERT OR REPLACE INTO orders"

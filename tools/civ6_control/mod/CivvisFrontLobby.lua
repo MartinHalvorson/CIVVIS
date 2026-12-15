@@ -182,27 +182,38 @@
 		end);
 		say("table ok=" .. tostring(ok) .. " " .. tostring(told));
 	end
+	-- Difficulties below Prince grant Human slots combat (+1..+3), XP (+15..+45%)
+	-- and loyalty (+7) bonuses (Base/Assets/Gameplay/Data/Leaders.xml:1468-1481,
+	-- 3565-3586, 5950-5955; DLC/Expansion2/Data/Expansion1_Leaders.xml:203-206,
+	-- 771-774). Keep CIVVIS Human rows (SS_TAKEN, id ~= 0) at DIFFICULTY_PRINCE
+	-- on low-difficulty tables so CIVVIS never receives low-difficulty cheats.
+	local LOW_DIFFICULTIES = {
+		DIFFICULTY_SETTLER = true,
+		DIFFICULTY_CHIEFTAIN = true,
+		DIFFICULTY_WARLORD = true,
+	};
 	-- The staging room: every row the game will play at `Table`'s Difficulty
-	-- (the person's, CIVVIS's and Civ VI's own AI rows alike). Never raises.
+	-- (with CIVVIS Human rows clamped to at least Prince). Never raises.
 	local function setDifficulty()
 		if tbl == nil or type(tbl.Difficulty) ~= "string" then return; end
 		local ok, told = pcall(function()
 			local hash = DB.MakeHash(tbl.Difficulty);
+			local princeHash = LOW_DIFFICULTIES[tbl.Difficulty] and DB.MakeHash("DIFFICULTY_PRINCE") or nil;
 			local ids = GameConfiguration.GetParticipatingPlayerIDs();
 			local rows = {};
 			for _, id in ipairs(ids or {}) do
 				local config = PlayerConfigurations[id];
 				local status = config ~= nil and config:GetSlotStatus() or nil;
 				if status == SlotStatus.SS_TAKEN or status == SlotStatus.SS_COMPUTER then
-					config:SetValue("HANDICAP_TYPE_ID", hash);
+					local rowHash = (princeHash ~= nil and status == SlotStatus.SS_TAKEN and id ~= 0)
+						and princeHash or hash;
+					config:SetValue("HANDICAP_TYPE_ID", rowHash);
 					Network.BroadcastPlayerInfo(id);
 					rows[#rows + 1] = tostring(id);
 				end
 			end
-			-- The game's own record that its table is the quick game's: the
-			-- AI bonuses of a CIVVIS row follow its Difficulty only then
-			-- (CivvisHotseatHandicap.lua "row"). A game configuration value is
-			-- saved with the game, as `CIVVIS_SETUP` is (CivvisControlSetup.lua).
+			-- The game's own record that its table is the quick game's. A game
+			-- configuration value is saved with the game, as `CIVVIS_SETUP` is.
 			GameConfiguration.SetValue("CIVVIS_QUICK_TABLE", tbl.Difficulty);
 			pcall(function() Network.BroadcastGameConfig(); end);
 			return tbl.Difficulty .. " rows " .. table.concat(rows, ",");
@@ -240,6 +251,29 @@
 		local all = false;
 		local ok, told = pcall(function()
 			if GameConfiguration.IsHotseat() ~= true then return "not a hot seat game"; end
+			-- Saved Hot Seat games (HostGame.lua:446 IsSavedGame, StagingRoom.lua:1622
+			-- GAMESTATE_PREGAME) already carry their own human/AI seat assignments:
+			-- never turn a saved game's Firaxis AI rows into CIVVIS humans.
+			local saved = false;
+			pcall(function()
+				if type(GameConfiguration.IsSavedGame) == "function"
+						and GameConfiguration.IsSavedGame() == true then
+					saved = true;
+				end
+			end);
+			if not saved then
+				pcall(function()
+					if type(GameConfiguration.GetGameState) == "function"
+							and type(GameStateTypes) == "table"
+							and GameStateTypes.GAMESTATE_PREGAME ~= nil then
+						local state = GameConfiguration.GetGameState();
+						if state ~= nil and state ~= GameStateTypes.GAMESTATE_PREGAME then
+							saved = true;
+						end
+					end
+				end);
+			end
+			if saved then return "saved game, left alone"; end
 			local mine, seen = {}, {};
 			for _, id in ipairs(cfg.Seats or {}) do
 				local config = PlayerConfigurations[id];
@@ -396,6 +430,19 @@
 			ContextPtr:SetShowHandler(function()
 				stockShow();
 				go();
+			end);
+			-- HostGame.lua:460/:782 registers OnHide on SetHideHandler. Leaving the
+			-- setup page (Load Game / Back) while a quick-game press is waiting must
+			-- cancel the timer so returning to the page never ambushes the player.
+			local stockHide = type(OnHide) == "function" and OnHide or nil;
+			pcall(function()
+				ContextPtr:SetHideHandler(function(isHide, isInit)
+					if isHide ~= false then
+						due = false;
+						pcall(touched);
+					end
+					if stockHide ~= nil then return stockHide(isHide, isInit); end
+				end);
 			end);
 			return;
 		end

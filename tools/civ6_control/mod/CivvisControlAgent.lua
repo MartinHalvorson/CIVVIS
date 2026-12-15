@@ -150,9 +150,22 @@ function CivvisHarness.live()
 		if type(now) == "number" and now >= h.at and now - h.at < 3 then return h.ok; end
 		if type(now) ~= "number" and h.calls % 200 ~= 0 then return h.ok; end
 	end
+	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		local cache = nil;
+		pcall(function() cache = ExposedMembers.CivvisHarnessCache; end);
+		if type(cache) == "table" and cache.run == run and type(cache.at) == "number"
+				and now >= cache.at and now - cache.at < 3 then
+			h.ok, h.at = cache.ok == true, cache.at;
+			return h.ok;
+		end
+	end
 	h.checking, h.at = true, type(now) == "number" and now or -1;
 	local ok, live = pcall(h.read);
 	h.ok, h.checking = ok and live == true, false;
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, at = now, ok = h.ok }; end);
+	end
 	return h.ok;
 end
 -- Whether the local player's turn is CIVVIS's: one of the installed seats (or
@@ -2154,7 +2167,9 @@ end;
 -- A bare global: the main chunk is at its local ceiling.
 CivvisRivalAi = function(turn)
 	if type(turn) ~= "number" or turn % 5 ~= 0 then return nil; end
-	local data = try(function() return ExposedMembers.RST.Data; end, nil);
+	local data = try(function()
+		return ExposedMembers and ExposedMembers.RST and ExposedMembers.RST.Data or nil;
+	end, nil);
 	if type(data) ~= "table" then return nil; end
 	local out, any = {}, false;
 	for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
