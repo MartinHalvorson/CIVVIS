@@ -154,36 +154,36 @@ impl HousingRuleTables {
     }
 }
 
+type HousingRuleTableSlot = Option<HousingRuleTables>;
+
 thread_local! {
-    static HOUSING_RULE_TABLES: RefCell<[Option<HousingRuleTables>; 2]> =
-        const { RefCell::new([None, None]) };
+    static HOUSING_RULE_TABLES: RefCell<[HousingRuleTableSlot; 4]> =
+        const { RefCell::new([None, None, None, None]) };
 }
 
 #[inline]
 fn with_housing_rule_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&HousingRuleTables) -> R) -> R {
-    let rules_ptr = Arc::as_ptr(rules);
-    HOUSING_RULE_TABLES.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(t) = slots[0].as_ref() {
-            if t.rules.as_ptr() == rules_ptr && t.rules.strong_count() > 0 {
-                return f(t);
+    if Arc::strong_count(rules) > 1 {
+        let rules_ptr = Arc::as_ptr(rules);
+        return HOUSING_RULE_TABLES.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(idx) = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|t| std::ptr::eq(t.rules.as_ptr(), rules_ptr))
+            }) {
+                if idx > 0 {
+                    slots[..=idx].rotate_right(1);
+                }
+                return f(slots[0].as_ref().expect("housing rule tables hit"));
             }
-        }
-        if let Some(t) = slots[1].as_ref() {
-            if t.rules.as_ptr() == rules_ptr && t.rules.strong_count() > 0 {
-                slots.swap(0, 1);
-                return f(slots[0].as_ref().expect("housing rule tables swapped"));
-            }
-        }
-        let built = HousingRuleTables::build(rules);
-        if Arc::strong_count(rules) > 1 {
-            slots[1] = slots[0].take();
+            let built = HousingRuleTables::build(rules);
+            slots.rotate_right(1);
             slots[0] = Some(built);
             f(slots[0].as_ref().expect("housing rule tables initialized"))
-        } else {
-            f(&built)
-        }
-    })
+        });
+    }
+    let built = HousingRuleTables::build(rules);
+    f(&built)
 }
 
 struct HousingNames {
@@ -489,24 +489,44 @@ impl Game {
                 .then_some(self.map.width);
             let flat_rectangle = self.map.sphere().is_none()
                 && self.map.topology == crate::world::Topology::Rectangle;
+            let dense_flat = (flat_cylinder_width.is_some() || flat_rectangle)
+                && self.map.tiles.is_complete_dense();
+            let map_width = self.map.width;
+            let map_height = self.map.height;
+            let slot_slice = self.map.tiles.slot_slice();
             super::amenities::with_amenity_rule_tables(&self.rules, |tables| {
                 let imp_housing = &tables.improvement_housing;
                 let imp_civic = &tables.improvement_housing_civic;
                 let tiles = self.map.tiles.values().as_slice();
-                for pos in &city.owned_tiles {
-                    let Some(index) = self.map.tiles.index_of(*pos) else {
-                        continue;
+                for &pos in &city.owned_tiles {
+                    let index = if dense_flat && pos.1 >= 0 && pos.1 < map_height {
+                        let mut col = pos.0 + (pos.1 >> 1);
+                        if flat_cylinder_width.is_some() {
+                            if col < 0 || col >= map_width {
+                                col = col.rem_euclid(map_width);
+                            }
+                            slot_slice[(pos.1 * map_width + col) as usize] as usize
+                        } else if col >= 0 && col < map_width {
+                            slot_slice[(pos.1 * map_width + col) as usize] as usize
+                        } else {
+                            continue;
+                        }
+                    } else {
+                        let Some(index) = self.map.tiles.index_of(pos) else {
+                            continue;
+                        };
+                        index
                     };
                     let tile = &tiles[index];
                     let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
                         continue;
                     };
                     let dist = if let Some(width) = flat_cylinder_width {
-                        crate::hex::wdistance(city.pos, *pos, width)
+                        crate::hex::wdistance(city.pos, pos, width)
                     } else if flat_rectangle {
-                        crate::hex::distance(city.pos, *pos)
+                        crate::hex::distance(city.pos, pos)
                     } else {
-                        self.wdist_capped(city.pos, *pos, 3)
+                        self.wdist_capped(city.pos, pos, 3)
                     };
                     if dist > 3 {
                         continue;
