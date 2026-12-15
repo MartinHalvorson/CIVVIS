@@ -1784,6 +1784,10 @@ impl Game {
         viewers
     }
 
+    pub(crate) fn player_visibility_bits(&self, pid: usize) -> Arc<TileBits> {
+        self.vision_frame_cached(pid)
+    }
+
     pub fn player_visibility(&self, pid: usize) -> BTreeSet<Pos> {
         let visible = self.vision_frame_cached(pid);
         self.tiles_of(&visible)

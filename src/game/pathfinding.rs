@@ -979,7 +979,7 @@ impl Game {
         O: MovementFloodOutput<V>,
     {
         let map_tiles = self.map.tiles.values().as_slice();
-        self.relax_movement_indexed_core(
+        self.relax_movement_indexed_core::<V, P, _, O, false>(
             uid,
             start,
             moves,
@@ -989,7 +989,7 @@ impl Game {
         );
     }
 
-    fn relax_movement_indexed_core<V, P, R, O>(
+    fn relax_movement_indexed_core<V, P, R, O, const MAX_FIRST: bool>(
         &self,
         uid: u32,
         start: Pos,
@@ -1030,7 +1030,11 @@ impl Game {
             }
             scratch.movement_touched.clear();
         }
-        scratch.movement_frontier.clear();
+        if MAX_FIRST {
+            scratch.movement_heap.clear();
+        } else {
+            scratch.movement_frontier.clear();
+        }
         let start_index =
             self.map.tiles.index_of(start).unwrap_or_else(|| {
                 panic!("movement flood started outside the world map at {start:?}")
@@ -1038,17 +1042,38 @@ impl Game {
         scratch.movement_score[start_index] = moves;
         scratch.movement_touched.push(start_index);
         if moves > 0.0 {
-            scratch.movement_frontier.push(start_index);
+            if MAX_FIRST {
+                scratch.movement_heap.push((moves.to_bits(), start_index));
+            } else {
+                scratch.movement_frontier.push(start_index);
+            }
         }
         let map_tiles = self.map.tiles.values().as_slice();
-        while let Some(cur_index) = scratch.movement_frontier.pop() {
-            let rem = scratch.movement_score[cur_index];
-            // A tile improved twice can sit on the LIFO stack twice; once it
-            // has been expanded at `rem`, any older duplicate entry pops with
-            // the same score and cannot improve any neighbor.
-            if scratch.movement_expanded[cur_index] >= rem {
-                continue;
-            }
+        loop {
+            let (cur_index, rem) = if MAX_FIRST {
+                let Some((rem_bits, cur_index)) = scratch.movement_heap.pop() else {
+                    break;
+                };
+                let rem = f64::from_bits(rem_bits);
+                if rem < scratch.movement_score[cur_index]
+                    || scratch.movement_expanded[cur_index] >= rem
+                {
+                    continue;
+                }
+                (cur_index, rem)
+            } else {
+                let Some(cur_index) = scratch.movement_frontier.pop() else {
+                    break;
+                };
+                let rem = scratch.movement_score[cur_index];
+                // A tile improved twice can sit on the LIFO stack twice; once it
+                // has been expanded at `rem`, any older duplicate entry pops with
+                // the same score and cannot improve any neighbor.
+                if scratch.movement_expanded[cur_index] >= rem {
+                    continue;
+                }
+                (cur_index, rem)
+            };
             scratch.movement_expanded[cur_index] = rem;
             let cur_tile = &map_tiles[cur_index];
             debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
@@ -1139,7 +1164,11 @@ impl Game {
                     scratch.movement_score[index] = score;
                     record_parent_index(index, cur_index);
                     if score > 0.0 && !arrival.stopped() {
-                        scratch.movement_frontier.push(index);
+                        if MAX_FIRST {
+                            scratch.movement_heap.push((score.to_bits(), index));
+                        } else {
+                            scratch.movement_frontier.push(index);
+                        }
                     }
                 }
             }
@@ -1243,7 +1272,7 @@ impl Game {
         }
         let cur_gen = flat.gen;
         let _memo = self.query_memo();
-        self.relax_movement_indexed_core::<f64, _, _, _>(
+        self.relax_movement_indexed_core::<f64, _, _, _, false>(
             uid,
             start,
             moves,
@@ -2624,7 +2653,11 @@ impl Game {
             return;
         }
         let _memo = self.query_memo();
-        self.relax_movement_indexed_into(
+        // `flow_past_into` never records parents and every consumer sorts or
+        // unions the reached set, so Dijkstra max-remaining-movement order
+        // produces identical scores while expanding each reached tile at most
+        // once.
+        self.relax_movement_indexed_core::<f64, _, _, _, true>(
             uid,
             start,
             moves,

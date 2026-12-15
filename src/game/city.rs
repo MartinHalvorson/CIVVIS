@@ -3369,6 +3369,7 @@ impl Game {
             *self.query_memo.air_patrols.borrow_mut() = None;
             *self.query_memo.passage_improvements.borrow_mut() = None;
             *self.query_memo.movement.borrow_mut() = Some(Default::default());
+            *self.query_memo.builder_candidates.borrow_mut() = Some(Default::default());
             *self.query_memo.amenities.borrow_mut() = Some(Default::default());
             *self.query_memo.housing.borrow_mut() = Some(Default::default());
             *self.query_memo.purchase_price.borrow_mut() = Some(PurchasePriceMemo::default());
@@ -5155,9 +5156,108 @@ impl Game {
     /// every tile of every empire past Conservation: 0.46% of a gene-screen
     /// game, for an answer each caller threw away.
     pub fn valid_builder_improvements(&self, pid: usize, pos: Pos) -> Vec<Name> {
-        self.valid_improvements_where(pid, pos, |_, spec| {
-            spec.is_some_and(|spec| spec.builder_buildable)
-        })
+        let mut out = Vec::new();
+        self.valid_improvements_visit(
+            pid,
+            pos,
+            true,
+            |_, spec| spec.is_some_and(|spec| spec.builder_buildable),
+            |name| {
+                out.push(name);
+                true
+            },
+        );
+        debug_assert!(out.windows(2).all(|w| w[0] <= w[1]));
+        out
+    }
+
+    /// Whether [`Game::valid_builder_improvements`] would offer at least one
+    /// improvement on `pos`, stopping at the first match without allocating.
+    pub fn has_valid_builder_improvement(&self, pid: usize, pos: Pos) -> bool {
+        let mut found = false;
+        self.valid_improvements_visit(
+            pid,
+            pos,
+            true,
+            |_, spec| spec.is_some_and(|spec| spec.builder_buildable),
+            |_| {
+                found = true;
+                false
+            },
+        );
+        found
+    }
+
+    /// Pre-filtered builder-buildable improvements unlocked and available to
+    /// `pid` for `water` or land plots, cached across tile scans within a
+    /// `QueryMemo`.
+    fn builder_improvement_candidates(
+        &self,
+        pid: usize,
+        water: bool,
+        unlock_bits: Option<(u128, u128)>,
+    ) -> std::sync::Arc<Vec<(Name, usize)>> {
+        if let Some(cached) = self
+            .query_memo
+            .builder_candidates
+            .borrow()
+            .as_ref()
+            .and_then(|memo| memo.get(&(pid, water)).cloned())
+        {
+            return cached;
+        }
+        let industry = crate::name!("industry");
+        let park = crate::name!("national_park");
+        let has_monopolies = self.game_mode("monopolies");
+        let built = with_worked_yield_tables(&self.rules, |tables| {
+            let source = if water {
+                &tables.water_improvements
+            } else {
+                &tables.land_improvements
+            };
+            let mut list = Vec::new();
+            for &(name, spec_idx) in source {
+                let spec = self.rules.improvements.value_at(spec_idx).unwrap();
+                if !spec.builder_buildable {
+                    continue;
+                }
+                if name == industry {
+                    if has_monopolies {
+                        list.push((name, spec_idx));
+                    }
+                    continue;
+                }
+                if name == park {
+                    list.push((name, spec_idx));
+                    continue;
+                }
+                if !self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic) {
+                    continue;
+                }
+                if spec.unique_to.as_deref().is_some_and(|owner| {
+                    !self.owns_civ_unique(pid, owner)
+                        && !self.grants_city_state_unique_bonus(pid, owner)
+                }) {
+                    continue;
+                }
+                if tables.improvement_has_replacement[spec_idx]
+                    && tables
+                        .improvement_replacements
+                        .iter()
+                        .any(|(target_idx, owner)| {
+                            *target_idx == spec_idx && self.owns_civ_unique(pid, owner)
+                        })
+                {
+                    continue;
+                }
+                list.push((name, spec_idx));
+            }
+            std::sync::Arc::new(list)
+        });
+        if let Some(memo) = self.query_memo.builder_candidates.borrow_mut().as_mut() {
+            memo.insert((pid, water), std::sync::Arc::clone(&built));
+        }
+        built
     }
 
     /// [`Game::valid_improvements`] limited to the improvements `keep`
@@ -5170,6 +5270,23 @@ impl Game {
         pos: Pos,
         keep: impl Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool,
     ) -> Vec<Name> {
+        let mut out = Vec::new();
+        self.valid_improvements_visit(pid, pos, false, keep, |name| {
+            out.push(name);
+            true
+        });
+        debug_assert!(out.windows(2).all(|w| w[0] <= w[1]));
+        out
+    }
+
+    fn valid_improvements_visit(
+        &self,
+        pid: usize,
+        pos: Pos,
+        builder_prefiltered: bool,
+        keep: impl Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool,
+        mut on_valid: impl FnMut(Name) -> bool,
+    ) {
         // Ground the host engine has already refused to improve. Empty unless CIVVIS
         // is driving one; see `blocked_improvement_sites`. Gated here because this is
         // the single chokepoint every improvement decision passes through, so one
@@ -5177,16 +5294,16 @@ impl Game {
         if !self.blocked_improvement_sites.is_empty()
             && self.blocked_improvement_sites.contains(&pos)
         {
-            return vec![];
+            return;
         }
         // A Great Person is standing there. The host will not let a builder end
         // its move on that plot, so an improvement it "could" build there is one
         // it walks toward forever; see `great_person_plots`.
         if !self.great_person_plots.is_empty() && self.great_person_plots.contains_key(&pos) {
-            return vec![];
+            return;
         }
         let Some(pos_index) = self.map.tiles.index_of(pos) else {
-            return vec![];
+            return;
         };
         let map_tiles = self.map.tiles.values().as_slice();
         let t = &map_tiles[pos_index];
@@ -5196,9 +5313,9 @@ impl Game {
             || t.district_foundation.is_some()
             || t.wonder.is_some()
             || t.improvement == Some(park)
-            || self.city_at(pos).is_some()
+            || self.city_id_at_index(pos_index).is_some()
         {
-            return vec![];
+            return;
         }
         // A natural wonder is permanent terrain in Civ VI: nothing a Builder
         // can do removes or covers one. Without this the map quietly loses
@@ -5210,15 +5327,19 @@ impl Game {
             .then(|| self.blocked_improvements.get(&pos))
             .flatten();
         let host_refused = |name: &Name| refused.is_some_and(|names| names.contains(name));
-        if !natural_wonder {
+        if !natural_wonder
+            && t.resource.is_some_and(|r| {
+                r == crate::name!("antiquity_site") || r == crate::name!("shipwreck")
+            })
+        {
             if let Some(excavation) = self.valid_excavation(pid, pos) {
                 let excavation = Name::new(&excavation);
-                if host_refused(&excavation)
-                    || !keep(excavation, self.rules.improvements.get_interned(excavation))
+                if !host_refused(&excavation)
+                    && keep(excavation, self.rules.improvements.get_interned(excavation))
                 {
-                    return vec![];
+                    let _ = on_valid(excavation);
                 }
-                return vec![excavation];
+                return;
             }
         }
         // A remembered or disposable planning tile can outlive its city.
@@ -5226,10 +5347,10 @@ impl Game {
         // can be inferred from the stale handle.
         let (oc, territory_owner) = match t.owner_city {
             Some(oc) => {
-                let Some(owner_city) = self.cities.get(&oc) else {
-                    return vec![];
+                let Some(owner) = self.cities.owner_of(oc) else {
+                    return;
                 };
-                (Some(oc), Some(owner_city.owner))
+                (Some(oc), Some(owner))
             }
             None => (None, None),
         };
@@ -5289,16 +5410,19 @@ impl Game {
                 name == industry && !natural_wonder && self.can_establish_industry(pid, pos)
             }
         };
-        let mut out = Vec::new();
         if natural_wonder || (t.improvement.is_some() && replaceable_deposit.is_none()) {
             for name in [industry, park] {
                 if let Some(spec) = self.rules.improvements.get_interned(name) {
-                    if keep(name, Some(spec)) && !host_refused(&name) && special_site(name) {
-                        out.push(name);
+                    if keep(name, Some(spec))
+                        && !host_refused(&name)
+                        && special_site(name)
+                        && !on_valid(name)
+                    {
+                        return;
                     }
                 }
             }
-            return out;
+            return;
         }
         // Hoist tile-invariant territory, neighbor-index, and appeal state once
         // outside the ruleset scan so non-matching improvements bail immediately.
@@ -5323,20 +5447,22 @@ impl Game {
         // empire-wide Great Work assignment, so it is asked once for this
         // tile rather than once per excavation improvement on it.
         let mut artifact_home: Option<bool> = None;
+        let prefiltered = builder_prefiltered
+            .then(|| self.builder_improvement_candidates(pid, water, unlock_bits));
         with_worked_yield_tables(&self.rules, |tables| {
-            let candidates = if water {
-                &tables.water_improvements
-            } else {
-                &tables.land_improvements
+            let candidates: &[(Name, usize)] = match prefiltered.as_deref() {
+                Some(list) => list.as_slice(),
+                None if water => &tables.water_improvements,
+                None => &tables.land_improvements,
             };
             for &(name, spec_idx) in candidates {
                 let spec = self.rules.improvements.value_at(spec_idx).unwrap();
-                if !keep(name, Some(spec)) || host_refused(&name) {
+                if (!builder_prefiltered && !keep(name, Some(spec))) || host_refused(&name) {
                     continue;
                 }
                 if name == industry || name == park {
-                    if special_site(name) {
-                        out.push(name);
+                    if special_site(name) && !on_valid(name) {
+                        return;
                     }
                     continue;
                 }
@@ -5438,11 +5564,12 @@ impl Game {
                 {
                     continue;
                 }
-                if !self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic)
-                    || spec.unique_to.as_deref().is_some_and(|owner| {
-                        !self.owns_civ_unique(pid, owner)
-                            && !self.grants_city_state_unique_bonus(pid, owner)
-                    })
+                if (!builder_prefiltered
+                    && (!self.unlocked_with_bits(pid, unlock_bits, &spec.tech, &spec.civic)
+                        || spec.unique_to.as_deref().is_some_and(|owner| {
+                            !self.owns_civ_unique(pid, owner)
+                                && !self.grants_city_state_unique_bonus(pid, owner)
+                        })))
                     || (spec.requires_flat
                         && t.hills
                         && !seaside_volcanic
@@ -5541,7 +5668,8 @@ impl Game {
                     continue;
                 }
                 // Unique replacements suppress their base improvement for that civ.
-                if tables.improvement_has_replacement[spec_idx]
+                if !builder_prefiltered
+                    && tables.improvement_has_replacement[spec_idx]
                     && tables
                         .improvement_replacements
                         .iter()
@@ -5564,11 +5692,11 @@ impl Game {
                 {
                     continue;
                 }
-                out.push(name);
+                if !on_valid(name) {
+                    return;
+                }
             }
         });
-        debug_assert!(out.windows(2).all(|w| w[0] <= w[1]));
-        out
     }
 
     pub(super) fn valid_excavation(&self, pid: usize, pos: Pos) -> Option<String> {
