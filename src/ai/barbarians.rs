@@ -545,10 +545,22 @@ impl BasicAi {
     }
 
     pub(crate) fn is_barbarian_raider(g: &Game, unit: &crate::game::Unit) -> bool {
-        Some(unit.owner) == g.barb_pid
-            && g.rules.units[unit.kind].class == "military"
-            && !g.barb_camp_guards.values().any(|guard| *guard == unit.id)
-            && !Self::is_barbarian_scout(g, unit.id)
+        if Some(unit.owner) != g.barb_pid {
+            return false;
+        }
+        if !g.unit_kind_is_military(unit.kind) {
+            return false;
+        }
+        if Self::is_barbarian_scout(g, unit.id) {
+            return false;
+        }
+        if g.barb_camp_guards.is_empty() {
+            return true;
+        }
+        if g.barb_camp_guards.get(&unit.pos) == Some(&unit.id) {
+            return false;
+        }
+        !g.barb_camp_guards.values().any(|guard| *guard == unit.id)
     }
 
     /// A camp's reported city is a stronger objective than an arbitrary

@@ -1,7 +1,7 @@
-//! `hidden-goal-opens-the-future-tree`: while the Science chain's research
-//! goal is a future-era technology the live game has not revealed, research
-//! opens the hidden tree toward it instead of walking prerequisites the
-//! simulator drew for itself.
+//! Opening the hidden future tree for Science and Diplomatic victory.
+//! `hidden-goal-opens-the-future-tree` uses the visible roads to Smart
+//! Materials and Offworld Mission. `diplo-match-point-beelines-the-points`
+//! uses the same roads when it calls for Seasteads.
 //!
 //! ## The rule in the shipped game
 //!
@@ -55,18 +55,22 @@
 //!
 //! ## What the gene does
 //!
-//! While the forced research goal is Smart Materials or Offworld Mission, the
-//! board carries the host's tree and the goal is not on it, the step is the
-//! cheapest research toward something that can reveal the goal
+//! Gaul in civvis-t12-20261215T171031Z reached Nanotechnology at t189 on
+//! 19 points. Seasteads was still hidden. The ordinary beeline found no
+//! step. Research fell back to Electricity, then Combined Arms, Flight,
+//! Radio and Advanced Flight. The game ended on 19.
+//!
+//! While the board carries the host's tree and the selected goal is
+//! still hidden, take the cheapest road to a technology that could reveal it
 //! (`hidden_goal_step`):
 //! - toward Offworld Mission: a revealed second-column technology first,
 //!   then the cheaper of a revealed first-column
 //!   technology and an unknown gateway (Nanotechnology, Nuclear Fusion,
 //!   Robotics);
-//! - toward Smart Materials: the cheaper of a revealed first-column
+//! - toward Smart Materials or Seasteads: the cheaper of a revealed first-column
 //!   technology and an unknown gateway. If the host's quoted cost places
-//!   Smart Materials in the first occupied column, go straight to a gateway.
-//!   Another technology in the same column cannot reveal Smart Materials.
+//!   the goal in the first occupied column, go straight to a gateway.
+//!   Another technology in the same column cannot reveal it.
 //!
 //! "Cheapest" is the host's remaining cost of the whole road, so a boost in
 //! hand counts. Only technologies the host says can be researched now are
@@ -225,18 +229,21 @@ impl AdvancedAi {
         })
     }
 
-    /// See the module. `None` with the gene off, for any goal but the two
-    /// future technologies of the Science chain, once the goal is revealed,
-    /// on a board without the host's tree, or when nothing can be opened.
+    /// Only the selected lane can ask for a hidden step. Once the goal is
+    /// revealed, its ordinary beeline knows the host's actual prerequisites.
     pub(super) fn hidden_goal_step(
         &self,
         g: &Game,
         pid: usize,
         goal: &str,
     ) -> Option<HiddenGoalStep> {
-        if !self.hidden_goal_opens_the_future_tree
-            || !science_victory_drive::SCIENCE_DRIVE_CHAIN.contains(&goal)
-        {
+        let enabled = if goal == "seasteads" {
+            g.victory_conditions.diplomatic && self.diplo_match_point_tech(g, pid) == Some(goal)
+        } else {
+            self.hidden_goal_opens_the_future_tree
+                && science_victory_drive::SCIENCE_DRIVE_CHAIN.contains(&goal)
+        };
+        if !enabled {
             return None;
         }
         let goal_name = Name::new(goal);
@@ -356,8 +363,13 @@ impl AdvancedAi {
                 "one of the last fixed technologies, which show the future tree"
             }
         };
+        let tag = if goal == "seasteads" {
+            "diplo-match-point-beelines-the-points"
+        } else {
+            "hidden-goal-opens-the-future-tree"
+        };
         format!(
-            "hidden-goal-opens-the-future-tree: {} is not on the visible tree yet; the cheapest road is to {}, {what}, {} technolog{} away",
+            "{tag}: {} is not on the visible tree yet; the cheapest road is to {}, {what}, {} technolog{} away",
             plain(goal),
             plain(opening.target.as_str()),
             opening.techs,

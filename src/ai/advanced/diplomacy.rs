@@ -15,6 +15,7 @@ use super::*;
 
 mod closing_ballot;
 mod home_front_truce;
+mod host_world_leader;
 mod match_point;
 #[cfg(test)]
 mod tournament_ballots;
@@ -52,6 +53,7 @@ impl AdvancedAi {
         {
             return;
         }
+        self.cast_host_world_leader_ballot(board, pid);
         let view = board.player_decision_view(pid);
         let Some(session) = &view.congress else {
             return;
@@ -1700,6 +1702,9 @@ impl AdvancedAi {
     }
 
     pub(super) fn vote_in_congress(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
+        // A calibrated rival chair's World Leader ballot comes first, so no
+        // later writer replaces it. See `diplomacy/host_world_leader.rs`.
+        self.cast_host_world_leader_ballot(g, pid);
         self.cast_modeled_match_point_veto(g, pid);
         if let Some(session) = g.congress.clone() {
             if self.diplomat_budgets_congress_active(g, strategy) {
