@@ -9,11 +9,27 @@
 // The protocol is the module's own: UTF-8 JSON in, UTF-8 JSON out, with the
 // answer's byte length as a little-endian `u32` in front of it.
 
+const UTF8_ENCODER = new TextEncoder();
+const UTF8_DECODER = new TextDecoder();
+
 let engine = null;
 let ready = null;
 // The compiled module. A fork is handed this rather than sent to the network
 // for it, so a fork is running the very code its engine was.
 let compiled = null;
+let memoryBuffer = null;
+let memoryView = null;
+let memoryBytes = null;
+
+function memoryViews() {
+  const buf = engine.memory.buffer;
+  if (buf !== memoryBuffer) {
+    memoryBuffer = buf;
+    memoryView = new DataView(buf);
+    memoryBytes = new Uint8Array(buf);
+  }
+  return { buf, view: memoryView, bytes: memoryBytes };
+}
 
 function boot(wasmUrl) {
   if (!ready) {
@@ -344,9 +360,10 @@ function adopt(module, memory) {
 
 // Read a length-prefixed answer out of the module's memory and free it.
 function take(ptr) {
-  const length = new DataView(engine.memory.buffer).getUint32(ptr, true);
+  const { buf, view } = memoryViews();
+  const length = view.getUint32(ptr, true);
   const bytes = new Uint8Array(
-    engine.memory.buffer.slice(ptr + 4, ptr + 4 + length),
+    buf.slice(ptr + 4, ptr + 4 + length),
   );
   engine.civvis_free(ptr, 4 + length);
   return bytes;
@@ -358,7 +375,7 @@ function take(ptr) {
 // asked for.
 function lastPanic() {
   try {
-    const text = new TextDecoder().decode(take(engine.civvis_last_panic()));
+    const text = UTF8_DECODER.decode(take(engine.civvis_last_panic()));
     return text || null;
   } catch (error) {
     return null;
@@ -366,14 +383,14 @@ function lastPanic() {
 }
 
 function request(method, path, body, seed) {
-  const encoded = new TextEncoder().encode(
+  const encoded = UTF8_ENCODER.encode(
     JSON.stringify({ method, path, body: body || "", seed }),
   );
   const inPtr = engine.civvis_alloc(encoded.length);
   // Every view is taken *after* the call that might have grown the module's
   // memory: growth detaches the old ArrayBuffer, and a view built before it
   // reads zeroes.
-  new Uint8Array(engine.memory.buffer, inPtr, encoded.length).set(encoded);
+  memoryViews().bytes.set(encoded, inPtr);
 
   // Copied out of the module's memory before it is freed, and sent on as a
   // transferable so the answer crosses to the page without a second copy.
@@ -390,11 +407,11 @@ let busyMs = 0;
 // busy the engine is from two of these.
 function metered(answer) {
   try {
-    const told = JSON.parse(new TextDecoder().decode(answer));
+    const told = JSON.parse(UTF8_DECODER.decode(answer));
     if (!told || typeof told !== "object" || Array.isArray(told)) return answer;
     told.engine_bytes = engine.memory.buffer.byteLength;
     told.engine_busy_ms = Math.round(busyMs);
-    return new TextEncoder().encode(JSON.stringify(told));
+    return UTF8_ENCODER.encode(JSON.stringify(told));
   } catch (error) {
     return answer;
   }

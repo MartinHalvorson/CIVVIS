@@ -1254,6 +1254,18 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         fp = function("app.js", "paintMiniViewportFootprint")
         self.assertIn("mx2.shadowBlur = typeof leanEffects === \"function\" && leanEffects() ? 0 : 2;", fp)
 
+    def test_lean_gpu_memory_guards(self):
+        gpu = function("app.js", "createPlanetGpu")
+        self.assertIn("const antialias = !(typeof leanEffects === \"function\" && leanEffects());", gpu)
+        res = function("app.js", "planetGpuMapResources")
+        self.assertIn('const bakeOpts = typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
+        self.assertIn('faceCanvas.getContext("2d", bakeOpts)', res)
+        self.assertIn('patchCanvas.getContext("2d", bakeOpts)', res)
+        self.assertIn('markCanvas.getContext("2d", bakeOpts)', res)
+        lines = function("app.js", "planetGpuMapBakeLines")
+        self.assertIn("if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;", lines)
+        self.assertIn("if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;", lines)
+
 
 if __name__ == "__main__":
     unittest.main()

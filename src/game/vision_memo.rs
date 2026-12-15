@@ -578,12 +578,19 @@ impl Game {
     /// `Arc<BTreeSet<_>>` with no mutation epoch, so its populated mirrored
     /// seat deliberately takes the original exact path instead of risking a
     /// stale live-host observation.
-    pub(super) fn with_vision_input_stamp<R>(&self, pid: usize, read: impl FnOnce(u64) -> R) -> R {
+    /// Like [`Self::with_vision_input_stamp`], also forwarding the computed
+    /// `vision_geometry_stamp()` so callers that miss the frame cache reuse
+    /// the exact geometry stamp without recomputing it.
+    pub(super) fn with_vision_input_stamp_and_geometry<R>(
+        &self,
+        pid: usize,
+        read: impl FnOnce(u64, u64) -> R,
+    ) -> R {
         let key = (pid != MIRRORED_SEAT || self.host_observed.is_empty())
             .then(|| self.vision_input_memo_key());
         if let Some(key) = key {
             if let Some(stamp) = self.matching_vision_input_stamp(pid, key) {
-                return read(stamp);
+                return read(stamp, key.geometry);
             }
         }
         let geometry = key.map_or_else(|| self.vision_geometry_stamp(), |k| k.geometry);
@@ -592,7 +599,7 @@ impl Game {
             if let Some(key) = key {
                 self.store_vision_input_stamp(pid, key, stamp);
             }
-            return read(stamp);
+            return read(stamp, geometry);
         }
         let diplomacy = key.map_or_else(|| self.diplomacy_epoch(), |k| k.diplomacy);
         self.with_suzerain_read_memo(|| {
@@ -607,10 +614,14 @@ impl Game {
                     if let Some(key) = key {
                         self.store_vision_input_stamp(pid, key, stamp);
                     }
-                    read(stamp)
+                    read(stamp, geometry)
                 })
             })
         })
+    }
+
+    pub(super) fn with_vision_input_stamp<R>(&self, pid: usize, read: impl FnOnce(u64) -> R) -> R {
+        self.with_vision_input_stamp_and_geometry(pid, |stamp, _| read(stamp))
     }
 
     /// Reuse the folded suzerain-of-every-minor map until the diplomacy
@@ -690,6 +701,7 @@ impl Game {
     /// stamped inputs still match.  The returned `Arc` keeps the hot callers
     /// (action legality, AI perception, and refresh publication) from cloning
     /// the map-sized bit vector merely to borrow it for a membership check.
+    #[cfg(test)]
     pub(super) fn vision_frame(&self, pid: usize, heights: &mut HeightField) -> Arc<TileBits> {
         self.with_vision_input_stamp(pid, |input_stamp| {
             if let Some(visible) = self.matching_vision_frame(pid, input_stamp) {
@@ -700,6 +712,25 @@ impl Game {
                 // scope the pre-memo path had.
                 self.with_suzerain_read_memo(|| {
                     let visible = Arc::new(self.player_vision(heights, pid));
+                    self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
+                    visible
+                })
+            }
+        })
+    }
+
+    /// Like [`Self::vision_frame`], acquiring a warm TLS [`HeightField`] only
+    /// when the frame cache misses, and reusing the geometry stamp already
+    /// computed for the input stamp.
+    pub(super) fn vision_frame_cached(&self, pid: usize) -> Arc<TileBits> {
+        self.with_vision_input_stamp_and_geometry(pid, |input_stamp, geometry| {
+            if let Some(visible) = self.matching_vision_frame(pid, input_stamp) {
+                visible
+            } else {
+                self.with_suzerain_read_memo(|| {
+                    let visible = self.with_tls_height_field(Some(geometry), |heights| {
+                        Arc::new(self.player_vision(heights, pid))
+                    });
                     self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
                     visible
                 })
@@ -741,7 +772,7 @@ impl Game {
     /// sorted set of a few hundred positions to answer one membership
     /// question was, by some way, the most expensive thing visibility did.
     pub(crate) fn player_vision_frame(&self, pid: usize) -> Arc<TileBits> {
-        self.vision_frame(pid, &mut self.height_field())
+        self.vision_frame_cached(pid)
     }
 
     /// Read-only visibility consumers also walk the suzerain relation while
