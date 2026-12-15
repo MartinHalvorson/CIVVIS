@@ -21,6 +21,22 @@ mod online;
 const HOST_CLAIM_VOTE_LIMIT: u32 = 40;
 
 impl Game {
+    /// Count `points` Diplomatic Victory Points won (or, negative, lost) to
+    /// `source` in the player's `dvp:<source>` counter: `congress_prediction`,
+    /// `world_leader`, `competition`, `wonder` or `tech_or_civic`. Observes
+    /// only; nothing in play reads these counters. `gene_screen` writes them on
+    /// every row (`dvp_sources`), so a screen can say where a seat's points
+    /// came from, against live games that end with ours about 19.6 and the
+    /// best rival's about 11.5 (2026-12, Deity Small, every victory on).
+    pub(crate) fn tally_dvp(&mut self, pid: usize, source: &str, points: i64) {
+        if points != 0 {
+            *self.players[pid]
+                .counters
+                .entry(format!("dvp:{source}"))
+                .or_insert(0) += points;
+        }
+    }
+
     pub(super) fn trim_policies_to_slots(&mut self, pid: usize) {
         let mut cards = self.players[pid].policies.clone();
         while !self.policies_fit(pid, &cards) {
@@ -511,6 +527,7 @@ impl Game {
                     self.players[*voter].diplomatic_favor += cost * 0.5;
                 } else if self.victory_eligible(*voter) {
                     self.players[*voter].dvp += 1;
+                    self.tally_dvp(*voter, "congress_prediction", 1);
                 }
             }
 
@@ -519,12 +536,16 @@ impl Game {
                     if self.victory_eligible(target) {
                         if winning_outcome == "A" {
                             self.players[target].dvp += 2;
+                            self.tally_dvp(target, "world_leader", 2);
                             self.add_historic_moment(
                                 target,
                                 "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT",
                             );
                         } else {
-                            self.players[target].dvp = self.players[target].dvp.saturating_sub(2);
+                            let before = self.players[target].dvp;
+                            self.players[target].dvp = before.saturating_sub(2);
+                            let lost = before - self.players[target].dvp;
+                            self.tally_dvp(target, "world_leader", -lost);
                         }
                     }
                 }

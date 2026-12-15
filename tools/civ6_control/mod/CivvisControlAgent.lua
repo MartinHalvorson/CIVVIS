@@ -1464,6 +1464,12 @@ local function survey()
 		-- Newly revealed plots cross every turn and every frame as `tiles`
 		-- deltas, not only with the periodic sweep. See CivvisTiles.
 		tile_delta = cfg.TileDelta ~= false,
+		-- Orders name both purchase cities. An older mod cannot transfer plots.
+		plot_swap = try(function()
+			return CityCommandTypes.SWAP_TILE_OWNER ~= nil
+				and CityCommandTypes.PARAM_SWAP_TILE_OWNER ~= nil
+				and CityCommandResults.PLOTS ~= nil;
+		end, false),
 	});
 
 	if cfg.SurveyEnums then
@@ -9705,10 +9711,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 			return Map.GetPlot(city:GetX(), city:GetY());
 		end);
 		CivvisExportClock.lap("yields");
+		local population = try(function() return city:GetPopulation(); end, -1);
 		cities[#cities + 1] = {
 			districts = placed,
 			wonders = wonders,
 			worked = worked,
+			swap_plots = not terminalSnapshot and eventKind == nil
+				and CivvisTiles.offeredSwaps(city, frame, population) or nil,
 			specialists = specialists,
 			great_works = greatWorks,
 			great_work_turns = greatWorkTurns,
@@ -9758,7 +9767,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			power = CivvisCityPower(city),
 			x = try(function() return city:GetX(); end, -1),
 			y = try(function() return city:GetY(); end, -1),
-			pop = try(function() return city:GetPopulation(); end, -1),
+			pop = population,
 			-- Expansion2/UI/Replacements/CitySupport.lua:408 includes GP bonuses.
 			district_capacity = try(function()
 				local value = city:GetDistricts():GetNumAllowedDistrictsRequiringPopulation();
@@ -13924,6 +13933,95 @@ end
 
 local function liveCity(player, id)
 	return try(function() return player:GetCities():FindID(id); end);
+end
+
+-- PlotInfo.lua ShowSwapTiles. Both the export and the final order use
+-- the panel's parameter, including an absent key outside the city panel.
+function CivvisTiles.swapTargets(city)
+	local params = {};
+	if UI and UI.GetInterfaceModeParameter then
+		local key = CityCommandTypes.PARAM_SWAP_TILE_OWNER;
+		params[key] = UI.GetInterfaceModeParameter(key);
+	end
+	local targets = CityManager.GetCommandTargets(city, CityCommandTypes.SWAP_TILE_OWNER, params);
+	return params, targets and targets[CityCommandResults.PLOTS];
+end
+
+-- Only the opening snapshot and small cities can request a transfer.
+-- Keep an empty list when no offers can be read. A missing list is an
+-- older export and the planner cannot tell which plots the panel offered.
+function CivvisTiles.offeredSwaps(city, frame, population)
+	if (frame or 0) ~= 0 or population < 1 or population > 6 then return nil; end
+	if not CityCommandTypes or not CityCommandTypes.SWAP_TILE_OWNER then return nil; end
+	local ok, result = pcall(function()
+		local _, plots = CivvisTiles.swapTargets(city);
+		local offers = {};
+		for _, index in pairs(plots or {}) do
+			local plot = Map.GetPlotByIndex(index);
+			if plot then
+				offers[#offers + 1] = { plot:GetX(), plot:GetY() };
+			end
+		end
+		table.sort(offers, function(a, b)
+			if a[2] == b[2] then return a[1] < b[1]; end
+			return a[2] < b[2];
+		end);
+		return offers;
+	end);
+	if ok then return result; end
+	CivvisK.noteError(result, "plot_swap_targets_unavailable");
+	return {};
+end
+
+-- PlotInfo.lua ShowSwapTiles + OnClickSwapTile. Only transfer a plot
+-- still idle in the named city, and only to an offered destination.
+-- The next tile export supplies the actual result via GetPlotPurchaseCity.
+function CivvisTiles.swapIdle(player, pid, subject, verb, x, y)
+	local from = type(verb) == "string" and tonumber(verb:match("^FROM=(%d+)$")) or nil;
+	if from == nil or subject == nil or subject < 0 or from == subject or x == nil or y == nil then
+		return false, "invalid_plot_swap";
+	end
+	local city, donor = liveCity(player, subject), liveCity(player, from);
+	if city == nil or donor == nil then return false, "no_city"; end
+	local unavailable = "plot_swap_read_unavailable";
+	local ok, sent, reason = pcall(function()
+		local plot = Map.GetPlot(x, y);
+		if plot == nil or plot:GetOwner() ~= pid or donor:GetOwner() ~= pid
+			or city:GetOwner() ~= pid or Cities.GetPlotPurchaseCity(plot):GetID() ~= from then
+			return false, "plot_owner_changed";
+		end
+		if plot:GetDistrictType() ~= -1 or plot:GetWorkerCount() ~= 0
+			or donor:GetCitizens():IsPlotWorked(x, y) ~= false then
+			return false, "plot_not_idle";
+		end
+		-- Recheck the offer after earlier orders in this batch.
+		unavailable = "plot_swap_targets_unavailable";
+		local swap = CityCommandTypes.SWAP_TILE_OWNER;
+		local params, plots = CivvisTiles.swapTargets(city);
+		if plots == nil then return false, "plot_swap_not_offered"; end
+		local index = plot:GetIndex();
+		local offered = false;
+		for _, target in pairs(plots) do
+			if target == index then offered = true; break; end
+		end
+		if not offered then return false, "plot_swap_not_offered"; end
+		unavailable = "plot_swap_check_unavailable";
+		params[CityCommandTypes.PARAM_X] = x;
+		params[CityCommandTypes.PARAM_Y] = y;
+		if CityManager.CanStartCommand(city, swap, params) ~= true then
+			return false, "cannot_swap_plot";
+		end
+		unavailable = "plot_swap_request_unavailable";
+		if CityManager.RequestCommand(city, swap, params) == false then
+			return false, "plot_swap_rejected";
+		end
+		return true, "plot_swap_requested";
+	end);
+	if not ok then
+		CivvisK.noteError(sent, unavailable);
+		return false, unavailable;
+	end
+	return sent, reason;
 end
 
 local function requestGovernorAssignment(pid, governorIndex, cityOwner, cityID)
@@ -18339,6 +18437,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- refusal `cannot_<verb>`, never a silent no-op. Until this branch every
 	-- one of these decisions was untranslated and the host's default — keep
 	-- — took every city.
+	if kind == "swap_plot" then
+		return CivvisTiles.swapIdle(player, pid, subject, verb, x, y);
+	end
 	if kind == "city_focus" then
 		local city = liveCity(player, subject);
 		if city == nil then return false, "no_city"; end

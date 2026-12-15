@@ -19,6 +19,7 @@ use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
 mod host_maintenance_tests;
+mod industrial_age;
 mod information_age;
 
 pub(super) const POLICY_PRIORITY: [&str; 20] = [
@@ -292,8 +293,9 @@ pub(super) fn empire_terms(
 /// in Unity is the explicit exception and keeps the literal ranking in every
 /// age.
 ///
-/// Ties fall back to alphabetical order. Banking can break a live Information
-/// Age tie with a Spy on the board when the host history has no usable tally.
+/// Ties fall back to alphabetical order. When the native history has no
+/// tally, Banking can use a route in the Industrial Era or a Spy in the
+/// Information Era.
 pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationChoice) {
     loop {
         let mut offered = g.available_dedications(pid);
@@ -319,6 +321,7 @@ pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationCho
                     .then(left.cmp(right))
             });
             if choice == DedicationChoice::Banking {
+                industrial_age::prefer_active_route_on_tie(g, pid, &mut offered);
                 information_age::prefer_spy_on_tie(g, pid, &mut offered);
             }
         }

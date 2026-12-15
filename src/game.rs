@@ -2608,6 +2608,14 @@ pub(crate) struct KeptDerivations {
     pub(crate) plans: BTreeMap<u32, CitizenPlan>,
     /// By player: the luxury amenities allotted to each of its cities.
     pub(crate) luxuries: BTreeMap<usize, BTreeMap<u32, i64>>,
+    /// By city: the full housing breakdown (`city_housing_sources`).
+    pub(crate) housing: BTreeMap<u32, HousingSources>,
+    /// By city: local amenities before empire luxury allocation (`city_local_amenities`).
+    pub(crate) local_amenities: BTreeMap<u32, i64>,
+    /// By player: distinct connected/traded luxury names (`empire_luxury_names`).
+    pub(crate) luxury_names: BTreeMap<usize, Arc<BTreeSet<Name>>>,
+    /// By city: yields of active built districts (`district_yields`).
+    pub(crate) district_yields: BTreeMap<u32, Vec<(Name, Pos, Yields)>>,
 }
 
 impl KeptDerivations {
@@ -2615,6 +2623,10 @@ impl KeptDerivations {
         self.yields.clear();
         self.plans.clear();
         self.luxuries.clear();
+        self.housing.clear();
+        self.local_amenities.clear();
+        self.luxury_names.clear();
+        self.district_yields.clear();
     }
 }
 
@@ -2671,7 +2683,11 @@ impl QueryCache {
             let mut own = self.own_yields.borrow_mut();
             own.yields.remove(&cid);
             own.plans.remove(&cid);
+            own.housing.remove(&cid);
+            own.local_amenities.remove(&cid);
+            own.district_yields.remove(&cid);
             own.luxuries.clear();
+            own.luxury_names.clear();
             return;
         }
         self.own_yields.borrow_mut().clear();
@@ -2730,7 +2746,17 @@ impl QueryCache {
         rival
             .plans
             .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
+        rival
+            .housing
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
+        rival
+            .local_amenities
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
+        rival
+            .district_yields
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
         rival.luxuries.remove(&next);
+        rival.luxury_names.remove(&next);
         let mut own = self.own_yields.borrow_mut();
         if self.keeps_own_yields.get() && self.own_yields_stamp.get() == ending_own_stamp {
             while let Some((cid, ys)) = own.yields.pop_first() {
@@ -2739,8 +2765,20 @@ impl QueryCache {
             while let Some((cid, plan)) = own.plans.pop_first() {
                 rival.plans.insert(cid, plan);
             }
+            while let Some((cid, housing)) = own.housing.pop_first() {
+                rival.housing.insert(cid, housing);
+            }
+            while let Some((cid, local)) = own.local_amenities.pop_first() {
+                rival.local_amenities.insert(cid, local);
+            }
+            while let Some((cid, dists)) = own.district_yields.pop_first() {
+                rival.district_yields.insert(cid, dists);
+            }
             while let Some((owner, split)) = own.luxuries.pop_first() {
                 rival.luxuries.insert(owner, split);
+            }
+            while let Some((owner, names)) = own.luxury_names.pop_first() {
+                rival.luxury_names.insert(owner, names);
             }
         }
         own.clear();
@@ -6481,12 +6519,13 @@ pub struct HostCompetition {
 /// Spaceport Districts", so both accrue every turn; a `FromProject` row pays
 /// once, when the project completes.
 ///
-/// ⚠ Three shipped rows stay unmodelled because the data does not say what they
-/// measure. `CLIMATE_ACCORDS_SCORE_CO2` pays for "emissions much lower than the
-/// biggest CO2 polluter" and never says how much lower; and the two
-/// `FROM_AT_WAR` penalties do not say whether -30
-/// and -200 are charged once or every turn. Choosing a number for any of them
-/// would be inventing a rule, which is the #2049 mistake.
+/// ⚠ Two shipped rows stay unmodelled because the data does not say what they
+/// measure: the two `FROM_AT_WAR` penalties do not say whether -30 and -200 are
+/// charged once or every turn. Choosing a number for either would be inventing
+/// a rule, which is the #2049 mistake. `CLIMATE_ACCORDS_SCORE_CO2` ("emissions
+/// much lower than the biggest CO2 polluter") was the third until 2026-12-15,
+/// when the live host's own scores were read for it
+/// ([`CompetitionScoreSource::Co2BelowThePolluter`]).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum CompetitionScoreSource {
     /// Expansion2_Emergencies.xml:131,166: one point per Gold gifted to
@@ -6506,6 +6545,22 @@ pub enum CompetitionScoreSource {
     DistrictPerTurn { district: &'static str, amount: f64 },
     /// `FromBuilding`: `amount` each turn for every city holding the building.
     BuildingPerTurn { building: &'static str, amount: f64 },
+    /// `CLIMATE_ACCORDS_SCORE_CO2` (`FromCO2Footprint="true"`,
+    /// `ScoreAmount="1"`, "Having CO2 emissions much lower than the biggest
+    /// CO2 polluter"): each turn, one point for every unit of CO2 the member
+    /// that emitted the most this turn emitted over this one, so the biggest
+    /// polluter scores nothing.
+    ///
+    /// The data never says how much lower, so it was read off the live
+    /// host's own scores (2026-12-15). In the one live Climate Accords whose
+    /// six members were the whole world (`civvis-t11-20261206T035623Z`,
+    /// t172-174), the members' per-turn increments summed to exactly six times
+    /// the top emitter's rate less the world's: 188 and 185 predicted, 188 and
+    /// 185 scored. The top emitter's increment was 0 in 83% of 255 live
+    /// turn-pairs across 18 Deity games. Our seat, emitting 0-8 a turn against
+    /// a polluter's ~50, took the gold in all eight Climate Accords those games
+    /// finished, which the project rows alone never paid anyone natively.
+    Co2BelowThePolluter,
 }
 
 /// The event that seats a native scored competition.
@@ -7674,6 +7729,12 @@ pub struct Player {
     /// Cumulative CO2 emitted by this civilization's power generation.
     #[serde(default)]
     pub co2_emissions: f64,
+    /// The CO2 this civilization emitted on its own last turn: strategic
+    /// resource upkeep and power-plant fuel, what `co2_emissions` grew by.
+    /// The Climate Accords score a member against the biggest polluter's
+    /// (`CompetitionScoreSource::Co2BelowThePolluter`).
+    #[serde(default)]
+    pub co2_this_turn: f64,
     pub explored: crate::explored_set::ExploredSet,
     /// Whether this civilization's own knowledge has ever run the whole way
     /// round the world — see [`Game::update_world_lap`]. Once a people have
@@ -7967,6 +8028,7 @@ impl Player {
             city_power: BTreeMap::new(),
             power_fuel_consumed: BTreeMap::new(),
             co2_emissions: 0.0,
+            co2_this_turn: 0.0,
             explored: Default::default(),
             aside: SharedAside::default(),
             went_around: false,
@@ -14001,6 +14063,14 @@ impl Game {
         let result = read(&fresh);
         slots[pid] = Some(fresh);
         Some(result)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_civ_and_pantheon_idx(
+        &self,
+        pid: usize,
+    ) -> Option<(Option<usize>, Option<usize>)> {
+        self.with_player_fast(pid, |entry| (entry.civ_idx, entry.pantheon_idx))
     }
 
     #[inline]

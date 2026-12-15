@@ -206,7 +206,7 @@ impl BasicAi {
         // A poisoned lock only means another worker panicked mid-store; the
         // value inside is a complete entry or `None`, either of which is safe
         // to read.
-        let slot = self
+        let mut slot = self
             .attack_envelope_cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -233,7 +233,14 @@ impl BasicAi {
                 prior_envelopes = Some(std::sync::Arc::clone(&cache.envelopes));
             }
         }
-        drop(slot);
+        // A zero-delta answer is valid only for the table that went with
+        // the previous enemy store. Hold the outer lock through the store
+        // update and publication, always taking locks in that order. If we
+        // released it here two wartime planners could both read a peace
+        // table, then the second could see the first's refreshed store and
+        // return the empty table for a board that is now at war.
+        // On a panic, leave no previous table to reuse with a partial update.
+        *slot = None;
         // ★★★★ ONE MEMO SCOPE FOR THE WHOLE TABLE, NOT ONE PER ENEMY.
         // `Game::flow_past` opens `query_memo()` itself, so with no scope
         // around this every enemy's flood was the *outermost* scope of its
@@ -278,10 +285,6 @@ impl BasicAi {
             full_units_fold,
             prior_envelopes,
         );
-        let mut slot = self
-            .attack_envelope_cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         *slot = Some(std::sync::Arc::new(AttackEnvelopeCache {
             key,
             envelopes: std::sync::Arc::clone(&envelopes),
