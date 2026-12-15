@@ -1986,6 +1986,10 @@ pub struct StateSnapshot {
     /// from every calculation it makes.
     #[serde(default)]
     pub pantheon: Option<String>,
+    /// Beliefs unavailable on the host's current Pantheon Chooser, without
+    /// attributing an unobserved pantheon to any particular player.
+    #[serde(default)]
+    pub taken_pantheons: std::collections::BTreeSet<String>,
     /// Player-level religion facts, distinct from each city's majority religion.
     #[serde(default)]
     pub founded_religion: Option<String>,

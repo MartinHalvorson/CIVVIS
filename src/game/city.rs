@@ -425,6 +425,53 @@ struct FeatureYieldInfo {
     natural_wonder: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+struct PolicyCityYieldEffects {
+    capital_gold: f64,
+    capital_faith: f64,
+    city_production: f64,
+    city_science_pct: f64,
+    city_culture_pct: f64,
+    holy_site_city_science_pct: f64,
+    stock_exchange_city_gold_pct: f64,
+    factory_city_production_pct: f64,
+    foreign_continent_gold_pct: f64,
+    foreign_continent_production_pct: f64,
+    science_pct_per_suzerain: f64,
+    culture_pct_per_suzerain: f64,
+}
+
+impl PolicyCityYieldEffects {
+    #[inline]
+    fn add_assign(&mut self, other: &Self) {
+        self.capital_gold += other.capital_gold;
+        self.capital_faith += other.capital_faith;
+        self.city_production += other.city_production;
+        self.city_science_pct += other.city_science_pct;
+        self.city_culture_pct += other.city_culture_pct;
+        self.holy_site_city_science_pct += other.holy_site_city_science_pct;
+        self.stock_exchange_city_gold_pct += other.stock_exchange_city_gold_pct;
+        self.factory_city_production_pct += other.factory_city_production_pct;
+        self.foreign_continent_gold_pct += other.foreign_continent_gold_pct;
+        self.foreign_continent_production_pct += other.foreign_continent_production_pct;
+        self.science_pct_per_suzerain += other.science_pct_per_suzerain;
+        self.culture_pct_per_suzerain += other.culture_pct_per_suzerain;
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct CityGovernorYieldEffects {
+    incoming_foreign_trade_gold: f64,
+    science_per_pop: f64,
+    culture_per_pop: f64,
+    gold_per_pop: f64,
+    specialty_district_faith: f64,
+    power_plant_production: f64,
+    renewable_gold: f64,
+    science_pct: f64,
+    culture_pct: f64,
+}
+
 pub(crate) struct WorkedYieldTables {
     terrain_yields: Vec<Option<Yields>>,
     terrain_flags: Vec<u8>,
@@ -446,6 +493,7 @@ pub(crate) struct WorkedYieldTables {
     building_food: Vec<f64>,
     palace_yields: Yields,
     wonder_has_tile_yield_effect: Vec<bool>,
+    policy_city_yields: Vec<Option<PolicyCityYieldEffects>>,
 }
 
 impl WorkedYieldTables {
@@ -673,6 +721,61 @@ impl WorkedYieldTables {
             }
         }
 
+        let mut policy_city_yields: Vec<Option<PolicyCityYieldEffects>> = Vec::new();
+        for (&name, spec) in &rules.policies {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            let mut e = PolicyCityYieldEffects::default();
+            let mut any = false;
+            for (key, value) in spec.effects.iter_named() {
+                if key == names.capital_gold {
+                    e.capital_gold = value;
+                    any = true;
+                } else if key == names.capital_faith {
+                    e.capital_faith = value;
+                    any = true;
+                } else if key == names.city_production {
+                    e.city_production = value;
+                    any = true;
+                } else if key == names.city_science_pct {
+                    e.city_science_pct = value;
+                    any = true;
+                } else if key == names.city_culture_pct {
+                    e.city_culture_pct = value;
+                    any = true;
+                } else if key == names.holy_site_city_science_pct {
+                    e.holy_site_city_science_pct = value;
+                    any = true;
+                } else if key == names.stock_exchange_city_gold_pct {
+                    e.stock_exchange_city_gold_pct = value;
+                    any = true;
+                } else if key == names.factory_city_production_pct {
+                    e.factory_city_production_pct = value;
+                    any = true;
+                } else if key == names.foreign_continent_gold_pct {
+                    e.foreign_continent_gold_pct = value;
+                    any = true;
+                } else if key == names.foreign_continent_production_pct {
+                    e.foreign_continent_production_pct = value;
+                    any = true;
+                } else if key == names.science_pct_per_suzerain {
+                    e.science_pct_per_suzerain = value;
+                    any = true;
+                } else if key == names.culture_pct_per_suzerain {
+                    e.culture_pct_per_suzerain = value;
+                    any = true;
+                }
+            }
+            if any {
+                let id = name.id() as usize;
+                if id >= policy_city_yields.len() {
+                    policy_city_yields.resize(id + 1, None);
+                }
+                policy_city_yields[id] = Some(e);
+            }
+        }
+
         Self {
             terrain_yields,
             terrain_flags,
@@ -694,6 +797,7 @@ impl WorkedYieldTables {
             building_food,
             palace_yields,
             wonder_has_tile_yield_effect,
+            policy_city_yields,
         }
     }
 
@@ -1472,13 +1576,63 @@ impl Game {
         {
             ctx.auckland_production = if self.player_era(pid) >= 4 { 2.0 } else { 1.0 };
         }
-        if !player.governor_roster.is_empty() && self.city_has_established_governor(pid, city.id) {
-            ctx.has_established_governor = true;
-            ctx.unimproved_feature_gold =
-                self.governor_effect(pid, city.id, names.unimproved_feature_gold);
-            ctx.renewable_gold = self.governor_effect(pid, city.id, names.renewable_gold);
-            ctx.liang_fishery = self.governor_effect(pid, city.id, names.fishery) > 0.0;
-            ctx.liang_city_park = self.governor_effect(pid, city.id, names.city_park) > 0.0;
+        if !player.governor_roster.is_empty() {
+            let mut unimproved_feature_gold = 0.0;
+            let mut renewable_gold = 0.0;
+            let mut fishery = 0.0;
+            let mut city_park = 0.0;
+            let mut any_est = false;
+            for (&gname, state) in &player.governor_roster {
+                if state.city != Some(city.id)
+                    || self
+                        .established_roster_governor(pid, gname, state)
+                        .is_none()
+                {
+                    continue;
+                }
+                any_est = true;
+                let spec = &self.rules.governors[&gname];
+                if !spec.effects.is_empty() {
+                    if let Some(v) = spec.effects.get_name(names.unimproved_feature_gold) {
+                        unimproved_feature_gold += v;
+                    }
+                    if let Some(v) = spec.effects.get_name(names.renewable_gold) {
+                        renewable_gold += v;
+                    }
+                    if let Some(v) = spec.effects.get_name(names.fishery) {
+                        fishery += v;
+                    }
+                    if let Some(v) = spec.effects.get_name(names.city_park) {
+                        city_park += v;
+                    }
+                }
+                if !state.promotions.is_empty() {
+                    for (promo, pspec) in &spec.promotions {
+                        if pspec.effects.is_empty() || !state.promotions.contains(promo) {
+                            continue;
+                        }
+                        if let Some(v) = pspec.effects.get_name(names.unimproved_feature_gold) {
+                            unimproved_feature_gold += v;
+                        }
+                        if let Some(v) = pspec.effects.get_name(names.renewable_gold) {
+                            renewable_gold += v;
+                        }
+                        if let Some(v) = pspec.effects.get_name(names.fishery) {
+                            fishery += v;
+                        }
+                        if let Some(v) = pspec.effects.get_name(names.city_park) {
+                            city_park += v;
+                        }
+                    }
+                }
+            }
+            if any_est {
+                ctx.has_established_governor = true;
+                ctx.unimproved_feature_gold = unimproved_feature_gold;
+                ctx.renewable_gold = renewable_gold;
+                ctx.liang_fishery = fishery > 0.0;
+                ctx.liang_city_park = city_park > 0.0;
+            }
         }
         if !city.buildings.is_empty() {
             ctx.has_buildings = true;
@@ -1598,6 +1752,71 @@ impl Game {
         ctx
     }
 
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    pub(super) fn workable_tile_yields_for_city_with_memo(
+        &self,
+        city: &City,
+        pos: Pos,
+        tile: &crate::world::Tile,
+        tables: &WorkedYieldTables,
+        ctx: &mut Option<CityTileYieldContext>,
+        tile_memo: Option<&mut crate::fast_map::FastMap<Pos, Yields>>,
+        has_tile_adj: bool,
+    ) -> Yields {
+        let modeled = if let Some(memo) = tile_memo {
+            if let Some(&cached) = memo.get(&pos) {
+                cached
+            } else {
+                let value = self.compute_workable_tile_yields(city, pos, tile, tables, ctx);
+                memo.insert(pos, value);
+                value
+            }
+        } else {
+            self.compute_workable_tile_yields(city, pos, tile, tables, ctx)
+        };
+        if has_tile_adj {
+            self.corrected_tile_yields(pos, modeled)
+        } else {
+            modeled
+        }
+    }
+
+    #[inline]
+    fn compute_workable_tile_yields(
+        &self,
+        city: &City,
+        pos: Pos,
+        tile: &crate::world::Tile,
+        tables: &WorkedYieldTables,
+        ctx: &mut Option<CityTileYieldContext>,
+    ) -> Yields {
+        if tile.owner_city == Some(city.id) {
+            let ctx = ctx.get_or_insert_with(|| self.city_tile_yield_context(city));
+            if !tile.pillaged || tile.improvement.is_none() {
+                self.player_tile_yields_with_city_using_tables(
+                    tables,
+                    city.owner,
+                    pos,
+                    tile,
+                    Some((city, ctx)),
+                )
+            } else {
+                let mut unworked = *tile;
+                unworked.improvement = None;
+                self.player_tile_yields_with_city_using_tables(
+                    tables,
+                    city.owner,
+                    pos,
+                    &unworked,
+                    Some((city, ctx)),
+                )
+            }
+        } else {
+            self.modeled_tile_yields_uncached(tile)
+        }
+    }
+
     pub(super) fn workable_tile_yields_for_city_lazy(
         &self,
         city: &City,
@@ -1605,34 +1824,17 @@ impl Game {
         tile: &crate::world::Tile,
         ctx: &mut Option<CityTileYieldContext>,
     ) -> Yields {
-        let cached = self
-            .query_memo
-            .tile_yields
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&pos))
-            .copied();
-        let modeled = if let Some(cached) = cached {
-            cached
-        } else {
-            let value = if tile.owner_city == Some(city.id) {
-                let ctx = ctx.get_or_insert_with(|| self.city_tile_yield_context(city));
-                if !tile.pillaged || tile.improvement.is_none() {
-                    self.player_tile_yields_with_city(city.owner, pos, tile, Some((city, ctx)))
-                } else {
-                    let mut unworked = *tile;
-                    unworked.improvement = None;
-                    self.player_tile_yields_with_city(city.owner, pos, &unworked, Some((city, ctx)))
-                }
-            } else {
-                self.modeled_tile_yields_uncached(tile)
-            };
-            if let Some(memo) = self.query_memo.tile_yields.borrow_mut().as_mut() {
-                memo.insert(pos, value);
-            }
-            value
-        };
-        self.corrected_tile_yields(pos, modeled)
+        let tables = worked_yield_tables(&self.rules);
+        let mut memo_guard = self.query_memo.tile_yields.borrow_mut();
+        self.workable_tile_yields_for_city_with_memo(
+            city,
+            pos,
+            tile,
+            tables,
+            ctx,
+            memo_guard.as_mut(),
+            !self.observed_tile_yield_adjustments.is_empty(),
+        )
     }
 
     pub(super) fn player_tile_yields(
@@ -1711,6 +1913,18 @@ impl Game {
         tile: &crate::world::Tile,
         city_ctx: Option<(&City, &CityTileYieldContext)>,
     ) -> Yields {
+        let tables = worked_yield_tables(&self.rules);
+        self.player_tile_yields_with_city_using_tables(tables, pid, pos, tile, city_ctx)
+    }
+
+    fn player_tile_yields_with_city_using_tables(
+        &self,
+        tables: &WorkedYieldTables,
+        pid: usize,
+        pos: Pos,
+        tile: &crate::world::Tile,
+        city_ctx: Option<(&City, &CityTileYieldContext)>,
+    ) -> Yields {
         if self.tile_pays_nothing(tile) {
             return Yields::default();
         }
@@ -1747,7 +1961,6 @@ impl Game {
         // Count the player's active Nazca Lines and common improvement/city
         // neighbor predicates while reading the ground. Apply each bonus in
         // the original yield order.
-        let tables = worked_yield_tables(&self.rules);
         self.player_tile_yields_with_city_tables(tables, pid, pos, tile, city_ctx)
     }
 
@@ -4171,6 +4384,66 @@ impl Game {
         self.city_yields_for_training(cid, ys, apply_observation, None)
     }
 
+    fn city_established_governor_yield_effects(
+        &self,
+        pid: usize,
+        cid: u32,
+        names: &CityYieldNames,
+    ) -> Option<CityGovernorYieldEffects> {
+        let roster = &self.players[pid].governor_roster;
+        if roster.is_empty() {
+            return None;
+        }
+        let mut out = CityGovernorYieldEffects::default();
+        let mut any = false;
+        for (&gname, state) in roster {
+            if state.city != Some(cid)
+                || self
+                    .established_roster_governor(pid, gname, state)
+                    .is_none()
+            {
+                continue;
+            }
+            any = true;
+            let spec = &self.rules.governors[&gname];
+            let mut apply = |effects: &crate::effect_map::EffectMap| {
+                if effects.is_empty() {
+                    return;
+                }
+                for (key, value) in effects.iter_named() {
+                    if key == names.incoming_foreign_trade_gold {
+                        out.incoming_foreign_trade_gold += value;
+                    } else if key == names.science_per_pop {
+                        out.science_per_pop += value;
+                    } else if key == names.culture_per_pop {
+                        out.culture_per_pop += value;
+                    } else if key == names.gold_per_pop {
+                        out.gold_per_pop += value;
+                    } else if key == names.specialty_district_faith {
+                        out.specialty_district_faith += value;
+                    } else if key == names.power_plant_production {
+                        out.power_plant_production += value;
+                    } else if key == names.renewable_gold {
+                        out.renewable_gold += value;
+                    } else if key == names.science_pct {
+                        out.science_pct += value;
+                    } else if key == names.culture_pct {
+                        out.culture_pct += value;
+                    }
+                }
+            };
+            apply(&spec.effects);
+            if !state.promotions.is_empty() {
+                for (promo, pspec) in &spec.promotions {
+                    if state.promotions.contains(promo) {
+                        apply(&pspec.effects);
+                    }
+                }
+            }
+        }
+        any.then_some(out)
+    }
+
     fn city_yields_for_training(
         &self,
         cid: u32,
@@ -4179,6 +4452,7 @@ impl Game {
         training: Option<bool>,
     ) -> Yields {
         let names = CityYieldNames::get();
+        let tables = worked_yield_tables(&self.rules);
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
         let is_major = !player.is_minor && !player.is_barbarian;
@@ -4187,16 +4461,40 @@ impl Game {
         let has_policy_effects = !player.policies.is_empty()
             || !player.attached_modifiers.is_empty()
             || trace_policy_reads;
+        let fast_policies =
+            if has_policy_effects && player.attached_modifiers.is_empty() && !trace_policy_reads {
+                let mut sum = PolicyCityYieldEffects::default();
+                if player.anarchy_turns == 0 {
+                    for &card in &player.policies {
+                        if let Some(Some(entry)) = tables.policy_city_yields.get(card.id() as usize)
+                        {
+                            sum.add_assign(entry);
+                        }
+                    }
+                }
+                Some(sum)
+            } else {
+                None
+            };
         let has_palace = self.city_has_palace(city);
         if has_palace {
-            ys.add(worked_yield_tables(&self.rules).palace_yields);
+            ys.add(tables.palace_yields);
             if has_policy_effects {
-                ys.gold += self.policy_effect(city.owner, names.capital_gold);
-                ys.faith += self.policy_effect(city.owner, names.capital_faith);
+                if let Some(fp) = fast_policies {
+                    ys.gold += fp.capital_gold;
+                    ys.faith += fp.capital_faith;
+                } else {
+                    ys.gold += self.policy_effect(city.owner, names.capital_gold);
+                    ys.faith += self.policy_effect(city.owner, names.capital_faith);
+                }
             }
         }
         if has_policy_effects {
-            ys.production += self.policy_effect(city.owner, names.city_production);
+            if let Some(fp) = fast_policies {
+                ys.production += fp.city_production;
+            } else {
+                ys.production += self.policy_effect(city.owner, names.city_production);
+            }
         }
         // A civilization whose signature ability is a flat yield in every city
         // pays it here, once per city, alongside the policy that does the same.
@@ -4360,11 +4658,11 @@ impl Game {
             } else {
                 (derived_incoming_routes, derived_incoming_foreign_routes)
             };
-        let has_established_governor = !player.governor_roster.is_empty()
-            && self.city_has_established_governor(city.owner, city.id);
-        if incoming_foreign_routes > 0.0 && has_established_governor {
-            iys.gold += incoming_foreign_routes
-                * self.governor_effect(city.owner, city.id, names.incoming_foreign_trade_gold);
+        let est_gov = self.city_established_governor_yield_effects(city.owner, city.id, names);
+        if incoming_foreign_routes > 0.0 {
+            if let Some(gov) = est_gov {
+                iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
+            }
         }
         // World Congress Trade Policy A.
         if incoming_foreign_routes > 0.0
@@ -4678,15 +4976,11 @@ impl Game {
             ys.culture +=
                 eff.culture_per_district * self.city_specialty_district_count(city) as f64;
         }
-        if has_established_governor {
-            ys.science +=
-                self.governor_effect(city.owner, city.id, names.science_per_pop) * city.pop as f64;
-            ys.culture +=
-                self.governor_effect(city.owner, city.id, names.culture_per_pop) * city.pop as f64;
-            ys.gold +=
-                self.governor_effect(city.owner, city.id, names.gold_per_pop) * city.pop as f64;
-            let specialty_faith =
-                self.governor_effect(city.owner, city.id, names.specialty_district_faith);
+        if let Some(gov) = est_gov {
+            ys.science += gov.science_per_pop * city.pop as f64;
+            ys.culture += gov.culture_per_pop * city.pop as f64;
+            ys.gold += gov.gold_per_pop * city.pop as f64;
+            let specialty_faith = gov.specialty_district_faith;
             if specialty_faith != 0.0 {
                 let active_specialty_districts = city
                     .districts
@@ -4698,8 +4992,7 @@ impl Game {
                     .count() as f64;
                 ys.faith += specialty_faith * active_specialty_districts;
             }
-            let power_plant_prod =
-                self.governor_effect(city.owner, city.id, names.power_plant_production);
+            let power_plant_prod = gov.power_plant_production;
             if power_plant_prod != 0.0
                 && city.buildings.iter().any(|building| {
                     matches!(
@@ -4711,7 +5004,7 @@ impl Game {
             {
                 ys.production += power_plant_prod;
             }
-            let renewable_gold = self.governor_effect(city.owner, city.id, names.renewable_gold);
+            let renewable_gold = gov.renewable_gold;
             if renewable_gold != 0.0
                 && self.city_has_active_building_family(city, names.hydroelectric_dam)
             {
@@ -4757,57 +5050,80 @@ impl Game {
         pct.production += eff.production_pct + district_production_pct;
         pct.science += eff.science_pct;
         pct.gold += eff.gold_pct;
-        if has_established_governor {
+        if let Some(gov) = est_gov {
             pct.gold += eff.governor_gold_pct;
-            pct.science += self.governor_effect(city.owner, city.id, names.science_pct);
-            pct.culture += self.governor_effect(city.owner, city.id, names.culture_pct);
+            pct.science += gov.science_pct;
+            pct.culture += gov.culture_pct;
         }
         // Dark Age cards buy their strength with an empire-wide penalty.
         if has_policy_effects {
-            pct.science += self.policy_effect(city.owner, names.city_science_pct);
-            pct.culture += self.policy_effect(city.owner, names.city_culture_pct);
-            // Monasticism
-            if !city.districts.is_empty() {
-                if trace_policy_reads {
-                    if self.city_has_active_district_family(city, names.holy_site) {
-                        pct.science +=
-                            self.policy_effect(city.owner, names.holy_site_city_science_pct);
-                    }
-                } else {
-                    let monasticism =
-                        self.policy_effect(city.owner, names.holy_site_city_science_pct);
-                    if monasticism != 0.0
-                        && self.city_has_active_district_family(city, names.holy_site)
-                    {
-                        pct.science += monasticism;
-                    }
+            if let Some(fp) = fast_policies {
+                pct.science += fp.city_science_pct;
+                pct.culture += fp.city_culture_pct;
+                if !city.districts.is_empty()
+                    && fp.holy_site_city_science_pct != 0.0
+                    && self.city_has_active_district_family(city, names.holy_site)
+                {
+                    pct.science += fp.holy_site_city_science_pct;
                 }
-            }
-            // Robber Barons
-            if !city.buildings.is_empty() {
-                if trace_policy_reads {
-                    if self.city_has_active_building_family(city, names.stock_exchange) {
-                        pct.gold +=
-                            self.policy_effect(city.owner, names.stock_exchange_city_gold_pct);
-                    }
-                    if self.city_has_active_building_family(city, names.factory) {
-                        pct.production +=
-                            self.policy_effect(city.owner, names.factory_city_production_pct);
-                    }
-                } else {
-                    let stock_exchange_gold =
-                        self.policy_effect(city.owner, names.stock_exchange_city_gold_pct);
-                    if stock_exchange_gold != 0.0
+                if !city.buildings.is_empty() {
+                    if fp.stock_exchange_city_gold_pct != 0.0
                         && self.city_has_active_building_family(city, names.stock_exchange)
                     {
-                        pct.gold += stock_exchange_gold;
+                        pct.gold += fp.stock_exchange_city_gold_pct;
                     }
-                    let factory_prod =
-                        self.policy_effect(city.owner, names.factory_city_production_pct);
-                    if factory_prod != 0.0
+                    if fp.factory_city_production_pct != 0.0
                         && self.city_has_active_building_family(city, names.factory)
                     {
-                        pct.production += factory_prod;
+                        pct.production += fp.factory_city_production_pct;
+                    }
+                }
+            } else {
+                pct.science += self.policy_effect(city.owner, names.city_science_pct);
+                pct.culture += self.policy_effect(city.owner, names.city_culture_pct);
+                // Monasticism
+                if !city.districts.is_empty() {
+                    if trace_policy_reads {
+                        if self.city_has_active_district_family(city, names.holy_site) {
+                            pct.science +=
+                                self.policy_effect(city.owner, names.holy_site_city_science_pct);
+                        }
+                    } else {
+                        let monasticism =
+                            self.policy_effect(city.owner, names.holy_site_city_science_pct);
+                        if monasticism != 0.0
+                            && self.city_has_active_district_family(city, names.holy_site)
+                        {
+                            pct.science += monasticism;
+                        }
+                    }
+                }
+                // Robber Barons
+                if !city.buildings.is_empty() {
+                    if trace_policy_reads {
+                        if self.city_has_active_building_family(city, names.stock_exchange) {
+                            pct.gold +=
+                                self.policy_effect(city.owner, names.stock_exchange_city_gold_pct);
+                        }
+                        if self.city_has_active_building_family(city, names.factory) {
+                            pct.production +=
+                                self.policy_effect(city.owner, names.factory_city_production_pct);
+                        }
+                    } else {
+                        let stock_exchange_gold =
+                            self.policy_effect(city.owner, names.stock_exchange_city_gold_pct);
+                        if stock_exchange_gold != 0.0
+                            && self.city_has_active_building_family(city, names.stock_exchange)
+                        {
+                            pct.gold += stock_exchange_gold;
+                        }
+                        let factory_prod =
+                            self.policy_effect(city.owner, names.factory_city_production_pct);
+                        if factory_prod != 0.0
+                            && self.city_has_active_building_family(city, names.factory)
+                        {
+                            pct.production += factory_prod;
+                        }
                     }
                 }
             }
@@ -4913,30 +5229,51 @@ impl Game {
             pct.production += capture_pct;
         }
         if has_policy_effects {
-            if trace_policy_reads {
-                if *foreign_continent
+            let (foreign_gold, foreign_prod, science_pct_per_suzerain, culture_pct_per_suzerain) =
+                if let Some(fp) = fast_policies {
+                    (
+                        fp.foreign_continent_gold_pct,
+                        fp.foreign_continent_production_pct,
+                        fp.science_pct_per_suzerain,
+                        fp.culture_pct_per_suzerain,
+                    )
+                } else {
+                    if trace_policy_reads {
+                        if *foreign_continent
+                            .get_or_insert_with(|| self.on_foreign_continent(city.owner, city.pos))
+                        {
+                            pct.gold +=
+                                self.policy_effect(city.owner, names.foreign_continent_gold_pct);
+                            pct.production += self
+                                .policy_effect(city.owner, names.foreign_continent_production_pct);
+                        }
+                    } else {
+                        let fg = self.policy_effect(city.owner, names.foreign_continent_gold_pct);
+                        let fp_v =
+                            self.policy_effect(city.owner, names.foreign_continent_production_pct);
+                        if (fg != 0.0 || fp_v != 0.0)
+                            && *foreign_continent.get_or_insert_with(|| {
+                                self.on_foreign_continent(city.owner, city.pos)
+                            })
+                        {
+                            pct.gold += fg;
+                            pct.production += fp_v;
+                        }
+                    }
+                    (
+                        0.0,
+                        0.0,
+                        self.policy_effect(city.owner, names.science_pct_per_suzerain),
+                        self.policy_effect(city.owner, names.culture_pct_per_suzerain),
+                    )
+                };
+            if (foreign_gold != 0.0 || foreign_prod != 0.0)
+                && *foreign_continent
                     .get_or_insert_with(|| self.on_foreign_continent(city.owner, city.pos))
-                {
-                    pct.gold += self.policy_effect(city.owner, names.foreign_continent_gold_pct);
-                    pct.production +=
-                        self.policy_effect(city.owner, names.foreign_continent_production_pct);
-                }
-            } else {
-                let foreign_gold = self.policy_effect(city.owner, names.foreign_continent_gold_pct);
-                let foreign_prod =
-                    self.policy_effect(city.owner, names.foreign_continent_production_pct);
-                if (foreign_gold != 0.0 || foreign_prod != 0.0)
-                    && *foreign_continent
-                        .get_or_insert_with(|| self.on_foreign_continent(city.owner, city.pos))
-                {
-                    pct.gold += foreign_gold;
-                    pct.production += foreign_prod;
-                }
+            {
+                pct.gold += foreign_gold;
+                pct.production += foreign_prod;
             }
-            let science_pct_per_suzerain =
-                self.policy_effect(city.owner, names.science_pct_per_suzerain);
-            let culture_pct_per_suzerain =
-                self.policy_effect(city.owner, names.culture_pct_per_suzerain);
             if science_pct_per_suzerain != 0.0 || culture_pct_per_suzerain != 0.0 {
                 let suzerains = self
                     .players

@@ -9572,16 +9572,10 @@ pub struct HostMirror {
     /// reasons and with the same emptiness in an ordinary game as
     /// [`Game::blocked_city_sites`].
     ///
-    /// The mirror seats no rival pantheons — the export lists founded religions
-    /// only (`Game.GetReligion():GetReligions()` minus the pantheon rows), so
-    /// `do_choose_pantheon`'s "belief already taken" check sees only our own. A
-    /// first choice a rival holds is refused by the mod as `taken_BELIEF_<X>`, and
-    /// nothing carried that back: the same belief would be re-derived from the same
-    /// board next turn, and after two sightings the mod's own blocker fallback
-    /// picks the FIRST untaken pantheon in database order (Dance of the Aurora on
-    /// the recorded runs). Harvested from the refusal stream by the mirror
-    /// (`refused_pantheons`); an ordinary CIVVIS game leaves it empty. See
-    /// `AdvancedAi::expansion_pantheon` for the choice this protects.
+    /// The host's chooser reports unavailable pantheons before our opening
+    /// choice. The mirror combines them with `taken_BELIEF_<X>` refusals
+    /// without guessing which rival owns the belief. An ordinary CIVVIS
+    /// game leaves this empty.
     pub blocked_pantheons: Arc<BTreeSet<Name>>,
     /// Districts a HOST ruleset will not place, per city, for the same reasons and
     /// with the same emptiness in an ordinary game as [`Game::blocked_city_sites`].

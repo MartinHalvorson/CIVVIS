@@ -26,6 +26,7 @@ use std::sync::Arc;
 mod acropolis_before_the_deterrent;
 /// `adaptive-and-diplomat-monuments`: see `advanced/adaptive_and_diplomat_monuments.rs`.
 mod adaptive_and_diplomat_monuments;
+mod adaptive_early_victory;
 mod adopted_faith_sanctuary;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
@@ -5518,6 +5519,9 @@ pub struct AdvancedAi {
     /// post-Prophet Holy Site discipline on adaptive seats. See
     /// `advanced/adaptive_and_diplomat_monuments.rs`.
     adaptive_and_diplomat_monuments: bool,
+    /// Choose a race while the opening can still earn a Prophet or Congress
+    /// points. See `advanced/adaptive_early_victory.rs`. Off by default.
+    adaptive_early_victory: bool,
     /// Opt-in gene `amphibious-siege-train-3`: ocean-scale amphibious siege
     /// crossings for inland overseas capitals and owned coastal shores
     /// (superset of `amphibious-siege-train-2`). See
@@ -29959,6 +29963,7 @@ impl AdvancedAi {
         // turn number or the acting civilization.
         self.journal().begin_turn(g.turn, pid);
         self.release_disabled_target(g);
+        self.choose_early_victory(g, pid);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
         // the board as the frame opens and from the frame's own declarations
         // as it closes. See `advanced/unchosen_war_peace.rs`.
