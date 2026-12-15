@@ -213,26 +213,34 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
 
     def test_hud_numeric_tick_skips_same_digit_shape_and_refits_width_changes(self):
         script = (
-            "const liveClockTickKeepsShape = () => false;\n"
-            + self.standings_tail() + "\n"
-            "const rec = (oldValue, next, inTabular = true) => ({\n"
-            "  type: 'characterData', oldValue,\n"
-            "  target: { nodeValue: next, parentElement: { closest: () => inTabular ? {} : null } },\n"
-            "});\n"
+            self.standings_tail() + "\n"
+            "const tick = (was, next, inTabular = true) => {\n"
+            "  const target = { nodeValue: was, parentElement: { closest: () => inTabular ? {} : null } };\n"
+            "  noteHudTextBeforeWrite(target);\n"
+            "  target.nodeValue = next;\n"
+            "  return hudNumericTickKeepsShape({ type: 'characterData', oldValue: null, target });\n"
+            "};\n"
+            "const multi = { nodeValue: '9', parentElement: { closest: () => ({}) } };\n"
+            "noteHudTextBeforeWrite(multi); multi.nodeValue = '10';\n"
+            "noteHudTextBeforeWrite(multi); multi.nodeValue = '11';\n"
+            "const multiGrew = hudNumericTickKeepsShape({ type: 'characterData', oldValue: null, target: multi });\n"
+            "noteHudTextBeforeWrite(multi); multi.nodeValue = '12';\n"
+            "const multiSteady = hudNumericTickKeepsShape({ type: 'characterData', oldValue: null, target: multi });\n"
             "console.log(JSON.stringify({\n"
-            "  same2: hudNumericTickKeepsShape(rec('89', '91')),\n"
-            "  same3: hudNumericTickKeepsShape(rec('220', '229')),\n"
-            "  ratio: hudNumericTickKeepsShape(rec('1/20', '2/20')),\n"
-            "  signed: hudNumericTickKeepsShape(rec('+1.2', '+1.4')),\n"
-            "  grew: hudNumericTickKeepsShape(rec('99', '100')),\n"
-            "  ratioGrew: hudNumericTickKeepsShape(rec('9/20', '10/20')),\n"
-            "  words: hudNumericTickKeepsShape(rec('Russia', 'Poland')),\n"
-            "  outside: hudNumericTickKeepsShape(rec('89', '91', false)),\n"
+            "  same2: tick('89', '91'),\n"
+            "  same3: tick('220', '229'),\n"
+            "  ratio: tick('1/20', '2/20'),\n"
+            "  signed: tick('+1.2', '+1.4'),\n"
+            "  grew: tick('99', '100'),\n"
+            "  ratioGrew: tick('9/20', '10/20'),\n"
+            "  words: tick('Russia', 'Poland'),\n"
+            "  outside: tick('89', '91', false),\n"
+            "  multiGrew, multiSteady,\n"
             "}));\n"
         )
         out = node(script)
-        self.assertTrue(out["same2"] and out["same3"] and out["ratio"] and out["signed"])
-        self.assertFalse(out["grew"] or out["ratioGrew"] or out["words"] or out["outside"])
+        self.assertTrue(out["same2"] and out["same3"] and out["ratio"] and out["signed"] and out["multiSteady"])
+        self.assertFalse(out["grew"] or out["ratioGrew"] or out["words"] or out["outside"] or out["multiGrew"])
 
     def test_same_paused_snapshot_skips_unchanged_polls_and_renders_changes(self):
         script = (

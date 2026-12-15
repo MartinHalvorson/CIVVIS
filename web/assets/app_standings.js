@@ -258,19 +258,29 @@ function setTextIfChanged(el, text, title) {
 // Tabular numeric HUD figures of identical digit-shape ("89" -> "91",
 // "220" -> "229", "73" -> "74", "1/20" -> "2/20") keep the exact same width,
 // so characterData updates on them need not refit the whole masthead or
-// victory tracker (`responsiveTypeMutationObserver` in app.js).
+// victory tracker (`responsiveTypeMutationObserver` in app.js). Record each
+// Text node's last fitted value in a WeakMap (seeded by `patchHudChildren`
+// before its first write) so the observer needs no `characterDataOldValue`.
 const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time]";
 const TABULAR_HUD_NUMBER = /^[\s+\-\u2212]?\d[\d.,:/% ]*$/;
+const tabularHudLastValue = new WeakMap();
+function noteHudTextBeforeWrite(node) {
+  if (node && typeof node.nodeValue === "string" && !tabularHudLastValue.has(node)) {
+    tabularHudLastValue.set(node, node.nodeValue);
+  }
+}
 function hudNumericTickKeepsShape(record) {
-  if (typeof liveClockTickKeepsShape === "function" && liveClockTickKeepsShape(record)) return true;
-  if (record.type !== "characterData" || record.oldValue === null) return false;
-  const host = record.target?.parentElement;
+  if (record.type !== "characterData") return false;
+  const target = record.target;
+  const host = target?.parentElement;
   if (!host?.closest?.(TABULAR_HUD_SELECTOR)) return false;
-  const next = record.target.nodeValue;
-  if (next === record.oldValue) return true;
-  if (typeof next !== "string" || !TABULAR_HUD_NUMBER.test(record.oldValue) ||
-      !TABULAR_HUD_NUMBER.test(next)) return false;
-  return record.oldValue.replace(/\d/g, "0") === next.replace(/\d/g, "0");
+  const next = target.nodeValue;
+  const prev = record.oldValue ?? tabularHudLastValue.get(target);
+  if (typeof next === "string") tabularHudLastValue.set(target, next);
+  if (typeof prev !== "string" || typeof next !== "string") return false;
+  if (next === prev) return true;
+  if (!TABULAR_HUD_NUMBER.test(prev) || !TABULAR_HUD_NUMBER.test(next)) return false;
+  return prev.replace(/\d/g, "0") === next.replace(/\d/g, "0");
 }
 
 // A paused poll that returns the exact same unchanged world snapshot owes no

@@ -3942,6 +3942,7 @@ for (const root of document.querySelectorAll(RESPONSIVE_TYPE_ROOT_SELECTOR))
 const responsiveTypeMutationObserver = new MutationObserver(records => {
   const changedRoots = new Set();
   for (const record of records) {
+    if (liveClockTickKeepsShape(record)) continue;
     if (hudNumericTickKeepsShape(record)) continue;
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
@@ -3965,7 +3966,7 @@ for (const root of [document.getElementById("side"), document.getElementById("pl
                     document.getElementById("empire"), document.getElementById("diplomacy"),
                     document.getElementById("cityscreen"), document.getElementById("trade"),
                     document.getElementById("capture-choice")]) {
-  if (root) responsiveTypeMutationObserver.observe(root, {subtree:true, childList:true, characterData:true, characterDataOldValue:true});
+  if (root) responsiveTypeMutationObserver.observe(root, {subtree:true, childList:true, characterData:true});
 }
 
 // ResizeObserver is available in every supported browser. This fallback keeps
@@ -28829,6 +28830,7 @@ function patchHudChildren(live, fresh) {
       if (key !== "standings-heading") patchHudChildren(held, want);
       if (held.nodeName === "SELECT") patchHudSelect(held);
     } else if (held.nodeValue !== want.nodeValue) {
+      if (typeof noteHudTextBeforeWrite === "function") noteHudTextBeforeWrite(held);
       held.nodeValue = want.nodeValue;
     }
   }
