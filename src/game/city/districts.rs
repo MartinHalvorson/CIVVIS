@@ -815,7 +815,13 @@ impl Game {
                                 let ys = crate::game::remembered(
                                     &self.query_memo.district_yields,
                                     (dname, dpos),
-                                    || self.district_yields_uncached(dname, dpos),
+                                    || {
+                                        self.district_yields_uncached_at(
+                                            dname,
+                                            dpos,
+                                            Some((index, Some(city))),
+                                        )
+                                    },
                                 );
                                 self.keep_district_yields(city.owner, cid, dname, dpos, ys);
                                 return ys;
@@ -864,6 +870,15 @@ impl Game {
     }
 
     pub(super) fn district_yields_uncached(&self, dname: Name, dpos: Pos) -> Yields {
+        self.district_yields_uncached_at(dname, dpos, None)
+    }
+
+    fn district_yields_uncached_at(
+        &self,
+        dname: Name,
+        dpos: Pos,
+        known: Option<(usize, Option<&City>)>,
+    ) -> Yields {
         with_district_adj_cache(&self.rules, |cache| {
             let cached_info = cache.and_then(|c| c.info(dname));
             let mut spec_opt: Option<&crate::rules::DistrictSpec> = None;
@@ -875,14 +890,20 @@ impl Game {
                     s.yields
                 }
             };
-            let Some(index) = self.map.tiles.index_of(dpos) else {
-                return ys;
-            };
             let tiles = self.map.tiles.values().as_slice();
+            let (index, owner_city) = match known {
+                Some((index, owner_city)) => (index, owner_city),
+                None => {
+                    let Some(index) = self.map.tiles.index_of(dpos) else {
+                        return ys;
+                    };
+                    let owner_city = tiles[index]
+                        .owner_city
+                        .and_then(|city_id| self.cities.get(&city_id));
+                    (index, owner_city)
+                }
+            };
             let tile = &tiles[index];
-            let owner_city = tile
-                .owner_city
-                .and_then(|city_id| self.cities.get(&city_id));
             let has_adjacency = match cached_info {
                 Some(info) => info.has_adjacency,
                 None => !spec_opt
@@ -1007,8 +1028,13 @@ impl Game {
                         let cid = if named { nb.owner_city } else { center_cid };
                         if (named || cid.is_some())
                             && !owner.is_some_and(|pid| {
-                                cid.and_then(|c| self.cities.get(&c).map(|city| city.owner))
-                                    .is_some_and(|other_owner| other_owner != pid)
+                                cid.is_some_and(|c| {
+                                    Some(c) != tile.owner_city
+                                        && self
+                                            .cities
+                                            .owner_of(c)
+                                            .is_some_and(|other_owner| other_owner != pid)
+                                })
                             })
                         {
                             nearby.general += 1;
@@ -1048,14 +1074,6 @@ impl Game {
                     names,
                     cache,
                 ));
-            } else if owner_city.is_some() && !coast_or_lake {
-                for &neighbor_index in self.map.neighbor_indices(index).as_slice() {
-                    let terrain = tiles[neighbor_index as usize].terrain;
-                    if terrain == names.coast || terrain == names.lake {
-                        coast_or_lake = true;
-                        break;
-                    }
-                }
             }
             if let Some(city) = owner_city {
                 let owner = city.owner;
@@ -1076,11 +1094,21 @@ impl Game {
                 if foreign_gold != 0.0 && self.on_foreign_continent(owner, dpos) {
                     ys.gold += foreign_gold;
                 }
-                if coast_or_lake
-                    && self.player_can_have_cs_bonus(owner)
+                if self.player_can_have_cs_bonus(owner)
                     && self.grants_city_state_unique_bonus(owner, "Nan Madol")
                 {
-                    ys.culture += 2.0;
+                    if !has_adjacency && !coast_or_lake {
+                        for &neighbor_index in self.map.neighbor_indices(index).as_slice() {
+                            let terrain = tiles[neighbor_index as usize].terrain;
+                            if terrain == names.coast || terrain == names.lake {
+                                coast_or_lake = true;
+                                break;
+                            }
+                        }
+                    }
+                    if coast_or_lake {
+                        ys.culture += 2.0;
+                    }
                 }
             }
             ys
