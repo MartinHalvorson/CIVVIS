@@ -31,10 +31,10 @@ pub(crate) struct CachedDistrictAdj {
     terrain_water: Vec<bool>,
 }
 
-pub(in crate::game) const RES_STRATEGIC: u8 = 1;
-pub(in crate::game) const RES_LUXURY: u8 = 2;
-
 impl CachedDistrictAdj {
+    pub(in crate::game) const RES_STRATEGIC: u8 = 1;
+    pub(in crate::game) const RES_LUXURY: u8 = 2;
+
     fn build(rules: &crate::rules::Rules) -> Self {
         let mut district_family: Vec<Option<Name>> = Vec::new();
         let mut rules_by_district: Vec<Option<Box<[CompactAdjacencyRule]>>> = Vec::new();
@@ -86,9 +86,9 @@ impl CachedDistrictAdj {
         let mut resource_class: Vec<u8> = Vec::new();
         for (&rname, spec) in &rules.resources {
             let tag = if spec.class == "strategic" {
-                RES_STRATEGIC
+                Self::RES_STRATEGIC
             } else if spec.class == "luxury" {
-                RES_LUXURY
+                Self::RES_LUXURY
             } else {
                 0
             };
@@ -917,8 +917,9 @@ impl Game {
                         .iter()
                         .flatten()
                         .filter(|t| {
-                            t.resource
-                                .is_some_and(|r| cache.resource_tag(r) == RES_STRATEGIC)
+                            t.resource.is_some_and(|r| {
+                                cache.resource_tag(r) == CachedDistrictAdj::RES_STRATEGIC
+                            })
                         })
                         .count()
                 } else {
@@ -946,8 +947,9 @@ impl Game {
                         .iter()
                         .flatten()
                         .filter(|t| {
-                            t.resource
-                                .is_some_and(|r| cache.resource_tag(r) == RES_LUXURY)
+                            t.resource.is_some_and(|r| {
+                                cache.resource_tag(r) == CachedDistrictAdj::RES_LUXURY
+                            })
                         })
                         .count()
                 } else {
@@ -981,10 +983,9 @@ impl Game {
             // zero (Gaul, or a Government Plaza across a border).
             AdjacencyCount::Family(_) if nearby.is_some_and(|n| !n.has_named) => 0,
             AdjacencyCount::Family(wanted) => {
-                if !summary.has_district_or_foundation {
-                    0
-                } else if summary.has_cached_counts
-                    && (summary.family_mask & (1u64 << (wanted.id() & 63))) == 0
+                if !summary.has_district_or_foundation
+                    || (summary.has_cached_counts
+                        && (summary.family_mask & (1u64 << (wanted.id() & 63))) == 0)
                 {
                     0
                 } else if let Some(cache) = cache {
@@ -1332,7 +1333,7 @@ impl Game {
                             if paid != Yields::default() {
                                 detail.push(AdjacencySource {
                                     source: "wonder_mountain".to_string(),
-                                    count: summary.mountains,
+                                    count: usize::from(summary.mountains),
                                     percent: 0.0,
                                     yields: paid,
                                     raw: paid,
@@ -1408,7 +1409,7 @@ impl Game {
                                     if paid.faith != 0.0 {
                                         detail.push(AdjacencySource {
                                             source: "building_woods".to_string(),
-                                            count: summary.forests,
+                                            count: usize::from(summary.forests),
                                             percent: 0.0,
                                             yields: paid,
                                             raw: paid,

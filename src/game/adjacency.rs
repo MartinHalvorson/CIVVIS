@@ -14,7 +14,7 @@
 //! production site ranking (via `district_yields`, unchanged), and the
 //! server's `GET /adjacency` for anyone planning against a live game.
 
-use super::city::{with_district_adj_cache, CachedDistrictAdj, RES_LUXURY, RES_STRATEGIC};
+use super::city::{with_district_adj_cache, CachedDistrictAdj};
 use super::{AdjacencySource, Game};
 use crate::name::Name;
 use crate::rules::{AdjacencyCount, Yields};
@@ -186,8 +186,8 @@ impl NeighborAdjacencySummary {
                         s.sea_resources += 1;
                     }
                     match c.resource_tag(resource) {
-                        RES_STRATEGIC => s.strategic_resources += 1,
-                        RES_LUXURY => s.luxury_resources += 1,
+                        CachedDistrictAdj::RES_STRATEGIC => s.strategic_resources += 1,
+                        CachedDistrictAdj::RES_LUXURY => s.luxury_resources += 1,
                         _ => {}
                     }
                 }
