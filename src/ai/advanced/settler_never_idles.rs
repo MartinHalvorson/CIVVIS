@@ -583,7 +583,7 @@ impl AdvancedAi {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn exhaustion_legal_site_with_cache(
+    pub(super) fn exhaustion_legal_site_with_cache(
         &self,
         g: &Game,
         pid: usize,

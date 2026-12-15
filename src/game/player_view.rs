@@ -34,6 +34,7 @@ pub(crate) struct TerrainFlagsTable {
     pub(super) building_loyalty_per_turn: Vec<f64>,
     pub(super) district_loyalty: Vec<(f64, f64)>,
     pub(super) unit_is_military: Vec<bool>,
+    pub(super) policy_has_garrison_amenity: Vec<bool>,
 }
 
 impl TerrainFlagsTable {
@@ -143,6 +144,22 @@ impl TerrainFlagsTable {
                 unit_is_military[id] = true;
             }
         }
+        let mut policy_has_garrison_amenity: Vec<bool> = Vec::new();
+        let garrison_amenity = crate::name!("garrison_amenity");
+        for (&name, spec) in &rules.policies {
+            if !spec.effects.is_empty()
+                && spec
+                    .effects
+                    .get_name(garrison_amenity)
+                    .is_some_and(|v| v != 0.0)
+            {
+                let id = name.id() as usize;
+                if id >= policy_has_garrison_amenity.len() {
+                    policy_has_garrison_amenity.resize(id + 1, false);
+                }
+                policy_has_garrison_amenity[id] = true;
+            }
+        }
         Self {
             terrain_flags,
             impassable_feature,
@@ -153,6 +170,7 @@ impl TerrainFlagsTable {
             building_loyalty_per_turn,
             district_loyalty,
             unit_is_military,
+            policy_has_garrison_amenity,
         }
     }
 }
@@ -336,7 +354,6 @@ impl StampMix {
 #[derive(Default)]
 struct FrontierScratch {
     seen: Vec<u8>,
-    touched: Vec<usize>,
     land_edge: Vec<usize>,
     sea_edge: Vec<usize>,
     next: Vec<usize>,
@@ -1495,14 +1512,25 @@ impl Game {
         }
     }
 
+    #[inline]
+    pub(crate) fn unit_kind_is_military(&self, kind: Name) -> bool {
+        TerrainFlagsTable::get(&self.rules)
+            .unit_is_military
+            .get(kind.id() as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+
     fn public_city_rates_player_fast_key(&self, other: usize) -> u64 {
         let mut h = StampMix::new(0x7066_6b65_7931);
         h.usize(other);
         h.u64(self.players.seat_epoch(other).unwrap_or(u64::MAX));
         let player = &self.players[other];
         let rules = player.counters.rules();
-        if let Some(&until) = rules.get("warlords_throne_until") {
-            h.bool(until >= self.turn as i64);
+        if !rules.is_empty() {
+            if let Some(&until) = rules.get("warlords_throne_until") {
+                h.bool(until >= self.turn as i64);
+            }
         }
         if !player.governor_roster.is_empty() {
             for (&gname, state) in &player.governor_roster {
@@ -1870,10 +1898,27 @@ impl Game {
         cgk.u64(self.cities.generation());
         cgk.bool(need_follower_counts);
         let cities_gen_key = cgk.finish();
-        let mut gk = StampMix::new(0x676b_3031);
-        gk.u64(self.cities.generation());
-        gk.u64(self.units.sight_epoch());
-        let garrison_key = gk.finish();
+        // Garrison presence only affects city yields/amenities via
+        // `garrison_amenity` (e.g. Retainers) or attached modifiers. When the
+        // seat carries neither, unrelated unit moves anywhere on the board
+        // cannot affect its city rates, so skip the per-city garrison scan.
+        let owner = &self.players[other];
+        let need_garrison = !owner.attached_modifiers.is_empty()
+            || (owner.anarchy_turns == 0 && !owner.policies.is_empty() && {
+                let garrison_pol = &TerrainFlagsTable::get(&self.rules).policy_has_garrison_amenity;
+                owner
+                    .policies
+                    .iter()
+                    .any(|p| garrison_pol.get(p.id() as usize).copied().unwrap_or(false))
+            });
+        let garrison_key = if need_garrison {
+            let mut gk = StampMix::new(0x676b_3031);
+            gk.u64(self.cities.generation());
+            gk.u64(self.units.sight_epoch());
+            gk.finish()
+        } else {
+            0
+        };
 
         let prev = {
             let cache = self.query_memo.public_city_rates.borrow();
@@ -1892,9 +1937,13 @@ impl Game {
             Some(p) if p.cities_gen_key == cities_gen_key => p.cities_stamp,
             _ => self.public_city_rates_cities_stamp(other, need_follower_counts),
         };
-        let garrison_stamp = match prev {
-            Some(p) if p.garrison_key == garrison_key => p.garrison_stamp,
-            _ => self.public_city_rates_garrison_stamp(other),
+        let garrison_stamp = if !need_garrison {
+            0
+        } else {
+            match prev {
+                Some(p) if p.garrison_key == garrison_key => p.garrison_stamp,
+                _ => self.public_city_rates_garrison_stamp(other),
+            }
         };
         let stamp =
             self.combine_owner_rates_stamp(other, ctx, player_stamp, cities_stamp, garrison_stamp);
@@ -2787,7 +2836,11 @@ impl Game {
                     if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
                         tile.resource = None;
                     }
-                    known_indices.push(index);
+                    if tile.terrain == unknown_terrain {
+                        unknown_indices.push(index);
+                    } else {
+                        known_indices.push(index);
+                    }
                     (tile, true, None)
                 } else {
                     let slot = slot_of_index[index];
@@ -2797,7 +2850,11 @@ impl Game {
                         if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
                             tile.resource = None;
                         }
-                        known_indices.push(index);
+                        if tile.terrain == unknown_terrain {
+                            unknown_indices.push(index);
+                        } else {
+                            known_indices.push(index);
+                        }
                         (tile, false, known_entry.owner)
                     } else {
                         let mut tile = unknown_template;
@@ -3541,12 +3598,12 @@ impl Game {
         if depth == 0 || unknown_indices.is_empty() || known_indices.is_empty() {
             return;
         }
-        let unknown = crate::name!("unknown");
         let Some((neighbors, tiles)) = map.indexed_tiles_bulk_mut() else {
             Self::grow_frontier_by_position_on_map(map, rules, depth);
             return;
         };
         let tile_count = tiles.len();
+        const SEEN_UNKNOWN: u8 = 4;
         FRONTIER_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             if scratch.seen.len() < tile_count {
@@ -3557,18 +3614,27 @@ impl Game {
             scratch.next.clear();
             let FrontierScratch {
                 seen,
-                touched,
                 land_edge,
                 sea_edge,
                 next,
             } = &mut *scratch;
+            // Mark every unknown tile in the L1-resident byte array so
+            // neighbor checks skip non-unknown / deep-fog tiles without
+            // fetching 160-byte `Tile` entries from `tiles`.
+            for &u in unknown_indices {
+                seen[u] = SEEN_UNKNOWN;
+            }
             with_rules_terrain_flags(rules, |terrain_flags, impassable_feature| {
                 if unknown_indices.len() <= known_indices.len() {
                     for &u in unknown_indices {
                         let mut hit_land = false;
                         let mut hit_sea = false;
                         for &nb in neighbors[u].as_slice() {
-                            let tile = &tiles[nb as usize];
+                            let nb = nb as usize;
+                            if (seen[nb] & SEEN_UNKNOWN) != 0 {
+                                continue;
+                            }
+                            let tile = &tiles[nb];
                             let tf = terrain_flags
                                 .get(tile.terrain.id() as usize)
                                 .copied()
@@ -3597,9 +3663,6 @@ impl Game {
                         }
                         if hit_land || hit_sea {
                             let tile = &mut tiles[u];
-                            if seen[u] == 0 {
-                                touched.push(u);
-                            }
                             if hit_land {
                                 tile.assumed_traversable = true;
                                 seen[u] |= 1;
@@ -3636,15 +3699,13 @@ impl Game {
                         } else {
                             continue;
                         };
+                        let want_mask = SEEN_UNKNOWN | bit;
                         for &nb in neighbors[k].as_slice() {
                             let nb = nb as usize;
-                            if seen[nb] & bit != 0 || tiles[nb].terrain != unknown {
+                            if (seen[nb] & want_mask) != SEEN_UNKNOWN {
                                 continue;
                             }
                             let u_tile = &mut tiles[nb];
-                            if seen[nb] == 0 {
-                                touched.push(nb);
-                            }
                             if bit == 1 {
                                 u_tile.assumed_traversable = true;
                                 land_edge.push(nb);
@@ -3663,15 +3724,13 @@ impl Game {
                         continue;
                     }
                     let bit = 1u8 << domain;
+                    let want_mask = SEEN_UNKNOWN | bit;
                     for _ in 1..depth {
                         next.clear();
                         for &index in edge.iter() {
                             for &neighbor in neighbors[index].as_slice() {
                                 let neighbor = neighbor as usize;
-                                if seen[neighbor] & bit != 0 {
-                                    continue;
-                                }
-                                if tiles[neighbor].terrain != unknown {
+                                if (seen[neighbor] & want_mask) != SEEN_UNKNOWN {
                                     continue;
                                 }
                                 let tile = &mut tiles[neighbor];
@@ -3679,9 +3738,6 @@ impl Game {
                                     tile.assumed_traversable = true;
                                 } else {
                                     tile.assumed_navigable = true;
-                                }
-                                if seen[neighbor] == 0 {
-                                    touched.push(neighbor);
                                 }
                                 seen[neighbor] |= bit;
                                 next.push(neighbor);
@@ -3694,8 +3750,8 @@ impl Game {
                     }
                 }
             }
-            for idx in touched.drain(..) {
-                seen[idx] = 0;
+            for &u in unknown_indices {
+                seen[u] = 0;
             }
         });
     }

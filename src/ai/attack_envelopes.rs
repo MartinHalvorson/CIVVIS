@@ -96,23 +96,27 @@ impl EnvelopeUnitFlags {
     }
 
     #[inline]
-    fn is_stealthy(&self, unit: &crate::game::Unit) -> bool {
-        (self.unit_flags(unit.kind) & ENV_U_RAIDER) != 0
-            || (!unit.promotions.is_empty()
-                && unit.promotions.iter().any(|p| {
-                    self.promo_camouflage
-                        .get(p.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                }))
+    fn has_camouflage(&self, unit: &crate::game::Unit) -> bool {
+        !unit.promotions.is_empty()
+            && unit.promotions.iter().any(|p| {
+                self.promo_camouflage
+                    .get(p.id() as usize)
+                    .copied()
+                    .unwrap_or(false)
+            })
+    }
+
+    #[inline]
+    fn is_stealthy_with_flags(&self, flags: u8, unit: &crate::game::Unit) -> bool {
+        (flags & ENV_U_RAIDER) != 0 || self.has_camouflage(unit)
     }
 }
 
 thread_local! {
     static ENVELOPE_SENSITIVE_SCRATCH: RefCell<SensitiveScratch> =
         const { RefCell::new(SensitiveScratch::new()) };
-    static ENVELOPE_UNIT_FLAGS: RefCell<[Option<EnvelopeUnitFlags>; 2]> =
-        const { RefCell::new([None, None]) };
+    static ENVELOPE_UNIT_FLAGS: RefCell<[Option<EnvelopeUnitFlags>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
 }
 
 #[inline]
@@ -132,15 +136,17 @@ fn with_envelope_unit_flags<R>(
     }
     ENVELOPE_UNIT_FLAGS.with(|cell| {
         let mut slots = cell.borrow_mut();
-        if slots[0].as_ref().is_some_and(|t| t.matches(rules)) {
-            return f(slots[0].as_ref().unwrap());
-        }
-        if slots[1].as_ref().is_some_and(|t| t.matches(rules)) {
-            slots.swap(0, 1);
+        if let Some(idx) = slots
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(|t| t.matches(rules)))
+        {
+            if idx != 0 {
+                slots[..=idx].rotate_right(1);
+            }
             return f(slots[0].as_ref().unwrap());
         }
         let built = EnvelopeUnitFlags::for_rules(rules);
-        slots[1] = slots[0].take();
+        slots.rotate_right(1);
         slots[0] = Some(built);
         f(slots[0].as_ref().unwrap())
     })
@@ -181,28 +187,37 @@ impl BasicAi {
         // old hit path. Production's key is complete and can double as the
         // raw-reach key on a miss instead of hashing every unit a second time.
         let belligerence = Self::envelope_belligerence_fingerprint(g);
-        let (key, production_reach_key, production_units_fold) = if self
-            .envelope_cache_across_own_moves
-        {
-            (
+        let city_fp = Self::envelope_city_fingerprint(g);
+        let (key, production_reach_key, production_units_fold) =
+            if self.envelope_cache_across_own_moves {
                 (
-                    g.turn,
-                    pid,
-                    Self::attack_envelope_fingerprint_with_belligerence(g, Some(pid), belligerence),
-                ),
-                None,
-                None,
-            )
-        } else {
-            let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
-            let full_fingerprint =
-                Self::attack_envelope_fingerprint_with_units_fold(g, belligerence, units_fold);
-            (
-                (g.turn, pid, full_fingerprint),
-                Some((g.turn, full_fingerprint)),
-                Some(units_fold),
-            )
-        };
+                    (
+                        g.turn,
+                        pid,
+                        Self::attack_envelope_fingerprint_with_belligerence_and_city(
+                            g,
+                            Some(pid),
+                            belligerence,
+                            city_fp,
+                        ),
+                    ),
+                    None,
+                    None,
+                )
+            } else {
+                let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
+                let full_fingerprint = Self::attack_envelope_fingerprint_with_units_fold_and_city(
+                    g,
+                    belligerence,
+                    city_fp,
+                    units_fold,
+                );
+                (
+                    (g.turn, pid, full_fingerprint),
+                    Some((g.turn, full_fingerprint)),
+                    Some(units_fold),
+                )
+            };
         // A poisoned lock only means another worker panicked mid-store; the
         // value inside is a complete entry or `None`, either of which is safe
         // to read.
@@ -267,7 +282,12 @@ impl BasicAi {
                 (
                     (
                         g.turn,
-                        Self::attack_envelope_fingerprint_with_units_fold(g, belligerence, uf),
+                        Self::attack_envelope_fingerprint_with_units_fold_and_city(
+                            g,
+                            belligerence,
+                            city_fp,
+                            uf,
+                        ),
                     ),
                     Some(uf),
                 )
@@ -282,6 +302,7 @@ impl BasicAi {
             pid,
             reach_key,
             belligerence,
+            city_fp,
             full_units_fold,
             prior_envelopes,
         );
@@ -315,25 +336,33 @@ impl BasicAi {
     /// answer intact, including on speculative boards.
     #[cfg(test)]
     pub(super) fn attack_envelope_fingerprint(g: &Game, skip_owner: Option<usize>) -> u64 {
-        Self::attack_envelope_fingerprint_with_belligerence(
+        Self::attack_envelope_fingerprint_with_belligerence_and_city(
             g,
             skip_owner,
             Self::envelope_belligerence_fingerprint(g),
+            Self::envelope_city_fingerprint(g),
         )
     }
 
-    fn attack_envelope_fingerprint_with_belligerence(
+    fn attack_envelope_fingerprint_with_belligerence_and_city(
         g: &Game,
         skip_owner: Option<usize>,
         belligerence: u64,
+        city_fp: u64,
     ) -> u64 {
         let units_fold = g.units_fold_kept(skip_owner, || Self::envelope_units_fold(g, skip_owner));
-        Self::attack_envelope_fingerprint_with_units_fold(g, belligerence, units_fold)
+        Self::attack_envelope_fingerprint_with_units_fold_and_city(
+            g,
+            belligerence,
+            city_fp,
+            units_fold,
+        )
     }
 
-    fn attack_envelope_fingerprint_with_units_fold(
+    fn attack_envelope_fingerprint_with_units_fold_and_city(
         g: &Game,
         belligerence: u64,
+        city_fp: u64,
         units_fold: u64,
     ) -> u64 {
         let mut hash = FINGERPRINT_SEED;
@@ -360,27 +389,30 @@ impl BasicAi {
         // between two asks: kept while no unit is written.
         mix(units_fold);
         mix(g.cities.len() as u64);
-        mix(Self::envelope_city_fingerprint(g));
+        mix(city_fp);
         hash
     }
 
     /// The units' part of [`Self::attack_envelope_fingerprint`]: every unit
     /// but `skip_owner`'s, by what an enemy's reach reads of it.
     fn envelope_units_fold(g: &Game, skip_owner: Option<usize>) -> u64 {
-        let mut hash = FINGERPRINT_SEED;
-        let mut mix = |value: u64| {
-            hash = (hash ^ value).wrapping_mul(FINGERPRINT_SEED);
-            hash ^= hash >> 29;
-        };
-        for unit in g
-            .units
-            .values()
-            .filter(|unit| Some(unit.owner) != skip_owner)
-        {
-            // Pack disjoint fields before mixing. Cast each signed axial
-            // coordinate to its own 32-bit half before widening it.
-            mix((u64::from(unit.id) << 32) | u64::from(unit.kind.id()));
-            mix((u64::from(unit.pos.0 as u32) << 32) | u64::from(unit.pos.1 as u32));
+        const LANE1_SEED: u64 = FINGERPRINT_SEED ^ 0x9e37_79b9_7f4a_7c15;
+        const LANE2_SEED: u64 = FINGERPRINT_SEED ^ 0xbf58_476d_1ce4_e5b9;
+        let mut h0 = FINGERPRINT_SEED;
+        let mut h1 = LANE1_SEED;
+        let mut h2 = LANE2_SEED;
+        #[inline(always)]
+        fn mix_lane(mut h: u64, value: u64) -> u64 {
+            h = (h ^ value).wrapping_mul(FINGERPRINT_SEED);
+            h ^ (h >> 29)
+        }
+        #[inline(always)]
+        fn fold_unit(h0: &mut u64, h1: &mut u64, h2: &mut u64, unit: &crate::game::Unit) {
+            // Pack disjoint fields into 3 independent lanes so the 64-bit
+            // multiplies execute in parallel instead of a 3-deep serial chain.
+            // Cast each signed axial coordinate to its own 32-bit half before widening.
+            let w0 = (u64::from(unit.id) << 32) | u64::from(unit.kind.id());
+            let w1 = (u64::from(unit.pos.0 as u32) << 32) | u64::from(unit.pos.1 as u32);
             // ★★ THE LOCK, THE LINK AND THE PATROL. `formation_movement_locked_by_zoc`
             // reads these three flags and the linked peer, and a fighter's
             // patrol refuses entry to the tile it flies over; none of them moves
@@ -391,14 +423,14 @@ impl BasicAi {
             // production-player gene screen.
             let patrol = unit.air_patrol.then_some(unit.air_patrol_pos).flatten();
             // Formation is a byte; pack `owner` in bits 14..30 for ordinary seat counts
-            // so the common case mixes 3 words per unit instead of 4.
+            // so the common case mixes 1 word per lane instead of 4 serial words.
             let owner_inline = unit.owner < (1 << 16);
             let owner_bits = if owner_inline {
                 (unit.owner as u64) << 14
             } else {
                 1u64 << 30
             };
-            mix(u64::from(unit.formation)
+            let w2 = u64::from(unit.formation)
                 | (u64::from(unit.zoc_stopped) << 8)
                 | (u64::from(unit.started_turn_in_zoc) << 9)
                 | (u64::from(unit.acted) << 10)
@@ -406,14 +438,30 @@ impl BasicAi {
                 | (u64::from(unit.linked_to.is_some()) << 12)
                 | (u64::from(patrol.is_some()) << 13)
                 | owner_bits
-                | (u64::from(unit.linked_to.unwrap_or_default()) << 32));
+                | (u64::from(unit.linked_to.unwrap_or_default()) << 32);
+            *h0 = mix_lane(*h0, w0);
+            *h1 = mix_lane(*h1, w1);
+            *h2 = mix_lane(*h2, w2);
             if !owner_inline {
-                mix(unit.owner as u64);
+                *h2 = mix_lane(*h2, unit.owner as u64);
             }
             if let Some((q, r)) = patrol {
-                mix((u64::from(q as u32) << 32) | u64::from(r as u32));
+                *h1 = mix_lane(*h1, (u64::from(q as u32) << 32) | u64::from(r as u32));
             }
         }
+        if let Some(skip) = skip_owner {
+            for unit in g.units.values() {
+                if unit.owner != skip {
+                    fold_unit(&mut h0, &mut h1, &mut h2, unit);
+                }
+            }
+        } else {
+            for unit in g.units.values() {
+                fold_unit(&mut h0, &mut h1, &mut h2, unit);
+            }
+        }
+        let mut hash = mix_lane(h0, h1 ^ 0x94d0_49bb_1331_11eb);
+        hash = mix_lane(hash, h2 ^ 0x517c_c1b7_2722_0a95);
         hash
     }
 
@@ -673,6 +721,7 @@ impl BasicAi {
             g,
             asker,
             Self::envelope_belligerence_fingerprint(g),
+            Self::envelope_city_fingerprint(g),
             None,
         )
         .0
@@ -688,18 +737,14 @@ impl BasicAi {
         g: &Game,
         asker: Option<usize>,
         belligerence: u64,
+        city_fp: u64,
         units_fold: Option<u64>,
     ) -> (EnvelopeChange, bool) {
         let mut previous = self
             .envelope_board
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let stamp = (
-            belligerence,
-            Self::envelope_city_fingerprint(g),
-            g.turn,
-            g.current,
-        );
+        let stamp = (belligerence, city_fp, g.turn, g.current);
         let map_chain = g.map.tiles.write_chain();
         let inert = |unit: &crate::game::Unit| {
             asker == Some(unit.owner)
@@ -968,12 +1013,14 @@ impl BasicAi {
         g.cities.location_stamp()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn compute_enemy_attack_envelopes(
         &self,
         g: &Game,
         pid: usize,
         reach_key: (u32, u64),
         belligerence: u64,
+        city_fp: u64,
         units_fold: Option<u64>,
         prior_envelopes: Option<std::sync::Arc<AttackEnvelopes>>,
     ) -> std::sync::Arc<AttackEnvelopes> {
@@ -988,7 +1035,13 @@ impl BasicAi {
                 removed,
             },
             reuse_ok,
-        ) = self.envelope_board_change_with_belligerence(g, Some(pid), belligerence, units_fold);
+        ) = self.envelope_board_change_with_belligerence(
+            g,
+            Some(pid),
+            belligerence,
+            city_fp,
+            units_fold,
+        );
         if let Some(touched) = delta.as_mut() {
             if touched.len() == 2 && touched[0] == touched[1] {
                 touched.pop();
@@ -1096,15 +1149,15 @@ impl BasicAi {
                 let any_stealth_enemy = with_envelope_unit_flags(&g.rules, |table| {
                     let uflags = table.flags.as_slice();
                     g.units.values().any(|u| {
-                        u.owner != pid
-                            && war_mask.map_or_else(
-                                || g.is_at_war(pid, u.owner),
-                                |mask| (mask & (1u64 << u.owner)) != 0,
-                            )
-                            && (uflags.get(u.kind.id() as usize).copied().unwrap_or(0)
-                                & ENV_U_COMBAT)
-                                != 0
-                            && table.is_stealthy(u)
+                        let hostile = match war_mask {
+                            Some(mask) => (mask & (1u64 << u.owner)) != 0,
+                            None => u.owner != pid && g.is_at_war(pid, u.owner),
+                        };
+                        if !hostile {
+                            return false;
+                        }
+                        let f = uflags.get(u.kind.id() as usize).copied().unwrap_or(0);
+                        (f & ENV_U_COMBAT) != 0 && table.is_stealthy_with_flags(f, u)
                     })
                 });
                 if !any_stealth_enemy {
@@ -1118,12 +1171,9 @@ impl BasicAi {
         with_envelope_unit_flags(&g.rules, |table| {
             let uflags = table.flags.as_slice();
             for unit in g.units.values() {
-                if unit.owner == pid {
-                    continue;
-                }
                 let at_war = match war_mask {
                     Some(mask) => (mask & (1u64 << unit.owner)) != 0,
-                    None => war.as_mut().unwrap().at_war_with(unit.owner),
+                    None => unit.owner != pid && war.as_mut().unwrap().at_war_with(unit.owner),
                 };
                 if !at_war {
                     continue;
@@ -1132,7 +1182,7 @@ impl BasicAi {
                 if (f & ENV_U_COMBAT) == 0 {
                     continue;
                 }
-                if table.is_stealthy(unit) && !g.unit_detected_by(unit, pid) {
+                if table.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
                     continue;
                 }
                 // ★★ AN AIR UNIT IS KEPT BY ITS BASE, NOT BY ITS GROUND.

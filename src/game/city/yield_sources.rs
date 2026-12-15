@@ -46,6 +46,7 @@ struct BuildingYieldEntry {
 struct BuildingYieldTable {
     buildings: Vec<BuildingYieldEntry>,
     policy_effects: Vec<[f64; 7]>,
+    policy_trade_effects: Vec<Option<[f64; 18]>>,
     wildcard_modifies: bool,
     district_family: Vec<Option<Name>>,
     district_building_yields: Vec<Option<Yields>>,
@@ -251,11 +252,33 @@ impl BuildingYieldTable {
             names.late_building_culture,
             names.late_building_gold,
         ];
+        let trade_pol_keys = [
+            names.trade_gold,
+            Name::new("trade_food"),
+            names.trade_production,
+            names.trade_faith,
+            names.domestic_trade_food,
+            names.domestic_trade_production,
+            Name::new("domestic_trade_gold"),
+            names.domestic_same_continent_trade_food,
+            names.domestic_same_continent_trade_production,
+            Name::new("international_trade_gold"),
+            Name::new("international_trade_production"),
+            names.international_trade_culture,
+            names.international_trade_science,
+            names.international_luxury_gold,
+            names.international_strategic_gold,
+            names.city_state_route_gold,
+            names.allied_suzerain_trade_food,
+            names.allied_suzerain_trade_production,
+        ];
         let mut policy_effects: Vec<[f64; 7]> = Vec::new();
+        let mut policy_trade_effects: Vec<Option<[f64; 18]>> = Vec::new();
         for (&pname, spec) in &rules.policies {
             if spec.effects.is_empty() {
                 continue;
             }
+            let id = pname.id() as usize;
             let mut row = [0.0; 7];
             let mut any = false;
             for (slot, &key) in pol_keys.iter().enumerate() {
@@ -267,11 +290,26 @@ impl BuildingYieldTable {
                 }
             }
             if any {
-                let id = pname.id() as usize;
                 if id >= policy_effects.len() {
                     policy_effects.resize(id + 1, [0.0; 7]);
                 }
                 policy_effects[id] = row;
+            }
+            let mut trow = [0.0; 18];
+            let mut any_trade = false;
+            for (slot, &key) in trade_pol_keys.iter().enumerate() {
+                if let Some(v) = spec.effects.get_name(key) {
+                    if v != 0.0 {
+                        trow[slot] = v;
+                        any_trade = true;
+                    }
+                }
+            }
+            if any_trade {
+                if id >= policy_trade_effects.len() {
+                    policy_trade_effects.resize(id + 1, None);
+                }
+                policy_trade_effects[id] = Some(trow);
             }
         }
         let mut district_family: Vec<Option<Name>> = Vec::new();
@@ -314,6 +352,7 @@ impl BuildingYieldTable {
         Self {
             buildings,
             policy_effects,
+            policy_trade_effects,
             wildcard_modifies: rules.effect_index.modifies_building_yields("*"),
             district_family,
             district_building_yields,
@@ -1237,20 +1276,49 @@ impl Game {
         let has_city_buildings = !city.buildings.is_empty();
         let has_city_wonders = !city.wonders.is_empty();
         let owner = city.owner;
-        let skip_policies = self.players[owner].policies.is_empty()
-            && self.players[owner].attached_modifiers.is_empty()
-            && !self.query_memo.policy_reads_on.get();
-        let mut common_pol: Option<(f64, f64, f64, f64)> = None;
-        let mut domestic_pol: Option<(f64, f64, f64)> = None;
-        let mut domestic_same_cont_pol: Option<(f64, f64)> = None;
-        let mut intl_pol: Option<[f64; 6]> = None;
-        let mut cs_route_pol: Option<f64> = None;
+        let owner_player = &self.players[owner];
+        let trace_policy_reads = self.query_memo.policy_reads_on.get();
+        let skip_policies = owner_player.policies.is_empty()
+            && owner_player.attached_modifiers.is_empty()
+            && !trace_policy_reads;
+        let fast_trade_pol: Option<[f64; 18]> = if skip_policies {
+            Some([0.0; 18])
+        } else if owner_player.attached_modifiers.is_empty() && !trace_policy_reads {
+            with_building_yield_table(&self.rules, |table_opt| {
+                let table = table_opt?;
+                let mut sum = [0.0f64; 18];
+                if owner_player.anarchy_turns == 0 {
+                    for &card in &owner_player.policies {
+                        if let Some(Some(row)) = table.policy_trade_effects.get(card.id() as usize)
+                        {
+                            for i in 0..18 {
+                                sum[i] += row[i];
+                            }
+                        }
+                    }
+                }
+                Some(sum)
+            })
+        } else {
+            None
+        };
+        let cs_mask = self.city_yield_cs_bonus_mask(
+            owner,
+            CS_BONUS_CHINGUETTI | CS_BONUS_HUNZA | CS_BONUS_KUMASI | CS_BONUS_VENICE,
+        );
+        let mut common_pol: Option<(f64, f64, f64, f64)> =
+            fast_trade_pol.map(|p| (p[0], p[1], p[2], p[3]));
+        let mut domestic_pol: Option<(f64, f64, f64)> = fast_trade_pol.map(|p| (p[4], p[5], p[6]));
+        let mut domestic_same_cont_pol: Option<(f64, f64)> = fast_trade_pol.map(|p| (p[7], p[8]));
+        let mut intl_pol: Option<[f64; 6]> =
+            fast_trade_pol.map(|p| [p[9], p[10], p[11], p[12], p[13], p[14]]);
+        let mut cs_route_pol: Option<f64> = fast_trade_pol.map(|p| p[15]);
         let mut cs_route_emergency: Option<f64> = None;
-        let mut allied_pol: Option<(f64, f64)> = None;
-        let mut chinguetti_faith: Option<f64> = None;
-        let mut has_hunza: Option<bool> = None;
-        let mut kumasi_specialty: Option<f64> = None;
-        let mut has_venice: Option<bool> = None;
+        let mut allied_pol: Option<(f64, f64)> = fast_trade_pol.map(|p| (p[16], p[17]));
+        let mut chinguetti_faith: Option<f64> = (cs_mask & CS_BONUS_CHINGUETTI == 0).then_some(0.0);
+        let has_hunza = (cs_mask & CS_BONUS_HUNZA) != 0;
+        let mut kumasi_specialty: Option<f64> = (cs_mask & CS_BONUS_KUMASI == 0).then_some(0.0);
+        let has_venice = (cs_mask & CS_BONUS_VENICE) != 0;
         let mut trading_dome_gold: Option<f64> = None;
         let mut religious_community_gold: Option<f64> = None;
         let mut has_reform_coinage: Option<bool> = None;
@@ -1278,9 +1346,6 @@ impl Game {
                     *trading_post_ctx.get_or_insert_with(|| self.trading_post_route_ctx(owner));
                 rys.gold += self.trading_post_route_gold_with_ctx(owner, city, dc, post_ctx);
                 let chinguetti = *chinguetti_faith.get_or_insert_with(|| {
-                    if !self.grants_city_state_unique_bonus(owner, "Chinguetti") {
-                        return 0.0;
-                    }
                     self.players[owner]
                         .religion
                         .as_deref()
@@ -1292,9 +1357,7 @@ impl Game {
                 if chinguetti != 0.0 {
                     rys.faith += chinguetti;
                 }
-                if *has_hunza
-                    .get_or_insert_with(|| self.grants_city_state_unique_bonus(owner, "Hunza"))
-                {
+                if has_hunza {
                     rys.gold += (self.wdist(city.pos, dc.pos) / 5) as f64;
                 }
                 if !domestic
@@ -1302,9 +1365,6 @@ impl Game {
                     && !self.players[dc.owner].is_barbarian
                 {
                     let specialty_districts = *kumasi_specialty.get_or_insert_with(|| {
-                        if !self.grants_city_state_unique_bonus(owner, "Kumasi") {
-                            return 0.0;
-                        }
                         city.districts
                             .iter()
                             .filter(|(district, position)| {
@@ -1404,9 +1464,7 @@ impl Game {
                     rys.gold += dom_gold;
                 }
                 if !domestic {
-                    if *has_venice
-                        .get_or_insert_with(|| self.grants_city_state_unique_bonus(owner, "Venice"))
-                    {
+                    if has_venice {
                         rys.gold +=
                             dc.owned_tiles
                                 .iter()

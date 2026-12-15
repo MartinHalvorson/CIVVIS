@@ -13,6 +13,119 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
+
+const ASSESS_T_UNKNOWN: u8 = 1;
+const ASSESS_T_WATER: u8 = 2;
+const ASSESS_T_PASSABLE: u8 = 4;
+
+struct AssessmentTerrainTable {
+    rules: Weak<crate::rules::Rules>,
+    terrain_flags: Vec<u8>,
+    impassable_feature: Vec<bool>,
+}
+
+impl AssessmentTerrainTable {
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let mut terrain_flags = Vec::new();
+        for (&name, spec) in &rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
+            }
+            let mut f = 0u8;
+            if spec.unknown {
+                f |= ASSESS_T_UNKNOWN;
+            }
+            if spec.water {
+                f |= ASSESS_T_WATER;
+            }
+            if spec.passable {
+                f |= ASSESS_T_PASSABLE;
+            }
+            terrain_flags[id] = f;
+        }
+        let mut impassable_feature = Vec::new();
+        for (&name, spec) in &rules.features {
+            if spec.impassable {
+                let id = name.id() as usize;
+                if id >= impassable_feature.len() {
+                    impassable_feature.resize(id + 1, false);
+                }
+                impassable_feature[id] = true;
+            }
+        }
+        Self {
+            rules: Arc::downgrade(rules),
+            terrain_flags,
+            impassable_feature,
+        }
+    }
+
+    #[inline]
+    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
+        self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
+    }
+
+    /// Returns `(is_unknown, is_passable_non_water)`.
+    #[inline]
+    fn classify(&self, tile: &crate::world::Tile) -> (bool, bool) {
+        let tf = self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        let is_unknown = (tf & ASSESS_T_UNKNOWN) != 0;
+        if (tf & ASSESS_T_WATER) != 0 {
+            return (is_unknown, false);
+        }
+        if tile.feature.is_some_and(|f| {
+            self.impassable_feature
+                .get(f.id() as usize)
+                .copied()
+                .unwrap_or(false)
+        }) {
+            return (is_unknown, false);
+        }
+        let passable = if is_unknown {
+            tile.assumed_traversable
+        } else {
+            (tf & ASSESS_T_PASSABLE) != 0
+        };
+        (is_unknown, passable)
+    }
+}
+
+thread_local! {
+    static ASSESSMENT_TERRAIN_TABLE: RefCell<[Option<AssessmentTerrainTable>; 2]> =
+        const { RefCell::new([None, None]) };
+}
+
+#[inline]
+fn with_assessment_terrain_table<R>(
+    rules: &Arc<crate::rules::Rules>,
+    f: impl FnOnce(&AssessmentTerrainTable) -> R,
+) -> R {
+    if Arc::strong_count(rules) <= 1 {
+        let fresh = AssessmentTerrainTable::build(rules);
+        return f(&fresh);
+    }
+    ASSESSMENT_TERRAIN_TABLE.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if slots[0].as_ref().is_some_and(|t| t.matches(rules)) {
+            return f(slots[0].as_ref().unwrap());
+        }
+        if slots[1].as_ref().is_some_and(|t| t.matches(rules)) {
+            slots.swap(0, 1);
+            return f(slots[0].as_ref().unwrap());
+        }
+        let built = AssessmentTerrainTable::build(rules);
+        slots[1] = slots[0].take();
+        slots[0] = Some(built);
+        f(slots[0].as_ref().unwrap())
+    })
+}
 
 impl AdvancedAi {
     /// Whether every live major war against `pid` was opened by the other
@@ -284,12 +397,24 @@ impl AdvancedAi {
 
         // `napoleon-cool-head`: the cool head's reading when it read this turn.
         let threatened_city = self.planned_threatened_city(g, pid);
-        let land = g
-            .map
-            .tiles
-            .values()
-            .filter(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
-            .count();
+        let (land, known_tiles, known_land) = with_assessment_terrain_table(&g.rules, |table| {
+            let mut land = 0usize;
+            let mut known = 0usize;
+            let mut known_land = 0usize;
+            for t in g.map.tiles.values() {
+                let (is_unknown, passable_land) = table.classify(t);
+                if passable_land {
+                    land += 1;
+                }
+                if !is_unknown {
+                    known += 1;
+                    if passable_land {
+                        known_land += 1;
+                    }
+                }
+            }
+            (land, known, known_land)
+        });
         // ★★★ `wide_map_capacity` REPAIRED 2026-08-19 after the 4,000-pair
         // native screen priced it at −3.4 pp wins with +2.3 pp score share
         // (z −4.5 / +16.5, seeds 40000000..) and the anchors at +3.45 cities
@@ -333,7 +458,10 @@ impl AdvancedAi {
             // `fog_land_capacity` answers, by reading the land share of what
             // is known across the whole board. See that flag.
             let land = if self.fog_land_capacity {
-                Self::fog_land_estimate(g, land)
+                known_land
+                    .saturating_mul(g.map.tiles.len())
+                    .checked_div(known_tiles)
+                    .map_or(land, |est| est.max(land))
             } else {
                 land
             };
@@ -1784,17 +1912,21 @@ impl AdvancedAi {
     /// KNOWN plots that are passable land. Never below `counted_land`, and
     /// equal to it on a board with no unknown terrain. See `fog_land_capacity`.
     pub(crate) fn fog_land_estimate(g: &Game, counted_land: usize) -> usize {
-        let mut known = 0usize;
-        let mut known_land = 0usize;
-        for tile in g.map.tiles.values() {
-            if g.rules.is_unknown(tile) {
-                continue;
+        let (known, known_land) = with_assessment_terrain_table(&g.rules, |table| {
+            let mut known = 0usize;
+            let mut known_land = 0usize;
+            for tile in g.map.tiles.values() {
+                let (is_unknown, passable_land) = table.classify(tile);
+                if is_unknown {
+                    continue;
+                }
+                known += 1;
+                if passable_land {
+                    known_land += 1;
+                }
             }
-            known += 1;
-            if g.rules.is_passable(tile) && !g.rules.is_water(tile) {
-                known_land += 1;
-            }
-        }
+            (known, known_land)
+        });
         if known == 0 {
             return counted_land;
         }

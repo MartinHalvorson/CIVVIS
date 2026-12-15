@@ -14,6 +14,22 @@
 
 use super::*;
 
+type RiverEdgeSet = std::collections::HashSet<
+    (Pos, Pos),
+    std::hash::BuildHasherDefault<crate::fast_map::FastHasher>,
+>;
+
+#[derive(Default)]
+struct DamRiverScratch {
+    examined: RiverEdgeSet,
+    frontier: Vec<(Pos, Pos)>,
+}
+
+thread_local! {
+    static DAM_RIVER_SCRATCH: std::cell::RefCell<DamRiverScratch> =
+        std::cell::RefCell::new(DamRiverScratch::default());
+}
+
 impl Game {
     /// What River Goddess pays a district standing where the belief asks.
     ///
@@ -94,6 +110,7 @@ impl Game {
     /// generated map stores only edge masks, so recovering this connected
     /// component is the save-compatible equivalent of Civ VI's named river
     /// identity for one-Dam-per-river placement.
+    #[allow(dead_code)]
     pub(in crate::game) fn river_component(&self, origin: (Pos, Pos)) -> BTreeSet<(Pos, Pos)> {
         if !self.map.has_river_edge(origin.0, origin.1) {
             return BTreeSet::new();
@@ -120,6 +137,7 @@ impl Game {
         component
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn river_component_has_dam(
         &self,
         component: &BTreeSet<(Pos, Pos)>,
@@ -152,6 +170,17 @@ impl Game {
         if tile.river_edges.iter().filter(|&&present| present).count() < 2 {
             return false;
         }
+        let dam = crate::name!("dam");
+        let tile_has_dam = |t: &crate::world::Tile| {
+            t.district
+                .is_some_and(|district| self.district_is_family(district, dam))
+                || t.district_foundation
+                    .as_ref()
+                    .is_some_and(|foundation| self.district_is_family(foundation.district, dam))
+        };
+        if tile_has_dam(tile) {
+            return false;
+        }
         let mut incident = [((0, 0), (0, 0)); 6];
         let mut incident_len = 0usize;
         for neighbor in self.nbrs(position) {
@@ -164,21 +193,64 @@ impl Game {
         if incident.len() < 2 {
             return false;
         }
-        let mut examined = BTreeSet::new();
-        for &origin in incident {
-            if examined.contains(&origin) {
-                continue;
+        let pos_has_dam = |pos: Pos| self.map.get(pos).is_some_and(tile_has_dam);
+        DAM_RIVER_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            scratch.examined.clear();
+            scratch.frontier.clear();
+            let mut unexamined = incident.len();
+            for &origin in incident {
+                if scratch.examined.contains(&origin) {
+                    continue;
+                }
+                if unexamined < 2 {
+                    return false;
+                }
+                if !self.map.has_river_edge(origin.0, origin.1) {
+                    scratch.examined.insert(origin);
+                    let hits = incident.iter().filter(|&&edge| edge == origin).count();
+                    unexamined = unexamined.saturating_sub(hits);
+                    continue;
+                }
+                scratch.examined.insert(origin);
+                scratch.frontier.push(origin);
+                let mut matching = incident.iter().filter(|&&edge| edge == origin).count();
+                let mut has_dam = pos_has_dam(origin.0) || pos_has_dam(origin.1);
+                while let Some((a, b)) = scratch.frontier.pop() {
+                    if has_dam && unexamined.saturating_sub(matching) < 2 {
+                        return false;
+                    }
+                    let b_neighbors = self.nbrs(b);
+                    for common in self
+                        .nbrs(a)
+                        .into_iter()
+                        .filter(|pos| *pos != b && b_neighbors.contains(pos))
+                    {
+                        for next in [
+                            Self::canonical_river_edge(a, common),
+                            Self::canonical_river_edge(b, common),
+                        ] {
+                            if self.map.has_river_edge(next.0, next.1)
+                                && scratch.examined.insert(next)
+                            {
+                                let hits = incident.iter().filter(|&&edge| edge == next).count();
+                                if hits > 0 {
+                                    matching += hits;
+                                }
+                                if !has_dam && (pos_has_dam(next.0) || pos_has_dam(next.1)) {
+                                    has_dam = true;
+                                }
+                                scratch.frontier.push(next);
+                            }
+                        }
+                    }
+                }
+                if matching >= 2 && !has_dam {
+                    return true;
+                }
+                unexamined = unexamined.saturating_sub(matching);
             }
-            let component = self.river_component(origin);
-            let matching = incident
-                .iter()
-                .filter(|edge| component.contains(edge))
-                .count();
-            if matching >= 2 && !self.river_component_has_dam(&component) {
-                return true;
-            }
-            examined.extend(component.iter().copied());
-        }
-        false
+            false
+        })
     }
 }
