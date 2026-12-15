@@ -1519,6 +1519,10 @@ impl AdvancedAi {
         /// widespread Amenity crisis holds; see
         /// `advanced/upkeep_spares_the_amenity_repair.rs`.
         upkeep_spares_the_amenity_repair => enable_upkeep_spares_the_amenity_repair, disable_upkeep_spares_the_amenity_repair;
+        /// Opt-in gene `world-religion-condemns-the-faith-2`: coordinated
+        /// option B World Congress targeting and peacetime heretic hunt; see
+        /// `advanced/world_religion_condemns_2.rs`.
+        world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
     }
 
     toggles! {
