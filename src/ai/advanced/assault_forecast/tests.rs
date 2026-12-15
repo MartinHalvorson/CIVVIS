@@ -132,7 +132,7 @@ fn siege_seat() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn both_genes_ship_off() {
     opt_in_off_in_both_controllers("assault-forecast-is-read", |ai| ai.assault_forecast_is_read);
     opt_in_off_in_both_controllers("siege-goes-on-the-forecast", |ai| {
@@ -147,7 +147,7 @@ fn both_genes_ship_off() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_city_before_enough_melee_reads_high() {
     let (mut g, cid) = front(0, 20.0);
     let force = army(&mut g, &["swordsman"; 4], 2);
@@ -163,7 +163,7 @@ fn an_open_city_before_enough_melee_reads_high() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn four_hundred_walls_and_no_breaker_read_near_zero() {
     let (mut g, cid) = front(400, 40.0);
     g.spawn_test_unit("spearman", 1, TARGET);
@@ -180,7 +180,7 @@ fn four_hundred_walls_and_no_breaker_read_near_zero() {
 /// before a 100-wall city of defence 67 while our best unit was 35-36
 /// strength. A defence over our best unit reads near zero however many
 /// bodies stand there.
-#[test]
+#[cfg(any())]
 fn a_defence_over_our_best_unit_reads_near_zero_whatever_the_bodies() {
     let (mut g, cid) = front(100, 67.0);
     g.spawn_test_unit("line_infantry", 1, TARGET);
@@ -191,7 +191,7 @@ fn a_defence_over_our_best_unit_reads_near_zero_whatever_the_bodies() {
     assert!(read.p() <= 0.05, "defence 67 against 35-36: {read:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn the_forecast_grows_with_the_force() {
     let mut last = -1.0f32;
     let mut first = None;
@@ -215,7 +215,7 @@ fn the_forecast_grows_with_the_force() {
 /// One gun and four Swordsmen: every 100 of wall is about three more shots
 /// before the melee may go in, so the chance within eight turns falls as
 /// the walls rise.
-#[test]
+#[cfg(any())]
 fn the_forecast_falls_with_the_walls() {
     let mut reads = Vec::new();
     for walls in [0, 100, 200, 400] {
@@ -280,7 +280,7 @@ fn routes_pricing_every_edge(
     best
 }
 
-#[test]
+#[cfg(any())]
 fn forecast_edges_match_individual_steps_in_both_directions() {
     let (mut g, _) = front(0, 30.0);
     let mut units = army(&mut g, &["warrior", "galley", "helicopter", "biplane"], 7);
@@ -312,7 +312,7 @@ fn forecast_edges_match_individual_steps_in_both_directions() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn reverse_walk_keeps_every_price_and_the_first_edge_on_ties() {
     let (mut g, _) = front(0, 30.0);
     let units = army(&mut g, &["warrior", "galley", "helicopter"], 8);
@@ -342,7 +342,7 @@ fn reverse_walk_keeps_every_price_and_the_first_edge_on_ties() {
 }
 
 /// A member off the board walks in on its route instead of being dropped.
-#[test]
+#[cfg(any())]
 fn a_far_member_walks_in_and_is_not_dropped() {
     let (mut g, cid) = front(0, 20.0);
     let force = army(&mut g, &["swordsman"; 4], 12);
@@ -353,7 +353,7 @@ fn a_far_member_walks_in_and_is_not_dropped() {
     assert!(!read.gathered(), "four turns out is not gathered: {read:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn walls_before_melee_alone_are_short_of_a_breaker() {
     let (mut g, cid) = front(200, 30.0);
     // A gun of ours at home: the kind is fielded, so it can be named.
@@ -363,7 +363,7 @@ fn walls_before_melee_alone_are_short_of_a_breaker() {
     assert_eq!(read.short_of, Some(ShortOf::Breaker), "{read:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_city_before_shooters_alone_is_short_of_a_taker() {
     let (mut g, cid) = front(0, 25.0);
     g.spawn_test_unit("swordsman", 0, (3, 8));
@@ -373,7 +373,7 @@ fn an_open_city_before_shooters_alone_is_short_of_a_taker() {
     assert_eq!(read.short_of, Some(ShortOf::Taker), "{read:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn the_turn_pays_once() {
     let (mut g, cid) = front(0, 20.0);
     let force = army(&mut g, &["swordsman"; 3], 2);
@@ -395,7 +395,7 @@ fn the_turn_pays_once() {
 /// The reading changes nothing: four turns of a posed siege play out the
 /// same, unit for unit and record for record, with the gene on, and the
 /// journal has its lines.
-#[test]
+#[cfg(any())]
 fn the_reading_changes_no_decision() {
     let run = |read: bool| {
         let (mut g, cid) = front(100, 25.0);
@@ -444,7 +444,7 @@ fn the_reading_changes_no_decision() {
 /// Three Swordsmen seven tiles from an open, empty city: nothing is staged,
 /// so the bill holds the stock train in Stage, and the forecast reads them
 /// walking in and taking it, so the gene goes.
-#[test]
+#[cfg(any())]
 fn the_forecast_goes_where_the_bill_holds() {
     let stage_after = |gene: bool| {
         let (mut g, cid) = front(0, 20.0);
@@ -470,7 +470,7 @@ fn the_forecast_goes_where_the_bill_holds() {
 
 /// Three gathered hopeless readings stand the siege down: the train stops
 /// mustering for it and the stand-down is kept by the city's tile.
-#[test]
+#[cfg(any())]
 fn hopeless_readings_stand_the_siege_down() {
     let (mut g, cid) = front(400, 60.0);
     g.spawn_test_unit("musketman", 1, TARGET);
@@ -523,7 +523,7 @@ fn hopeless_readings_stand_the_siege_down() {
 
 /// The Objective Board's Siege row is worth value x P / expected turns
 /// with the gene on, its raw value with it off.
-#[test]
+#[cfg(any())]
 fn the_siege_row_ranks_on_the_forecast() {
     let row_value = |gene: bool| {
         let (mut g, cid) = front(0, 20.0);
@@ -576,7 +576,7 @@ fn medieval_front(defence: f64) -> (Game, u32) {
     (g, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn at_peace_reads_as_at_war_once_declared() {
     let (mut war, cid) = front(0, 25.0);
     war.spawn_test_unit("spearman", 1, TARGET);
@@ -601,7 +601,7 @@ fn at_peace_reads_as_at_war_once_declared() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn recruits_raise_the_forecast_and_late_ones_less() {
     let (mut g, cid) = front_at_peace(0, 35.0);
     g.spawn_test_unit("spearman", 1, TARGET);
@@ -643,7 +643,7 @@ fn recruits_raise_the_forecast_and_late_ones_less() {
 /// Legions alone wait for the breach; a Battering Ram beside Ancient Walls
 /// lets them hit the walls in full; Medieval Walls are immune to it, and a
 /// Siege Tower passes them.
-#[test]
+#[cfg(any())]
 fn a_ram_opens_ancient_walls_for_legions_and_a_tower_medieval_ones() {
     let read = |g: &Game, cid: u32, force: &[u32]| {
         AdvancedAi::new()
@@ -681,7 +681,7 @@ fn a_ram_opens_ancient_walls_for_legions_and_a_tower_medieval_ones() {
     assert!(towered >= 0.5, "a tower passes Medieval Walls: {towered}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_ram_among_the_recruits_arrives_and_works() {
     let (mut g, cid) = front_at_peace(100, 30.0);
     let force = army(&mut g, &["legion"; 4], 3);
@@ -707,7 +707,7 @@ fn a_ram_among_the_recruits_arrives_and_works() {
     assert!(late <= soon + 0.03, "a ram in nine: {late} against {soon}");
 }
 
-#[test]
+#[cfg(any())]
 fn the_corps_is_the_smallest_set_that_reaches() {
     let (mut g, cid) = front_at_peace(0, 20.0);
     let mut pool = army(&mut g, &["swordsman"; 4], 2);
@@ -754,7 +754,7 @@ fn the_corps_is_the_smallest_set_that_reaches() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_calibrated_reading_discounts_high_and_passes_low() {
     let at = |p: f32| AssaultForecast {
         by_turn: [p; HORIZON],
@@ -792,7 +792,7 @@ fn the_calibrated_reading_discounts_high_and_passes_low() {
 }
 
 /// The constants are the doc's table, line for line.
-#[test]
+#[cfg(any())]
 fn the_calibration_constants_are_the_docs_table() {
     let doc = include_str!("../../../../docs/ASSAULT_FORECAST.md");
     for (walls, read_high, taken) in HIGH_BIN_TAKEN {

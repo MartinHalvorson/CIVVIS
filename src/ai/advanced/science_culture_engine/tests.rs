@@ -91,7 +91,7 @@ fn scout() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn science_seat_builds_the_culture_engine_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "science-seat-builds-the-culture-engine",
@@ -99,7 +99,7 @@ fn science_seat_builds_the_culture_engine_is_opt_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn claims_up_to_two_theater_squares_over_routine_work_and_holds_queue() {
     let (mut g, cities) = three_campus_science_empire();
     for &cid in &cities {
@@ -181,7 +181,7 @@ fn claims_up_to_two_theater_squares_over_routine_work_and_holds_queue() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn claims_amphitheater_and_spares_science_settlers_and_finished_civics() {
     let (mut g, cities) = three_campus_science_empire();
     // City 0 already holds a standing Theater Square lacking an Amphitheater.

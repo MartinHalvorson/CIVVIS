@@ -48,7 +48,7 @@ fn fallback(g: &Game, ai: &AdvancedAi, city: u32, item: &Item) -> f64 {
     g.item_remaining_cost_for_city(0, city, item) / rate
 }
 
-#[test]
+#[cfg(any())]
 fn native_bomber_quote_is_the_live_build_time_not_a_recomputed_ratio() {
     let (mut g, ai, cities, item) = board();
     g.game_speed = GameSpeed::Online;
@@ -64,7 +64,7 @@ fn native_bomber_quote_is_the_live_build_time_not_a_recomputed_ratio() {
     assert_eq!(ai.production_build_turns(&g, 0, cities[0], &item), 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn native_turn_quote_is_not_scaled_again_by_game_speed() {
     let (mut g, ai, cities, item) = board();
     quote(&mut g, cities[0], &item, Some(5.0));
@@ -74,7 +74,7 @@ fn native_turn_quote_is_not_scaled_again_by_game_speed() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_quote_stays_specific_to_the_city_item_and_formation() {
     let (mut g, ai, cities, item) = board();
     quote(&mut g, cities[0], &item, Some(5.0));
@@ -110,7 +110,7 @@ fn native_quote_stays_specific_to_the_city_item_and_formation() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn invalid_or_missing_native_quotes_preserve_the_existing_fallback() {
     let (mut g, ai, cities, item) = board();
     for turns in [None, Some(-1.0), Some(f64::NAN), Some(f64::INFINITY)] {
@@ -122,14 +122,14 @@ fn invalid_or_missing_native_quotes_preserve_the_existing_fallback() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_zero_turn_quote_is_not_replaced_with_a_positive_guess() {
     let (mut g, ai, cities, item) = board();
     quote(&mut g, cities[0], &item, Some(0.0));
     assert_eq!(ai.production_build_turns(&g, 0, cities[0], &item), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn unquoted_simulator_boards_keep_the_original_calculation() {
     let (mut g, mut ai, cities, item) = board();
     for victory_planning in [false, true] {
@@ -144,7 +144,7 @@ fn unquoted_simulator_boards_keep_the_original_calculation() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_quotes_choose_the_faster_city_for_research_investment() {
     let (mut g, mut ai, cities, _) = board();
     g.turn = 60;

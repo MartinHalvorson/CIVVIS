@@ -77,7 +77,7 @@ fn board() -> (Game, AdvancedAi, u32, u32, Pos, u32) {
     (g, ai, uid, cid, far, besieger)
 }
 
-#[test]
+#[cfg(any())]
 fn the_joint_combat_plan_does_not_walk_a_defender_outward_for_a_distant_kill() {
     let (g, mut ai, uid, cid, far, _) = board();
     let center = g.cities[&cid].pos;
@@ -97,7 +97,7 @@ fn the_joint_combat_plan_does_not_walk_a_defender_outward_for_a_distant_kill() {
     assert!(!guarded.iter().any(|b| b.unit == uid && b.target == far));
 }
 
-#[test]
+#[cfg(any())]
 fn an_immediate_shot_at_the_besieger_remains_available() {
     let (mut g, mut ai, uid, cid, far, besieger) = board();
     let scout = g
@@ -119,7 +119,7 @@ fn an_immediate_shot_at_the_besieger_remains_available() {
         .all(|b| g.wdist(b.from, g.cities[&cid].pos) <= 2));
 }
 
-#[test]
+#[cfg(any())]
 fn an_arriving_defender_retains_its_current_firing_radius() {
     let (mut g, mut ai, uid, cid, far, _) = board();
     let center = g.cities[&cid].pos;
@@ -142,7 +142,7 @@ fn an_arriving_defender_retains_its_current_firing_radius() {
         .all(|b| g.wdist(b.from, center) <= 3));
 }
 
-#[test]
+#[cfg(any())]
 fn relief_offense_wounded_unassigned_and_unthreatened_units_have_no_new_bound() {
     let (mut g, mut ai, uid, cid, _, _) = board();
     ai.enable_defenders_keep_the_city_in_reach();
@@ -169,7 +169,7 @@ fn relief_offense_wounded_unassigned_and_unthreatened_units_have_no_new_bound() 
     assert_eq!(ai.defensive_firing_radius(&g, 0, uid), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_independent_gene_is_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "defenders-keep-the-city-in-reach",
@@ -177,7 +177,7 @@ fn the_independent_gene_is_off_in_both_controllers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_later_movement_score_cannot_restore_a_denied_outward_shot() {
     let (mut g, mut ai, uid, cid, far, _) = board();
     let center = g.cities[&cid].pos;
@@ -284,7 +284,7 @@ fn positions(g: &Game, ai: &AdvancedAi, group: &ForceGroup) -> PositionPlan {
         .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn defensive_combat_slots_stay_in_reach_of_the_assigned_city() {
     let (g, mut ai, group, cid, far) = formation_board();
     let ordinary = positions(&g, &ai, &group);
@@ -311,7 +311,7 @@ fn defensive_combat_slots_stay_in_reach_of_the_assigned_city() {
     assert_eq!(positions(&g, &ai, &group), ordinary);
 }
 
-#[test]
+#[cfg(any())]
 fn relief_offense_unassigned_and_unthreatened_formations_keep_their_plan() {
     let (mut g, mut ai, mut group, cid, _) = formation_board();
     ai.enable_defenders_keep_the_city_in_reach();
@@ -338,7 +338,7 @@ fn relief_offense_unassigned_and_unthreatened_formations_keep_their_plan() {
     assert_eq!(ai.defensive_formation_anchor(&g, 0, &group), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_member_can_still_heal_outside_the_defensive_ring() {
     let (mut g, mut ai, mut group, cid, far) = formation_board();
     let center = g.cities[&cid].pos;

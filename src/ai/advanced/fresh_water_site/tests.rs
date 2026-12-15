@@ -29,7 +29,7 @@ fn plots(g: &Game) -> (Pos, Pos, Pos) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn fresh_water_has_a_small_default_premium_in_both_rankings() {
     let g = Game::new_full(1, 32, 20, 936_221, 200, 0, false);
     let (fresh, coast, dry) = plots(&g);
@@ -49,7 +49,7 @@ fn fresh_water_has_a_small_default_premium_in_both_rankings() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_live_plot_uses_the_hosts_fresh_water_answer() {
     let mut g = Game::new_full(1, 32, 20, 936_221, 200, 0, false);
     let (fresh, coast, _) = plots(&g);

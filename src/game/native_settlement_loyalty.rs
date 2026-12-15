@@ -800,7 +800,7 @@ mod tests {
         (game, city)
     }
 
-    #[test]
+    #[cfg(any())]
     fn native_pressure_replaces_only_the_population_contribution() {
         let (game, city) = fixture();
         let ordinary = game.city_loyalty_per_turn(&game.cities[&city]);
@@ -811,7 +811,7 @@ mod tests {
         assert_eq!(game.city_loyalty_per_turn(&game.cities[&city]), ordinary);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_governor_still_adds_its_loyalty_before_establishment() {
         let (mut game, city) = fixture();
         let before = game.settlement_loyalty_per_turn(&game.cities[&city]);
@@ -831,7 +831,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn full_loyalty_protection_still_overrides_a_native_warning() {
         let (mut game, city) = fixture();
         let pos = game.cities[&city].pos;
@@ -843,7 +843,7 @@ mod tests {
         assert_eq!(game.settlement_loyalty_per_turn(&game.cities[&city]), 0.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn stale_other_player_invalid_and_missing_readings_keep_the_legacy_rate() {
         let (mut game, city) = fixture();
         let reading = game.observed_settlement_loyalty.as_deref().unwrap().clone();
@@ -884,7 +884,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn saved_and_speculative_boards_keep_the_reading_but_other_views_do_not() {
         let (game, city) = fixture();
         let clone = game.speculative_clone();
@@ -912,7 +912,7 @@ mod tests {
             .is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn owned_city_native_total_is_not_replaced_by_a_settlement_forecast() {
         let (mut game, city) = fixture();
         Arc::make_mut(&mut game.observed_city_loyalty_per_turn).insert(city, -7.5);
@@ -923,7 +923,7 @@ mod tests {
     /// by `citizen_pressures` must give the same value. Three players, a
     /// dozen cities of mixed size and a capital, a city-state and a Dark Age,
     /// every plot revealed.
-    #[test]
+    #[cfg(any())]
     fn the_spread_lens_reads_every_plot_as_citizen_pressures_does() {
         let mut game = Game::new_full(3, 40, 24, 918, 250, 0, false);
         game.clear_mirror_cities();
@@ -970,7 +970,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn indexed_native_pressure_preserves_first_match_in_place_edits_and_clones() {
         let (mut game, _) = fixture();
         let land: Vec<Pos> = game

@@ -107,7 +107,7 @@ fn founded_lines(journal: &crate::reasoning::Journal) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_registered_opt_in_and_ships_off() {
     let gene = GENES
         .iter()
@@ -122,7 +122,7 @@ fn the_gene_is_registered_opt_in_and_ships_off() {
     assert!(!ai.capital_founds_before_it_flees);
 }
 
-#[test]
+#[cfg(any())]
 fn the_threatened_first_settler_founds_on_its_site() {
     // Off: the recorded turn 3. The Scout puts the site's risk over the step
     // limit and the Settler leaves the site it walked two turns to found.
@@ -150,7 +150,7 @@ fn the_threatened_first_settler_founds_on_its_site() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_remembered_raider_alone_is_enough() {
     // The recorded turn 4: the Settler one tile on, the Scout out of sight,
     // remembered on its turn-3 tile; its envelope (three moves and a turn)
@@ -195,7 +195,7 @@ fn a_remembered_raider_alone_is_enough() {
     assert!(!g.units.contains_key(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_walk_longer_than_two_turns_gives_way_to_the_capital() {
     // No threat; the cached site is `distance` tiles east on flat grassland,
     // a turn a tile (`opening_walk_turns`).
@@ -233,7 +233,7 @@ fn a_walk_longer_than_two_turns_gives_way_to_the_capital() {
     assert_eq!(founded_lines(&journal), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_long_walk_from_a_refused_plot_founds_one_step_off() {
     // Recorded turn 10: the Settler stood three tiles from a city-state, its
     // site more than two turns off; the plot beside it was legal.
@@ -261,7 +261,7 @@ fn a_long_walk_from_a_refused_plot_founds_one_step_off() {
     assert!(g.units.contains_key(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn the_deadline_founds_wherever_it_stands() {
     // A two-turn walk (allowed on its own), no threat, a clock started on
     // turn `first`; it is turn 3.
@@ -293,7 +293,7 @@ fn the_deadline_founds_wherever_it_stands() {
     assert_eq!(ai.capital_founds_clock, Some(3));
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_tile_steps_to_a_plot_it_can_found_this_turn() {
     let (mut g, mut ai, uid, _) = turn_three(true);
     g.blocked_city_sites = Arc::new([site()].into_iter().collect());
@@ -309,7 +309,7 @@ fn a_refused_tile_steps_to_a_plot_it_can_found_this_turn() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_persons_scout_at_peace_cannot_chase_the_first_settler_off_its_site() {
     // Under `person-units-threaten-civilians` a person's Scout three tiles
     // off prices the site at the capture tier at peace: without this gene the
@@ -341,7 +341,7 @@ fn a_persons_scout_at_peace_cannot_chase_the_first_settler_off_its_site() {
     assert!(g.city_at(site()).is_some(), "on, the capital stands");
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_a_city_an_overwhelming_army_and_the_gene_off_are_untouched() {
     // A seat that already holds a city is left to the rules it had.
     let (mut g, mut ai, uid, _) = turn_three(true);

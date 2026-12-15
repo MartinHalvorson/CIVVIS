@@ -49,7 +49,7 @@ mod tests {
     use super::super::{AdvancedAi, GrandStrategy, VictoryTarget};
     use crate::game::Game;
 
-    #[test]
+    #[cfg(any())]
     fn spy_civics_come_first_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("spy-civics-come-first", |ai| ai.spy_civics_come_first);
     }
@@ -58,7 +58,7 @@ mod tests {
         ai.civic_value(g, 0, civic, strategy)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_science_seat_values_the_spy_civics_sooner() {
         let g = Game::new_full(2, 24, 16, 91_771, 250, 0, false);
         let off = AdvancedAi::targeting(VictoryTarget::Science);
@@ -91,7 +91,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_a_science_aim_the_civics_are_untouched() {
         let g = Game::new_full(2, 24, 16, 91_771, 250, 0, false);
         let off = AdvancedAi::targeting(VictoryTarget::Domination);

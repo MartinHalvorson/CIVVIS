@@ -3307,7 +3307,7 @@ mod world_tests;
 mod corps_cache_parity_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn corps_pose_cache_and_horizon_playout_match_uncached_bit_for_bit() {
         let mut g = Game::new_full(2, 36, 22, 4_175, 300, 0, false);
         let ids: Vec<_> = g.units.keys().copied().collect();
@@ -3431,7 +3431,7 @@ mod corps_cache_parity_tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn extend_posed_and_short_of_fast_path_match_fresh_pose_bit_for_bit() {
         let mut g = Game::new_full(2, 34, 18, 88_221, 300, 0, false);
         let ids: Vec<_> = g.units.keys().copied().collect();

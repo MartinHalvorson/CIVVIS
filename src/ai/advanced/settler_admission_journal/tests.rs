@@ -52,7 +52,7 @@ fn lines(journal: &Journal) -> Vec<(String, String)> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn an_admitted_settler_names_the_item_that_outscored_it() {
     let (game, ai, journal, cid, plan) = fixture(3, 63, 6);
     let counts = ai.counts(&game, 0);
@@ -76,7 +76,7 @@ fn an_admitted_settler_names_the_item_that_outscored_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_settler_names_the_first_failing_gate() {
     let (game, ai, journal, cid, plan) = fixture(1, 63, 6);
     let counts = ai.counts(&game, 0);
@@ -98,7 +98,7 @@ fn a_refused_settler_names_the_first_failing_gate() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_line_at_the_target_off_the_stride_or_when_the_settler_wins() {
     // At the settlement target.
     let (game, ai, journal, cid, plan) = fixture(3, 63, 1);

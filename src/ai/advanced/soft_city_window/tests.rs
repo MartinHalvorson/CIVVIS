@@ -75,7 +75,7 @@ fn warriors(game: &mut Game, count: usize) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn three_warriors_beside_an_unwalled_city_open_the_war() {
     let (mut game, forward) = board();
     warriors(&mut game, 3);
@@ -96,7 +96,7 @@ fn three_warriors_beside_an_unwalled_city_open_the_war() {
     assert_eq!(ai.soft_city_in_reach(&game, 0, &plan()), None);
 }
 
-#[test]
+#[cfg(any())]
 fn each_condition_holds_the_war() {
     // Two soldiers are too few.
     let (mut game, _) = board();

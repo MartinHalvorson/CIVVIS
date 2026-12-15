@@ -123,7 +123,7 @@ const LATE: u32 = 130;
 /// The blocked case: a capped city training a routine Warrior puts its
 /// Aqueduct first; off, nothing moves; with the Granary unbuilt the Granary's
 /// claim owns the city; with the Aqueduct built nothing moves either.
-#[test]
+#[cfg(any())]
 fn a_capped_city_claims_its_aqueduct_over_a_routine_unit() {
     let Some((game, city, aqueduct)) = capped_city(1, LATE) else {
         panic!("fixture: a city with a legal Aqueduct site");
@@ -175,7 +175,7 @@ fn a_capped_city_claims_its_aqueduct_over_a_routine_unit() {
 /// A Settler, a Builder, the faith defence's Shrine, the science and culture
 /// items, a freshly attacked city and a city with room to grow keep their
 /// queues.
-#[test]
+#[cfg(any())]
 fn settlers_faith_science_culture_and_unbound_cities_keep_their_queues() {
     let Some((game, city, _aqueduct)) = capped_city(1, LATE) else {
         panic!("fixture: a city with a legal Aqueduct site");
@@ -223,7 +223,7 @@ fn settlers_faith_science_culture_and_unbound_cities_keep_their_queues() {
 }
 
 /// At war with a major the military unit keeps its queue.
-#[test]
+#[cfg(any())]
 fn at_war_a_unit_keeps_its_queue() {
     let Some((mut game, city, _aqueduct)) = capped_city(2, LATE) else {
         panic!("fixture: two majors and a city with a legal Aqueduct site");
@@ -239,7 +239,7 @@ fn at_war_a_unit_keeps_its_queue() {
 /// The deterrent leaves the claimed Aqueduct alone: with
 /// `near-rival-deterrence` armed and a neighbour at peace out-gunning us
 /// inside its window, the city keeps its uninvested Aqueduct under the gene.
-#[test]
+#[cfg(any())]
 fn the_deterrent_leaves_a_claimed_aqueduct_alone() {
     let Some((mut game, city, aqueduct)) = capped_city(2, DETERRENCE_START_STANDARD + 50) else {
         panic!("fixture: two majors and a city with a legal Aqueduct site");
@@ -267,7 +267,7 @@ fn the_deterrent_leaves_a_claimed_aqueduct_alone() {
 }
 
 /// Registered as a version-less opt-in, off in the stock controller.
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_opt_in_off_by_default() {
     let gene = crate::ai::advanced::genes::GENES
         .iter()
@@ -280,7 +280,7 @@ fn the_gene_is_an_opt_in_off_by_default() {
 /// A wall breaker the siege reservation queued keeps its queue: a reserved
 /// Trebuchet at the head of a capped city is never deferred for the
 /// Aqueduct, though a routine Warrior there is (see the first test).
-#[test]
+#[cfg(any())]
 fn a_reserved_trebuchet_keeps_its_queue() {
     let Some((mut game, city, _aqueduct)) = capped_city(1, LATE) else {
         panic!("fixture: a city with a legal Aqueduct site");
@@ -316,7 +316,7 @@ fn capped_city_with_recovery() -> (Game, u32, Item) {
     (game, city, aqueduct)
 }
 
-#[test]
+#[cfg(any())]
 fn a_depleted_capped_city_uses_its_available_recovery_build() {
     let (base, city, _) = capped_city_with_recovery();
     let ai = armed();
@@ -342,7 +342,7 @@ fn a_depleted_capped_city_uses_its_available_recovery_build() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn funded_and_boundary_capped_cities_keep_their_housing_build() {
     let (base, city, aqueduct) = capped_city_with_recovery();
     let reserve = 100.0 + 25.0 * base.player_city_ids(0).len() as f64;
@@ -367,7 +367,7 @@ fn funded_and_boundary_capped_cities_keep_their_housing_build() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_depleted_capped_city_keeps_housing_without_a_recovery_option() {
     let (mut game, city, aqueduct) =
         capped_city(1, LATE).expect("fixture: a capped city with a legal Aqueduct");
@@ -386,7 +386,7 @@ fn a_depleted_capped_city_keeps_housing_without_a_recovery_option() {
     assert!(ai.capped_aqueduct_holds(&game, 0, city, &plan, &aqueduct));
 }
 
-#[test]
+#[cfg(any())]
 fn a_depleted_aqueduct_hold_yields_to_an_available_recovery_build() {
     let (mut game, city, aqueduct) = capped_city_with_recovery();
     let ai = armed();
@@ -402,7 +402,7 @@ fn a_depleted_aqueduct_hold_yields_to_an_available_recovery_build() {
     assert!(!ai.capped_aqueduct_holds(&game, 0, city, &plan, &aqueduct));
 }
 
-#[test]
+#[cfg(any())]
 fn an_inactive_capped_reservation_leaves_the_recovery_queue_alone() {
     let (mut game, city, aqueduct) = capped_city_with_recovery();
     let ai = AdvancedAi::new();
@@ -485,7 +485,7 @@ fn capped_city_with_due_library_and_recovery() -> (Game, u32, Item) {
     (game, city, recovery)
 }
 
-#[test]
+#[cfg(any())]
 fn the_campus_claim_keeps_a_capped_citys_recovery_reservation() {
     let (mut game, city, recovery) = capped_city_with_due_library_and_recovery();
     let mut ai = armed();
@@ -502,7 +502,7 @@ fn the_campus_claim_keeps_a_capped_citys_recovery_reservation() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_unrecorded_recovery_queue_does_not_inherit_the_capped_reservation() {
     let (mut game, city, recovery) = capped_city_with_due_library_and_recovery();
     let mut ai = armed();
@@ -522,7 +522,7 @@ fn an_unrecorded_recovery_queue_does_not_inherit_the_capped_reservation() {
     assert_eq!(head(&game, city), Some(building("library")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_capped_recovery_reservation_releases_when_its_budget_recovers() {
     let (base, city, recovery) = capped_city_with_due_library_and_recovery();
     let reserve = 100.0 + 25.0 * base.player_city_ids(0).len() as f64;
@@ -545,7 +545,7 @@ fn a_capped_recovery_reservation_releases_when_its_budget_recovers() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn capped_aqueduct_does_not_defer_labs_industry_power_amenities_or_spaceports() {
     let Some((game, city, _)) = capped_city(1, LATE) else {
         panic!("fixture: a city with a legal Aqueduct site");

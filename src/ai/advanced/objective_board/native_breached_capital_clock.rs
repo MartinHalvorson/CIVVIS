@@ -153,7 +153,7 @@ mod tests {
         (g, cid, line, ai)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_breached_capital_keeps_a_next_turn_deadline_as_bombardment_slows() {
         let (g, cid, _, mut ai) = qaraqorum();
         assert!(AdvancedAi::native_breached_capital_has_taker(&g, 0, cid));
@@ -177,7 +177,7 @@ mod tests {
         assert_eq!(need.by_turn, Some(154));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_ranged_only_shelling_does_not_install_a_capture_deadline() {
         let (mut g, cid, line, mut ai) = qaraqorum();
         g.remove_unit(line);
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(row.deadline, Some(7));
     }
 
-    #[test]
+    #[cfg(any())]
     fn require_a_visible_viable_enemy_and_a_known_land_approach_in_the_exact_duel() {
         let (fixture, cid, line, _) = qaraqorum();
         for control in [

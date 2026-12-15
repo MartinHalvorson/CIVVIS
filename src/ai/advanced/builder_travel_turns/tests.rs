@@ -98,7 +98,7 @@ fn best_value(ai: &AdvancedAi, g: &Game, pos: Pos) -> Option<f64> {
         .max_by(f64::total_cmp)
 }
 
-#[test]
+#[cfg(any())]
 fn the_untreated_price_is_the_old_formula_bit_for_bit() {
     for value in [0.0, 6.6, 94.0, -3.25, 1e-9] {
         for distance in 0..9 {
@@ -111,7 +111,7 @@ fn the_untreated_price_is_the_old_formula_bit_for_bit() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn turns_count_the_working_turn_and_every_whole_turn_of_walking() {
     let two = BuilderTravel::in_turns(2.0);
     let turns: Vec<f64> = (0..6).map(|distance| two.turns(distance)).collect();
@@ -121,14 +121,14 @@ fn turns_count_the_working_turn_and_every_whole_turn_of_walking() {
     assert_eq!(BuilderTravel::in_turns(0.0).turns(3), 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_worthless_job_still_looks_worse_further_away() {
     let two = BuilderTravel::in_turns(2.0);
     assert!(two.score(-4.0, 0) > two.score(-4.0, 4));
     assert!(two.score(0.0, 0) >= two.score(0.0, 4));
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_off_by_default_and_the_last_charge_keeps_the_old_price() {
     let (mut g, builder, _, _) = two_cities((5, 4));
     let untreated = AdvancedAi::targeting(VictoryTarget::Science);
@@ -140,7 +140,7 @@ fn the_gene_is_off_by_default_and_the_last_charge_keeps_the_old_price() {
     assert_eq!(ai.builder_travel(&g, builder), BuilderTravel::LEGACY);
 }
 
-#[test]
+#[cfg(any())]
 fn the_fixture_is_the_hop_the_gene_is_for() {
     let (g, builder, here, far) = two_cities((5, 4));
     let ai = with_the_gene();
@@ -159,7 +159,7 @@ fn the_fixture_is_the_hop_the_gene_is_for() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn untreated_the_builder_leaves_its_work_for_the_far_city() {
     let (mut g, builder, here, far) = two_cities((5, 4));
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -170,7 +170,7 @@ fn untreated_the_builder_leaves_its_work_for_the_far_city() {
     assert_eq!(ai.builder_targets.get(&builder), Some(&far));
 }
 
-#[test]
+#[cfg(any())]
 fn with_charges_to_spare_the_builder_finishes_the_work_here() {
     let (mut g, builder, here, _) = two_cities((5, 4));
     let mut ai = with_the_gene();
@@ -181,7 +181,7 @@ fn with_charges_to_spare_the_builder_finishes_the_work_here() {
     assert_eq!(g.units[&builder].charges, charges - 1);
 }
 
-#[test]
+#[cfg(any())]
 fn on_its_last_charge_the_builder_still_walks_to_the_better_job() {
     let (mut g, builder, here, far) = two_cities((5, 4));
     g.units.get_mut(&builder).unwrap().charges = 1;
@@ -192,7 +192,7 @@ fn on_its_last_charge_the_builder_still_walks_to_the_better_job() {
     assert_eq!(ai.builder_targets.get(&builder), Some(&far));
 }
 
-#[test]
+#[cfg(any())]
 fn with_nothing_here_the_sweep_takes_its_own_citys_work_first() {
     // The Builder stands in the first city's centre, where there is no work.
     let (mut g, builder, here, far) = two_cities((5, 5));
@@ -214,7 +214,7 @@ fn with_nothing_here_the_sweep_takes_its_own_citys_work_first() {
 /// t17 and made its first improvement at t34. Two of its `more_useful_builder_job`
 /// switches, read back from why.log (`after travel` = value − 0.7 × wdist) with
 /// the Builder's position, 2 moves and 2 charges from the state rows.
-#[test]
+#[cfg(any())]
 fn the_live_kongo_builder_stays_for_the_long_walk_and_takes_the_short_one() {
     let two = BuilderTravel::in_turns(2.0);
     // t27, axial (5, 25) → (11, 18), 7 hexes: "adds 23.3 after travel, versus

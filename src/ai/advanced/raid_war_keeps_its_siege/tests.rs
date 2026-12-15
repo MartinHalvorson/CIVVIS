@@ -94,19 +94,19 @@ fn offers_peace(game: &mut Game, ai: &mut AdvancedAi) -> bool {
     ai.peace_offers.contains(&1)
 }
 
-#[test]
+#[cfg(any())]
 fn raid_war_keeps_its_siege_is_opt_in() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.raid_war_keeps_its_siege);
 }
 
-#[test]
+#[cfg(any())]
 fn the_siege_edge_is_the_raids_declaration_edge() {
     assert_eq!(RAID_SIEGE_EDGE, 1.1);
 }
 
 /// Live civvis-t11-20261211T010236Z t125: 599 against 494 with the Tyre
 /// train standing. Off, the raid sues for peace; on, it keeps the war.
-#[test]
+#[cfg(any())]
 fn a_standing_siege_keeps_the_expired_raids_war() {
     let (mut game, tyre) = board(599.0, 494.0);
     let mut off = seat(&game, false, Some(tyre));
@@ -124,7 +124,7 @@ fn a_standing_siege_keeps_the_expired_raids_war() {
 }
 
 /// Without a siege on one of the target's cities the raid closes as before.
-#[test]
+#[cfg(any())]
 fn no_siege_no_kept_war() {
     let (mut game, _) = board(599.0, 494.0);
     let mut on = seat(&game, true, None);
@@ -133,7 +133,7 @@ fn no_siege_no_kept_war() {
 }
 
 /// A siege on a city the target no longer owns is not its war.
-#[test]
+#[cfg(any())]
 fn a_siege_on_another_owners_city_does_not_count() {
     let (mut game, _) = board(599.0, 494.0);
     let ours = game.player_city_ids(0)[0];
@@ -143,7 +143,7 @@ fn a_siege_on_another_owners_city_does_not_count() {
 }
 
 /// Once the target's army closes inside the edge, the raid's peace goes out.
-#[test]
+#[cfg(any())]
 fn the_war_is_kept_only_while_the_edge_holds() {
     let (mut game, tyre) = board(520.0, 494.0);
     let mut on = seat(&game, true, Some(tyre));

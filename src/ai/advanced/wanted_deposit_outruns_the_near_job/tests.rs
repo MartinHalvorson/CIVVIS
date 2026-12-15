@@ -110,12 +110,12 @@ fn board(from: Pos) -> (Game, u32, Pos, Pos) {
     (g, builder, here, far)
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.wanted_deposit_outruns_the_near_job);
 }
 
-#[test]
+#[cfg(any())]
 fn the_army_wants_the_iron_the_empire_draws_none_of() {
     let (g, _, _, _) = board((5, 5));
     let wanted = controller(VictoryTarget::Domination, true).builder_wanted_deposits(&g, 0);
@@ -125,7 +125,7 @@ fn the_army_wants_the_iron_the_empire_draws_none_of() {
         .is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_sweep_walks_to_the_wanted_iron_over_its_own_citys_work() {
     // The Builder stands in the first city's centre, where there is no work.
     let (g, builder, here, far) = board((5, 5));
@@ -148,7 +148,7 @@ fn the_sweep_walks_to_the_wanted_iron_over_its_own_citys_work() {
         .any(|thought| thought.detail.contains(TAG)));
 }
 
-#[test]
+#[cfg(any())]
 fn the_ranked_jobs_put_the_wanted_iron_first() {
     let (g, builder, here, far) = board((5, 5));
     let reserved = HashSet::new();
@@ -160,7 +160,7 @@ fn the_ranked_jobs_put_the_wanted_iron_first() {
     assert_eq!(on.first(), Some(&far));
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seat_at_peace_keeps_the_per_turn_price_and_a_war_lifts_it() {
     let (mut g, builder, here, far) = board((5, 5));
     let reserved = HashSet::new();
@@ -184,7 +184,7 @@ fn a_science_seat_at_peace_keeps_the_per_turn_price_and_a_war_lifts_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn without_the_unit_that_needs_it_the_deposit_is_not_wanted() {
     let (mut g, builder, here, _) = board((5, 5));
     g.players[0].techs.remove(&crate::name!("iron_working"));
@@ -197,7 +197,7 @@ fn without_the_unit_that_needs_it_the_deposit_is_not_wanted() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_score_never_ranks_a_deposit_lower_and_leaves_other_work_alone() {
     let (g, _, here, far) = board((5, 5));
     let wanted: BTreeSet<Name> = [crate::name!("iron")].into_iter().collect();

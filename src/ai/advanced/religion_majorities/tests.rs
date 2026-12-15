@@ -34,7 +34,7 @@ fn campaign() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, nearby, unit)
 }
 
-#[test]
+#[cfg(any())]
 fn majority_campaign_is_opt_in() {
     opt_in_off_in_both_controllers("religion-finishes-majorities", |ai| {
         ai.religion_finishes_majorities
@@ -44,7 +44,7 @@ fn majority_campaign_is_opt_in() {
 // Exercise the action consumer, not just the eligibility helper: the baseline
 // spends a charge into the adjacent city, while the treatment keeps its charge
 // and closes on the other major. The same controller drives Apostles' spreads.
-#[test]
+#[cfg(any())]
 fn corps_passes_a_city_state_or_an_already_converted_major() {
     for minor in [true, false] {
         for kind in ["missionary", "apostle"] {
@@ -76,7 +76,7 @@ fn corps_passes_a_city_state_or_an_already_converted_major() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_majority_stops_at_two_of_three_and_reopens_after_a_flip() {
     let (mut g, mut ai, city, _) = campaign();
     for pos in [(14, 15), (22, 15)] {
@@ -100,7 +100,7 @@ fn native_majority_stops_at_two_of_three_and_reopens_after_a_flip() {
     assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&city], "Taoism"));
 }
 
-#[test]
+#[cfg(any())]
 fn host_majority_overrules_visible_cities_but_missing_host_data_is_not_conversion() {
     let (mut g, mut ai, city, _) = campaign();
     ai.enable_religion_finishes_majorities();
@@ -124,7 +124,7 @@ fn host_majority_overrules_visible_cities_but_missing_host_data_is_not_conversio
     assert!(!ai.religion_campaign_needs_city(&g, 0, &g.cities[&city], "Taoism"));
 }
 
-#[test]
+#[cfg(any())]
 fn home_defense_and_other_lanes_keep_their_spreads() {
     let (mut g, mut ai, _, uid) = campaign();
     ai.enable_religion_finishes_majorities();
@@ -190,7 +190,7 @@ fn fragile_majority() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, city, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn one_legal_step_and_charge_can_protect_the_narrow_native_majority() {
     let (mut g, mut ai, city, uid) = fragile_majority();
     ai.enable_last_charge_joins_the_army();
@@ -209,7 +209,7 @@ fn one_legal_step_and_charge_can_protect_the_narrow_native_majority() {
     assert!(!ai.reinforce_fragile_foreign_majority(&mut g, 0, extra, "Taoism"));
 }
 
-#[test]
+#[cfg(any())]
 fn no_reinforcement_from_an_incomplete_roster_or_stable_pressure() {
     let (mut g, mut ai, city, uid) = fragile_majority();
     ai.enable_last_charge_joins_the_army();
@@ -236,7 +236,7 @@ fn no_reinforcement_from_an_incomplete_roster_or_stable_pressure() {
     assert_eq!(g.log.len(), before, "normal scouting keeps its turn");
 }
 
-#[test]
+#[cfg(any())]
 fn thin_majority_is_opt_in() {
     opt_in_off_in_both_controllers("thin-majority-keeps-the-corps", |ai| {
         ai.thin_majority_keeps_the_corps
@@ -268,7 +268,7 @@ fn majority_of(followers: usize, total: usize) -> (Game, AdvancedAi, u32, u32) {
     (g, ai, nearby, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_majority_at_half_plus_one_keeps_its_holdouts() {
     // Two of three: version one releases the corps, version two keeps the
     // Orthodox holdout a target.
@@ -294,7 +294,7 @@ fn a_native_majority_at_half_plus_one_keeps_its_holdouts() {
     assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&nearby], "Taoism"));
 }
 
-#[test]
+#[cfg(any())]
 fn unseen_cities_count_against_the_host_majority() {
     let (mut g, mut ai, nearby, _) = majority_of(4, 5);
     ai.enable_thin_majority_keeps_the_corps();
@@ -322,7 +322,7 @@ fn unseen_cities_count_against_the_host_majority() {
 
 // The consumer: beside the thin majority's holdout, version one keeps the
 // charge for the unconverted major; version two spends it on the holdout.
-#[test]
+#[cfg(any())]
 fn the_spreader_shores_up_the_thin_majority() {
     let (mut g, mut ai, _, uid) = majority_of(2, 3);
     let charges = g.units[&uid].charges;

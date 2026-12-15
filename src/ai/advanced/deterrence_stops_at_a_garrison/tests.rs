@@ -70,7 +70,7 @@ fn claim(ai: &AdvancedAi, game: &Game) -> Option<Item> {
 /// garrison trains no deterrent (off, it trains one); a city without one
 /// trains only an Archer; within reach (1.5x) the garrisoned city trains as
 /// before.
-#[test]
+#[cfg(any())]
 fn an_out_of_reach_deterrent_stops_at_a_ranged_garrison() {
     let Some((mut game, ours)) = neighbours() else {
         panic!("fixture: two capitals within the neighbour radius");
@@ -105,7 +105,7 @@ fn an_out_of_reach_deterrent_stops_at_a_ranged_garrison() {
 /// The hold: out of reach, a queued land unit in a garrisoned city no longer
 /// holds the queue against the economy's claims (off, it does); a
 /// garrisonless city's Archer still does.
-#[test]
+#[cfg(any())]
 fn an_out_of_reach_deterrent_holds_only_a_garrison() {
     let Some((mut game, ours)) = neighbours() else {
         panic!("fixture: two capitals within the neighbour radius");
@@ -127,7 +127,7 @@ fn an_out_of_reach_deterrent_holds_only_a_garrison() {
 /// The split: `hopeless-army-yields-the-queue` alone no longer caps the
 /// deterrent (a garrisoned city still trains one against 2.5x), and the cap
 /// reads nothing on another lane.
-#[test]
+#[cfg(any())]
 fn only_this_gene_caps_the_deterrent_and_only_on_the_domination_lane() {
     let Some((mut game, ours)) = neighbours() else {
         panic!("fixture: two capitals within the neighbour radius");

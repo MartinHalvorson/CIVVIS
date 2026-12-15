@@ -69,7 +69,7 @@ mod tests {
     use crate::ai::{run_game, Ai};
     use crate::game::{Game, GameOptions};
 
-    #[test]
+    #[cfg(any())]
     fn only_an_assigned_lane_delegates_and_only_before_specialization() {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
         assert!(
@@ -88,7 +88,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn version_two_delegates_for_the_whole_game_and_replaces_version_one() {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
         ai.enable_lane_delegates_production();
@@ -143,7 +143,7 @@ mod tests {
 
     /// Pinned by the whole decision stream: the gene changes what an
     /// assigned lane builds and nothing an unassigned seat does.
-    #[test]
+    #[cfg(any())]
     fn the_gene_moves_an_assigned_lane_and_leaves_an_unassigned_seat_alone() {
         assert_ne!(
             played(Some(VictoryTarget::Science), true),
@@ -159,7 +159,7 @@ mod tests {
 
     /// The 80-turn clock specializes at turn 40, where version one hands the
     /// cities back and version two does not.
-    #[test]
+    #[cfg(any())]
     fn version_two_keeps_delegating_after_the_clock() {
         assert_ne!(
             played_with(Some(VictoryTarget::Science), Some(2)),

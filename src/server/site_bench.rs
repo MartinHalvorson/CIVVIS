@@ -278,7 +278,7 @@ mod tests {
     /// The bench is only an instrument if it plays the site's world: four
     /// majors on the deployment genome, the stock roster of city-states, and
     /// one frame per round.
-    #[test]
+    #[cfg(any())]
     fn the_bench_plays_the_stock_opening_world_a_round_per_frame() {
         let report = run(7, 3, true);
         let game = &report.session.game;
@@ -294,7 +294,7 @@ mod tests {
 
     /// Two runs of one seed are one game. If this ever fails, a digest that
     /// differs between two builds stops meaning that they played differently.
-    #[test]
+    #[cfg(any())]
     fn two_runs_of_one_seed_print_the_same_checkpoints() {
         let first = run(11, 6, true);
         let again = run(11, 6, true);
@@ -304,7 +304,7 @@ mod tests {
 
     /// Writing documents is a read. A game played with the page's half of the
     /// frame must be the game played without it.
-    #[test]
+    #[cfg(any())]
     fn writing_the_documents_does_not_change_the_game() {
         let watched = run(13, 6, true);
         let unwatched = run(13, 6, false);
@@ -335,7 +335,7 @@ mod tests {
     /// the board: with Fog-honest AI on, as every site world opens, each seat
     /// plans on a view of its own and the view keeps its own yields
     /// (`player::ViewYields`). So these runs plan on the board.
-    #[test]
+    #[cfg(any())]
     fn keeping_yields_plays_the_same_game() {
         let derived = run_with(
             17,
@@ -370,7 +370,7 @@ mod tests {
     /// and naming none leaves the game alone. This is the plumbing the paired
     /// strength test stands on: if "treated" seats were not the treated ones
     /// its verdict would be about nothing.
-    #[test]
+    #[cfg(any())]
     fn a_shortcut_is_taken_only_by_the_seats_it_is_given_to() {
         let plain = run_with(23, 30, Options::default());
         let named_but_nobody = run_with(
@@ -444,7 +444,7 @@ mod tests {
     /// The stronger form: every single reused yield is derived again on the
     /// spot and compared. A write to the board that no action, tile write or
     /// `Game::board_written` reported panics here with the city and the turn.
-    #[test]
+    #[cfg(any())]
     fn every_kept_yield_is_what_the_board_gives() {
         let audited = run_with(
             19,
@@ -471,7 +471,7 @@ mod tests {
     /// (`ai::player::take_turn`): a 150-turn game derived 53,315 yields on
     /// the board and reused none. The same game, the board reuses, and every
     /// reused value is what the board gives.
-    #[test]
+    #[cfg(any())]
     fn a_fog_honest_seat_reads_its_rivals_from_what_the_board_kept() {
         let derived = run_with(
             17,

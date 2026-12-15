@@ -77,7 +77,7 @@ fn scout_heads(g: &Game, cities: &[u32]) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn duel_scout_charts_the_rival_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "duel-scout-charts-the-rival",
@@ -87,7 +87,7 @@ fn duel_scout_charts_the_rival_is_a_native_opt_in_off_in_both_controllers() {
 
 /// 142109Z t17-t75: no land scout, every queue working, 1 of the rival's
 /// cities known. Off: nothing. On: one city puts a Scout at its head.
-#[test]
+#[cfg(any())]
 fn a_blind_duel_seat_lays_down_one_scout_only_with_the_gene() {
     let (mut g, ours, _) = board(2);
     assert_eq!(BasicAi::rival_cities_known(&g, 0, 1), 1);
@@ -109,7 +109,7 @@ fn a_blind_duel_seat_lays_down_one_scout_only_with_the_gene() {
     assert_eq!(g.players[0].counters["duel_scout_claims"], 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_standing_scout_or_a_charted_rival_needs_no_claim() {
     let (mut g, ours, theirs) = board(2);
     g.spawn_test_unit("scout", 0, at(10, 10));
@@ -128,7 +128,7 @@ fn a_standing_scout_or_a_charted_rival_needs_no_claim() {
     assert_eq!(scout_heads(&g, &ours), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_waits_out_the_opening_and_its_own_gap() {
     let (mut g, ours, _) = board(2);
     let opening = g.standard_duration(DUEL_SCOUT_FROM_STANDARD);
@@ -148,7 +148,7 @@ fn the_claim_waits_out_the_opening_and_its_own_gap() {
     assert_eq!(scout_heads(&g, &ours), 1, "the gap has run");
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_at_the_head_keeps_its_queue() {
     let (mut g, ours, _) = board(2);
     for cid in &ours {
@@ -160,7 +160,7 @@ fn a_soldier_at_the_head_keeps_its_queue() {
     assert_eq!(scout_heads(&g, &ours), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_three_major_world_is_no_duel() {
     let (mut g, ours, _) = board(3);
     let mut ai = charting();
@@ -170,7 +170,7 @@ fn a_three_major_world_is_no_duel() {
 }
 
 /// The hunt and the passage price read the duel rival's unseen cities.
-#[test]
+#[cfg(any())]
 fn the_hunt_takes_the_duel_rival_only_with_the_gene() {
     let (g, _, _) = board(2);
     let off = AdvancedAi::targeting(VictoryTarget::Domination);

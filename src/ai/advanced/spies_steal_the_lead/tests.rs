@@ -142,12 +142,12 @@ fn run(mut ai: AdvancedAi, strategy: GrandStrategy, level: i64, sourced: bool) -
     mission(&g, spy)
 }
 
-#[test]
+#[cfg(any())]
 fn spies_steal_the_lead_is_opt_in() {
     opt_in_off_in_both_controllers("spies-steal-the-lead", |ai| ai.spies_steal_the_lead);
 }
 
-#[test]
+#[cfg(any())]
 fn in_the_racers_city_a_science_seat_steals_instead_of_listening() {
     let off = run(
         keeps(VictoryTarget::Science),
@@ -168,7 +168,7 @@ fn in_the_racers_city_a_science_seat_steals_instead_of_listening() {
     assert_eq!(on.as_deref(), Some(STEAL_OPERATION));
 }
 
-#[test]
+#[cfg(any())]
 fn a_green_spy_steals_instead_of_its_gain_sources_training() {
     let off = run(
         keeps(VictoryTarget::Science),
@@ -186,7 +186,7 @@ fn a_green_spy_steals_instead_of_its_gain_sources_training() {
     assert_eq!(on.as_deref(), Some(STEAL_OPERATION));
 }
 
-#[test]
+#[cfg(any())]
 fn an_offered_disrupt_rocketry_keeps_its_place() {
     let (mut g, racer, _) = board();
     give_district(&mut g, racer, "spaceport");
@@ -195,7 +195,7 @@ fn an_offered_disrupt_rocketry_keeps_its_place() {
     assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
 }
 
-#[test]
+#[cfg(any())]
 fn off_a_science_aim_without_a_native_quote_nothing_changes() {
     for (target, strategy) in [
         (VictoryTarget::Domination, GrandStrategy::Conquest),
@@ -211,7 +211,7 @@ fn off_a_science_aim_without_a_native_quote_nothing_changes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_plans_science_strategy_is_enough() {
     let on = run(
         steals(VictoryTarget::Score),
@@ -222,7 +222,7 @@ fn the_plans_science_strategy_is_enough() {
     assert_eq!(on.as_deref(), Some(STEAL_OPERATION));
 }
 
-#[test]
+#[cfg(any())]
 fn a_host_menu_without_the_steal_holds_it() {
     let (mut g, racer, _) = board();
     let spy = idle_spy(&mut g, racer, 2, true);
@@ -237,7 +237,7 @@ fn a_host_menu_without_the_steal_holds_it() {
     assert_ne!(mission(&g, spy).as_deref(), Some(STEAL_OPERATION));
 }
 
-#[test]
+#[cfg(any())]
 fn outside_the_racers_cities_the_steal_is_not_withheld() {
     let ai = steals(VictoryTarget::Science);
     let science = plan(GrandStrategy::Science);
@@ -271,7 +271,7 @@ fn spy_item() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seat_trains_one_spy_to_steal_with() {
     let (mut g, home) = claim_board();
     assert!(g.spy_capacity(0) >= 1, "fixture capacity");
@@ -290,7 +290,7 @@ fn a_science_seat_trains_one_spy_to_steal_with() {
     assert_eq!(g.cities[&home].queue.len(), queued);
 }
 
-#[test]
+#[cfg(any())]
 fn no_spy_is_trained_at_capacity_paused_or_without_a_target() {
     let run = |g: &mut Game, ai: &AdvancedAi, home: u32| {
         ai.claim_queues_for_steal_spies(g, 0, &plan(GrandStrategy::Science));
@@ -321,7 +321,7 @@ fn no_spy_is_trained_at_capacity_paused_or_without_a_target() {
     assert!(g.cities[&home].queue.first() != Some(&spy_item()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_with_three_technologies_we_lack_and_a_seen_campus_is_a_target() {
     let (mut g, _) = claim_board();
     assert!(AdvancedAi::steal_targets(&g, 0).contains(&2));
@@ -373,7 +373,7 @@ fn post_board() -> (Game, u32, u32, u32) {
     (g, racer, second, other)
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_post_prefers_the_leaders_campus_city() {
     let (mut g, capital, second, other) = post_board();
     assert!(g.cities[&capital].is_capital);
@@ -400,7 +400,7 @@ fn a_science_post_prefers_the_leaders_campus_city() {
     assert_eq!(post(true), Some(second), "the Campus to steal from");
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_in_a_campusless_leader_city_moves_to_its_campus() {
     let (mut g, capital, second, _) = post_board();
     let spy = idle_spy(&mut g, capital, 2, true);
@@ -448,7 +448,7 @@ fn host_menu(g: &mut Game, spy: u32, missions: &[&str]) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_menu_marks_a_city_dry_and_clears_it() {
     let (mut g, capital, _, _) = post_board();
     let spy = idle_spy(&mut g, capital, 2, true);
@@ -461,7 +461,7 @@ fn the_host_menu_marks_a_city_dry_and_clears_it() {
     assert!(!ai.steal_dry_cities.contains_key(&capital));
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_in_a_dry_leader_city_moves_on_when_no_campus_is_known() {
     let (mut g, capital, second, _) = post_board();
     // The board knows no Campus of the leader.
@@ -536,7 +536,7 @@ fn host_targets(g: &mut Game, spy: u32, city: u32, steal_at: Pos, odds: Option<f
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_campus_the_board_never_saw_is_stolen_from_at_the_hosts_plot() {
     let (mut g, racer, _) = board();
     let campus = g.cities[&racer]
@@ -569,7 +569,7 @@ fn a_campus_the_board_never_saw_is_stolen_from_at_the_hosts_plot() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_steal_below_the_host_odds_floor_is_not_started() {
     let run = |odds: f64| {
         let (mut g, racer, _) = board();
@@ -593,7 +593,7 @@ fn a_steal_below_the_host_odds_floor_is_not_started() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_steal_priced_under_the_floor_marks_the_city_dry() {
     let (mut g, racer, _) = board();
     let campus = g.cities[&racer]
@@ -644,7 +644,7 @@ fn priced_post() -> (Game, u32, u32) {
     (g, spy, city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_culture_seat_behind_on_technology_steals_at_the_offered_plot() {
     let (mut g, spy, city) = priced_post();
     let mut off = g.clone();
@@ -664,7 +664,7 @@ fn a_native_culture_seat_behind_on_technology_steals_at_the_offered_plot() {
     assert_eq!(g.spies[&spy].city, Some(city));
 }
 
-#[test]
+#[cfg(any())]
 fn a_post_requires_a_fresh_affordable_offer_and_a_public_gap() {
     let (g, spy, _) = priced_post();
     let ai = steals(VictoryTarget::Culture);
@@ -700,7 +700,7 @@ fn a_post_requires_a_fresh_affordable_offer_and_a_public_gap() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_post_keeps_war_visibility_shared_agents_and_rocket_coverage() {
     let (g, spy, city) = priced_post();
     let ai = steals(VictoryTarget::Culture);

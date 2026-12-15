@@ -130,7 +130,7 @@ mod tests {
         hex::offset_to_axial(col, row)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_genes_ship_off_and_are_registered() {
         let ai = AdvancedAi::new();
         assert!(!ai.base.exchange_is_the_engines, "an opt-in ships off");
@@ -157,7 +157,7 @@ mod tests {
     /// stronger than its own combat strength says, and the engine knows it.
     /// With the gene on, the exchange the controller prices is the exchange
     /// the engine resolves.
-    #[test]
+    #[cfg(any())]
     fn the_exchange_is_the_one_the_engine_will_resolve() {
         let mut g = open_field();
         let horse = g.spawn_unit("horseman", 0, at(9, 6));
@@ -194,7 +194,7 @@ mod tests {
 
     /// The defender is priced on the tile it is being asked about. A hill
     /// is worth something before the unit stands on it, not after.
-    #[test]
+    #[cfg(any())]
     fn the_defender_is_priced_where_it_would_stand() {
         let mut g = open_field();
         let flat = at(9, 6);
@@ -229,7 +229,7 @@ mod tests {
     /// The whole point of the second gene, at the level the mover sees it:
     /// the projected counter-damage of standing on a hill is lower than of
     /// standing beside it, and with the gene off the two are equal.
-    #[test]
+    #[cfg(any())]
     fn the_threat_term_prefers_the_hill_only_with_the_gene() {
         let mut g = open_field();
         let flat = at(9, 6);

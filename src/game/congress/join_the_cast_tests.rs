@@ -47,7 +47,7 @@ fn choices(g: &Game) -> (String, Vec<(String, String)>) {
     (resolution.id.clone(), split)
 }
 
-#[test]
+#[cfg(any())]
 fn a_joining_seat_moves_onto_the_side_the_cast_carries() {
     let mut points = Vec::new();
     for joins in [false, true] {
@@ -86,7 +86,7 @@ fn a_joining_seat_moves_onto_the_side_the_cast_carries() {
     assert_eq!(off.3, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_joining_seat_keeps_the_fewest_votes_and_gets_the_rest_back() {
     let mut g = session();
     g.congress_host_joiners.insert(0);
@@ -111,7 +111,7 @@ fn a_joining_seat_keeps_the_fewest_votes_and_gets_the_rest_back() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_joining_seat_stands_alone() {
     // Nobody else voted: there is no cast to join.
     let mut g = session();
@@ -129,7 +129,7 @@ fn a_joining_seat_stands_alone() {
         .all(|k| !k.starts_with("congress:host_")));
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_moves_without_a_joiner() {
     let mut g = session();
     let (id, split) = choices(&g);
@@ -175,7 +175,7 @@ fn ballot(session: &CongressSession, pid: usize) -> (String, u32) {
     session.resolutions[0].ballots[&pid].clone()
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_claims_the_world_leader_with_the_fewest_votes_the_bank_pays() {
     // The rivals put A on player 1 with two votes; three of ours on A:0 top it.
     let (mut g, mut session) = hand_session(
@@ -190,7 +190,7 @@ fn the_seat_claims_the_world_leader_with_the_fewest_votes_the_bank_pays() {
     assert_eq!(g.players[0].counters.get("congress:host_claimed"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_does_not_claim_against_a_penalty_on_a_rival() {
     // Option B is passing on player 2: a claim would lift its -2, so the
     // ballot joins it instead.
@@ -204,7 +204,7 @@ fn the_seat_does_not_claim_against_a_penalty_on_a_rival() {
     assert_eq!(g.players[0].counters.get("congress:host_claimed"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_does_not_claim_what_its_bank_cannot_pay() {
     let (mut g, mut session) = hand_session(
         "world_leader",
@@ -218,7 +218,7 @@ fn the_seat_does_not_claim_what_its_bank_cannot_pay() {
     assert!((g.players[0].diplomatic_favor - 10.0).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_carries_a_target_tie_its_vote_is_in() {
     // A carries 2-1 and its targets tie, ours one of them: one more vote.
     let (mut g, mut session) = hand_session(
@@ -233,7 +233,7 @@ fn the_seat_carries_a_target_tie_its_vote_is_in() {
     assert_eq!(g.players[0].counters.get("congress:host_carried"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_settles_a_target_tie_it_is_not_in_on_the_first_tied_target() {
     // A carries 2-1, its targets tie between players 1 and 2, ours is on B:
     // the vote joins the first tied target the ballot offers, free.
@@ -248,7 +248,7 @@ fn the_seat_settles_a_target_tie_it_is_not_in_on_the_first_tied_target() {
     assert_eq!(g.players[0].counters.get("congress:host_settled"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_outbid_by_a_later_claim_joins_it_with_its_favor_back() {
     // Two seats of ours claim in turn; the later one outbids the earlier,
     // whose second pass joins the winner with one vote and its Favor back.

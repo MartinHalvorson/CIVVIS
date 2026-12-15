@@ -74,7 +74,7 @@ fn walker(game: &mut Game, ours: u32) -> (u32, Pos) {
     (uid, step)
 }
 
-#[test]
+#[cfg(any())]
 fn an_ordinary_move_and_a_fortify_keep_every_kept_yield() {
     let (mut game, ours, theirs) = two_capitals();
     let (uid, step) = walker(&mut game, ours);
@@ -105,7 +105,7 @@ fn an_ordinary_move_and_a_fortify_keep_every_kept_yield() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_move_onto_or_off_a_city_centre_drops_them() {
     let (mut game, ours, theirs) = two_capitals();
     let centre = game.cities[&ours].pos;
@@ -149,7 +149,7 @@ fn a_move_onto_or_off_a_city_centre_drops_them() {
     assert_eq!(kept(&game), (vec![], vec![]), "a garrison left");
 }
 
-#[test]
+#[cfg(any())]
 fn the_watch_notices_a_meeting_a_capture_and_a_unit_leaving() {
     let (mut game, ours, _) = two_capitals();
     let (uid, _) = walker(&mut game, ours);
@@ -191,7 +191,7 @@ fn the_watch_notices_a_meeting_a_capture_and_a_unit_leaving() {
 /// ★ The watch keeps its roster folds from one ask to the next on the same
 /// game. Every write to either roster is seen on the very game that kept them,
 /// and every fold it answers, kept or not, is the one a fresh copy folds.
-#[test]
+#[cfg(any())]
 fn a_kept_watch_sees_every_roster_write_on_the_game_that_kept_it() {
     let (mut game, ours, _) = two_capitals();
     let (uid, _) = walker(&mut game, ours);

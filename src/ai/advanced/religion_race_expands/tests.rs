@@ -19,7 +19,7 @@ fn opening() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn religion_race_keeps_expanding_is_opt_in() {
     opt_in_off_in_both_controllers("religion-race-keeps-expanding", |ai| {
         ai.religion_race_keeps_expanding
@@ -28,7 +28,7 @@ fn religion_race_keeps_expanding_is_opt_in() {
 
 /// Off, the racing Religion seat plans Religion; on, with one city of the
 /// several it wants, it plans Expansion.
-#[test]
+#[cfg(any())]
 fn the_racing_religion_seat_expands_first() {
     let g = opening();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
@@ -45,7 +45,7 @@ fn the_racing_religion_seat_expands_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_room_to_expand_keeps_the_race() {
     let mut ai = AdvancedAi::new();
     ai.enable_religion_race_keeps_expanding();

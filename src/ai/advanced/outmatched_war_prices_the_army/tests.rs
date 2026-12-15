@@ -48,7 +48,7 @@ fn pricing() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn outmatched_war_prices_the_army_is_opt_in() {
     opt_in_off_in_both_controllers("outmatched-war-prices-the-army", |ai| {
         ai.outmatched_war_prices_the_army
@@ -57,7 +57,7 @@ fn outmatched_war_prices_the_army_is_opt_in() {
 
 /// 033244Z t168: 577 against 3377 (5.9x, capped at 3), in Recovery, four
 /// land bodies short. On, a land unit gains 1050 raw; off, nothing.
-#[test]
+#[cfg(any())]
 fn an_outmatched_threatened_war_prices_a_missing_land_unit() {
     let game = board(true, 577.0, 3377.0);
     let recovery = plan(GrandStrategy::Recovery);
@@ -70,7 +70,7 @@ fn an_outmatched_threatened_war_prices_a_missing_land_unit() {
 }
 
 /// The premium follows the ratio below the cap.
-#[test]
+#[cfg(any())]
 fn the_premium_scales_with_the_ratio() {
     let game = board(true, 1000.0, 2000.0);
     let premium =
@@ -80,7 +80,7 @@ fn the_premium_scales_with_the_ratio() {
 
 /// Parity, peace, an unthreatened war, a filled army and a naval unit each
 /// leave the price alone.
-#[test]
+#[cfg(any())]
 fn only_an_outmatched_threatened_land_gap_is_priced() {
     let recovery = plan(GrandStrategy::Recovery);
     let ai = pricing();

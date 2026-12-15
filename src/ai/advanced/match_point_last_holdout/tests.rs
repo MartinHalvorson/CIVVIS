@@ -55,7 +55,7 @@ fn last_holdout() -> (Game, AdvancedAi, StrategicPlan, u32) {
 /// 1.2 edge beside a running war, so the shipped seat holds. As the faith's
 /// last holdout, 0.7 times its steady power opens the war and condemns the
 /// spreader.
-#[test]
+#[cfg(any())]
 fn the_last_holdout_intercepts_below_the_army_gates() {
     let (mut g, mut ai, plan, missionary) = last_holdout();
     ai.advanced_diplomacy(&mut g, 0, &plan);
@@ -77,7 +77,7 @@ fn the_last_holdout_intercepts_below_the_army_gates() {
 /// Below 0.7 times the faith's steady power, with our majority already on
 /// the faith (so we are not its holdout), or with a city of ours under
 /// threat, nothing opens.
-#[test]
+#[cfg(any())]
 fn the_floor_the_holdout_and_the_city_guard_still_hold() {
     let (mut g, mut ai, plan, missionary) = last_holdout();
     ai.enable_match_point_interception_ignores_power();

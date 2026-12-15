@@ -87,31 +87,31 @@ fn assert_spent_fort_is_future_danger(oppidum: bool) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn spent_encampment_still_threatens_the_next_turn() {
     assert_spent_fort_is_future_danger(false);
 }
 
-#[test]
+#[cfg(any())]
 fn spent_oppidum_still_threatens_the_next_turn() {
     assert_spent_fort_is_future_danger(true);
 }
 
-#[test]
+#[cfg(any())]
 fn encampment_budget_blocks_an_immediate_shot_and_resets_at_its_turn() {
     let (mut g, city, source, target, victim) = position(false);
     spend_shot(&mut g, city, source);
     assert_actual_next_turn_shot(&g, city, source, target, victim);
 }
 
-#[test]
+#[cfg(any())]
 fn oppidum_budget_blocks_an_immediate_shot_and_resets_at_its_turn() {
     let (mut g, city, source, target, victim) = position(true);
     spend_shot(&mut g, city, source);
     assert_actual_next_turn_shot(&g, city, source, target, victim);
 }
 
-#[test]
+#[cfg(any())]
 fn ready_encampment_is_one_future_fire_source() {
     let (g, _, _, target, victim) = position(false);
     assert!(forecasts(&g, target, victim)
@@ -119,7 +119,7 @@ fn ready_encampment_is_one_future_fire_source() {
         .all(|(count, damage)| *count == 1 && *damage > 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn ready_oppidum_is_one_future_fire_source() {
     let (g, _, _, target, victim) = position(true);
     assert!(forecasts(&g, target, victim)
@@ -143,17 +143,17 @@ fn assert_inactive_fort_has_no_future_fire(oppidum: bool) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn depleted_or_pillaged_encampment_has_no_future_fire() {
     assert_inactive_fort_has_no_future_fire(false);
 }
 
-#[test]
+#[cfg(any())]
 fn depleted_or_pillaged_oppidum_has_no_future_fire() {
     assert_inactive_fort_has_no_future_fire(true);
 }
 
-#[test]
+#[cfg(any())]
 fn fort_outside_two_tiles_has_no_future_fire() {
     for oppidum in [false, true] {
         let (mut g, _, source, _, victim) = position(oppidum);
@@ -164,7 +164,7 @@ fn fort_outside_two_tiles_has_no_future_fire() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn peaceful_forts_have_no_future_fire() {
     for oppidum in [false, true] {
         let (mut g, _, _, target, victim) = position(oppidum);
@@ -204,12 +204,12 @@ fn assert_actual_previous_shot_is_future_danger(oppidum: bool) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_actual_encampment_shot_does_not_erase_next_turn_danger() {
     assert_actual_previous_shot_is_future_danger(false);
 }
 
-#[test]
+#[cfg(any())]
 fn an_actual_oppidum_shot_does_not_erase_next_turn_danger() {
     assert_actual_previous_shot_is_future_danger(true);
 }

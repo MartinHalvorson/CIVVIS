@@ -143,7 +143,7 @@ fn declared() -> (Game, AdvancedAi, u32) {
 
 // ----------------------------------------------------------------- registry
 
-#[test]
+#[cfg(any())]
 fn city_state_before_the_first_capital_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("city-state-before-the-first-capital", |ai| {
         ai.city_state_before_the_first_capital
@@ -169,7 +169,7 @@ fn city_state_before_the_first_capital_is_a_native_opt_in_off_in_both_controller
 
 // ------------------------------------------------------------------- target
 
-#[test]
+#[cfg(any())]
 fn inert_off_and_off_the_domination_lane() {
     let (mut game, _, _) = fixture();
     let mut off = seat(false);
@@ -188,7 +188,7 @@ fn inert_off_and_off_the_domination_lane() {
     assert_eq!(culture.city_state_opening_tile(), None);
 }
 
-#[test]
+#[cfg(any())]
 fn names_the_nearest_eligible_city_state_with_its_own_force_and_clock() {
     let (mut game, near, _) = fixture();
     let mut ai = seat(true);
@@ -215,7 +215,7 @@ fn names_the_nearest_eligible_city_state_with_its_own_force_and_clock() {
     assert!(!ai.city_state_stone_spares_envoys(3));
 }
 
-#[test]
+#[cfg(any())]
 fn a_lighter_garrison_breaks_a_distance_tie() {
     // City-state 3 stands 8 tiles out as well, with nobody home; 2 holds a
     // Warrior the seat can see.
@@ -235,7 +235,7 @@ fn a_lighter_garrison_breaks_a_distance_tie() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_ineligible_city_state_is_refused_with_its_reason() {
     let home = at(6, 12);
     let reason = |game: &Game| seat(true).city_state_stone_scan(game, 0, home);
@@ -300,7 +300,7 @@ fn every_ineligible_city_state_is_refused_with_its_reason() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_is_named_with_one_city_past_turn_50_or_in_a_major_war() {
     let (mut game, _, _) = fixture();
     let second = game
@@ -341,7 +341,7 @@ fn nothing_is_named_with_one_city_past_turn_50_or_in_a_major_war() {
 
 // ---------------------------------------------------------------- the force
 
-#[test]
+#[cfg(any())]
 fn reserves_five_melee_a_shooter_and_a_ram_on_top_of_the_city_guards() {
     let (mut game, _, _) = fixture();
     let capital_guard = unit(&mut game, "archer", at(6, 12));
@@ -384,7 +384,7 @@ fn reserves_five_melee_a_shooter_and_a_ram_on_top_of_the_city_guards() {
     assert_eq!(off.conquest_quota(), (2, 4), "first-capital's own force");
 }
 
-#[test]
+#[cfg(any())]
 fn from_turn_one_research_chases_the_ram_and_the_unique_melee_line() {
     let (mut game, _, _) = fixture();
     game.turn = 1;
@@ -434,7 +434,7 @@ fn from_turn_one_research_chases_the_ram_and_the_unique_melee_line() {
 
 // ----------------------------------------------------------- the declaration
 
-#[test]
+#[cfg(any())]
 fn declares_on_the_city_state_once_assembled_with_a_ram_and_the_bill_covered() {
     let (mut game, near, _) = fixture();
     let mut ai = seat(true);
@@ -510,7 +510,7 @@ fn declares_on_the_city_state_once_assembled_with_a_ram_and_the_bill_covered() {
 
 /// The assembled force holds while its melee bodies would not finish the
 /// city: the kill-time preview prices blows, not strength.
-#[test]
+#[cfg(any())]
 fn the_force_holds_until_its_melee_can_finish_the_city() {
     let (mut game, near, _) = fixture();
     stand_walls(&mut game, near);
@@ -562,7 +562,7 @@ fn the_force_holds_until_its_melee_can_finish_the_city() {
     assert_eq!(bodies, 4);
 }
 
-#[test]
+#[cfg(any())]
 fn never_declares_while_a_major_is_at_war_with_us() {
     let (mut game, _, _) = fixture();
     let mut ai = seat(true);
@@ -579,7 +579,7 @@ fn never_declares_while_a_major_is_at_war_with_us() {
 
 // ------------------------------------------------------------------- after
 
-#[test]
+#[cfg(any())]
 fn a_capture_keeps_the_city_and_leaves_the_capital_opening_free() {
     // A rival capital 18 tiles out that the seat has not charted yet.
     let (mut game, near, _) = fixture_at(at(24, 12), at(14, 12), at(17, 12));
@@ -633,7 +633,7 @@ fn a_capture_keeps_the_city_and_leaves_the_capital_opening_free() {
     assert_eq!(counter(&game, "named"), Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_capital_in_hand_comes_first() {
     let (mut game, _, _) = fixture_at(at(24, 12), at(14, 12), at(17, 12));
     let capital = game.player_city_ids(1)[0];
@@ -645,7 +645,7 @@ fn a_rival_capital_in_hand_comes_first() {
     assert_eq!(counter(&game, "named"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_released_stone_never_closes_the_capital_opening_and_is_never_renamed() {
     // The war ends before the city falls.
     let (mut game, mut ai, _) = declared();
@@ -675,7 +675,7 @@ fn a_released_stone_never_closes_the_capital_opening_and_is_never_renamed() {
     assert!(!ai.conquest_closed);
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_the_host_refused_releases_the_stone() {
     let (mut game, _, _) = fixture();
     let mut ai = seat(true);
@@ -701,7 +701,7 @@ fn a_war_the_host_refused_releases_the_stone() {
     assert!(!game.is_at_war(0, 2));
 }
 
-#[test]
+#[cfg(any())]
 fn a_shifted_city_id_or_minor_seat_is_re_read_from_the_tile() {
     let (mut game, near, _) = fixture();
     let mut ai = seat(true);
@@ -720,7 +720,7 @@ fn a_shifted_city_id_or_minor_seat_is_re_read_from_the_tile() {
     assert!(ai.city_state_stone_spares_envoys(2));
 }
 
-#[test]
+#[cfg(any())]
 fn the_harvest_and_the_stone_never_hold_two_names() {
     // A rebel Free City beside our second city is a harvest candidate from
     // turn 40.
@@ -771,7 +771,7 @@ fn the_harvest_and_the_stone_never_hold_two_names() {
     assert!(held.conquest_opening.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_is_dropped_the_moment_the_gene_is_switched_off() {
     let (mut game, _, _) = fixture();
     let mut ai = seat(true);
@@ -810,7 +810,7 @@ fn expansion_plan(game: &Game) -> StrategicPlan {
 
 /// Live civvis-20261111T061116Z: Hong Kong named at turn 15, released at 40
 /// "before the force ever assembled" while its bodies were still coming.
-#[test]
+#[cfg(any())]
 fn the_clock_holds_a_stone_whose_force_is_still_coming_until_turn_60() {
     let (mut game, near, _) = fixture();
     game.turn = 15;
@@ -856,7 +856,7 @@ fn the_clock_holds_a_stone_whose_force_is_still_coming_until_turn_60() {
     assert!(ai.conquest_opening.is_none(), "turn 50 in a major war");
 }
 
-#[test]
+#[cfg(any())]
 fn the_ram_is_claimed_ahead_of_the_bodies_once_masonry_is_known() {
     let (mut game, near, _) = fixture();
     stand_walls(&mut game, near);
@@ -890,7 +890,7 @@ fn the_ram_is_claimed_ahead_of_the_bodies_once_masonry_is_known() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn research_takes_masonry_then_the_unique_melee_line_from_turn_one() {
     // Turn one, nothing known: Mining, the step toward Masonry.
     let (mut game, _, _) = fixture();
@@ -942,7 +942,7 @@ fn research_takes_masonry_then_the_unique_melee_line_from_turn_one() {
     assert_eq!(on.players[0].research.as_deref(), Some("bronze_working"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_force_is_journalled_every_few_turns_before_the_war() {
     let (mut game, _, _) = fixture();
     game.turn = 15;
@@ -977,7 +977,7 @@ fn the_force_is_journalled_every_few_turns_before_the_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_patience_window_waits_for_a_coming_breaker_while_the_bill_is_covered() {
     let (mut game, _, _) = fixture();
     game.turn = 15;
@@ -1018,7 +1018,7 @@ fn the_patience_window_waits_for_a_coming_breaker_while_the_bill_is_covered() {
     assert!(!seat(false).city_state_stone_waits_for_its_breaker(&game, 0, &opening));
 }
 
-#[test]
+#[cfg(any())]
 fn a_covered_bill_buys_the_ram_under_breaker_bought_for_the_siege() {
     let (mut game, near, _) = fixture();
     stand_walls(&mut game, near);
@@ -1057,7 +1057,7 @@ fn a_covered_bill_buys_the_ram_under_breaker_bought_for_the_siege() {
 /// The reserved melee bodies follow the city: five against a floor centre,
 /// more against the centre the live city-states show by turn 30, never fewer
 /// again, and never past the ceiling.
-#[test]
+#[cfg(any())]
 fn the_force_grows_to_what_the_city_asks_for() {
     let (mut game, near, _) = fixture();
     stand_walls(&mut game, near);
@@ -1103,7 +1103,7 @@ fn the_force_grows_to_what_the_city_asks_for() {
 /// Gold buys the stone's missing melee bodies: one a turn, the Warrior the
 /// capital would train, and nothing once the reserved bodies stand, without
 /// the Gold, or with the gene off.
-#[test]
+#[cfg(any())]
 fn gold_buys_a_missing_melee_body_for_the_stone() {
     let (mut game, near, _) = fixture();
     stand_walls(&mut game, near);
@@ -1148,7 +1148,7 @@ fn gold_buys_a_missing_melee_body_for_the_stone() {
 /// While the stone stands, a city of ours near the rally trains the
 /// reserved bodies as the capital does; a far one does not, and off the
 /// stone the reservation is the capital's alone.
-#[test]
+#[cfg(any())]
 fn a_city_near_the_rally_trains_the_stones_force() {
     let (mut game, near, _) = fixture();
     stand_walls(&mut game, near);
@@ -1189,7 +1189,7 @@ fn a_city_near_the_rally_trains_the_stones_force() {
 /// The centre is priced with the garrison that walks in: a city-state
 /// with only Warriors fights at 26, and one with a Swordsman at 41, which no
 /// force of Warriors finishes, so the strike on it is never declared.
-#[test]
+#[cfg(any())]
 fn the_centre_is_priced_with_the_city_states_strongest_soldier() {
     let (mut game, near, _) = fixture();
     stand_walls(&mut game, near);

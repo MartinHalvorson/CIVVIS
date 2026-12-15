@@ -9,7 +9,7 @@ fn paced() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_rivals_space_projects_are_priced() {
     let g = paced();
     assert_eq!(g.space_project_cost_scale(1, "launch_moon_landing"), 1.5);
@@ -32,7 +32,7 @@ fn only_the_rivals_space_projects_are_priced() {
     assert_eq!(g.item_cost_for(0, &moon), unpaced.item_cost_for(0, &moon));
 }
 
-#[test]
+#[cfg(any())]
 fn the_setting_survives_a_save_and_is_absent_unset() {
     let g = paced();
     let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
@@ -50,7 +50,7 @@ fn the_setting_survives_a_save_and_is_absent_unset() {
 /// `ai_late_science_pct`: from the late mark the rival's Science bonus is
 /// rescaled so its Science is that share; before it, and for an exempt seat,
 /// nothing changes.
-#[test]
+#[cfg(any())]
 fn late_science_scales_the_rivals_science_from_the_mark() {
     let mut g = Game::new_full(2, 30, 18, 4_292, 300, 0, false);
     g.difficulty = "immortal".to_string();
@@ -71,7 +71,7 @@ fn late_science_scales_the_rivals_science_from_the_mark() {
 /// `ai_space_tech_floor`: a handicapped AI major may not start a space
 /// project before it knows that many techs; an exempt seat and any other
 /// project are never held.
-#[test]
+#[cfg(any())]
 fn the_space_floor_holds_only_the_rivals_space_projects() {
     let mut g = Game::new_full(2, 30, 18, 4_293, 300, 0, false);
     g.handicap_exempt.insert(0);

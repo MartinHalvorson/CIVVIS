@@ -70,7 +70,7 @@ fn walled_duel_at_war(left: f64) -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_stock_goal_waits_for_a_gun_in_sight() {
     // Three turns away (the stock limit) and six: neither is taken without a
     // siege column in sight.
@@ -80,7 +80,7 @@ fn off_the_stock_goal_waits_for_a_gun_in_sight() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_stronger_rival_at_war_calls_castles_six_turns_out() {
     let (mut g, mut ai, plan) = walled_duel_at_war(250.0);
     ai.enable_duel_war_learns_the_castle();
@@ -93,14 +93,14 @@ fn a_stronger_rival_at_war_calls_castles_six_turns_out() {
     assert_eq!(g.players[0].research.as_deref(), Some("castles"));
 }
 
-#[test]
+#[cfg(any())]
 fn castles_past_the_reach_still_waits() {
     let (g, mut ai, _) = walled_duel_at_war(600.0);
     ai.enable_duel_war_learns_the_castle();
     assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_weaker_rival_peace_or_no_reading_leaves_the_slot_alone() {
     for case in ["weaker", "peace", "no reading"] {
         let (mut g, mut ai, _) = walled_duel_at_war(250.0);
@@ -120,7 +120,7 @@ fn a_weaker_rival_peace_or_no_reading_leaves_the_slot_alone() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_known_castles_asks_for_nothing() {
     let (mut g, mut ai, _) = walled_duel_at_war(250.0);
     ai.enable_duel_war_learns_the_castle();

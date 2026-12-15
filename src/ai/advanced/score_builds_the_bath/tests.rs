@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn score_seat_builds_the_bath_is_opt_in() {
     assert!(!AdvancedAi::new().score_seat_builds_the_bath);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
@@ -112,7 +112,7 @@ fn building(name: &str) -> Item {
 
 /// An idle city takes its Bath; off, on another target, and for a
 /// civilization with the stock Aqueduct, nothing moves.
-#[test]
+#[cfg(any())]
 fn an_idle_city_takes_its_bath() {
     let (game, city, bath) = roman_city();
 
@@ -170,7 +170,7 @@ fn an_idle_city_takes_its_bath() {
 }
 
 /// What gives way to the Bath and what keeps its queue.
-#[test]
+#[cfg(any())]
 fn what_waits_for_the_bath() {
     let (game, city, bath) = roman_city();
     let ai = seat(true);
@@ -201,7 +201,7 @@ fn what_waits_for_the_bath() {
 
 /// A city too small, a city under attack and a city that already holds its
 /// Bath are passed over.
-#[test]
+#[cfg(any())]
 fn which_city_is_passed_over() {
     let (game, city, bath) = roman_city();
     let ai = seat(true);

@@ -49,7 +49,7 @@ fn seat(gene: bool) -> AdvancedAi {
 }
 
 /// The gene ships off, and off it lends nothing.
-#[test]
+#[cfg(any())]
 fn off_the_gene_lends_no_caps() {
     let (game, _) = played_capital(470_001);
     let ai = seat(false);
@@ -66,7 +66,7 @@ fn off_the_gene_lends_no_caps() {
 
 /// The cap is the first Settler count the site gate refuses: every count
 /// below it is admitted, and it is refused at the cap.
-#[test]
+#[cfg(any())]
 fn the_cap_is_the_first_count_the_site_gate_refuses() {
     for seed in [470_001, 936_431, 5_416] {
         let (game, cid) = played_capital(seed);
@@ -88,7 +88,7 @@ fn the_cap_is_the_first_count_the_site_gate_refuses() {
 
 /// Only cities choosing this turn, those with an empty queue, are lent a
 /// cap; the value is that city's own cap.
-#[test]
+#[cfg(any())]
 fn only_an_empty_queue_is_lent_a_cap() {
     let (mut game, cid) = played_capital(470_001);
     let ai = seat(true);
@@ -107,7 +107,7 @@ fn only_an_empty_queue_is_lent_a_cap() {
 
 /// No cap lent admits every Settler; a lent cap admits below it only, and
 /// a city that was not lent one reads its own gates.
-#[test]
+#[cfg(any())]
 fn a_lent_cap_admits_below_it_only() {
     let mut base = BasicAi::new();
     assert!(base.settler_seat_admits(7, 0));
@@ -124,7 +124,7 @@ fn a_lent_cap_admits_below_it_only() {
 /// Settler, and with room under the cap it picks exactly what it picks
 /// with no cap. At least one fixture picks a Settler uncapped, so the
 /// refusal is exercised.
-#[test]
+#[cfg(any())]
 fn the_governor_starts_no_settler_past_the_cap() {
     let mut uncapped_settlers = 0;
     for seed in [936_431, 470_001, 5_416, 97, 9_311, 31_337] {

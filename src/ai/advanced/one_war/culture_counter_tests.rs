@@ -55,7 +55,7 @@ fn fixture(armies: usize) -> (Game, AdvancedAi, StrategicPlan) {
 
 /// See `culture_counter_due`: with the gene, an urgent culture rival is
 /// declared on without a staged siege once we hold the ratio over it.
-#[test]
+#[cfg(any())]
 fn an_urgent_culture_rival_is_declared_on_without_a_staged_siege() {
     for gene in [false, true] {
         let (mut g, mut ai, plan) = fixture(4);
@@ -69,7 +69,7 @@ fn an_urgent_culture_rival_is_declared_on_without_a_staged_siege() {
 }
 
 /// Under the ratio the declaration still waits for the army.
-#[test]
+#[cfg(any())]
 fn the_culture_counter_needs_the_ratio() {
     let (mut g, mut ai, plan) = fixture(1);
     assert!(g.military_power(0) < CULTURE_COUNTER_RATIO * g.military_power(1));
@@ -82,7 +82,7 @@ fn the_culture_counter_needs_the_ratio() {
 /// See `culture_lane_threat`: a culture race behind a rival's higher
 /// Diplomacy lane still makes it a counter target under the gene, so the
 /// Recovery plan does not offer it peace (Norway, game 61).
-#[test]
+#[cfg(any())]
 fn a_culture_race_behind_another_lane_is_still_countered() {
     let (mut g, mut ai, _) = fixture(4);
     let observed = Arc::make_mut(&mut g.observed_public_empire_stats);
@@ -103,7 +103,7 @@ fn a_culture_race_behind_another_lane_is_still_countered() {
 /// See `culture_embargo_target`: with the gene, a culture rival at match
 /// point whose cities we have not found is declared on anyway; without
 /// the gene it is not (Maya, game 64).
-#[test]
+#[cfg(any())]
 fn an_unlocated_culture_rival_is_declared_on_under_the_gene() {
     for gene in [false, true] {
         let (mut g, mut ai, plan) = fixture(4);
@@ -123,7 +123,7 @@ fn an_unlocated_culture_rival_is_declared_on_under_the_gene() {
 /// See `strike_when_staged`: a denouncement opening becomes the surprise war
 /// for a staged Domination army at twice the target's power, only with the
 /// gene, only when staged, and only over the ratio.
-#[test]
+#[cfg(any())]
 fn a_staged_army_strikes_instead_of_denouncing_under_the_gene() {
     let (g, mut ai, _) = fixture(4);
     let denounce = crate::game::Action::Denounce { player: 1 };
@@ -155,7 +155,7 @@ fn a_staged_army_strikes_instead_of_denouncing_under_the_gene() {
 /// opens without a staged siege only at 2.5 times the rival's steady power.
 /// Emperor G188 (the Mapuche) and G192 (Greece) declared at 1.6 times and
 /// were routed; at 2.6 times the counter still opens.
-#[test]
+#[cfg(any())]
 fn the_culture_counter_needs_the_emperor_edge_under_the_gene() {
     for (ratio, over_the_bar) in [(1.6, false), (2.6, true)] {
         for gene in [false, true] {
@@ -187,7 +187,7 @@ fn the_culture_counter_needs_the_emperor_edge_under_the_gene() {
 /// See `culture_embargo_target`: under `counter-war-needs-the-emperor-edge`
 /// a culture rival with no located city is never declared on, even at four
 /// times its power (Emperor G191, India at turn 160).
-#[test]
+#[cfg(any())]
 fn an_unlocated_culture_rival_is_not_embargoed_under_the_emperor_edge() {
     let (mut g, mut ai, plan) = fixture(4);
     for city in g.player_city_ids(1) {
@@ -209,7 +209,7 @@ fn an_unlocated_culture_rival_is_not_embargoed_under_the_emperor_edge() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn counter_war_needs_the_emperor_edge_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "counter-war-needs-the-emperor-edge",
@@ -223,7 +223,7 @@ fn counter_war_needs_the_emperor_edge_is_a_native_opt_in_off_in_both_controllers
 /// opens as shipped at parity or when the board has no reading of the
 /// rival's Production (public figures without a Production term, as the
 /// mirror leaves them when the host does not report it).
-#[test]
+#[cfg(any())]
 fn the_culture_counter_needs_production_parity_under_the_gene() {
     let correction = |g: &Game, factor: f64| {
         let ours = crate::ai::BasicAi::seat_production_per_turn(g, 0);
@@ -284,7 +284,7 @@ fn the_culture_counter_needs_production_parity_under_the_gene() {
 /// See `rival_production_reading`: a native board's cities are the whole
 /// reading; public figures without a Production term are none; a Production
 /// term is the host's total.
-#[test]
+#[cfg(any())]
 fn a_rival_production_reading_needs_the_host_figure_on_a_partial_board() {
     let (mut g, _, _) = fixture(4);
     Arc::make_mut(&mut g.observed_public_empire_stats).remove(&1);

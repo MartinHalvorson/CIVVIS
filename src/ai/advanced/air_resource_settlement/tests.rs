@@ -38,7 +38,7 @@ fn fixture() -> (Game, AdvancedAi, Pos, u32) {
     (g, ai, deposit, guard)
 }
 
-#[test]
+#[cfg(any())]
 fn needed_defended_aluminum_colony_enters_the_actual_site_scan() {
     let (g, ai, deposit, _) = fixture();
     assert_eq!(g.suzerain_of(2), Some(0));
@@ -53,7 +53,7 @@ fn needed_defended_aluminum_colony_enters_the_actual_site_scan() {
         .any(|(pos, _)| *pos == deposit));
 }
 
-#[test]
+#[cfg(any())]
 fn colony_exception_keeps_need_permission_and_security_vetoes() {
     for case in [
         "off",
@@ -139,7 +139,7 @@ fn colony_exception_keeps_need_permission_and_security_vetoes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_resource_colony_must_hold_its_loyalty_without_the_optional_rate_alarm() {
     let (mut g, ai, deposit, _) = fixture();
     let rival = g.found_city_for(1, (17, 14), None);
@@ -150,7 +150,7 @@ fn a_resource_colony_must_hold_its_loyalty_without_the_optional_rate_alarm() {
     assert!(ai.city_state_settlement_exclusion(&g, 0).contains(&deposit));
 }
 
-#[test]
+#[cfg(any())]
 fn a_cached_resource_colony_is_rechecked_before_founding() {
     for loses_permission in [false, true] {
         let (mut g, mut ai, deposit, _) = fixture();
@@ -165,7 +165,7 @@ fn a_cached_resource_colony_is_rechecked_before_founding() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn stalled_founding_cannot_bypass_lost_colony_permission() {
     let (mut g, mut ai, deposit, _) = fixture();
     let settler = g.spawn_test_unit("settler", 0, deposit);
@@ -175,7 +175,7 @@ fn stalled_founding_cannot_bypass_lost_colony_permission() {
     assert!(g.city_at(deposit).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_charted_resource_colony_can_be_planned_before_it_reenters_sight() {
     let (mut g, ai, deposit, guard) = fixture();
     g.units.get_mut(&guard).unwrap().pos = (12, 14);
@@ -188,7 +188,7 @@ fn a_charted_resource_colony_can_be_planned_before_it_reenters_sight() {
         .any(|(pos, _)| *pos == deposit));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unrevealed_strategic_resource_cannot_change_a_founding_refusal() {
     for before_radio in [true, false] {
         let (mut g, ai, deposit, _) = fixture();

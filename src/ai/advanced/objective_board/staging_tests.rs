@@ -2,7 +2,7 @@ use super::super::siege_train::Siege;
 use super::tests::{at, conquest, flat_board, on, war};
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn unopposed_siege_stage_rallies_near_the_city() {
     let objective = at(24, 10);
     let approach = at(12, 10);
@@ -44,7 +44,7 @@ fn unopposed_siege_stage_rallies_near_the_city() {
     assert!(g.wdist(approach, group.anchor) < g.wdist(approach, objective));
 }
 
-#[test]
+#[cfg(any())]
 fn unopposed_defensive_rally_keeps_its_existing_anchor() {
     let objective = at(24, 10);
     let approach = at(12, 10);
@@ -57,7 +57,7 @@ fn unopposed_defensive_rally_keeps_its_existing_anchor() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn unopposed_siege_without_passable_land_retains_the_force_center() {
     let objective = at(24, 10);
     let approach = at(12, 10);

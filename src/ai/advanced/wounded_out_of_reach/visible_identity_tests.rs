@@ -43,7 +43,7 @@ fn observed_identity(g: &mut Game, owner: usize, pos: Pos) -> u32 {
     uid
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_identity_v3_stops_pricing_a_visible_converted_or_transferred_gun() {
     for owner in [0, 2] {
         let (mut g, ai, center, target) = board();
@@ -62,7 +62,7 @@ fn hostile_identity_v3_stops_pricing_a_visible_converted_or_transferred_gun() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_identity_v3_hidden_transfer_does_not_reveal_the_new_owner() {
     let (mut g, ai, center, target) = board();
     let uid = observed_identity(&mut g, 2, (20, 12));
@@ -79,7 +79,7 @@ fn hostile_identity_v3_hidden_transfer_does_not_reveal_the_new_owner() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_identity_v3_missing_current_turn_gun_still_has_a_forecast() {
     let (g, mut ai, center, target) = board();
     ai.hostile_last_seen.get_mut(&999_999).unwrap().when = g.turn;

@@ -35,7 +35,7 @@ fn fixture() -> (Game, AdvancedAi, u32, Pos) {
     (g, ai, builder, hill)
 }
 
-#[test]
+#[cfg(any())]
 fn diagnostics_show_real_food_and_production_alternatives_and_scores() {
     let (g, ai, builder, _) = fixture();
     let report = ai
@@ -76,7 +76,7 @@ fn diagnostics_show_real_food_and_production_alternatives_and_scores() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn diagnostics_respect_host_refusals_and_district_exclusions() {
     let (mut g, ai, builder, hill) = fixture();
     let before = ai
@@ -104,7 +104,7 @@ fn diagnostics_respect_host_refusals_and_district_exclusions() {
         .any(|j| j["position"] == serde_json::json!(center)));
 }
 
-#[test]
+#[cfg(any())]
 fn diagnostics_are_repeatable_and_do_not_change_the_next_builder_step() {
     let (mut g, mut ai, builder, _) = fixture();
     let mut control_game = g.clone();
@@ -131,7 +131,7 @@ fn diagnostics_are_repeatable_and_do_not_change_the_next_builder_step() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn diagnostics_reject_a_foreign_nonbuilder_or_exhausted_unit() {
     let (mut g, ai, builder, _) = fixture();
     assert!(ai

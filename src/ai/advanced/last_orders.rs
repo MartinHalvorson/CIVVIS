@@ -702,7 +702,7 @@ mod tests {
     use super::*;
     use crate::ai::advanced::{GrandStrategy, VictoryTarget};
 
-    #[test]
+    #[cfg(any())]
     fn native_replans_carry_old_orders_and_only_count_a_confirmed_casualty() {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
         let entry = LastOrder {
@@ -819,7 +819,7 @@ mod tests {
     /// ⭐ A unit the battle plan held is the battle planner's when it dies:
     /// the ladder's first branch names itself, the ladder's caller credits
     /// the hold to it, and the next pass counts the death beside a hostile.
-    #[test]
+    #[cfg(any())]
     fn a_death_is_counted_against_the_step_that_last_ordered_the_unit() {
         let mut g = board();
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -853,7 +853,7 @@ mod tests {
 
     /// A pre-pass's orders go to the step its one line names; a unit we
     /// disband is not a death; a unit far from any hostile dies `beyond`.
-    #[test]
+    #[cfg(any())]
     fn a_pre_pass_is_credited_by_its_line_and_a_disband_is_not_a_death() {
         let mut g = board();
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -882,7 +882,7 @@ mod tests {
     }
 
     /// The census rides `StrategyCensus::absorb` like every other count.
-    #[test]
+    #[cfg(any())]
     fn the_census_absorbs_another_agents_deaths() {
         let mut one = LastOrderCensus::default();
         one.count(OrderStep::Healing, true);

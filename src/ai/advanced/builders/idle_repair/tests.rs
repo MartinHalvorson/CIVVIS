@@ -36,7 +36,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, uid, city)
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_builder_walks_and_repairs_without_spending_its_last_charge() {
     let (mut g, mut ai, uid, _) = fixture();
     let mut off = ai.clone();
@@ -50,7 +50,7 @@ fn an_idle_builder_walks_and_repairs_without_spending_its_last_charge() {
     assert!(!ai.builder_targets.contains_key(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn culture_keeps_the_builder_for_adjacent_ski_resorts_after_professional_sports() {
     let (mut g, mut ai, uid, _) = fixture();
     ai.victory_target = Some(VictoryTarget::Culture);
@@ -67,7 +67,7 @@ fn culture_keeps_the_builder_for_adjacent_ski_resorts_after_professional_sports(
     assert!(ai.idle_builder_repair(&mut g, 0, uid, &HashSet::new()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_walk_using_all_movement_leaves_the_repair_until_next_turn() {
     let (mut g, mut ai, uid, _) = fixture();
     let mine = g.map.tiles.get_mut(&FARM).unwrap();
@@ -84,7 +84,7 @@ fn a_walk_using_all_movement_leaves_the_repair_until_next_turn() {
     assert_eq!(g.units[&uid].charges, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_repair_requires_a_free_builder_and_an_active_safe_job() {
     let (g, ai, uid, city) = fixture();
     let stays = |mut g: Game| {

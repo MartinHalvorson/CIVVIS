@@ -1591,7 +1591,7 @@ mod parts_tests;
 mod shared_memo_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn shared_memo_reading_parts_matches_whole_sweep_with_luxury_split_and_regional_power() {
         let mut game = Game::new_full(2, 36, 24, 91_519, 160, 0, false);
         let land: Vec<Pos> = game

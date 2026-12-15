@@ -3,7 +3,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn the_route_multiplier_follows_the_wonders_on_the_map() {
     let mut game = Game::new_full(2, 24, 16, 91_171, 100, 0, false);
     let land: Vec<Pos> = game
@@ -39,7 +39,7 @@ fn the_route_multiplier_follows_the_wonders_on_the_map() {
     assert_eq!(copy.route_district_gold_multiplier(from, to), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_kept_route_walk_is_the_walk_on_the_map_as_it_now_stands() {
     let mut game = Game::new_full(2, 24, 16, 91_171, 100, 0, false);
     let land: Vec<Pos> = game

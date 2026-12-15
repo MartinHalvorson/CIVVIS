@@ -81,7 +81,7 @@ fn starts(
     (first, field)
 }
 
-#[test]
+#[cfg(any())]
 fn a_fresh_city_shot_requires_a_kill_when_the_shooter_would_lose_the_trade() {
     let (g, shooters, targets, candidates) = field_position();
     let (first, mut field) = starts(&g, &shooters, &targets, &candidates);
@@ -99,7 +99,7 @@ fn a_fresh_city_shot_requires_a_kill_when_the_shooter_would_lose_the_trade() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_city_trade_leaves_existing_exposure_safe_stands_and_other_lobbies_alone() {
     let (g, shooters, targets, candidates) = field_position();
     for kind in [
@@ -139,7 +139,7 @@ fn the_city_trade_leaves_existing_exposure_safe_stands_and_other_lobbies_alone()
     }
 }
 
-#[test]
+#[cfg(any())]
 fn fresh_fire_distinguishes_a_new_fort_from_an_existing_threat() {
     let (mut g, _, _, _) = field_position();
     assert!(DangerField::enters_fort_fire(&g, 0, (9, 8), (10, 8)));

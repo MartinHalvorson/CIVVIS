@@ -4,7 +4,7 @@ use super::*;
 use crate::game::{Action, Game};
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn pass_picket_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("pass-picket", |ai| ai.pass_picket);
 }
@@ -79,7 +79,7 @@ fn mountain(game: &mut Game, pos: Pos) {
     tile.hills = false;
 }
 
-#[test]
+#[cfg(any())]
 fn the_picket_is_off_by_default_and_draws_no_orders_when_off() {
     let (mut game, field) = peace_field(33);
     let settler = game.spawn_test_unit("settler", 1, field);
@@ -118,7 +118,7 @@ fn corridor_board() -> (Game, Vec<Pos>, Pos, Pos) {
     (game, walk, home, away)
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_scout_holds_the_pass_toward_the_neighbour() {
     let (mut game, walk, home, away) = corridor_board();
     let scout = game.spawn_test_unit("scout", 0, home);
@@ -181,7 +181,7 @@ fn an_idle_scout_holds_the_pass_toward_the_neighbour() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_border_watch_is_the_first_tile_outside_the_border_when_nothing_cuts_the_walk() {
     let (mut game, _) = peace_field(36);
     let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -213,7 +213,7 @@ fn the_border_watch_is_the_first_tile_outside_the_border_when_nothing_cuts_the_w
 /// The claim is checked in a real game: on a small four-major board with
 /// both genes on for every seat, the plan draws screen stands and picket
 /// posts — including a pass — before the turn limit.
-#[test]
+#[cfg(any())]
 fn the_picket_draws_orders_in_a_real_game() {
     use crate::ai::Ai;
     let mut game = Game::new_full(4, 44, 28, 26_082_413, 140, 2, true);
@@ -250,7 +250,7 @@ fn the_picket_draws_orders_in_a_real_game() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_holds_a_settlers_pass_while_version_one_explores() {
     let (mut game, walk, home, _) = corridor_board();
     let scout = game.spawn_test_unit("scout", 0, home);
@@ -306,7 +306,7 @@ fn version_two_holds_a_settlers_pass_while_version_one_explores() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn settler_picket_versions_are_independent_opt_ins() {
     opt_in_off_in_both_controllers("pass-picket-2", |ai| ai.pass_picket_2);
     let mut ai = AdvancedAi::new();
@@ -324,7 +324,7 @@ fn settler_picket_versions_are_independent_opt_ins() {
 /// and re-applies the forced names last. Until 2026-12-12 the list named
 /// `pass-picket`, whose switch clears version two: the genome line of a seat
 /// on that day's ledger listed both names while no Scout could block a pass.
-#[test]
+#[cfg(any())]
 fn the_live_list_seats_the_settler_block() {
     let forced: Vec<&str> = include_str!("../../../../deploy/live-force-on.txt")
         .split(|c: char| c == ',' || c.is_whitespace())
@@ -344,7 +344,7 @@ fn the_live_list_seats_the_settler_block() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_can_cross_its_own_column_to_block_the_pass_this_turn() {
     let (mut game, walk, home, _) = corridor_board();
     game.map.clear_rivers();

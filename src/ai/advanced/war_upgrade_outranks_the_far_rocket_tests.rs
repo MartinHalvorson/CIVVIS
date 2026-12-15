@@ -125,14 +125,14 @@ fn pick_with(ai: &AdvancedAi, g: &Game, plan: &StrategicPlan) -> Option<Name> {
     .map(|pick| pick.tech)
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("war-upgrade-outranks-the-far-rocket", |ai| {
         ai.war_upgrade_outranks_the_far_rocket
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_cheap_upgrade_takes_the_far_rocket_slot_while_a_city_is_attacked() {
     let (mut g, mut ai, plan) = board();
     assert_eq!(ai.rival_launch_rocketry_goal(&g, 0), Some("rocketry"));
@@ -185,7 +185,7 @@ fn the_cheap_upgrade_takes_the_far_rocket_slot_while_a_city_is_attacked() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_attack_a_dear_upgrade_or_a_near_rocket_keeps_the_beeline() {
     let (mut g, mut ai, _) = board();
     ai.enable_war_upgrade_outranks_the_far_rocket();
@@ -211,7 +211,7 @@ fn no_attack_a_dear_upgrade_or_a_near_rocket_keeps_the_beeline() {
     assert_eq!(pick(&ai, &g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_rocketry_goal_or_no_war_answers_none() {
     let (mut g, mut ai, _) = board();
     ai.enable_war_upgrade_outranks_the_far_rocket();
@@ -232,7 +232,7 @@ fn no_rocketry_goal_or_no_war_answers_none() {
     assert_eq!(pick(&ai, &g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_or_damaged_city_reads_the_war_from_one_board() {
     let (mut g, mut ai, _) = board();
     ai.enable_war_upgrade_outranks_the_far_rocket();

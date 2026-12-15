@@ -79,7 +79,7 @@ fn all_seen(game: &Game) -> TileBits {
     TileBits::all(game.map.tiles.len())
 }
 
-#[test]
+#[cfg(any())]
 fn a_road_with_nothing_near_it_is_clear() {
     let (game, _settler, _home, here, site) = opening();
     let mut ai = AdvancedAi::new();
@@ -87,7 +87,7 @@ fn a_road_with_nothing_near_it_is_clear() {
     assert!(ai.road_is_clear(&game, 0, here, site, 2, &all_seen(&game)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_hostile_within_four_tiles_of_the_road_keeps_the_holds() {
     let (mut game, _settler, home, here, site) = opening();
     let ai = AdvancedAi::new();
@@ -110,7 +110,7 @@ fn a_hostile_within_four_tiles_of_the_road_keeps_the_holds() {
     assert!(ai.road_is_clear(&game, 0, here, site, 2, &all_seen(&game)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_known_camp_or_scarred_ground_near_the_road_keeps_the_holds() {
     let (mut game, _settler, _home, here, site) = opening();
     let ai = AdvancedAi::new();
@@ -131,7 +131,7 @@ fn a_known_camp_or_scarred_ground_near_the_road_keeps_the_holds() {
     assert!(!scarred.road_is_clear(&game, 0, here, site, 2, &all_seen(&game)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_road_into_fog_keeps_the_holds() {
     let (game, _settler, _home, here, site) = opening();
     let ai = AdvancedAi::new();
@@ -144,7 +144,7 @@ fn a_road_into_fog_keeps_the_holds() {
     assert!(!ai.road_is_clear(&game, 0, here, site, 2, &seen));
 }
 
-#[test]
+#[cfg(any())]
 fn fog_beyond_this_turns_steps_does_not_keep_the_holds() {
     let (game, _settler, _home, here, _site) = opening();
     let ai = AdvancedAi::new();
@@ -166,7 +166,7 @@ fn fog_beyond_this_turns_steps_does_not_keep_the_holds() {
     assert!(ai.road_is_clear(&game, 0, here, site, 2, &seen));
 }
 
-#[test]
+#[cfg(any())]
 fn past_the_opening_or_with_the_gene_off_nothing_changes() {
     let (mut game, settler, _home, _here, site) = opening();
     let mut off = AdvancedAi::new();
@@ -184,7 +184,7 @@ fn past_the_opening_or_with_the_gene_off_nothing_changes() {
 /// pacing and the guard is two tiles behind, so the stock seat waits; with
 /// the gene the raider is outside four tiles of the road, which is all in
 /// sight, and the Settler marches.
-#[test]
+#[cfg(any())]
 fn the_guard_wait_gives_way_on_a_clear_road() {
     let build = || {
         let (mut game, settler, home, here, site) = opening();

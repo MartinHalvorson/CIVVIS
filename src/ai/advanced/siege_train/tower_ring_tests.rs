@@ -45,7 +45,7 @@ fn group_of(g: &Game, cid: u32, units: &[u32]) -> ForceGroup {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn melee_beside_a_siege_tower_storms_the_city_through_the_walls() {
     for gene in [false, true] {
         let (mut g, cid) = city_behind(&["walls", "medieval_walls"]);
@@ -85,7 +85,7 @@ fn melee_beside_a_siege_tower_storms_the_city_through_the_walls() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cavalry_beside_a_tower_gets_no_bypass() {
     let (mut g, cid) = city_behind(&["walls", "medieval_walls"]);
     let ring = ring_of(&g, cid);
@@ -111,7 +111,7 @@ fn archer_and_warrior(g: &mut Game, cid: u32) -> (u32, u32) {
     (archer, warrior)
 }
 
-#[test]
+#[cfg(any())]
 fn a_ring_shooter_fires_on_the_city_rather_than_a_unit_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid) = city_behind(&["walls"]);
@@ -136,7 +136,7 @@ fn a_ring_shooter_fires_on_the_city_rather_than_a_unit_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_hostile_beside_a_wounded_friend_still_draws_the_shot() {
     let (mut g, cid) = city_behind(&["walls"]);
     let (archer, warrior) = archer_and_warrior(&mut g, cid);

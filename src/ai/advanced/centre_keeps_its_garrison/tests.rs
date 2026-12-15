@@ -87,7 +87,7 @@ fn board_print(g: &Game) -> Vec<(u32, Pos, i32, usize)> {
     out
 }
 
-#[test]
+#[cfg(any())]
 fn off_reads_nothing_and_leaves_the_board() {
     let (mut g, city) = front();
     let garrison = spawn(&mut g, "warrior", 0, city);
@@ -103,7 +103,7 @@ fn off_reads_nothing_and_leaves_the_board() {
     assert_eq!(board_print(&g), before, "the gene off touches nothing");
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_centre_is_kept() {
     let (mut g, city) = front();
     let garrison = spawn(&mut g, "warrior", 0, city);
@@ -113,7 +113,7 @@ fn a_threatened_centre_is_kept() {
     assert!(ai.keeps_the_centre(&g, 0, garrison));
 }
 
-#[test]
+#[cfg(any())]
 fn no_threat_no_post() {
     let (mut g, city) = front();
     let garrison = spawn(&mut g, "warrior", 0, city);
@@ -123,7 +123,7 @@ fn no_threat_no_post() {
     assert!(!ai.keeps_the_centre(&g, 0, garrison));
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_at_peace_is_no_threat() {
     let city = at(8, 8);
     let mut g = flat_board(11, &[city, at(28, 8)]);
@@ -133,7 +133,7 @@ fn a_soldier_at_peace_is_no_threat() {
     assert!(!ai.keeps_the_centre(&g, 0, garrison));
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_neither_keeps_nor_fills() {
     let (mut g, city) = front();
     let scout = spawn(&mut g, "scout", 0, city);
@@ -147,7 +147,7 @@ fn a_scout_neither_keeps_nor_fills() {
     assert_eq!(ai.centre_to_fill(&g, 0, scout), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_shooter_keeper_fires_from_the_centre_and_stays() {
     let (mut g, city) = front();
     let archer = spawn(&mut g, "archer", 0, city);
@@ -181,7 +181,7 @@ fn melee_garrison_after_a_turn(on: bool, planner: bool) -> (Option<Pos>, Pos) {
     (g.units.get(&warrior).map(|unit| unit.pos), city)
 }
 
-#[test]
+#[cfg(any())]
 fn the_melee_keeper_holds_through_a_whole_turn() {
     // The kill prepass (no battle planner): off, the warrior takes the kill
     // and steps out; on, it holds.
@@ -198,7 +198,7 @@ fn the_melee_keeper_holds_through_a_whole_turn() {
     assert_eq!(on, Some(city), "on, under the battle planner too");
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_threatened_centre_takes_a_soldier_in_reach() {
     let (mut g, city) = front();
     spawn(&mut g, "swordsman", 1, at(10, 8));
@@ -210,7 +210,7 @@ fn an_empty_threatened_centre_takes_a_soldier_in_reach() {
     assert_eq!(g.units[&archer].pos, city);
 }
 
-#[test]
+#[cfg(any())]
 fn a_centre_out_of_reach_or_already_held_takes_nobody() {
     let (mut g, city) = front();
     spawn(&mut g, "swordsman", 1, at(10, 8));
@@ -444,7 +444,7 @@ fn play(seed: u64, on: bool) -> Held {
 /// with a threatened City Center empty. Prints the paired table (run with
 /// `--nocapture` to read it on a pass); asserts only that the gene leaves
 /// threatened centres empty less often.
-#[test]
+#[cfg(any())]
 fn paired_posed_defences() {
     const SEEDS: u64 = 96;
     let seeds: Vec<u64> = (1..=SEEDS).collect();

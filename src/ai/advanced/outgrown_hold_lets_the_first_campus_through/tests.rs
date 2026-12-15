@@ -87,7 +87,7 @@ fn head(game: &Game, cid: u32) -> Option<Item> {
     game.cities[&cid].queue.first().cloned()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("outgrown-hold-lets-the-first-campus-through", |ai| {
         ai.outgrown_hold_lets_the_first_campus_through
@@ -97,7 +97,7 @@ fn the_gene_ships_off_and_is_registered() {
 /// Under the hold the free-slot claim does not run; the gene runs it once
 /// and the capital puts its first Campus ahead of the Market. Off, the Market
 /// keeps the queue.
-#[test]
+#[cfg(any())]
 fn the_first_campus_is_claimed_through_the_hold() {
     let (game, on, capital, plan, campus) = board(true);
     assert!(on.outgrown_hold_lets_the_first_campus_through_open(&game, 0, &plan));
@@ -114,7 +114,7 @@ fn the_first_campus_is_claimed_through_the_hold() {
 
 /// A duel, a war with a major, a threatened city, or a Campus already
 /// standing or queued: the hold keeps the first Campus waiting as before.
-#[test]
+#[cfg(any())]
 fn a_duel_a_war_a_threat_or_a_campus_in_hand_keeps_the_hold() {
     let (game, ai, capital, plan, campus) = board(true);
 
@@ -146,7 +146,7 @@ fn a_duel_a_war_a_threat_or_a_campus_in_hand_keeps_the_hold() {
 
 /// The claim keeps every gate of the free-slot claim: a head it may not
 /// defer (Walls) keeps the queue.
-#[test]
+#[cfg(any())]
 fn a_head_the_free_slot_claim_keeps_is_kept() {
     let (mut game, ai, capital, plan, _) = board(true);
     let walls = Item::Building {

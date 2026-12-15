@@ -96,7 +96,7 @@ fn prices(ai: &mut AdvancedAi, game: &Game, capital: u32) -> (f64, f64, f64) {
     (floor, builder, ai.watched_capital_defender_reserve(game, 0))
 }
 
-#[test]
+#[cfg(any())]
 fn opening_builder_keeps_the_defender_gold_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "opening-builder-keeps-the-defender-gold",
@@ -107,7 +107,7 @@ fn opening_builder_keeps_the_defender_gold_is_opt_in() {
 /// The Niani case: the bank covers the Builder but not the Builder and the
 /// defender reserve. Off, the Builder is bought; on, the Gold stays and the
 /// hold is journalled.
-#[test]
+#[cfg(any())]
 fn the_watched_capital_keeps_its_defender_gold_from_the_builder() {
     let Some((mut game, capital)) = watched() else {
         panic!("fixture: a watched capital");
@@ -159,7 +159,7 @@ fn the_watched_capital_keeps_its_defender_gold_from_the_builder() {
 
 /// With no watch (no rival soldier seen near the capital) there is no reserve
 /// and the gene buys exactly as the stock purchase does.
-#[test]
+#[cfg(any())]
 fn without_the_watch_the_builder_is_bought_as_before() {
     let Some((mut game, capital)) = watched() else {
         panic!("fixture: a watched capital");

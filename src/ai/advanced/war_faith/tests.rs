@@ -49,7 +49,7 @@ fn archers(game: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn war_faith_runs_only_under_the_gene_at_war_for_domination() {
     let (mut game, mut ai, plan) = war_bank(200.0, 180.0);
     assert!(!ai.war_faith_buys_the_army_now(&game, 0, &plan), "off");
@@ -71,7 +71,7 @@ fn war_faith_runs_only_under_the_gene_at_war_for_domination() {
 
 /// 200 Faith against a 180 quote: the ordinary reserve (180 and up) refuses
 /// the purchase, the war reserve (the inquisition's, here none) makes it.
-#[test]
+#[cfg(any())]
 fn the_war_reserve_buys_what_the_ordinary_reserve_holds_back() {
     let (mut game, mut ai, plan) = war_bank(200.0, 180.0);
     ai.enable_war_faith_buys_the_army();

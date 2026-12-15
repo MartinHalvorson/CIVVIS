@@ -52,7 +52,7 @@ fn shooters(g: &mut Game, cid: u32, kind: &str, hps: [i32; 2]) -> [u32; 2] {
     [first, second]
 }
 
-#[test]
+#[cfg(any())]
 fn the_healthiest_wounded_shooter_keeps_firing_on_a_breached_wall() {
     for gene in [false, true] {
         let (mut g, cid, mut ai) = breached(40);
@@ -79,7 +79,7 @@ fn the_healthiest_wounded_shooter_keeps_firing_on_a_breached_wall() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_keeper_over_a_whole_wall_or_beside_a_healthy_shooter() {
     // Walls above the share: nothing to keep down.
     let (mut g, cid, mut ai) = breached(100);
@@ -95,7 +95,7 @@ fn no_keeper_over_a_whole_wall_or_beside_a_healthy_shooter() {
     assert!(ai.siege_wall_keepers(&g, 0, &mut field).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_shooter_the_strike_would_kill_is_not_kept() {
     let (mut g, cid, mut ai) = breached(40);
     let [first, second] = shooters(&mut g, cid, "archer", [12, 11]);

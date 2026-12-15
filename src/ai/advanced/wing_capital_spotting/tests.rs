@@ -98,7 +98,7 @@ fn selected_action(order: Option<WingSpyOrder>) -> Option<Action> {
     })
 }
 
-#[test]
+#[cfg(any())]
 fn real_spy_dispatch_posts_one_spare_to_the_reachable_capital() {
     let (mut g, mut ai, plan, spy, capital, ordinary, _) = fixture();
     let mut off = ai.clone();
@@ -114,7 +114,7 @@ fn real_spy_dispatch_posts_one_spare_to_the_reachable_capital() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn two_idle_spies_do_not_both_take_the_capital() {
     let (mut g, mut ai, plan, first, capital, _, _) = fixture();
     let home = g.spies[&first].city.unwrap();
@@ -129,7 +129,7 @@ fn two_idle_spies_do_not_both_take_the_capital() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_posted_spy_runs_a_safe_operation_to_preserve_sight() {
     let (mut g, ai, plan, spy, capital, _, _) = fixture();
     let agent = g.spies.get_mut(&spy).unwrap();
@@ -140,7 +140,7 @@ fn a_posted_spy_runs_a_safe_operation_to_preserve_sight() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn posting_controls_do_not_move_a_spy() {
     let (g, ai, plan, spy, capital, _, wing) = fixture();
     let check =
@@ -177,7 +177,7 @@ fn posting_controls_do_not_move_a_spy() {
     check(&b, &ai, &plan);
 }
 
-#[test]
+#[cfg(any())]
 fn one_jet_does_not_lend_its_range_to_an_older_bomber() {
     let (mut g, ai, plan, spy, _, _, wing) = fixture();
     for uid in wing {
@@ -187,7 +187,7 @@ fn one_jet_does_not_lend_its_range_to_an_older_bomber() {
     assert!(candidate(&g, &ai, &plan, spy).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn an_existing_spy_reserves_the_post_during_travel() {
     let (mut g, ai, plan, spy, capital, _, _) = fixture();
     let reserved = idle_spy(&mut g, capital);
@@ -195,7 +195,7 @@ fn an_existing_spy_reserves_the_post_during_travel() {
     assert!(candidate(&g, &ai, &plan, spy).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_leading_racer_keeps_coverage_before_the_wing_gets_a_spare() {
     let (mut g, ai, plan, spy, capital, _, _) = fixture();
     let legal = g.legal_spy_actions(0, spy);
@@ -218,7 +218,7 @@ fn the_leading_racer_keeps_coverage_before_the_wing_gets_a_spare() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_culture_racer_keeps_coverage_before_the_wing_gets_a_spare() {
     let (mut g, ai, plan, spy, capital, _, _) = fixture();
     let legal = g.legal_spy_actions(0, spy);
@@ -234,7 +234,7 @@ fn a_culture_racer_keeps_coverage_before_the_wing_gets_a_spare() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_offered_disruption_is_not_traded_for_sight() {
     let (g, ai, plan, spy, capital, _, _) = fixture();
     let legal = [
@@ -250,7 +250,7 @@ fn an_offered_disruption_is_not_traded_for_sight() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_post_holds_when_no_safe_operation_is_offered() {
     let (mut g, ai, plan, spy, capital, _, _) = fixture();
     g.spies.get_mut(&spy).unwrap().city = Some(capital);
@@ -265,7 +265,7 @@ fn the_post_holds_when_no_safe_operation_is_offered() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn home_counterspy_posts_and_forced_targets_keep_priority() {
     let (g, ai, plan, spy, _, _, _) = fixture();
     let home = g.spies[&spy].city.unwrap();

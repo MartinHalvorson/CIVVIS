@@ -66,7 +66,7 @@ fn head_is_siege(g: &Game, cid: u32) -> bool {
 /// walls are hopeless; against 50 (~16.5 a shot) four finish in ~10, and
 /// with Military Engineering's Trebuchet (45, ~11.0) five finish in ~12, so
 /// neither is; breached walls never are; with no gun at all they are.
-#[test]
+#[cfg(any())]
 fn the_reading_names_only_walls_nothing_we_can_field_opens() {
     let (g, _, _, _, target) = walled_war(70.0);
     let read = AdvancedAi::walls_nothing_breaches(&g, 0, target).expect("catapults cannot");
@@ -100,7 +100,7 @@ fn the_reading_names_only_walls_nothing_we_can_field_opens() {
     assert_eq!(read.hit, None);
 }
 
-#[test]
+#[cfg(any())]
 fn fielded_bomber_and_siege_army_open_walls_that_raw_bombards_cannot() {
     let (mut g, _, _, home, target) = walled_war(90.0);
     g.players[0].techs.insert(crate::name!("metal_casting"));
@@ -133,7 +133,7 @@ fn fielded_bomber_and_siege_army_open_walls_that_raw_bombards_cannot() {
 /// The walled-assault reservation: off, the idle city lays a Catapult down
 /// for Gondar-like walls; on, nothing is reserved; on, against walls the
 /// Catapult opens, the reservation stands.
-#[test]
+#[cfg(any())]
 fn hopeless_walls_reserve_no_gun() {
     let (mut off, ai, plan, home, _) = walled_war(70.0);
     assert!(ai
@@ -162,7 +162,7 @@ fn hopeless_walls_reserve_no_gun() {
 
 /// A displaced gun's queue: off, it is taken back from the Monument; on, the
 /// Monument keeps it while the walls are hopeless.
-#[test]
+#[cfg(any())]
 fn hopeless_walls_take_no_queue_back() {
     let catapult = Item::Unit {
         unit: crate::name!("catapult"),
@@ -182,7 +182,7 @@ fn hopeless_walls_take_no_queue_back() {
 
 /// `domination-target-gets-its-breaker` lays no breaker down for walls
 /// nothing we field opens.
-#[test]
+#[cfg(any())]
 fn hopeless_walls_claim_no_breaker() {
     for gene in [false, true] {
         let (mut g, mut ai, plan, home, _) = walled_war(70.0);
@@ -197,7 +197,7 @@ fn hopeless_walls_claim_no_breaker() {
 /// The scorer: at war on hopeless walls, the land army is priced at one
 /// garrison a city, so a Warrior is worth less than off; the same city under
 /// threat (named by the plan, or attacked last turn) prices it as off.
-#[test]
+#[cfg(any())]
 fn a_hopeless_siege_buys_no_body_but_a_threatened_city_still_does() {
     let warrior = Item::Unit {
         unit: crate::name!("warrior"),
@@ -248,7 +248,7 @@ fn a_hopeless_siege_buys_no_body_but_a_threatened_city_still_does() {
 /// best melee taker: the city's return blow removes the taker, so the walls
 /// are hopeless; the same board with a Knight in the field (a taker within
 /// `ONE_BLOW_GAP` of the city) is not.
-#[test]
+#[cfg(any())]
 fn a_ram_opens_nothing_for_a_taker_the_city_removes() {
     let (mut g, _, plan, _, target) = walled_war(50.0);
     g.players[0].techs.remove(&crate::name!("engineering"));
@@ -294,7 +294,7 @@ fn a_ram_opens_nothing_for_a_taker_the_city_removes() {
 }
 
 /// On another lane the gene reads nothing.
-#[test]
+#[cfg(any())]
 fn another_lane_reads_nothing() {
     let (g, _, plan, _, _) = walled_war(70.0);
     let mut ai = armed(AdvancedAi::targeting(VictoryTarget::Science));

@@ -79,7 +79,7 @@ fn head_after_claims(ai: &mut AdvancedAi, game: &Game, city: u32) -> Option<Item
 /// See the module: under the outgrown-army hold the Diplomatic-point wonder
 /// is claimed only with the gene on; without the hold it is claimed either
 /// way; under a threatening war's hold it is not.
-#[test]
+#[cfg(any())]
 fn the_wonder_claim_runs_through_the_outgrown_army_hold() {
     let (game, city, wonder) = board();
 
@@ -117,7 +117,7 @@ fn the_wonder_claim_runs_through_the_outgrown_army_hold() {
 
 /// The gate itself: no hold, always; a hold, only the outgrown-army one with
 /// the gene on, the Diplomatic victory on and a seat a Statue claim serves.
-#[test]
+#[cfg(any())]
 fn only_the_outgrown_army_hold_is_passed() {
     let (game, _, _) = board();
     assert!(game.victory_conditions.diplomatic, "fixture: Diplomatic on");

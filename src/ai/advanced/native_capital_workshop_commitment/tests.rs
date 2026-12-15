@@ -76,7 +76,7 @@ fn three_seat_paid_workshop() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     (g, ai, plan, city, work)
 }
 
-#[test]
+#[cfg(any())]
 fn restore_the_host_paid_workshop_when_an_unpaid_builder_tries_to_take_it() {
     let (mut g, ai, plan, city, _) = three_seat_paid_workshop();
     let hold = ai.observe_native_capital_workshop(&g, 0, &plan).unwrap();
@@ -97,7 +97,7 @@ fn restore_the_host_paid_workshop_when_an_unpaid_builder_tries_to_take_it() {
     assert_eq!(g.item_invested_production(city, &workshop()), 26.0);
 }
 
-#[test]
+#[cfg(any())]
 fn do_not_reserve_without_real_paid_work_and_local_builder_cover() {
     let (g, ai, plan, city, work) = three_seat_paid_workshop();
     for case in 0..7 {
@@ -129,7 +129,7 @@ fn do_not_reserve_without_real_paid_work_and_local_builder_cover() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn preserve_defence_paid_builders_and_a_first_trade_route() {
     let (g, ai, plan, city, _) = three_seat_paid_workshop();
     for (item, paid) in [

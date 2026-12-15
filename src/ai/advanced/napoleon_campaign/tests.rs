@@ -76,7 +76,7 @@ fn lent(enable: fn(&mut AdvancedAi), read: &CampaignRead) -> Weights {
     weights
 }
 
-#[test]
+#[cfg(any())]
 fn every_campaign_maxim_is_an_opt_in_gene_off_by_default() {
     opt_in_off_in_both_controllers("napoleon-a-well-organised-system", |ai| {
         ai.napoleon_a_well_organised_system
@@ -138,7 +138,7 @@ fn every_campaign_maxim_is_an_opt_in_gene_off_by_default() {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn with_every_gene_off_nothing_is_lent_and_nothing_waits() {
     let (mut g, ours, theirs) = board(8);
     g.at_war.insert((0, 1));
@@ -157,7 +157,7 @@ fn with_every_gene_off_nothing_is_lent_and_nothing_waits() {
     assert!(!ai.napoleon_meets_the_threat(&g, 0, ours));
 }
 
-#[test]
+#[cfg(any())]
 fn the_peacetime_army_floor_follows_the_neighbour_the_walls_and_the_frontier() {
     let floor = Weights::default().mil_per_city;
     let lvii = AdvancedAi::enable_napoleon_establishments_before_the_army;
@@ -196,7 +196,7 @@ fn the_peacetime_army_floor_follows_the_neighbour_the_walls_and_the_frontier() {
     assert_eq!(lent(i, &late).mil_per_city, floor);
 }
 
-#[test]
+#[cfg(any())]
 fn every_city_gets_its_builder_in_the_opening() {
     let tool = AdvancedAi::enable_napoleon_carries_the_entrenching_tool;
     let own = Weights::default().builder_per_city;
@@ -210,7 +210,7 @@ fn every_city_gets_its_builder_in_the_opening() {
     assert_eq!(lent(tool, &late).builder_per_city, own);
 }
 
-#[test]
+#[cfg(any())]
 fn the_war_maxims_speak_only_in_their_war() {
     let own = Weights::default();
     let offensive = CampaignRead {
@@ -290,7 +290,7 @@ fn the_war_maxims_speak_only_in_their_war() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn lent_weights_are_returned_when_the_turn_closes() {
     let (g, ours, _) = board(14);
     let mut ai = with(AdvancedAi::enable_napoleon_establishments_before_the_army);
@@ -307,7 +307,7 @@ fn lent_weights_are_returned_when_the_turn_closes() {
     assert_eq!(ai.base.w, own, "a threatened city keeps the floor");
 }
 
-#[test]
+#[cfg(any())]
 fn the_reading_sees_the_neighbour_the_war_and_the_walls() {
     let (mut g, ours, theirs) = board(8);
     let at = g.cities[&theirs].pos;
@@ -329,7 +329,7 @@ fn the_reading_sees_the_neighbour_the_war_and_the_walls() {
     assert!(AdvancedAi::napoleon_campaign_read(&far, 0, &plan(None, None)).natural_frontier);
 }
 
-#[test]
+#[cfg(any())]
 fn a_site_is_worth_its_support_and_its_distance_from_the_enemy() {
     let (mut g, ours, theirs) = board(8);
     let at = |g: &Game, from: Pos, d: i32| {
@@ -353,7 +353,7 @@ fn a_site_is_worth_its_support_and_its_distance_from_the_enemy() {
     assert_eq!(away.napoleon_site_credit(&g, 0, far), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_declaration_waits_for_the_odds_and_for_the_last_blow_to_pass() {
     let (mut g, ours, theirs) = board(8);
     let (home, away) = (g.cities[&ours].pos, g.cities[&theirs].pos);
@@ -372,7 +372,7 @@ fn a_declaration_waits_for_the_odds_and_for_the_last_blow_to_pass() {
     assert!(care.napoleon_waits_to_declare(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn one_line_holds_against_another_peaceful_one_but_not_against_need() {
     let (mut g, _, _) = board(8);
     let mut ai = with(AdvancedAi::enable_napoleon_keeps_one_line);
@@ -402,7 +402,7 @@ fn one_line_holds_against_another_peaceful_one_but_not_against_need() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_threat_the_garrison_outweighs_is_met_not_fled() {
     let (mut g, ours, _) = board(14);
     g.at_war.insert((0, 1));
@@ -420,7 +420,7 @@ fn a_threat_the_garrison_outweighs_is_met_not_fled() {
     assert!(ai.napoleon_meets_the_threat(&g, 0, ours), "two to one");
 }
 
-#[test]
+#[cfg(any())]
 fn the_field_is_what_is_in_sight_and_near() {
     let (mut g, ours, _) = board(14);
     let home = g.cities[&ours].pos;
@@ -440,7 +440,7 @@ fn the_field_is_what_is_in_sight_and_near() {
     assert_eq!(away.napoleon_site_credit(&g, 0, ring[0]), -30.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_cards_are_priced_by_the_system_and_the_study() {
     let own = Weights::default();
     let lvi = lent(

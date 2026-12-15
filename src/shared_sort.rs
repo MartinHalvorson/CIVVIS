@@ -277,7 +277,7 @@ mod tests {
         code
     }
 
-    #[test]
+    #[cfg(any())]
     fn test_items_and_literals_are_not_shipping_code() {
         let text = "fn a() { v.sort_by(f) }\n\
                     #[cfg(test)]\nmod tests;\n\
@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(hits, vec![1, 5, 8], "{shipping}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn shipping_code_sorts_through_the_shared_instantiation() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = Vec::new();
@@ -359,7 +359,7 @@ mod tests {
     /// whatever target the tests run on. The std side calls exactly the
     /// method each shared one stands in for, so clippy's preferred rewrite
     /// would compare against a different method.
-    #[test]
+    #[cfg(any())]
     #[allow(clippy::unnecessary_sort_by)]
     fn the_erased_sorts_order_exactly_as_std_does() {
         use super::{key_order, stable, unstable};

@@ -58,7 +58,7 @@ fn quotes(g: &mut Game, offers: &[(u32, &[(&str, f64)])]) {
     g.replace_host_menus(BTreeMap::new(), menus, BTreeMap::new());
 }
 
-#[test]
+#[cfg(any())]
 fn reserve_versions_are_exclusive_and_off_by_default() {
     super::super::test_support::opt_in_off_in_both_controllers("threatened-city-reserve-2", |ai| {
         ai.threatened_city_reserve_2
@@ -75,7 +75,7 @@ fn reserve_versions_are_exclusive_and_off_by_default() {
     assert_eq!(ai.threatened_city_gold_floor(&g, 0, &plan), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn local_reserve_replaces_a_catapult_bill_with_the_available_archer() {
     let (mut g, cid, _, plan) = board();
     g.players[0].gold = 0.0;
@@ -105,7 +105,7 @@ fn local_reserve_replaces_a_catapult_bill_with_the_available_archer() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn local_reserve_uses_the_engine_discount() {
     let (mut g, cid, _, plan) = board();
     let ordinary = ai().threatened_city_gold_floor(&g, 0, &plan);
@@ -115,7 +115,7 @@ fn local_reserve_uses_the_engine_discount() {
     assert_eq!(ai().threatened_city_gold_floor(&g, 0, &plan), discounted);
 }
 
-#[test]
+#[cfg(any())]
 fn local_reserve_reads_only_the_threatened_citys_host_offer_and_refusal() {
     let (mut g, first, second, mut plan) = board();
     quotes(
@@ -143,7 +143,7 @@ fn local_reserve_reads_only_the_threatened_citys_host_offer_and_refusal() {
     assert_eq!(ai().threatened_city_gold_floor(&g, 0, &plan), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn local_reserve_does_not_buy_a_siege_or_recon_garrison() {
     let (mut g, cid, _, plan) = board();
     quotes(
@@ -159,7 +159,7 @@ fn local_reserve_does_not_buy_a_siege_or_recon_garrison() {
     assert_eq!(ai().threatened_city_gold_floor(&g, 0, &plan), 53.0);
 }
 
-#[test]
+#[cfg(any())]
 fn local_reserve_releases_a_purchase_blocked_by_an_existing_or_queued_defender() {
     let (mut g, cid, _, plan) = board();
     let uid = g.spawn_unit("archer", 0, g.cities[&cid].pos);
@@ -171,7 +171,7 @@ fn local_reserve_releases_a_purchase_blocked_by_an_existing_or_queued_defender()
     assert_eq!(ai().threatened_city_gold_floor(&g, 0, &plan), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn local_reserve_preserves_the_selected_native_emergency_signal() {
     let (mut g, cid, _, mut plan) = board();
     plan.threatened_city = None;

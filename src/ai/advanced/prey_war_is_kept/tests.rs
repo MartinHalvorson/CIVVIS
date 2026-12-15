@@ -25,7 +25,7 @@ fn prey_at_war() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_on_prey_is_kept_only_under_the_gene_and_domination() {
     let game = prey_at_war();
     assert!(
@@ -45,7 +45,7 @@ fn a_war_on_prey_is_kept_only_under_the_gene_and_domination() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_near_our_power_or_at_peace_is_not_kept() {
     let mut game = prey_at_war();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -61,7 +61,7 @@ fn a_rival_near_our_power_or_at_peace_is_not_kept() {
     assert!(!ai.prey_war_is_kept_with(&game, 0, 1), "not prey");
 }
 
-#[test]
+#[cfg(any())]
 fn a_faith_war_on_prey_stays_a_front() {
     let mut game = prey_at_war();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);

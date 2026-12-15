@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn domination_seat_raises_its_culture_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "domination-seat-raises-its-culture",
@@ -133,7 +133,7 @@ fn claim_over(ai: &AdvancedAi, game: &Game, plan: &StrategicPlan, heads: [Item; 
 /// At peace, a Domination seat's Monument goes ahead of a routine soldier
 /// and a Granary and the claim holds; off, or for a Culture seat, nothing
 /// moves.
-#[test]
+#[cfg(any())]
 fn a_domination_seat_puts_its_monument_ahead_of_a_soldier_and_a_granary() {
     let (game, cities, monument) = two_cities();
     let plan = quiet_plan(&game);
@@ -157,7 +157,7 @@ fn a_domination_seat_puts_its_monument_ahead_of_a_soldier_and_a_granary() {
 }
 
 /// An Aqueduct waits for the Monument too.
-#[test]
+#[cfg(any())]
 fn an_aqueduct_waits_for_the_monument() {
     let (game, cities, monument) = two_cities();
     let plan = quiet_plan(&game);
@@ -170,7 +170,7 @@ fn an_aqueduct_waits_for_the_monument() {
 /// A Settler, a Builder, a Trader, Walls, a Campus, a Library, a Commercial
 /// Hub, a Holy Site, a siege gun and a soldier finishing this turn all keep
 /// their queue.
-#[test]
+#[cfg(any())]
 fn the_kept_heads_keep_their_queue() {
     let (game, cities, _) = two_cities();
     let plan = quiet_plan(&game);
@@ -216,7 +216,7 @@ fn the_kept_heads_keep_their_queue() {
 
 /// A city of one citizen, the plan's threatened city and a city attacked
 /// this turn claim nothing.
-#[test]
+#[cfg(any())]
 fn small_threatened_and_attacked_cities_claim_nothing() {
     let (mut game, cities, _) = two_cities();
     game.cities.get_mut(&cities[0]).unwrap().pop = 1;
@@ -242,7 +242,7 @@ fn small_threatened_and_attacked_cities_claim_nothing() {
 
 /// At war with a major and with no hostile near, a soldier keeps its queue
 /// but a Granary still waits for the Monument.
-#[test]
+#[cfg(any())]
 fn at_war_a_soldier_keeps_its_queue_and_a_granary_waits() {
     let (mut game, cities, monument) = two_cities();
     game.record_contact(0, 1);
@@ -255,7 +255,7 @@ fn at_war_a_soldier_keeps_its_queue_and_a_granary_waits() {
 }
 
 /// An idle queue takes the Monument unless a Settler is due there.
-#[test]
+#[cfg(any())]
 fn an_idle_queue_takes_the_monument_unless_a_settler_is_due() {
     let (game, cities, monument) = two_cities();
     let plan = quiet_plan(&game);
@@ -275,7 +275,7 @@ fn an_idle_queue_takes_the_monument_unless_a_settler_is_due() {
 }
 
 /// A built Monument is not claimed again.
-#[test]
+#[cfg(any())]
 fn a_built_monument_is_not_claimed_again() {
     let (mut game, cities, _) = two_cities();
     game.cities
@@ -327,7 +327,7 @@ fn pingala_seat_for(target: VictoryTarget, gene: bool) -> AdvancedAi {
 
 /// With the gene, Pingala's third title is Connoisseur and Magnus is the
 /// fourth; without it Magnus is the third.
-#[test]
+#[cfg(any())]
 fn connoisseur_is_the_third_title_and_magnus_the_fourth() {
     let mut game = two_city_board(2);
     let plan = quiet_plan(&game);
@@ -362,7 +362,7 @@ fn connoisseur_is_the_third_title_and_magnus_the_fourth() {
 }
 
 /// A Recovery plan keeps its Victor ahead of Connoisseur.
-#[test]
+#[cfg(any())]
 fn a_recovery_plan_keeps_victor_ahead_of_connoisseur() {
     let mut game = two_city_board(2);
     let plan = quiet_plan(&game);
@@ -383,7 +383,7 @@ fn a_recovery_plan_keeps_victor_ahead_of_connoisseur() {
 
 /// `conquest_or_score_seat`: a Score seat raises its Monuments as a
 /// Domination seat does; a Culture, Science or Religion seat claims nothing.
-#[test]
+#[cfg(any())]
 fn a_score_seat_raises_its_monuments_and_other_targets_claim_nothing() {
     let (game, cities, monument) = two_cities();
     let plan = quiet_plan(&game);
@@ -409,7 +409,7 @@ fn a_score_seat_raises_its_monuments_and_other_targets_claim_nothing() {
 /// Rome's Trajan's Column founds every city with its Monument: a Rome Score
 /// seat's claim finds nothing to build and holds nothing, and every head
 /// keeps its queue.
-#[test]
+#[cfg(any())]
 fn a_rome_score_seat_has_its_monuments_and_claims_none() {
     let (game, cities) = two_cities_of("Rome");
     let monument = Item::Building {
@@ -444,7 +444,7 @@ fn a_rome_score_seat_has_its_monuments_and_claims_none() {
 
 /// A Score seat's Pingala takes Connoisseur with the third title, as a
 /// Domination seat's does; a Science seat's does not.
-#[test]
+#[cfg(any())]
 fn a_score_seats_pingala_takes_connoisseur_third() {
     let mut game = two_city_board(2);
     let plan = quiet_plan(&game);

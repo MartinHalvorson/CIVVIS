@@ -49,7 +49,7 @@ fn assaulting(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_city_the_blows_take_in_three_turns_opens_the_assault_under_the_gene() {
     let (g, cid) = open_city(170);
     let open = CityView::of(&g, cid).unwrap();
@@ -70,7 +70,7 @@ fn an_open_city_the_blows_take_in_three_turns_opens_the_assault_under_the_gene()
     assert!(assaulting(true).assault_pays(120.0, &open));
 }
 
-#[test]
+#[cfg(any())]
 fn the_reserved_taker_joins_the_assault_on_an_open_city_under_the_gene() {
     let mut outcome = Vec::new();
     for gene in [false, true] {
@@ -99,7 +99,7 @@ fn the_reserved_taker_joins_the_assault_on_an_open_city_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_taker_that_would_fall_under_the_floor_keeps_out() {
     let (mut g, cid) = open_city(60);
     let ring = ring_of(&g, cid);

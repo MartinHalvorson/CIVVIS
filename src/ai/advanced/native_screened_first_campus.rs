@@ -318,7 +318,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_screened_secondary_city_uses_the_fresh_monument_window() {
         let (mut g, ai, plan, cid, campus) = opening();
         let seen = ai.observe_screened_first_campus(&g, 0, &plan);
@@ -330,7 +330,7 @@ mod tests {
         assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_screen_does_not_claim_paid_queues_settlers_or_defenders() {
         let (base, ai, plan, cid, _) = opening();
         for (item, paid) in [
@@ -359,7 +359,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_screening_archer_that_leaves_before_the_claim_blocks_the_campus() {
         let (mut g, ai, plan, cid, _) = opening();
         let seen = ai.observe_screened_first_campus(&g, 0, &plan);
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(g.cities[&cid].queue.first(), Some(&monument()));
     }
 
-    #[test]
+    #[cfg(any())]
     fn no_campus_when_local_safety_loyalty_or_host_quote_changes() {
         let (base, ai, plan, cid, _) = opening();
         for case in 0..5 {

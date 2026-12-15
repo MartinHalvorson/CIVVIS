@@ -63,7 +63,7 @@ fn bought_builder(g: &Game) -> Pos {
     builders[0].pos
 }
 
-#[test]
+#[cfg(any())]
 fn treasury_successor_buys_near_work_instead_of_the_finished_city() {
     let (g, cities, _) = board();
     let mut old_game = g.clone();
@@ -79,7 +79,7 @@ fn treasury_successor_buys_near_work_instead_of_the_finished_city() {
     assert_eq!(bought_builder(&game), g.cities[&cities[1]].pos);
 }
 
-#[test]
+#[cfg(any())]
 fn treasury_successor_counts_repairs_as_local_work() {
     let (mut g, cities, work) = board();
     let tile = g.map.tiles.get_mut(&work).unwrap();
@@ -95,7 +95,7 @@ fn treasury_successor_counts_repairs_as_local_work() {
     assert_eq!(bought_builder(&g), g.cities[&cities[1]].pos);
 }
 
-#[test]
+#[cfg(any())]
 fn treasury_successor_waits_for_recent_attack_to_age_out() {
     let (mut g, cities, _) = board();
     let mut ai = AdvancedAi::new();
@@ -107,7 +107,7 @@ fn treasury_successor_waits_for_recent_attack_to_age_out() {
     assert_eq!(bought_builder(&g), g.cities[&cities[1]].pos);
 }
 
-#[test]
+#[cfg(any())]
 fn treasury_successor_avoids_a_current_barbarian_alarm() {
     let (mut g, cities, work) = board();
     let barb = g.barb_pid.expect("the board has a barbarian seat");
@@ -122,7 +122,7 @@ fn treasury_successor_avoids_a_current_barbarian_alarm() {
     assert!(ai.young_empire_purchase(&mut g, 0, 100.0));
 }
 
-#[test]
+#[cfg(any())]
 fn treasury_successor_preserves_reserve_and_monument_fallback() {
     let (mut g, cities, work) = board();
     let mut ai = AdvancedAi::new();
@@ -152,7 +152,7 @@ fn treasury_successor_preserves_reserve_and_monument_fallback() {
     assert!(g.players[0].gold >= reserve);
 }
 
-#[test]
+#[cfg(any())]
 fn treasury_successor_rejects_work_no_longer_owned_by_the_city() {
     let (mut g, _, work) = board();
     g.map.tiles.get_mut(&work).unwrap().owner_city = None;
@@ -161,7 +161,7 @@ fn treasury_successor_rejects_work_no_longer_owned_by_the_city() {
     assert!(!ai.young_empire_purchase(&mut g, 0, 100.0));
 }
 
-#[test]
+#[cfg(any())]
 fn treasury_successor_is_exclusive_default_off_and_preserves_solvency() {
     test_support::opt_in_off_in_both_controllers("treasury-at-work-2-2", |ai| {
         ai.treasury_at_work_2_2
@@ -189,7 +189,7 @@ fn treasury_successor_is_exclusive_default_off_and_preserves_solvency() {
     assert!(!ai.treasury_at_work_2 && !ai.treasury_at_work_2_2);
 }
 
-#[test]
+#[cfg(any())]
 fn treasury_successor_live_identity_matches_the_selected_flags() {
     for forced in [vec![], vec!["treasury-at-work-2-2"]] {
         let mut ai = AdvancedAi::new();

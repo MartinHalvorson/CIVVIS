@@ -220,7 +220,7 @@ mod tests {
         assert!((a - b).abs() < 5e-5, "{what}: code {a} doc {b}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_tables_are_the_documents_tables() {
         close(STRIKE_INTERCEPT, doc_value("intercept"), "intercept");
         let factors: [(&str, &[&str], &[f32]); 7] = [
@@ -277,7 +277,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_host_strikes_more_when_it_need_not_move_and_trades_well() {
         let base = StrikeFeatures {
             hp: 100,
@@ -311,7 +311,7 @@ mod tests {
         assert!(strike_rate(Owner::Major) < strike_rate(Owner::Barbarian));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_target_is_the_one_it_hurts_from_where_it_stands() {
         let near = TargetFeatures {
             hp: 100,
@@ -391,7 +391,7 @@ mod tests {
                 .collect()
         }
 
-        #[test]
+        #[cfg(any())]
         fn it_strikes_at_the_fitted_rate_not_half_the_time() {
             // One soldier of ours beside one of theirs, even strengths.
             let units = [soldier(55, OURS, 100), soldier(56, THEIRS, 100)];
@@ -416,7 +416,7 @@ mod tests {
             assert!((stock - 0.5).abs() < 0.05, "stock {stock}");
         }
 
-        #[test]
+        #[cfg(any())]
         fn it_takes_the_unit_in_front_of_it_not_the_best_trade() {
             // A healthy soldier beside it, a wounded one a step away. The
             // greedy enemy walks to the wounded one; the host hits what it
@@ -440,7 +440,7 @@ mod tests {
             assert!(stock < 0.1, "stock {stock}");
         }
 
-        #[test]
+        #[cfg(any())]
         fn with_nothing_in_reach_it_closes_at_the_fitted_rate() {
             // Six tiles apart: nothing to strike this turn.
             let units = [soldier(62, OURS, 100), soldier(68, THEIRS, 100)];

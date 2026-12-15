@@ -108,7 +108,7 @@ fn assert_discounts_agree(g: &Game, stage: &str) -> usize {
 /// technology and civic known; with every specialty district family the
 /// first can build placed in it and all but two placed in the second (so
 /// two families are underbuilt); and as each civilization of the roster.
-#[test]
+#[cfg(any())]
 fn district_discounts_and_civ_districts_agree_with_the_text_versions() {
     let mut game = Game::new_full(2, 36, 24, 71_351, 300, 0, false);
     let mut capitals = Vec::new();

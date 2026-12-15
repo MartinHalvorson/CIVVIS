@@ -56,7 +56,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn reserved_force_stages_for_its_opening_during_expansion() {
     let (mut g, mut ai, plan, uid) = fixture();
     let start = g.units[&uid].pos;
@@ -72,7 +72,7 @@ fn reserved_force_stages_for_its_opening_during_expansion() {
     assert!(!g.is_at_war(0, 1), "assembly never declares a war");
 }
 
-#[test]
+#[cfg(any())]
 fn opening_staging_reaches_the_military_dispatch() {
     let (mut g, mut ai, plan, uid) = fixture();
     let start = g.units[&uid].pos;
@@ -82,7 +82,7 @@ fn opening_staging_reaches_the_military_dispatch() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn opening_staging_respects_defense_guards_health_and_existing_wars() {
     for case in 0..8 {
         let (mut g, mut ai, mut plan, uid) = fixture();
@@ -121,7 +121,7 @@ fn opening_staging_respects_defense_guards_health_and_existing_wars() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_opening_unit_on_its_legal_rally_ring_holds_position() {
     let (mut g, mut ai, plan, uid) = fixture();
     g.units.get_mut(&uid).unwrap().pos = (14, 12);

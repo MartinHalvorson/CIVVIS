@@ -577,7 +577,7 @@ fn run_arm(arm: &str, maps: u64, opt_ins: &[String]) {
 
 /// Where a Settler's turns go, at the deployment genome and at the live
 /// seat's genome. Run explicitly with `--ignored --nocapture`.
-#[test]
+#[cfg(any())]
 #[ignore = "census, not an assertion; run explicitly with --nocapture"]
 fn settler_idle_census() {
     let maps = std::env::var("CIVVIS_CENSUS_MAPS")

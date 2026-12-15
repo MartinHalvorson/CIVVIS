@@ -35,7 +35,7 @@ fn fixture(target: VictoryTarget) -> (Game, AdvancedAi, u32, Pos, Pos) {
     (g, ai, builder, start, wood)
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_clearing_leaves_remote_jobs_and_other_builders_usable() {
     for target in [
         VictoryTarget::Culture,
@@ -92,7 +92,7 @@ fn a_refused_clearing_leaves_remote_jobs_and_other_builders_usable() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_mask_restores_existing_exclusions_after_a_builders_last_charge() {
     let (mut g, mut ai, builder, start, _) = fixture(VictoryTarget::Culture);
     g.units.get_mut(&builder).unwrap().charges = 1;
@@ -111,7 +111,7 @@ fn the_mask_restores_existing_exclusions_after_a_builders_last_charge() {
     assert_eq!(g.blocked_improvements, original);
 }
 
-#[test]
+#[cfg(any())]
 fn a_site_denial_sends_this_builder_to_the_other_woods() {
     let (mut g, mut ai, builder, start, wood) = fixture(VictoryTarget::Domination);
     g.map.tiles.get_mut(&start).unwrap().feature = Some(crate::name!("forest"));

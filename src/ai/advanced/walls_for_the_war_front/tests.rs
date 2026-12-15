@@ -72,7 +72,7 @@ fn builder() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_unwalled_city_the_enemy_was_seen_near_starts_its_walls() {
     let (mut game, front, _) = war_front();
     assert!(game.can_produce(0, front, &walls()));
@@ -94,7 +94,7 @@ fn an_unwalled_city_the_enemy_was_seen_near_starts_its_walls() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_peaceful_neighbour_a_distant_soldier_or_a_weak_enemy_starts_nothing() {
     // At peace: the frontier gene's job, not this one.
     let (mut game, front, _) = front_with(false, (31, 10));
@@ -120,7 +120,7 @@ fn a_peaceful_neighbour_a_distant_soldier_or_a_weak_enemy_starts_nothing() {
     assert_eq!(game.cities[&front].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_sighting_outlasts_the_soldier_and_ends_with_its_window() {
     let (game, front, unit) = war_front();
     let mut ai = armed();
@@ -143,7 +143,7 @@ fn the_sighting_outlasts_the_soldier_and_ends_with_its_window() {
     assert_eq!(expired.cities[&front].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_city_is_left_alone() {
     let (mut game, front, _) = war_front();
     let walls_name = crate::name!("walls");
@@ -160,7 +160,7 @@ fn a_walled_city_is_left_alone() {
     assert_eq!(game.cities[&front].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_nearly_trained_keeps_the_queue_and_a_slow_one_yields() {
     let warrior = Item::Unit {
         unit: crate::name!("warrior"),

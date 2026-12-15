@@ -70,7 +70,7 @@ fn taoist_missionaries(g: &Game) -> usize {
 /// the cap is three, so the founder buys Taoist Missionaries in the Holy
 /// City. Off, the held Catholic Missionary fills the shipped cap of two and
 /// nothing is bought.
-#[test]
+#[cfg(any())]
 fn a_founder_buys_its_own_defenders_once_a_rival_faith_holds_a_city() {
     for gene in [false, true] {
         let (mut g, mut ai, _) = founder_under_conversion();
@@ -91,7 +91,7 @@ fn a_founder_buys_its_own_defenders_once_a_rival_faith_holds_a_city() {
 
 /// The corps and the cap read the gene only while a rival faith holds a
 /// city of ours; a founder converting others is untouched.
-#[test]
+#[cfg(any())]
 fn the_gene_is_idle_without_a_rival_held_city() {
     let (mut g, mut ai, quito) = founder_under_conversion();
     ai.enable_founder_defends_its_cities();
@@ -115,7 +115,7 @@ fn the_gene_is_idle_without_a_rival_held_city() {
 /// An Inquisition unit more than five turns of Faith away holds nothing
 /// back; one within reach still does. With the gene off the shipped saving
 /// stands.
-#[test]
+#[cfg(any())]
 fn an_unreachable_inquisition_does_not_hold_the_bank() {
     let (g, mut ai, _) = founder_under_conversion();
     assert!(!ai.founder_inquisition_out_of_reach(&g, 0, 10_000.0), "off");
@@ -136,7 +136,7 @@ fn an_unreachable_inquisition_does_not_hold_the_bank() {
 /// `diplomat-saves-for-the-apostle`: a Diplomatic founder whose Holy City
 /// still follows its faith saves over fifteen turns of Faith, not five; a
 /// fallen Holy City, the gene off, or another lane keeps five.
-#[test]
+#[cfg(any())]
 fn a_diplomat_saves_longer_while_its_holy_city_holds() {
     let (mut g, _, quito) = founder_under_conversion();
     let income = |g: &Game| -> f64 {

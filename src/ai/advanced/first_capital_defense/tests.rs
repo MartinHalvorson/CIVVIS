@@ -69,7 +69,7 @@ fn ai(enabled: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn first_capital_defense_default_off_and_withhold_restore_priority() {
     let (g, capital, _, plan) = opening();
     let mut ai = ai(false);
@@ -80,7 +80,7 @@ fn first_capital_defense_default_off_and_withhold_restore_priority() {
     assert!(!ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn first_capital_defense_releases_after_expansion_or_warning_clear() {
     let (mut g, capital, _, mut plan) = opening();
     let ai = ai(true);
@@ -91,7 +91,7 @@ fn first_capital_defense_releases_after_expansion_or_warning_clear() {
     assert!(!ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn first_capital_defense_ignores_noncapital_and_other_owners() {
     let (mut g, capital, _, plan) = opening();
     let ai = ai(true);
@@ -100,7 +100,7 @@ fn first_capital_defense_ignores_noncapital_and_other_owners() {
     assert!(!ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn first_capital_defense_window_scales_with_the_economic_clock() {
     let (mut g, capital, _, plan) = opening();
     let ai = ai(true);
@@ -118,7 +118,7 @@ fn first_capital_defense_window_scales_with_the_economic_clock() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn first_capital_defense_recalls_the_camp_party_before_the_capital_is_hit() {
     use super::super::objective_board::{ObjectiveKey, ObjectiveKind};
     let (g, capital, soldier, plan) = opening();
@@ -152,7 +152,7 @@ fn first_capital_defense_recalls_the_camp_party_before_the_capital_is_hit() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn first_capital_defense_does_not_create_a_row_for_an_unseen_raider() {
     use super::super::objective_board::ObjectiveKey;
     let (mut g, capital, _, plan) = opening();

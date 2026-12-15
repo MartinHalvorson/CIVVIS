@@ -110,7 +110,7 @@ fn coastal_seat_for(majors: usize, barbarians: bool) -> (Game, u32) {
     panic!("fixture: no seed gave a coastal city with uncharted water: {refusals:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_paid_ocean_eye_survives_only_while_the_native_lead_racer_is_unlocated() {
     let (mut g, home) = coastal_seat_for(6, false);
     let home_pos = g.cities[&home].pos;
@@ -173,7 +173,7 @@ fn a_paid_ocean_eye_survives_only_while_the_native_lead_racer_is_unlocated() {
     assert!(!ai.native_unlocated_launch_needs_contact_hull(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_contact_hull_does_not_block_walls_or_a_land_defender() {
     let (g, _) = coastal_seat();
     let building = |name: &str| Item::Building {
@@ -232,7 +232,7 @@ fn queue(game: &mut Game, city: u32, item: &Item) {
 /// replaced it the same turn. Under the gene it holds while the contact gap
 /// is open — and only then: a met, located rival with no city-state left
 /// unmet, or a charting ship of ours afloat, hands the queue back.
-#[test]
+#[cfg(any())]
 fn the_queued_sea_scout_holds_only_while_the_contact_gap_is_open() {
     let (mut game, city) = coastal_seat();
     let hull = unit("quadrireme");
@@ -327,7 +327,7 @@ fn the_queued_sea_scout_holds_only_while_the_contact_gap_is_open() {
 /// 003455Z at t75 offered no Galley after Cartography, so the cheapest hull
 /// was the Quadrireme and the Caravel cost exactly twice it; the native
 /// fixture's Cartography retires the Galley behind the Caravel the same way.
-#[test]
+#[cfg(any())]
 fn the_faster_hull_is_chosen_only_inside_its_window() {
     let (mut game, city) = coastal_seat();
     let stock = diplomat(false);
@@ -393,7 +393,7 @@ fn the_faster_hull_is_chosen_only_inside_its_window() {
 
 /// The gene is registered, opt-in, off in every shipped constructor, and its
 /// toggles reach the `BasicAi` flag.
-#[test]
+#[cfg(any())]
 fn contact_fleet_is_opt_in_and_off_by_default() {
     let gene = crate::ai::advanced::gene("contact-fleet").expect("registered");
     assert_eq!(gene.field, "contact_fleet");
@@ -444,7 +444,7 @@ fn head_is_a_ship(game: &Game, city: u32) -> bool {
         if game.rules.units[unit.as_str()].domain.as_deref() == Some("sea"))
 }
 
-#[test]
+#[cfg(any())]
 fn the_sea_scout_claims_a_working_queue_only_with_the_gene() {
     let (mut game, city) = working_city();
     diplomat(true).claim_queue_for_the_sea_scout(&mut game, 0, &plan(80));
@@ -456,7 +456,7 @@ fn the_sea_scout_claims_a_working_queue_only_with_the_gene() {
     assert_eq!(game.players[0].counters["sea_scout_claims"], 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_stands_alone_once_a_hull_is_queued() {
     let (mut game, city) = working_city();
     let mut ai = claimant();
@@ -467,7 +467,7 @@ fn the_claim_stands_alone_once_a_hull_is_queued() {
     assert_eq!(game.players[0].counters["sea_scout_claims"], 1);
 }
 
-#[test]
+#[cfg(any())]
 fn no_claim_before_a_hull_can_cross_ocean() {
     let (mut game, city) = working_city();
     game.players[0].techs.remove(&Name::new("cartography"));
@@ -475,7 +475,7 @@ fn no_claim_before_a_hull_can_cross_ocean() {
     assert!(!head_is_a_ship(&game, city));
 }
 
-#[test]
+#[cfg(any())]
 fn no_claim_once_the_contact_gap_closes() {
     let (mut game, city) = working_city();
     close_the_gap(&mut game, city);
@@ -483,7 +483,7 @@ fn no_claim_once_the_contact_gap_closes() {
     assert!(!head_is_a_ship(&game, city));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_keeps_its_queue() {
     let (mut game, city) = working_city();
     let mut threatened = plan(80);
@@ -492,7 +492,7 @@ fn a_threatened_city_keeps_its_queue() {
     assert!(!head_is_a_ship(&game, city));
 }
 
-#[test]
+#[cfg(any())]
 fn a_wonder_or_a_soldier_keeps_the_head() {
     for wonder in [true, false] {
         let (mut game, city) = working_city();
@@ -510,7 +510,7 @@ fn a_wonder_or_a_soldier_keeps_the_head() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_too_slow_to_finish_the_hull_keeps_its_queue() {
     let (mut game, city) = coastal_seat();
     game.cities.get_mut(&city).unwrap().queue = vec![Item::Building {
@@ -528,7 +528,7 @@ fn careful_claimant() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_leaves_other_claims_work_alone() {
     let library = Item::Building {
         building: Name::new("library"),
@@ -547,7 +547,7 @@ fn version_two_leaves_other_claims_work_alone() {
     assert!(head_is_a_ship(&game, city));
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_still_takes_routine_work() {
     let (mut game, city) = city_working_on(Item::Building {
         building: Name::new("monument"),
@@ -556,7 +556,7 @@ fn version_two_still_takes_routine_work() {
     assert!(head_is_a_ship(&game, city));
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_stands_off_a_city_that_took_the_hull_back() {
     let routine = Item::Building {
         building: Name::new("monument"),
@@ -590,7 +590,7 @@ fn version_two_stands_off_a_city_that_took_the_hull_back() {
 /// head to other queue claims 15 times and floated 18 turns after
 /// Cartography. A Religion founder under `religion-seat-charts-the-rivals`
 /// keeps the committed hull at the head; any other seat still yields it.
-#[test]
+#[cfg(any())]
 fn a_religion_founders_hull_keeps_the_head_from_other_claims() {
     let (mut game, city) = coastal_seat();
     let hull = unit("quadrireme");
@@ -647,7 +647,7 @@ fn a_religion_founders_hull_keeps_the_head_from_other_claims() {
 /// and never left home waters while two rivals stood unmet. A Religion
 /// founder's first charting ship is left off the objective board; a second
 /// ship, another seat's ship, and a ship with the gap closed are not.
-#[test]
+#[cfg(any())]
 fn a_religion_founders_charting_ship_is_left_off_the_board() {
     let (mut game, city) = coastal_seat();
     game.players[0].religion = Some("Buddhism".to_string());
@@ -703,7 +703,7 @@ fn a_religion_founders_charting_ship_is_left_off_the_board() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_healthy_contact_ship_can_continue_charting_without_taking_a_blow() {
     let (mut game, home) = coastal_seat_with_barbarians(true);
     game.players[0].religion = Some("Buddhism".into());

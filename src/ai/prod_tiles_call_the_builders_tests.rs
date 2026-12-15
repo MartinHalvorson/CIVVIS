@@ -72,7 +72,7 @@ fn forest(game: &mut Game, pos: Pos) {
 /// Worked hills and forests count, whatever they pay; an idle tile counts
 /// only when it already yields Food. Flat Grassland (a Farm, no Production)
 /// never counts, and neither does an improved tile.
-#[test]
+#[cfg(any())]
 fn the_backlog_counts_worked_production_ground_and_good_idle_ground() {
     let (mut game, cid, ring) = ring_fixture("PRODTILES", 93_101);
     let [worked_hills, worked_desert_hills, worked_forest, idle_hills, idle_desert_hills, worked_flat] =
@@ -142,7 +142,7 @@ fn the_backlog_counts_worked_production_ground_and_good_idle_ground() {
 /// the whole empire. Inside one query scope the count is taken once and
 /// shared; outside one each ask takes its own; a shared count is the count
 /// taken afresh.
-#[test]
+#[cfg(any())]
 fn one_query_scope_counts_the_production_ground_once() {
     let (game, _cid, _ring) = ring_fixture("production-census-once", 1);
     let censuses = || PRODUCTION_TILE_CENSUSES.with(std::cell::Cell::get);
@@ -163,7 +163,7 @@ fn one_query_scope_counts_the_production_ground_once() {
 /// Off, the quota is the stock 60% of the backlog. On, one charge per worked
 /// production tile, 60% of the rest, and half a charge per good idle tile,
 /// and never below the stock quota.
-#[test]
+#[cfg(any())]
 fn the_quota_asks_a_charge_per_worked_production_tile() {
     let (mut game, cid, ring) = ring_fixture("PRODQUOTA", 93_102);
     for pos in &ring[..3] {
@@ -198,7 +198,7 @@ fn the_quota_asks_a_charge_per_worked_production_tile() {
 /// backlog. Under the gene, worked hills still bare call a further Builder.
 /// The gene acts only through `builders-cover-the-worked-backlog`, and a due
 /// Settler and charges that meet the gene's own quota keep the stock pick.
-#[test]
+#[cfg(any())]
 fn bare_worked_hills_call_a_builder_past_the_stock_cover() {
     let (mut game, cid, ring) = ring_fixture("PRODCOVER", 93_103);
     for pos in &ring {

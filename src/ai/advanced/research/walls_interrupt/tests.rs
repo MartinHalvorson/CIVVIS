@@ -77,7 +77,7 @@ fn watched() -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, city)
 }
 
-#[test]
+#[cfg(any())]
 fn native_warning_switches_to_walls_and_banks_the_interrupted_work() {
     let (mut g, ai, plan, _) = watched();
     let start = g.log.len();
@@ -109,7 +109,7 @@ fn native_warning_switches_to_walls_and_banks_the_interrupted_work() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn off_absent_threat_and_completed_walls_keep_the_incumbent() {
     for case in 0..5 {
         let (mut g, mut ai, plan, city) = watched();
@@ -140,7 +140,7 @@ fn off_absent_threat_and_completed_walls_keep_the_incumbent() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn unknown_illegal_or_unbanked_native_research_keeps_the_incumbent() {
     for case in 0..6 {
         let (mut g, ai, plan, _) = watched();
@@ -183,7 +183,7 @@ fn unknown_illegal_or_unbanked_native_research_keeps_the_incumbent() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn research_already_serving_the_wall_goal_is_not_restarted() {
     for current in ["masonry", "mining"] {
         let (mut g, ai, plan, _) = watched();

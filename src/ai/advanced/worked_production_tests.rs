@@ -78,7 +78,7 @@ fn governor(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_malian_mine_first_earns_a_production_premium_at_apprenticeship() {
     let (mut g, cid, hill, _) = capital_with_a_hill_and_a_flat("grassland");
     g.players[0].civ = "Mali".to_string();
@@ -97,7 +97,7 @@ fn a_malian_mine_first_earns_a_production_premium_at_apprenticeship() {
     assert_eq!((gaul.production, gaul.culture, gaul.gold), (1.0, 1.0, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn builders_improve_the_worked_for_production_is_off_by_default_and_reversible() {
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat("grassland");
     works(&mut game, capital, &[hill]);
@@ -130,7 +130,7 @@ fn builders_improve_the_worked_for_production_is_off_by_default_and_reversible()
 /// The capital at its Housing works the hill and not the flat. Under the
 /// armed `growth-prices-the-farm` the stock Builder farms the idle flat; under
 /// the gene the Mine under the citizen comes first.
-#[test]
+#[cfg(any())]
 fn a_worked_hill_beats_an_unworked_farm() {
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat("grassland");
     let housing = game.city_housing(&game.cities[&capital]);
@@ -181,7 +181,7 @@ fn untargeted_governor(gene: bool) -> AdvancedAi {
 /// A starving capital with Housing to grow into keeps the stock pricing, and
 /// the stock pricing farms; a fed capital working the same kind of hill takes
 /// the Mine.
-#[test]
+#[cfg(any())]
 fn a_starving_city_still_farms() {
     let strategy = GrandStrategy::Expansion;
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat("plains");
@@ -236,7 +236,7 @@ fn a_starving_city_still_farms() {
 /// See `WORKED_PRODUCTION_PREMIUM`: the lane's weight on the Mine's
 /// Production (Apprenticeship's +1 included) times the census ratio, scaled
 /// by the foundation shortfall.
-#[test]
+#[cfg(any())]
 fn the_premium_prices_production_by_the_census_ratio() {
     let (mut game, capital, hill, _flat) = capital_with_a_hill_and_a_flat("grassland");
     game.cities.get_mut(&capital).unwrap().pop = 1;

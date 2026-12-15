@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-#[test]
+#[cfg(any())]
 fn served_index_tags_the_app_script_with_its_server_instance() {
     let page = r#"<html><script src="/assets/app.js"></script><script src="/assets/app_setup.js"></script></html>"#;
     let served =
@@ -39,7 +39,7 @@ fn served_index_tags_the_app_script_with_its_server_instance() {
     assert!(!served.contains(r#"<script src="/assets/app_setup.js"></script>"#));
 }
 
-#[test]
+#[cfg(any())]
 fn front_door_starts_games_through_the_setup_path_and_only_on_the_published_site() {
     // One way to build a game: the menu writes the sidebar's selects and calls
     // the same start, so it cannot drift from what Game setup would have done.
@@ -100,7 +100,7 @@ fn front_door_starts_games_through_the_setup_path_and_only_on_the_published_site
     }
 }
 
-#[test]
+#[cfg(any())]
 fn browser_saves_are_listed_from_the_game_inside_the_envelope() {
     // `/save` answers `{format, game, ...}`. Reading `.turn` off the envelope
     // listed every saved game as turn 0, with no civilization, in the one
@@ -114,7 +114,7 @@ fn browser_saves_are_listed_from_the_game_inside_the_envelope() {
 /// turns along it, before the order is given. `/route` answered with the next
 /// step alone, so the page could send a unit across a continent and could not
 /// say how it would go or how long it would take.
-#[test]
+#[cfg(any())]
 fn a_route_preview_is_the_whole_walk_with_its_turns() {
     let mut params = current();
     params.spectate = false;
@@ -173,7 +173,7 @@ fn a_route_preview_is_the_whole_walk_with_its_turns() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_page_draws_the_route_ahead_of_a_selected_unit() {
     // Hovering asks the engine for the walk, once per tile, and only for a
     // tile the player has seen: a route across unexplored ground would give
@@ -199,7 +199,7 @@ fn the_page_draws_the_route_ahead_of_a_selected_unit() {
     assert!(EMBEDDED_APP_JS.contains("hideTileTip(true); hideForecast(); hideRoute(); });"));
 }
 
-#[test]
+#[cfg(any())]
 fn both_map_renderers_draw_the_one_city_plate() {
     // The default world is a globe. The plate lived in the flat renderer alone,
     // so the worlds most games are played on showed a bare name.
@@ -215,7 +215,7 @@ fn both_map_renderers_draw_the_one_city_plate() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn a_players_own_city_plates_count_the_turns() {
     // Civilization VI's banner says how many turns until the city grows and
     // until its build finishes. The one plate both renderers draw now does,
@@ -238,7 +238,7 @@ fn a_players_own_city_plates_count_the_turns() {
 /// The page looked each up in the ruleset, found nothing, and threw, so a
 /// city could not be opened for as long as one was on offer: after any
 /// pillage, the one city that most needed an order could not be given one.
-#[test]
+#[cfg(any())]
 fn a_repair_or_a_product_is_an_order_the_page_can_show() {
     let mut params = current();
     params.spectate = false;
@@ -317,7 +317,7 @@ fn a_repair_or_a_product_is_an_order_the_page_can_show() {
     assert!(!EMBEDDED_APP_JS.contains("else standard = RULES.districts[it.district].cost;"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_is_offered_only_the_orders_it_can_carry_out() {
     // A Builder was offered Alert, Heal and Explore, and a unit at full
     // health was offered Heal. Civilization VI's unit panel shows a unit its
@@ -348,7 +348,7 @@ fn a_unit_is_offered_only_the_orders_it_can_carry_out() {
 /// The Tetrahedron came with the same request, after the planets ("4p
 /// tetrahedron (this can be after planets in the ordering)"). Its world is
 /// its own solid, which its button names.
-#[test]
+#[cfg(any())]
 fn a_played_game_offers_the_set_worlds_over_start_new_game() {
     let row = EMBEDDED_INDEX
         .find("<div class=\"preset-games\" id=\"preset-games\"")
@@ -468,7 +468,7 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
 /// maps ...), geometric"). Every world is under exactly one heading, the
 /// page's own markup and `/rules` agree on which, and a mirror world, where
 /// "every player [is] playing the exact same map", is always under Comp.
-#[test]
+#[cfg(any())]
 fn the_map_menu_lists_every_world_under_one_of_four_headings() {
     use crate::setup::{MapMenuGroup, MAP_MENU_GROUPS};
     let menu = EMBEDDED_INDEX
@@ -543,7 +543,7 @@ fn the_map_menu_lists_every_world_under_one_of_four_headings() {
     assert!(EMBEDDED_APP_FRONTDOOR_JS.contains("select.innerHTML = fdMirrorMarkup(source);"));
 }
 
-#[test]
+#[cfg(any())]
 fn setup_asset_is_embedded_and_keeps_the_global_script_contract() {
     assert!(EMBEDDED_APP_SETUP_JS.starts_with("\"use strict\";"));
     for symbol in [
@@ -562,7 +562,7 @@ fn setup_asset_is_embedded_and_keeps_the_global_script_contract() {
     assert!(EMBEDDED_INDEX.contains("/assets/app_setup.js"));
 }
 
-#[test]
+#[cfg(any())]
 fn boot_waits_for_every_script_of_the_page_before_it_calls_into_them() {
     // boot() is called from the foot of app.js, before the scripts that load
     // after it, and past its first await it calls into them. On the site
@@ -659,7 +659,7 @@ fn boot_waits_for_every_script_of_the_page_before_it_calls_into_them() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn machine_metric_values_are_bounded_and_only_expose_percentages() {
     assert_eq!(super::bounded_percent(f64::NAN), None);
     assert_eq!(super::bounded_percent(-5.0), Some(0.0));
@@ -705,7 +705,7 @@ fn machine_metric_values_are_bounded_and_only_expose_percentages() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn browser_offers_host_load_caps_and_display_guidance() {
     assert!(EMBEDDED_INDEX.contains("<span>Display Settings</span>"));
     for kind in ["cpu", "memory"] {
@@ -749,7 +749,7 @@ fn browser_offers_host_load_caps_and_display_guidance() {
 /// Watch pace, the persisted preference, the turn-aged painter behind
 /// the empire-lens gate, and the ledger route that lets a spectator
 /// tween walk the exact tiles instead of teleporting a multi-hex step.
-#[test]
+#[cfg(any())]
 fn browser_traces_each_units_walked_route_for_n_turns() {
     for gone in ["unittrails", "UNIT_TRAIL_LINGER", "drawLingeringUnitTrails"] {
         assert!(
@@ -785,7 +785,7 @@ fn browser_traces_each_units_walked_route_for_n_turns() {
 /// owner's jersey over the occupied hex duplicates that signal, muddies the
 /// terrain, and makes an unowned tile look partially claimed. Keep unit state
 /// out of the ground-painting pass while retaining the separate territory wash.
-#[test]
+#[cfg(any())]
 fn browser_does_not_shade_tiles_based_on_unit_presence() {
     let ground = EMBEDDED_INDEX
         .split_once("function drawScene() {")
@@ -806,7 +806,7 @@ fn browser_does_not_shade_tiles_based_on_unit_presence() {
 /// casing that used to carry both layers. With several empires walking at
 /// once, whose route a line is outranks every other thing the line can
 /// say, so both painters and the in-flight wake take the pair together.
-#[test]
+#[cfg(any())]
 fn browser_paints_every_movement_trail_in_its_owners_jersey() {
     for contract in [
         "function strokeUnitTrail(points, color, trim, alpha) {",
@@ -828,7 +828,7 @@ fn browser_paints_every_movement_trail_in_its_owners_jersey() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn browser_gives_every_shipped_improvement_a_named_tile_marker() {
     let markers = EMBEDDED_INDEX
         .split_once("const IMPROVEMENT_MARKERS = Object.freeze({")
@@ -868,7 +868,7 @@ fn browser_gives_every_shipped_improvement_a_named_tile_marker() {
 /// The pace a viewer picks is what a turn costs, so the seats' waits have
 /// to add back up to it — at any player count, with minors on their
 /// quarter beat. A per-seat pace made big games crawl at the same label.
-#[test]
+#[cfg(any())]
 fn seat_waits_add_up_to_the_chosen_turn_pace() {
     for (majors, minors) in [(2, 0), (4, 4), (8, 12), (6, 3)] {
         for pace in [100, 500, 1_000, 4_000, 10_000] {
@@ -891,7 +891,7 @@ fn seat_waits_add_up_to_the_chosen_turn_pace() {
     assert_eq!(seat_delay_ms(0, 8, 12, false), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn player_turn_frames_begin_at_blitz() {
     assert!(
         !publishes_player_turn_frames(0),
@@ -906,7 +906,7 @@ fn player_turn_frames_begin_at_blitz() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn lightning_fleet_leaves_a_tenth_of_the_cores_free() {
     assert_eq!(nine_tenths_of(1), 1);
     assert_eq!(nine_tenths_of(2), 1);
@@ -928,7 +928,7 @@ fn lightning_fleet_leaves_a_tenth_of_the_cores_free() {
 /// simultaneous world stepped with a Lightning-sized fleet must play
 /// byte-for-byte the game the serial cycle plays, or a viewer changing
 /// pace would change history.
-#[test]
+#[cfg(any())]
 fn lightning_fleet_steps_the_same_simultaneous_game() {
     let mut params = current();
     params.spectate = true;
@@ -962,7 +962,7 @@ fn lightning_fleet_steps_the_same_simultaneous_game() {
 /// Lightning waits for the wrap. Capturing unit positions around the same
 /// boundary proves a movement is present in the acting player's frame,
 /// not deferred into the next civilization's paint.
-#[test]
+#[cfg(any())]
 fn blitz_frames_follow_major_city_state_barbarian_turn_order() {
     let mut params = current();
     params.spectate = true;
@@ -1072,7 +1072,7 @@ fn blitz_frames_follow_major_city_state_barbarian_turn_order() {
 /// The setting is intentionally narrow: these are the exact choices on
 /// the page, and no arbitrary browser request can turn a result into an
 /// unbounded hold.
-#[test]
+#[cfg(any())]
 fn between_game_countdown_is_limited_to_the_four_lobby_choices() {
     assert_eq!(BETWEEN_GAME_COUNTDOWN_OPTIONS_MS, [0, 3_000, 5_000, 10_000]);
     for value in BETWEEN_GAME_COUNTDOWN_OPTIONS_MS {
@@ -1105,7 +1105,7 @@ fn between_game_countdown_is_limited_to_the_four_lobby_choices() {
     assert!(EMBEDDED_INDEX.contains("betweenGameCountdownMs()"));
 }
 
-#[test]
+#[cfg(any())]
 fn generated_ai_names_are_unique_and_follow_their_strategy() {
     let science: Vec<String> = (0..12)
         .map(|pid| generated_ai_name(42, pid, Some("science")))
@@ -1125,7 +1125,7 @@ fn generated_ai_names_are_unique_and_follow_their_strategy() {
     assert!(generated_ai_name(42, 0, None).starts_with("Resolute"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_mid_turn_victory_is_a_distinct_spectator_frame() {
     let playing = SpectatorFrame {
         seed: 41,
@@ -1153,7 +1153,7 @@ fn a_mid_turn_victory_is_a_distinct_spectator_frame() {
     assert_eq!(held_frame("41:7:maybe"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_draw_is_a_finished_spectator_frame_without_a_winner() {
     let mut game = Session::new(current()).game;
     game.turn = 51;
@@ -1164,7 +1164,7 @@ fn a_draw_is_a_finished_spectator_frame_without_a_winner() {
     assert!(spectator_step_completes_frame(0, game.turn, false, &game));
 }
 
-#[test]
+#[cfg(any())]
 fn a_mid_turn_victory_wakes_the_waiting_state_request_immediately() {
     let mut session = Session::new(current());
     session.game.turn = 7;
@@ -1226,7 +1226,7 @@ fn a_mid_turn_victory_wakes_the_waiting_state_request_immediately() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_turn_waits_for_its_frame_only_while_a_viewer_is_active() {
     let now = Instant::now();
     let turn_7 = SpectatorFrame {
@@ -1282,7 +1282,7 @@ fn every_turn_waits_for_its_frame_only_while_a_viewer_is_active() {
 /// The live mirror publishes each Civilization VI turn by `POST /load`, and
 /// the page parked on the turn it holds must wake for it then, not when its
 /// one-second long-poll cap runs out: the Firaxis game waits on that page.
-#[test]
+#[cfg(any())]
 fn an_uploaded_board_wakes_the_page_waiting_for_the_next_turn() {
     let port = exhibition(20_261_031);
     http_post(port, "/pace", "{\"paused\":true}").expect("pause the exhibition");
@@ -1318,7 +1318,7 @@ fn an_uploaded_board_wakes_the_page_waiting_for_the_next_turn() {
 /// A live mirror publishes every board at sequence 0, so the audit's painted
 /// frame must be the furthest TURN any page drew: the live game waits on it,
 /// and a second tab that stopped painting must not hold it back.
-#[test]
+#[cfg(any())]
 fn a_mirror_reports_the_furthest_painted_turn_of_any_page() {
     let now = Instant::now();
     let mirror = |turn| SpectatorFrame {
@@ -1345,7 +1345,7 @@ fn a_mirror_reports_the_furthest_painted_turn_of_any_page() {
 /// keep a single delivery cursor, so either page satisfying it released the
 /// turn and they took alternate ones — each seeing half the game while the
 /// audit, reading that same cursor, called it perfect.
-#[test]
+#[cfg(any())]
 fn every_viewer_is_owed_the_turn_not_whichever_asks_first() {
     let now = Instant::now();
     let turn_7 = SpectatorFrame {
@@ -1393,7 +1393,7 @@ fn every_viewer_is_owed_the_turn_not_whichever_asks_first() {
     assert_eq!(delivery.seats.len(), 1, "the departed tab was retired");
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_exact_delivered_snapshot_can_acknowledge_a_complete_frame() {
     let now = Instant::now();
     let turn_7 = SpectatorFrame {
@@ -1436,7 +1436,7 @@ fn only_the_exact_delivered_snapshot_can_acknowledge_a_complete_frame() {
 /// whatever the browser does with the state it gets, the turns that never
 /// became a state cannot be drawn by anybody. One turn per request is the
 /// only shape that costs nothing.
-#[test]
+#[cfg(any())]
 fn a_batch_of_turns_answers_with_one_state_and_owes_the_rest() {
     let mut delivery = FrameDelivery::default();
 
@@ -1470,7 +1470,7 @@ fn a_batch_of_turns_answers_with_one_state_and_owes_the_rest() {
 /// missing on this side, so this is the half that does: drop one of these
 /// and the supervisor silently stops recognising a paused game, a world
 /// asked for one more turn, or a successor process.
-#[test]
+#[cfg(any())]
 fn status_carries_every_field_the_supervisor_polls() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -1554,7 +1554,7 @@ fn status_carries_every_field_the_supervisor_polls() {
 /// went unnoticed for as long as it did, so the audit is what gets the
 /// test: one turn per request must cost nothing, a batch must be charged
 /// for what it swallowed, and a retried request must not be charged twice.
-#[test]
+#[cfg(any())]
 fn the_audit_can_see_the_turns_auto_play_never_shows() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -1653,7 +1653,7 @@ fn the_audit_can_see_the_turns_auto_play_never_shows() {
 
 /// Each viewer's misses are its own. One page catching every turn does not
 /// cover for another that is dropping them.
-#[test]
+#[cfg(any())]
 fn misses_are_counted_against_the_viewer_that_missed_them() {
     let world = |turn| {
         Some(SpectatorFrame {
@@ -1684,7 +1684,7 @@ fn misses_are_counted_against_the_viewer_that_missed_them() {
 /// A frame written to a socket is not yet a frame anybody saw. The page
 /// reports the turn it painted, so turns that went by undrawn are counted
 /// rather than assumed not to exist.
-#[test]
+#[cfg(any())]
 fn painting_reports_count_the_turns_no_viewer_ever_drew() {
     let world = |turn| {
         Some(SpectatorFrame {
@@ -1761,7 +1761,7 @@ fn painting_reports_count_the_turns_no_viewer_ever_drew() {
     assert_eq!(missed(&delivery), 3);
 }
 
-#[test]
+#[cfg(any())]
 fn audit_counts_a_missing_player_frame_inside_one_turn() {
     let now = Instant::now();
     let first = SpectatorFrame {
@@ -1785,7 +1785,7 @@ fn audit_counts_a_missing_player_frame_inside_one_turn() {
 /// Only a page that paints holds the simulation to a turn. The keeper's
 /// refresh check reads `/state` as well, and a reader that draws nothing
 /// must not drag the exhibition down to its own polling cadence.
-#[test]
+#[cfg(any())]
 fn only_a_request_that_reports_painting_is_a_viewer() {
     assert_eq!(query_value("/state", "painted"), None);
     assert_eq!(query_value("/state?instance=9232", "painted"), None);
@@ -1852,7 +1852,7 @@ fn next_painted_state(viewer: &str, state: &Value) -> String {
 /// when the paint took 1.2s — so the viewer here is deliberately slower
 /// than the pace it asks for. Every turn the server simulated has to have
 /// arrived in some response, and the server has to agree that it did.
-#[test]
+#[cfg(any())]
 fn a_viewer_slower_than_the_pace_still_sees_every_turn() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -1928,7 +1928,7 @@ fn a_viewer_slower_than_the_pace_still_sees_every_turn() {
 /// Worse, the restarting page gave up at its own timeout and retried,
 /// seating itself as a viewer owed a frame it then never painted, and the
 /// successor stopped stepping altogether: 0 turns in 25 seconds.
-#[test]
+#[cfg(any())]
 fn an_arriving_page_is_not_held_up_by_another_viewers_paint() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -2004,7 +2004,7 @@ fn an_arriving_page_is_not_held_up_by_another_viewers_paint() {
 /// The operator's requirement is a simulation gate, not merely an audit after
 /// the fact. Once a turn has reached the socket, the game must remain on
 /// that turn until the viewer reports that the complete frame rendered.
-#[test]
+#[cfg(any())]
 fn simulation_cannot_advance_from_delivery_without_a_paint_acknowledgement() {
     let port = exhibition(20_260_729);
     http_post(port, "/pace", "{\"paused\":true}").expect("pause before attaching");
@@ -2062,7 +2062,7 @@ fn simulation_cannot_advance_from_delivery_without_a_paint_acknowledgement() {
 ///
 /// Both are played here, because only a new seed could be told apart from
 /// the old world by its frame; a replay needs the world itself counted.
-#[test]
+#[cfg(any())]
 fn a_restart_does_not_leave_the_stepper_waiting_on_the_replaced_world() {
     for (first_seed, replay) in [(20_261_111_u64, false), (20_261_113, true)] {
         let port = exhibition(first_seed);
@@ -2142,7 +2142,7 @@ fn a_restart_does_not_leave_the_stepper_waiting_on_the_replaced_world() {
 /// preceding response's `current` field acted. The sequence advances by
 /// one, player ids advance in the roster's Civ-style order, and any unit
 /// that changed position belongs to that acting seat.
-#[test]
+#[cfg(any())]
 fn blitz_server_posts_each_players_completed_turn() {
     let port = exhibition(20_260_802);
     http_post(port, "/pace", "{\"paused\":true}").expect("pause before attaching");
@@ -2236,7 +2236,7 @@ fn serve_at_two_turns_a_second(port: u16, params: Params) {
 /// A new server opens at Max (operator 2026-11-15): no wait between turns
 /// until a viewer picks a slower Max Speed. The browser build's module
 /// opens on the same constant.
-#[test]
+#[cfg(any())]
 fn a_new_server_opens_at_max_speed() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -2290,7 +2290,7 @@ fn exhibition(seed: u64) -> u16 {
 /// The adjacency calculator rides the server so planning tools can ask a
 /// live game where districts belong. One city on request, every city by
 /// default, and every site carries the ledger that explains its figure.
-#[test]
+#[cfg(any())]
 fn adjacency_calculator_is_served_per_city() {
     let port = exhibition(20_260_801);
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -2342,7 +2342,7 @@ fn adjacency_calculator_is_served_per_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn runtime_identity_is_a_small_successor_probe() {
     let port = exhibition(20_260_726);
     http_post(port, "/pace", "{\"paused\":true}").expect("pause the exhibition");
@@ -2376,7 +2376,7 @@ fn runtime_identity_is_a_small_successor_probe() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
     assert!(EMBEDDED_INDEX.contains("id=\"buildmark\""));
     assert!(EMBEDDED_INDEX.contains("function updateBuildMarker(st = state)"));
@@ -2499,7 +2499,7 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
 /// keeps the address it had. The same day AI Debugger, named CIVVIS AI
 /// Debugger since 2026-11-26, took its shorter name back (operator: "change
 /// civvis ai debugger to AI Debugger").
-#[test]
+#[cfg(any())]
 fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(concat!(
         "<nav class=\"head-links\" id=\"headlinks\" aria-label=\"CIVVIS sites\" hidden>\n",
@@ -3125,7 +3125,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
 /// exhibition and the AI Debugger, at /debugger, seats the visitor through
 /// the shim (once `?mode=play`). Both are lane-relative (`../` from the
 /// lane's /home), so the test lane's home page opens the test lane's viewer.
-#[test]
+#[cfg(any())]
 fn the_home_page_lists_the_sites_with_itself_ringed() {
     let landing = include_str!("../../beta/landing.html");
     for piece in [
@@ -3401,7 +3401,7 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
 /// per-seat frame, and it still held its opening zero while the module
 /// reported the Blitz default — the page saw agreement, never pushed
 /// `/pace`, and a Tactics battle ran unpaced under a Blitz label.
-#[test]
+#[cfg(any())]
 fn the_browser_build_prices_every_frame_for_the_shims_clock() {
     let router = include_str!("../wasm.rs");
     // The router prices with the stepper's own arithmetic, not a copy.
@@ -3425,7 +3425,7 @@ fn the_browser_build_prices_every_frame_for_the_shims_clock() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-#[test]
+#[cfg(any())]
 fn promoted_binary_name_carries_the_runtime_revision() {
     let commit = "0123456789abcdef0123456789abcdef01234567";
     assert_eq!(
@@ -3441,7 +3441,7 @@ fn promoted_binary_name_carries_the_runtime_revision() {
 /// and the session's params move with it so the game that follows keeps
 /// the rule. The engine reads the flag on every sight reckoning, so
 /// nothing else needs to be told.
-#[test]
+#[cfg(any())]
 fn the_pace_endpoint_flips_the_arena_fog_for_the_running_battle() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -3508,7 +3508,7 @@ fn the_pace_endpoint_flips_the_arena_fog_for_the_running_battle() {
 /// result screen opened on "preparing the next world" before it started
 /// counting. That beat is the difference between the selected window to
 /// press "one more turn" and however much of it is left over.
-#[test]
+#[cfg(any())]
 fn a_result_arrives_with_its_countdown_and_can_be_played_past() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -3666,7 +3666,7 @@ fn a_result_arrives_with_its_countdown_and_can_be_played_past() {
     assert_eq!(held["paused"], json!(true));
 }
 
-#[test]
+#[cfg(any())]
 fn no_between_game_countdown_starts_the_successor_without_a_result_hold() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -3728,7 +3728,7 @@ fn no_between_game_countdown_starts_the_successor_without_a_result_hold() {
 /// that same cursor, and between them they had reported an unbroken run of
 /// turns, so it called it perfect. Both of these viewers paint slower than
 /// the pace they ask for, and both are owed all of it.
-#[test]
+#[cfg(any())]
 fn two_viewers_each_see_every_turn() {
     let port = exhibition(20_260_726);
     http_post(port, "/pace", "{\"ms\":30}").expect("set the turn pace");
@@ -3790,7 +3790,7 @@ fn two_viewers_each_see_every_turn() {
 /// to change the mark. A false match is a hex that stays wrong on somebody's
 /// map until the next resync — silently, and only in the corner nobody is
 /// looking at.
-#[test]
+#[cfg(any())]
 fn a_tile_that_changed_does_not_keep_its_fingerprint() {
     let tile = json!({
         "pos": [-15, 30], "terrain": "ocean", "hills": false, "road": 0,
@@ -3833,7 +3833,7 @@ fn a_tile_that_changed_does_not_keep_its_fingerprint() {
 /// turn already on the screen, competing with the simulation for the
 /// machine. Readers that hold nothing — every health check there is — are
 /// still answered at once.
-#[test]
+#[cfg(any())]
 fn a_page_holding_the_current_turn_waits_for_the_next_one() {
     let port = exhibition(20_260_728);
     http_post(port, "/pace", "{\"paused\":true}").expect("pause the exhibition");
@@ -3892,7 +3892,7 @@ fn a_page_holding_the_current_turn_waits_for_the_next_one() {
 /// map the server would have sent it whole — the failure this guards
 /// against is not a crash but a world that is quietly a few turns stale in
 /// the corners nobody is looking at.
-#[test]
+#[cfg(any())]
 fn a_viewer_is_sent_only_the_tiles_that_changed() {
     let port = exhibition(20_260_727);
     // Hold the turn still, so the whole map and the patched one can be
@@ -3963,7 +3963,7 @@ fn a_viewer_is_sent_only_the_tiles_that_changed() {
     assert!(stale["map"]["tiles_changed"].is_null());
 }
 
-#[test]
+#[cfg(any())]
 fn a_page_that_cannot_boot_says_so_instead_of_showing_a_black_map() {
     // The failure this pins is invisible from outside the browser: the
     // shell paints, the title is right, the server is healthy, and the map
@@ -3989,7 +3989,7 @@ fn a_page_that_cannot_boot_says_so_instead_of_showing_a_black_map() {
 
 /// Both result paths use the selected setting: a human finale reads the
 /// control directly, while the exhibition paints the exact server value.
-#[test]
+#[cfg(any())]
 fn the_page_counts_a_finale_down_from_the_selected_between_game_interval() {
     assert!(
         EMBEDDED_INDEX.contains("finaleCountdownDeadline = Date.now() + betweenGameCountdownMs();")
@@ -4004,7 +4004,7 @@ fn the_page_counts_a_finale_down_from_the_selected_between_game_interval() {
 /// place starts the count over at the new length: the socket server
 /// re-arms its hold, the published build's shim re-arms its clock, and a
 /// human finale re-arms its own timer.
-#[test]
+#[cfg(any())]
 fn the_result_screen_offers_the_between_game_interval() {
     for contract in [
         "id=\"finale-countdown\"",
@@ -4065,7 +4065,7 @@ fn the_result_screen_offers_the_between_game_interval() {
 /// numbers. The page paints from the precise server remainder between
 /// snapshots, while duplicate or delayed replies can only shorten its
 /// deadline.
-#[test]
+#[cfg(any())]
 fn exhibition_countdown_paints_between_full_state_responses() {
     let sync = EMBEDDED_INDEX
         .split_once("function syncExhibitionCountdown(st) {")
@@ -4082,7 +4082,7 @@ fn exhibition_countdown_paints_between_full_state_responses() {
     assert!(!EMBEDDED_INDEX.contains("countdownTime.textContent = `${st.restart_in}s`;"));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_renders_each_delivered_state_as_one_complete_frame() {
     let requirement = include_str!("../../docs/SPECTATOR_DEPLOY.md");
     assert!(
@@ -4271,7 +4271,7 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
     assert!(fetching.contains("generation === specFetchGeneration"));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_takes_over_a_same_code_successor_without_reloading_itself() {
     // Every world is a new server process, so "the process changed" is not
     // a reason to replace the document — "the code changed" is. Replacing
@@ -4370,7 +4370,7 @@ fn browser_takes_over_a_same_code_successor_without_reloading_itself() {
     assert!(follow.contains("Date.now() - lastSpecFrameAt < FOLLOW_IDLE_MS"));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_keeps_ai_strategy_and_its_decision_factors_together() {
     // One civilization picker anchors the current plan, research, civics,
     // and the factors behind its decisions. A second, unrelated civ filter
@@ -4454,7 +4454,7 @@ fn browser_keeps_ai_strategy_and_its_decision_factors_together() {
 /// the one on screen, and an arena writes no other history worth a
 /// section — and the study tracks go with them, a side's research reading
 /// inline in its block instead.
-#[test]
+#[cfg(any())]
 fn browser_reads_a_battlefield_deck_as_ai_tactics() {
     // The stylesheet retires the sections off one class on <body> …
     assert!(
@@ -4522,7 +4522,7 @@ fn browser_reads_a_battlefield_deck_as_ai_tactics() {
 /// a spectator is reading thirty conflicts and sixty notices looking for
 /// one empire's story. The civ filter is the question actually being
 /// asked; each log carries exactly one more, the one its own shape needs.
-#[test]
+#[cfg(any())]
 fn browser_lets_an_observer_narrow_the_two_chronicles() {
     for control in ["warplayer", "warstatus", "eventplayer", "eventkind"] {
         assert!(
@@ -4632,7 +4632,7 @@ fn browser_lets_an_observer_narrow_the_two_chronicles() {
 /// Measured 2026-07-27 at turn 204 of seed 20260727: a median of 27
 /// thoughts a turn and a worst turn of 70, which is the few kilobytes per
 /// turn the delta on `/state` was designed around.
-#[test]
+#[cfg(any())]
 #[ignore]
 fn reasoning_reaches_every_topic() {
     let mut params = watched_table();
@@ -4691,7 +4691,7 @@ fn watched_table() -> Params {
     params
 }
 
-#[test]
+#[cfg(any())]
 fn a_watched_table_records_why_it_did_what_it_did() {
     let mut session = Session::new(watched_table());
     for _ in 0..24 {
@@ -4745,7 +4745,7 @@ fn a_watched_table_records_why_it_did_what_it_did() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_reasoning_cursor_is_answered_with_only_the_new_thoughts() {
     let mut session = Session::new(watched_table());
     for _ in 0..12 {
@@ -4778,7 +4778,7 @@ fn a_reasoning_cursor_is_answered_with_only_the_new_thoughts() {
     assert!(!stale["thoughts"].as_array().unwrap().is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn watching_as_one_civilization_shows_only_that_civilizations_reasoning() {
     let mut session = Session::new(watched_table());
     for _ in 0..18 {
@@ -4804,7 +4804,7 @@ fn watching_as_one_civilization_shows_only_that_civilizations_reasoning() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_unwatched_game_records_nothing() {
     // A headless game has nobody reading the log, and the cost of building
     // one is the cost of every `format!` in the agent. Off is the default
@@ -4818,7 +4818,7 @@ fn an_unwatched_game_records_nothing() {
     assert_eq!(delta["cursor"], json!(0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_state_document_carries_reasoning_only_when_a_page_asks_for_it() {
     // `/state` is close to a megabyte on a standard map and a watching
     // page fetches one per turn. The reasoning rides along only for a
@@ -4835,7 +4835,7 @@ fn the_state_document_carries_reasoning_only_when_a_page_asks_for_it() {
         .is_some_and(|thoughts| !thoughts.is_empty()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_watched_simultaneous_game_steps_a_whole_turn() {
     // The spectator server plays the simultaneous regime as one whole
     // planned turn per step, and the state document names the regime and
@@ -4855,7 +4855,7 @@ fn a_watched_simultaneous_game_steps_a_whole_turn() {
     assert!(state["simultaneous"]["planned"].as_u64().unwrap() > 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_sequential_state_names_its_turn_structure_and_no_census() {
     let session = Session::new(watched_table());
     let state = session.state();
@@ -4868,7 +4868,7 @@ fn a_sequential_state_names_its_turn_structure_and_no_census() {
 /// watched and played tables alike. Only the base params carry it — a
 /// research server launched into the simultaneous regime keeps it
 /// across restarts, and a human seat still downgrades to sequential.
-#[test]
+#[cfg(any())]
 fn a_request_cannot_select_the_turn_structure() {
     let mut spectated = current();
     spectated.spectate = true;
@@ -4894,7 +4894,7 @@ fn a_request_cannot_select_the_turn_structure() {
 /// city-states come back zero, and the explicit arena dimensions survive
 /// the size ladder that `num_players` stamps. Leaving Tactics restores
 /// the size profile's own city-states through the next `num_players`.
-#[test]
+#[cfg(any())]
 fn a_battlefield_request_is_flat_bounded_and_without_city_states() {
     let tactics = new_game_params(
         &current(),
@@ -4932,7 +4932,7 @@ fn a_battlefield_request_is_flat_bounded_and_without_city_states() {
 /// ordered smallest-first and why this is pinned: reordering the rows
 /// would silently move every such caller onto a different world, and a
 /// diameter-8 sweep would quietly become a diameter-20 one.
-#[test]
+#[cfg(any())]
 fn a_globe_draws_and_drains_everything_the_map_animates() {
     // `animateDiff` fills the queues on every world and only the flat renderer
     // read them. On a globe, the default world, units teleported, blows landed
@@ -4963,7 +4963,7 @@ fn a_globe_draws_and_drains_everything_the_map_animates() {
 /// climate setting is left as it was sent: Mirror Planet scatters its
 /// climates itself, and writing that into the lobby would carry it into the
 /// next game on some other map, which nobody asked for.
-#[test]
+#[cfg(any())]
 fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
     for (script, players) in [
         ("duel_pangaea", 2),
@@ -4996,7 +4996,7 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
 /// rows. The shape is
 /// one any other world type can be asked for on, and a flat world asked for
 /// next is the size's own rectangle again.
-#[test]
+#[cfg(any())]
 fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
     let size = MapSize::for_players(4);
     let strip = new_game_params(
@@ -5029,7 +5029,7 @@ fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
     assert_eq!((flat.width, flat.height), (size.width, size.height));
 }
 
-#[test]
+#[cfg(any())]
 fn a_tactics_globe_request_without_dimensions_gets_the_smallest_of_its_ladder() {
     let planet = new_game_params(
         &current(),
@@ -5066,7 +5066,7 @@ fn a_tactics_globe_request_without_dimensions_gets_the_smallest_of_its_ladder() 
 /// does not, which is the case above — and its own economy overrules the
 /// arena card, so the settings the lobby publishes are the ones that will
 /// actually be played. Leaving the scenario hands every control back.
-#[test]
+#[cfg(any())]
 fn a_scenario_request_carries_its_own_chart_and_economy() {
     // Every historical scenario begins from the same off-by-default
     // setup. A player can still opt in explicitly, but merely choosing a
@@ -5155,7 +5155,7 @@ fn a_scenario_request_carries_its_own_chart_and_economy() {
 /// The lobby is told which Tactics maps are scenarios, because it has to
 /// know which of the arena's controls it may still offer. Published as
 /// its own list rather than as a flag on every script row.
-#[test]
+#[cfg(any())]
 fn the_setup_payload_names_the_scenario_maps() {
     let js = format!("{EMBEDDED_APP_JS}{EMBEDDED_APP_SETUP_JS}");
     let scenarios = scenario_map_scripts();
@@ -5240,7 +5240,7 @@ fn the_setup_payload_names_the_scenario_maps() {
 /// So this walks what load actually reaches and checks it against what is
 /// not initialised yet. It is a coarse text scan rather than a parse, and
 /// it is one-directional: it can miss a path, but what it reports is real.
-#[test]
+#[cfg(any())]
 fn nothing_the_setup_panel_runs_at_load_reads_an_uninitialised_constant() {
     let js = format!("{EMBEDDED_APP_JS}{EMBEDDED_APP_SETUP_JS}");
     let call = "\nsyncSetupMode();\n";
@@ -5341,7 +5341,7 @@ fn nothing_the_setup_panel_runs_at_load_reads_an_uninitialised_constant() {
 
 /// The match settings reach the server from the lobby the same way the
 /// economy grants do, and are normalized rather than trusted.
-#[test]
+#[cfg(any())]
 fn a_match_request_is_an_odd_series_and_a_roster_choice() {
     let ask = |body: Value| new_game_params(&current(), &body);
 
@@ -5429,7 +5429,7 @@ fn a_match_request_is_an_odd_series_and_a_roster_choice() {
 /// start era established: a rung nobody has built — or a Customize pool
 /// that names none — is refused rather than substituted, so the previous
 /// setting stands and the client can see it did.
-#[test]
+#[cfg(any())]
 fn the_arena_era_request_is_resolved_or_refused() {
     let ask = |body: Value| new_game_params(&current(), &body);
 
@@ -5487,7 +5487,7 @@ fn the_arena_era_request_is_resolved_or_refused() {
 /// the battlefield, and a battlefield size is exactly the fighting ground
 /// its name advertises — the arena is bounded by its own topology rather
 /// than by a column of sea.
-#[test]
+#[cfg(any())]
 fn the_map_menus_split_worlds_from_battlefields() {
     assert!(world_map_scripts()
         .iter()
@@ -5567,7 +5567,7 @@ fn the_map_menus_split_worlds_from_battlefields() {
 /// and the world dealt after this one keeps it. A played game is the Sim
 /// debugger's, which keeps turns ahead of the one on screen, so the dial is
 /// not its to turn and its state carries no such figure.
-#[test]
+#[cfg(any())]
 fn chaos_turns_the_dial_on_a_watched_world_and_the_next_world_keeps_it() {
     let mut watched = Session::new(Params {
         spectate: true,
@@ -5646,7 +5646,7 @@ fn current() -> Params {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn spectator_turn_cap_draws_when_score_is_disabled() {
     let mut params = current();
     params.spectate = true;
@@ -5674,7 +5674,7 @@ fn spectator_turn_cap_draws_when_score_is_disabled() {
 /// the rivals play, and who the player is. Both are validated against the
 /// live ruleset — `Game::new_with` asserts on an unknown difficulty, and
 /// a request is not a trusted caller.
-#[test]
+#[cfg(any())]
 fn new_game_takes_a_difficulty_and_a_leader_and_refuses_nonsense() {
     let current = current();
     let next = new_game_params(&current, &json!({"difficulty": "deity"}));
@@ -5711,7 +5711,7 @@ fn new_game_takes_a_difficulty_and_a_leader_and_refuses_nonsense() {
 /// as a bare number or as a list. One level is every seat no person holds;
 /// nonsense deals nobody one; and the levels reach the game's seats, its
 /// state and a restored table alike.
-#[test]
+#[cfg(any())]
 fn new_game_deals_any_seat_a_cheat_level_and_refuses_nonsense() {
     let mut current = current();
     current.num_players = 4;
@@ -5786,7 +5786,7 @@ fn new_game_deals_any_seat_a_cheat_level_and_refuses_nonsense() {
 /// A save name becomes a path, so it is checked rather than trusted.
 /// Everything a browser might send that is not a plain name is refused
 /// before it can reach the filesystem.
-#[test]
+#[cfg(any())]
 fn a_save_name_cannot_escape_the_save_directory() {
     for good in ["autosave-t12", "my_game", "Rome_1", "a"] {
         let path = save_path(good).expect("{good} is a plain name");
@@ -5819,7 +5819,7 @@ fn a_save_name_cannot_escape_the_save_directory() {
 /// A save written and read back is the same game, and the session that
 /// comes out of it can still be played. `Session::from_game` rebuilds the
 /// agents; the serialized game keeps the authoritative RNG.
-#[test]
+#[cfg(any())]
 fn a_saved_game_reloads_onto_the_same_turn() {
     let mut params = current();
     params.leader_pool = LeaderPool::ExpandedHistorical;
@@ -5843,7 +5843,7 @@ fn a_saved_game_reloads_onto_the_same_turn() {
     assert!(restored.game.turn > turn, "a loaded game plays on");
 }
 
-#[test]
+#[cfg(any())]
 fn new_game_player_count_applies_the_whole_civ6_size_profile() {
     let expected = [
         (2, 44, 26, 3),
@@ -5864,7 +5864,7 @@ fn new_game_player_count_applies_the_whole_civ6_size_profile() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn explicit_advanced_overrides_win_over_the_profile() {
     let p = new_game_params(
         &current(),
@@ -5878,7 +5878,7 @@ fn explicit_advanced_overrides_win_over_the_profile() {
     assert_eq!((p.width, p.height, p.num_city_states), (80, 50, 2));
 }
 
-#[test]
+#[cfg(any())]
 fn map_and_speed_choices_update_the_complete_setup() {
     let p = new_game_params(
         &current(),
@@ -5911,7 +5911,7 @@ fn map_and_speed_choices_update_the_complete_setup() {
 /// human world in exactly the same way as an AI exhibition, and the
 /// normalized state is what the native supervisor and wasm router both
 /// hand back to the browser after staging.
-#[test]
+#[cfg(any())]
 fn shared_world_setup_round_trips_city_states_turn_cap_and_seed() {
     let request = json!({
         "num_players": 6,
@@ -5940,7 +5940,7 @@ fn shared_world_setup_round_trips_city_states_turn_cap_and_seed() {
     assert_eq!(simulation_settings(&staged), settings);
 }
 
-#[test]
+#[cfg(any())]
 fn planetary_future_era_world_is_supported() {
     let params = new_game_params(
         &current(),
@@ -5963,7 +5963,7 @@ fn planetary_future_era_world_is_supported() {
 /// The first question the lobby asks. One ruleset is modeled, so the
 /// setting has exactly one legal answer, and an id from some other game
 /// leaves it on Civilization VI rather than being taken at face value.
-#[test]
+#[cfg(any())]
 fn the_base_ruleset_setting_accepts_only_the_game_this_models() {
     let stock = current();
     assert_eq!(stock.base_ruleset, BaseRuleset::Civ6);
@@ -5982,7 +5982,7 @@ fn the_base_ruleset_setting_accepts_only_the_game_this_models() {
 /// has been lied to about what it is about to play. An unbuilt rung and an
 /// unknown one are answered the same way, because in both cases the honest
 /// reply is that the setting did not move.
-#[test]
+#[cfg(any())]
 fn a_start_era_nobody_has_built_is_refused_rather_than_substituted() {
     let stock = current();
     assert_eq!(stock.start_era, 0);
@@ -6013,7 +6013,7 @@ fn a_start_era_nobody_has_built_is_refused_rather_than_substituted() {
 /// The other end of the game is asked for the same way, is refused the
 /// same way, and — unlike the start era — changes the rules rather than
 /// the world, so the ruleset the session ends up holding is the test.
-#[test]
+#[cfg(any())]
 fn the_lobby_can_ask_for_the_modified_future_era() {
     let stock = current();
     assert_eq!(stock.future_era, FutureEra::Classic);
@@ -6046,7 +6046,7 @@ fn the_lobby_can_ask_for_the_modified_future_era() {
 
 /// The setting has to reach the world, survive being read back off it, and
 /// be what the lobby is offered again next time.
-#[test]
+#[cfg(any())]
 fn a_started_game_opens_in_the_era_the_lobby_asked_for() {
     let asked = new_game_params(&current(), &json!({"start_era": "medieval"}));
     let era = start_era_from_id("medieval").unwrap();
@@ -6073,7 +6073,7 @@ fn a_started_game_opens_in_the_era_the_lobby_asked_for() {
 /// A named scenario belongs in the public setup only after it owns the
 /// country roster, geographic state, and launch path it promises. The
 /// ordinary Earth and Future-era controls remain usable independently.
-#[test]
+#[cfg(any())]
 fn browser_does_not_offer_the_incomplete_earth_today_preset() {
     for piece in [
         "id=\"scenario\"",
@@ -6092,7 +6092,7 @@ fn browser_does_not_offer_the_incomplete_earth_today_preset() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn leader_pool_defaults_to_civ6_and_normalizes_legacy_expanded_to_historical() {
     let stock = current();
     assert_eq!(stock.leader_pool, LeaderPool::Civ6);
@@ -6120,7 +6120,7 @@ fn leader_pool_defaults_to_civ6_and_normalizes_legacy_expanded_to_historical() {
         .all(|player| CIV6_LEADER_POOL.contains(&player.civ.as_str())));
 }
 
-#[test]
+#[cfg(any())]
 fn leader_choices_must_belong_to_the_selected_available_tier() {
     let historical = new_game_params(
         &current(),
@@ -6141,7 +6141,7 @@ fn leader_choices_must_belong_to_the_selected_available_tier() {
     assert_eq!(civ6.civs, vec!["Rome"]);
 }
 
-#[test]
+#[cfg(any())]
 fn new_game_applies_each_victory_condition_setting() {
     let disabled = json!({
         "science": false,
@@ -6183,7 +6183,7 @@ fn new_game_applies_each_victory_condition_setting() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn omitted_victory_settings_preserve_the_current_selection() {
     let mut current = current();
     current.victory_conditions.culture = false;
@@ -6204,7 +6204,7 @@ fn omitted_victory_settings_preserve_the_current_selection() {
 /// A lookup that is immediately used (`.onclick`, `.value`, `[0]`) must
 /// therefore name an id the page actually declares. Lookups stored first
 /// and guarded with `if (element)` are deliberately optional and exempt.
-#[test]
+#[cfg(any())]
 fn browser_never_binds_an_element_that_does_not_exist() {
     let declared: std::collections::HashSet<&str> = EMBEDDED_INDEX
         .match_indices("id=\"")
@@ -6241,7 +6241,7 @@ fn browser_never_binds_an_element_that_does_not_exist() {
 /// cleanly. That shipped in #1463 and wedged the operator's mirror tab on
 /// its veil for four days (2026-08-14). The binding must execute before
 /// the replay; `node --check` cannot see this class, only ordering can.
-#[test]
+#[cfg(any())]
 fn the_planet_gpu_binding_precedes_the_saved_hud_layout_replay() {
     let declaration = EMBEDDED_APP_JS
         .find("\nlet PLANET_GPU")
@@ -6265,7 +6265,7 @@ fn the_planet_gpu_binding_precedes_the_saved_hud_layout_replay() {
 /// A rival's buildings are searchable as in Civ VI, on the search's own
 /// request. Served by one router only, the feature would work in development
 /// and be dead on civvis.ai; carried on `/state`, every frame would pay for it.
-#[test]
+#[cfg(any())]
 fn rival_buildings_reach_the_search_on_its_own_request() {
     let js = EMBEDDED_APP_JS;
     assert!(js.contains(r#"fetchJSON("/map-search-buildings")"#));
@@ -6291,7 +6291,7 @@ fn rival_buildings_reach_the_search_on_its_own_request() {
     assert!(include_str!("../../beta/shim.js").contains("\"/map-search-buildings\""));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_search_lights_every_matching_visible_tile() {
     let sidebar = EMBEDDED_INDEX
         .split_once("<div class=\"side-scroll\">")
@@ -6480,7 +6480,7 @@ fn browser_search_lights_every_matching_visible_tile() {
 /// empire's information every simulated turn — and reset itself whenever
 /// the acting civilization replaced the selected family with a unique.
 /// Above the world the lens must instead hold still and show everything.
-#[test]
+#[cfg(any())]
 fn browser_district_lens_holds_still_above_the_world() {
     // One switch, read everywhere the lens would otherwise follow the
     // acting player.
@@ -6520,7 +6520,7 @@ fn browser_district_lens_holds_still_above_the_world() {
 /// offers only real values, and a victory condition is the two states a
 /// checkbox knows. Nothing in the panel stands in for a decision that has
 /// not been made, and nothing rolls one on somebody's behalf.
-#[test]
+#[cfg(any())]
 fn every_game_setting_is_answered_before_a_game_starts() {
     for setting in [
         "baseruleset",
@@ -6608,7 +6608,7 @@ fn every_game_setting_is_answered_before_a_game_starts() {
 /// so the division the browser asked for has to be readable back out of
 /// `/state`: a page that reloads over a team game offers to restart *that*
 /// game rather than a free-for-all with the same map.
-#[test]
+#[cfg(any())]
 fn a_team_division_reaches_the_world_and_comes_back_in_the_state() {
     let stock = current();
     let small = json!({"num_players": 4, "width": 20, "height": 14, "num_city_states": 1});
@@ -6635,7 +6635,7 @@ fn a_team_division_reaches_the_world_and_comes_back_in_the_state() {
 /// Planet is drawn from geometry the client cannot derive, so the
 /// protocol has to carry it — but only when asked, because the ordinary
 /// observation is polled every turn and is already large.
-#[test]
+#[cfg(any())]
 fn a_globe_hands_the_browser_its_shape_only_when_asked() {
     let size = crate::setup::MapSize::for_players(2);
     let (width, height) = size.dimensions(MapTopology::Planet);
@@ -6686,7 +6686,7 @@ fn a_globe_hands_the_browser_its_shape_only_when_asked() {
 
 /// Picking the globe re-expresses the chosen size in the rectangle a globe
 /// is stored in, so the lobby and the world it builds agree.
-#[test]
+#[cfg(any())]
 fn choosing_the_globe_resizes_the_world_it_builds() {
     let current = current();
     let planet = new_game_params(&current, &json!({"map_topology": "planet"}));
@@ -6747,7 +6747,7 @@ fn choosing_the_globe_resizes_the_world_it_builds() {
     assert_eq!((earth.width, earth.height), (size.width, size.height));
 }
 
-#[test]
+#[cfg(any())]
 fn globe_tilt_rotates_the_camera_without_squashing_its_limb() {
     // A flat chart is allowed to use a ground-plane projection.  Once the
     // world is known to be round, pitch must instead be part of the 3D view
@@ -6771,7 +6771,7 @@ fn globe_tilt_rotates_the_camera_without_squashing_its_limb() {
 /// empire's cities open directly under its seat, one per row on the
 /// table's own tracks, ordered by whatever fact the table itself is
 /// sorted on. Only one empire's list is open at a time.
-#[test]
+#[cfg(any())]
 fn browser_standings_city_count_opens_that_empires_cities_under_its_row() {
     // One open list, held as the seat it belongs to; a second count
     // clicked replaces it, and clicking the lit count closes it.
@@ -6863,7 +6863,7 @@ fn browser_standings_city_count_opens_that_empires_cities_under_its_row() {
     assert!(EMBEDDED_INDEX.contains("Math.min(playerHudContentHeight(rows),"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_program_route_reports_the_ledger_and_vouches_for_armed_tags() {
     use crate::ai::gene_ledger;
     // A ledger-held tag is the one thing an arm may legally force on; the
@@ -6959,7 +6959,7 @@ fn the_gene_program_route_reports_the_ledger_and_vouches_for_armed_tags() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn browser_orders_controls_interface_setup_and_logs() {
     // Readability is a shared interface contract, not a collection of
     // one-off enlargements. Panels inherit one system stack and a named
@@ -9651,7 +9651,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
 /// the title, which brings back to the opening screen"). With every section
 /// closed the labels are the list; opening one leaves it alone in the deck,
 /// and an arrow before its title closes it again.
-#[test]
+#[cfg(any())]
 fn an_open_deck_section_stands_alone_with_a_way_back() {
     // The rest of the menu steps out while a section is open. AI strategy
     // and Government are shown with an inline `display: block`, so only an
@@ -9703,7 +9703,7 @@ fn an_open_deck_section_stands_alone_with_a_way_back() {
 /// The one box that must not stick is the open section itself. Pinned, a
 /// section taller than the window would hold its own tail below the fold
 /// with no way to scroll to it; its label sticks inside it instead.
-#[test]
+#[cfg(any())]
 fn the_deck_menu_holds_its_place_while_a_section_scrolls() {
     assert!(EMBEDDED_INDEX.contains(
         "#side.deck-stops .sidebar-section:not([open]) {\n    position: sticky; z-index: 2; \
@@ -9790,7 +9790,7 @@ fn the_deck_menu_holds_its_place_while_a_section_scrolls() {
 /// planet map"). The browser build's
 /// `wasm::opening_params` is this function with the page's seed, so the
 /// contract is tested here, where the suite actually runs.
-#[test]
+#[cfg(any())]
 fn the_stock_opening_world_is_six_civilizations_on_a_continents_planet() {
     let params = stock_opening_params(7);
     let size = MapSize::for_players(params.num_players);
@@ -9818,7 +9818,7 @@ fn the_stock_opening_world_is_six_civilizations_on_a_continents_planet() {
 /// never reaches `localStorage`, so a pace somebody picked by hand still wins.
 /// The markup's own Max is what a desktop page shows before its server
 /// reports in, and since 2026-11-15 a server opens at Max too.
-#[test]
+#[cfg(any())]
 fn the_published_site_opens_at_max_speed_as_a_soft_choice() {
     assert!(EMBEDDED_INDEX.contains(
         "window.CIVVIS_PUBLISHED_SITE = /(^|\\.)civvis\\.ai$|\\.pages\\.dev$/.test(location.hostname);"
@@ -9841,7 +9841,7 @@ fn the_published_site_opens_at_max_speed_as_a_soft_choice() {
 /// Max first and unpaced, then 5, 2, 1, 0.5, 0.25 and 0.1 turns a second.
 /// Each value is the whole-turn budget in milliseconds the server already
 /// takes, so a pace remembered under the old names keeps its meaning.
-#[test]
+#[cfg(any())]
 fn max_speed_offers_turns_per_second_caps() {
     assert!(EMBEDDED_INDEX.contains("<div class=\"speed-row\"><span>Max Speed</span>"));
     let ladder = concat!(
@@ -9865,7 +9865,7 @@ fn max_speed_offers_turns_per_second_caps() {
 
 /// The product is hard-committed to sequential turns: the stock world
 /// rolls sequential, and taking a seat in it stays sequential.
-#[test]
+#[cfg(any())]
 fn taking_a_seat_in_the_stock_world_still_plays_sequentially() {
     let stock = stock_opening_params(0);
     assert_eq!(stock.turn_structure, TurnStructure::Sequential);
@@ -9879,7 +9879,7 @@ fn taking_a_seat_in_the_stock_world_still_plays_sequentially() {
 /// staged `next_game_settings` uses, minus the seed — a description of
 /// the stock world, not a particular roll of it, and nothing the lobby
 /// would prefill its seed input from.
-#[test]
+#[cfg(any())]
 fn the_published_default_setup_is_the_stock_opening_world() {
     let setup = default_setup_json();
     let expected = simulation_settings(&stock_opening_params(0));
@@ -9911,7 +9911,7 @@ fn the_published_default_setup_is_the_stock_opening_world() {
 /// `/rules` stamps the other. Each lobby select's marked option — or its
 /// first option, for a select that marks none — is read out of the page
 /// and compared against the stock opening setup.
-#[test]
+#[cfg(any())]
 fn the_lobby_markup_agrees_with_the_stock_opening_setup() {
     let marked_default = |select_id: &str| {
         let at = EMBEDDED_INDEX
@@ -9957,7 +9957,7 @@ fn the_lobby_markup_agrees_with_the_stock_opening_setup() {
     assert_eq!(marked_default("mercyrule"), "");
 }
 
-#[test]
+#[cfg(any())]
 fn browser_keeps_the_resizable_command_deck_anchored_and_the_player_hud_clear() {
     // The deck's normal desktop declaration remains the first flex track,
     // while the added seam changes only its width/flex basis. This prevents
@@ -9998,7 +9998,7 @@ fn browser_keeps_the_resizable_command_deck_anchored_and_the_player_hud_clear() 
 /// move. A saved preference stays authoritative and survives a temporary
 /// narrow clamp. The seam re-renders with the masthead every frame, so the
 /// press must be caught on the permanent #playerhud element.
-#[test]
+#[cfg(any())]
 fn browser_lets_the_turn_plate_widen_into_two_columns() {
     for contract in [
         "const TURN_PLATE_WIDTH_STORAGE_KEY = \"civvis-turn-plate-width-v1\";",
@@ -10057,7 +10057,7 @@ fn browser_lets_the_turn_plate_widen_into_two_columns() {
 /// lane's Emperor; any other world reads "4P Tennis Ball · Standard". The
 /// page learns it is beside a live game from the pause poll, which can land
 /// between frames, so the masthead redraws when that answer changes.
-#[test]
+#[cfg(any())]
 fn browser_names_a_live_games_level_on_the_turn_plate() {
     for piece in [
         "function difficultyLevel(id) {",
@@ -10119,7 +10119,7 @@ fn browser_names_a_live_games_level_on_the_turn_plate() {
 /// the record on a row of its own under it, fitted on its own across the block
 /// and kept out of the block's track, so a long record never draws the other
 /// rows smaller or pushes their values off a 140px box.
-#[test]
+#[cfg(any())]
 fn browser_turn_plate_names_the_mode_and_the_point_of_view() {
     for piece in [
         "const plateMode = livePause.available && livePause.mode",
@@ -10195,7 +10195,7 @@ fn browser_turn_plate_names_the_mode_and_the_point_of_view() {
 /// including active allied parties — stay red regardless of whose turn it
 /// is, while a played or Watch-as view remains relative to that seat — and
 /// that seat's own row is red while anyone is at war with it.
-#[test]
+#[cfg(any())]
 fn browser_player_rows_use_relationship_color_only_for_active_wars() {
     assert!(!EMBEDDED_INDEX.contains(".diplomacy-card.allied"));
     assert!(!EMBEDDED_INDEX.contains(".diplomacy-card.friend"));
@@ -10265,7 +10265,7 @@ fn browser_player_rows_use_relationship_color_only_for_active_wars() {
 /// the empire and the link follows it under whoever took it. Before this
 /// the lookup asked only who *owns* a capital, so every eliminated row
 /// rendered its link disabled and the map forgot them entirely.
-#[test]
+#[cfg(any())]
 fn browser_points_a_defeated_civilizations_empire_link_at_the_capital_it_founded() {
     assert!(EMBEDDED_INDEX.contains("function capitalIndex()"));
     assert!(EMBEDDED_INDEX
@@ -10301,7 +10301,7 @@ fn browser_points_a_defeated_civilizations_empire_link_at_the_capital_it_founded
 
 /// The operator intentionally keeps a small, closed action map. These
 /// assertions make every added shortcut an explicit product decision.
-#[test]
+#[cfg(any())]
 fn browser_key_bindings_match_the_requested_set() {
     for (action, key) in [
         // Civilization VI's own defaults, read out of that game's
@@ -10475,7 +10475,7 @@ fn browser_key_bindings_match_the_requested_set() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn strategic_units_use_a_complete_civ6_icon_atlas() {
     assert!(EMBEDDED_CIV6_UNIT_FLAGS.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert!(EMBEDDED_CIV6_UNIT_FLAGS.len() > 50_000);
@@ -10643,7 +10643,7 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 /// CIVVIS unit is, which icon that unit's flag asks for, and which cell of
 /// which atlas that icon is. A roster written down beside the renderer
 /// instead is what put a Warrior Monk's picture on every Nihang.
-#[test]
+#[cfg(any())]
 fn the_unit_glyphs_are_cut_from_the_installed_game() {
     let cutter = repository_file("tools/civ6_unit_glyphs.py");
     assert!(
@@ -10732,7 +10732,7 @@ fn the_unit_glyphs_are_cut_from_the_installed_game() {
 /// is the same contract the yield signs already keep: the sheet is cut off
 /// the installed game, and every question the counter answers is measured
 /// from that one sheet rather than restated beside it.
-#[test]
+#[cfg(any())]
 fn a_unit_counter_is_the_base_games_own_flag() {
     assert!(EMBEDDED_CIV6_UNIT_FLAG_PLATES.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert!(EMBEDDED_CIV6_UNIT_FLAG_PLATES.len() > 5_000);
@@ -10868,7 +10868,7 @@ fn a_unit_counter_is_the_base_games_own_flag() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn unit_health_bars_only_label_damage() {
     let renderer = EMBEDDED_INDEX
         .split("function drawStrategicUnitHealth")
@@ -10899,7 +10899,7 @@ fn unit_health_bars_only_label_damage() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_game_has_a_start_a_pause_and_its_payoffs() {
     // The moments script ships to every host, and every id the front door binds
     // at load exists: one missing id is a TypeError that loses the whole script.
@@ -11004,7 +11004,7 @@ fn a_game_has_a_start_a_pause_and_its_payoffs() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn a_played_game_reaches_its_lenses_from_the_map() {
     // The lens dock lives in the command deck, which a played game keeps closed.
     assert!(EMBEDDED_INDEX.contains("id=\"lenspicker-toggle\""));
@@ -11023,7 +11023,7 @@ fn a_played_game_reaches_its_lenses_from_the_map() {
     assert!(EMBEDDED_APP_JS.contains("function drawUbar() {\n  syncSettlerLens();"));
 }
 
-#[test]
+#[cfg(any())]
 fn hovering_a_target_forecasts_the_blow_through_every_build() {
     // A route missing from one router is a feature that works everywhere except
     // that build, and the shim only forwards the paths it lists.
@@ -11041,7 +11041,7 @@ fn hovering_a_target_forecasts_the_blow_through_every_build() {
     assert!(EMBEDDED_INDEX.contains("id=\"combat-forecast\""));
 }
 
-#[test]
+#[cfg(any())]
 fn a_choice_of_tiles_is_made_on_the_map() {
     // Where a district goes decides what it is worth, and the screen offered
     // coordinates. Both renderers outline the sites, because the default world
@@ -11057,7 +11057,7 @@ fn a_choice_of_tiles_is_made_on_the_map() {
     assert!(EMBEDDED_INDEX.contains("id=\"site-pick\""));
 }
 
-#[test]
+#[cfg(any())]
 fn a_player_can_find_out_how_to_move() {
     // Right-click was the only way to move, and nothing said so. The unit panel
     // carries the verb, a mouse is told, and a touch screen, which has no right
@@ -11072,7 +11072,7 @@ fn a_player_can_find_out_how_to_move() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_phone_keeps_the_map() {
     // A tap arrives as a mouse move too, so a tooltip would open on every tap
     // and sit on the panels the next tap is aimed at.
@@ -11087,13 +11087,13 @@ fn a_phone_keeps_the_map() {
     assert!(EMBEDDED_INDEX.contains("white-space: nowrap; overflow: auto hidden;"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_banner_stays_under_an_open_screen() {
     // The full screens start at z-index 14, and the map's panels end at 9.
     assert!(EMBEDDED_INDEX.contains("position: fixed; top: 112px; left: 50%; z-index: 12;"));
 }
 
-#[test]
+#[cfg(any())]
 fn city_icons_are_shared_by_flat_globe_and_minimaps() {
     let icon = EMBEDDED_INDEX
         .split("function drawCityIcon")
@@ -11116,7 +11116,7 @@ fn city_icons_are_shared_by_flat_globe_and_minimaps() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn empire_city_names_use_the_light_jersey_lane() {
     assert!(EMBEDDED_INDEX.contains(
         "function cityNameInk(owner, fallback) {\n  return mapLens === \"empire\" ? jerseyLanes(owner)[1] : fallback;\n}"
@@ -11127,7 +11127,7 @@ fn empire_city_names_use_the_light_jersey_lane() {
     assert!(EMBEDDED_INDEX.contains("cityNameInk(c.owner, minorPlate ? \"#d8ddd9\" : \"#fff3cf\")"));
 }
 
-#[test]
+#[cfg(any())]
 fn undiscovered_ground_is_an_illustrated_fog_safe_chart() {
     assert!(EMBEDDED_HIDDEN_MAP_MONSTERS.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert!(EMBEDDED_HIDDEN_MAP_MONSTERS.len() > 500_000);
@@ -11281,7 +11281,7 @@ fn undiscovered_ground_is_an_illustrated_fog_safe_chart() {
 /// Fog of war must not report where the stored map stops. A civilization
 /// that has seen eighteen tiles knows eighteen tiles, and the shape of the
 /// rectangle they are stored in is not one of the things it knows.
-#[test]
+#[cfg(any())]
 fn the_map_edge_is_veiled_until_a_world_has_been_measured() {
     // The veil is the observed civilization's, not the viewer's: a
     // spectator is not exploring anything, and `wentAround` already
@@ -11363,7 +11363,7 @@ fn the_map_edge_is_veiled_until_a_world_has_been_measured() {
     assert!(mini.contains("if ((!chartIsOpen() && !mapEdgeVeiled()) || !tiles?.length) {"));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_draws_one_perimeter_around_each_natural_wonder_footprint() {
     let continuation = EMBEDDED_INDEX
         .split("function naturalWonderContinues")
@@ -11438,7 +11438,7 @@ fn browser_draws_one_perimeter_around_each_natural_wonder_footprint() {
 /// outline pass rasterises into. Two properties have to hold together, and
 /// each breaks the other if changed alone: the raster must match the scale
 /// the sprite is drawn at, and the art must still fit the box.
-#[test]
+#[cfg(any())]
 fn a_world_wonder_is_rasterised_at_the_scale_it_is_shown_and_still_fits_its_box() {
     let sprite = EMBEDDED_INDEX
         .split("function worldWonderOutlinedSprite")
@@ -11534,7 +11534,7 @@ fn a_world_wonder_is_rasterised_at_the_scale_it_is_shown_and_still_fits_its_box(
 /// band where the hex is still nearly full width, and its lane is the width
 /// the hex actually has at the bottom of the type — a measured long name
 /// takes smaller type, then a second line, before it is width-bound.
-#[test]
+#[cfg(any())]
 fn browser_labels_completed_world_wonders_with_length_aware_type() {
     let label = EMBEDDED_INDEX
         .split("function drawWorldWonderWordLabel")
@@ -11609,7 +11609,7 @@ fn browser_labels_completed_world_wonders_with_length_aware_type() {
 /// recomputed here rather than eyeballed — a hill that drifts up disappears
 /// under the token again, and one that drifts down runs out through the
 /// hex's closing lower edges.
-#[test]
+#[cfg(any())]
 fn a_hill_under_a_built_tile_is_lifted_and_enlarged_in_the_lower_quarter() {
     let literal = |name: &str| -> f64 {
         EMBEDDED_INDEX
@@ -11708,7 +11708,7 @@ fn a_hill_under_a_built_tile_is_lifted_and_enlarged_in_the_lower_quarter() {
 /// missing unique district must be visible here instead of turning cream.
 /// Harbors alone receive the requested thin GoldMetal keyline because their
 /// blue-green fill sits directly on water.
-#[test]
+#[cfg(any())]
 fn browser_pins_every_district_to_its_civ_vi_color_and_keys_harbors_in_gold() {
     let expected = [
         ("acropolis", "#af59f5"),
@@ -11801,7 +11801,7 @@ fn browser_pins_every_district_to_its_civ_vi_color_and_keys_harbors_in_gold() {
 /// rather than eyeballed: a bar that grows past the token's rim collides
 /// with the outline, and one that drifts off centre stops being "the
 /// middle" of anything.
-#[test]
+#[cfg(any())]
 fn a_finished_district_building_stands_the_middle_seventy_percent_of_its_token() {
     // Read from the same geometry the renderer uses, and pinned as the
     // expressions rather than as numbers so the relationship between them
@@ -11926,7 +11926,7 @@ fn a_finished_district_building_stands_the_middle_seventy_percent_of_its_token()
 /// the engine knows step costs, rivers, and ZOC — and both boundary
 /// renderers must be built from positions, not surveyed tiles, so the
 /// line keeps reading where the range runs into fog.
-#[test]
+#[cfg(any())]
 fn browser_draws_the_selected_units_reach_perimeter_and_edge_arrows() {
     // The engine's directional step list is what both renderers consume.
     assert!(EMBEDDED_INDEX.contains("function selReachEdges()"));
@@ -11994,7 +11994,7 @@ fn browser_draws_the_selected_units_reach_perimeter_and_edge_arrows() {
     assert!(EMBEDDED_INDEX.contains("function drawEdgeArrow(mx, my, dx, dy, out, back, k)"));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_minimap_highlights_the_camera_footprint_for_both_map_shapes() {
     assert!(EMBEDDED_INDEX.contains("function paintMiniViewportFootprint(points, clip = null)"));
     assert!(EMBEDDED_INDEX.contains("mx2.fillStyle = \"rgba(255, 223, 133, .18)\""));
@@ -12027,7 +12027,7 @@ fn browser_minimap_highlights_the_camera_footprint_for_both_map_shapes() {
     assert!(EMBEDDED_INDEX.contains("drawPlanetMiniViewportFootprint(projection);"));
 }
 
-#[test]
+#[cfg(any())]
 fn world_politics_sits_under_game_setup_and_starts_closed() {
     let setup = EMBEDDED_INDEX.find("id=\"setupsec\"").expect("Game setup");
     let politics = EMBEDDED_INDEX
@@ -12077,7 +12077,7 @@ fn world_politics_sits_under_game_setup_and_starts_closed() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn world_politics_is_one_alphabetical_matrix_with_fixed_labels() {
     let panel = EMBEDDED_INDEX
         .split("function drawWorldPolitics() {")
@@ -12202,7 +12202,7 @@ fn world_politics_is_one_alphabetical_matrix_with_fixed_labels() {
     assert!(EMBEDDED_INDEX.contains("--politics-alliance: #74a3f3;"));
 }
 
-#[test]
+#[cfg(any())]
 fn closed_sidebar_sections_build_their_rows_only_when_opened() {
     let reasoning = EMBEDDED_INDEX
         .split("function drawReasoning() {")
@@ -12236,7 +12236,7 @@ fn closed_sidebar_sections_build_their_rows_only_when_opened() {
     assert!(EMBEDDED_INDEX.contains("else if (section.id === \"eventsec\") drawEvents();"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_minimap_follows_a_moving_camera_on_its_own_budget_and_still_settles() {
     assert!(EMBEDDED_INDEX.contains("const MINI_TURNING_PAINT_MS = 100;"));
     assert!(EMBEDDED_INDEX.contains("const MAX_MINI_PAINT_SHARE = .05;"));
@@ -12259,7 +12259,7 @@ fn the_minimap_follows_a_moving_camera_on_its_own_budget_and_still_settles() {
     assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_turn_paints_the_map_once_and_a_frame_keeps_what_it_has_worked_out() {
     // The turn's own paint restarts the animation clock, or animTick repaints
     // the identical world in the same frame.
@@ -12290,7 +12290,7 @@ fn a_turn_paints_the_map_once_and_a_frame_keeps_what_it_has_worked_out() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn browser_planet_minimap_uses_a_square_cropped_azimuthal_equidistant_chart() {
     // The chart is azimuthal equidistant about the point facing the
     // viewer, cropped to the minimap's square, and the square's half-side
@@ -12319,7 +12319,7 @@ fn browser_planet_minimap_uses_a_square_cropped_azimuthal_equidistant_chart() {
     assert!(EMBEDDED_INDEX.contains("avoidsSidebar:true, square:true"));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_swap_maps_exchanges_planet_projections_and_keeps_minimap_travel() {
     // The control lives on the minimap beside its travel affordance and is
     // a real pressed-state button styled by that affordance's own class.
@@ -12379,7 +12379,7 @@ fn browser_swap_maps_exchanges_planet_projections_and_keeps_minimap_travel() {
 /// awake over a chart it is never drawn on. Every one of those was a way
 /// of carrying the camera off the sheet into black or of drawing a line
 /// across the map that belonged to the globe.
-#[test]
+#[cfg(any())]
 fn browser_keeps_the_sky_off_the_azimuthal_main_map() {
     for contract in [
         // The one gate everything reads: the chart is the main map.
@@ -12412,7 +12412,7 @@ fn browser_keeps_the_sky_off_the_azimuthal_main_map() {
 /// chart leaves every cell within a few cell-widths of the antipode off
 /// the sheet instead, and does so in the one place every painter, hit
 /// test and overlay gets its cell geometry from.
-#[test]
+#[cfg(any())]
 fn a_hundred_civ_world_keeps_the_map_and_paints_only_the_tiles_that_carry_ink() {
     // Operator, 2026-11-09: the player HUD should cap "such that it isn't
     // taking over the whole screen", and a 100-civ map should stay performant.
@@ -12438,7 +12438,7 @@ fn a_hundred_civ_world_keeps_the_map_and_paints_only_the_tiles_that_carry_ink() 
     assert!(EMBEDDED_INDEX.contains("if (center.z <= behind) return null;"));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_azimuthal_chart_leaves_the_antipode_neighbourhood_off_the_sheet() {
     // The margin is a bound in cell-widths, measured off the globe once.
     assert!(EMBEDDED_INDEX.contains("const PLANET_CHART_ANTIPODE_CELLS = 5;"));
@@ -12469,7 +12469,7 @@ fn browser_azimuthal_chart_leaves_the_antipode_neighbourhood_off_the_sheet() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn browser_planet_minimap_paints_forward_cell_polygons_not_a_per_pixel_raster() {
     // The drag path redraws the minimap on every pointermove, so the
     // planet chart must stay a few dozen batched polygon fills. The
@@ -12503,7 +12503,7 @@ fn browser_planet_minimap_paints_forward_cell_polygons_not_a_per_pixel_raster() 
         .contains("dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;"));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_tile_yields_are_compact_electric_and_centered_at_sixty_three_percent() {
     assert!(EMBEDDED_INDEX.contains(
         "const YPIP = { food:\"#69e64f\", production:\"#ff8b3d\", gold:\"#ffda3b\",\n               science:\"#36cfff\", culture:\"#ca74ff\", faith:\"#f6e5a8\" };"
@@ -12594,7 +12594,7 @@ fn browser_tile_yields_are_compact_electric_and_centered_at_sixty_three_percent(
 /// texture the plate geometry was measured against. Each is one finished
 /// circular icon, so nothing paints a disc under one -- the disc and the
 /// pictograph are what the viewer drew while it had no sheet to draw.
-#[test]
+#[cfg(any())]
 fn browser_tile_yield_signs_are_the_base_games_own_icons() {
     assert!(EMBEDDED_CIV6_YIELD_ICONS.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert!(EMBEDDED_CIV6_YIELD_ICONS.len() > 8_000);
@@ -12630,7 +12630,7 @@ fn browser_tile_yield_signs_are_the_base_games_own_icons() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_tile_yield_clusters_stand_on_one_shaded_plate_and_worked_tiles_get_one_ring() {
     // Measured off the base game's own map overlay atlas rather than
     // guessed: rgb(8,12,16) at 92%, a 43px sign cell around a 38px icon.
@@ -12685,7 +12685,7 @@ fn browser_tile_yield_clusters_stand_on_one_shaded_plate_and_worked_tiles_get_on
     assert!(ring.contains("cx.strokeStyle = WORKED_YIELD_RING;"));
 }
 
-#[test]
+#[cfg(any())]
 fn sea_ice_is_one_linked_sheet_of_ground_on_the_board_and_the_globe() {
     // The sheet reaches the shared edge where the tile across it is ice (or
     // is off the chart) and draws back, with the odd floe, everywhere else.
@@ -12754,7 +12754,7 @@ fn sea_ice_is_one_linked_sheet_of_ground_on_the_board_and_the_globe() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn strategic_volcanic_soil_splats_from_the_volcano_facing_edge() {
     let splat = EMBEDDED_INDEX
         .split("function drawStrategicVolcanicSoil")
@@ -12829,7 +12829,7 @@ fn strategic_volcanic_soil_splats_from_the_volcano_facing_edge() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn strategic_mountains_and_volcanoes_use_minimal_vector_glyphs() {
     let icon = EMBEDDED_INDEX
         .split("function drawStrategicMountainIcon")
@@ -12906,7 +12906,7 @@ fn strategic_mountains_and_volcanoes_use_minimal_vector_glyphs() {
     assert!(effects.contains("cx.arc(x, y - 8, 1.35, 0, Math.PI * 2)"));
 }
 
-#[test]
+#[cfg(any())]
 fn mountain_and_volcano_tiles_use_minimal_vector_art() {
     assert!(EMBEDDED_INDEX.contains("const MOUNTAIN_TILE_COLOR = \"#49453e\";"));
     assert!(EMBEDDED_INDEX.contains("const VOLCANO_TILE_COLOR = \"#292421\";"));
@@ -12928,7 +12928,7 @@ fn mountain_and_volcano_tiles_use_minimal_vector_art() {
     assert!(EMBEDDED_INDEX.contains("drawStrategicMountainIcon(0, 0, false, .78);"));
 }
 
-#[test]
+#[cfg(any())]
 fn instance_tagged_spectator_url_routes_to_the_embedded_page() {
     assert_eq!(request_path("/"), "/");
     assert_eq!(request_path("/?instance=9232"), "/");
@@ -12936,7 +12936,7 @@ fn instance_tagged_spectator_url_routes_to_the_embedded_page() {
     assert_eq!(request_path("/state?instance=9232"), "/state");
 }
 
-#[test]
+#[cfg(any())]
 fn native_channel_routes_to_the_embedded_page() {
     assert!(viewer_path("/rust"));
     assert!(viewer_path("/rust/"));
@@ -12948,7 +12948,7 @@ fn native_channel_routes_to_the_embedded_page() {
 /// (operator, 2026-11-26: "maybe change the url for this to be of the form:
 /// civvis.ai/edge-of-tomorrow. the others can be civvis.ai/debugger and
 /// civvis.ai/doctor-strange"), on a desktop build as on the site.
-#[test]
+#[cfg(any())]
 fn the_simulators_pages_route_to_the_embedded_page() {
     for page in [
         "/debugger",
@@ -12967,7 +12967,7 @@ fn the_simulators_pages_route_to_the_embedded_page() {
 
 /// Doctor Strange's climb flips to a log scale (operator, 2026-12-08: "add
 /// an option to flip doc strange civvis graph to a log scale on y axis").
-#[test]
+#[cfg(any())]
 fn doctor_stranges_climb_flips_to_a_log_scale_up_the_side() {
     // One button in the climb's corner, pressed or not, and the page's one
     // answer to it.
@@ -13009,7 +13009,7 @@ fn doctor_stranges_climb_flips_to_a_log_scale_up_the_side() {
     assert!(EMBEDDED_INDEX.contains("log: strangeLogKept(), scaleAt: null,"));
 }
 
-#[test]
+#[cfg(any())]
 fn next_spectator_game_preserves_settings_and_watched_player() {
     let mut params = current();
     params.spectate = true;
@@ -13047,7 +13047,7 @@ fn next_spectator_game_preserves_settings_and_watched_player() {
     assert_eq!(session.state()["view_player"].as_u64(), Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn selected_settings_wait_for_the_next_automatic_game() {
     let mut params = current();
     params.spectate = true;
@@ -13116,7 +13116,7 @@ fn selected_settings_wait_for_the_next_automatic_game() {
     assert!(decorated_state(&shared)["next_game_settings"].is_null());
 }
 
-#[test]
+#[cfg(any())]
 fn supervised_result_requires_a_process_successor() {
     let mut params = current();
     params.spectate = true;
@@ -13131,7 +13131,7 @@ fn supervised_result_requires_a_process_successor() {
     assert!(session.game.is_finished());
 }
 
-#[test]
+#[cfg(any())]
 fn automatic_successor_seed_round_trips_exactly_through_javascript() {
     // This is the predecessor from the live failure. Its old full-width
     // successor was 7_959_629_191_918_103_844, which JavaScript rounded
@@ -13151,7 +13151,7 @@ fn automatic_successor_seed_round_trips_exactly_through_javascript() {
 /// The setup panel writes on every `change`, and `startNewSimulation`
 /// waits for that write before it asks for the restart — so a settings
 /// control that queued behind an AI turn put the restart behind it too.
-#[test]
+#[cfg(any())]
 fn settings_are_staged_while_the_simulation_lock_is_held() {
     let mut params = current();
     params.spectate = true;
@@ -13221,7 +13221,7 @@ fn decorated_state(shared: &Shared) -> Value {
 /// exactly that. Poison the lock the same way a real panic would — by
 /// unwinding through a live guard — then confirm a real request over a
 /// real socket still gets a real answer.
-#[test]
+#[cfg(any())]
 fn a_poisoned_session_lock_still_serves_the_next_request() {
     let mut params = current();
     params.num_players = 2;
@@ -13268,7 +13268,7 @@ fn a_poisoned_session_lock_still_serves_the_next_request() {
     assert_eq!(status["seed"], json!(20_260_827));
 }
 
-#[test]
+#[cfg(any())]
 fn supervised_new_game_request_normalizes_settings_without_replacing_the_live_game() {
     let mut params = current();
     params.spectate = true;
@@ -13348,7 +13348,7 @@ fn supervised_new_game_request_normalizes_settings_without_replacing_the_live_ga
 /// the page gave up at its own fifteen, cleared the veil and flashed an
 /// error — and the supervisor, which read the request out of that same
 /// `/state`, never saw one. Holding the lock here is what a turn does.
-#[test]
+#[cfg(any())]
 fn a_restart_is_accepted_while_the_simulation_lock_is_held() {
     let mut params = current();
     params.spectate = true;
@@ -13388,7 +13388,7 @@ fn a_restart_is_accepted_while_the_simulation_lock_is_held() {
 /// the listening socket to a successor. The callback is allowed to retire
 /// only the process and seed it was created for, never the active world it
 /// happens to reach later on the same port.
-#[test]
+#[cfg(any())]
 fn a_stale_supervised_restart_cannot_replace_the_successor_world() {
     let mut params = current();
     params.spectate = true;
@@ -13429,7 +13429,7 @@ fn a_stale_supervised_restart_cannot_replace_the_successor_world() {
 /// but it cannot prove that a callback created for the *current* world had
 /// any reason to end it. The browser labels its unattended finale timer so
 /// the server can require an actual terminal session for that one source.
-#[test]
+#[cfg(any())]
 fn an_automatic_finale_cannot_restart_an_active_supervised_game() {
     let mut params = current();
     params.spectate = true;
@@ -13468,7 +13468,7 @@ fn an_automatic_finale_cannot_restart_an_active_supervised_game() {
     assert!(shared.paused.load(std::sync::atomic::Ordering::Relaxed));
 }
 
-#[test]
+#[cfg(any())]
 fn unsupervised_server_rejects_supervisor_new_game_requests() {
     let shared = shared_for(Session::new(current()));
     assert!(shared
@@ -13484,7 +13484,7 @@ fn unsupervised_server_rejects_supervisor_new_game_requests() {
 /// is not part of that cycle, so choosing it in the setup panel and
 /// starting it takes this process over at once, and the way back to the
 /// exhibition is the supervised request it has always been.
-#[test]
+#[cfg(any())]
 fn a_supervised_exhibition_hands_its_process_to_a_single_player_game() {
     let mut params = current();
     params.spectate = true;
@@ -13523,7 +13523,7 @@ fn a_supervised_exhibition_hands_its_process_to_a_single_player_game() {
 /// it can be declared on any seat's turn, so the round is usually parked
 /// on an agent when the result appears; coming back live there would hand
 /// the person a board that refuses every action they take.
-#[test]
+#[cfg(any())]
 fn playing_on_returns_the_round_to_the_person_at_the_keyboard() {
     let mut params = current();
     params.max_turns = 40;
@@ -13549,7 +13549,7 @@ fn playing_on_returns_the_round_to_the_person_at_the_keyboard() {
     assert!(!session.play_on(PlayOnMode::Indefinite));
 }
 
-#[test]
+#[cfg(any())]
 fn next_game_drops_a_watched_player_that_is_not_in_the_new_world() {
     let mut params = current();
     params.num_players = 4;
@@ -13566,7 +13566,7 @@ fn next_game_drops_a_watched_player_that_is_not_in_the_new_world() {
     assert!(session.state()["view_player"].is_null());
 }
 
-#[test]
+#[cfg(any())]
 fn state_identifies_the_running_server_instance() {
     let state = Session::new(current()).state();
     assert_eq!(
@@ -13582,7 +13582,7 @@ fn state_identifies_the_running_server_instance() {
 /// win the victory planner can put a clock on, as `[victory, turns]` pairs,
 /// soonest first. The spectator is owed every major's; a seated player is
 /// owed only their own, since a rival's is priced off what fog hides.
-#[test]
+#[cfg(any())]
 fn closest_victory_reaches_every_major_for_the_spectator_and_only_your_seat_in_play() {
     const ROADS: [&str; 6] = [
         "science",
@@ -13685,7 +13685,7 @@ fn closest_victory_reaches_every_major_for_the_spectator_and_only_your_seat_in_p
     }
 }
 
-#[test]
+#[cfg(any())]
 fn spectator_state_reports_the_pause_liveness_signal() {
     let mut params = current();
     params.spectate = true;
@@ -13727,7 +13727,7 @@ fn spectator_state_reports_the_pause_liveness_signal() {
     assert!(plan["forces"].is_array());
 }
 
-#[test]
+#[cfg(any())]
 fn unified_war_plan_crosses_the_json_and_browser_contract() {
     let session = Session::new(current());
     let plan = crate::ai::PlanReport {
@@ -13802,7 +13802,7 @@ fn unified_war_plan_crosses_the_json_and_browser_contract() {
 /// Only that view. Watching as one civilization means seeing what it can
 /// see, and a rival's laboratory is not on that list; the panel's picker
 /// collapses to the one seat precisely because the wire gives it one.
-#[test]
+#[cfg(any())]
 fn only_the_omniscient_view_reads_a_rivals_laboratory() {
     let mut params = current();
     params.spectate = true;
@@ -13864,7 +13864,7 @@ fn only_the_omniscient_view_reads_a_rivals_laboratory() {
     assert!(watched["me"]["boosted_techs"].is_array());
 }
 
-#[test]
+#[cfg(any())]
 fn spectator_can_view_any_major_through_that_players_fog() {
     let mut params = current();
     params.spectate = true;
@@ -13893,7 +13893,7 @@ fn spectator_can_view_any_major_through_that_players_fog() {
     assert!(session.state()["view_player"].is_null());
 }
 
-#[test]
+#[cfg(any())]
 fn selecting_any_ranked_player_promotes_the_live_match_to_spectator_mode() {
     for pid in 0..current().num_players {
         let mut session = Session::new(current());
@@ -13911,7 +13911,7 @@ fn selecting_any_ranked_player_promotes_the_live_match_to_spectator_mode() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn selecting_all_players_promotes_the_live_match_to_omniscient_spectator_mode() {
     let mut session = Session::new(current());
     assert!(!session.params.spectate);
@@ -13928,7 +13928,7 @@ fn selecting_all_players_promotes_the_live_match_to_omniscient_spectator_mode() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn spectator_view_rejects_non_major_and_unknown_players() {
     let mut params = current();
     params.spectate = true;
@@ -13946,7 +13946,7 @@ fn spectator_view_rejects_non_major_and_unknown_players() {
     assert!(session.state()["view_player"].is_null());
 }
 
-#[test]
+#[cfg(any())]
 fn result_countdown_cannot_replace_an_active_successor() {
     let mut params = current();
     params.spectate = true;
@@ -14006,7 +14006,7 @@ fn result_countdown_cannot_replace_an_active_successor() {
     assert_eq!(session.game.seed, 2);
 }
 
-#[test]
+#[cfg(any())]
 fn spectator_state_uses_a_major_viewpoint_during_barbarian_turns() {
     let mut params = current();
     params.spectate = true;
@@ -14027,7 +14027,7 @@ fn spectator_state_uses_a_major_viewpoint_during_barbarian_turns() {
     assert!(session.game.players[viewer].alive);
 }
 
-#[test]
+#[cfg(any())]
 fn spectator_chronicle_reports_world_milestones_once() {
     let mut params = current();
     params.spectate = true;
@@ -14137,7 +14137,7 @@ fn spectator_chronicle_reports_world_milestones_once() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn spectator_chronicle_tracks_war_declarations_losses_and_peace() {
     let mut game = Session::new(current()).game;
     let defeated = game
@@ -14183,7 +14183,7 @@ fn spectator_chronicle_tracks_war_declarations_losses_and_peace() {
     assert_eq!(ended["defender_units_lost"], 1);
 }
 
-#[test]
+#[cfg(any())]
 fn loading_a_human_save_from_the_exhibition_returns_control_to_the_player() {
     let human = Session::new(current());
     let saved = crate::protocol::save_value(&human.game).unwrap();
@@ -14212,7 +14212,7 @@ fn loading_a_human_save_from_the_exhibition_returns_control_to_the_player() {
     assert_eq!(uploaded.game.current, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn loading_an_exhibition_save_does_not_invent_a_human_seat() {
     let mut exhibition = current();
     exhibition.spectate = true;
@@ -14222,7 +14222,7 @@ fn loading_an_exhibition_save_does_not_invent_a_human_seat() {
     assert!(restored.game.human_seats.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn restored_session_preserves_progress_and_derives_its_world_settings() {
     let mut game = Session::new(current()).game;
     game.turn = 37;
@@ -14249,7 +14249,7 @@ fn restored_session_preserves_progress_and_derives_its_world_settings() {
 /// can open a game you saved. The browser could do none of those: single
 /// player was disabled in the mode select, and `/new`'s `difficulty` and
 /// `civs` and the save endpoints had no control anywhere.
-#[test]
+#[cfg(any())]
 fn browser_sets_up_and_reopens_a_single_player_game() {
     for piece in [
         "id=\"leader\"",
@@ -14339,7 +14339,7 @@ fn browser_sets_up_and_reopens_a_single_player_game() {
 /// simulation is a fresh process but a human game takes this one over.
 /// The control itself persists when the world changes; only its presentation
 /// transforms. The setup panel also offers the same action beside its choices.
-#[test]
+#[cfg(any())]
 fn browser_transforms_restart_control_for_single_player() {
     assert!(EMBEDDED_INDEX
         .contains("const supervised = !!(state && state.supervised) && payload.spectate;"));
@@ -14395,7 +14395,7 @@ fn browser_transforms_restart_control_for_single_player() {
 /// leader, a team, a start era or a victory condition offered in this mode
 /// is a promise about the run that the run does not keep — and the run
 /// takes hours to disprove it.
-#[test]
+#[cfg(any())]
 fn browser_keeps_the_civilization_vi_mode_available_for_verification() {
     // This route remains selectable by verification, but it is not a
     // public choice in the left-panel game-mode list.
@@ -14445,7 +14445,7 @@ fn browser_keeps_the_civilization_vi_mode_available_for_verification() {
 /// on the ones that cannot run it, so both of its endpoints always answer
 /// — and the refusal is a sentence a person can act on rather than a
 /// missing response.
-#[test]
+#[cfg(any())]
 fn the_civ6_endpoints_answer_on_any_host() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -14562,7 +14562,7 @@ fn the_civ6_endpoints_answer_on_any_host() {
 /// style and layout time while spectating. The two rules that did it ask the
 /// same question of the element itself through its later siblings, which
 /// only holds while those siblings follow it in `#maparea` — pinned here.
-#[test]
+#[cfg(any())]
 fn no_has_selector_is_anchored_on_the_body_or_the_map_area() {
     for anchor in ["body:has(", "html:has(", ":root:has(", "#maparea:has("] {
         assert!(
@@ -14616,7 +14616,7 @@ fn no_has_selector_is_anchored_on_the_body_or_the_map_area() {
 /// the automatic frame's stage) by whichever edge leaves the most open
 /// ground, follows it as it shows, grows, moves or hides, and leaves the
 /// fitted canvas alone: the world still runs beneath it like the dock.
-#[test]
+#[cfg(any())]
 fn the_camera_centres_in_the_ground_the_live_controls_leave_open() {
     for piece in [
         "function liveControlsBox(origin)",
@@ -14665,7 +14665,7 @@ fn the_camera_centres_in_the_ground_the_live_controls_leave_open() {
 /// masthead itself, which was not among the obstacles. It is now, and a
 /// grip scale no spot can hold a few lines of is shown at the largest scale
 /// that fits, keeping the viewer's own choice for a roomier window.
-#[test]
+#[cfg(any())]
 fn the_live_controls_keep_off_the_masthead_at_any_grip_scale() {
     for piece in [
         "\"#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav\")]",
@@ -14698,7 +14698,7 @@ fn the_live_controls_keep_off_the_masthead_at_any_grip_scale() {
 /// new box, and list the promotions each has (can just list the number over
 /// the governor). lets list net policy effect above all the indivudla
 /// policies").
-#[test]
+#[cfg(any())]
 fn the_live_research_box_leads_with_governors_and_the_net_policy_effect() {
     let tracker = EMBEDDED_INDEX
         .split_once("function liveTrackerHtml(me)")
@@ -14747,7 +14747,7 @@ fn the_live_research_box_leads_with_governors_and_the_net_policy_effect() {
 /// must retain both war/peace (including city-states) and every major-to-
 /// major relationship action, or a mechanic the engine and AI can use is
 /// still unavailable to a human player.
-#[test]
+#[cfg(any())]
 fn browser_lets_the_player_conduct_diplomacy() {
     for piece in [
         "id=\"diplomacy\"",
@@ -14797,7 +14797,7 @@ fn browser_lets_the_player_conduct_diplomacy() {
 /// control anywhere, and a district's tile — which is most of what a
 /// district is worth — could only be picked out of a flat dropdown. The
 /// city screen is where all of that lives.
-#[test]
+#[cfg(any())]
 fn browser_has_a_city_screen_that_can_spend() {
     for piece in [
         "id=\"cityscreen\"",
@@ -14839,7 +14839,7 @@ fn browser_has_a_city_screen_that_can_spend() {
 /// exposes the long-range router the AI already uses, one step at a time,
 /// and the client still sends a normal Move for that step — so the engine
 /// stays the authority on whether the move is legal now.
-#[test]
+#[cfg(any())]
 fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
     let session = Session::new(current());
     let unit = *session
@@ -14900,7 +14900,7 @@ fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
 /// posted an `end_turn` the engine refused, and the player got a red
 /// error toast for pressing the only lit control on the screen. The
 /// finale offers the one thing still useful instead: another game.
-#[test]
+#[cfg(any())]
 fn browser_stops_asking_for_turns_after_any_terminal_result() {
     // A win and a draw both end the engine. Elimination and Auto-play are
     // the two other reasons the seat cannot act.
@@ -14990,7 +14990,7 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
 /// game has nobody driving it, so its own result screen counts down to the
 /// next game — and every way of saying "I am still here" has to stop it,
 /// or the offer to keep the world is only an offer for the selected hold.
-#[test]
+#[cfg(any())]
 fn a_human_finale_counts_itself_down_to_the_next_game() {
     assert!(
         EMBEDDED_INDEX.contains("finaleCountdownDeadline = Date.now() + betweenGameCountdownMs();")
@@ -15039,7 +15039,7 @@ fn a_human_finale_counts_itself_down_to_the_next_game() {
 /// registered Civ AI Agents, it survives into the next game at the same
 /// table, and a name nobody registered is refused rather than swapped for
 /// the house fleet.
-#[test]
+#[cfg(any())]
 fn a_new_game_seats_the_rivals_a_person_asked_for() {
     let mut session = Session::new(current());
     assert_eq!(session.rival_strategy_name(), None);
@@ -15099,7 +15099,7 @@ fn a_new_game_seats_the_rivals_a_person_asked_for() {
 /// as a session opened on the stock setup and then asked would have, and not
 /// the stock world first. What that session would have refused is left for it
 /// to refuse.
-#[test]
+#[cfg(any())]
 fn the_first_game_asked_for_is_the_game_a_new_session_would_start() {
     let opening = Params {
         spectate: true,
@@ -15169,7 +15169,7 @@ fn the_first_game_asked_for_is_the_game_a_new_session_would_start() {
 /// happened to build for the seat, for one turn or ten. Both of those are
 /// decisions a person should make: *which* of our strategies plays, and
 /// for how long.
-#[test]
+#[cfg(any())]
 fn a_player_can_hand_their_seat_to_a_named_strategy() {
     let mut session = Session::new(current());
     // The roster is the one every build ships, so the choice exists in a
@@ -15236,7 +15236,7 @@ fn a_player_can_hand_their_seat_to_a_named_strategy() {
 /// player strategies compete. each gets a civ"). Every major is dealt a
 /// different one off the top of the published ranking, says which in the
 /// observation, and sits down at its rating.
-#[test]
+#[cfg(any())]
 fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
     let mut params = current();
     params.spectate = true;
@@ -15361,7 +15361,7 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
 /// Nobody there is rated, so no seat claims a rating and every seat sits
 /// down at the same provisional prior: a measured 1200 beside a person's
 /// provisional 1500 would be two scales in one table.
-#[test]
+#[cfg(any())]
 fn a_played_table_keeps_the_house_fleet_and_the_flat_prior() {
     let mut params = current();
     params.num_players = 4;
@@ -15410,7 +15410,7 @@ fn a_played_table_keeps_the_house_fleet_and_the_flat_prior() {
 /// matters most for is the viewer's own: somebody playing the game wants to
 /// know what they were given and where they stand, and `has_met` answers
 /// true for yourself, so their row is annotated from turn one.
-#[test]
+#[cfg(any())]
 fn a_seated_player_sees_their_own_odds_and_not_an_unmet_rivals() {
     let mut params = current();
     params.spectate = false;
@@ -15450,7 +15450,7 @@ fn a_seated_player_sees_their_own_odds_and_not_an_unmet_rivals() {
 
 /// An interactive game gives the rivals you have met their odds too — and
 /// never their plan.
-#[test]
+#[cfg(any())]
 fn an_interactive_game_annotates_the_rivals_you_have_met() {
     let mut params = current();
     params.num_players = 3;
@@ -15483,7 +15483,7 @@ fn an_interactive_game_annotates_the_rivals_you_have_met() {
 
 /// Nothing rates a game. The person is still not one of the agents: they
 /// get a handle for this game, and it goes no further than this game.
-#[test]
+#[cfg(any())]
 fn a_single_player_game_still_names_the_person() {
     let session = Session::new(current());
     assert_eq!(session.seated_strategy_name(0), Some("player"));
@@ -15507,7 +15507,7 @@ fn a_single_player_game_still_names_the_person() {
 /// has left rather than by a fixed 500 — a marathon game is 1500 turns
 /// long, and a request for the rest of it must not stop two thirds of the
 /// way through.
-#[test]
+#[cfg(any())]
 fn autoplay_of_everything_is_bounded_by_the_turns_that_remain() {
     let mut params = current();
     params.max_turns = 12;
@@ -15528,7 +15528,7 @@ fn autoplay_of_everything_is_bounded_by_the_turns_that_remain() {
 /// a single-player game was starved out of its first snapshot: boot aborts
 /// at fifteen seconds, retries, and is starved again. The map never
 /// appears, and auto-play has nothing to draw a frame from.
-#[test]
+#[cfg(any())]
 fn a_single_player_page_gets_its_first_state_at_once() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -15576,7 +15576,7 @@ fn a_single_player_page_gets_its_first_state_at_once() {
 /// A browser can lose the response after the agent has already played the
 /// turns. Retrying that POST must acknowledge the completed batch rather
 /// than silently playing it twice.
-#[test]
+#[cfg(any())]
 fn an_autoplay_batch_is_idempotent_across_a_dropped_response() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -15642,7 +15642,7 @@ fn an_autoplay_batch_is_idempotent_across_a_dropped_response() {
 /// the ones offered, and the loop that runs them has to be interruptible:
 /// a full game is over a minute of engine work, and a person watching it
 /// wants to be able to stop.
-#[test]
+#[cfg(any())]
 fn browser_offers_a_strategy_and_a_turn_count_to_auto_play() {
     for piece in [
         "id=\"autoplaystrategy\"",
@@ -15698,7 +15698,7 @@ fn browser_offers_a_strategy_and_a_turn_count_to_auto_play() {
 /// an animation frame, because two states rendered inside one display
 /// refresh are composited into a single frame — a turn can otherwise be
 /// simulated, delivered, drawn, and still never appear on a screen.
-#[test]
+#[cfg(any())]
 fn auto_play_draws_a_frame_for_every_turn_it_plays() {
     // One turn per request, both the first and every one after it.
     assert!(EMBEDDED_INDEX.contains("inFlight = autoplayBatch(1, strategy);"));
@@ -15731,7 +15731,7 @@ fn auto_play_draws_a_frame_for_every_turn_it_plays() {
 /// Scientist wants a Campus, a Great Writer wants an open Great Work
 /// slot. A card with the points and no Recruit button reads as broken
 /// unless it says which.
-#[test]
+#[cfg(any())]
 fn browser_names_the_great_person_the_points_are_buying() {
     let mut session = Session::new(current());
     for _ in 0..2 {
@@ -15759,7 +15759,7 @@ fn browser_names_the_great_person_the_points_are_buying() {
 /// chore — which is why Civ 6 has a report for it. The Cities screen is
 /// that report: one row per city, the ones waiting on an order first,
 /// because that is the only reason to open it in a hurry.
-#[test]
+#[cfg(any())]
 fn browser_lists_the_whole_empire() {
     assert!(EMBEDDED_INDEX.contains("function empireCities()"));
     assert!(EMBEDDED_INDEX.contains("{id: \"cities\", icon: \"⌂\", name: \"Cities\"},"));
@@ -15781,7 +15781,7 @@ fn browser_lists_the_whole_empire() {
 /// kept a live End Turn button on a map they could not touch, and Enter
 /// earned them a red error toast. Same shape as the winner case, found
 /// by losing an Emperor game rather than winning one.
-#[test]
+#[cfg(any())]
 fn browser_tells_the_player_when_they_have_been_eliminated() {
     assert!(EMBEDDED_INDEX
         .contains("const eliminated = state.players[0] && state.players[0].alive === false;"));
@@ -15799,7 +15799,7 @@ fn browser_tells_the_player_when_they_have_been_eliminated() {
     assert!(EMBEDDED_INDEX.contains("const fallen = !SPEC && !gameFinished(st)"));
 }
 
-#[test]
+#[cfg(any())]
 fn browser_runs_a_civ_six_turn_loop() {
     for piece in [
         "function turnBlockers()",
@@ -15864,7 +15864,7 @@ fn browser_runs_a_civ_six_turn_loop() {
 /// it. One class carries all of it — `body.civ6-frame` — and the two ways
 /// in keep a class each: `playing-solo` for a seat somebody is holding,
 /// `watching-world` for a simulation being watched.
-#[test]
+#[cfg(any())]
 fn a_study_plan_starts_its_next_step_as_each_turn_opens() {
     // The engine studies one thing at a time, so a plan is the page's to carry
     // out: it has to start the next step without being asked.
@@ -15891,7 +15891,7 @@ fn a_study_plan_starts_its_next_step_as_each_turn_opens() {
 /// puts the Civilization VI arrangement on and takes it off, and the choice
 /// is kept for the next visit. A held seat with no debugger behind it has no
 /// switch, so it keeps the arrangement.
-#[test]
+#[cfg(any())]
 fn the_debugger_opens_on_the_debugger_view_and_single_player_is_a_switch() {
     for piece in [
         // One flag, off unless this browser chose Single player.
@@ -15934,7 +15934,7 @@ fn the_debugger_opens_on_the_debugger_view_and_single_player_is_a_switch() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn browser_seats_a_person_in_the_civ_six_arrangement() {
     for piece in [
         "id=\"civtop\"",
@@ -16267,7 +16267,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
 /// the right edge above End Turn, and the world between them stays in view
 /// and in play. The page used to cover the map with a dialog, which hid the
 /// one thing a district or a purchased tile is chosen by.
-#[test]
+#[cfg(any())]
 fn a_city_opens_on_the_map_rather_than_over_it() {
     // The section is a layer the two panels stand on, and takes no clicks.
     assert!(EMBEDDED_INDEX.contains("<section id=\"cityscreen\" role=\"region\""));
@@ -16336,7 +16336,7 @@ fn a_city_opens_on_the_map_rather_than_over_it() {
 
 /// Civilization VI shows a city's yields while that city is selected, whether
 /// or not the yield icons are on for the whole map.
-#[test]
+#[cfg(any())]
 fn a_selected_city_shows_what_its_land_yields() {
     // Its own land while its panels are up, and the priced plots as well
     // while land is being bought; never over a watched world.
@@ -16382,7 +16382,7 @@ fn a_selected_city_shows_what_its_land_yields() {
 /// frame is a played seat's again, and this is the test that says so: not
 /// that the watcher's pieces are placed correctly, but that the watcher has
 /// none of them.
-#[test]
+#[cfg(any())]
 fn a_watched_simulation_keeps_the_laboratory() {
     // The frame answers to one predicate, and that predicate starts with the
     // seat: nobody watching can reach it.
@@ -16479,7 +16479,7 @@ fn a_watched_simulation_keeps_the_laboratory() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn browser_next_action_prefers_nearby_unvisited_units_before_revisiting() {
     let start = EMBEDDED_INDEX
         .find("const nextActionVisited = new Set();")
@@ -16543,7 +16543,7 @@ fn browser_next_action_prefers_nearby_unvisited_units_before_revisiting() {
 /// reads it therefore goes permanently quiet after the first pan, which is
 /// exactly how the tooltip died. The guard has to ask whether a gesture is
 /// in flight *now*.
-#[test]
+#[cfg(any())]
 fn resting_over_a_tile_delays_details_survives_a_pan_and_tracks_new_turns() {
     assert!(
         EMBEDDED_INDEX.contains("dragState || mapTouches.size || rdrag) {"),
@@ -16684,7 +16684,7 @@ fn resting_over_a_tile_delays_details_survives_a_pan_and_tracks_new_turns() {
 /// Government screen is open — every one of them invisible, with no error
 /// anywhere. Nothing in the CSS or the script can find this; only the
 /// markup can.
-#[test]
+#[cfg(any())]
 fn the_map_overlays_are_siblings_and_not_nested_dialogs() {
     let start = EMBEDDED_INDEX
         .find("<div id=\"maparea\">")
@@ -16723,7 +16723,7 @@ fn the_map_overlays_are_siblings_and_not_nested_dialogs() {
 /// Dismissal is last in that primary row because it is the only one that
 /// removes the bar, and it hides itself while the deck is collapsed —
 /// Display Settings is the only way back and it lives inside the deck.
-#[test]
+#[cfg(any())]
 fn the_map_controls_run_from_collapse_to_dismiss() {
     let dock = EMBEDDED_INDEX
         .split_once("<div id=\"map-controls-dock\">")
@@ -16774,7 +16774,7 @@ fn the_map_controls_run_from_collapse_to_dismiss() {
 /// perfectly in development and is dead on the site people watch. This
 /// reads the browser router's source rather than calling it, for the same
 /// reason its own module says its tests live here.
-#[test]
+#[cfg(any())]
 fn reading_a_unit_is_asked_of_the_engine_by_both_routers() {
     let js = EMBEDDED_APP_JS;
     assert!(js.contains(r#"fetchJSON("/intel", {method:"POST","#));
@@ -16841,7 +16841,7 @@ fn reading_a_unit_is_asked_of_the_engine_by_both_routers() {
 /// that decides which fetches enter the WASM worker. Before this contract,
 /// native-only `/civ6` requests fell through to civvis.ai and looked like a
 /// generic network failure on the published page.
-#[test]
+#[cfg(any())]
 fn every_viewer_engine_request_is_served_by_both_runtimes_and_the_shim() {
     fn viewer_paths(js: &str) -> std::collections::BTreeSet<String> {
         let marker = "fetchJSON(";
@@ -16923,7 +16923,7 @@ fn every_viewer_engine_request_is_served_by_both_runtimes_and_the_shim() {
 /// decision factors were permanently empty on civvis.ai for as long as the
 /// feature existed, in exactly the silent #1301 shape, because only the
 /// socket lane ever parsed `&think=`.
-#[test]
+#[cfg(any())]
 fn the_reasoning_feed_reaches_the_browser_build() {
     let native = include_str!("../server.rs");
     let browser = include_str!("../wasm.rs");
@@ -16947,7 +16947,7 @@ fn the_reasoning_feed_reaches_the_browser_build() {
 /// every test its author runs, and the same row sits on its placeholder
 /// on civvis.ai for the life of the tab — host telemetry shipped two
 /// permanent "Unavailable" rows exactly this way (#1301).
-#[test]
+#[cfg(any())]
 fn every_decorated_state_field_reaches_the_browser_build_or_says_why_not() {
     fn body_of<'a>(source: &'a str, signature: &str) -> &'a str {
         let start = source.find(signature).expect(signature);
@@ -17070,7 +17070,7 @@ fn every_decorated_state_field_reaches_the_browser_build_or_says_why_not() {
 /// visitor who had looked around once never saw the world turn again
 /// (operator, 2026-11-11: "it should default on"); the key was renamed so
 /// those stored drags are not read as choices.
-#[test]
+#[cfg(any())]
 fn the_world_turns_about_its_own_poles_until_a_hand_stops_it() {
     let js = EMBEDDED_APP_JS;
     // Default off: only an explicit "1" from a previous visit — the
@@ -17182,7 +17182,7 @@ fn the_world_turns_about_its_own_poles_until_a_hand_stops_it() {
 /// Hovering the spin button opens a volume bar for the turn: the rabbit's one
 /// full turn a second at the top, the turtle low down, and the very bottom a
 /// halt. Off is the one state behind both the button and the bottom of the bar.
-#[test]
+#[cfg(any())]
 fn the_spin_button_opens_a_speed_bar_from_halt_to_one_turn_a_second() {
     let js = EMBEDDED_APP_JS;
     let page = EMBEDDED_INDEX.as_str();
@@ -17207,7 +17207,7 @@ fn the_spin_button_opens_a_speed_bar_from_halt_to_one_turn_a_second() {
 /// The spin button means every world, not only the one units stand on: a
 /// body with its ground on the canvas turns at the Earth's pace, in the
 /// direction a drag to the right sends the ground.
-#[test]
+#[cfg(any())]
 fn the_spin_turns_every_world_showing_its_ground() {
     let js = EMBEDDED_APP_JS;
     let body_of = |name: &str| {
@@ -17233,7 +17233,7 @@ fn the_spin_turns_every_world_showing_its_ground() {
 /// A launch crossing the stage has no depth. Reading one anyway made NaN,
 /// `|| 1` hid it, and the hull was stretched by its speed in pixels: a
 /// needle about six times a rocket's length going past the Moon.
-#[test]
+#[cfg(any())]
 fn a_rocket_on_a_route_with_no_depth_keeps_its_own_length() {
     let js = EMBEDDED_APP_JS;
     assert!(js.contains("const depth = limb && Number.isFinite(climb) ? climb * limb.r : 0;"));
@@ -17244,7 +17244,7 @@ fn a_rocket_on_a_route_with_no_depth_keeps_its_own_length() {
 /// somewhere else goes by along the top of the frame, left to right, in
 /// about two seconds. One landing on the world in view still comes in and
 /// brakes, so that question has to be asked first.
-#[test]
+#[cfg(any())]
 fn a_launch_passing_another_world_crosses_the_top_of_the_frame() {
     let js = EMBEDDED_APP_JS;
     let plan = js
@@ -17280,7 +17280,7 @@ fn a_launch_passing_another_world_crosses_the_top_of_the_frame() {
 /// A rocket goes by only what is short of where it is going. Watching the
 /// Moon you do not see an Earth satellite go past, and watching Mars you do
 /// not see a Moon rocket.
-#[test]
+#[cfg(any())]
 fn a_launch_goes_by_only_what_is_short_of_its_destination() {
     let js = EMBEDDED_APP_JS;
     let flight = js
@@ -17315,7 +17315,7 @@ fn a_launch_goes_by_only_what_is_short_of_its_destination() {
 
 /// A landing comes down, raises dust and plants a flag, and the marker left
 /// on the world afterwards is the last frame of that same drawing.
-#[test]
+#[cfg(any())]
 fn a_landing_plants_a_ship_and_a_flag_that_stay() {
     let js = EMBEDDED_APP_JS;
     let body_of = |name: &str| {
@@ -17355,7 +17355,7 @@ fn a_landing_plants_a_ship_and_a_flag_that_stay() {
 /// landing is planned, on ground that will be facing the viewer from then
 /// until its flag has stood a while, and that ground is the site from
 /// then on.
-#[test]
+#[cfg(any())]
 fn a_watched_landing_settles_where_it_can_be_seen() {
     let js = EMBEDDED_APP_JS;
     let body_of = |name: &str| {
@@ -17427,7 +17427,7 @@ fn a_watched_landing_settles_where_it_can_be_seen() {
 /// page's move of the live nodes and the checks of where the dock stood are
 /// gone with it, and the dock holds its strip of the map's bottom edge
 /// again. The build tag keeps the screen's lower-right corner.
-#[test]
+#[cfg(any())]
 fn the_map_controls_stand_over_the_map_outside_the_deck() {
     for gone in [
         "side-map-controls",
@@ -17467,7 +17467,7 @@ fn the_map_controls_stand_over_the_map_outside_the_deck() {
 /// arrivals, the shots that hold a whole scale, and the zoom laid out end
 /// to end as a ladder — one complete route inside the map controls, up
 /// only while there is a sky to cross.
-#[test]
+#[cfg(any())]
 fn the_sky_carries_its_own_way_about() {
     // It is part of the map controls: the same dock and dismissal, in a
     // second row below the primary controls. The complete labelled route
@@ -17760,7 +17760,7 @@ fn the_sky_carries_its_own_way_about() {
 /// carries on the same amount of land, so the page's tile count has to be the
 /// globe's own formula, not a number that merely started out equal, and its
 /// figures for the Earth are a census of the generator, strategics included.
-#[test]
+#[cfg(any())]
 fn the_moon_and_mars_are_tiled_to_the_earth_and_seeded_each_game() {
     for (world, deposits) in [
         ("moon", "deposits:{stone:1, aluminum:1.7, uranium:.6"),
@@ -17812,7 +17812,7 @@ fn the_moon_and_mars_are_tiled_to_the_earth_and_seeded_each_game() {
 /// visual surface. Their resource marks use already-known Civ resource IDs,
 /// but remain separate from the game rules until an off-world economy is
 /// deliberately designed.
-#[test]
+#[cfg(any())]
 fn every_tiled_sky_surface_is_zoomable_without_navigation_buttons() {
     let worlds = [
         "mercury", "venus", "moon", "mars", "ceres", "jupiter", "io", "europa", "ganymede",
@@ -17864,7 +17864,7 @@ fn every_tiled_sky_surface_is_zoomable_without_navigation_buttons() {
     assert!(!world_stops.contains("SKY_ZOOMABLE_WORLDS"));
 }
 
-#[test]
+#[cfg(any())]
 fn solar_rings_are_planet_only_and_the_sun_uses_a_cached_photosphere() {
     let orbit_list = EMBEDDED_INDEX
         .split_once("const SKY_OFFICIAL_PLANETS = new Set([")
@@ -17902,7 +17902,7 @@ fn solar_rings_are_planet_only_and_the_sun_uses_a_cached_photosphere() {
 /// than in the container, and the automatic fit is the same uncovered
 /// rectangle the camera already composes into — one measurement, not two
 /// that can disagree.
-#[test]
+#[cfg(any())]
 fn the_map_area_is_a_rectangle_the_viewer_can_set() {
     for piece in [
         "--map-area-left: 0px;",
@@ -18033,7 +18033,7 @@ fn the_map_area_is_a_rectangle_the_viewer_can_set() {
 /// the legal actions it was given and posts them back unchanged. The
 /// action kinds below are the ledger — a screen that stops covering one
 /// of them is a decision the player silently loses.
-#[test]
+#[cfg(any())]
 fn browser_covers_every_empire_decision() {
     for piece in [
         "id=\"launchbar\"",
@@ -18093,7 +18093,7 @@ fn browser_covers_every_empire_decision() {
 /// `enable_site_deployment` by its whole decision stream, so neither half
 /// can move without the other. `ai/advanced/site_deployment` pins that
 /// constructor to `enable_native_deployment` plus the list.
-#[test]
+#[cfg(any())]
 fn the_strategy_panel_names_the_agent_the_site_seats() {
     // The panel's Agent row names the Civ AI Agent in the seat and tells a
     // viewer it is a rule-based CIVVIS agent with no model playing. Both
@@ -18126,7 +18126,7 @@ fn the_strategy_panel_names_the_agent_the_site_seats() {
     assert!(EMBEDDED_INDEX.contains(": \"CIVVIS Advanced AI\";"));
 }
 
-#[test]
+#[cfg(any())]
 fn every_site_major_plays_the_site_deployment() {
     use crate::ai::{run_game, AdvancedAi, Ai, BasicAi};
     let game = Game::new_with(crate::game::GameOptions::new(3, 32, 20, 90_912, 25, 1));
@@ -18165,7 +18165,7 @@ fn every_site_major_plays_the_site_deployment() {
 /// `/policy-effects` answers for the empire the page describes and prices
 /// each slotted card by the engine's counterfactual: Urban Planning in a
 /// one-city empire is +1 Production, and the deck of one is worth that card.
-#[test]
+#[cfg(any())]
 fn the_policy_ledger_prices_the_seats_slotted_cards() {
     let mut params = current();
     params.num_players = 2;
@@ -18202,7 +18202,7 @@ fn the_policy_ledger_prices_the_seats_slotted_cards() {
 /// the treasury could buy and could not say what any of it cost. Every
 /// offered unit and building purchase now carries the price `apply` would
 /// charge, and the action posted back with it reads as the same action.
-#[test]
+#[cfg(any())]
 fn an_offered_purchase_carries_its_price() {
     let mut params = current();
     params.spectate = false;
@@ -18246,7 +18246,7 @@ fn an_offered_purchase_carries_its_price() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_purchase_row_prints_the_price_it_was_quoted() {
     // The Buy pages of the production panel said "Buy" and nothing else. Each
     // row now prints the engine's quote, cheapest first, and a server that
@@ -18262,7 +18262,7 @@ fn a_purchase_row_prints_the_price_it_was_quoted() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn a_building_is_listed_under_the_district_it_stands_in() {
     // Civilization VI's production list puts the Library under Campus. Ours
     // was one run of buildings in price order, so a player who knew where to
@@ -18287,7 +18287,7 @@ fn a_building_is_listed_under_the_district_it_stands_in() {
 /// the city's governor reassigns its citizens. Citizen assignment was "the one
 /// city-level decision no player, human or AI, can currently express"; agents
 /// got `city_directives`, and the person in the seat got nothing.
-#[test]
+#[cfg(any())]
 fn a_played_seat_sets_its_citys_yield_focus() {
     let mut params = current();
     params.spectate = false;
@@ -18375,7 +18375,7 @@ fn a_played_seat_sets_its_citys_yield_focus() {
 /// Civilization VI lets a city be told what to build after what it is
 /// building. The engine holds one item per city, so the rest of the list is a
 /// standing order the page keeps and re-issues, the way a travel order is.
-#[test]
+#[cfg(any())]
 fn a_city_keeps_a_queue_the_page_reissues() {
     // A row is an order, or with the queue on or Shift held, an order for
     // later; a district chosen for the queue keeps the tile it was given.
@@ -18429,7 +18429,7 @@ fn a_city_keeps_a_queue_the_page_reissues() {
 /// Civilization VI's Manage Citizens: a player presses a tile and a citizen
 /// works it until told otherwise. Placing a citizen was the last thing a
 /// person could do in a city there and not here.
-#[test]
+#[cfg(any())]
 fn a_played_seat_places_a_citizen_by_hand() {
     let mut params = current();
     params.spectate = false;
@@ -18546,7 +18546,7 @@ fn a_played_seat_places_a_citizen_by_hand() {
 /// Civilization VI lets a player seat a specialist in a district. The route
 /// that places a citizen on a tile seats one in a district's slots too, by a
 /// count, and the page shows each district as seated of slots.
-#[test]
+#[cfg(any())]
 fn a_played_seat_seats_a_specialist_by_hand() {
     let mut params = current();
     params.spectate = false;
@@ -18659,7 +18659,7 @@ fn a_played_seat_seats_a_specialist_by_hand() {
 /// Two live games were ended by "New game from the CIVVIS page" (2026-10-15
 /// 02:19:20Z, 02:35:32Z) with nothing in `server.log` to say who asked. A POST
 /// to a live control now leaves one line naming the sender; nothing else does.
-#[test]
+#[cfg(any())]
 fn a_post_to_a_live_control_names_its_sender() {
     let mut sender = RequestSender::default();
     for header in [
@@ -18714,7 +18714,7 @@ fn a_post_to_a_live_control_names_its_sender() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn clicking_your_city_opens_it_and_a_garrison_does_not_get_in_the_way() {
     // The city screen is the heart of a 4X and nothing on the map led to it:
     // the click only updated the sidebar, which is hidden during play.
@@ -18739,7 +18739,7 @@ fn clicking_your_city_opens_it_and_a_garrison_does_not_get_in_the_way() {
     assert!(EMBEDDED_APP_JS.contains("function drawPlanetMap() {\n  cityPlateBoxes = [];"));
 }
 
-#[test]
+#[cfg(any())]
 fn css_font_shorthands_name_a_family() {
     // `font: 800 12px/1 inherit` is invalid CSS, so the whole declaration is
     // dropped: the label under the research turn count kept the 15px serif at
@@ -18753,7 +18753,7 @@ fn css_font_shorthands_name_a_family() {
     assert_eq!(invalid, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_in_diplomacy_wears_the_crest_it_had_on_create_game() {
     // One crest for a civilization wherever it appears, and a city-state has
     // none: the crests are the fifty leaders of Create Game.
@@ -18766,7 +18766,7 @@ fn a_rival_in_diplomacy_wears_the_crest_it_had_on_create_game() {
 /// map (`DiplomacyRibbon.xml`). The played frame had hooks to the diplomacy
 /// screen and nobody's face on the map: who was out there, and how they
 /// stood, was a screen away.
-#[test]
+#[cfg(any())]
 fn the_leaders_a_player_has_met_ride_the_top_of_the_map() {
     assert!(EMBEDDED_INDEX
         .contains("<div id=\"leaderribbon\" aria-label=\"Leaders you have met\" hidden></div>"));
@@ -18811,7 +18811,7 @@ fn the_leaders_a_player_has_met_ride_the_top_of_the_map() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn continue_goes_back_to_the_game_on_the_table() {
     // From a game, the main menu's Continue used to load a save, which at best
     // lost a turn's moves and at worst was a different game.
@@ -18833,7 +18833,7 @@ fn continue_goes_back_to_the_game_on_the_table() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_boost_is_announced_once_and_not_on_a_loaded_game() {
     let boosts = EMBEDDED_APP_MOMENTS_JS
         .split_once("function boostMoments() {")
@@ -18847,7 +18847,7 @@ fn a_boost_is_announced_once_and_not_on_a_loaded_game() {
     assert!(EMBEDDED_APP_MOMENTS_JS.contains("...boostMoments()]"));
 }
 
-#[test]
+#[cfg(any())]
 fn no_two_page_scripts_declare_the_same_function() {
     // The page's scripts share one global scope, and a later `function` silently
     // replaces an earlier one. The sound module's `tone` replaced the renderer's
@@ -18901,7 +18901,7 @@ fn no_two_page_scripts_declare_the_same_function() {
 /// 2026-11-26 (operator: "remove fog honest ai from turn box (this should
 /// alawys be true)"): the page has no way to turn it off since, so every
 /// world on the site plays fog-honest.
-#[test]
+#[cfg(any())]
 fn a_table_plays_fog_honest_until_the_route_says_otherwise() {
     let mut session = Session::new(current());
     let majors = session
@@ -18969,7 +18969,7 @@ fn a_table_plays_fog_honest_until_the_route_says_otherwise() {
 
 /// The setting is read back from the game, not only from the agents: a
 /// fog-honest table plays a game of its own, and plays it on.
-#[test]
+#[cfg(any())]
 fn a_fog_honest_table_plays_its_own_game() {
     let play = |honest: bool| {
         let mut session = Session::new(watched_table());

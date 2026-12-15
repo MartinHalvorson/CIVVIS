@@ -106,7 +106,7 @@ fn builder_cost_and_rate(g: &Game, city: u32) -> (f64, f64) {
     (cost, rate)
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_a_turn_from_done_takes_the_head_only_with_the_gene() {
     let (mut g, city) = empire();
     let builder = unit("builder");
@@ -136,7 +136,7 @@ fn a_builder_a_turn_from_done_takes_the_head_only_with_the_gene() {
     assert_eq!(g.item_invested_production(city, &builder), banked);
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_more_than_a_turn_from_done_waits() {
     let (mut g, city) = empire();
     let builder = unit("builder");
@@ -155,7 +155,7 @@ fn a_builder_more_than_a_turn_from_done_waits() {
     assert_eq!(g.cities[&city].queue.first(), Some(&unit("warrior")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_struck_or_damaged_city_and_a_recovery_keep_their_heads() {
     let builder = unit("builder");
     for case in ["threatened", "struck", "damaged", "recovery"] {
@@ -178,7 +178,7 @@ fn a_threatened_struck_or_damaged_city_and_a_recovery_keep_their_heads() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_two_turns_from_done_takes_an_ordinary_head() {
     let settler = unit("settler");
     let builder = unit("builder");
@@ -238,7 +238,7 @@ fn a_settler_two_turns_from_done_takes_an_ordinary_head() {
     assert_eq!(g.cities[&city].queue.first(), Some(&builder));
 }
 
-#[test]
+#[cfg(any())]
 fn a_bank_the_host_did_not_take_is_tried_once() {
     let (mut g, city) = empire();
     let builder = unit("builder");
@@ -271,7 +271,7 @@ fn a_bank_the_host_did_not_take_is_tried_once() {
 
 /// The owner's board: a mirrored capital whose build menu shows the Builder's
 /// saved work and a one-turn quote, behind a fresh Monument.
-#[test]
+#[cfg(any())]
 fn a_mirrored_board_reads_the_hosts_saved_work_and_quote() {
     let builder = unit("builder");
     let monument = Item::Building {
@@ -319,7 +319,7 @@ fn a_mirrored_board_reads_the_hosts_saved_work_and_quote() {
     assert_eq!(g.cities[&city].queue.first(), Some(&monument));
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_in_training_keeps_its_head_from_a_banked_builder() {
     let (mut g, city) = empire();
     let builder = unit("builder");

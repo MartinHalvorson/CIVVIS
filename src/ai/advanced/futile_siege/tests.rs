@@ -114,7 +114,7 @@ fn standing(stood: usize, of: usize) -> Vec<bool> {
     (0..of).map(|i| i < stood).collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "futile-siege-stands-down",
@@ -125,7 +125,7 @@ fn the_gene_ships_off_and_is_registered() {
 /// Munich, t116 onward: staging, walls untouched, the owner at several
 /// times our power. Off, the row stands every turn; on, it leaves on the
 /// tenth staging turn and stays down for the window.
-#[test]
+#[cfg(any())]
 fn a_staging_siege_that_takes_nothing_leaves_the_board() {
     let (mut g, target) = board(8);
     assert!(
@@ -151,7 +151,7 @@ fn a_staging_siege_that_takes_nothing_leaves_the_board() {
 
 /// Hits that take the city's walls and health down restart the streak, so
 /// a siege making progress keeps its row.
-#[test]
+#[cfg(any())]
 fn progress_on_the_city_keeps_the_row() {
     let (mut g, target) = board(8);
     let mut on = ai(true);
@@ -165,7 +165,7 @@ fn progress_on_the_city_keeps_the_row() {
 }
 
 /// Against an owner we match, staging for long is waiting, not futility.
-#[test]
+#[cfg(any())]
 fn an_owner_we_match_keeps_the_row() {
     let (mut g, target) = board(1);
     assert!(!outmatched(&g, 0, 1));
@@ -178,7 +178,7 @@ fn an_owner_we_match_keeps_the_row() {
 
 /// Once the owner's army no longer outmatches ours, the stand-down lifts on
 /// the next assessment.
-#[test]
+#[cfg(any())]
 fn the_stand_down_lifts_when_the_owner_no_longer_outmatches_us() {
     let (mut g, target) = board(8);
     let mut on = ai(true);

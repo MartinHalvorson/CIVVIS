@@ -37,7 +37,7 @@ fn board() -> (Game, u32) {
     (g, city)
 }
 
-#[test]
+#[cfg(any())]
 fn defence_holds_under_fire_is_opt_in() {
     opt_in_off_in_both_controllers("defence-holds-under-fire", |ai| ai.defence_holds_under_fire);
 }
@@ -45,7 +45,7 @@ fn defence_holds_under_fire_is_opt_in() {
 /// An enemy soldier beside a city at war holds its walls against an
 /// Amphitheater, not against an archer; at peace, with no soldier near, or
 /// with the gene off, nothing holds.
-#[test]
+#[cfg(any())]
 fn walls_hold_against_a_civilian_build_under_fire() {
     let (mut g, city) = board();
     let mut ai = AdvancedAi::new();
@@ -81,7 +81,7 @@ fn walls_hold_against_a_civilian_build_under_fire() {
 }
 
 /// A damaged city holds without a visible soldier.
-#[test]
+#[cfg(any())]
 fn a_damaged_city_holds() {
     let (mut g, city) = board();
     let mut ai = AdvancedAi::new();

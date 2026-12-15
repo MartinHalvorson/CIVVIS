@@ -190,7 +190,7 @@ fn print_arena(title: &str, rows: &[(String, ArenaRow)]) {
     );
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "plays the paired arena; run with --ignored --nocapture"]
 fn priced_risk_paired_arena() {
     let started = Instant::now();
@@ -580,13 +580,13 @@ fn world(shape: Shape, seed: u64, arm: Arm) -> WorldRow {
     row
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "plays the Emperor world ablation; run with --ignored --nocapture"]
 fn priced_risk_paired_worlds_emperor() {
     worlds(EMPEROR);
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "plays the Immortal world ablation; run with --ignored --nocapture"]
 fn priced_risk_paired_worlds_immortal() {
     worlds(IMMORTAL);

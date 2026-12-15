@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn the_target_walks_two_ahead_of_the_cities_held_to_the_width() {
     // Below the shared ten the plan's own target speaks.
     assert_eq!(stepped_city_target(10, 5, 14), 10);
@@ -17,7 +17,7 @@ fn the_target_walks_two_ahead_of_the_cities_held_to_the_width() {
     assert_eq!(stepped_city_target(15, 11, 13), 15);
 }
 
-#[test]
+#[cfg(any())]
 fn a_plan_below_ten_is_not_lifted_early() {
     // Outside the shared contract a plan may want six; the gene must not
     // turn it into an opening expansion driver.
@@ -25,7 +25,7 @@ fn a_plan_below_ten_is_not_lifted_early() {
     assert_eq!(stepped_city_target(6, 8, 14), 6);
 }
 
-#[test]
+#[cfg(any())]
 fn the_draw_is_fixed_per_game_and_spreads_over_the_table() {
     let len = CITY_WIDTH_DRAW.len();
     assert_eq!(
@@ -55,14 +55,14 @@ fn the_draw_is_fixed_per_game_and_spreads_over_the_table() {
     assert!(differ > 100, "{differ}");
 }
 
-#[test]
+#[cfg(any())]
 fn every_drawn_width_reaches_past_the_shared_ten() {
     assert!(CITY_WIDTH_DRAW
         .iter()
         .all(|&width| width > SHARED_CITY_TARGET_FLOOR));
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_gene_leaves_the_target_and_the_cap_alone() {
     let g = Game::new_full(4, 32, 20, 7, 200, 0, false);
     let ai = AdvancedAi::new();

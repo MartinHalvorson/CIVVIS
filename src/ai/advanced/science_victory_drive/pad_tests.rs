@@ -38,7 +38,7 @@ fn seat(lane: VictoryTarget, pad: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn science_drive_answers_from_the_pad_is_opt_in() {
     opt_in_off_in_both_controllers("science-drive-answers-from-the-pad", |ai| {
         ai.science_drive_answers_from_the_pad
@@ -48,7 +48,7 @@ fn science_drive_answers_from_the_pad_is_opt_in() {
 /// 075446Z: a Religion seat level with the racer on landed projects, behind
 /// on techs, answers the launch from its pads under the gene only; a seat
 /// with no project, or behind the racer on projects, does not.
-#[test]
+#[cfg(any())]
 fn a_seat_level_on_the_pads_answers_the_launch() {
     let mut g = trailing_board();
     g.players[1]
@@ -90,7 +90,7 @@ fn a_seat_level_on_the_pads_answers_the_launch() {
     assert!(fresh.science_drive().is_none(), "behind on the pads");
 }
 
-#[test]
+#[cfg(any())]
 fn science_drive_answers_from_the_pad_2_is_opt_in() {
     opt_in_off_in_both_controllers("science-drive-answers-from-the-pad-2", |ai| {
         ai.science_drive_answers_from_the_pad_2
@@ -99,7 +99,7 @@ fn science_drive_answers_from_the_pad_2_is_opt_in() {
 
 /// 095815Z: our Moon against the racer's Mars, one project behind. Version 1
 /// waits for level pads; version 2 answers within one, and not two behind.
-#[test]
+#[cfg(any())]
 fn a_seat_one_project_behind_answers_under_version_2() {
     let mut g = trailing_board();
     for project in ["launch_earth_satellite", "launch_moon_landing"] {

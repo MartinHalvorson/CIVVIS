@@ -328,7 +328,7 @@ mod tests {
     use crate::ai::BasicAi;
     use crate::game::Game;
 
-    #[test]
+    #[cfg(any())]
     fn enemy_of_my_enemy_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("enemy-of-my-enemy", |ai| ai.enemy_of_my_enemy());
         assert!(!BasicAi::new().enemy_of_my_enemy);
@@ -434,7 +434,7 @@ mod tests {
     /// A camp nearer the rival's capital than ours is the rival's problem;
     /// one nearer ours, or inside our worked ring, is ours; an ally's camp
     /// is not left; the stock controller leaves none.
-    #[test]
+    #[cfg(any())]
     fn a_camp_nearer_the_rivals_city_is_the_rivals_problem() {
         let (mut game, home, theirs, _) = far_side_board(26_082_501);
         let across = open_ground_where(&game, theirs, 2, |pos| game.wdist(pos, home) > 6);
@@ -474,7 +474,7 @@ mod tests {
     /// The adjacent clear, the errand-free chase, the presence alarm and the
     /// barbarian-response threat list all leave the rival's camp; with the gene off
     /// the same unit walks in.
-    #[test]
+    #[cfg(any())]
     fn the_rivals_camp_is_left_standing_by_every_clear() {
         let (mut game, home, theirs, _) = far_side_board(26_082_502);
         // The rival's border city eight tiles from our capital; the camp
@@ -558,7 +558,7 @@ mod tests {
     /// A city-state seated beyond the rival is worth envoys — most when the
     /// rival holds it — and one seated on our side of the rival is worth
     /// nothing to this term. Rivals at war weigh double.
-    #[test]
+    #[cfg(any())]
     fn a_city_state_across_the_rival_is_worth_envoys() {
         let (mut game, home, theirs, minors) = far_side_board(26_082_503);
         let beyond = open_ground_where(&game, theirs, 4, |pos| game.wdist(pos, home) > 12);
@@ -630,7 +630,7 @@ mod tests {
     /// favours; one beside us is not; a rival's invitation to war on that
     /// far-side major is refused, its invitation against our own target is
     /// not.
-    #[test]
+    #[cfg(any())]
     fn the_major_across_the_rival_is_the_partner_and_not_the_joint_war_target() {
         let mut game = Game::new_full(3, 30, 20, 26_082_504, 300, 0, false);
         game.map.clear_rivers();

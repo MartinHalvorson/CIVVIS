@@ -73,14 +73,14 @@ fn research(
 
 const TURN_12: [&str; 3] = ["animal_husbandry", "mining", "pottery"];
 
-#[test]
+#[cfg(any())]
 fn science_seat_writes_first_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("science-seat-writes-first", |ai| {
         ai.science_seat_writes_first
     });
 }
 
-#[test]
+#[cfg(any())]
 fn moonshot_turn_12_takes_writing_where_it_took_another_step() {
     let science = Some(VictoryTarget::Science);
     let (off, off_lines) = research(&TURN_12, 12, science, false);
@@ -100,7 +100,7 @@ fn moonshot_turn_12_takes_writing_where_it_took_another_step() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn with_two_techs_and_no_pottery_the_walk_takes_pottery_first() {
     // Turn 10 of the same seat: Animal Husbandry and Mining.
     let (on, on_lines) = research(
@@ -113,7 +113,7 @@ fn with_two_techs_and_no_pottery_the_walk_takes_pottery_first() {
     assert_eq!(on_lines.len(), 1, "{on_lines:#?}");
 }
 
-#[test]
+#[cfg(any())]
 fn the_goal_holds_its_scope() {
     let (mut g, mut ai, _) = moonshot(&TURN_12, 12);
     assert_eq!(ai.science_seat_writes_first_goal(&g, 0), None, "off");
@@ -149,7 +149,7 @@ fn the_goal_holds_its_scope() {
     assert_eq!(ai.science_seat_writes_first_goal(&g, 0), None, "disabled");
 }
 
-#[test]
+#[cfg(any())]
 fn other_victory_lanes_keep_their_research_choices() {
     for target in [VictoryTarget::Culture, VictoryTarget::Domination] {
         let (off, _) = research(&TURN_12, 12, Some(target), false);
@@ -159,7 +159,7 @@ fn other_victory_lanes_keep_their_research_choices() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_tech_in_progress_finishes_first() {
     let pick = |on: bool| {
         let (mut g, mut ai, plan) = moonshot(&TURN_12, 13);

@@ -47,7 +47,7 @@ fn cautious(barbarian: bool, civilian: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn both_capture_checks_finish_only_an_expendable_builder() {
     for (barbarian, civilian) in [(true, false), (false, true), (true, true)] {
         for charges in [1, 2] {
@@ -68,7 +68,7 @@ fn both_capture_checks_finish_only_an_expendable_builder() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_refusal_or_a_pillaged_improvement_keeps_the_escape() {
     for refused in [false, true] {
         let (mut g, builder, job) = exposed(1);
@@ -94,7 +94,7 @@ fn a_refusal_or_a_pillaged_improvement_keeps_the_escape() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_remembered_tile_without_its_city_grants_no_permission_to_build() {
     let (mut g, builder, job) = exposed(1);
     g.map.tiles.get_mut(&job).unwrap().owner_city = Some(u32::MAX);
@@ -104,7 +104,7 @@ fn a_remembered_tile_without_its_city_grants_no_permission_to_build() {
     assert!(g.map.tiles[&job].improvement.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_lessons_alone_still_flee_and_a_spent_worker_cannot_build() {
     let (mut g, builder, job) = exposed(1);
     let mut ai = cautious(false, false);

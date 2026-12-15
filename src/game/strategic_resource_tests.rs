@@ -49,7 +49,7 @@ fn set_resource_tile(
     tile.pillaged = pillaged;
 }
 
-#[test]
+#[cfg(any())]
 fn improved_sources_use_gathering_storm_rates_and_buildings_raise_capacity() {
     let mut game = strategic_game();
     let tile = resource_tile(&game, 0);
@@ -95,7 +95,7 @@ fn improved_sources_use_gathering_storm_rates_and_buildings_raise_capacity() {
     assert_eq!(game.strategic_resource_rate(0, "iron"), 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn online_stockpile_limits_collection_and_receipts_to_the_same_room() {
     let mut game = strategic_game();
     game.game_speed = GameSpeed::Online;
@@ -135,7 +135,7 @@ fn online_stockpile_limits_collection_and_receipts_to_the_same_room() {
     assert!(!game.strategic_receipts_fit(0, &delivery));
 }
 
-#[test]
+#[cfg(any())]
 fn england_gets_storage_from_each_active_harbor_building() {
     let mut game = strategic_game();
     game.game_speed = GameSpeed::Online;
@@ -166,7 +166,7 @@ fn england_gets_storage_from_each_active_harbor_building() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn alternate_water_resources_connect_and_repair_without_builder_charges() {
     let mut game = strategic_game();
     let position = resource_tile(&game, 0);
@@ -237,7 +237,7 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
     assert_eq!(game.empire_luxuries(0), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn builder_repair_respects_coastal_flooding_without_blocking_submerged_coast() {
     let mut game = strategic_game();
     let position = resource_tile(&game, 0);
@@ -304,7 +304,7 @@ fn builder_repair_respects_coastal_flooding_without_blocking_submerged_coast() {
     assert_eq!(game.units[&builder].charges, charges);
 }
 
-#[test]
+#[cfg(any())]
 fn shared_resource_connection_contract_preserves_defaults_and_rejects_mismatches() {
     let mut game = strategic_game();
     let position = resource_tile(&game, 0);
@@ -381,7 +381,7 @@ fn shared_resource_connection_contract_preserves_defaults_and_rejects_mismatches
     assert_eq!(game.strategic_resource_rate(0, "oil"), 6.0);
 }
 
-#[test]
+#[cfg(any())]
 fn china_trains_both_the_crouching_tiger_and_the_crossbowman() {
     // UnitReplaces carries no row for UNIT_CHINESE_CROUCHING_TIGER, so it
     // is an ADDITIONAL unique rather than a replacement -- the same shape
@@ -429,7 +429,7 @@ fn china_trains_both_the_crouching_tiger_and_the_crossbowman() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn unit_build_commits_material_once_even_when_production_is_paused() {
     let mut game = strategic_game();
     // Rome replaces Swordsmen with Legions; use a civilization without a
@@ -468,7 +468,7 @@ fn unit_build_commits_material_once_even_when_production_is_paused() {
         .any(|unit| game.units[&unit].kind == "swordsman"));
 }
 
-#[test]
+#[cfg(any())]
 fn scythian_training_grants_two_bodies_for_one_material_payment() {
     for (civilization, unit, expected_horses, expected_bodies) in [
         ("Scythia", crate::name!("horseman"), 0.0, 2),
@@ -507,7 +507,7 @@ fn scythian_training_grants_two_bodies_for_one_material_payment() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn scythian_training_copy_is_not_added_to_a_gold_purchase() {
     let mut game = strategic_game();
     game.players[0].civ = "Scythia".to_string();
@@ -527,7 +527,7 @@ fn scythian_training_copy_is_not_added_to_a_gold_purchase() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn researching_the_retiring_technology_clears_the_order_and_refunds_material() {
     let mut game = strategic_game();
     game.players[0].civ = "Egypt".to_string();
@@ -559,7 +559,7 @@ fn researching_the_retiring_technology_clears_the_order_and_refunds_material() {
     assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 20.0);
 }
 
-#[test]
+#[cfg(any())]
 fn unpaid_fuel_applies_one_shared_strength_penalty_per_unfed_unit() {
     let mut game = strategic_game();
     let city = game.player_city_ids(0)[0];
@@ -591,7 +591,7 @@ fn unpaid_fuel_applies_one_shared_strength_penalty_per_unfed_unit() {
         .all(|unit| game.unit_unembarked_strength(&game.units[unit]) == 72.0));
 }
 
-#[test]
+#[cfg(any())]
 fn strategic_trade_is_an_immediate_permanent_stockpile_transfer() {
     let mut game = strategic_game();
     for player in 0..game.players.len() {

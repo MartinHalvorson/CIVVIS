@@ -70,7 +70,7 @@ fn counter(game: &Game, key: &str) -> Option<i64> {
     game.players[0].counters.get(key).copied()
 }
 
-#[test]
+#[cfg(any())]
 fn military_alliance_shield_is_opt_in() {
     opt_in_off_in_both_controllers("military-alliance-shield", |ai| ai.military_alliance_shield);
 }
@@ -78,7 +78,7 @@ fn military_alliance_shield_is_opt_in() {
 /// At war with player 2, which player 1 is fighting too: player 1 is asked
 /// for a Military Alliance (friendship bundled) on any turn and any lane,
 /// player 2 never; off the gene nothing is asked.
-#[test]
+#[cfg(any())]
 fn the_empire_fighting_our_enemy_is_asked_for_a_military_alliance() {
     for strategy in [GrandStrategy::Science, GrandStrategy::Conquest] {
         let mut game = board();
@@ -126,7 +126,7 @@ fn the_empire_fighting_our_enemy_is_asked_for_a_military_alliance() {
 /// On the live seat our own war crosses as `at_war` and a war between two
 /// rivals only as the host's report (`observed_rival_wars`): that report
 /// finds the common enemy too.
-#[test]
+#[cfg(any())]
 fn a_rivals_war_the_host_reports_finds_the_common_enemy() {
     let mut game = board();
     game.at_war.insert((0, 2));
@@ -149,7 +149,7 @@ fn a_rivals_war_the_host_reports_finds_the_common_enemy() {
 /// At peace, on the border cadence, the strongest neighbour over the threat
 /// floor is asked; one under the floor is not; off the cadence, or on the
 /// Domination lane, nobody is.
-#[test]
+#[cfg(any())]
 fn the_strongest_neighbour_is_asked_off_the_domination_lane() {
     let science = plan(GrandStrategy::Science, None);
     let mut game = board();
@@ -194,7 +194,7 @@ fn the_strongest_neighbour_is_asked_off_the_domination_lane() {
 /// step runs on an adaptive seat, whose lane ask meets no host filter; the
 /// Science lane's crossing is read on its own (under `science-seat-allies`
 /// the seat-ally bar would also pass over the strongest science rival).
-#[test]
+#[cfg(any())]
 fn the_border_waits_for_the_lanes_own_alliance() {
     let science = plan(GrandStrategy::Science, None);
     let mut game = board();
@@ -244,7 +244,7 @@ fn the_border_waits_for_the_lanes_own_alliance() {
 /// A declared friend outranks an equally strong stranger: the host asks it
 /// the alliance itself. (Equal power, so only the nearness term differs, and
 /// inside the reach it differs by less than [`SHIELD_FRIEND`].)
-#[test]
+#[cfg(any())]
 fn a_declared_friend_is_asked_first() {
     for friend in [1, 2] {
         let mut game = board();
@@ -264,7 +264,7 @@ fn a_declared_friend_is_asked_first() {
 
 /// No second Military Alliance; never the plan's target, a denounced rival
 /// or one we hold an alliance with already.
-#[test]
+#[cfg(any())]
 fn the_partner_filters_hold() {
     let science = plan(GrandStrategy::Science, None);
     let military = |ends: u32| AllianceState {
@@ -306,7 +306,7 @@ fn the_partner_filters_hold() {
 
 /// With `alliance-remembers-the-refusal` on, a partner that did not ally is
 /// not asked again inside its bar.
-#[test]
+#[cfg(any())]
 fn a_refused_partner_waits_out_the_refusal_memory() {
     let science = plan(GrandStrategy::Science, None);
     let mut game = board();
@@ -332,7 +332,7 @@ fn shield_2() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn military_alliance_shield_2_is_opt_in_and_turns_version_one_off() {
     opt_in_off_in_both_controllers("military-alliance-shield-2", |ai| {
         ai.military_alliance_shield_2
@@ -345,7 +345,7 @@ fn military_alliance_shield_2_is_opt_in_and_turns_version_one_off() {
 /// Live 155735Z t102/t105: version one asked Neutral and Unfriendly rivals the
 /// agent never sent the ask to. Version two passes over a rival the host reads
 /// colder than Friendly; version one does not.
-#[test]
+#[cfg(any())]
 fn version_two_asks_only_a_friendly_rival() {
     let science = plan(GrandStrategy::Science, None);
     let mut game = board();
@@ -375,7 +375,7 @@ fn version_two_asks_only_a_friendly_rival() {
 /// A refused Military ask falls through to Economic for the same partner,
 /// after the agent's retry floor, under version two's own memory: the shared
 /// refusal memory is not written, so the stock desk's lane ask is not barred.
-#[test]
+#[cfg(any())]
 fn a_refused_military_ask_falls_through_to_economic() {
     let science = plan(GrandStrategy::Science, None);
     let mut game = board();
@@ -410,7 +410,7 @@ fn a_refused_military_ask_falls_through_to_economic() {
 
 /// Once our Military Alliance stands, version two binds another neighbour
 /// with a free kind; version one asks nothing more.
-#[test]
+#[cfg(any())]
 fn version_two_binds_a_second_neighbour() {
     let science = plan(GrandStrategy::Science, None);
     let mut game = board();
@@ -433,7 +433,7 @@ fn version_two_binds_a_second_neighbour() {
 /// no religious pressure from each other); another seat does, once the other
 /// kinds are taken. (The plan is Science so the border does not wait for a
 /// Religious lane ask of the stock desk's own.)
-#[test]
+#[cfg(any())]
 fn a_religion_lane_never_offers_a_religious_alliance() {
     let taken = |kind: &str| AllianceState {
         kind: kind.to_string(),

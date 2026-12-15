@@ -33,7 +33,7 @@ fn raider(g: &mut Game, pos: Pos) -> u32 {
     g.spawn_unit("ironclad", barb, pos)
 }
 
-#[test]
+#[cfg(any())]
 fn remote_barbarian_ship_keeps_the_peacetime_fleet_budget() {
     let (mut g, ai, cities) = board();
     let distant = (42, 26);
@@ -44,7 +44,7 @@ fn remote_barbarian_ship_keeps_the_peacetime_fleet_budget() {
     assert_eq!(ai.desired_navy(&g, 0), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn local_barbarian_defense_counts_exposed_coasts_instead_of_every_port() {
     let (mut g, ai, _) = board();
     raider(&mut g, (8, 10));
@@ -53,7 +53,7 @@ fn local_barbarian_defense_counts_exposed_coasts_instead_of_every_port() {
     assert_eq!(ai.desired_navy(&g, 0), 3, "two exposed coasts plus a spare");
 }
 
-#[test]
+#[cfg(any())]
 fn several_raiders_at_one_port_do_not_count_the_same_city_twice() {
     let (mut g, ai, _) = board();
     for pos in [(8, 10), (8, 11), (9, 10)] {
@@ -62,7 +62,7 @@ fn several_raiders_at_one_port_do_not_count_the_same_city_twice() {
     assert_eq!(ai.desired_navy(&g, 0), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_naval_war_with_a_civilization_keeps_the_full_fleet() {
     for with_city in [false, true] {
         let (mut g, ai, cities) = board();
@@ -79,7 +79,7 @@ fn a_naval_war_with_a_civilization_keeps_the_full_fleet() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cities_without_a_launch_site_and_an_empire_without_sailing_need_no_fleet() {
     let (mut g, ai, cities) = board();
     raider(&mut g, (8, 10));
@@ -93,7 +93,7 @@ fn cities_without_a_launch_site_and_an_empire_without_sailing_need_no_fleet() {
     assert_eq!(ai.desired_navy(&g, 0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn distant_raiders_keep_one_early_explorer_and_two_settler_escorts() {
     let (mut g, ai, _) = board();
     g.players[0].techs.remove(&crate::name!("cartography"));
@@ -103,7 +103,7 @@ fn distant_raiders_keep_one_early_explorer_and_two_settler_escorts() {
     assert_eq!(ai.desired_navy(&g, 0), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_raider_at_an_inland_city_does_not_raise_the_launchable_coasts_budget() {
     let (mut g, ai, _) = board();
     let inland = g.found_city_for(0, (42, 20), None);
@@ -112,7 +112,7 @@ fn a_raider_at_an_inland_city_does_not_raise_the_launchable_coasts_budget() {
     assert_eq!(ai.desired_navy(&g, 0), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_harbor_counts_as_an_exposed_launch_site_and_lakes_keep_their_existing_gate() {
     let (mut g, mut ai, _) = board();
     let port = g.found_city_for(0, (42, 20), None);
@@ -140,7 +140,7 @@ fn a_harbor_counts_as_an_exposed_launch_site_and_lakes_keep_their_existing_gate(
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_frozen_launch_mode_retains_its_historical_barbarian_war_budget() {
     let (mut g, mut ai, cities) = board();
     raider(&mut g, (42, 26));

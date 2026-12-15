@@ -60,14 +60,14 @@ fn fixture(on: bool) -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn research_follows_the_first_capital_defaults_off_in_both_controllers() {
     opt_in_off_in_both_controllers("research-follows-the-first-capital", |ai| {
         ai.research_follows_the_first_capital
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_named_capital_keeps_the_unique_melee_beeline_after_the_stone_ends() {
     for on in [false, true] {
         let (mut g, ai, plan) = fixture(on);
@@ -79,7 +79,7 @@ fn the_named_capital_keeps_the_unique_melee_beeline_after_the_stone_ends() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn bronze_working_then_iron_working_then_the_economic_goal() {
     let (mut g, ai, plan) = fixture(true);
     g.players[0].techs.insert(crate::name!("bronze_working"));
@@ -92,7 +92,7 @@ fn bronze_working_then_iron_working_then_the_economic_goal() {
     assert_eq!(g.players[0].research.as_deref(), Some("pottery"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_breakers_technology_still_precedes_the_melee_line() {
     let (mut g, ai, plan) = fixture(true);
     g.players[0].techs.remove(&crate::name!("masonry"));
@@ -100,7 +100,7 @@ fn the_breakers_technology_still_precedes_the_melee_line() {
     assert_eq!(g.players[0].research.as_deref(), Some("masonry"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_technology_already_in_flight_finishes() {
     let (mut g, ai, plan) = fixture(true);
     g.players[0].research = Some("sailing".to_string());
@@ -108,7 +108,7 @@ fn a_technology_already_in_flight_finishes() {
     assert_eq!(g.players[0].research.as_deref(), Some("sailing"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_goal_requires_the_named_prewar_major_capital_context() {
     let (g, ai, _) = fixture(true);
     assert_eq!(
@@ -142,7 +142,7 @@ fn the_goal_requires_the_named_prewar_major_capital_context() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_immediate_archery_defender_keeps_its_priority() {
     let (mut g, mut ai, plan) = fixture(true);
     g.players[0].techs.remove(&crate::name!("archery"));

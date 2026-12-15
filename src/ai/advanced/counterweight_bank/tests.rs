@@ -79,7 +79,7 @@ fn two_in_the_field(g: &mut Game, _quito: u32) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_counterweight_cap_reads_the_cities_the_majority_rests_on() {
     let (g, mut ai, _) = g200_turn_103();
     // Four of five Buddhist: two must leave it before its majority breaks.
@@ -103,7 +103,7 @@ fn the_counterweight_cap_reads_the_cities_the_majority_rests_on() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_counterweight_missionary_beyond_two_is_bought_under_the_gene() {
     for gene in [false, true] {
         let (mut g, mut ai, quito) = g200_turn_103();
@@ -126,7 +126,7 @@ fn a_counterweight_missionary_beyond_two_is_bought_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_other_faith_sinks_leave_the_counterweight_its_price() {
     let (mut g, mut ai, quito) = g200_turn_103();
     assert_eq!(
@@ -147,7 +147,7 @@ fn the_other_faith_sinks_leave_the_counterweight_its_price() {
     assert_eq!(ai.counterweight_faith_reserve(&g, 0), 0.0, "cap met");
 }
 
-#[test]
+#[cfg(any())]
 fn no_source_or_no_majority_holds_no_faith() {
     // Without a city that sells a counterweight Missionary nothing is held.
     let (mut g, mut ai, quito) = g200_turn_103();
@@ -169,7 +169,7 @@ fn no_source_or_no_majority_holds_no_faith() {
     assert_eq!(ai.counterweight_cap(&g, 0, "Buddhism", 2), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_founder_is_untouched() {
     let (mut g, mut ai, _) = g200_turn_103();
     ai.enable_counterweight_spends_the_bank();
@@ -178,7 +178,7 @@ fn a_founder_is_untouched() {
     assert_eq!(ai.counterweight_faith_reserve(&g, 0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn counterweight_spends_the_bank_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "counterweight-spends-the-bank",

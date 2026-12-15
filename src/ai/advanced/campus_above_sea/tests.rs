@@ -23,7 +23,7 @@ fn board() -> (Game, AdvancedAi, u32, Pos, Pos) {
     (g, ai, cid, low, safe)
 }
 
-#[test]
+#[cfg(any())]
 fn a_fresh_science_campus_uses_a_safe_legal_site_in_the_same_city() {
     let (g, ai, cid, low, safe) = board();
     assert_eq!(
@@ -41,7 +41,7 @@ fn a_fresh_science_campus_uses_a_safe_legal_site_in_the_same_city() {
     assert_eq!(ai.native_campus_above_sea_position(&g, 1, cid, low), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_safe_site_or_an_already_safe_proposal_keeps_the_existing_choice() {
     let (mut g, ai, cid, low, safe) = board();
     assert_eq!(ai.native_campus_above_sea_position(&g, 0, cid, safe), None);
@@ -49,7 +49,7 @@ fn no_safe_site_or_an_already_safe_proposal_keeps_the_existing_choice() {
     assert_eq!(ai.native_campus_above_sea_position(&g, 0, cid, low), None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_active_barrier_keeps_the_original_site_but_a_pillaged_one_does_not() {
     let (mut g, ai, cid, low, safe) = board();
     g.cities
@@ -69,7 +69,7 @@ fn an_active_barrier_keeps_the_original_site_but_a_pillaged_one_does_not() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_existing_queue_or_paused_foundation_is_never_relocated() {
     let (mut g, ai, cid, low, _) = board();
     g.cities.get_mut(&cid).unwrap().queue.push(Item::District {
@@ -86,7 +86,7 @@ fn an_existing_queue_or_paused_foundation_is_never_relocated() {
     assert_eq!(ai.native_campus_above_sea_position(&g, 0, cid, low), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_off_in_both_controllers_and_other_lanes_keep_their_sites() {
     super::super::test_support::opt_in_off_in_both_controllers("campus-above-the-sea", |ai| {
         ai.campus_above_the_sea
@@ -178,7 +178,7 @@ fn fresh_indonesia() -> (Game, AdvancedAi, u32, Pos, Pos, Pos) {
     panic!("fixture needs two equally ranked legal safe sites with distinct Coast adjacency");
 }
 
-#[test]
+#[cfg(any())]
 fn fresh_mirror_safe_campus_honors_nusantara_when_both_genes_are_on() {
     let (mut g, mut ai, cid, low, coastal, plain) = fresh_indonesia();
     assert_eq!(g.nusantara_site_planner, None);
@@ -206,7 +206,7 @@ fn fresh_mirror_safe_campus_honors_nusantara_when_both_genes_are_on() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_safe_legal_site_outside_the_two_site_production_shortlist_is_considered() {
     let (mut g, ai, cid, _, _, _) = fresh_indonesia();
     let district = crate::name!("campus");

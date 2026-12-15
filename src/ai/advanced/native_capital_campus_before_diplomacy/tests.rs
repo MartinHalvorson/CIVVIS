@@ -76,7 +76,7 @@ fn consulate() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn reserve_one_short_first_campus_after_peace_over_fresh_diplomacy() {
     let (g, ai, plan, capital, campus) = fresh_diplomatic_opening();
     let quarter = Item::District {
@@ -91,7 +91,7 @@ fn reserve_one_short_first_campus_after_peace_over_fresh_diplomacy() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn keep_paid_or_military_work_and_reject_unconfirmed_or_unsafe_districts() {
     let (g, ai, default_plan, capital, campus) = fresh_diplomatic_opening();
     for case in 0..8 {

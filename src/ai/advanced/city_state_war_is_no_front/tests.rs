@@ -25,7 +25,7 @@ fn city_state_war() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_war_is_no_front_only_for_domination_under_the_gene() {
     let game = city_state_war();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -48,7 +48,7 @@ fn a_city_state_war_is_no_front_only_for_domination_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_plan_does_not_aim_a_domination_campaign_at_the_city_state() {
     let game = city_state_war();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);

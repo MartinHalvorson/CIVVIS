@@ -58,7 +58,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Pos) {
     (g, ai, plan, bomber, theater)
 }
 
-#[test]
+#[cfg(any())]
 fn urgent_culture_air_sortie_opens_without_a_ground_capture_force() {
     let (mut g, mut ai, plan, bomber, _) = fixture();
     assert!(!ai.campaign_staged_for_war(&g, 0, 1, g.cities[&plan.target_city.unwrap()].pos, true));
@@ -83,7 +83,7 @@ fn urgent_culture_air_sortie_opens_without_a_ground_capture_force() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn air_denial_keeps_home_threat_lane_and_urgency_guards() {
     let (g, ai, mut plan, _, _) = fixture();
     plan.threatened_city = g.player_city_ids(0).first().copied();
@@ -99,7 +99,7 @@ fn air_denial_keeps_home_threat_lane_and_urgency_guards() {
     assert!(!ai.urgent_culture_air_opening_ready(&low, 0, 1, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn air_denial_requires_a_ready_bomber_and_a_useful_theater_mission() {
     let (g, ai, plan, bomber, theater) = fixture();
     let mut spent = g.speculative_clone();

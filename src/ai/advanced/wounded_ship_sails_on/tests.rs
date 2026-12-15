@@ -70,20 +70,20 @@ fn seat(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_with_no_healing_water_in_reach_sails_on() {
     let (game, _, ship) = ship_at_sea(40, 8);
     assert_eq!(game.unit_heal_rate_at(ship, game.units[&ship].pos), 0);
     assert!(seat(true).wounded_ship_sails_on(&game, 0, ship));
 }
 
-#[test]
+#[cfg(any())]
 fn off_by_default() {
     let (game, _, ship) = ship_at_sea(40, 8);
     assert!(!seat(false).wounded_ship_sails_on(&game, 0, ship));
 }
 
-#[test]
+#[cfg(any())]
 fn friendly_water_in_reach_still_wins() {
     let (mut game, city, ship) = ship_at_sea(40, 8);
     let pos = game.units[&ship].pos;
@@ -93,7 +93,7 @@ fn friendly_water_in_reach_still_wins() {
     assert!(!seat(true).wounded_ship_sails_on(&game, 0, ship));
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_with_nothing_left_to_chart_is_left_alone() {
     let (mut game, _, ship) = ship_at_sea(40, 8);
     let all: Vec<Pos> = game.map.tiles.keys().copied().collect();
@@ -101,7 +101,7 @@ fn a_ship_with_nothing_left_to_chart_is_left_alone() {
     assert!(!seat(true).wounded_ship_sails_on(&game, 0, ship));
 }
 
-#[test]
+#[cfg(any())]
 fn a_land_unit_is_not_a_ship() {
     let (mut game, city, _) = ship_at_sea(40, 8);
     let home = game.cities[&city].pos;

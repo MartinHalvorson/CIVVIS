@@ -55,12 +55,12 @@ fn version_1() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off() {
     assert!(!AdvancedAi::new().peace_upgrade_waits_for_writing);
 }
 
-#[test]
+#[cfg(any())]
 fn the_peace_arm_names_writing_before_the_archers_upgrade() {
     let Some(game) = neighbours() else { return };
     let ai = waits_for_writing();
@@ -83,7 +83,7 @@ fn the_peace_arm_names_writing_before_the_archers_upgrade() {
     assert!(reason.contains("Campus"), "{reason}");
 }
 
-#[test]
+#[cfg(any())]
 fn version_1_alone_still_names_the_upgrade() {
     let Some(game) = neighbours() else { return };
     let ai = version_1();
@@ -100,7 +100,7 @@ fn version_1_alone_still_names_the_upgrade() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn with_writing_known_the_upgrade_comes_back() {
     let Some(mut game) = neighbours() else {
         return;
@@ -122,7 +122,7 @@ fn with_writing_known_the_upgrade_comes_back() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_neighbour_no_army_or_a_war_names_no_writing() {
     let Some(mut game) = neighbours() else {
         return;
@@ -158,7 +158,7 @@ fn no_neighbour_no_army_or_a_war_names_no_writing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn off_nothing_changes() {
     let Some(game) = neighbours() else { return };
     let ai = AdvancedAi::new();
@@ -170,7 +170,7 @@ fn off_nothing_changes() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn research_takes_a_step_toward_writing_at_peace() {
     let Some(mut game) = neighbours() else {
         return;

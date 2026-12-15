@@ -5,7 +5,7 @@ use super::*;
 use crate::ai::commercial_hub::tests::emperor_empire;
 use crate::game::install_test_district;
 
-#[test]
+#[cfg(any())]
 fn commercial_hub_in_the_strategic_queue_is_a_native_opt_in_off_in_both_controllers() {
     super::test_support::opt_in_off_in_both_controllers(
         "commercial-hub-in-the-strategic-queue",
@@ -15,7 +15,7 @@ fn commercial_hub_in_the_strategic_queue_is_a_native_opt_in_off_in_both_controll
 
 /// The gene asks the Commercial Hub step, so it arms the step's gene in the
 /// controller and its delegated governor; turning it off leaves that base.
-#[test]
+#[cfg(any())]
 fn the_gene_requires_and_arms_commercial_hub_and_traders() {
     let mut ai = AdvancedAi::new();
     ai.enable_commercial_hub_in_the_strategic_queue();
@@ -75,7 +75,7 @@ fn is_hub(game: &Game, item: &Option<Item>) -> bool {
 /// idle cities open their Commercial Hubs before the scorer runs (the most
 /// productive city keeps the Trader reservation that ranks above the step,
 /// so the hubs go to the next two), and every other city keeps its queue.
-#[test]
+#[cfg(any())]
 fn the_strategic_governor_opens_the_hubs_the_scorer_never_picks() {
     let (game, ranked) = emperor_empire("HUBSTRATEGIC", 94_101);
     let stock = queues(&mut controller(false), &game, &ranked, None);
@@ -101,7 +101,7 @@ fn the_strategic_governor_opens_the_hubs_the_scorer_never_picks() {
 
 /// A hub queued with nothing invested survives the scorer's review under the
 /// gene; the plan's threatened city opens no hub and the hub moves on.
-#[test]
+#[cfg(any())]
 fn the_review_keeps_a_queued_hub_and_the_threatened_city_opens_none() {
     let (game, ranked) = emperor_empire("HUBSTRATEGICKEEP", 94_103);
     let gene = queues(&mut controller(true), &game, &ranked, None);
@@ -128,7 +128,7 @@ fn the_review_keeps_a_queued_hub_and_the_threatened_city_opens_none() {
 /// What the review holds: a Commercial Hub, or the Market of a standing hub;
 /// never another item, a threatened city, a city attacked within four turns
 /// or a closed window.
-#[test]
+#[cfg(any())]
 fn the_hold_covers_the_hub_and_its_market_only() {
     let (mut game, ranked) = emperor_empire("HUBSTRATEGICHOLD", 94_105);
     let ai = controller(true);

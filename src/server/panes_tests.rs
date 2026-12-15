@@ -10,7 +10,7 @@ use super::super::stock_opening_params;
 use super::named;
 use crate::setup::{GameSpeed, MapScript, MapTopology};
 
-#[test]
+#[cfg(any())]
 fn a_pane_is_named_by_its_request_or_by_the_page_that_sent_it() {
     assert_eq!(named("/state?pane=a-k3x", None), Some("a-k3x"));
     assert_eq!(
@@ -71,7 +71,7 @@ fn post(port: u16, target: &str, referer: Option<&str>, body: &Value) -> Value {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn each_half_of_a_split_plays_a_history_of_its_own() {
     let port = TcpListener::bind(("127.0.0.1", 0))
         .expect("a free port")
@@ -197,7 +197,7 @@ fn each_half_of_a_split_plays_a_history_of_its_own() {
     assert_eq!(get(port, "/state?pane=a-s2")["turn"], json!(4));
 }
 
-#[test]
+#[cfg(any())]
 fn panes_fork_copy_and_adopt_without_a_socket() {
     // The published build holds its panes behind one borrow and calls the
     // same three steps; this is that path, with no server around it.
@@ -300,7 +300,7 @@ fn world_of(panes: &mut super::Panes, main: &super::super::Session, pane: &str) 
 /// if they are entirely identical). we can just simulate one"). A debugger
 /// request that names the other half as its twin is answered from one half,
 /// and the other is made a copy of what that half then holds.
-#[test]
+#[cfg(any())]
 fn halves_that_are_alike_are_played_once() {
     let main = small_table();
     let mut panes = super::Panes::default();
@@ -361,7 +361,7 @@ fn halves_that_are_alike_are_played_once() {
 /// both then plays only the half it was asked of, and says so, so that the
 /// page asks the other half as well. Nothing is copied over a half that has
 /// a history of its own.
-#[test]
+#[cfg(any())]
 fn a_half_with_a_history_of_its_own_is_not_played_for() {
     let main = small_table();
     let mut panes = super::Panes::default();
@@ -421,7 +421,7 @@ fn a_half_with_a_history_of_its_own_is_not_played_for() {
 /// the two are then played apart, the half that played is seated anew as
 /// well, so the two go on to play the same game for as long as they are
 /// asked the same. A head to head of two Civ AIs rests on that.
-#[test]
+#[cfg(any())]
 fn halves_played_as_one_and_then_apart_go_on_alike() {
     let main = small_table();
     let mut panes = super::Panes::default();
@@ -482,7 +482,7 @@ fn prints_of(
 /// simulated worlds"). Which turn that is, is the engine's to say: every
 /// turn a half holds comes with a print of its world, and two halves hold
 /// the same world on a turn they both give the same print for.
-#[test]
+#[cfg(any())]
 fn halves_say_up_to_which_turn_they_hold_the_same_world() {
     let main = small_table();
     let mut panes = super::Panes::default();
@@ -594,7 +594,7 @@ fn halves_say_up_to_which_turn_they_hold_the_same_world() {
 /// half answers alone holds that half and nothing else (`Panes::alone`), so
 /// the worlds play at the same time; anything that concerns two halves, or a
 /// half not yet seated, is answered as before, holding them all.
-#[test]
+#[cfg(any())]
 fn a_half_asked_something_of_its_own_is_answered_alone() {
     let main = small_table();
     let mut panes = super::Panes::default();

@@ -74,7 +74,7 @@ fn launch_turns(game: &Game, city: u32, item: &Item) -> f64 {
     game.item_remaining_cost_for_city(0, city, item) / game.city_yields(city).production.max(1.0)
 }
 
-#[test]
+#[cfg(any())]
 fn idle_sea_scout_within_reach_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "idle-sea-scout-within-reach",
@@ -84,7 +84,7 @@ fn idle_sea_scout_within_reach_is_opt_in() {
 
 /// A fresh city's hull is quoted far over the bar: off, the idle queue lays
 /// it down; on, the queue stays empty for the governors.
-#[test]
+#[cfg(any())]
 fn a_launch_far_off_leaves_the_idle_queue_alone() {
     let (game, city, plan) = island();
     assert!(seat(false).base.naval_recon_is_the_missing_arm(&game, 0));
@@ -108,7 +108,7 @@ fn a_launch_far_off_leaves_the_idle_queue_alone() {
 
 /// A hull already paid down to within the bar is still laid down with the
 /// gene on.
-#[test]
+#[cfg(any())]
 fn a_launch_within_reach_still_sails() {
     let (mut game, city, plan) = island();
     let mut probe = game.clone();

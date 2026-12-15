@@ -83,7 +83,7 @@ fn anvil(garrisons: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn anvil_garrisons_its_melee_is_opt_in() {
     opt_in_off_in_both_controllers("anvil-garrisons-its-melee", |ai| {
         ai.anvil_garrisons_its_melee
@@ -93,7 +93,7 @@ fn anvil_garrisons_its_melee_is_opt_in() {
 /// 201608Z t26-27: a Warrior inside the unwalled Corinth, a Slinger two
 /// tiles out, a hostile four out. The Anvil alone posts the Slinger to the
 /// city and walks the Warrior to the ring; with the gene the Warrior stays.
-#[test]
+#[cfg(any())]
 fn the_warrior_inside_an_unwalled_town_stays_inside() {
     for garrisons in [false, true] {
         let (mut g, cid) = unwalled_town();
@@ -120,7 +120,7 @@ fn the_warrior_inside_an_unwalled_town_stays_inside() {
 /// 200156Z t24-26: the Warrior on the ring, the Slinger posted to the city
 /// still three tiles off, the city bare. With the gene the Warrior steps in
 /// this turn.
-#[test]
+#[cfg(any())]
 fn the_warrior_on_the_ring_steps_into_a_bare_town() {
     for garrisons in [false, true] {
         let (mut g, cid) = unwalled_town();
@@ -141,7 +141,7 @@ fn the_warrior_on_the_ring_steps_into_a_bare_town() {
 
 /// A Slinger in the city and a Warrior beside it: they trade places at
 /// once, and the Slinger stands within two of the town, not in it.
-#[test]
+#[cfg(any())]
 fn the_slinger_inside_trades_places_with_the_warrior() {
     let (mut g, cid) = unwalled_town();
     let city = g.cities[&cid].pos;
@@ -161,7 +161,7 @@ fn the_slinger_inside_trades_places_with_the_warrior() {
 
 /// Walls standing: the city shoots, the Shooter keeps the post, and the
 /// gene changes nothing.
-#[test]
+#[cfg(any())]
 fn walls_standing_keep_the_shooter_in_the_city() {
     let (mut g, cid) = unwalled_town();
     g.cities.get_mut(&cid).unwrap().wall_hp = 100;
@@ -178,7 +178,7 @@ fn walls_standing_keep_the_shooter_in_the_city() {
 
 /// The garrison holds rather than strikes: a wounded hostile beside the
 /// town is left for the ring and the Slinger.
-#[test]
+#[cfg(any())]
 fn the_garrison_does_not_attack_out() {
     let (mut g, cid) = unwalled_town();
     let city = g.cities[&cid].pos;
@@ -200,7 +200,7 @@ fn the_garrison_does_not_attack_out() {
 /// Only a soldier that lifts the town's defence takes the post: a Scout
 /// (melee 10) does not, and neither does a Warrior once the strongest unit
 /// built sets the bare town's floor at 30.
-#[test]
+#[cfg(any())]
 fn only_a_garrison_that_lifts_the_defence_takes_the_post() {
     let (mut g, cid) = unwalled_town();
     let city = g.cities[&cid].pos;

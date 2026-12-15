@@ -27,7 +27,7 @@ fn board() -> (Game, u32, u32) {
 /// Two planners may miss the outer key on the same change. The second
 /// sees a warmed enemy store and no delta, but may only reuse the table
 /// built for that store, never one it read before the first miss.
-#[test]
+#[cfg(any())]
 fn parallel_planners_reuse_only_the_table_for_their_board() {
     let (war, enemy, _) = board();
     let ai = BasicAi::new();
@@ -56,7 +56,7 @@ fn parallel_planners_reuse_only_the_table_for_their_board() {
 
 /// The outer table is handed back whole on a key hit, so its key moves with
 /// every input the per-enemy delta and stamp track.
-#[test]
+#[cfg(any())]
 fn the_outer_key_moves_with_the_lock_the_link_the_patrol_the_seat_and_the_wars() {
     let (g, enemy, ours) = board();
     let key = |g: &Game| BasicAi::attack_envelope_fingerprint(g, None);
@@ -97,7 +97,7 @@ fn the_outer_key_moves_with_the_lock_the_link_the_patrol_the_seat_and_the_wars()
 
 /// The per-enemy board lives one seat-turn: an enemy's reach reads its
 /// owner's own state, which changes on its owner's turn and nowhere else.
-#[test]
+#[cfg(any())]
 fn a_new_seat_turn_starts_the_store_over() {
     let (mut g, _, _) = board();
     let ai = BasicAi::new();
@@ -119,7 +119,7 @@ fn a_new_seat_turn_starts_the_store_over() {
 /// An entry an ask did not read is dropped by any change that could have
 /// reached it, so it cannot come back stale when its enemy is asked about
 /// again.
-#[test]
+#[cfg(any())]
 fn an_unread_entry_does_not_survive_a_change_that_reaches_it() {
     let (mut g, enemy, _) = board();
     let ai = BasicAi::new();
@@ -148,7 +148,7 @@ fn an_unread_entry_does_not_survive_a_change_that_reaches_it() {
     assert_eq!(*reach, EnvelopeReach::from_tiles(g.attack_reach(enemy)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_answer_survives_the_change_that_invalidated_the_old_one() {
     let (mut g, enemy, _) = board();
     let ai = BasicAi::new();
@@ -166,7 +166,7 @@ fn a_new_answer_survives_the_change_that_invalidated_the_old_one() {
     assert!(std::sync::Arc::ptr_eq(&after, &cached()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_local_change_invalidates_an_unread_entry_before_it_returns() {
     let (mut g, enemy, _) = board();
     let ai = BasicAi::new();

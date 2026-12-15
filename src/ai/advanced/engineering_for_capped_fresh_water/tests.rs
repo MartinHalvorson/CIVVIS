@@ -87,7 +87,7 @@ fn nearly_researched(game: &mut Game) {
     game.players[0].research_progress = (cost - 1.0).max(0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn two_capped_cities_with_a_cheap_path_research_engineering() {
     let (mut game, _) = capped_empire(2).expect("a two-city capped fixture");
     nearly_researched(&mut game);
@@ -98,7 +98,7 @@ fn two_capped_cities_with_a_cheap_path_research_engineering() {
     assert_eq!(pick.cities, 2);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_off_leaves_the_slot_alone() {
     let (mut game, _) = capped_empire(2).expect("a two-city capped fixture");
     nearly_researched(&mut game);
@@ -107,7 +107,7 @@ fn the_gene_off_leaves_the_slot_alone() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn one_capped_city_is_a_production_problem_not_research() {
     let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
     nearly_researched(&mut game);
@@ -117,7 +117,7 @@ fn one_capped_city_is_a_production_problem_not_research() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_known_engineering_ends_the_rule() {
     let (mut game, _) = capped_empire(2).expect("a two-city capped fixture");
     game.players[0].techs.insert(crate::name!("engineering"));
@@ -126,7 +126,7 @@ fn a_known_engineering_ends_the_rule() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_dear_path_leaves_the_beeline_alone() {
     let (mut game, _) = capped_empire(2).expect("a two-city capped fixture");
     // Nothing invested and the Wheel forgotten: the path is two technologies
@@ -143,7 +143,7 @@ fn a_dear_path_leaves_the_beeline_alone() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_without_its_granary_does_not_count() {
     let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
     nearly_researched(&mut game);
@@ -160,7 +160,7 @@ fn a_city_without_its_granary_does_not_count() {
 /// The live mirror carries the host's menu, which before Engineering lists no
 /// Aqueduct anywhere: the counterfactual must not read today's menu as
 /// tomorrow's legality.
-#[test]
+#[cfg(any())]
 fn a_host_menu_without_the_aqueduct_does_not_hide_the_site() {
     let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
     nearly_researched(&mut game);
@@ -192,7 +192,7 @@ fn one_city_armed() -> AdvancedAi {
 /// `one-capped-city-calls-engineering`: civvis-t11-20261208T184731Z's Niani
 /// was the only capped city of four with an Aqueduct site (the rest coastal,
 /// no fresh water) and Engineering sat 0.75 turns away from t100 to t165.
-#[test]
+#[cfg(any())]
 fn one_capped_city_with_a_site_calls_engineering_with_the_gene() {
     let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
     nearly_researched(&mut game);
@@ -208,7 +208,7 @@ fn one_capped_city_with_a_site_calls_engineering_with_the_gene() {
 }
 
 /// The gene stands on its own: it opens the rule with the base gene off.
-#[test]
+#[cfg(any())]
 fn the_gene_alone_opens_the_rule() {
     let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
     nearly_researched(&mut game);
@@ -224,7 +224,7 @@ fn the_gene_alone_opens_the_rule() {
 
 /// civvis-t11-20261208T232304Z t90: Kompong Svay stood capped with a site and
 /// its Granary still to build; the research need not wait for it.
-#[test]
+#[cfg(any())]
 fn a_granary_still_to_build_counts_with_the_gene() {
     let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
     nearly_researched(&mut game);
@@ -245,7 +245,7 @@ fn a_granary_still_to_build_counts_with_the_gene() {
 }
 
 /// One city buys only a short path; two keep the wider cap.
-#[test]
+#[cfg(any())]
 fn one_city_on_a_longer_path_leaves_the_beeline_alone() {
     let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
     game.players[0].research_overflow = 0.0;

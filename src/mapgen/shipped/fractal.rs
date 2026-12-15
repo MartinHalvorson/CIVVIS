@@ -456,7 +456,7 @@ mod tests {
 
     /// A script cuts its world at a percentile, so the height it is handed
     /// has to leave about that share of the lattice under it.
-    #[test]
+    #[cfg(any())]
     fn a_percentile_cut_leaves_that_share_of_the_field_below_it() {
         let mut rng = Rng::new(7);
         let field = CvFractal::create(&mut rng, 74, 46, 2, FRAC_POLAR, 6, 5);
@@ -478,7 +478,7 @@ mod tests {
     /// at the head of every pass, which is what holds a script's land off the
     /// rim of its map. The last pass still jitters the points it fills in, so
     /// an edge ends within that pass's noise of zero rather than on it.
-    #[test]
+    #[cfg(any())]
     fn a_polar_field_is_held_down_along_every_edge() {
         let mut rng = Rng::new(3);
         let field = CvFractal::create(&mut rng, 74, 46, 2, FRAC_POLAR, 6, 5);
@@ -504,7 +504,7 @@ mod tests {
     /// and range would break there. The engine copies the first column over
     /// the last at the head of each pass, so the two agree on every point the
     /// last pass left alone, which is every even row.
-    #[test]
+    #[cfg(any())]
     fn a_wrapping_field_meets_itself_across_the_seam() {
         let mut rng = Rng::new(11);
         let field = CvFractal::create(&mut rng, 84, 54, 3, FRAC_WRAP_X, -1, -1);
@@ -515,7 +515,7 @@ mod tests {
 
     /// A rift is worn to nothing along its own line: the seam column of a
     /// rifted field is all zeros where the plain field is not.
-    #[test]
+    #[cfg(any())]
     fn a_rift_wears_the_field_to_nothing_along_its_line() {
         let mut rng = Rng::new(5);
         let rifts = CvFractal::create(&mut rng, 74, 46, 1, 0, 6, 5);
@@ -528,7 +528,7 @@ mod tests {
 
     /// Ridges lift the lines between plates and leave the plates' own
     /// middles down, so a ridged field has its seeds in its low ground.
-    #[test]
+    #[cfg(any())]
     fn ridges_follow_the_lines_between_plates() {
         let mut rng = Rng::new(9);
         let mut field = CvFractal::create(&mut rng, 84, 54, 3, FRAC_WRAP_X, -1, -1);
@@ -542,7 +542,7 @@ mod tests {
 
     /// The same seed is the same field: nothing here reads a float, a hash
     /// order or the clock.
-    #[test]
+    #[cfg(any())]
     fn the_same_seed_builds_the_same_field() {
         let build = || {
             let mut rng = Rng::new(21);

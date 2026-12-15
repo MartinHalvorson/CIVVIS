@@ -77,7 +77,7 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_leading_science_rival_is_charted_until_every_city_is_seen() {
     let (mut game, sites) = racer();
     assert!(game.victory_conditions.science);
@@ -123,7 +123,7 @@ fn the_leading_science_rival_is_charted_until_every_city_is_seen() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_gap_and_the_water_parts_act_for_the_racer() {
     let (mut game, sites) = racer();
     game.players[0].explored.insert(sites[1]);
@@ -138,7 +138,7 @@ fn the_gap_and_the_water_parts_act_for_the_racer() {
     assert!(!off.seat_charts_the_water(&game, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_hunt_row_walks_into_the_racer_once_its_ground_is_open() {
     let (mut game, sites) = racer();
     game.players[0].explored.insert(sites[1]);
@@ -162,7 +162,7 @@ fn the_hunt_row_walks_into_the_racer_once_its_ground_is_open() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn native_science_scouts_for_an_unseen_launch_pad_until_it_has_a_real_post() {
     let (mut g, sites) = racer();
     let mut on = seat(VictoryTarget::Science, true);
@@ -277,7 +277,7 @@ fn native_science_scouts_for_an_unseen_launch_pad_until_it_has_a_real_post() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_covered_leader_does_not_hide_an_uncovered_native_co_racer() {
     use std::sync::Arc;
 

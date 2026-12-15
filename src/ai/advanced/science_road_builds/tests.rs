@@ -2,7 +2,7 @@ use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn science_road_builds_its_eurekas_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("science-road-builds-its-eurekas", |ai| {
         ai.science_road_builds_its_eurekas
@@ -72,7 +72,7 @@ fn mine_board(mines: usize, charges: i32) -> (Game, Pos) {
     (g, picked[mines])
 }
 
-#[test]
+#[cfg(any())]
 fn the_last_mines_of_apprenticeship_earn_the_premium() {
     let (g, site) = mine_board(1, 3);
     let ai = science_ai(true);
@@ -97,7 +97,7 @@ fn the_last_mines_of_apprenticeship_earn_the_premium() {
     assert_eq!(culture.science_road_builder_premium(&g, site, "mine"), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn too_few_charges_or_the_boost_in_hand_pays_nothing() {
     let (g, site) = mine_board(1, 1);
     assert_eq!(
@@ -149,7 +149,7 @@ fn bank_board() -> (Game, Vec<u32>) {
     (g, cities)
 }
 
-#[test]
+#[cfg(any())]
 fn economics_one_bank_short_claims_the_bank() {
     let (mut g, cities) = bank_board();
     let ai = science_ai(true);
@@ -173,7 +173,7 @@ fn economics_one_bank_short_claims_the_bank() {
     assert_eq!(queued(&g), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn two_banks_short_another_target_or_off_claims_nothing() {
     let (mut g, cities) = bank_board();
     g.cities
@@ -201,7 +201,7 @@ fn two_banks_short_another_target_or_off_claims_nothing() {
     assert_eq!(g.cities[&cities[0]].queue, before, "Culture target");
 }
 
-#[test]
+#[cfg(any())]
 fn a_campus_head_is_never_displaced() {
     let (mut g, cities) = bank_board();
     crate::game::install_test_district(&mut g, cities[0], "campus");

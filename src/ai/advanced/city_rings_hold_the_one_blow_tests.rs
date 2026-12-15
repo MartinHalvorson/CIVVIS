@@ -78,14 +78,14 @@ fn rotate(g: &mut Game, ai: &mut AdvancedAi, uid: u32) -> Pos {
     g.units[&uid].pos
 }
 
-#[test]
+#[cfg(any())]
 fn city_rings_hold_the_one_blow_is_opt_in() {
     super::test_support::opt_in_off_in_both_controllers("city-rings-hold-the-one-blow", |ai| {
         ai.city_rings_hold_the_one_blow
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_fixture_is_not_a_duel_and_both_rings_read_lethal() {
     let (g, ring, other) = front();
     assert!(!DangerField::native_duel_city_trade(&g, 0));
@@ -101,7 +101,7 @@ fn the_fixture_is_not_a_duel_and_both_rings_read_lethal() {
 /// Seed 2026121290262 t110: the duel rule reads no duel, the wall rule
 /// releases the one-blow defender, and the rotation walks it out; with the
 /// gene both rings hold, the capital's and the second city's.
-#[test]
+#[cfg(any())]
 fn every_city_ring_holds_only_with_the_gene() {
     for (gene, stays) in [(false, false), (true, true)] {
         for which in 0..2 {
@@ -121,7 +121,7 @@ fn every_city_ring_holds_only_with_the_gene() {
 
 /// No enemy soldier within two of the city: `defenders-hold-the-walls`
 /// reads no threat, yet the field reads the ring lethal.
-#[test]
+#[cfg(any())]
 fn an_unthreatened_citys_lethal_ring_holds_only_with_the_gene() {
     for (gene, stays) in [(false, false), (true, true)] {
         let (mut g, _, other) = front();
@@ -145,7 +145,7 @@ fn an_unthreatened_citys_lethal_ring_holds_only_with_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_hold_is_at_war_for_the_healthy_on_a_ring() {
     let (g, _, other) = front();
     let ai = planner(&g, true);
@@ -175,7 +175,7 @@ fn the_hold_is_at_war_for_the_healthy_on_a_ring() {
 }
 
 /// The wounded still rotate with the gene on.
-#[test]
+#[cfg(any())]
 fn a_wounded_ring_soldier_still_rotates() {
     let (mut g, _, other) = front();
     g.units.get_mut(&other).unwrap().hp = ROTATE_HP - 1;

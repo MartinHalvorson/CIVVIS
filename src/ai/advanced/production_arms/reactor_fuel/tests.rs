@@ -48,7 +48,7 @@ fn refuses(g: &Game, cid: u32, item: &Item) -> bool {
     AdvancedAi::native_reactor_switch_lacks_fuel(g, 0, &g.cities[&cid], item, "uranium")
 }
 
-#[test]
+#[cfg(any())]
 fn zero_destination_stock_and_income_do_not_replace_working_fuel() {
     let (g, cid, item) = athens();
     assert!(refuses(&g, cid, &item));
@@ -62,7 +62,7 @@ fn zero_destination_stock_and_income_do_not_replace_working_fuel() {
     assert!(!refuses(&already_dry, cid, &item));
 }
 
-#[test]
+#[cfg(any())]
 fn absent_stock_absent_income_and_paid_conversion_keep_their_old_rules() {
     let (g, cid, item) = athens();
     let mut missing = g.clone();

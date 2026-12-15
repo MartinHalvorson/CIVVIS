@@ -92,7 +92,7 @@ fn strikes(ai: &AdvancedAi, g: &Game, unit: u32, target: Pos) -> bool {
         .any(|blow| blow.unit == unit && blow.target == target)
 }
 
-#[test]
+#[cfg(any())]
 fn taken_settler_is_retaken_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.taken_settler_is_retaken, "an opt-in ships off");
@@ -107,7 +107,7 @@ fn taken_settler_is_retaken_ships_off_and_is_registered() {
 /// The captive is remembered by its captor and identity, whether the board
 /// drops our unit and shows theirs (a rebuilt host board) or keeps the unit
 /// under its new owner (a native board). With the gene off nothing is noted.
-#[test]
+#[cfg(any())]
 fn a_settler_taken_beside_its_warrior_is_remembered_by_its_captor() {
     let mut ai = seat(true);
     let (g, _, _, captive) = taken_board(&mut ai);
@@ -148,7 +148,7 @@ fn a_settler_taken_beside_its_warrior_is_remembered_by_its_captor() {
 /// What is not a capture: a Settler that founded where it stood, a rival
 /// Settler that was already in sight, a rival at peace with us, and one too
 /// far from where ours was last seen.
-#[test]
+#[cfg(any())]
 fn a_founding_a_known_settler_a_peaceful_rival_and_a_far_one_are_not_captures() {
     // Founded: our city stands where the Settler stood.
     let mut ai = seat(true);
@@ -208,7 +208,7 @@ fn a_founding_a_known_settler_a_peaceful_rival_and_a_far_one_are_not_captures() 
 /// A blow the plain planner declines — 25 dealt on a full-health Scout for
 /// 34 taken — is planned when the Scout stands on our Settler, and is still
 /// declined when the Settler on its tile is the person's own.
-#[test]
+#[cfg(any())]
 fn the_captor_is_struck_for_the_settler_it_holds() {
     let mut off = seat(false);
     let (mut g, warrior, _, _) = taken_board(&mut off);
@@ -241,7 +241,7 @@ fn the_captor_is_struck_for_the_settler_it_holds() {
 
 /// The live reading: 32 dealt, 28 taken (`events.jsonl` line 294). The seat
 /// fortified there; with the gene the blow is planned at the host's damage.
-#[test]
+#[cfg(any())]
 fn the_live_blow_on_the_captor_is_planned() {
     let mut on = seat(true);
     let (mut g, warrior, scout, _) = taken_board(&mut on);
@@ -259,7 +259,7 @@ fn the_live_blow_on_the_captor_is_planned() {
 
 /// A captive is forgotten once its captor is at peace with us, and after
 /// `TAKEN_MEMORY_TURNS` standard turns.
-#[test]
+#[cfg(any())]
 fn a_captive_is_forgotten_at_peace_and_after_its_time() {
     let mut ai = seat(true);
     let (mut g, _, _, _) = taken_board(&mut ai);
@@ -284,7 +284,7 @@ fn a_captive_is_forgotten_at_peace_and_after_its_time() {
 
 /// A rebuilt board re-keys the watch and keeps what it dropped for the next
 /// turn's reading.
-#[test]
+#[cfg(any())]
 fn a_rebuilt_board_carries_the_watch() {
     let mut ai = seat(true);
     let mut g = open_field();

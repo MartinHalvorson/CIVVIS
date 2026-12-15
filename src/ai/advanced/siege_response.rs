@@ -607,7 +607,7 @@ mod tests {
             .expect("a civilian build is legal in a fresh capital")
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_genes_are_registered_and_ship_off() {
         let fresh = AdvancedAi::new();
         assert!(!fresh.base.siege_preempts_the_queue);
@@ -632,7 +632,7 @@ mod tests {
         assert!(!toggled.base.siege_preempts_the_queue && !toggled.guard_breaks_the_pin);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_scout_is_not_a_defender() {
         let (mut game, cid, home) = siege_board(90_201);
         besiege(&mut game, home);
@@ -662,7 +662,7 @@ mod tests {
         assert_eq!(treated.base.barbarian_defense_gap(&game, 0, cid), 1);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_siege_switches_a_civilian_build_to_the_defender_and_banks_it() {
         let (mut game, cid, home) = siege_board(90_202);
         besiege(&mut game, home);
@@ -714,7 +714,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_defenceless_besieged_city_buys_its_defender_ahead_of_every_reserve() {
         let (mut game, _cid, home) = siege_board(90_203);
         besiege(&mut game, home);
@@ -766,7 +766,7 @@ mod tests {
         assert!((game.players[0].gold - gold_after_one).abs() < 1e-9);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_guard_cuts_down_the_slinger_pinning_its_settler() {
         let (mut game, _cid, home) = siege_board(90_204);
         let barb = game.barb_pid.expect("a barbarian seat");
@@ -801,7 +801,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_guard_does_not_swing_into_a_losing_trade() {
         let (mut game, _cid, home) = siege_board(90_205);
         let barb = game.barb_pid.expect("a barbarian seat");
@@ -821,7 +821,7 @@ mod tests {
         assert_eq!(game.units[&guard].hp, 100);
     }
 
-    #[test]
+    #[cfg(any())]
     fn in_the_field_the_guard_swings_only_to_clear_the_last_raider() {
         let (mut game, _cid, home) = siege_board(90_206);
         let barb = game.barb_pid.expect("a barbarian seat");

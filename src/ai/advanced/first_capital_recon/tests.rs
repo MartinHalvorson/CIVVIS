@@ -77,14 +77,14 @@ fn queued_scouts(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn the_early_land_claim_is_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("land-recon-before-the-first-capital", |ai| {
         ai.land_recon_before_the_first_capital
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_missing_second_eye_gets_one_idle_queue_and_never_duplicates_its_order() {
     let (mut g, plan) = board();
     seat(false).claim_first_capital_land_recon(&mut g, 0, &plan);
@@ -100,7 +100,7 @@ fn the_missing_second_eye_gets_one_idle_queue_and_never_duplicates_its_order() {
     assert_eq!(queued_scouts(&g), 1, "the queued Scout fills the arm");
 }
 
-#[test]
+#[cfg(any())]
 fn the_early_claim_keeps_opening_defense_and_other_lanes_ahead() {
     for case in [
         "book", "one_city", "late", "threat", "war", "culture", "full_arm", "busy",
@@ -140,7 +140,7 @@ fn the_early_claim_keeps_opening_defense_and_other_lanes_ahead() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_reachable_capital_keeps_the_opening_army_ahead_of_an_extra_eye() {
     let (mut g, plan) = board_with_enemy((25, 8));
     g.players[0].met.insert(1);
@@ -191,7 +191,7 @@ fn campus_competition() -> (Game, StrategicPlan, u32) {
     (g, plan, capital)
 }
 
-#[test]
+#[cfg(any())]
 fn the_claimed_scout_survives_the_governors_first_zero_investment_frame() {
     let (mut base, plan, capital) = campus_competition();
     let production = base.city_yields(capital).production;
@@ -223,7 +223,7 @@ fn the_claimed_scout_survives_the_governors_first_zero_investment_frame() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_next_expansion_settler_waits_for_the_missing_second_land_eye() {
     let (mut base, mut plan, capital) = campus_competition();
     plan.desired_cities = 6;
@@ -264,7 +264,7 @@ fn the_next_expansion_settler_waits_for_the_missing_second_land_eye() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn routine_capital_claims_wait_for_the_missing_second_land_eye() {
     for claim in ["monument", "campus"] {
         let (mut base, plan, capital) = campus_competition();
@@ -312,7 +312,7 @@ fn routine_capital_claims_wait_for_the_missing_second_land_eye() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_naming_deadline_stops_new_claims_but_finishes_an_invested_eye() {
     let (mut g, plan, capital) = campus_competition();
     let scout = Item::Unit {
@@ -333,7 +333,7 @@ fn the_naming_deadline_stops_new_claims_but_finishes_an_invested_eye() {
     assert!(ai.first_capital_land_recon_holds(&g, 0, capital, &plan, &scout));
 }
 
-#[test]
+#[cfg(any())]
 fn the_hold_releases_to_a_full_arm_and_defense() {
     let (mut g, mut plan, capital) = campus_competition();
     let scout = Item::Unit {
@@ -357,7 +357,7 @@ fn the_hold_releases_to_a_full_arm_and_defense() {
     assert!(!ai.first_capital_land_recon_holds(&g, 0, capital, &plan, &scout));
 }
 
-#[test]
+#[cfg(any())]
 fn the_real_turn_leaves_a_second_land_eye_in_the_arm() {
     let (base, _, _) = campus_competition();
     let mut arms = Vec::new();

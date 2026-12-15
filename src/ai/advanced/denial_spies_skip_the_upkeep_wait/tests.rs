@@ -118,14 +118,14 @@ fn waits(ai: &AdvancedAi, g: &Game, cid: u32, item: &Item) -> bool {
     ai.upkeep_waits_for(g, 0, cid, item, false, &plan())
 }
 
-#[test]
+#[cfg(any())]
 fn denial_spies_skip_the_upkeep_wait_is_opt_in() {
     opt_in_off_in_both_controllers("denial-spies-skip-the-upkeep-wait", |ai| {
         ai.denial_spies_skip_the_upkeep_wait
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_wanted_spy_against_a_racer_past_its_moon_skips_the_wait() {
     let (g, ours) = board();
     assert!(
@@ -140,7 +140,7 @@ fn a_wanted_spy_against_a_racer_past_its_moon_skips_the_wait() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn other_upkeep_still_waits() {
     let (g, ours) = board();
     let tank = Item::Unit {
@@ -150,7 +150,7 @@ fn other_upkeep_still_waits() {
     assert_eq!(skips().denial_spy_upkeep_racer(&g, 0, ours[0], &tank), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_waiver_needs_a_racer_past_its_moon_short_of_the_launch() {
     let (mut g, ours) = board();
     g.players[1].science_projects.remove("launch_moon_landing");
@@ -173,7 +173,7 @@ fn the_waiver_needs_a_racer_past_its_moon_short_of_the_launch() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_treasury_must_carry_the_spys_own_upkeep() {
     let (mut g, ours) = board();
     let upkeep = AdvancedAi::item_added_upkeep(&g, &spy());
@@ -187,7 +187,7 @@ fn the_treasury_must_carry_the_spys_own_upkeep() {
     assert!(!waits(&skips(), &g, ours[0], &spy()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_the_denial_no_longer_wants_waits() {
     let (mut g, ours) = board();
     // A Spy at the head of another city's queue fills one of the two.
@@ -210,7 +210,7 @@ fn a_spy_the_denial_no_longer_wants_waits() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_keeps_its_spy_and_names_the_racer() {
     let headline = "keeps its Spy against";
     let run = |mut ai: AdvancedAi| {

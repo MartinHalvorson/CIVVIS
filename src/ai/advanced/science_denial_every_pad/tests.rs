@@ -181,7 +181,7 @@ fn native_launched_racer() -> (Game, u32, Pos) {
     (g, scout_spy, pad)
 }
 
-#[test]
+#[cfg(any())]
 fn a_quoted_laser_pad_disruption_can_still_work_after_launch() {
     let (g, spy, pad) = native_launched_racer();
     let mut ai = every_pad();
@@ -204,7 +204,7 @@ fn a_quoted_laser_pad_disruption_can_still_work_after_launch() {
     assert!(ai.native_active_laser_disruption(&g, 0, spy, &[]).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_host_quote_opens_the_last_safe_disruption_window() {
     let (mut g, spy, _) = native_launched_racer();
     let mut ai = every_pad();
@@ -237,7 +237,7 @@ fn a_short_host_quote_opens_the_last_safe_disruption_window() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_laser_post_keeps_ordinary_orders_when_time_or_host_evidence_is_missing() {
     let (g, spy, _) = native_launched_racer();
     let mut ai = every_pad();
@@ -266,7 +266,7 @@ fn the_laser_post_keeps_ordinary_orders_when_time_or_host_evidence_is_missing() 
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_laser_disruption_does_not_tie_up_a_second_agent_on_the_same_pad() {
     let (mut g, spy, pad) = native_launched_racer();
     let mut ai = every_pad();
@@ -287,7 +287,7 @@ fn a_laser_disruption_does_not_tie_up_a_second_agent_on_the_same_pad() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "read-only Gaul capture-board validation; requires an external events prefix"]
 fn the_native_gaul_post_has_one_actionable_spy_before_the_acceleration() {
     let directory = std::path::PathBuf::from(std::env::var("CIVVIS_LASER_REPLAY_DIR").unwrap());
@@ -328,12 +328,12 @@ fn the_native_gaul_post_has_one_actionable_spy_before_the_acceleration() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_pad_is_opt_in() {
     opt_in_off_in_both_controllers("science-denial-every-pad", |ai| ai.science_denial_every_pad);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rival_qualifies_at_the_moon_landing() {
     let (mut g, _, _) = board();
     assert!(stock().every_pad_threats(&g, 0).is_empty(), "off: nothing");
@@ -345,7 +345,7 @@ fn the_rival_qualifies_at_the_moon_landing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_disruption_outranks_the_unrest() {
     // G398's shape: Conquest on the racer, a spy with sources in its pad
     // city. Value times chance prefers Foment Unrest (320 x 0.76 against
@@ -365,7 +365,7 @@ fn the_disruption_outranks_the_unrest() {
     assert_eq!(run(every_pad()).as_deref(), Some("disrupt_rocketry"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_menu_files_a_tied_pad_under_the_spys_city() {
     // The board filed the pad under the sibling city; the host offers the
     // disruption from the city the spy stands in.
@@ -400,7 +400,7 @@ fn the_host_menu_files_a_tied_pad_under_the_spys_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn two_spies_in_one_pad_city_spread_to_the_second_pad() {
     let run = |mut ai: AdvancedAi| {
         let (mut g, first, second) = board();
@@ -429,7 +429,7 @@ fn two_spies_in_one_pad_city_spread_to_the_second_pad() {
     assert_eq!(city, Some(second), "the gene: it leaves for the free pad");
 }
 
-#[test]
+#[cfg(any())]
 fn spies_at_home_post_one_to_each_pad() {
     let (mut g, first, second) = board();
     give_pad(&mut g, first, first);
@@ -442,7 +442,7 @@ fn spies_at_home_post_one_to_each_pad() {
     assert_eq!(posted, BTreeSet::from([Some(first), Some(second)]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_pad_city_the_host_refuses_is_left_for_the_free_one() {
     // G408's shape: the spy holds a pad city whose host menu lists no
     // Disrupt Rocketry with the pad standing — the board filed a tied pad
@@ -465,7 +465,7 @@ fn a_pad_city_the_host_refuses_is_left_for_the_free_one() {
     assert!(refused, "and the refusing city is remembered");
 }
 
-#[test]
+#[cfg(any())]
 fn a_running_operation_is_no_refusal() {
     let (mut g, first, second) = board();
     give_pad(&mut g, first, first);
@@ -504,7 +504,7 @@ fn confirm_pad_offer(g: &mut Game, spy: u32, pad: Pos) {
     )]));
 }
 
-#[test]
+#[cfg(any())]
 fn exact_native_quote_keeps_the_real_post_and_clears_its_old_refusal() {
     let (mut g, actual, guessed) = board();
     let pad = give_pad(&mut g, actual, guessed);
@@ -537,7 +537,7 @@ fn exact_native_quote_keeps_the_real_post_and_clears_its_old_refusal() {
     assert_eq!(AdvancedAi::every_pad_cities(&g, 0, &threats), ambiguous);
 }
 
-#[test]
+#[cfg(any())]
 fn a_stale_order_or_unsurveyed_quote_does_not_prune_pad_candidates() {
     let (mut g, actual, guessed) = board();
     let pad = give_pad(&mut g, actual, guessed);

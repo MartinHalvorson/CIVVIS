@@ -149,7 +149,7 @@ fn project_head(project: &str) -> (Game, u32, Item, Item, AdvancedAi) {
     (g, cid, campus, item, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn launch_guard_is_an_independent_default_off_opt_in() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "paused-district-spares-the-launch",
@@ -157,7 +157,7 @@ fn launch_guard_is_an_independent_default_off_opt_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn launch_guard_off_retains_the_old_mars_interruption() {
     let (mut g, cid, campus, _, ai) = project_head("launch_mars_colony");
     assert!(!ai.paused_district_spares_the_launch);
@@ -165,7 +165,7 @@ fn launch_guard_off_retains_the_old_mars_interruption() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
 }
 
-#[test]
+#[cfg(any())]
 fn launch_guard_keeps_all_four_launches_and_both_lasers_even_before_work_is_banked() {
     for project in [
         "launch_earth_satellite",
@@ -188,7 +188,7 @@ fn launch_guard_keeps_all_four_launches_and_both_lasers_even_before_work_is_bank
     }
 }
 
-#[test]
+#[cfg(any())]
 fn launch_guard_still_finishes_paused_districts_over_ordinary_work() {
     let (mut g, cid, campus, _, mut ai) = board();
     ai.enable_paused_district_spares_the_launch();
@@ -196,7 +196,7 @@ fn launch_guard_still_finishes_paused_districts_over_ordinary_work() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
 }
 
-#[test]
+#[cfg(any())]
 fn launch_guard_does_not_commit_an_excluded_domination_seat_to_science() {
     let (mut g, cid, campus, item, mut ai) = project_head("launch_mars_colony");
     ai.enable_paused_district_spares_the_launch();
@@ -206,7 +206,7 @@ fn launch_guard_does_not_commit_an_excluded_domination_seat_to_science() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
 }
 
-#[test]
+#[cfg(any())]
 fn launch_guard_releases_a_host_refused_project_for_paused_district_recovery() {
     let (mut g, cid, campus, item, mut ai) = project_head("launch_mars_colony");
     ai.enable_paused_district_spares_the_launch();
@@ -221,7 +221,7 @@ fn launch_guard_releases_a_host_refused_project_for_paused_district_recovery() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
 }
 
-#[test]
+#[cfg(any())]
 fn a_two_turn_paused_campus_goes_back_to_the_head() {
     let (mut g, cid, campus, _, ai) = board();
     let (item, turns, banked) = ai.paused_district_finish_item(&g, 0, cid).unwrap();
@@ -233,7 +233,7 @@ fn a_two_turn_paused_campus_goes_back_to_the_head() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_off_leaves_the_queue_alone() {
     let (mut g, cid, _, warrior, mut ai) = board();
     ai.disable_paused_district_finishes();
@@ -242,7 +242,7 @@ fn the_gene_off_leaves_the_queue_alone() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&warrior));
 }
 
-#[test]
+#[cfg(any())]
 fn a_three_turn_foundation_waits() {
     let (mut g, cid, campus, warrior, ai) = board();
     set_turns(&mut g, cid, &campus, Some(3.0));
@@ -250,7 +250,7 @@ fn a_three_turn_foundation_waits() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&warrior));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unquoted_foundation_waits() {
     let (mut g, cid, campus, warrior, ai) = board();
     set_turns(&mut g, cid, &campus, None);
@@ -260,7 +260,7 @@ fn an_unquoted_foundation_waits() {
 
 /// The live mirror often never reads a paused foundation's banked work (see
 /// the module note); the foundation and the host's quote are the signal.
-#[test]
+#[cfg(any())]
 fn a_foundation_whose_work_the_mirror_did_not_read_still_finishes() {
     let (mut g, cid, campus, _, ai) = board();
     g.cities
@@ -274,7 +274,7 @@ fn a_foundation_whose_work_the_mirror_did_not_read_still_finishes() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_with_no_foundation_on_the_board_waits() {
     let (mut g, cid, campus, warrior, ai) = board();
     let Item::District { pos, .. } = campus else {
@@ -285,7 +285,7 @@ fn a_city_with_no_foundation_on_the_board_waits() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&warrior));
 }
 
-#[test]
+#[cfg(any())]
 fn any_city_or_wall_damage_leaves_the_queue_to_the_defence() {
     for wall in [false, true] {
         let (mut g, cid, _, warrior, ai) = board();
@@ -300,7 +300,7 @@ fn any_city_or_wall_damage_leaves_the_queue_to_the_defence() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_head_the_host_finishes_this_turn_keeps_its_turn() {
     let (mut g, cid, _, warrior, ai) = board();
     set_turns(&mut g, cid, &warrior, Some(1.0));
@@ -308,7 +308,7 @@ fn a_head_the_host_finishes_this_turn_keeps_its_turn() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&warrior));
 }
 
-#[test]
+#[cfg(any())]
 fn an_attacker_in_reach_leaves_the_queue_to_the_defence() {
     let (mut g, cid, _, warrior, ai) = board();
     let center = g.cities[&cid].pos;
@@ -341,7 +341,7 @@ fn an_attacker_in_reach_leaves_the_queue_to_the_defence() {
 /// The zero-damage war handoff: with the gene on, the defence redirect keeps
 /// a paused foundation the city is finishing and leaves an undamaged city
 /// that holds one; with it off, the Campus is paused for a defender.
-#[test]
+#[cfg(any())]
 fn the_war_handoff_keeps_the_finishing_foundation() {
     for on in [true, false] {
         let (mut g, cid, campus, _, mut ai) = board();

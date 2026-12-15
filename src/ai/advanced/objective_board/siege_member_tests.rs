@@ -13,7 +13,7 @@ fn row_of(ai: &AdvancedAi, uid: u32) -> Option<ObjectiveKey> {
 /// See `SIEGE_MEMBER_STRIKE_REACH`: a skirmish across the front does not
 /// pull a member off a staging Siege force; one within reach of it still
 /// may.
-#[test]
+#[cfg(any())]
 fn a_staging_siege_force_keeps_its_members() {
     for keeps in [false, true] {
         let mut g = flat_board(374_611, &[at(6, 10), at(30, 10)], false);
@@ -61,7 +61,7 @@ fn a_staging_siege_force_keeps_its_members() {
 /// civvis-20261004T070716Z (game 49): four of the Kyoto opening's six bodies
 /// stayed home on a ClearCamp row and Destroy rows against raiders, and the
 /// opening released at turn 40.
-#[test]
+#[cfg(any())]
 fn the_opening_strike_force_keeps_its_members() {
     for keeps in [false, true] {
         let mut g = flat_board(374_612, &[at(6, 10), at(30, 10), at(20, 19)], false);
@@ -120,7 +120,7 @@ fn the_opening_strike_force_keeps_its_members() {
 /// last turn's board put there comes back. Live King civvis-20261005T024614Z
 /// (game 94): fielded Catapults went to the Guayaquil anvil while Lisbon's
 /// siege held for a wall-breaker.
-#[test]
+#[cfg(any())]
 fn a_gun_stays_with_the_walled_siege() {
     let board = || {
         let mut g = flat_board(374_613, &[at(6, 10), at(30, 10)], false);

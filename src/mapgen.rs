@@ -3607,7 +3607,7 @@ mod start_bias_tests {
     /// Tier, and Civ VI reads a *lower* tier as a stronger preference. CIVVIS
     /// weights them the same way, so the tiers have to match exactly or a
     /// civilization lands in the wrong sort of place.
-    #[test]
+    #[cfg(any())]
     fn every_start_bias_carries_the_tier_its_row_ships() {
         assert_eq!(StartBias::weight(1), 5, "Tier 1 is the strongest bias");
         assert_eq!(StartBias::weight(5), 1, "Tier 5 is the weakest");

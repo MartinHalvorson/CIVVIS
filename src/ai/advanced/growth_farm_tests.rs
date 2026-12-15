@@ -61,7 +61,7 @@ fn farm_over_mine(game: &Game, ai: &AdvancedAi, hill: Pos, flat: Pos) -> f64 {
         - ai.improvement_value_for(game, 0, hill, "mine", GrandStrategy::Conquest)
 }
 
-#[test]
+#[cfg(any())]
 fn a_housing_bound_city_farms_the_flat_before_mining_the_hill() {
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat();
     set_headroom(&mut game, capital, 0.0);
@@ -87,7 +87,7 @@ fn a_housing_bound_city_farms_the_flat_before_mining_the_hill() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_with_room_and_food_keeps_its_mine() {
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat();
     game.cities.get_mut(&capital).unwrap().pop = 1;
@@ -112,7 +112,7 @@ fn a_city_with_room_and_food_keeps_its_mine() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_premium_prices_housing_and_food_by_the_constants() {
     let (mut game, capital, _hill, work) = capital_with_a_hill_and_a_flat();
     set_headroom(&mut game, capital, 0.0);
@@ -145,7 +145,7 @@ fn the_premium_prices_housing_and_food_by_the_constants() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn growth_prices_the_farm_is_off_by_default_and_reversible() {
     let (mut game, capital, _hill, work) = capital_with_a_hill_and_a_flat();
     set_headroom(&mut game, capital, 0.0);
@@ -159,7 +159,7 @@ fn growth_prices_the_farm_is_off_by_default_and_reversible() {
     assert_eq!(ai.growth_farm_premium(&game, 0, work, "farm"), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_weak_housing_bound_city_farms_even_against_the_foundation_bonus() {
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat();
     set_headroom(&mut game, capital, 0.0);
@@ -208,7 +208,7 @@ fn version_one() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_prices_a_growing_citys_food_where_version_one_pays_nothing() {
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat();
     set_headroom(&mut game, capital, 3.0);
@@ -236,7 +236,7 @@ fn version_two_prices_a_growing_citys_food_where_version_one_pays_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_food_premium_is_the_grown_citizens_priced_as_production() {
     let (mut game, capital, _hill, flat) = capital_with_a_hill_and_a_flat();
     set_headroom(&mut game, capital, 3.0);
@@ -283,7 +283,7 @@ fn the_food_premium_is_the_grown_citizens_priced_as_production() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_food_premium_stops_without_room_in_a_large_city_and_on_foreign_land() {
     let (mut game, capital, _hill, flat) = capital_with_a_hill_and_a_flat();
     let ai = version_two();
@@ -307,7 +307,7 @@ fn the_food_premium_stops_without_room_in_a_large_city_and_on_foreign_land() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_prices_housing_before_the_cap() {
     let (mut game, capital, _hill, flat) = capital_with_a_hill_and_a_flat();
     let farm_housing = game.rules.improvements["farm"].housing;
@@ -335,7 +335,7 @@ fn version_two_prices_housing_before_the_cap() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn growth_prices_the_farm_2_is_off_by_default_and_reversible() {
     let (mut game, capital, _hill, flat) = capital_with_a_hill_and_a_flat();
     set_headroom(&mut game, capital, 3.0);

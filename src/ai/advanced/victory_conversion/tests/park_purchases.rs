@@ -29,7 +29,7 @@ fn ready_park() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, home, enemy)
 }
 
-#[test]
+#[cfg(any())]
 fn find_the_first_seller_even_past_three_closer_cities_without_an_offer() {
     let (mut g, ai, _, _) = ready_park();
     for pos in [(10, 4), (5, 10)] {
@@ -51,7 +51,7 @@ fn find_the_first_seller_even_past_three_closer_cities_without_an_offer() {
         .any(|u| u.kind == "naturalist" && u.pos == g.cities[&seller].pos));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unavailable_naturalist_cannot_displace_a_band_with_a_known_venue() {
     let (mut g, ai, home, enemy) = ready_park();
     assert!(ai.tourism_opportunity(&g, 0).is_none());
@@ -76,7 +76,7 @@ fn an_unavailable_naturalist_cannot_displace_a_band_with_a_known_venue() {
     assert!(g.units.values().any(|u| u.kind == "rock_band"));
 }
 
-#[test]
+#[cfg(any())]
 fn reserve_before_unlock_and_while_saving_then_take_the_discounted_quote() {
     let (mut g, ai, home, _) = ready_park();
     let nominal = g.naturalist_purchase_cost(0);

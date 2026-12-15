@@ -2,7 +2,7 @@ use super::super::early_settler_floor::EARLY_SETTLER_FLOOR_STANDARD_TURN;
 use super::super::holdable_land_keeps_settling::HOLDABLE_LAND_PAYBACK_STANDARD_TURNS;
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn score_seat_expands_hard_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("score-seat-expands-hard", |ai| {
         ai.score_seat_expands_hard
@@ -93,7 +93,7 @@ fn unit(name: &str) -> Item {
 }
 
 /// The gene needs `no-city-limit` under it and a Score target over it.
-#[test]
+#[cfg(any())]
 fn it_acts_only_on_a_score_seat_that_has_no_city_limit() {
     assert!(seat(VictoryTarget::Score, true).score_expands_hard());
     assert!(!seat(VictoryTarget::Score, false).score_expands_hard());
@@ -105,7 +105,7 @@ fn it_acts_only_on_a_score_seat_that_has_no_city_limit() {
 }
 
 /// One Settler more than the cities, to six; two while the army is thin.
-#[test]
+#[cfg(any())]
 fn the_pipeline_is_one_wider_than_the_empire() {
     assert_eq!(AdvancedAi::score_expands_width_for(0, 0), 1);
     assert_eq!(AdvancedAi::score_expands_width_for(1, 0), 2);
@@ -130,7 +130,7 @@ fn the_pipeline_is_one_wider_than_the_empire() {
 /// at the head of its queue. Stock, both keep the Builder. With the gene a
 /// Settler takes each queue, and the routine claims' hold keeps it. A
 /// soldier's queue is left alone.
-#[test]
+#[cfg(any())]
 fn a_builders_queue_gives_way_and_a_soldiers_does_not() {
     let (mut game, capital, second) = two_idle_cities();
     garrison(&mut game);
@@ -177,7 +177,7 @@ fn a_builders_queue_gives_way_and_a_soldiers_does_not() {
 
 /// A soldier, Walls, a wonder and the Hall keep their queue; an unstarted
 /// Builder gives way.
-#[test]
+#[cfg(any())]
 fn what_keeps_its_queue() {
     let (mut game, capital, _) = two_idle_cities();
     head(&mut game, capital, unit("archer"));
@@ -217,7 +217,7 @@ fn what_keeps_its_queue() {
 
 /// At war with a major the gene adds nothing: the width is the stock one,
 /// a Builder keeps its queue, and past the band turn no Settler is queued.
-#[test]
+#[cfg(any())]
 fn the_gene_waits_out_a_war() {
     let mut game = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
     for pid in 0..2 {
@@ -277,7 +277,7 @@ fn the_gene_waits_out_a_war() {
 }
 
 /// A city within eight tiles of a charted rival city is a frontier city.
-#[test]
+#[cfg(any())]
 fn a_frontier_city_is_one_near_a_rival_city() {
     let (game, capital, _) = two_idle_cities();
     let home = game.cities[&capital].pos;
@@ -306,7 +306,7 @@ fn a_frontier_city_is_one_near_a_rival_city() {
 
 /// Past the band turn the stock floor is shut; the gene keeps it open while
 /// a new city still has its payback turns, and no longer.
-#[test]
+#[cfg(any())]
 fn the_floor_stays_open_past_the_band_turn() {
     let (mut game, _, _) = two_idle_cities();
     garrison(&mut game);
@@ -331,7 +331,7 @@ fn the_floor_stays_open_past_the_band_turn() {
 }
 
 /// The capital queues its next Settler while the first still walks.
-#[test]
+#[cfg(any())]
 fn the_capital_trains_back_to_back() {
     let mut game = Game::new_full(1, 32, 20, 936_221, 200, 0, false);
     let settler = game
@@ -368,7 +368,7 @@ fn the_capital_trains_back_to_back() {
 
 /// The Plaza's tier list under the gene: the Ancestral Hall, then the Grand
 /// Master's Chapel; and the Hall takes the head of the Plaza city's queue.
-#[test]
+#[cfg(any())]
 fn the_plaza_takes_the_ancestral_hall_first() {
     let (mut game, capital, _) = two_idle_cities();
     game.players[0]

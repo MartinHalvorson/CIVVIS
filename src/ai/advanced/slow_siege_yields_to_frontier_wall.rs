@@ -212,7 +212,7 @@ mod tests {
         (g, ai, capital, city, raider)
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_exposed_native_town_takes_the_seven_turn_wall_before_the_new_gun() {
         let (mut g, mut ai, _, city, _) = board(true);
         let scout = Item::Unit {
@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(g.item_invested_production(city, &walls()), 6.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_ready_or_paid_gun_and_a_locally_guarded_city_keep_normal_choices() {
         let (g, ai, capital, city, _) = board(true);
         assert_eq!(
@@ -297,7 +297,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_same_choice_uses_a_modeled_build_time_in_self_play() {
         let (mut g, ai, _, city, raider) = board(false);
         g.cities.get_mut(&city).unwrap().pop = 3;

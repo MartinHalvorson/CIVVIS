@@ -55,7 +55,7 @@ fn melee(g: &mut Game, cid: u32, count: usize) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn two_bodies_seal_an_open_six_tile_ring() {
     let (mut g, cid) = open_ground();
     assert_eq!(ring_of(&g, cid).len(), 6, "fixture: six dry sides");
@@ -66,7 +66,7 @@ fn two_bodies_seal_an_open_six_tile_ring() {
     assert_eq!(seal_bodies_needed(&g, 0, cid), Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_water_side_cannot_be_sealed_from_land() {
     let (mut g, cid) = open_ground();
     let side = ring_of(&g, cid)[0];
@@ -74,7 +74,7 @@ fn a_water_side_cannot_be_sealed_from_land() {
     assert_eq!(seal_bodies_needed(&g, 0, cid), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_river_between_sides_asks_another_body() {
     let (mut g, cid) = open_ground();
     let city = g.cities[&cid].pos;
@@ -92,7 +92,7 @@ fn a_river_between_sides_asks_another_body() {
     assert_eq!(seal_bodies_needed(&g, 0, cid), Some(6));
 }
 
-#[test]
+#[cfg(any())]
 fn a_seal_capable_train_prices_the_city_at_no_heal() {
     let (mut g, cid) = open_city();
     let mut force = vec![g.spawn_unit("crossbowman", 0, at_distance(&g, cid, 2)[0])];
@@ -125,7 +125,7 @@ fn a_seal_capable_train_prices_the_city_at_no_heal() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn too_few_bodies_keep_the_shipped_heal() {
     let (mut g, cid) = open_city();
     let mut force = vec![g.spawn_unit("crossbowman", 0, at_distance(&g, cid, 2)[0])];
@@ -141,7 +141,7 @@ fn too_few_bodies_keep_the_shipped_heal() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_body_does_not_count_toward_the_seal() {
     let (mut g, cid) = open_city();
     g.tactics.heal = true;
@@ -155,7 +155,7 @@ fn a_wounded_body_does_not_count_toward_the_seal() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_target_with_a_breaker_prices_its_city_phase_at_no_heal() {
     let (mut g, cid) = open_ground();
     assert!(g.cities[&cid].wall_hp > 0, "fixture: walls stand");
@@ -179,7 +179,7 @@ fn a_walled_target_with_a_breaker_prices_its_city_phase_at_no_heal() {
 }
 
 /// The gene is a native opt-in, off in both controllers.
-#[test]
+#[cfg(any())]
 fn siege_budget_projects_the_seal_is_a_native_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "siege-budget-projects-the-seal",

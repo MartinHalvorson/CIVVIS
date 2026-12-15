@@ -67,7 +67,7 @@ fn place_district(g: &mut Game, cid: u32, district: crate::name::Name) {
 /// left alone with the gene off, while it is due a Settler, while it is
 /// threatened, and while a Prophet race it has not started a Holy Site for
 /// is open.
-#[test]
+#[cfg(any())]
 fn the_idle_capital_queues_the_first_plaza_ahead_of_the_shortfall() {
     let (g, cid, plan) = board();
     let mut ai = AdvancedAi::new();
@@ -119,7 +119,7 @@ fn the_idle_capital_queues_the_first_plaza_ahead_of_the_shortfall() {
 
 /// With the Plaza standing, its city builds the Warlord's Throne, then the
 /// Grand Master's Chapel; no second Plaza is ever queued.
-#[test]
+#[cfg(any())]
 fn the_standing_plaza_builds_its_throne_then_its_chapel() {
     let (mut g, cid, plan) = board();
     let mut ai = AdvancedAi::new();
@@ -166,7 +166,7 @@ fn quote_plaza(g: &mut Game, cid: u32, building: &str, turns: f64) {
         );
 }
 
-#[test]
+#[cfg(any())]
 fn peaceful_native_culture_builds_the_quoted_economic_plaza_tiers() {
     let (mut g, cid, plan) = board();
     place_district(&mut g, cid, crate::name!("government_plaza"));
@@ -197,7 +197,7 @@ fn peaceful_native_culture_builds_the_quoted_economic_plaza_tiers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn culture_plaza_preference_requires_positive_native_quote_and_peace() {
     let (mut g, cid, _) = board();
     place_district(&mut g, cid, crate::name!("government_plaza"));

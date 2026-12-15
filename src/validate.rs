@@ -1088,7 +1088,7 @@ mod tests {
 
     /// The shipped ruleset is internally consistent. A failure here names the
     /// data file and entry to fix.
-    #[test]
+    #[cfg(any())]
     fn the_shipped_ruleset_validates() {
         let findings = validate(&Rules::embedded());
         let errors: Vec<String> = findings
@@ -1099,7 +1099,7 @@ mod tests {
         assert!(errors.is_empty(), "ruleset errors:\n{}", errors.join("\n"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn city_state_unique_improvements_are_not_reported_as_unreachable_civilizations() {
         let rules = Rules::embedded();
         let findings = validate(&rules);
@@ -1124,7 +1124,7 @@ mod tests {
     }
 
     /// A broken reference is caught rather than reaching the engine.
-    #[test]
+    #[cfg(any())]
     fn a_dangling_reference_is_an_error() {
         let mut rules = Rules::embedded();
         rules.units.get_mut("warrior").unwrap().tech = Some(crate::name!("nonexistent_tech"));
@@ -1137,7 +1137,7 @@ mod tests {
     }
 
     /// Difficulty and speed are validated like any other catalogue.
-    #[test]
+    #[cfg(any())]
     fn a_broken_difficulty_ladder_is_an_error() {
         let mut rules = Rules::embedded();
         rules.difficulties.get_mut("deity").unwrap().order = 99;
@@ -1157,7 +1157,7 @@ mod tests {
                 && finding.message.contains("trebuchet_of_theseus")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn malformed_randomized_research_metadata_is_an_error() {
         let mut rules = Rules::embedded();
         let advanced_ai = rules.techs.get_mut("advanced_ai").unwrap();

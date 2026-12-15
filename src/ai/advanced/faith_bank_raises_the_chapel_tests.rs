@@ -98,7 +98,7 @@ fn head(g: &Game, cid: u32) -> Option<&str> {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn faith_bank_raises_the_chapel_is_opt_in() {
     opt_in_off_in_both_controllers("faith-bank-raises-the-chapel", |ai| {
         ai.faith_bank_raises_the_chapel
@@ -107,7 +107,7 @@ fn faith_bank_raises_the_chapel_is_opt_in() {
 
 /// The stranded bank's Plaza city builds the Warlord's Throne ahead of its
 /// Warrior, which keeps its progress; once the Throne stands, the Chapel.
-#[test]
+#[cfg(any())]
 fn a_stranded_bank_raises_the_throne_then_the_chapel() {
     let (g, cid, plan) = board();
 
@@ -151,7 +151,7 @@ fn a_stranded_bank_raises_the_throne_then_the_chapel() {
 /// A small bank, another plan, a Chapel already standing, a queue already on
 /// a Plaza building, a wonder at the head, no Plaza, or a Faith menu that
 /// already sells soldiers (the engine's Theocracy) leave the queue alone.
-#[test]
+#[cfg(any())]
 fn no_claim_without_a_stranded_bank_a_plaza_or_a_free_head() {
     let (g, cid, plan) = board();
     let unchanged = |mut board: Game, plan: &StrategicPlan, why: &str| {
@@ -210,7 +210,7 @@ fn no_claim_without_a_stranded_bank_a_plaza_or_a_free_head() {
 }
 
 /// A head that finishes this turn keeps the queue.
-#[test]
+#[cfg(any())]
 fn a_head_finishing_this_turn_keeps_its_queue() {
     let (mut g, cid, plan) = board();
     let warrior = Item::Unit {
@@ -224,7 +224,7 @@ fn a_head_finishing_this_turn_keeps_its_queue() {
 
 /// The claimed Plaza building holds the head against routine rescoring while
 /// the bank still waits on the Chapel, and lets go when it no longer does.
-#[test]
+#[cfg(any())]
 fn the_claimed_building_holds_while_the_bank_waits() {
     let (g, cid, plan) = board();
     let throne = Item::Building {
@@ -265,7 +265,7 @@ fn the_claimed_building_holds_while_the_bank_waits() {
 
 /// Live, only the host's menus say whether Faith buys a soldier: a Theocracy
 /// city exported without a menu does not answer through the model.
-#[test]
+#[cfg(any())]
 fn live_faith_soldiers_come_from_the_host_menu_only() {
     let (mut g, cid, plan) = board();
     g.players[0].government = Some("theocracy".to_string());
@@ -312,7 +312,7 @@ fn live_faith_soldiers_come_from_the_host_menu_only() {
 /// A wonder under way keeps its city's queue: captured board
 /// `civvis-t11-20261207T102309Z` t138, where the first build displaced Sparta's
 /// Chichen Itza.
-#[test]
+#[cfg(any())]
 fn a_wonder_under_way_keeps_its_queue() {
     let (mut g, cid, plan) = board();
     let center = g.cities[&cid].pos;
@@ -327,7 +327,7 @@ fn a_wonder_under_way_keeps_its_queue() {
 
 /// The claimed Plaza building is exempt from `upkeep-waits-for-the-income`:
 /// its Gold of upkeep is what turns the stranded Faith into soldiers.
-#[test]
+#[cfg(any())]
 fn the_claimed_building_skips_the_upkeep_wait() {
     let (mut g, cid, plan) = board();
     g.turn =

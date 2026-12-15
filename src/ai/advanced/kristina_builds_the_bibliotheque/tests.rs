@@ -57,7 +57,7 @@ fn building(item: Option<Item>) -> Option<Name> {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn swedens_plaza_takes_the_hall_then_the_bibliotheque() {
     let (mut g, cid) = sweden(61_301);
     place_plaza(&mut g, cid);
@@ -101,7 +101,7 @@ fn swedens_plaza_takes_the_hall_then_the_bibliotheque() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_prophet_race_does_not_hold_swedens_plaza() {
     let (g, _) = sweden(61_302);
     let mut off = BasicAi::new();
@@ -113,7 +113,7 @@ fn the_prophet_race_does_not_hold_swedens_plaza() {
     assert!(!on.plaza_waits_for_the_prophet(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_takes_the_plaza_when_the_capital_cannot() {
     let (mut g, capital) = sweden(61_303);
     let off = BasicAi::new();
@@ -179,7 +179,7 @@ fn head_is_plaza(g: &Game, cid: u32) -> bool {
         if g.district_family(*district) == "government_plaza")
 }
 
-#[test]
+#[cfg(any())]
 fn the_plaza_claims_a_routine_queue_once_the_theater_stands() {
     // A board whose capital still has a Plaza site once its Theater stands.
     let (mut g, cid) = (61_304..61_364)

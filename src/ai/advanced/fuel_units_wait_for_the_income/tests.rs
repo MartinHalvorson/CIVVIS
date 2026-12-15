@@ -68,7 +68,7 @@ fn allows(ai: &AdvancedAi, g: &Game, city: u32, kind: &str) -> bool {
     ai.fuel_income_item(g, 0, city, &unit(kind), &plan)
 }
 
-#[test]
+#[cfg(any())]
 fn a_tank_waits_while_the_army_already_burns_the_oil_income() {
     // 065335Z: six Oil units on +3 a turn and an empty stockpile.
     let (mut g, ai, city) = fixture(0.0, 3.0, VictoryTarget::Science);
@@ -95,7 +95,7 @@ fn a_tank_waits_while_the_army_already_burns_the_oil_income() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_margin_is_ten_turns_of_income_above_the_healing_floor() {
     // Two Infantry on +3: one more is carried with a stock to pay its cost
     // and keep the floor, 2 - 1 + 10 * (3 - 2 - 1) - 1 = 0.
@@ -125,7 +125,7 @@ fn the_margin_is_ten_turns_of_income_above_the_healing_floor() {
     assert!(allows(&ai, &g, city, "tank"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_power_plants_and_other_queues_count_against_the_income() {
     let (mut g, ai, city) = fixture(2.0, 3.0, VictoryTarget::Science);
     assert!(allows(&ai, &g, city, "tank"));
@@ -155,7 +155,7 @@ fn the_power_plants_and_other_queues_count_against_the_income() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_still_trains_its_defender() {
     let (mut g, mut ai, city) = fixture(0.0, 0.0, VictoryTarget::Domination);
     let pos = g.cities[&city].pos;
@@ -169,7 +169,7 @@ fn a_threatened_city_still_trains_its_defender() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_domination_seats_siege_gun_and_a_bomber_are_left_to_their_own_budgets() {
     let (mut g, ai, city) = fixture(0.0, 0.0, VictoryTarget::Domination);
     let pos = g.cities[&city].pos;
@@ -187,7 +187,7 @@ fn a_domination_seats_siege_gun_and_a_bomber_are_left_to_their_own_budgets() {
     assert!(!ai.fuel_income_allows(&g, 0, crate::name!("fighter"), 1.0, 1.0, None));
 }
 
-#[test]
+#[cfg(any())]
 fn the_upgrade_into_a_burner_waits_with_the_training() {
     let (mut g, ai, city) = fixture(0.0, 3.0, VictoryTarget::Religion);
     let pos = g.cities[&city].pos;

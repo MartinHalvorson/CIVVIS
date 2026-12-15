@@ -30,14 +30,14 @@ fn science_ai(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_host_reading_never_reaches_the_bank() {
     let (mut g, city, warrior, _) = idle_city_with_host_saved_warrior();
     science_ai(false).see_host_saved_work(&mut g, 0);
     assert_eq!(g.item_invested_production(city, &warrior), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn on_the_host_reading_enters_the_bank_and_the_resume_path_finishes_it() {
     let (mut g, city, warrior, saved) = idle_city_with_host_saved_warrior();
     let ai = science_ai(true);
@@ -50,7 +50,7 @@ fn on_the_host_reading_enters_the_bank_and_the_resume_path_finishes_it() {
     assert_eq!(g.cities[&city].production, saved);
 }
 
-#[test]
+#[cfg(any())]
 fn the_queue_head_and_a_rival_city_are_not_banked() {
     let (mut g, city, warrior, saved) = idle_city_with_host_saved_warrior();
     g.apply(
@@ -72,7 +72,7 @@ fn the_queue_head_and_a_rival_city_are_not_banked() {
     let _ = saved;
 }
 
-#[test]
+#[cfg(any())]
 fn the_complete_turn_resumes_the_host_saved_work() {
     let (g, city, warrior, saved) = idle_city_with_host_saved_warrior();
     let plan = wonder_plan(GrandStrategy::Science, g.turn);

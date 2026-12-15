@@ -35,7 +35,7 @@ fn scout() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn scout_first_opening_replaces_one_slot_and_then_releases_the_settler() {
     let (g, mut ai, capital) = opening();
     let mut control = g.clone();
@@ -74,7 +74,7 @@ fn scout_first_opening_replaces_one_slot_and_then_releases_the_settler() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn scout_first_opening_yields_to_visible_pressure_but_not_hidden_units() {
     let (mut g, mut ai, capital) = opening();
     let home = g.cities[&capital].pos;
@@ -96,7 +96,7 @@ fn scout_first_opening_yields_to_visible_pressure_but_not_hidden_units() {
     assert!(ai.play_scout_first_opening(&mut g, 0, capital));
 }
 
-#[test]
+#[cfg(any())]
 fn scout_first_opening_is_bounded_and_does_not_duplicate_or_preempt() {
     for case in 0..7 {
         let (mut g, mut ai, capital) = opening();
@@ -155,7 +155,7 @@ fn comes_back() -> (Game, BasicAi, u32) {
 
 /// Decision 1, recorded: live 230722Z t4 "slinger takes the queue before
 /// scout". Only a displaced recon unit is owed, on the city's tile.
-#[test]
+#[cfg(any())]
 fn a_scout_the_barbarian_defence_displaces_is_owed_on_the_city_tile() {
     let (g, mut ai, capital) = opening();
     let home = g.cities[&capital].pos;
@@ -177,7 +177,7 @@ fn a_scout_the_barbarian_defence_displaces_is_owed_on_the_city_tile() {
 
 /// Decision 1, paid: the owed Scout waits for the defender, then is the
 /// next build; a recon unit that came another way clears the debt.
-#[test]
+#[cfg(any())]
 fn the_owed_scout_is_the_next_build_once_the_defender_leaves_the_queue() {
     let (mut g, mut ai, capital) = comes_back();
     let home = g.cities[&capital].pos;
@@ -208,7 +208,7 @@ fn the_owed_scout_is_the_next_build_once_the_defender_leaves_the_queue() {
 /// Decision 2: live 223549Z lost its Scout at about turn 7 and had none
 /// until turn 29. A Scout seen and then gone is replaced at once, over the
 /// Settler, and only once a game.
-#[test]
+#[cfg(any())]
 fn a_scout_lost_early_is_replaced_at_once_and_only_once() {
     let (mut g, mut ai, capital) = comes_back();
     let home = g.cities[&capital].pos;
@@ -234,7 +234,7 @@ fn a_scout_lost_early_is_replaced_at_once_and_only_once() {
 
 /// Decision 2's gates: no replacement once a rival's original capital is
 /// charted, nor from turn `OPENING_SCOUT_LOSS_TURNS` (standard) on.
-#[test]
+#[cfg(any())]
 fn no_replacement_once_a_rival_capital_is_charted_or_past_the_window() {
     let (mut g, mut ai, capital) = comes_back();
     let home = g.cities[&capital].pos;

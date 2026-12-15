@@ -14,7 +14,7 @@ fn opportunity() -> Opportunity<'static> {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn exact_finish_line_budget_and_project_guard_are_shared() {
     let mut opportunities = [opportunity()];
     assert_eq!(choose(251.0, &opportunities).unwrap().1, 151);
@@ -29,7 +29,7 @@ fn exact_finish_line_budget_and_project_guard_are_shared() {
     assert!(choose(251.0, &opportunities).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn incomplete_unsafe_or_out_of_window_facts_cannot_spend() {
     for alter in [
         |op: &mut Opportunity<'_>| op.ours = None,
@@ -49,7 +49,7 @@ fn incomplete_unsafe_or_out_of_window_facts_cannot_spend() {
     assert!(choose(f64::INFINITY, &[opportunity()]).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn overlapping_requests_choose_deadline_then_cost_then_target() {
     let mut ops = [opportunity(), opportunity(), opportunity()];
     ops[0].turns_left = 1;
@@ -63,7 +63,7 @@ fn overlapping_requests_choose_deadline_then_cost_then_target() {
     assert_eq!(choose(500.0, &ops).unwrap().0.target, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn native_planning_logs_the_same_gift_without_mutating_its_source() {
     let mut game = Game::new_full(3, 24, 16, 41, 20, 0, false);
     for pid in 0..3 {

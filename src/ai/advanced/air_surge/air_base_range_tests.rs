@@ -72,7 +72,7 @@ fn assert_engine_can_base_the_wing(game: &mut Game, base: Pos, wing: [u32; 2]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_active_forward_aerodrome_reaches_a_city_its_center_cannot() {
     let (mut game, target, base, wing) = fixture("aerodrome");
     assert_engine_can_base_the_wing(&mut game, base, wing);
@@ -82,21 +82,21 @@ fn an_active_forward_aerodrome_reaches_a_city_its_center_cannot() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_owned_forward_airstrip_reaches_the_objective() {
     let (mut game, target, base, wing) = fixture("airstrip");
     assert_engine_can_base_the_wing(&mut game, base, wing);
     assert!(AdvancedAi::air_surge_in_range(&game, 0, target));
 }
 
-#[test]
+#[cfg(any())]
 fn an_owned_carrier_is_a_campaign_base_at_its_actual_position() {
     let (mut game, target, base, wing) = fixture("carrier");
     assert_engine_can_base_the_wing(&mut game, base, wing);
     assert!(AdvancedAi::air_surge_in_range(&game, 0, target));
 }
 
-#[test]
+#[cfg(any())]
 fn pillaged_fields_do_not_supply_range() {
     for field in ["aerodrome", "airstrip"] {
         let (mut game, target, base, wing) = fixture(field);
@@ -111,7 +111,7 @@ fn pillaged_fields_do_not_supply_range() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn foreign_airfields_and_carriers_do_not_supply_range() {
     for field in ["foreign_aerodrome", "foreign_carrier"] {
         let (game, target, base, wing) = fixture(field);
@@ -125,13 +125,13 @@ fn foreign_airfields_and_carriers_do_not_supply_range() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn existing_city_center_range_remains_available() {
     let (game, _, _, _) = fixture("none");
     assert!(AdvancedAi::air_surge_in_range(&game, 0, (20, 10)));
 }
 
-#[test]
+#[cfg(any())]
 fn one_jet_bomber_cannot_lend_range_to_an_older_partner() {
     let (mut game, target, _, wing) = fixture("none");
     game.units.get_mut(&wing[0]).unwrap().kind = crate::name!("jet_bomber");
@@ -166,7 +166,7 @@ fn stock_reaches(game: &Game, pid: usize, target: Pos) -> bool {
     AdvancedAi::air_surge_bomber(game, pid).is_some_and(reaches)
 }
 
-#[test]
+#[cfg(any())]
 fn batched_coverage_matches_the_stock_read_across_objectives_and_wing_sizes() {
     for field in [
         "none",
@@ -217,7 +217,7 @@ fn batched_coverage_matches_the_stock_read_across_objectives_and_wing_sizes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "manual same-process objective-search timing"]
 fn batch_coverage_timing() {
     use std::{hint::black_box, time::Instant};

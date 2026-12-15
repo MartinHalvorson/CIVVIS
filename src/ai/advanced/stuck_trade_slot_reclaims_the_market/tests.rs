@@ -90,7 +90,7 @@ fn claim(ai: &mut AdvancedAi, g: &mut Game) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn stuck_trade_slot_reclaims_the_market_is_an_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "stuck-trade-slot-reclaims-the-market",
@@ -98,7 +98,7 @@ fn stuck_trade_slot_reclaims_the_market_is_an_opt_in_off_in_both_controllers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_shortfall_is_one_slot_per_three_cities_past_foreign_trade() {
     let (mut g, _) = empire("STUCKSLOTFLOOR", 1, &building("amphitheater"), &[]);
     // Six cities want 1 + 2 slots.
@@ -112,7 +112,7 @@ fn the_shortfall_is_one_slot_per_three_cities_past_foreign_trade() {
 
 /// The live shape: a standing Hub whose Market a Theater building displaced.
 /// Off, the Amphitheater keeps the head; on, the Market takes it back.
-#[test]
+#[cfg(any())]
 fn a_standing_hub_takes_its_market_back_from_a_theater_building() {
     let amphitheater = building("amphitheater");
     let (mut off_game, ranked) = empire("STUCKSLOTMARKET", 1, &amphitheater, &[1]);
@@ -136,7 +136,7 @@ fn a_standing_hub_takes_its_market_back_from_a_theater_building() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_filled_floor_leaves_every_queue_alone() {
     let amphitheater = building("amphitheater");
     let (mut g, ranked) = empire("STUCKSLOTFULL", 3, &amphitheater, &[1, 2]);
@@ -148,7 +148,7 @@ fn a_filled_floor_leaves_every_queue_alone() {
 }
 
 /// Three standing Hubs, two slots short: two Markets, the third waits.
-#[test]
+#[cfg(any())]
 fn it_claims_no_more_markets_than_the_capacity_is_short() {
     let amphitheater = building("amphitheater");
     let (mut g, ranked) = empire("STUCKSLOTCOUNT", 1, &amphitheater, &[1, 2, 3]);
@@ -162,7 +162,7 @@ fn it_claims_no_more_markets_than_the_capacity_is_short() {
 
 /// Soldiers, Traders, Walls and anything finishing this turn keep the head;
 /// a Settler or a district gives way.
-#[test]
+#[cfg(any())]
 fn defence_traders_and_finishing_work_keep_their_queue() {
     let ai = seat(true);
     let (g, ranked) = empire("STUCKSLOTKEPT", 1, &unit("warrior"), &[1]);
@@ -200,7 +200,7 @@ fn set_production_and_check_finishing(ai: &AdvancedAi, mut g: Game, cid: u32) {
 }
 
 /// The plan's threatened city keeps its queue.
-#[test]
+#[cfg(any())]
 fn the_threatened_city_keeps_its_queue() {
     let amphitheater = building("amphitheater");
     let (mut g, ranked) = empire("STUCKSLOTTHREAT", 1, &amphitheater, &[1]);

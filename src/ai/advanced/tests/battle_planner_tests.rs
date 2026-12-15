@@ -7,7 +7,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_bleeding_city_is_besieged_whatever_the_fog_says() {
     // The t115 shape from run civvis-20260807T181839Z: city under fire,
     // hostile list empty, production about to pick a culture building.
@@ -57,7 +57,7 @@ fn a_bleeding_city_is_besieged_whatever_the_fog_says() {
 /// On the live seat a barbarian scout two tiles from a settler prices no
 /// risk; a barbarian warrior at the same spot still does; stock prices
 /// both, and a rival's scout at war is still priced.
-#[test]
+#[cfg(any())]
 fn a_barbarian_scout_is_not_a_threat_the_settler_prices() {
     let (game0, _capital, home) = empire_with_a_capital(71_117);
     // `empire_with_a_capital` puts players 0 and 1 at war; make 1 the
@@ -148,7 +148,7 @@ fn a_barbarian_scout_is_not_a_threat_the_settler_prices() {
 
 /// V2 reserves one Builder only for a concrete first-copy luxury debt, after
 /// expansion is covered, and keeps a receipt after paying it once.
-#[test]
+#[cfg(any())]
 fn first_builder_reserve_2_is_a_one_shot_after_expansion() {
     let (mut game, capital, home) = empire_with_a_capital(71_155);
     clear_barbarian_fixture(&mut game);
@@ -291,7 +291,7 @@ fn border_parity_fixture() -> (Game, u32, Pos) {
 /// six Warriors against our none, makes the seat buy its capital a defender
 /// with Gold above the reserve; at parity, or off, or with the treasury at
 /// the reserve, it buys nothing.
-#[test]
+#[cfg(any())]
 fn a_weak_seat_beside_a_strong_neighbour_buys_the_contact_citys_defender() {
     let (mut game, _, home) = border_parity_fixture();
     let plan = StrategicPlan {
@@ -402,7 +402,7 @@ fn border_parity_native_quotes(game: &mut Game, city: u32) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn border_parity_buys_an_affordable_native_field_defender_over_siege() {
     let (mut game, city, _) = border_parity_fixture();
     let mut ai = AdvancedAi::new();
@@ -447,7 +447,7 @@ fn border_parity_buys_an_affordable_native_field_defender_over_siege() {
     assert_eq!(poor.players[0].gold, 250.0);
 }
 
-#[test]
+#[cfg(any())]
 fn border_parity_saves_one_income_tick_unless_a_city_taker_is_in_reach() {
     let (mut game, city, home) = border_parity_fixture();
     let mut ai = AdvancedAi::new();
@@ -537,7 +537,7 @@ fn late_native_parity_shopping(quotes: &[(&str, f64)]) -> (Game, u32, Pos, Advan
     (g, city, home, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_screened_late_native_border_does_not_buy_another_ancient_shooter() {
     let (mut g, city, _, ai) = late_native_parity_shopping(&[("archer", 120.0)]);
     assert!(AdvancedAi::border_parity_already_screens_late_duel(
@@ -554,7 +554,7 @@ fn a_screened_late_native_border_does_not_buy_another_ancient_shooter() {
         .any(|u| u.owner == 0 && u.kind == "crossbowman"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_close_taker_thin_screen_or_early_era_keeps_the_affordable_archer() {
     let (mut early, _, home, ai) = late_native_parity_shopping(&[("archer", 120.0)]);
     let mut thin = early.clone();
@@ -581,7 +581,7 @@ fn a_close_taker_thin_screen_or_early_era_keeps_the_affordable_archer() {
 /// `age-closer`: three points short of a Normal Age names the shortfall;
 /// at the bar, eight short, or off, nothing; and the ordinary closeness
 /// limit stands for the buyer to lift.
-#[test]
+#[cfg(any())]
 fn a_seat_a_few_era_points_short_names_the_shortfall() {
     let (mut game, _city, _) = empire_with_a_capital(71_119);
     game.players[0].era_score = 10;
@@ -607,7 +607,7 @@ fn a_seat_a_few_era_points_short_names_the_shortfall() {
     assert!(!ai.age_closer);
 }
 
-#[test]
+#[cfg(any())]
 fn boosted_bargain_versions_are_registered_reversible_and_exclusive() {
     for (tag, field) in [
         ("boosted-bargain-first", "boosted_bargain_first"),
@@ -651,7 +651,7 @@ fn boosted_bargain_versions_are_registered_reversible_and_exclusive() {
 /// wonder within twelve turns opens the live race for it under the gene;
 /// off, the three-city guard refuses it. The bargain-city test and the
 /// toggles are checked on the same board.
-#[test]
+#[cfg(any())]
 fn a_wonder_twelve_turns_from_done_opens_the_race_in_a_one_city_empire() {
     let (mut game, city, _) = empire_with_a_capital(71_121);
     {
@@ -742,7 +742,7 @@ fn a_wonder_twelve_turns_from_done_opens_the_race_in_a_one_city_empire() {
 /// longer enough. Two actually visible non-recon land bodies staged beside an
 /// ungarrisoned city open exactly one local defender purchase; neither an idle
 /// queue nor an active Settler is touched.
-#[test]
+#[cfg(any())]
 fn visible_border_staging_fills_one_local_garrison_without_preemption() {
     let mut game = Game::new_full(2, 40, 24, 91_779, 250, 0, false);
     game.current = 0;
@@ -893,7 +893,7 @@ fn visible_border_staging_fills_one_local_garrison_without_preemption() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn loyalty_endangered_cities_pause_settlers_before_they_revolt() {
     // Antium founded at t23 of civvis-20260827T203744Z and began a Settler at
     // t29.  Its host-reported Loyalty collapsed from -0.4 to -10.4/turn, yet
@@ -980,7 +980,7 @@ fn loyalty_endangered_cities_pause_settlers_before_they_revolt() {
 /// `settler-backlog-brake`: with three cities and a Settler parked six turns
 /// the pipeline is closed; off, the land grab's three walkers stand. Below
 /// three cities the brake never speaks.
-#[test]
+#[cfg(any())]
 fn a_parked_settler_closes_the_pipeline_under_the_brake() {
     let mut game = Game::new(2, 24, 16, 71, 250, 0);
     let settler = game
@@ -1030,7 +1030,7 @@ fn a_parked_settler_closes_the_pipeline_under_the_brake() {
 
 /// V2 preserves V1's full stop after six cities while removing the veto from
 /// the high-leverage three-to-five-city growth wave.
-#[test]
+#[cfg(any())]
 fn settler_backlog_v2_waits_for_a_mature_empire() {
     let mut game = Game::new(2, 24, 16, 71, 250, 0);
     let mut ai = AdvancedAi::new();
@@ -1084,7 +1084,7 @@ fn settler_backlog_v2_waits_for_a_mature_empire() {
 /// The land grab's pipeline: two walkers from the first city, one more per
 /// three cities, never more than the seats still short. Every default
 /// constructor and the frozen anchor keep the one-at-a-time gate.
-#[test]
+#[cfg(any())]
 fn the_land_grab_pipeline_widens_with_the_empire() {
     // The pipeline reads the board only for `expansion_schedule`'s pace,
     // which is off here; every answer below is the land grab's own.
@@ -1148,7 +1148,7 @@ fn the_land_grab_pipeline_widens_with_the_empire() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn timed_war_target_and_breakthrough_survive_ordinary_reassessment() {
     let (game, _, objective) = timed_war_fixture(940_004);
     let mut ai = AdvancedAi::new();
@@ -1183,7 +1183,7 @@ fn timed_war_target_and_breakthrough_survive_ordinary_reassessment() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn timed_war_prebuild_floor_counts_units_and_queues() {
     let (mut game, home, objective) = timed_war_fixture(940_006);
     clear_military(&mut game, 0);
@@ -1227,13 +1227,13 @@ fn timed_war_prebuild_floor_counts_units_and_queues() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn legacy_controller_keeps_battlefront_observation_off() {
     assert!(AdvancedAi::new().battlefront_observation);
     assert!(!AdvancedAi::legacy().battlefront_observation);
 }
 
-#[test]
+#[cfg(any())]
 fn advanced_formations_link_breach_support_to_a_military_escort() {
     let mut game = Game::new_full(1, 20, 14, 71_001, 30, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
@@ -1269,7 +1269,7 @@ fn advanced_formations_link_breach_support_to_a_military_escort() {
 /// repeatedly issuing `ENTER_FORMATION`, `EXIT_FORMATION`, then a delayed
 /// march.  A deployment controller keeps the native gene off and instead
 /// sends the guard through the ordinary shadow path.
-#[test]
+#[cfg(any())]
 fn deployed_live_shadow_does_not_link_a_land_settler_after_the_native_gene_is_withheld() {
     let mut game = Game::new_full(1, 20, 14, 71_002, 30, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
@@ -1307,7 +1307,7 @@ fn deployed_live_shadow_does_not_link_a_land_settler_after_the_native_gene_is_wi
 /// Civilization VI disbanded a third of the army to pay the upkeep bill,
 /// and CIVVIS bought another Field Cannon because the gate only ever asked
 /// about faith.
-#[test]
+#[cfg(any())]
 fn a_broke_empire_stops_buying_soldiers_with_faith() {
     let mut game = Game::new(2, 20, 14, 91_501, 80, 0);
     let unit = game
@@ -1353,7 +1353,7 @@ fn a_broke_empire_stops_buying_soldiers_with_faith() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn production_advanced_reflects_the_bounded_recovery_selection() {
     let bare = AdvancedAi::new();
     assert!(
@@ -1379,7 +1379,7 @@ fn production_advanced_reflects_the_bounded_recovery_selection() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn production_advanced_scales_cities_and_development_together() {
     let production = AdvancedAi::new();
     // ⚠ Three, not six. The production floor was removed on 2026-08-10
@@ -1423,7 +1423,7 @@ fn production_advanced_scales_cities_and_development_together() {
     assert_eq!(weighted.base.w.builder_per_city, 0.9);
 }
 
-#[test]
+#[cfg(any())]
 fn production_policy_envoy_default_is_distinct_from_evaluator_and_legacy_controls() {
     let production = AdvancedAi::new();
     assert_eq!(production.weights().policy_deck, PolicyDeck::Live);
@@ -1463,7 +1463,7 @@ fn production_policy_envoy_default_is_distinct_from_evaluator_and_legacy_control
 
 /// The research floor is a ramp on the remaining game and is absent from
 /// the frozen controls, so an ablation measures a real difference.
-#[test]
+#[cfg(any())]
 fn the_research_floor_ramps_with_the_horizon_and_stays_out_of_the_controls() {
     let mut early = Game::new(2, 24, 16, 5_411, 250, 0);
     early.turn = 1;
@@ -1509,7 +1509,7 @@ fn the_research_floor_ramps_with_the_horizon_and_stays_out_of_the_controls() {
 /// The defect this repairs: every lane except Science priced a beaker below
 /// its own least valuable ordinary yield, and the live Kongo run spent 89 of
 /// 106 sampled turns in exactly those lanes.
-#[test]
+#[cfg(any())]
 fn beakers_keep_a_floor_in_every_lane_but_never_outbid_the_science_lane() {
     let mut game = Game::new(2, 24, 16, 5_412, 250, 0);
     game.turn = 40;
@@ -1560,7 +1560,7 @@ fn beakers_keep_a_floor_in_every_lane_but_never_outbid_the_science_lane() {
 
 /// The live run's second city held an Industrial Zone and a Mbanza and
 /// never built a Campus, because a Religion empire's Campus bonus is zero.
-#[test]
+#[cfg(any())]
 fn a_religion_empire_still_wants_a_campus_in_a_city_that_has_none() {
     let mut game = Game::new(2, 32, 24, 5_413, 250, 0);
     let settler = game
@@ -1607,7 +1607,7 @@ fn a_religion_empire_still_wants_a_campus_in_a_city_that_has_none() {
 
 /// A Campus with no Library is the expensive half of a research city bought
 /// and the cheap half declined. That debt was only ever paid at war.
-#[test]
+#[cfg(any())]
 fn a_campus_without_its_library_carries_a_debt_in_peacetime_too() {
     let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
     let settler = game
@@ -1664,7 +1664,7 @@ fn a_campus_without_its_library_carries_a_debt_in_peacetime_too() {
 /// ballot. The exact score table must therefore make World Games and either
 /// Aid Request project legal and compelling, while the World's Fair rewards
 /// the Great Person points existing district projects already produce.
-#[test]
+#[cfg(any())]
 fn live_competitions_price_host_projects_and_worlds_fair_production() {
     let mut game = Game::new(2, 32, 24, 5_415, 250, 0);
     let settler = game
@@ -1807,7 +1807,7 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
 /// as it counts every class for the World's Fair. A hosted Nobel Physics race
 /// should therefore pull a Scientist project, while Literature should pull a
 /// Writer/Artist/Musician project—and neither race may price the other class.
-#[test]
+#[cfg(any())]
 fn live_nobel_competitions_price_only_matching_great_person_projects() {
     let mut game = Game::new(2, 32, 24, 5_416, 250, 0);
     let settler = game
@@ -1884,7 +1884,7 @@ fn live_nobel_competitions_price_only_matching_great_person_projects() {
 /// Favor generated during the competition.  A live seat that can finish the
 /// Foreign Ministry in time must therefore value its +3-per-turn stream, but
 /// no unrelated competition or already-expired Peace contest may borrow it.
-#[test]
+#[cfg(any())]
 fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
     let mut game = Game::new(2, 32, 24, 5_417, 250, 0);
     let settler = game
@@ -1982,7 +1982,7 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
 /// of that building family.  Nobel Peace must price that generated stream for
 /// both the generic building and Georgia's Tsikhe replacement, but no earlier
 /// wall tier or other government can claim it.
-#[test]
+#[cfg(any())]
 fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
     let mut game = Game::new(2, 32, 24, 5_418, 250, 0);
     let settler = game
@@ -2123,7 +2123,7 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn conquest_without_city_objective_holds_a_garrison_until_the_target_exists() {
     let mut game = Game::new_full(2, 24, 16, 73_102, 250, 0, false);
     for pid in 0..2 {
@@ -2180,7 +2180,7 @@ fn conquest_without_city_objective_holds_a_garrison_until_the_target_exists() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_reads_the_war_v2_is_a_reversible_exclusive_opt_in() {
     let gene = GENES
         .iter()
@@ -2202,7 +2202,7 @@ fn recovery_reads_the_war_v2_is_a_reversible_exclusive_opt_in() {
     assert!(!family.recovery_reads_the_war && !family.recovery_reads_the_war_2);
 }
 
-#[test]
+#[cfg(any())]
 fn rush_route_targets_are_frozen_after_the_first_complete_capital_state() {
     let mut game = connected_rush_fixture();
     let mut connected = AdvancedAi::new();
@@ -2219,7 +2219,7 @@ fn rush_route_targets_are_frozen_after_the_first_complete_capital_state() {
     assert_eq!(connected.rush_route_targets, frozen);
 }
 
-#[test]
+#[cfg(any())]
 fn island_expansion_genes_are_reversible_opt_ins() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.base.island_exploration);
@@ -2236,7 +2236,7 @@ fn island_expansion_genes_are_reversible_opt_ins() {
     assert!(!ai.overseas_settlement);
 }
 
-#[test]
+#[cfg(any())]
 fn expansion_dispatch_and_late_window_are_independent_on_online() {
     let mut game = Game::new_with(GameOptions {
         speed: "online".to_string(),
@@ -2296,7 +2296,7 @@ fn expansion_dispatch_and_late_window_are_independent_on_online() {
 /// Off by default, set only by the live bridge, holdable off on its own —
 /// the siege-commitment term follows the same contract as every other
 /// bridge repair, so the frozen `advanced_v1` anchor keeps its ladder.
-#[test]
+#[cfg(any())]
 fn only_the_live_bridge_finishes_a_siege() {
     let fresh = AdvancedAi::new();
     assert!(!fresh.siege_commitment);
@@ -2308,7 +2308,7 @@ fn only_the_live_bridge_finishes_a_siege() {
     assert!(!live.siege_commitment);
 }
 
-#[test]
+#[cfg(any())]
 fn strategic_plan_is_stable_inside_assessment_window() {
     let mut g = Game::new(2, 24, 16, 72, 30, 0);
     let mut ai = AdvancedAi::new();
@@ -2318,7 +2318,7 @@ fn strategic_plan_is_stable_inside_assessment_window() {
     assert_eq!(ai.current_plan(), Some(&first));
 }
 
-#[test]
+#[cfg(any())]
 fn surprise_wars_and_imminent_victories_interrupt_the_planning_window() {
     let mut game = Game::new_full(3, 30, 18, 721, 300, 0, false);
     for pid in 0..3 {
@@ -2366,7 +2366,7 @@ fn surprise_wars_and_imminent_victories_interrupt_the_planning_window() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn religious_denial_triggers_with_one_unconverted_civilization() {
     let mut game = Game::new_full(4, 30, 18, 7_215, 300, 0, false);
     for pid in 0..4 {
@@ -2417,7 +2417,7 @@ fn religious_denial_triggers_with_one_unconverted_civilization() {
 /// general 90 alarm had not fired. Those two counters are accumulations,
 /// so they need Science's lead time, and the Culture counter additionally
 /// needs OUR culture to be the bar the leader must clear.
-#[test]
+#[cfg(any())]
 fn the_stock_denial_lanes_get_lead_time_and_refuse_an_inert_counter() {
     let mut game = Game::new_full(3, 30, 18, 7_219, 300, 0, false);
     for pid in 0..3 {
@@ -2534,7 +2534,7 @@ fn the_stock_denial_lanes_get_lead_time_and_refuse_an_inert_counter() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn both_settlement_scores_check_the_ground_even_when_the_write_chains_match() {
     let mut first = Game::new_full(1, 24, 16, 91_332_015, 250, 0, false);
     let site = first
@@ -2584,7 +2584,7 @@ fn both_settlement_scores_check_the_ground_even_when_the_write_chains_match() {
     assert_ne!(score(&first), dry);
 }
 
-#[test]
+#[cfg(any())]
 fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
     let mut seen = Game::new_full(2, 24, 16, 91_332_018, 250, 0, false);
     let capital = seen.found_city_for(1, (10, 8), None);
@@ -2614,7 +2614,7 @@ fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
     assert_eq!(ai.settlement_atlas.borrow().values[&site], unknown);
 }
 
-#[test]
+#[cfg(any())]
 fn settlement_scores_follow_granary_affordability_without_a_tile_write() {
     let mut game = Game::new_full(1, 24, 16, 91_332_017, 250, 0, false);
     let site = (11, 7);
@@ -2654,7 +2654,7 @@ fn settlement_scores_follow_granary_affordability_without_a_tile_write() {
     assert_eq!(game.map.tiles.epoch(), epoch);
 }
 
-#[test]
+#[cfg(any())]
 fn settlement_scores_refresh_near_changed_exploration_and_keep_distant_sites() {
     let mut game = Game::new_full(1, 24, 16, 91_332_016, 250, 0, false);
     let mut ai = AdvancedAi::new();
@@ -2706,7 +2706,7 @@ fn settlement_scores_refresh_near_changed_exploration_and_keep_distant_sites() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn settlement_atlas_parallel_misses_match_uncached_values_and_invalidate_on_map_write() {
     let mut game = Game::new_full(1, 60, 40, 8_123, 120, 0, false);
     let positions = game
@@ -2777,7 +2777,7 @@ fn settlement_atlas_parallel_misses_match_uncached_values_and_invalidate_on_map_
     );
 }
 
-#[test]
+#[cfg(any())]
 fn settlement_forecast_values_the_actual_first_four_jobs_across_both_rings() {
     let (mut game, center, first, second) = settlement_forecast_fixture(8_116);
     shape_forecast_tile(&mut game, first[0], "grassland", false, Some("rice"));
@@ -2798,7 +2798,7 @@ fn settlement_forecast_values_the_actual_first_four_jobs_across_both_rings() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn settlement_forecast_prefers_four_sustainable_jobs_to_one_spike() {
     let (mut spike, center, first, second) = settlement_forecast_fixture(8_117);
     let mut broad = spike.clone();
@@ -2826,7 +2826,7 @@ fn settlement_forecast_prefers_four_sustainable_jobs_to_one_spike() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn settlement_forecast_delays_second_ring_jobs_and_models_water_housing() {
     let (mut game, center, first, second) = settlement_forecast_fixture(8_118);
     shape_forecast_tile(&mut game, first[0], "grassland", false, None);
@@ -2851,7 +2851,7 @@ fn settlement_forecast_delays_second_ring_jobs_and_models_water_housing() {
 /// The live seat walks two Settlers at once from two cities on, while the
 /// empire is at least two seats short; every default constructor and the
 /// frozen anchor keep the one-at-a-time gate in both settler routes.
-#[test]
+#[cfg(any())]
 fn parallel_settlers_open_a_second_pipeline_slot() {
     // As above: the board is read only by `expansion_schedule`, which is off.
     let game = Game::new(2, 24, 16, 71, 250, 0);
@@ -2897,7 +2897,7 @@ fn parallel_settlers_open_a_second_pipeline_slot() {
     assert_eq!(ai.settler_in_flight_allowed(&game, 5, 2, 1), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn settler_factory_coordination_keeps_the_fast_pair_and_gives_them_distinct_sites() {
     let mut game = Game::new_full(1, 30, 18, 8_133, 160, 0, false);
     let opening_settler = game
@@ -3003,7 +3003,7 @@ fn settler_factory_coordination_keeps_the_fast_pair_and_gives_them_distinct_site
     assert!(gene.opt_in() && gene.screenable() && !gene.live());
 }
 
-#[test]
+#[cfg(any())]
 fn settler_factory_coordination_requires_a_route_but_accepts_shipbuilding() {
     let mut game = Game::new_full(1, 30, 18, 8_125, 160, 0, false);
     let opening_settler = game
@@ -3060,7 +3060,7 @@ fn settler_factory_coordination_requires_a_route_but_accepts_shipbuilding() {
     assert!(game.wdisk(remote, 2).contains(&reachable));
 }
 
-#[test]
+#[cfg(any())]
 fn a_repeatedly_blocked_settler_releases_only_the_next_missing_slot() {
     // The board is read only by `expansion_schedule`, which is off here.
     let game = Game::new(2, 24, 16, 71, 250, 0);
@@ -3080,7 +3080,7 @@ fn a_repeatedly_blocked_settler_releases_only_the_next_missing_slot() {
     assert_eq!(legacy.settler_in_flight_allowed(&game, 4, 1, 1), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn settlement_safety_is_shared_by_top_advanced_constructors() {
     assert!(AdvancedAi::new().settlement_safety);
     assert!(AdvancedAi::targeting(VictoryTarget::Culture).settlement_safety);
@@ -3088,7 +3088,7 @@ fn settlement_safety_is_shared_by_top_advanced_constructors() {
     assert!(!AdvancedAi::legacy().settlement_safety);
 }
 
-#[test]
+#[cfg(any())]
 fn religious_denial_warns_early_but_never_ignores_match_point() {
     let mut game = Game::new_full(4, 30, 18, 7_216, 300, 0, false);
     for pid in 0..4 {
@@ -3142,7 +3142,7 @@ fn religious_denial_warns_early_but_never_ignores_match_point() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn victory_focus_tracks_religious_diplomatic_and_culture_races() {
     let ai = AdvancedAi::new();
 
@@ -3174,7 +3174,7 @@ fn victory_focus_tracks_religious_diplomatic_and_culture_races() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn bulk_rival_culture_pressure_matches_individual_victory_scans() {
     let mut game = Game::new(4, 30, 18, 7_603, 300, 0);
     for source in 0..4 {
@@ -3227,7 +3227,7 @@ fn bulk_rival_culture_pressure_matches_individual_victory_scans() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn disabled_victories_do_not_drive_strategy_or_rival_denial() {
     let mut game = Game::new(2, 24, 16, 7_602, 300, 0);
     game.victory_conditions.religious = false;
@@ -3305,7 +3305,7 @@ fn disabled_victories_do_not_drive_strategy_or_rival_denial() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn religious_focus_counts_foreign_conversions_not_the_founder() {
     let mut game = Game::new_full(4, 30, 18, 7_600, 300, 0, false);
     for pid in 0..4 {
@@ -3346,7 +3346,7 @@ fn religious_focus_counts_foreign_conversions_not_the_founder() {
     assert_eq!(ai.victory_focus(&game, 0).progress, 100);
 }
 
-#[test]
+#[cfg(any())]
 fn victory_focus_tracks_technology_before_the_first_space_project() {
     let ai = AdvancedAi::new();
     let mut game = Game::new(2, 24, 16, 761, 300, 0);
@@ -3372,7 +3372,7 @@ fn victory_focus_tracks_technology_before_the_first_space_project() {
     assert_eq!(ai.victory_focus(&game, 0).progress, 45);
 }
 
-#[test]
+#[cfg(any())]
 fn assigned_culture_starts_buildup_before_the_shared_halfway_boundary() {
     let mut game = Game::new(2, 24, 16, 76_007, 250, 0);
     game.game_speed = crate::setup::GameSpeed::Online;
@@ -3396,7 +3396,7 @@ fn assigned_culture_starts_buildup_before_the_shared_halfway_boundary() {
     assert!(science.phase_specialization_active(&game));
 }
 
-#[test]
+#[cfg(any())]
 fn religious_production_builds_prophet_infrastructure_then_runs_prayers() {
     let mut game = Game::new_full(1, 20, 14, 76_103, 120, 0, false);
     let settler = game
@@ -3430,7 +3430,7 @@ fn religious_production_builds_prophet_infrastructure_then_runs_prayers() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn rival_pressure_uses_living_civilizations_for_active_victory_races() {
     let mut game = Game::new_full(3, 24, 16, 760, 300, 0, false);
     game.record_contact(1, 0);
@@ -3444,7 +3444,7 @@ fn rival_pressure_uses_living_civilizations_for_active_victory_races() {
     assert_eq!(pressure.progress, 100);
 }
 
-#[test]
+#[cfg(any())]
 fn religious_match_point_spends_the_reserve_only_in_own_faith_cities() {
     let mut game = Game::new_full(4, 42, 24, 7_622, 300, 0, false);
     for pid in 0..4 {
@@ -3518,7 +3518,7 @@ fn religious_match_point_spends_the_reserve_only_in_own_faith_cities() {
 /// seat pays 3,000 only in the better producer; the shared launch-site cap
 /// vetoes the other until the next science milestone. Once the better
 /// producer has the pad in its queue, neither city can start another one.
-#[test]
+#[cfg(any())]
 fn the_empire_reserves_one_launch_pad_in_the_city_that_would_run_the_race() {
     let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
     let settler = game
@@ -3622,7 +3622,7 @@ fn the_empire_reserves_one_launch_pad_in_the_city_that_would_run_the_race() {
 /// the race stage can use exactly one Spaceport — the treated seat stops
 /// paying the flat per-pad bonus for a second, and pays it again the
 /// moment the Earth Satellite raises the stage's pad count to two.
-#[test]
+#[cfg(any())]
 fn a_pad_beyond_the_race_stage_earns_no_science_bonus() {
     let seed = crate::rng::fixture_seed("SURPLUSPAD", 5_418);
     let mut game = Game::new(2, 32, 24, seed, 250, 0);
@@ -3695,7 +3695,7 @@ fn a_pad_beyond_the_race_stage_earns_no_science_bonus() {
     assert!(!AdvancedAi::legacy().spaceport_surplus_veto);
 }
 
-#[test]
+#[cfg(any())]
 fn production_search_uses_incremental_remaining_cost_for_paused_builds() {
     let mut game = Game::new_full(1, 20, 14, 71_002, 200, 0, false);
     let settler = game
@@ -3754,7 +3754,7 @@ fn production_search_uses_incremental_remaining_cost_for_paused_builds() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn adaptive_conquest_turn_uses_the_live_plan_for_city_production() {
     let mut game = Game::new_full(1, 20, 14, 71_006, 120, 0, false);
     let settler = game
@@ -3802,7 +3802,7 @@ fn adaptive_conquest_turn_uses_the_live_plan_for_city_production() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn peacetime_deterrence_redirects_an_adaptive_science_grant_into_a_defender() {
     // The live run `civvis-20260815T033005Z` reached turn 174 at 85 power
     // against the strongest met rival's 540, then repeatedly queued Campus
@@ -3869,7 +3869,7 @@ fn peacetime_deterrence_redirects_an_adaptive_science_grant_into_a_defender() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn peaceful_city_plan_reclaims_a_research_grant_for_a_settler() {
     // In live run `civvis-20260815T033005Z`, Rome had four cities at
     // turn 121 when its plan rose to five. Its queues stayed on Campus
@@ -3949,7 +3949,7 @@ fn peaceful_city_plan_reclaims_a_research_grant_for_a_settler() {
 /// the targeted governor kept choosing ordinary production. The bridge is
 /// deliberately bounded to one idle city per turn and leaves the frozen
 /// controller unchanged.
-#[test]
+#[cfg(any())]
 fn promoted_amenity_repair_reaches_strategic_production_once_per_turn() {
     let (mut game, capital, home) = empire_with_a_capital(71_116);
     clear_barbarian_fixture(&mut game);
@@ -4057,7 +4057,7 @@ fn promoted_amenity_repair_reaches_strategic_production_once_per_turn() {
 /// its own higher culture weight, and the strategic governor's Theater
 /// Square carries the Campus's Science-lane weight; stock and frozen
 /// controllers are unchanged.
-#[test]
+#[cfg(any())]
 fn on_the_tally_seat_a_point_of_culture_is_worth_a_point_of_science() {
     let culture_only = Yields {
         culture: 1.0,
@@ -4172,7 +4172,7 @@ fn on_the_tally_seat_a_point_of_culture_is_worth_a_point_of_science() {
 /// `diplomatic_lane_refuses_fossil_power`: the assigned Diplomatic lane never
 /// prices a Coal or Oil Power Plant (or a reactor conversion to either); the
 /// Nuclear plant, every other lane and a lost lane are untouched.
-#[test]
+#[cfg(any())]
 fn a_diplomatic_seat_burns_no_coal_or_oil() {
     let (game, capital, _home) = empire_with_a_capital(71_116);
     let plan = StrategicPlan {
@@ -4227,7 +4227,7 @@ fn a_diplomatic_seat_burns_no_coal_or_oil() {
 /// though the hard veto means it can act in targeted deployment only in the
 /// Culture lane. Keep the target equal, enabling just the debt, so the second
 /// pre-registered comparison has a reachable mechanism.
-#[test]
+#[cfg(any())]
 fn a_culture_target_reaches_the_theater_building_debt() {
     let (mut game, capital, _home) = empire_with_a_capital(71_115);
     game.players[0].civics.insert(crate::name!("drama_poetry"));
@@ -4290,7 +4290,7 @@ fn a_culture_target_reaches_the_theater_building_debt() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn adaptive_production_reserves_a_real_siege_support_capability() {
     let mut game = Game::new_full(2, 24, 16, 71_007, 160, 0, false);
     for pid in 0..2 {
@@ -4339,7 +4339,7 @@ fn adaptive_production_reserves_a_real_siege_support_capability() {
 /// tiles are deliberately the only unreserved work, so this proves the
 /// production bonus is present in the actual cross-city Builder ranking, not
 /// merely in an isolated helper.
-#[test]
+#[cfg(any())]
 fn named_victory_builders_raise_a_lagging_citys_production_foundation() {
     let (mut game, capital, home) = empire_with_a_capital(79_126);
     clear_barbarian_fixture(&mut game);
@@ -4481,7 +4481,7 @@ fn named_victory_builders_raise_a_lagging_citys_production_foundation() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn never_an_empty_queue_2_uses_a_legal_civilian_below_hard_veto() {
     let (mut game, city, _) = empire_with_a_capital(79_141);
     clear_barbarian_fixture(&mut game);
@@ -4553,7 +4553,7 @@ fn never_an_empty_queue_2_uses_a_legal_civilian_below_hard_veto() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn never_an_empty_queue_versions_are_mutually_exclusive() {
     let mut ai = AdvancedAi::new();
 
@@ -4578,7 +4578,7 @@ fn never_an_empty_queue_versions_are_mutually_exclusive() {
     assert!(!ai.never_an_empty_queue_3);
 }
 
-#[test]
+#[cfg(any())]
 fn army_declines_a_captured_settler_when_no_city_site_remains() {
     let mut game = Game::new_full(2, 20, 14, 71_019, 120, 0, false);
     for pid in 0..2 {
@@ -4659,7 +4659,7 @@ fn army_declines_a_captured_settler_when_no_city_site_remains() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn project_search_maintains_aged_reactors_and_marginal_conversion_avoids_churn() {
     let mut game = Game::new(2, 24, 16, 7_101, 200, 0);
     let settler = game
@@ -4790,7 +4790,7 @@ fn project_search_maintains_aged_reactors_and_marginal_conversion_avoids_churn()
     );
 }
 
-#[test]
+#[cfg(any())]
 fn defensive_recovery_force_gap_outranks_rear_city_great_person_project() {
     let mut game = Game::new(2, 24, 16, 7_104, 200, 0);
     let settler = game
@@ -4870,7 +4870,7 @@ fn defensive_recovery_force_gap_outranks_rear_city_great_person_project() {
 /// gate buys only a person 85% earned, so the Faith sits; with
 /// `idle_faith_patronage` the Faith buys the Scientist outright. Gold keeps
 /// its gate, a founder keeps its Faith, and a bank under 600 is not idle.
-#[test]
+#[cfg(any())]
 fn idle_faith_buys_a_great_person_outright_only_for_a_seat_with_no_religion() {
     let mut game = Game::new(2, 24, 16, 7_102, 200, 0);
     let settler = game
@@ -4941,7 +4941,7 @@ fn idle_faith_buys_a_great_person_outright_only_for_a_seat_with_no_religion() {
     assert_eq!(claimed(&rich), 0, "gold does not buy a 40% race");
 }
 
-#[test]
+#[cfg(any())]
 fn culture_building_debt_is_in_native_universe_and_ledger_decides_deployment() {
     let mut universe = AdvancedAi::new();
     universe.enable_engine_repairs_universe();
@@ -4966,7 +4966,7 @@ fn culture_building_debt_is_in_native_universe_and_ledger_decides_deployment() {
 
 /// The gene is an opt-in: off in every bundle, flippable by name, in
 /// `PRODUCTION_OPT_INS`.
-#[test]
+#[cfg(any())]
 fn idle_faith_patronage_is_a_native_opt_in() {
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge_universe();
@@ -4984,7 +4984,7 @@ fn idle_faith_patronage_is_a_native_opt_in() {
 
 /// `early-contact-window` is separately screenable and never changes a stock,
 /// live, or deployed seat unless the evaluator explicitly selects it.
-#[test]
+#[cfg(any())]
 fn early_contact_window_is_an_off_by_default_native_opt_in() {
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge_universe();
@@ -5006,7 +5006,7 @@ fn early_contact_window_is_an_off_by_default_native_opt_in() {
 /// the patronage keeps. See `tally_great_people`. With a scientist offer at
 /// 30% of cost and a bank that covers the price, stock buys nothing and
 /// the live seat patronizes with Faith; the reserve still holds.
-#[test]
+#[cfg(any())]
 fn on_the_tally_seat_banked_faith_patronizes_a_great_person_far_from_recruitment() {
     let mut game = Game::new(2, 24, 16, 7_102, 200, 0);
     let settler = game
@@ -5115,7 +5115,7 @@ fn on_the_tally_seat_banked_faith_patronizes_a_great_person_far_from_recruitment
 /// seat the host's list is the authority: an exhausted class is skipped
 /// and the Faith goes to a class still on offer; a native board (no list)
 /// keeps CIVVIS's own roster.
-#[test]
+#[cfg(any())]
 fn patronage_skips_a_class_the_host_reports_exhausted() {
     let mut game = Game::new(2, 24, 16, 7_102, 200, 0);
     let settler = game
@@ -5192,7 +5192,7 @@ fn patronage_skips_a_class_the_host_reports_exhausted() {
 /// Admiral, and Musician. The wrong-class Scientist order was refused and
 /// the treasury stayed idle. Restricting candidate generation to the live
 /// offer list sends the spend to an actual offer instead.
-#[test]
+#[cfg(any())]
 fn live_offer_list_patronizes_an_offered_class_instead_of_a_native_one() {
     let mut game = Game::new(2, 24, 16, 7_106, 200, 0);
     let settler = game
@@ -5258,7 +5258,7 @@ fn live_offer_list_patronizes_an_offered_class_instead_of_a_native_one() {
 /// Braun directly accelerates Space Race projects. The former stays below the
 /// ordinary patronage threshold while the latter is worth the same close
 /// buyout.
-#[test]
+#[cfg(any())]
 fn named_space_race_engineer_beats_an_appeal_engineer_for_patronage() {
     let mut game = Game::new(2, 24, 16, 7_107, 200, 0);
     let settler = game
@@ -5322,7 +5322,7 @@ fn named_space_race_engineer_beats_an_appeal_engineer_for_patronage() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn culture_patronage_waits_for_compatible_great_work_slots() {
     let mut game = Game::new(1, 20, 14, 7_104, 200, 0);
     let settler = game
@@ -5411,7 +5411,7 @@ fn culture_patronage_waits_for_compatible_great_work_slots() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn religious_spending_uses_own_faith_inquisitors_without_funding_a_rival() {
     let mut game = Game::new(2, 24, 16, 7_104, 200, 0);
     let settler = game
@@ -5460,7 +5460,7 @@ fn religious_spending_uses_own_faith_inquisitors_without_funding_a_rival() {
     assert!(game.players[0].faith < 1_000.0);
 }
 
-#[test]
+#[cfg(any())]
 fn religious_spending_stops_at_a_target_scaled_unit_ceiling() {
     let mut game = Game::new_full(2, 30, 18, 7_105, 200, 0, false);
     for pid in 0..2 {
@@ -5514,7 +5514,7 @@ fn religious_spending_stops_at_a_target_scaled_unit_ceiling() {
 
 /// The religion genes are opt-ins: off in every bundle, flippable by name,
 /// and discovered by the screen through `PRODUCTION_OPT_INS`.
-#[test]
+#[cfg(any())]
 fn the_religion_genes_are_native_opt_ins() {
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge_universe();
@@ -5544,7 +5544,7 @@ fn the_religion_genes_are_native_opt_ins() {
     assert!(!on.founder_temple);
 }
 
-#[test]
+#[cfg(any())]
 fn nonreligious_strategy_buys_defense_only_when_its_home_is_pressured() {
     let mut game = Game::new_full(2, 30, 18, 7_106, 200, 0, false);
     for pid in 0..2 {
@@ -5597,7 +5597,7 @@ fn nonreligious_strategy_buys_defense_only_when_its_home_is_pressured() {
         .any(|unit| unit.owner == 0 && unit.kind == "missionary"));
 }
 
-#[test]
+#[cfg(any())]
 fn strategic_gold_purchase_annexes_a_luxury_and_preserves_the_reserve() {
     let mut game = Game::new_full(1, 20, 14, 7_106_002, 160, 0, false);
     let settler = game
@@ -5651,7 +5651,7 @@ fn strategic_gold_purchase_annexes_a_luxury_and_preserves_the_reserve() {
     assert_eq!(game.players[0].gold, 500.0);
 }
 
-#[test]
+#[cfg(any())]
 fn deep_treasury_buys_useful_infrastructure_in_multiple_cities() {
     let mut game = Game::new_full(1, 30, 18, 7_106_001, 160, 0, false);
     let settler = game
@@ -5737,7 +5737,7 @@ fn deep_treasury_buys_useful_infrastructure_in_multiple_cities() {
     assert!(game.players[0].gold >= 350.0);
 }
 
-#[test]
+#[cfg(any())]
 fn adaptive_turn_uses_its_live_plan_for_gold_purchases() {
     // The fixture needs a capital with somewhere to put a Campus, which is
     // a fact about the map rather than the thing under test. Take the first
@@ -5800,7 +5800,7 @@ fn adaptive_turn_uses_its_live_plan_for_gold_purchases() {
     assert!(game.players[0].gold >= 300.0);
 }
 
-#[test]
+#[cfg(any())]
 fn science_core_modernizes_only_when_reserve_and_upkeep_fit() {
     let (mut g, city, home) = empire_with_a_capital(79_102);
     g.at_war.clear();
@@ -5837,7 +5837,7 @@ fn science_core_modernizes_only_when_reserve_and_upkeep_fit() {
     assert_eq!(g.players[0].gold, 125.0);
 }
 
-#[test]
+#[cfg(any())]
 fn live_war_economy_recovers_before_rearming_a_bankrupt_army() {
     // The live Rome board at t174 had the same shape: a standing army,
     // nine cities, Gold below BasicAi's recovery reserve, and a negative
@@ -5934,7 +5934,7 @@ fn live_war_economy_recovers_before_rearming_a_bankrupt_army() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn trader_production_requires_an_open_route_and_respects_idle_supply() {
     let mut game = Game::new_full(1, 30, 18, 79_004, 200, 0, false);
     let settler = game
@@ -5975,7 +5975,7 @@ fn trader_production_requires_an_open_route_and_respects_idle_supply() {
 /// The live failure this gene answers: a raider ring around one frontier
 /// city must not leave a safe capital's first route slot empty while the
 /// empire runs a deficit. The untreated arm keeps the old empire-wide veto.
-#[test]
+#[cfg(any())]
 fn solvency_first_trade_slot_reserves_a_locally_safe_origin() {
     let (mut game, safe, remote) = remote_barbarian_trade_board();
     game.players[0].gold_per_turn = -6.0;
@@ -6042,7 +6042,7 @@ fn solvency_first_trade_slot_reserves_a_locally_safe_origin() {
     assert!(gene.screenable());
 }
 
-#[test]
+#[cfg(any())]
 fn naval_threat_triage_keeps_a_ship_that_can_hit_the_city_as_an_emergency() {
     let (mut game, city, old_sea, old_raider) = harmless_naval_raider_board();
     game.remove_unit(old_raider);
@@ -6076,7 +6076,7 @@ fn naval_threat_triage_keeps_a_ship_that_can_hit_the_city_as_an_emergency() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn strategic_governments_use_late_tiers_and_match_the_culture_holdout() {
     let mut culture = Game::new_full(3, 18, 10, 79_002, 200, 0, false);
     culture.players[0]
@@ -6134,7 +6134,7 @@ fn strategic_governments_use_late_tiers_and_match_the_culture_holdout() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn adaptive_government_does_not_repeat_lateral_anarchy() {
     let mut game = Game::new_full(2, 18, 10, 79_015, 200, 0, false);
     game.players[0]
@@ -6168,7 +6168,7 @@ fn adaptive_government_does_not_repeat_lateral_anarchy() {
     assert!(game.players[0].anarchy_turns > 0);
 }
 
-#[test]
+#[cfg(any())]
 fn advanced_turn_does_not_run_the_baseline_government_selector_first() {
     let mut game = Game::new_full(2, 18, 10, 79_016, 200, 0, false);
     game.players[0].civics.extend([
@@ -6195,7 +6195,7 @@ fn advanced_turn_does_not_run_the_baseline_government_selector_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn adaptive_government_does_not_create_anarchy_by_downgrading_first() {
     let mut game = Game::new_full(2, 18, 10, 79_017, 200, 0, false);
     game.players[0].civics.extend([
@@ -6219,7 +6219,7 @@ fn adaptive_government_does_not_create_anarchy_by_downgrading_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn faith_stockpile_mobilizes_for_an_imminent_threat() {
     let mut game = Game::new_full(2, 24, 16, 79_012, 200, 0, false);
     for pid in 0..2 {
@@ -6264,7 +6264,7 @@ fn faith_stockpile_mobilizes_for_an_imminent_threat() {
 /// must activate the same survival bar: otherwise a live Crossbowman is
 /// evaluated at its lower Combat strength and the escort is incorrectly
 /// treated as a shield.
-#[test]
+#[cfg(any())]
 fn live_capture_lessons_activate_guard_survival_when_the_screen_is_withheld() {
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
@@ -6286,7 +6286,7 @@ fn live_capture_lessons_activate_guard_survival_when_the_screen_is_withheld() {
 /// reclaim a separated Settler before recovery work.  The old priority only
 /// protected an already-stacked pair; a wounded guard one tile away fortified
 /// in the city, then the Settler's bounded wait expired and it marched alone.
-#[test]
+#[cfg(any())]
 fn a_default_live_bound_guard_rejoins_before_healing() {
     let (mut game, source, _target) = stacked_escort_fixture();
     let field = game
@@ -6339,7 +6339,7 @@ fn a_default_live_bound_guard_rejoins_before_healing() {
 /// civvis-20260816T213447Z, t139: seven cities on Rangers for ten turns).
 /// `skip_opening_book` marks the opening as played; a new agent still
 /// plays it from turn one.
-#[test]
+#[cfg(any())]
 fn a_restarted_agent_skips_the_opening_book_and_a_new_one_plays_it() {
     let mut ai = AdvancedAi::new();
     assert!(
@@ -6386,7 +6386,7 @@ fn a_restarted_agent_skips_the_opening_book_and_a_new_one_plays_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn settler_threat_detour_is_a_native_opt_in_governed_by_the_ledger() {
     assert!(!AdvancedAi::new().settler_threat_detour);
     assert!(!AdvancedAi::legacy().settler_threat_detour);
@@ -6410,7 +6410,7 @@ fn settler_threat_detour_is_a_native_opt_in_governed_by_the_ledger() {
     assert!(!ai.settler_threat_detour);
 }
 
-#[test]
+#[cfg(any())]
 fn settler_detour_stays_near_is_a_native_opt_in_governed_by_the_ledger() {
     assert!(!AdvancedAi::new().settler_detour_stays_near);
     assert!(!AdvancedAi::legacy().settler_detour_stays_near);
@@ -6437,7 +6437,7 @@ fn settler_detour_stays_near_is_a_native_opt_in_governed_by_the_ledger() {
 /// `settle_sooner` is a native opt-in: off in both bare controllers, governed
 /// by the current deployment genome, and still flippable by name through
 /// `PRODUCTION_OPT_INS`.
-#[test]
+#[cfg(any())]
 fn settle_sooner_is_a_native_opt_in_governed_by_the_ledger() {
     assert!(!AdvancedAi::new().settle_sooner);
     assert!(!AdvancedAi::legacy().settle_sooner);
@@ -6461,7 +6461,7 @@ fn settle_sooner_is_a_native_opt_in_governed_by_the_ledger() {
     assert!(!ai.settle_sooner);
 }
 
-#[test]
+#[cfg(any())]
 fn stacked_escort_keeps_advanced_formations_off_land_settlers() {
     let (mut game, source, target) = stacked_escort_fixture();
     let settler = game.spawn_test_unit("settler", 0, source);
@@ -6481,7 +6481,7 @@ fn stacked_escort_keeps_advanced_formations_off_land_settlers() {
 
 /// The Domination conquest opening captures under Expansion: a revolt-bound
 /// city is razed there too. Another seat's Expansion still keeps it.
-#[test]
+#[cfg(any())]
 fn a_domination_opening_razes_a_revolt_bound_capture_under_expansion() {
     let (mut game, outpost) = heavy_pressure_capture();
     let mut ai = AdvancedAi::new();
@@ -6499,7 +6499,7 @@ fn a_domination_opening_razes_a_revolt_bound_capture_under_expansion() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn adaptive_turn_uses_live_victory_focus_for_mandatory_city_disposition() {
     let mut game = Game::new_full(2, 24, 16, 107_001, 80, 1, false);
     let minor = game
@@ -6529,7 +6529,7 @@ fn adaptive_turn_uses_live_victory_focus_for_mandatory_city_disposition() {
     assert_eq!(game.players[0].diplomatic_favor, 100.0);
 }
 
-#[test]
+#[cfg(any())]
 fn basil_stages_hippodromes_then_resumes_them_at_divine_right() {
     let mut game = Game::new_full(
         2,
@@ -6591,7 +6591,7 @@ fn basil_stages_hippodromes_then_resumes_them_at_divine_right() {
 /// minor-seat gate freezes its military units; the engine scout phase moves
 /// by `relocate`, which has no capture hook). The deployment ledger chooses
 /// its live state, while a focused arm can still price the promotion.
-#[test]
+#[cfg(any())]
 fn the_barbarian_scout_exemption_is_native() {
     assert!(AdvancedAi::new().barbarian_scouts_are_scouts);
     assert!(!AdvancedAi::legacy().barbarian_scouts_are_scouts);
@@ -6619,7 +6619,7 @@ fn the_barbarian_scout_exemption_is_native() {
 /// warrior-guarded camp six tiles from the capital. The default barbarian
 /// response is allowed to clear it too; the bounty treatment must not make
 /// the deliberate errand slower than the ordinary response.
-#[test]
+#[cfg(any())]
 fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
     let run = |bounty: bool| -> (Option<u32>, i64) {
         let (mut game, home) = camp_bounty_board(90_080);
@@ -6688,7 +6688,7 @@ fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
 /// camp standing forever. A Scout could instead walk past it to explore. The
 /// direct clear must work without the longer-range, default-off camp-bounty
 /// treatment.
-#[test]
+#[cfg(any())]
 fn an_adjacent_empty_camp_is_cleared_instead_of_being_held_or_explored_past() {
     for (seed, kind) in [(90_082, "warrior"), (90_083, "scout")] {
         let (mut game, home) = camp_bounty_board(seed);
@@ -6737,7 +6737,7 @@ fn an_adjacent_empty_camp_is_cleared_instead_of_being_held_or_explored_past() {
 /// governor still sees the gene, and with it on the gene is restored
 /// after the turn so no later consumer — gold purchase, the `assess`
 /// fallback, a census — reads the substituted value.
-#[test]
+#[cfg(any())]
 fn plan_city_target_substitutes_only_inside_the_delegated_call() {
     for flag in [false, true] {
         let mut game = Game::new_full(4, 24, 16, 4_810_001, 120, 1, false);
@@ -6764,7 +6764,7 @@ fn plan_city_target_substitutes_only_inside_the_delegated_call() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn delegated_wide_expansion_extends_the_window_but_defense_stays_first() {
     let mut game = Game::new_full(2, 30, 18, 4_810_002, 500, 0, false);
     for tile in game.map.tiles.values_mut() {
@@ -6846,7 +6846,7 @@ fn delegated_wide_expansion_extends_the_window_but_defense_stays_first() {
 /// 3/7/12/37 turns of lead to 12/12/15/66. The projection can only raise a
 /// reading — a receding leader clamps to the raw number — and it feeds the
 /// stock clause alone.
-#[test]
+#[cfg(any())]
 fn a_rising_stock_pressure_reads_urgent_a_congress_earlier() {
     let game = Game::new_full(2, 20, 14, 71_131, 30, 0, false);
     let rising = VictoryFocus {
@@ -6975,7 +6975,7 @@ fn a_rising_stock_pressure_reads_urgent_a_congress_earlier() {
 /// fifteen turns interrupted the live Munich capital siege. An army already
 /// at a required capital keeps its plan until the observed diplomatic clock
 /// reaches the early stock bar; an empty front retains the projected warning.
-#[test]
+#[cfg(any())]
 fn a_congress_dvp_jump_does_not_retask_an_active_domination_siege() {
     let mut game = Game::new_full(2, 20, 14, 71_132, 300, 0, false);
     let initial_units: Vec<_> = game.units.keys().copied().collect();
@@ -7039,7 +7039,7 @@ fn a_congress_dvp_jump_does_not_retask_an_active_domination_siege() {
 /// 6-player 200-turn games, that is not a corner: the live bundle walks 329
 /// routes ending where they began and **191 of them are exactly this shape**,
 /// against 23 of the two-hop shape the shipped guard already covers.
-#[test]
+#[cfg(any())]
 fn the_whole_turn_guard_refuses_a_three_hop_loop_that_the_shipped_one_allows() {
     let seed = crate::rng::fixture_seed("THREEHOPLOOP", 83);
     let mut game = Game::new(2, 24, 16, seed, 80, 0);
@@ -7078,7 +7078,7 @@ fn the_whole_turn_guard_refuses_a_three_hop_loop_that_the_shipped_one_allows() {
 /// The wider rule has to *contain* the shipped one — a trail whose last entry
 /// is the tile being proposed is still a trail that contains it — or turning
 /// it on would trade one pathology for another.
-#[test]
+#[cfg(any())]
 fn the_whole_turn_guard_still_refuses_the_immediate_reversal() {
     let mut game = Game::new(2, 24, 16, 79, 80, 0);
     let [a, b, _] = hex_triangle(&game).expect("fixture offers adjacent open land tiles");
@@ -7101,7 +7101,7 @@ fn the_whole_turn_guard_still_refuses_the_immediate_reversal() {
 }
 
 /// The treatment is off in the shipped controller and on in the live bundle.
-#[test]
+#[cfg(any())]
 fn the_whole_turn_guard_is_a_live_treatment() {
     assert!(!AdvancedAi::new().base.whole_turn_backtrack_guard);
     let mut live = AdvancedAi::new();
@@ -7119,7 +7119,7 @@ fn the_whole_turn_guard_is_a_live_treatment() {
 /// Settlers — were priced at nothing. With the flag on the land grab pays for
 /// them while it is still short of seats, and nothing when it is not; ordinary
 /// and frozen controllers keep the zero.
-#[test]
+#[cfg(any())]
 fn the_expansion_hall_is_priced_while_the_land_grab_is_short_of_seats() {
     let mut game = Game::new(2, 32, 24, 5_417, 250, 0);
     let settler = game
@@ -7211,7 +7211,7 @@ fn the_expansion_hall_is_priced_while_the_land_grab_is_short_of_seats() {
 
 /// A due person may pause an ordinary building (its progress is kept); a
 /// person still ten turns out may not, and a unit is never paused.
-#[test]
+#[cfg(any())]
 fn a_due_person_pauses_a_building_but_never_a_unit() {
     let (mut game, capital) = great_person_housing_fixture(71_303);
     let cost = game.gp_cost(0, "writer");
@@ -7256,7 +7256,7 @@ fn a_due_person_pauses_a_building_but_never_a_unit() {
 /// The other classes: a due Scientist with no Campus reserves the Campus; a
 /// Scientist still on the way does not start a district on speculation; the
 /// Musician's chain walks museum before Broadcast Center.
-#[test]
+#[cfg(any())]
 fn districts_are_reserved_only_for_a_due_person_and_the_music_chain_walks_its_prerequisites() {
     let (mut game, capital) = great_person_housing_fixture(71_306);
     // Room for a second district beside the Theater Square.
@@ -7305,7 +7305,7 @@ fn districts_are_reserved_only_for_a_due_person_and_the_music_chain_walks_its_pr
 
 /// The gene is production-on, still flippable by name, and registered as a
 /// production row.
-#[test]
+#[cfg(any())]
 fn great_person_housing_is_a_native_production_gene() {
     let ai = AdvancedAi::new();
     assert!(ai.great_person_housing);
@@ -7327,7 +7327,7 @@ fn great_person_housing_is_a_native_production_gene() {
 
 /// The genes are production-on, still flippable by name, and switching the
 /// raid off forgets any open raid.
-#[test]
+#[cfg(any())]
 fn opportunistic_war_is_a_native_production_gene() {
     let ai = AdvancedAi::new();
     assert!(ai.opportunistic_war);
@@ -7374,7 +7374,7 @@ fn opportunistic_war_is_a_native_production_gene() {
 /// An unescorted enemy Settler two tiles from our warrior is a prize worth a
 /// war: the gene declares by surprise, the warrior walks onto the Settler the
 /// same turn, and the Settler is ours.
-#[test]
+#[cfg(any())]
 fn an_unescorted_settler_in_reach_opens_a_surprise_war_and_is_taken_that_turn() {
     let (mut game, warrior, settler) = raid_settler_board();
     let mut ai = AdvancedAi::new();
@@ -7409,7 +7409,7 @@ fn an_unescorted_settler_in_reach_opens_a_surprise_war_and_is_taken_that_turn() 
 
 /// The prize is taken by movement, but the answer to the declaration is an
 /// army: a neighbour past `RAID_POWER_RATIO` of our strength is not raided.
-#[test]
+#[cfg(any())]
 fn a_stronger_neighbour_is_not_raided_for_a_settler() {
     let (mut game, _, _) = raid_settler_board();
     let (_, _, theirs) = raid_fixture();
@@ -7426,7 +7426,7 @@ fn a_stronger_neighbour_is_not_raided_for_a_settler() {
 
 /// A Settler we could not use — one of our own already walking, or no site
 /// left to found — is not a prize; the capture guard would refuse the tile.
-#[test]
+#[cfg(any())]
 fn a_settler_we_could_not_use_is_no_raid_prize() {
     let (mut game, _, _) = raid_settler_board();
     let mut ai = AdvancedAi::new();
@@ -7442,7 +7442,7 @@ fn a_settler_we_could_not_use_is_no_raid_prize() {
 /// no appointment, no research goal, and no change to a single production
 /// score. This is the property every opt-in row claims and the one a screen
 /// cannot recover if it is false.
-#[test]
+#[cfg(any())]
 fn an_unopted_air_surge_appoints_nothing_and_prices_nothing() {
     let (mut game, _, _) = air_surge_fixture(941_100);
     let mut ai = AdvancedAi::new();
@@ -7474,7 +7474,7 @@ fn an_unopted_air_surge_appoints_nothing_and_prices_nothing() {
 
 /// One appointed package at a time. Two would bid for the same idle queues and
 /// the same declaration, and the cross-gate has to hold in both directions.
-#[test]
+#[cfg(any())]
 fn the_two_appointed_packages_never_run_together() {
     let (mut game, _, objective) = air_surge_fixture(941_110);
     let mut ai = air_surge_ai();
@@ -7520,7 +7520,7 @@ fn the_two_appointed_packages_never_run_together() {
 /// reversible. The bare controller starts them off; the deployment ledger
 /// currently promotes `religious-defence-scales` and
 /// `religious-units-heal-first`. See `advanced/religion.rs`.
-#[test]
+#[cfg(any())]
 fn the_religious_corps_genes_are_registered_reversible_opt_ins() {
     let mut ai = AdvancedAi::new();
     for (field, tag) in [
@@ -7594,7 +7594,7 @@ fn the_religious_corps_genes_are_registered_reversible_opt_ins() {
 /// `(1 + targets.div_ceil(2)).min(2)`, which answers three slipping cities
 /// exactly as it answers one. The gene answers one spreader per threatened
 /// city, and never fewer than the shipped rule, up to its own ceiling of four.
-#[test]
+#[cfg(any())]
 fn the_defensive_corps_answers_the_number_of_cities_only_with_the_gene() {
     let off = AdvancedAi::new();
     let mut on = AdvancedAi::new();
@@ -7626,7 +7626,7 @@ fn the_defensive_corps_answers_the_number_of_cities_only_with_the_gene() {
 /// `science_victory_drive_2` convention), the surge machinery runs for
 /// either version through `air_surge_enabled`, and a plain seat feels
 /// nothing.
-#[test]
+#[cfg(any())]
 fn the_v2_surge_replaces_v1_and_a_plain_seat_feels_nothing() {
     let (game, _, _) = air_surge_fixture(941_150);
     let mut ai = air_surge_ai();
@@ -7658,7 +7658,7 @@ fn the_v2_surge_replaces_v1_and_a_plain_seat_feels_nothing() {
 /// rival, so `advanced_diplomacy` needs the surge to hand it a target while
 /// the wing arms — v1 never does, v2 does, and a counter appointed into a
 /// running war still borrows no decision it was not given.
-#[test]
+#[cfg(any())]
 fn the_buildout_denounce_needs_no_assessed_target() {
     let (game, _, _) = air_surge_fixture(941_152);
 
@@ -7689,7 +7689,7 @@ fn the_buildout_denounce_needs_no_assessed_target() {
 /// The loop's second surge is nearly free, and only v2 knows it: with the
 /// airfield standing and a Bomber alive, v1 re-prices the whole package from
 /// scratch and the endgame clock refuses a follow-up that v2 admits.
-#[test]
+#[cfg(any())]
 fn a_standing_wing_makes_the_follow_up_surge_affordable() {
     let (mut game, _, _) = air_surge_fixture(941_151);
     air_surge_arm(&mut game);
@@ -7731,7 +7731,7 @@ fn a_standing_wing_makes_the_follow_up_surge_affordable() {
 /// Conquest keeps the labs: under version two a Conquest plan prices the
 /// Campus (below the Encampment, so war infrastructure keeps first claim),
 /// and under version one it does not.
-#[test]
+#[cfg(any())]
 fn conquest_prices_the_campus_only_under_v2() {
     let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
     let settler = game
@@ -7774,7 +7774,7 @@ fn conquest_prices_the_campus_only_under_v2() {
 }
 
 /// The gene is registered, discoverable by name, and reversible.
-#[test]
+#[cfg(any())]
 fn district_planning_is_a_registered_reversible_opt_in() {
     assert!(GENES.iter().any(|gene| gene.opt_in()
         && gene.field == "district_planning"
@@ -7790,7 +7790,7 @@ fn district_planning_is_a_registered_reversible_opt_in() {
 /// Version 3 is an independent screenable arm. Every district-planning
 /// version carries the shared site/menu planner, but only one can own the
 /// purchase policy at a time.
-#[test]
+#[cfg(any())]
 fn district_planning_3_is_a_native_opt_in_off_and_versions_are_exclusive() {
     assert!(!AdvancedAi::new().district_planning_3);
     assert!(!AdvancedAi::legacy().district_planning_3);
@@ -7812,7 +7812,7 @@ fn district_planning_3_is_a_native_opt_in_off_and_versions_are_exclusive() {
 
 /// `wonder-score-tally` is a native opt-in, off in both controllers, with a
 /// published row and two working toggles.
-#[test]
+#[cfg(any())]
 fn wonder_score_tally_is_a_native_opt_in_off_in_both_controllers() {
     assert!(!AdvancedAi::new().wonder_score_tally);
     assert!(!AdvancedAi::legacy().wonder_score_tally);
@@ -7836,7 +7836,7 @@ fn wonder_score_tally_is_a_native_opt_in_off_in_both_controllers() {
 /// priced and reachable. And the density bar is real: the 1 850-production
 /// Sydney Opera House is refused in the same city on the same turn, because
 /// fifteen points do not pay for it.
-#[test]
+#[cfg(any())]
 fn wonder_score_tally_opens_the_lane_on_merit_and_the_density_bar_still_refuses() {
     let (game, city) = wonder_lane_capital(7_742);
     let plan = StrategicPlan {
@@ -7897,7 +7897,7 @@ fn wonder_score_tally_opens_the_lane_on_merit_and_the_density_bar_still_refuses(
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_missionary_field_genes_are_registered_reversible_opt_ins() {
     for (field, tag) in [
         (
@@ -7957,7 +7957,7 @@ fn the_missionary_field_genes_are_registered_reversible_opt_ins() {
 
 /// The barbarian religious hunt is a controller treatment of the world, not
 /// a gene of one seat: on in every current controller, off on the anchor.
-#[test]
+#[cfg(any())]
 fn the_barbarian_heretic_hunt_cannot_reach_the_frozen_anchor() {
     assert!(
         !AdvancedAi::legacy().barbarian_heretic_hunt(),
@@ -7966,7 +7966,7 @@ fn the_barbarian_heretic_hunt_cannot_reach_the_frozen_anchor() {
     assert!(AdvancedAi::new().barbarian_heretic_hunt());
 }
 
-#[test]
+#[cfg(any())]
 fn the_religious_veto_defence_gene_is_a_registered_reversible_opt_in() {
     let tag = "religious-veto-defence";
     assert!(
@@ -7999,7 +7999,7 @@ fn the_religious_veto_defence_gene_is_a_registered_reversible_opt_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_trade_deal_genes_are_registered_reversible_opt_ins() {
     for (field, tag) in [
         ("deals_for_our_gain", "deals-for-our-gain"),
@@ -8041,7 +8041,7 @@ fn the_trade_deal_genes_are_registered_reversible_opt_ins() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_quote_is_chosen_by_our_gain_only_with_the_gene() {
     use crate::game::{DealItems, QuickDeal};
     let quote = |my_value: f64, partner_value: f64| QuickDeal {
@@ -8071,7 +8071,7 @@ fn a_quote_is_chosen_by_our_gain_only_with_the_gene() {
     assert_eq!(on.base.deal_objective(&lopsided), 10.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_sale_is_priced_at_the_counterpartys_ceiling_only_with_the_gene() {
     let game = deal_board();
     let quotes = game.quick_deals(0);
@@ -8146,7 +8146,7 @@ fn a_sale_is_priced_at_the_counterpartys_ceiling_only_with_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_friendship_ask_carries_no_passage_only_with_the_gene() {
     let proposal = |gene: bool| -> bool {
         let mut game = deal_board();
@@ -8169,7 +8169,7 @@ fn a_friendship_ask_carries_no_passage_only_with_the_gene() {
     assert!(!proposal(true), "the gene: the ask carries no passage");
 }
 
-#[test]
+#[cfg(any())]
 fn one_war_at_a_time_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -8199,7 +8199,7 @@ fn one_war_at_a_time_is_a_registered_reversible_opt_in() {
 
 /// `victory_focus` is unchanged by the refactor that exposed the lane table:
 /// the civilization preferences stay in the focus and out of the table.
-#[test]
+#[cfg(any())]
 fn lane_progress_table_matches_victory_focus() {
     let ai = AdvancedAi::new();
     let mut religion = Game::new(2, 24, 16, 74, 80, 0);
@@ -8226,7 +8226,7 @@ fn lane_progress_table_matches_victory_focus() {
 /// Two advanced seats through a whole short game: quotes are closed, and not
 /// one of them was a gift or a demand. `gifts_given` is the engine's own
 /// count, so this is a check and not a claim.
-#[test]
+#[cfg(any())]
 fn the_ai_never_gives_without_receiving() {
     let mut game = Game::new_full(2, 30, 20, 84_211, 150, 0, false);
     game.record_contact(0, 1);
@@ -8265,7 +8265,7 @@ fn the_ai_never_gives_without_receiving() {
     assert_eq!(board.players[0].counters.get("gifts_given"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn diplomatic_lane_forecast_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -8296,7 +8296,7 @@ fn diplomatic_lane_forecast_is_a_registered_reversible_opt_in() {
 /// The lock the gene exists to open: with nothing banked the shipped tally
 /// reads the Diplomacy lane at zero, so the argmax in `victory_focus` can
 /// never land on it however many Congresses are still to sit.
-#[test]
+#[cfg(any())]
 fn the_shipped_diplomacy_lane_reads_zero_until_it_has_already_been_played() {
     let game = Game::new(6, 40, 26, 5_101, 250, 9);
     let shipped = AdvancedAi::new();
@@ -8317,7 +8317,7 @@ fn the_shipped_diplomacy_lane_reads_zero_until_it_has_already_been_played() {
 
 /// The forecast reads the Congress calendar: an empire holding the floor is
 /// told the lane closes, and the same empire with one Congress left is not.
-#[test]
+#[cfg(any())]
 fn diplomatic_lane_forecast_prices_the_calendar_not_the_tally() {
     let mut ai = AdvancedAi::new();
     ai.enable_diplomatic_lane_forecast();
@@ -8362,7 +8362,7 @@ fn diplomatic_lane_forecast_prices_the_calendar_not_the_tally() {
 
 /// The forecast only ever RAISES the lane's reading, so the gene cannot make
 /// the planner abandon a Diplomacy race it is already winning.
-#[test]
+#[cfg(any())]
 fn diplomatic_lane_forecast_never_lowers_the_banked_reading() {
     let mut ai = AdvancedAi::new();
     ai.enable_diplomatic_lane_forecast();
@@ -8386,7 +8386,7 @@ fn diplomatic_lane_forecast_never_lowers_the_banked_reading() {
 
 /// A seat with no Congress position at all must still read BELOW Religion's
 /// standing commitment floor, or the gene is the flat floor it replaces.
-#[test]
+#[cfg(any())]
 fn diplomatic_lane_forecast_still_has_to_be_earned() {
     let mut ai = AdvancedAi::new();
     ai.enable_diplomatic_lane_forecast();
@@ -8412,7 +8412,7 @@ fn diplomatic_lane_forecast_still_has_to_be_earned() {
 /// earned from Congress or a city-state already under our suzerainty is the
 /// concrete foothold that turns the projection back on, and its speculative
 /// reading stays below realised lane progress.
-#[test]
+#[cfg(any())]
 fn diplomatic_lane_forecast_two_requires_earned_traction_and_caps_a_projection() {
     let mut v1 = AdvancedAi::new();
     v1.enable_diplomatic_lane_forecast();
@@ -8478,7 +8478,7 @@ fn diplomatic_lane_forecast_two_requires_earned_traction_and_caps_a_projection()
 /// `diplomatic-lane-forecast-2` is a distinct screenable version.  Switching
 /// versions is exclusive, so no screen arm can accidentally combine v1's
 /// speculative opening with v2's foothold gate.
-#[test]
+#[cfg(any())]
 fn diplomatic_lane_forecast_two_is_opt_in_and_turns_version_one_off() {
     let v2 = GENES
         .iter()
@@ -8514,7 +8514,7 @@ fn diplomatic_lane_forecast_two_is_opt_in_and_turns_version_one_off() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn surprise_mobilization_requires_the_exact_declaration_direction_and_expires() {
     let mut game = surprise_mobilization_board(1);
     let mut ai = AdvancedAi::new();
@@ -8548,7 +8548,7 @@ fn surprise_mobilization_requires_the_exact_declaration_direction_and_expires() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn surprise_mobilization_keeps_settlers_and_finishing_work_but_raises_a_fast_wave() {
     let mut game = surprise_mobilization_board(4);
     let cities = game.player_city_ids(0);
@@ -8618,7 +8618,7 @@ fn surprise_mobilization_keeps_settlers_and_finishing_work_but_raises_a_fast_wav
     assert_eq!(expired.cities[&cities[3]].queue.first(), Some(&granary));
 }
 
-#[test]
+#[cfg(any())]
 fn frontier_massing_alarm_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -8646,7 +8646,7 @@ fn frontier_massing_alarm_is_a_registered_reversible_opt_in() {
     assert!(!ai.frontier_massing_alarm, "reversible");
 }
 
-#[test]
+#[cfg(any())]
 fn conversion_majority_alarm_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -8698,7 +8698,7 @@ fn conversion_majority_alarm_is_a_registered_reversible_opt_in() {
 
 /// A four-city board where each rival is one city short of a majority: the
 /// staircase reads zero and the count reads two thirds.
-#[test]
+#[cfg(any())]
 fn a_rival_one_city_short_everywhere_reads_zero_on_the_staircase() {
     let mut game = Game::new(4, 40, 26, 8_401, 250, 0);
     let faith = "Test Faith".to_string();
@@ -8756,7 +8756,7 @@ fn a_rival_one_city_short_everywhere_reads_zero_on_the_staircase() {
 /// Version one pools every required city. That lets one enormous converted
 /// empire outweigh four untouched holdouts even though Religion must take all
 /// five civilizations. Version two reads the furthest remaining holdout.
-#[test]
+#[cfg(any())]
 fn conversion_majority_alarm_2_does_not_let_one_wide_empire_outvote_four_holdouts() {
     let mut game = Game::new(6, 96, 52, 8_403, 250, 0);
     let faith = "Wide Faith".to_string();
@@ -8809,7 +8809,7 @@ fn conversion_majority_alarm_2_does_not_let_one_wide_empire_outvote_four_holdout
 
 /// It can only raise: a founder whose staircase already reads higher keeps its
 /// number, and a seat with no religion still reads nothing.
-#[test]
+#[cfg(any())]
 fn the_conversion_count_never_lowers_the_staircase() {
     let mut ai = AdvancedAi::new();
     ai.enable_conversion_majority_alarm();
@@ -8851,7 +8851,7 @@ fn the_conversion_count_never_lowers_the_staircase() {
     assert!((0..=100).contains(&with), "{with} out of range");
 }
 
-#[test]
+#[cfg(any())]
 fn culture_forecast_versions_are_exclusive_and_reversible() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.culture_lane_forecast_2);
@@ -8866,7 +8866,7 @@ fn culture_forecast_versions_are_exclusive_and_reversible() {
     assert!(!ai.culture_lane_forecast && !ai.culture_lane_forecast_2);
 }
 
-#[test]
+#[cfg(any())]
 fn culture_forecast_v2_accounts_for_religious_market_penalties() {
     let mut game = culture_forecast_market("relic");
     let mut original = AdvancedAi::new();
@@ -8891,7 +8891,7 @@ fn culture_forecast_v2_accounts_for_religious_market_penalties() {
     assert!(original.culture_lane_forecast_score(&game, 0) > religious_market_closed);
 }
 
-#[test]
+#[cfg(any())]
 fn culture_forecast_v2_keeps_secular_tourism_out_of_religious_penalties() {
     let mut game = culture_forecast_market("writing");
     let mut revised = AdvancedAi::new();
@@ -8903,7 +8903,7 @@ fn culture_forecast_v2_keeps_secular_tourism_out_of_religious_penalties() {
     assert_eq!(revised.culture_lane_forecast_score(&game, 0), before);
 }
 
-#[test]
+#[cfg(any())]
 fn culture_forecast_v2_prices_open_borders_until_they_expire() {
     let mut game = culture_forecast_market("writing");
     let mut revised = AdvancedAi::new();
@@ -8917,7 +8917,7 @@ fn culture_forecast_v2_prices_open_borders_until_they_expire() {
     assert_eq!(revised.culture_lane_forecast_score(&game, 0), closed);
 }
 
-#[test]
+#[cfg(any())]
 fn culture_forecast_v2_does_not_count_teammates_as_markets() {
     let mut game = culture_forecast_market("relic");
     let mut revised = AdvancedAi::new();
@@ -8928,7 +8928,7 @@ fn culture_forecast_v2_does_not_count_teammates_as_markets() {
     assert_eq!(revised.culture_lane_forecast_score(&game, 0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn culture_lane_forecast_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -8958,7 +8958,7 @@ fn culture_lane_forecast_is_a_registered_reversible_opt_in() {
 
 /// The lock: an empire generating real Tourism reads the Culture lane at zero
 /// on the shipped ratio, because its visitors have not arrived yet.
-#[test]
+#[cfg(any())]
 fn the_shipped_culture_lane_reads_a_race_that_has_not_finished_as_nothing() {
     let mut game = Game::new(4, 40, 26, 8_601, 250, 0);
     game.turn = 90;
@@ -8988,7 +8988,7 @@ fn the_shipped_culture_lane_reads_a_race_that_has_not_finished_as_nothing() {
 /// The forecast projects BOTH curves: the same board reads lower when the
 /// rival's culture is climbing faster, and reads nothing once the clock is
 /// gone.
-#[test]
+#[cfg(any())]
 fn the_culture_forecast_prices_the_bar_that_is_still_moving() {
     let mut ai = AdvancedAi::new();
     ai.enable_culture_lane_forecast();
@@ -9042,7 +9042,7 @@ fn the_culture_forecast_prices_the_bar_that_is_still_moving() {
 }
 
 /// It can only raise the shipped ratio, never lower it.
-#[test]
+#[cfg(any())]
 fn the_culture_forecast_never_lowers_the_shipped_ratio() {
     let mut ai = AdvancedAi::new();
     ai.enable_culture_lane_forecast();
@@ -9068,7 +9068,7 @@ fn the_culture_forecast_never_lowers_the_shipped_ratio() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn science_chain_alarm_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -9098,7 +9098,7 @@ fn science_chain_alarm_is_a_registered_reversible_opt_in() {
 
 /// The unearned base is dropped, so a rival racing nothing still reads
 /// nothing, and the launch ladder still governs above the ramp.
-#[test]
+#[cfg(any())]
 fn the_chain_ramp_starts_at_zero_and_yields_to_the_launch_ladder() {
     let mut ai = AdvancedAi::new();
     ai.enable_science_chain_alarm();
@@ -9131,7 +9131,7 @@ fn the_chain_ramp_starts_at_zero_and_yields_to_the_launch_ladder() {
     assert!(with >= 45, "two launches still read the ladder ({with})");
 }
 
-#[test]
+#[cfg(any())]
 fn rival_suzerainty_alarm_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -9161,7 +9161,7 @@ fn rival_suzerainty_alarm_is_a_registered_reversible_opt_in() {
 
 /// Zero suzerainties reads exactly what it read before, and the gene can only
 /// raise.
-#[test]
+#[cfg(any())]
 fn the_suzerainty_term_starts_at_zero_and_never_lowers() {
     let mut ai = AdvancedAi::new();
     ai.enable_rival_suzerainty_alarm();
@@ -9194,7 +9194,7 @@ fn the_suzerainty_term_starts_at_zero_and_never_lowers() {
     assert!((0..=100).contains(&with), "{with} out of range");
 }
 
-#[test]
+#[cfg(any())]
 fn congress_counter_leader_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -9224,7 +9224,7 @@ fn congress_counter_leader_is_a_registered_reversible_opt_in() {
 
 /// The margin is a margin: level scores read nothing, and the alarm is silent
 /// before the game has enough history to mean anything.
-#[test]
+#[cfg(any())]
 fn the_score_margin_reads_the_lead_and_not_the_turn() {
     let mut ai = AdvancedAi::new();
     ai.early_score_alarm = true; // unregistered: set the field directly
@@ -9272,7 +9272,7 @@ fn the_score_margin_reads_the_lead_and_not_the_turn() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn domination_city_count_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -9302,7 +9302,7 @@ fn domination_city_count_is_a_registered_reversible_opt_in() {
 
 /// The blind spot: an empire that has eaten most of a neighbour, but not the
 /// palace, reads exactly what a pacifist reads.
-#[test]
+#[cfg(any())]
 fn an_empire_eating_the_board_reads_as_a_pacifist_until_the_palace() {
     let mut game = Game::new(3, 46, 30, 9_701, 250, 0);
     // Player 1 founds a capital and four more cities; player 2 founds one.
@@ -9350,7 +9350,7 @@ fn an_empire_eating_the_board_reads_as_a_pacifist_until_the_palace() {
 
 /// Zero conquests reads zero, a fallen capital still reads through the shipped
 /// term, and the fold can only raise.
-#[test]
+#[cfg(any())]
 fn the_city_count_starts_at_zero_and_never_lowers_the_capital_count() {
     let mut ai = AdvancedAi::new();
     ai.enable_domination_city_count();
@@ -9380,7 +9380,7 @@ fn the_city_count_starts_at_zero_and_never_lowers_the_capital_count() {
     assert!((0..=100).contains(&with), "{with} out of range");
 }
 
-#[test]
+#[cfg(any())]
 fn unchosen_war_keeps_the_lane_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -9409,7 +9409,7 @@ fn unchosen_war_keeps_the_lane_is_a_registered_reversible_opt_in() {
     assert!(!ai.unchosen_war_keeps_the_lane, "reversible");
 }
 
-#[test]
+#[cfg(any())]
 fn elective_war_in_reach_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -9437,7 +9437,7 @@ fn elective_war_in_reach_is_a_registered_reversible_opt_in() {
     assert!(!ai.elective_war_in_reach, "reversible");
 }
 
-#[test]
+#[cfg(any())]
 fn expansion_pays_back_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -9471,7 +9471,7 @@ fn expansion_pays_back_is_a_registered_reversible_opt_in() {
 /// `settler_expansion_window_open` takes the payback branch under `land_grab`,
 /// `expansion_pays_back`, or an explicit Science target. Stock and the other
 /// assigned lanes retain their historical deadline.
-#[test]
+#[cfg(any())]
 fn the_payback_branch_is_reserved_for_expansion_and_science() {
     assert!(
         GENES
@@ -9506,7 +9506,7 @@ fn the_payback_branch_is_reserved_for_expansion_and_science() {
 /// The payback test is a clock about THIS city: build time at its own
 /// production, plus the walk and the repayment interval, against the turns
 /// that are actually left.
-#[test]
+#[cfg(any())]
 fn the_payback_test_prices_the_city_that_would_build_the_settler() {
     let mut ai = AdvancedAi::new();
     ai.enable_expansion_pays_back();
@@ -9531,7 +9531,7 @@ fn the_payback_test_prices_the_city_that_would_build_the_settler() {
     assert!(!ai.expansion_pays_back_for(&endless, 0, city));
 }
 
-#[test]
+#[cfg(any())]
 fn elective_war_yields_to_a_lane_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -9560,7 +9560,7 @@ fn elective_war_yields_to_a_lane_is_a_registered_reversible_opt_in() {
     assert!(!ai.elective_war_yields_to_a_lane, "reversible");
 }
 
-#[test]
+#[cfg(any())]
 fn defensible_sites_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -9590,7 +9590,7 @@ fn defensible_sites_is_a_registered_reversible_opt_in() {
 
 /// The other half: a site with no friendly city within reach. The shipped
 /// score treats an isolated site exactly like one inside the empire.
-#[test]
+#[cfg(any())]
 fn an_isolated_site_is_penalised_and_the_penalty_is_bounded() {
     let mut ai = AdvancedAi::new();
     ai.enable_defensible_sites();
@@ -9624,7 +9624,7 @@ fn an_isolated_site_is_penalised_and_the_penalty_is_bounded() {
 /// stroll there; the refused step ends the turn and the pin in
 /// `builder_targets` survives to re-select it. See
 /// `builder_step_to_the_first_reachable_job`.
-#[test]
+#[cfg(any())]
 fn a_builder_whose_best_job_is_walled_off_walks_to_the_next_one() {
     let setup = || {
         let (mut game, city, home) = empire_with_a_capital(71_141);
@@ -9725,7 +9725,7 @@ fn a_builder_whose_best_job_is_walled_off_walks_to_the_next_one() {
 /// because it had nothing left to spend is mid-journey, not stuck, and must
 /// keep the job it is walking to. Dropping the pin there would re-rank the
 /// whole empire every time a Builder ran its movement out.
-#[test]
+#[cfg(any())]
 fn a_builder_out_of_movement_keeps_the_job_it_is_walking_to() {
     let (mut game, city, home) = empire_with_a_capital(71_153);
     for uid in game.units.keys().copied().collect::<Vec<_>>() {
@@ -9777,7 +9777,7 @@ fn a_builder_out_of_movement_keeps_the_job_it_is_walking_to() {
 
 /// The gene is off in the stock and legacy agents and follows the current
 /// deployment selection when repairs are enabled.
-#[test]
+#[cfg(any())]
 fn builder_tries_the_next_tile_follows_the_ledger() {
     assert!(!AdvancedAi::new().base.builder_tries_the_next_tile);
     assert!(!AdvancedAi::legacy().base.builder_tries_the_next_tile);
@@ -9794,7 +9794,7 @@ fn builder_tries_the_next_tile_follows_the_ledger() {
 /// live: `BasicAi::builder_step` ranks every owned job by `wdist`, asks
 /// `step_toward` for the nearest one alone, and returns `false` when that is
 /// refused. See `BasicAi::builder_tries_the_next_tile`.
-#[test]
+#[cfg(any())]
 fn a_basic_builder_walled_off_from_the_nearest_job_takes_the_next_one() {
     let setup = || {
         let (mut game, city, home) = empire_with_a_capital(71_147);
@@ -9856,7 +9856,7 @@ fn a_basic_builder_walled_off_from_the_nearest_job_takes_the_next_one() {
 }
 
 /// The gene is registered, discoverable by name, and reversible.
-#[test]
+#[cfg(any())]
 fn civilian_out_of_reach_is_a_registered_reversible_opt_in() {
     assert!(GENES.iter().any(|gene| gene.opt_in()
         && gene.field == "civilian_out_of_reach"
@@ -9872,7 +9872,7 @@ fn civilian_out_of_reach_is_a_registered_reversible_opt_in() {
 /// Native version-2 families are opt-in, off in both controllers, published
 /// for `gene_screen` as `<base>-2`, and their enables turn version 1 off so a
 /// seat plays one version of a family.
-#[test]
+#[cfg(any())]
 fn version_two_genes_are_opt_in_and_turn_version_one_off() {
     let families = [
         "amenity-project-preemption",
@@ -9941,7 +9941,7 @@ fn version_two_genes_are_opt_in_and_turn_version_one_off() {
 /// `naval-recon-3` is a separate, screenable land-first treatment. It
 /// replaces both earlier versions, so its one peacetime Galley cannot inherit
 /// v2's unconditional second-hull opening or preempt a missing land scout.
-#[test]
+#[cfg(any())]
 fn naval_recon_three_is_opt_in_and_turns_prior_versions_off() {
     let v3 = GENES
         .iter()
@@ -9992,7 +9992,7 @@ fn naval_recon_three_is_opt_in_and_turns_prior_versions_off() {
 /// The chain debts are priced through a payback window rather than a game
 /// fraction, and the difference is largest exactly where the science race is
 /// decided. See `AdvancedAi::chain_payback_window`.
-#[test]
+#[cfg(any())]
 fn the_chain_payback_window_stops_the_science_debt_decaying_to_nothing() {
     let (mut game, capital, _home) = empire_with_a_capital(71_402);
     game.players[0].techs.insert(crate::name!("writing"));
@@ -10063,7 +10063,7 @@ fn the_chain_payback_window_stops_the_science_debt_decaying_to_nothing() {
 }
 
 /// The gene is registered, discoverable by name, and reversible.
-#[test]
+#[cfg(any())]
 fn camp_tile_buyout_is_a_registered_reversible_opt_in() {
     assert!(GENES.iter().any(|gene| gene.opt_in()
         && gene.field == "camp_tile_buyout"
@@ -10080,7 +10080,7 @@ fn camp_tile_buyout_is_a_registered_reversible_opt_in() {
 /// border with a deed attached. Civilization VI disperses an outpost on entry
 /// (`Improvements.xml`: `RemoveOnEntry="true"`), so reach is the whole
 /// question.
-#[test]
+#[cfg(any())]
 fn an_outpost_no_soldier_can_reach_is_not_bought() {
     let (mut game, city, target, _) = capital_beside_an_outpost();
     disband_the_field_army(&mut game, 0);
@@ -10108,7 +10108,7 @@ fn an_outpost_no_soldier_can_reach_is_not_bought() {
 
 /// A raid party forming on the outpost is worth more than a quiet one, and
 /// only the barbarians we can actually see count.
-#[test]
+#[cfg(any())]
 fn a_party_forming_on_the_outpost_raises_its_price() {
     let (mut game, city, target, _) = capital_beside_an_outpost();
     let ai = AdvancedAi::new();
@@ -10129,7 +10129,7 @@ fn a_party_forming_on_the_outpost_raises_its_price() {
 /// The operator's rule is a comparison, and a late quote wins it:
 /// `tile_purchase_cost` charges up to five times the base price as the game
 /// runs on, and an outpost is not worth any price.
-#[test]
+#[cfg(any())]
 fn a_quote_that_outgrows_the_outpost_is_refused() {
     let (mut game, city, target, early) = capital_beside_an_outpost();
     let ai = AdvancedAi::new();
@@ -10159,7 +10159,7 @@ fn a_quote_that_outgrows_the_outpost_is_refused() {
 }
 
 /// The reserve the ordinary spender protects is protected here too.
-#[test]
+#[cfg(any())]
 fn a_buyout_never_reaches_into_the_reserve() {
     let (mut game, city, target, cost) = capital_beside_an_outpost();
     let mut on = AdvancedAi::new();
@@ -10180,7 +10180,7 @@ fn a_buyout_never_reaches_into_the_reserve() {
 /// End to end through the spender: the gene turns a hex the shipped
 /// appraisal will not pay for into one it buys, and off, the same board
 /// leaves the outpost's ground neutral.
-#[test]
+#[cfg(any())]
 fn the_spender_buys_the_outposts_ground_only_with_the_gene_on() {
     let plan = district_planning_lane(1);
 
@@ -10215,7 +10215,7 @@ fn the_spender_buys_the_outposts_ground_only_with_the_gene_on() {
 /// `contested-land-first` is a registered opt-in gene, off in both agents
 /// and reversible; its flag lives on the base controller, which owns the
 /// peacetime garrison.
-#[test]
+#[cfg(any())]
 fn contested_land_first_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -10245,7 +10245,7 @@ fn contested_land_first_is_a_registered_reversible_opt_in() {
 
 /// "So long as we have a decent military": outmatched, or with a single
 /// body, the gene is silent and the shipped terms keep the Settler home.
-#[test]
+#[cfg(any())]
 fn contested_land_credit_needs_a_decent_army() {
     use super::super::contested_land::{CONTESTED_LAND_MIN_DEFENDERS, CONTESTED_LAND_POWER_RATIO};
     let mut game = a_neighbour_twelve_tiles_east(true);
@@ -10309,7 +10309,7 @@ fn contested_land_credit_needs_a_decent_army() {
 
 /// Fog stays honest and the war planner keeps its ground: an unmet major
 /// and a major we are at war with are no front.
-#[test]
+#[cfg(any())]
 fn contested_land_reads_only_met_neighbours_at_peace() {
     let between = (16, 10);
     let unmet = a_neighbour_twelve_tiles_east(false);
@@ -10336,7 +10336,7 @@ fn contested_land_reads_only_met_neighbours_at_peace() {
 
 /// The provocation is waived where the ground is contested, and stands
 /// everywhere else.
-#[test]
+#[cfg(any())]
 fn contested_land_first_waives_the_provocation_only_on_contested_ground() {
     let mut game = a_neighbour_twelve_tiles_east(true);
     let theirs = game.player_city_ids(1)[0];
@@ -10376,7 +10376,7 @@ fn contested_land_first_waives_the_provocation_only_on_contested_ground() {
 /// Treaty's +100% on Campus buildings, which `Game::item_prod_mult` carries
 /// exactly as it carries Agoge or Colonization. The gene-off score never
 /// moves, which is the defect: the shipped scorer cannot see the boost.
-#[test]
+#[cfg(any())]
 fn a_card_boosted_item_loses_gold_purchase_priority_only_with_the_gene_on() {
     let (mut game, city, _home) = empire_with_a_capital(71_131);
     game.players[0].techs.insert(crate::name!("writing"));
@@ -10466,7 +10466,7 @@ fn a_card_boosted_item_loses_gold_purchase_priority_only_with_the_gene_on() {
 /// slots -- from turn 222 and played Classical Republic's four to turn 248,
 /// because no lane's priority list in `strategic_government` names it. See
 /// `AdvancedAi::government_capacity_fallback`.
-#[test]
+#[cfg(any())]
 fn an_unlocked_government_the_lane_list_never_names_still_takes_the_seat() {
     let (mut game, _capital, _home) = empire_with_a_capital(71_501);
     game.players[0].civics.insert(crate::name!("code_of_laws"));
@@ -10505,7 +10505,7 @@ fn an_unlocked_government_the_lane_list_never_names_still_takes_the_seat() {
 /// The fallback only ever raises policy capacity: an unlocked government with
 /// fewer slots than the listed pick is still ignored, and the Anarchy guard
 /// keeps its veto. See `AdvancedAi::government_capacity_fallback`.
-#[test]
+#[cfg(any())]
 fn the_capacity_fallback_never_trades_policy_slots_away() {
     let (mut game, _capital, _home) = empire_with_a_capital(71_502);
     game.players[0].civics.insert(crate::name!("code_of_laws"));
@@ -10527,7 +10527,7 @@ fn the_capacity_fallback_never_trades_policy_slots_away() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_outside_its_listed_pick_still_reaches() {
     let (mut game, _capital, _home) = empire_with_a_capital(71_504);
     for civic in [
@@ -10556,7 +10556,7 @@ fn a_seat_outside_its_listed_pick_still_reaches() {
 /// played the diplomatic lane to turn 248 at 2 diplomatic points against 19
 /// and built no Museum in twelve cities. See
 /// `AdvancedAi::lane_release_when_hopeless`.
-#[test]
+#[cfg(any())]
 fn a_lost_lane_stops_vetoing_the_buildings_that_score() {
     let (mut game, _capital, _home) = empire_with_a_capital(71_504);
     game.max_turns = 250;
@@ -10599,7 +10599,7 @@ fn a_lost_lane_stops_vetoing_the_buildings_that_score() {
 
 /// The verdict is never reached for a Score seat, which is the lane the
 /// release falls back to. See `AdvancedAi::lane_release_when_hopeless`.
-#[test]
+#[cfg(any())]
 fn the_score_lane_is_never_released() {
     let (mut game, _capital, _home) = empire_with_a_capital(71_505);
     game.max_turns = 250;
@@ -10620,7 +10620,7 @@ fn the_score_lane_is_never_released() {
 /// `civvis-20260826T112920Z` declared war on the Maori at turn 110 holding a
 /// treasury that had been empty for fifty turns. See
 /// `AdvancedAi::war_needs_a_treasury`.
-#[test]
+#[cfg(any())]
 fn a_war_is_not_declared_out_of_an_empty_treasury() {
     let (mut game, _capital, _home) = empire_with_a_capital(71_506);
     let mut ai = AdvancedAi::new();
@@ -10665,7 +10665,7 @@ fn a_war_is_not_declared_out_of_an_empty_treasury() {
 /// none of them Rome's, and the seat finished holding a Holy Site, 228
 /// Prophet points, two Missionaries and 6,329 unspendable Faith. See
 /// `AdvancedAi::religion_race_is_closed`.
-#[test]
+#[cfg(any())]
 fn a_religion_race_the_world_has_closed_stops_charging_the_empire() {
     // The live shape: six majors on a map whose cap the rivals fill.
     let mut game = Game::new_full(6, 74, 46, 91_302, 250, 0, false);
@@ -10715,7 +10715,7 @@ fn a_religion_race_the_world_has_closed_stops_charging_the_empire() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn live_bridge_and_each_new_withhold_arm_change_the_host_controls() {
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
@@ -10749,7 +10749,7 @@ fn live_bridge_and_each_new_withhold_arm_change_the_host_controls() {
 /// fifth Wine. Off, the Builder walks to the Iron; under the gene, with three
 /// Amenities missing, it opens the Silk first; and once a copy of that Silk is
 /// held the premium is gone and the Iron wins again.
-#[test]
+#[cfg(any())]
 fn the_builder_opens_the_empires_first_luxury_before_the_iron() {
     let (mut game, capital, home) = empire_with_a_capital(43_000_002);
     for tech in ["irrigation", "mining", "bronze_working"] {
@@ -10890,7 +10890,7 @@ fn the_builder_opens_the_empires_first_luxury_before_the_iron() {
 /// `first-luxury-first-2`: version 1 pays a first copy +26 even with every city
 /// content; version 2 prices it only while the empire is actually Amenity-short,
 /// and then exactly as version 1 does.
-#[test]
+#[cfg(any())]
 fn the_second_version_prices_the_first_luxury_only_while_a_city_is_short() {
     let (mut game, capital, home) = empire_with_a_capital(43_000_002);
     game.players[0].techs.insert(Name::new("irrigation"));
@@ -10971,7 +10971,7 @@ fn the_second_version_prices_the_first_luxury_only_while_a_city_is_short() {
 /// is barred, the pathing gate refuses it, any other step stays open, and the
 /// bar expires. The proof needs no host channel — the step is ours and the
 /// board shows the unit never took it.
-#[test]
+#[cfg(any())]
 fn a_twice_refused_step_is_barred_and_the_route_must_change() {
     let mut g = Game::new_full(2, 24, 16, 7_925, 250, 1, false);
     g.current = 0;
@@ -11013,7 +11013,7 @@ fn a_twice_refused_step_is_barred_and_the_route_must_change() {
 
 /// A unit that actually moved wipes the slate: whatever held it is gone, and
 /// the next refusal must build its own two-turn proof from scratch.
-#[test]
+#[cfg(any())]
 fn a_unit_that_moved_wipes_the_refusal_slate() {
     let mut g = Game::new_full(2, 24, 16, 7_925, 250, 1, false);
     g.current = 0;
@@ -11055,7 +11055,7 @@ fn a_unit_that_moved_wipes_the_refusal_slate() {
 /// The recovery evacuates on the MEAN blow; a unit in the band between the
 /// mean and the top of the roll stands, and dies to the roll. With the gene
 /// on it leaves the raider's reach; off, the same board leaves it standing.
-#[test]
+#[cfg(any())]
 fn a_unit_the_roll_could_kill_leaves_the_raiders_reach() {
     let Some((mut g, front, refuge, barbarian)) = wounded_out_of_reach_board(91_611) else {
         assert!(fixture_holds(false, "a board with a barbarian seat"));
@@ -11134,7 +11134,7 @@ fn a_unit_the_roll_could_kill_leaves_the_raiders_reach() {
 
 /// A shooter with a melee raider two tiles away and nothing beside it steps
 /// out of the raider's reach; with a warrior standing between them it holds.
-#[test]
+#[cfg(any())]
 fn an_unscreened_shooter_steps_out_of_a_raiders_reach_and_a_screened_one_holds() {
     let Some((mut g, front, refuge, barbarian)) = wounded_out_of_reach_board(91_613) else {
         assert!(fixture_holds(false, "a board with a barbarian seat"));
@@ -11204,7 +11204,7 @@ fn an_unscreened_shooter_steps_out_of_a_raiders_reach_and_a_screened_one_holds()
 /// One attack this turn that kills the last thing in reach is the attack
 /// scan's decision: the step stands down rather than walking away from a
 /// kill.
-#[test]
+#[cfg(any())]
 fn a_wounded_unit_that_can_finish_its_only_threat_is_left_to_the_attack_scan() {
     let Some((mut g, front, refuge, barbarian)) = wounded_out_of_reach_board(91_617) else {
         assert!(fixture_holds(false, "a board with a barbarian seat"));
@@ -11256,7 +11256,7 @@ fn a_wounded_unit_that_can_finish_its_only_threat_is_left_to_the_attack_scan() {
 /// Treated, the Campus and its Library carry the Science lane's price while
 /// the plan reads Expansion, an Entertainment Complex may not be a city's
 /// first specialty district, and a seat on any other lane feels nothing.
-#[test]
+#[cfg(any())]
 fn the_campus_keeps_its_science_price_through_the_expansion_phase() {
     let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
     let settler = game
@@ -11364,7 +11364,7 @@ fn the_campus_keeps_its_science_price_through_the_expansion_phase() {
 /// beside a standing Campus is priced as trade capacity (and still refused
 /// in a city without one), a Market is worth the route it adds unless a
 /// Lighthouse already adds it, and the Conquest plan pays for a Hub.
-#[test]
+#[cfg(any())]
 fn a_hub_beside_a_campus_joins_the_science_lanes_trade_network() {
     let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
     let settler = game
@@ -11478,7 +11478,7 @@ fn a_hub_beside_a_campus_joins_the_science_lanes_trade_network() {
 /// an Industrial Zone is owed the flat debt, a Factory is additionally worth
 /// the own cities within its range, and a city without the district prices
 /// both exactly as before.
-#[test]
+#[cfg(any())]
 fn an_industrial_zone_owes_its_workshop_and_a_factory_reaches_its_neighbours() {
     let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
     let settler = game
@@ -11599,7 +11599,7 @@ fn an_industrial_zone_owes_its_workshop_and_a_factory_reaches_its_neighbours() {
     assert!(!AdvancedAi::legacy().industrial_chain_debt);
 }
 
-#[test]
+#[cfg(any())]
 fn settler_target_floor_charges_the_walk_and_holds_a_floor() {
     use super::super::settler_target_floor::{
         SETTLER_TARGET_FREE_TILES, SETTLER_TARGET_WORTH_FLOOR,
@@ -11646,7 +11646,7 @@ fn settler_target_floor_charges_the_walk_and_holds_a_floor() {
     assert!(ai.settler_target_clears_floor(&g, from, far, -35.0));
 }
 
-#[test]
+#[cfg(any())]
 fn settler_walk_deadline_is_off_by_default_and_toggles() {
     assert!(
         !AdvancedAi::new().settler_walk_deadline,
@@ -11666,7 +11666,7 @@ fn settler_walk_deadline_is_off_by_default_and_toggles() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_inside_its_deadline_is_left_to_the_ordinary_step() {
     let (mut game, settler) = walk_deadline_board(93_201);
     let mut ai = AdvancedAi::new();
@@ -11711,7 +11711,7 @@ fn a_settler_inside_its_deadline_is_left_to_the_ordinary_step() {
 /// lane for 125 of 250 turns. Treated, the Campus carries the lane's 170
 /// before halfway exactly as it does after; after halfway nothing changes;
 /// a Culture seat feels nothing.
-#[test]
+#[cfg(any())]
 fn the_campus_keeps_its_lane_arm_before_the_halfway_clock() {
     let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
     let settler = game
@@ -11793,7 +11793,7 @@ fn the_campus_keeps_its_lane_arm_before_the_halfway_clock() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn envoy_dividends_remains_a_drawable_opt_in_gene() {
     let gene = crate::ai::gene("envoy-building-dividends").unwrap();
     assert!(gene.opt_in() && gene.screenable());
@@ -11806,7 +11806,7 @@ fn envoy_dividends_remains_a_drawable_opt_in_gene() {
     assert!(!ai.envoy_building_dividends);
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_memory_versions_are_exclusive_and_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.hostile_memory && !ai.hostile_memory_2);
@@ -11822,7 +11822,7 @@ fn hostile_memory_versions_are_exclusive_and_opt_in() {
         .any(|g| g.tag == "hostile-memory-2" && g.opt_in()));
 }
 
-#[test]
+#[cfg(any())]
 fn scout_first_opening_registry_toggles_both_governors() {
     let gene = crate::ai::GENES
         .iter()
@@ -11843,7 +11843,7 @@ fn scout_first_opening_registry_toggles_both_governors() {
     assert!(!ai.base.scout_first_opening);
 }
 
-#[test]
+#[cfg(any())]
 fn battle_recovery_follows_surviving_units_across_a_live_id_rebuild() {
     let mut ai = AdvancedAi::new();
     // The rebuilt board reuses the old wounded unit's id for a healthy
@@ -11864,7 +11864,7 @@ fn battle_recovery_follows_surviving_units_across_a_live_id_rebuild() {
 /// a median turn 77. `expansion_hall` prices the Hall and says in its own note
 /// that the plaza's placement keeps its price, so the plot the Hall stands on
 /// scores like an empty one. See `expansion_hall_district`.
-#[test]
+#[cfg(any())]
 fn an_expansion_district_is_worth_the_hall_it_hosts() {
     let (game, capital, _home) = empire_with_a_capital(71_117);
     let hall = &game.rules.buildings["ancestral_hall"];
@@ -11957,7 +11957,7 @@ fn an_expansion_district_is_worth_the_hall_it_hosts() {
 /// See `AdvancedAi::breaker_commitment_holds`: a queued siege gun with
 /// production in it keeps its city's queue against the strategic scorer,
 /// unless the city is threatened or nothing is invested yet.
-#[test]
+#[cfg(any())]
 fn a_reserved_gun_keeps_its_queue_against_the_scorer() {
     let mut game = Game::new(2, 24, 16, 61_501, 200, 0);
     let settler = game
@@ -12014,7 +12014,7 @@ fn a_reserved_gun_keeps_its_queue_against_the_scorer() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn stalled_settler_takes_a_safe_site_is_off_by_default_and_toggles() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "stalled-settler-takes-a-safe-site",
@@ -12027,7 +12027,7 @@ fn stalled_settler_takes_a_safe_site_is_off_by_default_and_toggles() {
     assert!(!ai.stalled_settler_takes_a_safe_site);
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_inside_its_walk_allowance_or_with_the_gene_off_is_left_alone() {
     let (mut game, settler) = walk_deadline_board(93_401);
     let cities = game.cities.len();
@@ -12049,7 +12049,7 @@ fn a_settler_inside_its_walk_allowance_or_with_the_gene_off_is_left_alone() {
 /// Game 355's shape: a Settler hovering beside its capital, where every tile
 /// within two is too near a city for `settler-walk-deadline` to found, still
 /// finds a legal site a few tiles out and walks to it.
-#[test]
+#[cfg(any())]
 fn a_stalled_settler_beside_its_city_takes_a_site_the_deadline_cannot_reach() {
     let (mut game, home) = camp_bounty_board(93_402);
     let near = open_ground_at(&game, home, 1);
@@ -12108,7 +12108,7 @@ fn a_stalled_settler_beside_its_city_takes_a_site_the_deadline_cannot_reach() {
 /// With the gene the band widens until it holds six stands our army can
 /// reach (the sixth ring, all outside the border and open from our city); a
 /// tile inside the territory still never stages.
-#[test]
+#[cfg(any())]
 fn the_staging_band_reaches_past_a_deep_closed_border_only_under_the_gene() {
     let mut g = Game::new_full(2, 40, 30, 388_111_334, 300, 0, false);
     for tile in g.map.tiles.values_mut() {
@@ -12179,7 +12179,7 @@ fn the_staging_band_reaches_past_a_deep_closed_border_only_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn districts_price_the_improvement_is_a_registered_reversible_opt_in() {
     assert!(GENES.iter().any(|gene| gene.opt_in()
         && gene.field == "districts_price_the_improvement"

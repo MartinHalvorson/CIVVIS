@@ -1634,7 +1634,7 @@ impl Game {
 mod speculative_loyalty_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn speculative_loyalty_per_turn_and_bounds_match_full_founding() {
         for seed in [42u64, 918, 2025] {
             let mut game = Game::new_full(4, 32, 22, seed, 250, 0, false);

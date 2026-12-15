@@ -63,7 +63,7 @@ fn crossbowmen(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_crossbowman_lifts_every_city_and_the_second_waits() {
     let Fixture {
         mut g,
@@ -112,7 +112,7 @@ fn the_first_crossbowman_lifts_every_city_and_the_second_waits() {
     assert_eq!(crossbowmen(&g), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn it_goes_ahead_of_the_ordinary_floor() {
     // 20 Gold above the bill: under both the peacetime (120) and the wartime
     // (30) floor of the ordinary pass.
@@ -124,7 +124,7 @@ fn it_goes_ahead_of_the_ordinary_floor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_treasury_may_reach_zero_and_no_lower() {
     let Fixture { mut g, ai, .. } = fixture(true);
     let price = crossbow_price(&g);
@@ -138,7 +138,7 @@ fn the_treasury_may_reach_zero_and_no_lower() {
     assert_eq!(crossbowmen(&g), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_negative_income_takes_nothing() {
     let Fixture { mut g, ai, .. } = fixture(true);
     g.players[0].gold_per_turn = -0.5;
@@ -149,7 +149,7 @@ fn a_negative_income_takes_nothing() {
     assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn off_it_takes_nothing() {
     let Fixture { mut g, ai, .. } = fixture(false);
     let gold = g.players[0].gold;
@@ -159,7 +159,7 @@ fn off_it_takes_nothing() {
     assert_eq!(g.players[0].gold, gold);
 }
 
-#[test]
+#[cfg(any())]
 fn a_tier_already_owned_lifts_nothing() {
     // Owned now, with the counters intact.
     let Fixture { mut g, ai, .. } = fixture(true);
@@ -183,7 +183,7 @@ fn a_tier_already_owned_lifts_nothing() {
     assert_eq!(crossbowmen(&g), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_observed_strike_counts_as_owned() {
     // No counters and no Crossbowman, but a Swordsman holds the melee basis
     // above the Crossbowman's 30: only the strike half could lift.

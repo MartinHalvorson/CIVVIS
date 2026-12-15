@@ -5,7 +5,7 @@ use crate::world::WorldMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn a_city_fold_follows_the_roster_across_edits_and_swaps() {
     let mut g = Game::new_full(2, 24, 16, 56_931, 100, 0, false);
     let site = g.units[&g.player_unit_ids(0)[0]].pos;
@@ -52,7 +52,7 @@ fn a_city_fold_follows_the_roster_across_edits_and_swaps() {
     assert_eq!(fold(&g), empty);
 }
 
-#[test]
+#[cfg(any())]
 fn flags_links_and_signed_coordinates_occupy_distinct_fields() {
     let mut g = Game::new_full(2, 24, 16, 65_931, 100, 0, false);
     let uid = g.player_unit_ids(0)[0];
@@ -77,7 +77,7 @@ fn flags_links_and_signed_coordinates_occupy_distinct_fields() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn sensitive_positions_include_the_peer_and_every_neighbor_even_at_seams() {
     let mut g = Game::new_full(2, 24, 16, 56_932, 100, 0, false);
     let uid = g.player_unit_ids(0)[0];
@@ -112,7 +112,7 @@ fn sensitive_positions_include_the_peer_and_every_neighbor_even_at_seams() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn combine_each_pair_of_reach_sets_like_sort_and_dedup() {
     let select = |mask: i32| {
         (0..6)

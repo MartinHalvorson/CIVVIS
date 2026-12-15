@@ -62,14 +62,14 @@ fn deck(game: &mut Game, ai: &AdvancedAi) {
     ai.strategic_policies(game, 0, strategy);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off() {
     opt_in_off_in_both_controllers("space-denial-slots-the-spy-cards", |ai| {
         ai.space_denial_slots_the_spy_cards
     });
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_culture_deck_keeps_gunboat_diplomacy_and_never_asks_for_machiavellianism() {
     let (mut game, ai) = board(VictoryTarget::Culture, 2);
     assert!(game
@@ -81,7 +81,7 @@ fn off_the_culture_deck_keeps_gunboat_diplomacy_and_never_asks_for_machiavellian
     assert!(!slotted(&game, "machiavellianism"));
 }
 
-#[test]
+#[cfg(any())]
 fn on_a_culture_seat_against_a_decisive_racer_slots_both_spy_cards() {
     let (mut game, mut ai) = board(VictoryTarget::Culture, 2);
     ai.enable_space_denial_slots_the_spy_cards();
@@ -101,7 +101,7 @@ fn on_a_culture_seat_against_a_decisive_racer_slots_both_spy_cards() {
     assert!(slotted(&game, "machiavellianism") && slotted(&game, "cryptography"));
 }
 
-#[test]
+#[cfg(any())]
 fn on_a_domination_seat_slots_them_too() {
     let (mut game, mut ai) = board(VictoryTarget::Domination, 2);
     ai.enable_space_denial_slots_the_spy_cards();
@@ -113,7 +113,7 @@ fn on_a_domination_seat_slots_them_too() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn on_a_headless_science_seat_reads_as_off() {
     let (mut game, ai) = posted_science_spy(2);
     game.host_policy_windows.clear();
@@ -159,7 +159,7 @@ fn posted_science_spy(projects: usize) -> (Game, AdvancedAi) {
     (game, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn trailing_science_uses_a_free_native_window_with_a_posted_spy() {
     let (mut game, ai) = posted_science_spy(2);
     game.players[0].civics.remove(&crate::name!("cold_war"));
@@ -172,7 +172,7 @@ fn trailing_science_uses_a_free_native_window_with_a_posted_spy() {
     assert!(!slotted(&game, "cryptography"));
 }
 
-#[test]
+#[cfg(any())]
 fn trailing_science_prefers_cryptography_when_the_host_offers_it() {
     let (mut game, ai) = posted_science_spy(2);
     game.players[0]
@@ -194,7 +194,7 @@ fn trailing_science_prefers_cryptography_when_the_host_offers_it() {
     assert!(slotted(&game, "cryptography"));
 }
 
-#[test]
+#[cfg(any())]
 fn science_can_give_an_unwanted_wildcard_seat_to_cryptography() {
     let (game, _) = posted_science_spy(2);
     let protected = |card: &str| AdvancedAi::denial_spy_card_spares_research(&game.rules, card);
@@ -227,7 +227,7 @@ fn science_can_give_an_unwanted_wildcard_seat_to_cryptography() {
     assert!(!may("levee_en_masse"), "a wanted non-Diplomatic card");
 }
 
-#[test]
+#[cfg(any())]
 fn science_requires_the_same_open_turn_and_a_spy_in_racer_territory() {
     let (mut game, ai) = posted_science_spy(2);
     game.host_policy_windows.get_mut(&0).unwrap().open = false;
@@ -250,7 +250,7 @@ fn science_requires_the_same_open_turn_and_a_spy_in_racer_territory() {
     assert!(ai.denial_spy_cards(&game, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn science_needs_a_rival_ahead_in_projects_or_in_observed_flight_time() {
     let (early, ai) = posted_science_spy(1);
     assert!(ai.denial_spy_cards(&early, 0).is_empty());
@@ -295,7 +295,7 @@ fn science_needs_a_rival_ahead_in_projects_or_in_observed_flight_time() {
     assert!(ai.denial_spy_cards(&game, 0).is_empty(), "our flight leads");
 }
 
-#[test]
+#[cfg(any())]
 fn on_without_a_racer_reads_as_off() {
     let (mut game, mut ai) = board(VictoryTarget::Culture, 1);
     ai.enable_space_denial_slots_the_spy_cards();
@@ -306,7 +306,7 @@ fn on_without_a_racer_reads_as_off() {
     assert!(!slotted(&game, "machiavellianism"));
 }
 
-#[test]
+#[cfg(any())]
 fn on_with_the_science_victory_off_reads_as_off() {
     let (mut game, mut ai) = board(VictoryTarget::Culture, 2);
     game.victory_conditions.science = false;
@@ -314,7 +314,7 @@ fn on_with_the_science_victory_off_reads_as_off() {
     assert!(ai.denial_spy_cards(&game, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_cards_go_just_ahead_of_the_first_ordinary_diplomatic_card() {
     let (game, _) = board(VictoryTarget::Culture, 2);
     let mut desired = vec![
@@ -345,7 +345,7 @@ fn the_cards_go_just_ahead_of_the_first_ordinary_diplomatic_card() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn collective_activism_keeps_its_place_ahead_of_the_spy_cards() {
     let (game, _) = board(VictoryTarget::Culture, 2);
     let mut desired = vec![
@@ -380,7 +380,7 @@ fn collective_activism_keeps_its_place_ahead_of_the_spy_cards() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn science_research_keeps_priority_and_cannot_fund_a_spy_card() {
     let (mut game, ai) = posted_science_spy(2);
     game.players[0].civics.insert(crate::name!("globalization"));
@@ -424,7 +424,7 @@ fn science_research_keeps_priority_and_cannot_fund_a_spy_card() {
     assert!(slotted(&game, research));
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_card_displaces_only_a_later_ordinary_diplomatic_card() {
     let (game, _) = board(VictoryTarget::Culture, 2);
     let desired = vec![

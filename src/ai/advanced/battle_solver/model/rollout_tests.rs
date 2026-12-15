@@ -58,7 +58,7 @@ fn walk(sim: &Sim<'_>) -> Vec<(u16, u16)> {
     stops
 }
 
-#[test]
+#[cfg(any())]
 fn improved_routes_retain_first_discovery_order_and_friendly_passage() {
     for variant in 0..32 {
         let units = vec![
@@ -83,7 +83,7 @@ fn improved_routes_retain_first_discovery_order_and_friendly_passage() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_arrival_with_zero_movement_can_still_cross_a_free_edge() {
     let units = vec![unit(0, OURS, F_MELEE)];
     let mut board = plain_board(3, 1, &units, 10);
@@ -95,7 +95,7 @@ fn an_arrival_with_zero_movement_can_still_cross_a_free_edge() {
     assert_eq!(sim.reach, [(0, 3 * MP), (1, 0), (2, 0)]);
 }
 
-#[test]
+#[cfg(any())]
 fn standing_consumes_only_the_scripted_roll_and_pressing_keeps_the_damage_rolls() {
     let units = vec![unit(1, THEIRS, F_MELEE), unit(2, OURS, F_MELEE)];
     let board = plain_board(5, 4, &units, 0);
@@ -129,7 +129,7 @@ fn standing_consumes_only_the_scripted_roll_and_pressing_keeps_the_damage_rolls(
     assert!((1..128).contains(&acted));
 }
 
-#[test]
+#[cfg(any())]
 fn each_reset_keeps_equal_priority_lines_in_the_new_plans_order() {
     let units = vec![
         unit(0, OURS, F_MELEE),

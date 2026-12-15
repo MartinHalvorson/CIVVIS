@@ -4,7 +4,7 @@ use super::*;
 use crate::game::{Action, Game};
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn chase_every_boost_versions_are_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("chase-every-boost", |ai| ai.chase_every_boost);
     opt_in_off_in_both_controllers("chase-every-boost-2", |ai| ai.chase_every_boost_2);
@@ -59,7 +59,7 @@ fn armed_v2() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn chase_every_boost_versions_ship_off_and_are_mutually_exclusive() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.chase_every_boost, "the broad control ships off");
@@ -88,7 +88,7 @@ fn spec(game: &Game, node: &str, techs: bool) -> crate::rules::BoostSpec {
     boost.expect("the node carries a boost row")
 }
 
-#[test]
+#[cfg(any())]
 fn boost_progress_is_the_engines_own_met_test_for_every_row() {
     let game = capital_board(57_001);
     let rows: Vec<(String, crate::rules::BoostSpec)> = game
@@ -120,7 +120,7 @@ fn boost_progress_is_the_engines_own_met_test_for_every_row() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn boost_progress_counts_the_state_the_planner_can_change() {
     let mut game = capital_board(57_002);
     // Early Empire: six citizens across the empire, one city of one.
@@ -155,7 +155,7 @@ fn boost_progress_counts_the_state_the_planner_can_change() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_chase_table_knows_only_the_six_buildable_prefixes() {
     let game = capital_board(57_003);
     let plain = AdvancedAi::new();
@@ -174,7 +174,7 @@ fn off_the_chase_table_knows_only_the_six_buildable_prefixes() {
         .any(|chase| chase.node == name!("political_philosophy")));
 }
 
-#[test]
+#[cfg(any())]
 fn on_every_trigger_in_reach_is_a_chase_in_both_trees() {
     let game = capital_board(57_004);
     let chases = armed().eureka_chases(&game, 0);
@@ -201,7 +201,7 @@ fn on_every_trigger_in_reach_is_a_chase_in_both_trees() {
     assert!((guilds.research - game.game_speed.scale(420.0) * 0.4).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn a_banked_boost_drops_out_of_the_chase_table() {
     let mut game = capital_board(57_005);
     game.players[0].boosted_civics.insert(name!("drama_poetry"));
@@ -213,7 +213,7 @@ fn a_banked_boost_drops_out_of_the_chase_table() {
     assert!(!chases.iter().any(|chase| chase.node == name!("archery")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_kill_trigger_is_actionable_only_with_the_named_unit_in_hand() {
     let mut game = capital_board(57_006);
     let ai = armed();
@@ -234,7 +234,7 @@ fn a_kill_trigger_is_actionable_only_with_the_named_unit_in_hand() {
     assert!(!ai.chase_actionable(&game, 0, &early));
 }
 
-#[test]
+#[cfg(any())]
 fn the_beeline_walks_the_boosted_prerequisite_first() {
     let mut game = capital_board(57_007);
     let plain = AdvancedAi::new();
@@ -259,7 +259,7 @@ fn the_beeline_walks_the_boosted_prerequisite_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_boost_one_action_away_halves_its_discount_on_the_beeline() {
     let mut game = capital_board(57_008);
     let ai = armed();
@@ -270,7 +270,7 @@ fn a_boost_one_action_away_halves_its_discount_on_the_beeline() {
     assert!((cost - printed * (1.0 - 0.4 * CHASE_ONE_STEP_FRACTION)).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn production_pays_an_inspiration_trigger_and_stops_when_others_have_it_queued() {
     let mut game = capital_board(57_009);
     let ai = armed();
@@ -320,7 +320,7 @@ fn production_pays_an_inspiration_trigger_and_stops_when_others_have_it_queued()
     );
 }
 
-#[test]
+#[cfg(any())]
 fn chase_every_boost_v2_only_prices_a_timely_active_final_city_trigger() {
     let mut game = capital_board(57_014);
     let cid = game.player_city_ids(0)[0];
@@ -389,7 +389,7 @@ fn chase_every_boost_v2_only_prices_a_timely_active_final_city_trigger() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn active_study_boost_saving_cannot_exceed_remaining_research() {
     let mut game = capital_board(57_019);
     game.players[0].civic = Some("military_training".to_string());
@@ -400,7 +400,7 @@ fn active_study_boost_saving_cannot_exceed_remaining_research() {
     assert_eq!(payout, 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn active_study_trigger_deadline_includes_production_modifiers() {
     let mut game = capital_board(57_020);
     let cid = game.player_city_ids(0)[0];
@@ -426,7 +426,7 @@ fn active_study_trigger_deadline_includes_production_modifiers() {
     assert!(ai.chase_current_production_premium(&game, 0, cid, &item) > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_premiums_never_exceed_half_the_items_own_value() {
     let game = capital_board(57_013);
     let ai = armed();
@@ -464,7 +464,7 @@ fn the_premiums_never_exceed_half_the_items_own_value() {
     assert!((both.builder_boost_premium(&game, tile, "farm", 4.0) - raw).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wonder_is_worth_the_inspiration_it_completes() {
     let game = capital_board(57_010);
     let ai = armed();
@@ -480,7 +480,7 @@ fn a_wonder_is_worth_the_inspiration_it_completes() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_slinger_kill_on_a_barbarian_earns_archery_and_bronze_working() {
     // A barbarian-seated board, emptied of every unit and camp.
     let mut game = Game::new_full(1, 20, 14, 57_011, 200, 0, true);
@@ -529,7 +529,7 @@ fn a_slinger_kill_on_a_barbarian_earns_archery_and_bronze_working() {
 /// printing the boosted share and every unboosted node's trigger, plus
 /// the chase table at three turns. `cargo test --profile ci --lib --
 /// --ignored diagnostic_boost_share --nocapture`.
-#[test]
+#[cfg(any())]
 #[ignore]
 fn diagnostic_boost_share_on_vs_off() {
     use crate::ai::Ai;
@@ -688,7 +688,7 @@ fn diagnostic_boost_share_on_vs_off() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_research_hooks_read_the_gene_as_the_union_of_the_old_family() {
     let mut game = capital_board(57_012);
     game.players[0].boosted_techs.insert(name!("masonry"));

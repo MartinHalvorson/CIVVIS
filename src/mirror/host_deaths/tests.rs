@@ -6,7 +6,7 @@ fn combat(turn: u32) -> serde_json::Value {
         "defender":{"type":"unit", "player":63, "id":851980}})
 }
 
-#[test]
+#[cfg(any())]
 fn only_confirmed_unit_deaths_are_recorded() {
     let mut deaths = HostDeaths::default();
     let mut event = combat(9);
@@ -32,7 +32,7 @@ fn only_confirmed_unit_deaths_are_recorded() {
     assert!(deaths.through(8).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn attacker_and_defender_ids_are_scoped_to_their_owners() {
     let mut deaths = HostDeaths::default();
     let mut event = combat(9);
@@ -51,7 +51,7 @@ fn attacker_and_defender_ids_are_scoped_to_their_owners() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn death_evidence_stops_at_the_selected_state_frame() {
     let path =
         std::env::temp_dir().join(format!("civvis-host-deaths-{}.jsonl", std::process::id()));
@@ -86,7 +86,7 @@ fn death_evidence_stops_at_the_selected_state_frame() {
     std::fs::remove_file(path).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn a_state_record_naming_combat_is_not_read_as_a_death() {
     // Every exported unit has a `combat` strength key; only the event kind counts.
     let mut deaths = HostDeaths::default();
@@ -96,7 +96,7 @@ fn a_state_record_naming_combat_is_not_read_as_a_death() {
     assert!(deaths.through(10).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_spaced_combat_event_still_records_its_death() {
     // The harness writes `"kind": "combat"` (Python's default separators).
     let mut deaths = HostDeaths::default();

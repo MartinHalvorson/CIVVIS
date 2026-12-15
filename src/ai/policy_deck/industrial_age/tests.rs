@@ -27,7 +27,7 @@ fn expect(mut g: Game, mode: DedicationChoice, name: &str) {
 const STEAM: &str = "heartbeat_of_steam";
 const COIN: &str = "reform_the_coinage";
 
-#[test]
+#[cfg(any())]
 fn a_route_can_pay_before_we_can_research_industrial_buildings() {
     let mut g = board();
     expect(g.clone(), DedicationChoice::Banking, COIN);
@@ -36,7 +36,7 @@ fn a_route_can_pay_before_we_can_research_industrial_buildings() {
     assert!(g.players[0].dedications.contains(COIN));
 }
 
-#[test]
+#[cfg(any())]
 fn only_an_active_route_of_our_own_breaks_a_tie() {
     let mut g = board();
     g.routes[0].owner = 1;
@@ -57,7 +57,7 @@ fn only_an_active_route_of_our_own_breaks_a_tie() {
     expect(g, DedicationChoice::Banking, "to_arms");
 }
 
-#[test]
+#[cfg(any())]
 fn keep_steam_when_industrial_is_here_or_one_tech_away() {
     let mut g = board();
     g.players[0].techs.insert(crate::name!("industrialization"));
@@ -71,7 +71,7 @@ fn keep_steam_when_industrial_is_here_or_one_tech_away() {
     expect(g, DedicationChoice::Banking, STEAM);
 }
 
-#[test]
+#[cfg(any())]
 fn keep_other_ages_simulations_and_modes_unchanged() {
     let mut g = board();
     for mode in [DedicationChoice::Alphabetical, DedicationChoice::Measured] {

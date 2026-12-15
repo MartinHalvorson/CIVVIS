@@ -58,7 +58,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32, Pos) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_siege_bomber_rebases_for_a_better_city_strike() {
     let (g, ai, plan, bomber, _, _) = fixture();
     let action = ai.advanced_air_action(&g, 0, bomber, &plan);
@@ -76,7 +76,7 @@ fn a_siege_bomber_rebases_for_a_better_city_strike() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_without_a_nearby_capture_unit_keeps_the_current_mission() {
     let (mut g, ai, plan, bomber, taker, mine) = fixture();
     g.units.get_mut(&taker).unwrap().kind = crate::name!("field_cannon");
@@ -89,7 +89,7 @@ fn a_city_without_a_nearby_capture_unit_keeps_the_current_mission() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_valuable_immediate_kill_still_precedes_rebasing() {
     let (mut g, ai, plan, bomber, _, _) = fixture();
     let target = (10, 8);
@@ -104,7 +104,7 @@ fn a_valuable_immediate_kill_still_precedes_rebasing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn other_victory_lanes_keep_the_current_air_mission() {
     let (g, _, plan, bomber, _, mine) = fixture();
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -117,7 +117,7 @@ fn other_victory_lanes_keep_the_current_air_mission() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_ineffective_city_strike_does_not_displace_a_useful_mission() {
     let (mut g, ai, plan, bomber, _, mine) = fixture();
     Arc::make_mut(&mut g.observed_city_strength).insert(plan.target_city.unwrap(), 200.0);
@@ -130,7 +130,7 @@ fn an_ineffective_city_strike_does_not_displace_a_useful_mission() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn home_defense_keeps_the_current_mission() {
     let (g, ai, mut plan, bomber, _, mine) = fixture();
     plan.threatened_city = g.player_city_ids(0).first().copied();

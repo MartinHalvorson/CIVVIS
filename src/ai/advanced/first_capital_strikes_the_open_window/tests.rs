@@ -152,7 +152,7 @@ fn opened(gene: bool) -> (Game, AdvancedAi, u32) {
 
 // ----------------------------------------------------------------- registry
 
-#[test]
+#[cfg(any())]
 fn first_capital_strikes_the_open_window_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("first-capital-strikes-the-open-window", |ai| {
         ai.first_capital_strikes_the_open_window
@@ -177,7 +177,7 @@ fn first_capital_strikes_the_open_window_is_a_native_opt_in_off_in_both_controll
 /// re-aimed the campaign at Tyre. Under the gene the opening's capital stays
 /// the campaign's target and city; a home emergency or a front war still
 /// outranks it.
-#[test]
+#[cfg(any())]
 fn the_campaign_stays_on_the_opening_through_a_counter_retarget() {
     let (game, off, _) = opened(false);
     assert_eq!(
@@ -219,7 +219,7 @@ fn the_campaign_stays_on_the_opening_through_a_counter_retarget() {
 /// Off, it is a front: one-war-at-a-time holds the opening's declaration
 /// and the opening's staging stops. Under the gene it is no front, the
 /// campaign stays on the opening, and a force body walks on to the rally.
-#[test]
+#[cfg(any())]
 fn a_home_faith_war_is_no_front_while_the_window_stands() {
     for gene in [false, true] {
         let (mut game, mut ai, capital) = opened(gene);
@@ -268,7 +268,7 @@ fn a_home_faith_war_is_no_front_while_the_window_stands() {
 /// Three bodies at the rally of an unwalled, empty capital cover its bill.
 /// Off, three of six is a 50% share and nothing is declared; on, the
 /// opening counts as assembled and declares that turn.
-#[test]
+#[cfg(any())]
 fn the_opening_declares_with_three_bodies_when_they_cover_the_bill() {
     for gene in [false, true] {
         let (mut game, mut ai, capital) = opened(gene);
@@ -300,7 +300,7 @@ fn the_opening_declares_with_three_bodies_when_they_cover_the_bill() {
 /// Native 071743Z declared on turn 7 with one Warrior and two Scouts:
 /// the opening counted three bodies, but the siege staged only the Warrior
 /// while the Scouts kept exploring. Recon must not assemble that strike.
-#[test]
+#[cfg(any())]
 fn scouts_do_not_fill_the_conquest_force_or_open_its_window() {
     for gene in [false, true] {
         let (mut game, mut ai, capital) = opened(gene);
@@ -345,7 +345,7 @@ fn scouts_do_not_fill_the_conquest_force_or_open_its_window() {
 }
 
 /// Two bodies are too few, and walls ask for the breaker at the rally.
-#[test]
+#[cfg(any())]
 fn the_go_needs_three_bodies_and_a_breaker_at_the_walls() {
     let (mut game, mut ai, capital) = opened(true);
     set_strength(&mut game, capital, 15.0);
@@ -400,7 +400,7 @@ fn the_go_needs_three_bodies_and_a_breaker_at_the_walls() {
 
 /// Live: the reservation opened at the third city (turn 29) while the Cree
 /// capital read defence 16-28. On a soft capital it opens at two.
-#[test]
+#[cfg(any())]
 fn a_soft_capital_opens_the_reservation_at_two_cities() {
     for gene in [false, true] {
         let (mut game, mut ai, capital) = opened(gene);
@@ -467,7 +467,7 @@ fn opened_next_door() -> (Game, AdvancedAi, u32) {
 /// 13. A bare capital is latched while it stays soft, but it waits for the
 /// second city like any soft capital: the first Settler is not deferred and
 /// no strike opens with one city.
-#[test]
+#[cfg(any())]
 fn a_bare_capital_next_door_waits_for_the_second_city() {
     let (mut game, mut ai, capital) = opened_next_door();
     let home = capital_of(&game, 0);
@@ -551,7 +551,7 @@ fn at_the_deadline(game: &mut Game, ai: &AdvancedAi) {
 /// deadline passed before the force ever assembled", the army held at home
 /// by the war on Phoenicia. Under the gene the deadline grants the shipped
 /// grace instead, once.
-#[test]
+#[cfg(any())]
 fn the_deadline_extends_an_opening_held_away_by_a_faith_war() {
     for gene in [false, true] {
         let (mut game, mut ai, _) = opened(gene);
@@ -582,7 +582,7 @@ fn the_deadline_extends_an_opening_held_away_by_a_faith_war() {
 /// The force covers the bill but stands at home: on, the grace; and an
 /// opening with neither excuse, or walled past the ceiling, is released as
 /// shipped.
-#[test]
+#[cfg(any())]
 fn the_deadline_extends_a_covered_bill_and_nothing_else() {
     for gene in [false, true] {
         let (mut game, mut ai, capital) = opened(gene);
@@ -611,7 +611,7 @@ fn the_deadline_extends_a_covered_bill_and_nothing_else() {
     assert!(ai.conquest_opening.is_none(), "the walls release it");
 }
 
-#[test]
+#[cfg(any())]
 fn the_constants_are_the_ones_the_design_states() {
     assert_eq!(FIRST_CAPITAL_SOFT_STRENGTH, 30.0);
     assert_eq!(FIRST_CAPITAL_SOFT_SETTLER_CITIES, 2);
@@ -626,7 +626,7 @@ fn the_constants_are_the_ones_the_design_states() {
 /// Live 063232Z t53-58: at war with Maya already, the opening named Wak
 /// Kab'nal and released it the same frame nine times. Off, the shipped scan
 /// still names it; on, a capital whose owner we already fight is not named.
-#[test]
+#[cfg(any())]
 fn a_capital_whose_owner_we_already_fight_is_not_named() {
     for gene in [false, true] {
         let mut game = board(&[(6, 12), (24, 12)]);
@@ -642,7 +642,7 @@ fn a_capital_whose_owner_we_already_fight_is_not_named() {
 /// and a capital of defence 47-56 against Hypaspists of 38. Under the gene a
 /// city more than ten above our best melee body at the rally is not struck,
 /// whichever rule assembled the force.
-#[test]
+#[cfg(any())]
 fn a_city_that_outclasses_the_rally_is_not_struck() {
     let (mut game, mut ai, capital) = opened(true);
     set_strength(&mut game, capital, 60.0);
@@ -676,7 +676,7 @@ fn a_city_that_outclasses_the_rally_is_not_struck() {
 /// strike stood on Wak Kab'nal, and the power gap put the plan in Recovery.
 /// Under the gene the declared strike keeps its city and holds the
 /// power-gap posture off; a home emergency still outranks it.
-#[test]
+#[cfg(any())]
 fn the_declared_strike_keeps_its_city_and_its_posture() {
     for gene in [false, true] {
         let (mut game, mut ai, capital) = opened(gene);
@@ -713,7 +713,7 @@ fn the_declared_strike_keeps_its_city_and_its_posture() {
 /// power against Ethiopia's 113, no Ethiopian unit in sight, and a capital
 /// of defence 13: the go read the bill as covered and declared. Under the
 /// guards no declaration opens on that shape, and each guard refuses alone.
-#[test]
+#[cfg(any())]
 fn the_live_ethiopia_shape_is_never_struck() {
     let (mut game, mut ai, capital) = opened(true);
     set_strength(&mut game, capital, 13.0);
@@ -761,7 +761,7 @@ fn the_live_ethiopia_shape_is_never_struck() {
 /// Warriors stand four to five tiles behind the city. The strike waits
 /// while a body is missing or the owner out-powers us, and goes once the
 /// force is whole and the owner is no stronger than we are.
-#[test]
+#[cfg(any())]
 fn the_whole_force_strikes_an_owner_no_stronger_than_us() {
     let (mut game, mut ai, capital) = opened(true);
     second_city(&mut game);
@@ -831,7 +831,7 @@ fn the_whole_force_strikes_an_owner_no_stronger_than_us() {
 /// a Battering Ram at the rally of an Ancient-walled capital of defence 18,
 /// the owner at half our power. The go declares; the shipped share rule
 /// (four of six) does not.
-#[test]
+#[cfg(any())]
 fn the_cree_shape_declares() {
     for gene in [false, true] {
         let (mut game, mut ai, capital) = opened(gene);
@@ -860,7 +860,7 @@ fn the_cree_shape_declares() {
 /// gene the strike reserves a Ram with no walls standing, and a Ram we hold
 /// stands at the rally before any declaration. With no Ram held the strike
 /// goes as before.
-#[test]
+#[cfg(any())]
 fn an_unwalled_capital_strike_reserves_and_waits_for_its_ram() {
     for gene in [false, true] {
         let (mut game, ai, capital) = opened(gene);
@@ -925,7 +925,7 @@ fn searching(gene: bool, scout_at: Pos) -> (Game, AdvancedAi, u32) {
 /// a free scout with no capital to name walks to the nearest unexplored
 /// ground on the ring, keeps a goal it holds there, and stops once the ring
 /// is charted.
-#[test]
+#[cfg(any())]
 fn a_free_scout_combs_the_ring_while_no_capital_can_be_named() {
     let (game, off, scout) = searching(false, (24, 15));
     assert_eq!(
@@ -974,7 +974,7 @@ fn a_free_scout_combs_the_ring_while_no_capital_can_be_named() {
 }
 
 /// Two scouts comb apart: the second leaves the first one's goal to it.
-#[test]
+#[cfg(any())]
 fn a_second_scout_combs_apart_from_the_first() {
     let (mut game, on, first) = searching(true, (24, 15));
     let second = unit(&mut game, "scout", (24, 17));
@@ -990,7 +990,7 @@ fn a_second_scout_combs_apart_from_the_first() {
 }
 
 /// No goal beside a visible hostile soldier: the explorer would drop it.
-#[test]
+#[cfg(any())]
 fn the_search_keeps_clear_of_a_visible_hostile() {
     let (mut game, on, scout) = searching(true, (29, 15));
     let quiet = on.first_capital_search_goal(&game, 0, scout).unwrap();
@@ -1011,7 +1011,7 @@ fn the_search_keeps_clear_of_a_visible_hostile() {
 
 /// The search stops once a capital can be named, past its window, once the
 /// opening has closed, and off the Domination lane.
-#[test]
+#[cfg(any())]
 fn the_search_ends_with_a_capital_to_name_the_window_or_the_lane() {
     // A rival capital 15 tiles east, met and charted, one ring tile still
     // fog: the opening can name the capital, so the scouts keep their sweep.

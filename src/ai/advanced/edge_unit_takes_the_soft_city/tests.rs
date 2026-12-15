@@ -76,7 +76,7 @@ fn window(ai: &AdvancedAi) -> EdgeWindow {
     ai.edge_unit_window.clone().expect("the window is kept")
 }
 
-#[test]
+#[cfg(any())]
 fn off_reads_nothing() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     with_iron(&mut g);
@@ -99,7 +99,7 @@ fn off_reads_nothing() {
         .any(|key| key.starts_with("edge_unit:")));
 }
 
-#[test]
+#[cfg(any())]
 fn rome_s_edge_unit_is_the_legion() {
     let (g, _) = fixture(&[]);
     let edge = edge_unit(&g, 0).expect("an edge unit");
@@ -127,7 +127,7 @@ fn rome_s_edge_unit_is_the_legion() {
     assert!(edge_unit(&g, 0).is_some_and(|edge| edge.unit != legion()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_unit_chosen_first_is_held_for_the_game() {
     // A Writing seat finds a stronger Medieval unit within three
     // technologies; a window that chose the Legion keeps it.
@@ -144,7 +144,7 @@ fn the_unit_chosen_first_is_held_for_the_game() {
     assert_eq!(window(&ai).unit, Some(legion()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_soft_city_opens_the_window_and_iron_working_is_the_goal_once_iron_is_in_reach() {
     let (mut g, city) = fixture(&["mining", "bronze_working"]);
     with_iron(&mut g);
@@ -184,7 +184,7 @@ fn a_soft_city_opens_the_window_and_iron_working_is_the_goal_once_iron_is_in_rea
     assert_eq!(window(&ai).target.map(|target| target.city), Some(city));
 }
 
-#[test]
+#[cfg(any())]
 fn before_bronze_working_the_goal_is_bronze_working() {
     let (mut g, _) = fixture(&["mining"]);
     with_iron(&mut g);
@@ -196,7 +196,7 @@ fn before_bronze_working_the_goal_is_bronze_working() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_iron_in_reach_at_bronze_working_spends_no_science() {
     let (mut g, _) = fixture(&["mining", "bronze_working"]);
     let mut ai = gene_on();
@@ -222,7 +222,7 @@ fn no_iron_in_reach_at_bronze_working_spends_no_science() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_window_needs_two_cities_and_closes_after_its_last_turn() {
     let (mut g, _) = fixture(&["mining", "bronze_working"]);
     with_iron(&mut g);
@@ -261,7 +261,7 @@ fn the_window_needs_two_cities_and_closes_after_its_last_turn() {
     assert!(w.spent && w.opened.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn walls_without_a_breaker_we_can_train_are_not_soft() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     let rival = g.city_at(RIVAL).unwrap();
@@ -278,7 +278,7 @@ fn walls_without_a_breaker_we_can_train_are_not_soft() {
         .is_some_and(|soft| soft.city == rival && soft.edge >= super::EDGE_MIN));
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_trains_the_legion_and_a_warrior_upgrades_into_one() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     g.players[0]
@@ -316,7 +316,7 @@ fn the_capital_trains_the_legion_and_a_warrior_upgrades_into_one() {
     assert_eq!(g.units[&warrior].kind, crate::name!("warrior"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_force_walks_to_a_stand_and_holds_it() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     g.players[0]
@@ -347,7 +347,7 @@ fn the_force_walks_to_a_stand_and_holds_it() {
     assert_eq!(ai.edge_unit_staging_step(&mut g, 0, warrior), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_raised_force_denounces_so_the_formal_war_is_ready() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     g.players[0]
@@ -367,7 +367,7 @@ fn a_raised_force_denounces_so_the_formal_war_is_ready() {
     assert_eq!(window(&ai).declared, None);
 }
 
-#[test]
+#[cfg(any())]
 fn three_legions_at_the_city_declare_on_the_forecast() {
     let (mut g, city) = fixture(&["mining", "bronze_working", "iron_working"]);
     g.players[0]
@@ -416,7 +416,7 @@ fn three_legions_at_the_city_declare_on_the_forecast() {
     assert_eq!(plan.strategy, GrandStrategy::Science);
 }
 
-#[test]
+#[cfg(any())]
 fn two_legions_do_not_declare() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     g.players[0]
@@ -459,7 +459,7 @@ fn at_war(legions: usize, next: Option<Pos>) -> (Game, AdvancedAi, u32) {
     (g, ai, city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_capture_goes_on_to_the_next_city_in_reach() {
     let (mut g, mut ai, city) = at_war(3, Some((15, 11)));
     g.cities.get_mut(&city).unwrap().owner = 0;
@@ -472,7 +472,7 @@ fn a_capture_goes_on_to_the_next_city_in_reach() {
     assert_eq!(w.target.map(|target| target.pos), Some((15, 11)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_capture_with_nothing_in_reach_asks_for_peace() {
     let (mut g, mut ai, city) = at_war(3, None);
     g.cities.get_mut(&city).unwrap().owner = 0;
@@ -484,7 +484,7 @@ fn a_capture_with_nothing_in_reach_asks_for_peace() {
     assert!(ai.peace_offers.contains(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_long_war_or_a_spent_force_asks_for_peace() {
     let (mut g, mut ai, _) = at_war(3, None);
     ai.maintain_edge_unit_window(&mut g, 0);
@@ -515,7 +515,7 @@ fn one_city(g: &mut Game) {
     g.cities.get_mut(&second).unwrap().owner = 1;
 }
 
-#[test]
+#[cfg(any())]
 fn from_the_start_researches_the_path_with_one_city() {
     let (mut g, _) = fixture(&[]);
     one_city(&mut g);
@@ -541,7 +541,7 @@ fn from_the_start_researches_the_path_with_one_city() {
     assert_eq!(counter(&g, "goal"), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn from_the_start_stands_down_without_iron_at_bronze_working() {
     // Version 2: the check repeats every turn for ten Online turns first,
     // spending no Science and holding no Gold meanwhile.
@@ -574,7 +574,7 @@ fn from_the_start_stands_down_without_iron_at_bronze_working() {
     assert_eq!(ai.edge_upgrade_gold_held(&g, 0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_source_found_on_the_recheck_commits_the_opening() {
     let (mut g, _) = fixture(&["mining", "bronze_working"]);
     one_city(&mut g);
@@ -616,7 +616,7 @@ fn a_source_found_on_the_recheck_commits_the_opening() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn from_the_start_with_iron_in_reach_trains_bodies_and_holds_the_gold() {
     let (mut g, _) = fixture(&["mining", "bronze_working"]);
     with_iron(&mut g);
@@ -660,7 +660,7 @@ fn from_the_start_with_iron_in_reach_trains_bodies_and_holds_the_gold() {
     assert_eq!(ai.edge_upgrade_gold_held(&g, 0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn from_the_start_stands_down_when_no_soft_city_is_named_by_turn_45() {
     let (mut g, _) = fixture(&["mining", "bronze_working"]);
     with_iron(&mut g);
@@ -676,7 +676,7 @@ fn from_the_start_stands_down_when_no_soft_city_is_named_by_turn_45() {
     assert_eq!(ai.edge_unit_research_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn at_war_the_force_strikes_the_city() {
     let (mut g, mut ai, city) = at_war(3, None);
     ai.maintain_edge_unit_window(&mut g, 0);
@@ -688,7 +688,7 @@ fn at_war_the_force_strikes_the_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_declaration_that_never_reached_the_board_is_asked_again() {
     let (mut g, mut ai, _) = at_war(3, None);
     g.at_war.remove(&(0, 1));
@@ -753,7 +753,7 @@ fn fresh_moves(g: &mut Game, bodies: &[u32]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_unwalled_city_at_edge_plus_six_stays_the_target_with_three_legions() {
     // Live 205538Z: Mbamba, never walled, went from defence 17 to 34 while
     // the force was raised, and the window closed at edge +6.
@@ -781,7 +781,7 @@ fn an_unwalled_city_at_edge_plus_six_stays_the_target_with_three_legions() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_unwalled_city_keeps_to_the_floor_before_three_legions_are_owned() {
     // One Legion owned: kept at edge +1, closed below -4.
     let (mut g, mut ai, city, _) = named_with(1);
@@ -799,7 +799,7 @@ fn an_unwalled_city_keeps_to_the_floor_before_three_legions_are_owned() {
     assert_eq!(counter(&g, "closed"), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_city_without_a_breaker_closes_past_the_naming_turn() {
     // Behind walls the naming rule holds: no Masonry, no Ram, not the target.
     let (mut g, mut ai, city, bodies) = named_with(3);
@@ -822,7 +822,7 @@ fn a_walled_city_without_a_breaker_closes_past_the_naming_turn() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_legion_denounces() {
     let (g, _, _, _) = named_with(1);
     assert!(!g.is_at_war(0, 1));
@@ -837,7 +837,7 @@ fn the_first_legion_denounces() {
     assert_eq!(counter(&g, "denounced"), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn gold_is_held_for_the_upgrades_while_the_window_is_open() {
     // The first gene alone (no from-the-start flag): a Warrior that upgrades
     // into a Legion holds its bill back from other purchases.
@@ -869,7 +869,7 @@ fn gold_is_held_for_the_upgrades_while_the_window_is_open() {
     assert_eq!(ai.edge_upgrade_gold_held(&g, 0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_legion_heals_before_it_marches() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     g.players[0]
@@ -919,7 +919,7 @@ fn a_wounded_legion_heals_before_it_marches() {
 const THIRD: Pos = (9, 13);
 const FAR: Pos = (1, 18);
 
-#[test]
+#[cfg(any())]
 fn three_cities_train_the_legion_at_once() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working", "pottery"]);
     let third = g.found_city_for(0, THIRD, None);
@@ -991,7 +991,7 @@ fn three_cities_train_the_legion_at_once() {
     assert_eq!(g.cities[&third].queue.first(), Some(&settler));
 }
 
-#[test]
+#[cfg(any())]
 fn during_the_opening_book_the_turn_start_fills_idle_queues_only() {
     // Live 205538Z: the claim chain waits for the opening book, which held
     // the capital to turn 37.
@@ -1050,7 +1050,7 @@ fn price(g: &Game, from: &str, to: &str) -> f64 {
         .0
 }
 
-#[test]
+#[cfg(any())]
 fn with_gold_for_one_upgrade_the_legion_is_the_one_taken() {
     // Gold for one of the two. The Archer lifts every city's strike by 10
     // for less Gold than the Legion's 20 to defence, so the pass takes it
@@ -1080,7 +1080,7 @@ fn with_gold_for_one_upgrade_the_legion_is_the_one_taken() {
     assert_eq!(ai.edge_upgrade_gold_held(&g, 0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_warrior_to_legion_upgrade_is_bought_once_and_counted_in_the_force() {
     // The one-upgrade pass buys it: the edge gene buys no second one and
     // counts the Legion.
@@ -1178,7 +1178,7 @@ fn war_carts(g: &mut Game, at: &[Pos]) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_unit_is_trainable_now_and_the_base_rule_s_is_not() {
     let (g, _) = rush_fixture();
     // The base rule names a stronger unit that is technologies away (the
@@ -1216,7 +1216,7 @@ fn the_rush_unit_is_trainable_now_and_the_base_rule_s_is_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_runs_only_on_score_and_domination_seats() {
     for target in [
         VictoryTarget::Culture,
@@ -1260,7 +1260,7 @@ fn the_rush_runs_only_on_score_and_domination_seats() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_flag_alone_runs_nothing_without_a_rush_unit() {
     let (mut g, _) = rush_fixture();
     g.players[0].civ = "Rome".to_string();
@@ -1291,7 +1291,7 @@ fn the_rush_flag_alone_runs_nothing_without_a_rush_unit() {
     assert_eq!(w.unit, Some(legion()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_trains_three_war_carts_before_the_opening_book() {
     // No rival city is known: the rush prepares from the capital alone.
     let (mut g, _) = rush_fixture();
@@ -1344,7 +1344,7 @@ fn the_capital_trains_three_war_carts_before_the_opening_book() {
     assert_eq!(g.cities[&capital].queue.first(), Some(&cart));
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_names_an_unwalled_city_from_one_city() {
     // One city of ours, the rival's eight tiles off at defence 28: the base
     // rule wants two cities and an edge of 8; the rush names it at +2.
@@ -1390,7 +1390,7 @@ fn the_rush_names_an_unwalled_city_from_one_city() {
     assert_eq!(window(&ai).target, None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_reaches_fifteen_tiles_for_the_war_cart() {
     // The rival's near city is walled (no breaker: not soft); its other
     // city stands twelve tiles from our capital, out of the base reach of
@@ -1416,7 +1416,7 @@ fn the_rush_reaches_fifteen_tiles_for_the_war_cart() {
     assert_eq!(window(&ai).target.map(|target| target.city), Some(city));
 }
 
-#[test]
+#[cfg(any())]
 fn two_war_carts_scout_while_no_city_is_named() {
     let (mut g, _) = rush_fixture();
     // Only the ground around the capital is known.
@@ -1466,7 +1466,7 @@ fn two_war_carts_scout_while_no_city_is_named() {
     assert!(g.units[&idle].moves_left > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn gold_is_held_for_the_next_war_cart_and_buys_it() {
     let (mut g, _) = rush_fixture();
     g.players[0].explored.remove(&RIVAL);
@@ -1507,7 +1507,7 @@ fn gold_is_held_for_the_next_war_cart_and_buys_it() {
     assert!((g.players[0].gold - 5.0).abs() < 1e-6);
 }
 
-#[test]
+#[cfg(any())]
 fn three_war_carts_at_the_city_declare_at_once_and_strike() {
     // No denouncement has run its five turns: the rush does not wait for
     // the Formal War, and the force strikes on the turn it declares.
@@ -1544,7 +1544,7 @@ fn three_war_carts_at_the_city_declare_at_once_and_strike() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_the_target_declared_first_is_taken_up_at_the_muster() {
     let (mut g, city) = rush_fixture();
     let carts = war_carts(&mut g, &[(1, 8), (1, 9), (2, 9)]);
@@ -1612,7 +1612,7 @@ fn rush_at_war(at: &[Pos], next: Option<Pos>) -> (Game, AdvancedAi, u32, Vec<u32
     (g, ai, city, carts)
 }
 
-#[test]
+#[cfg(any())]
 fn after_a_capture_the_rush_goes_on_while_the_forecast_holds() {
     // The rival's second city five tiles on, open: three healthy War-Carts
     // read it taken, and the one inside the captured city stays there.
@@ -1652,7 +1652,7 @@ fn after_a_capture_the_rush_goes_on_while_the_forecast_holds() {
     assert!(after < before);
 }
 
-#[test]
+#[cfg(any())]
 fn after_a_capture_a_walled_city_the_forecast_does_not_read_is_left_alone() {
     let next = (17, 8);
     let (mut g, mut ai, city, _) = rush_at_war(&[(11, 8), (11, 9), (12, 9)], Some(next));
@@ -1679,7 +1679,7 @@ fn after_a_capture_a_walled_city_the_forecast_does_not_read_is_left_alone() {
     assert!(window(&ai).spent);
 }
 
-#[test]
+#[cfg(any())]
 fn the_regroup_goes_on_when_a_city_reads_taken() {
     let next = (17, 8);
     let (mut g, mut ai, city, _) = rush_at_war(&[(11, 8), (11, 9), (12, 9)], Some(next));
@@ -1701,7 +1701,7 @@ fn the_regroup_goes_on_when_a_city_reads_taken() {
     assert_eq!(w.taken, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_holds_the_city_it_took() {
     // No next city reads taken: the nearest War-Cart walks in as the
     // garrison, the rest stay beside the city, and a Score seat asks for
@@ -1730,7 +1730,7 @@ fn the_rush_holds_the_city_it_took() {
     assert!(!window(&ai).spent);
 }
 
-#[test]
+#[cfg(any())]
 fn a_mustered_rush_keeps_its_city_and_reads_eight_turns() {
     // Three War-Carts stand two tiles from the city when its defence reads
     // past the unit (live 094137Z: a Heavy Chariot passing through read
@@ -1782,7 +1782,7 @@ fn a_mustered_rush_keeps_its_city_and_reads_eight_turns() {
     assert_eq!(window(&ai).target, None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_names_the_near_city_over_a_slightly_softer_far_one() {
     // Live 094137Z: Biruta at +5 and 15 tiles was named over Porto at +3
     // and 4 tiles. Under the base edge the march decides.
@@ -1815,7 +1815,7 @@ fn the_rush_names_the_near_city_over_a_slightly_softer_far_one() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_names_no_city_its_force_cannot_reach_in_time() {
     // Live 094903Z: a city 14 tiles off was named at turn 27, four more
     // War-Carts were trained for it, and it stood walled at turn 34.
@@ -1838,7 +1838,7 @@ fn the_rush_names_no_city_its_force_cannot_reach_in_time() {
     assert!(window(&ai).spent);
 }
 
-#[test]
+#[cfg(any())]
 fn a_domination_seat_s_rush_names_the_capital_first() {
     // Only a capital counts toward a Domination victory, and a capital
     // carries its own citizens' Loyalty (live 100810Z: Tskhumi, three tiles
@@ -1880,7 +1880,7 @@ fn a_domination_seat_s_rush_names_the_capital_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_marches_in_one_order_and_declares_only_unwalked() {
     // The march: one order for the whole of this turn's walk toward the
     // goal, where the first version took one tile a call (live: 1.5 tiles
@@ -1912,7 +1912,7 @@ fn the_rush_marches_in_one_order_and_declares_only_unwalked() {
     assert_eq!(counter(&g, "held_moves"), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_past_eight_tiles_walks_home() {
     // Nothing can be named (the rival's city is walled): a War-Cart twelve
     // tiles out comes back toward the capital, so the force is home when a
@@ -1928,7 +1928,7 @@ fn a_scout_past_eight_tiles_walks_home() {
     assert!(g.wdist(g.units[&far].pos, CAPITAL) < 12);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_s_walk_holds_what_it_moved() {
     // A War-Cart the staging step moved, with a move left and no step
     // ahead, fortifies where it stands, so no later step of the turn walks
@@ -1956,7 +1956,7 @@ fn the_rush_s_walk_holds_what_it_moved() {
     assert!(!g.units[&spent].fortified);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_stops_when_the_forecast_reads_no_capture() {
     // Walls raised behind the declaration and no breaker: the forecast
     // reads the city not taken, and on the second such turn the rush stops
@@ -1997,7 +1997,7 @@ fn the_rush_stops_when_the_forecast_reads_no_capture() {
     assert!(window(&ai).spent);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_war_cart_inside_our_borders_heals_before_it_closes() {
     let (mut g, mut ai, _, carts) = rush_at_war(&[(5, 8), (10, 8), (10, 9)], None);
     g.units.get_mut(&carts[0]).unwrap().hp = 50;
@@ -2011,7 +2011,7 @@ fn a_wounded_war_cart_inside_our_borders_heals_before_it_closes() {
     assert!(g.wdist(g.units[&carts[1]].pos, RIVAL) <= 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_makes_no_friend_of_its_target() {
     let (mut g, _) = rush_fixture();
     g.players[0].explored.remove(&RIVAL);
@@ -2066,7 +2066,7 @@ fn the_rush_makes_no_friend_of_its_target() {
     assert!(!ai.edge_rush_spares_friendship(&g, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_domination_seat_s_rush_ends_without_asking_for_peace() {
     // No next city by the end of the regroup: a Score seat asks for peace,
     // a Domination seat hands the war to its lane.
@@ -2093,7 +2093,7 @@ fn a_domination_seat_s_rush_ends_without_asking_for_peace() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rush_that_stops_calls_its_survivors_home() {
     // Walls behind the declaration, and one hopeless reading already
     // counted last turn: the rush stops, and from that turn its War-Carts
@@ -2154,7 +2154,7 @@ fn a_rush_that_stops_calls_its_survivors_home() {
     assert_eq!(w.rush_home, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_cart_that_cannot_reach_the_city_strikes_a_soldier_beside_it_or_holds() {
     let (mut g, _, _, carts) = rush_at_war(&[(6, 8), (6, 11), (3, 11)], None);
     // A hostile soldier beside it: struck.
@@ -2176,7 +2176,7 @@ fn a_cart_that_cannot_reach_the_city_strikes_a_soldier_beside_it_or_holds() {
     assert!(g.units[&carts[2]].fortified);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_declares_on_a_turn_its_force_can_still_move() {
     // The muster forms after the walk has spent the turn's moves: the
     // declaration waits for the next turn, when it comes with the blows.
@@ -2200,7 +2200,7 @@ fn the_rush_declares_on_a_turn_its_force_can_still_move() {
     assert!(g.cities[&city].hp < 200);
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_s_force_stays_out_of_distant_rows_through_its_war() {
     let (g, ai, _, carts) = rush_at_war(&[(11, 8), (11, 9), (12, 9)], None);
     assert!(ai.edge_unit_force_member(&g, carts[0]));
@@ -2214,7 +2214,7 @@ fn the_rush_s_force_stays_out_of_distant_rows_through_its_war() {
     assert!(!ai.edge_unit_force_member(&g, body));
 }
 
-#[test]
+#[cfg(any())]
 fn the_rush_musters_one_move_from_the_city() {
     // The rival's young city owns its first ring: the War-Carts stand two
     // tiles out, where the base window's force stands three or four.

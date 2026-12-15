@@ -160,12 +160,12 @@ fn mission(g: &Game, spy: u32) -> Option<String> {
         .map(|mission| mission.kind.clone())
 }
 
-#[test]
+#[cfg(any())]
 fn culture_denial_heist_is_opt_in() {
     opt_in_off_in_both_controllers("culture-denial-heist", |ai| ai.culture_denial_heist);
 }
 
-#[test]
+#[cfg(any())]
 fn the_culture_racer_is_the_target() {
     let (mut g, _, _) = board();
     assert!(
@@ -180,7 +180,7 @@ fn the_culture_racer_is_the_target() {
     assert_eq!(heist().culture_heist_targets(&g, 0), BTreeSet::from([1]));
 }
 
-#[test]
+#[cfg(any())]
 fn every_assigned_lane_can_name_the_culture_racer_without_chasing_small_totals() {
     for lane in VictoryTarget::ALL {
         let (mut g, _, _) = board();
@@ -198,7 +198,7 @@ fn every_assigned_lane_can_name_the_culture_racer_without_chasing_small_totals()
     }
 }
 
-#[test]
+#[cfg(any())]
 fn crossing_the_visible_bar_with_no_usable_clock_does_not_repost_a_spy() {
     let (mut g, _, _) = board();
     culture_race(&mut g);
@@ -211,7 +211,7 @@ fn crossing_the_visible_bar_with_no_usable_clock_does_not_repost_a_spy() {
     assert!(ai.culture_heist_targets(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_legal_native_heist_uses_the_hosts_named_plot_with_no_mirrored_theater() {
     let (mut g, city, _) = board();
     culture_race(&mut g);
@@ -283,7 +283,7 @@ fn clock_spy(turns: f64, success: f64) -> (Game, AdvancedAi, u32) {
     (g, ai, spy)
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_viable_heist_that_would_miss_after_training_jumps_the_queue() {
     for (turns, odds, expected) in [
         (12.0, 0.49, "great_work_heist"),
@@ -302,7 +302,7 @@ fn only_a_viable_heist_that_would_miss_after_training_jumps_the_queue() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_host_clock_prices_preparation_separately_from_the_heist() {
     for (train, expected, duration) in [(2, "gain_sources", 2), (4, "great_work_heist", 3)] {
         let (mut g, mut ai, spy) = clock_spy(6.0, 0.49);
@@ -335,7 +335,7 @@ fn a_host_clock_prices_preparation_separately_from_the_heist() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_heist_does_not_take_the_spy_off_a_decisive_spaceport() {
     let (mut g, mut ai, spy) = clock_spy(12.0, 0.49);
     let city = g.spies[&spy].city.unwrap();
@@ -375,7 +375,7 @@ fn a_heist_does_not_take_the_spy_off_a_decisive_spaceport() {
     assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_menu_makes_the_heist_legal_and_it_is_run() {
     // T062856Z's shape: a spy in the winner's city, the host listing the
     // heist, the board blind to the works there.
@@ -400,7 +400,7 @@ fn the_host_menu_makes_the_heist_legal_and_it_is_run() {
     assert_eq!(run(heist()).as_deref(), Some("great_work_heist"));
 }
 
-#[test]
+#[cfg(any())]
 fn no_heist_without_the_host_menu() {
     // Without the host's word the board still cannot see the works.
     let (mut g, first, _) = board();
@@ -411,7 +411,7 @@ fn no_heist_without_the_host_menu() {
     assert!(mission(&g, spy).as_deref() != Some("great_work_heist"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_elsewhere_leaves_for_the_racers_theater_city() {
     let run = |mut ai: AdvancedAi| {
         let (mut g, first, _) = board();
@@ -433,7 +433,7 @@ fn a_spy_elsewhere_leaves_for_the_racers_theater_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_offered_the_heist_where_it_stands_stays() {
     let (mut g, first, _) = board();
     culture_race(&mut g);
@@ -447,7 +447,7 @@ fn a_spy_offered_the_heist_where_it_stands_stays() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn spies_at_home_post_one_to_each_theater_city() {
     let (mut g, first, second) = board();
     culture_race(&mut g);

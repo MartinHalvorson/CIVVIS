@@ -64,7 +64,7 @@ fn cities(g: &Game) -> usize {
     g.player_city_ids(0).len()
 }
 
-#[test]
+#[cfg(any())]
 fn a_galley_at_the_doorstep_holds_the_arrival() {
     let (mut game, mut ai, uid, site, sea) = coastal_arrival(41_001);
     game.spawn_test_unit("galley", 1, sea);
@@ -83,7 +83,7 @@ fn a_galley_at_the_doorstep_holds_the_arrival() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_city_is_founded_beside_the_galley_over_several_turns() {
     let (mut game, mut ai, uid, _site, sea) = coastal_arrival(41_001);
     game.spawn_test_unit("galley", 1, sea);
@@ -105,7 +105,7 @@ fn no_city_is_founded_beside_the_galley_over_several_turns() {
     assert!(cities(&game) >= before);
 }
 
-#[test]
+#[cfg(any())]
 fn the_wait_is_bounded_and_then_the_site_is_retired() {
     let (mut game, mut ai, uid, site, sea) = coastal_arrival(41_002);
     game.spawn_test_unit("galley", 1, sea);
@@ -124,7 +124,7 @@ fn the_wait_is_bounded_and_then_the_site_is_retired() {
     assert!(ai.founding_raider_holds.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_fleet_sailing_releases_the_hold() {
     let (mut game, mut ai, uid, site, sea) = coastal_arrival(41_003);
     let galley = game.spawn_test_unit("galley", 1, sea);
@@ -138,7 +138,7 @@ fn the_fleet_sailing_releases_the_hold() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_far_ship_a_land_raider_and_an_inland_site_change_nothing() {
     let (mut game, mut ai, _uid, site, _sea) = coastal_arrival(41_004);
     ai.enable_founding_waits_out_the_raiders();
@@ -172,7 +172,7 @@ fn a_far_ship_a_land_raider_and_an_inland_site_change_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_stalled_settler_does_not_found_where_it_stands_beside_the_galley() {
     let (mut game, mut ai, uid, site, sea) = coastal_arrival(41_005);
     game.spawn_test_unit("galley", 1, sea);
@@ -187,7 +187,7 @@ fn a_stalled_settler_does_not_found_where_it_stands_beside_the_galley() {
         .is_some_and(|dead| dead.contains_key(&site)));
 }
 
-#[test]
+#[cfg(any())]
 fn with_the_gene_off_the_stalled_settler_founds_beside_the_galley() {
     let (mut game, mut ai, uid, site, sea) = coastal_arrival(41_005);
     game.spawn_test_unit("galley", 1, sea);

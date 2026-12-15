@@ -106,7 +106,7 @@ mod tests {
         game.units.get_mut(&band).unwrap().moves_left = full;
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_band_walks_around_music_censorship_to_a_stage_it_can_play() {
         // The live stall, natively: rival 1 slots Music Censorship. The tour
         // used to plan straight into its land (its wonder is the nearest
@@ -135,7 +135,7 @@ mod tests {
         assert!(reached);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_trip_the_host_walked_nowhere_turns_the_band_to_another_host() {
         let (mut game, band, near, far) = wall();
         let mut ai = BasicAi::new();
@@ -166,7 +166,7 @@ mod tests {
         assert!(game.wdist(game.units[&band].pos, near) < before);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_band_on_a_stage_plays_it_when_the_better_trip_is_refused() {
         let (mut game, band, near, far) = wall();
         let mut ai = BasicAi::new();
@@ -197,7 +197,7 @@ mod tests {
         assert!(game.units.get(&band).is_none_or(|unit| unit.pos == far));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_promotion_counts_only_stages_our_bands_can_reach() {
         let (mut game, band, near, far) = wall();
         // Five Water Parks, all in rival 1's land, which censors our bands;

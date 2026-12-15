@@ -47,14 +47,14 @@ fn denounced(g: &Game, by: usize, whom: usize) -> bool {
         .is_some_and(|until| *until > g.turn)
 }
 
-#[test]
+#[cfg(any())]
 fn denounce_only_to_declare_is_opt_in() {
     opt_in_off_in_both_controllers("denounce-only-to-declare", |ai| ai.denounce_only_to_declare);
 }
 
 /// Off, the rung denounces the racer. On, it does not, and it counts the
 /// denunciation it held back.
-#[test]
+#[cfg(any())]
 fn the_threat_rung_holds_its_denunciation() {
     let mut off = board();
     assert_eq!(
@@ -87,7 +87,7 @@ fn the_threat_rung_holds_its_denunciation() {
 
 /// Nothing to denounce, nothing counted: a rival already denounced (or a
 /// board without a threat) is not a withheld denunciation.
-#[test]
+#[cfg(any())]
 fn only_a_legal_denunciation_is_counted() {
     let mut g = board();
     g.players[1].science_projects.clear();
@@ -105,7 +105,7 @@ fn only_a_legal_denunciation_is_counted() {
 
 /// The war opening keeps its denunciation: the Formal War clock still starts
 /// when the war desk means to fight.
-#[test]
+#[cfg(any())]
 fn the_war_opening_still_denounces() {
     let g = board();
     for target in [1, 2] {

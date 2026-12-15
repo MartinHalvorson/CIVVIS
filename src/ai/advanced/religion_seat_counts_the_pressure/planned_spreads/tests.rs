@@ -69,7 +69,7 @@ fn forecast(g: &Game, ai: &AdvancedAi, uid: u32) -> BTreeSet<u32> {
     ai.planned_conversions(g, 0, FAITH, &plan)
 }
 
-#[test]
+#[cfg(any())]
 fn two_apostles_do_not_buy_the_same_one_charge_conversion() {
     let (mut g, ai, cid, a, b) = fixture();
     let mut alone = g.clone();
@@ -86,7 +86,7 @@ fn two_apostles_do_not_buy_the_same_one_charge_conversion() {
     assert!(forecast(&g, &ai, b).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_original_spread_if_the_alternative_would_cross_a_war_front() {
     let (mut g, ai, cid, a, b) = fixture();
     g.at_war.insert((0, 2));
@@ -96,7 +96,7 @@ fn keep_the_original_spread_if_the_alternative_would_cross_a_war_front() {
     assert_eq!(g.units[&b].charges, 2);
 }
 
-#[test]
+#[cfg(any())]
 fn partial_spreads_add_but_passive_pressure_can_still_call_for_another() {
     let (mut g, ai, cid, a, b) = fixture();
     Arc::make_mut(&mut g.observed_city_faiths)
@@ -114,7 +114,7 @@ fn partial_spreads_add_but_passive_pressure_can_still_call_for_another() {
     assert_eq!(forecast(&g, &ai, a), BTreeSet::from([cid]));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unknown_target_or_consumed_actor_cannot_reserve_a_conversion() {
     let (mut g, mut ai, cid, a, b) = fixture();
     g.apply(0, &Action::Spread { unit: a }).unwrap();

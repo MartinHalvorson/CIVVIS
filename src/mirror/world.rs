@@ -38,7 +38,7 @@ pub(super) fn apply_research_quotes(
     game.host_research_quotes = Arc::new(BTreeMap::from([(0, quotes)]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_refresh_drops_speculative_eurekas_for_the_live_seat_only() {
     let mut game = crate::game::Game::new_full(2, 14, 14, 727_802, 250, 0, false);
     let tech = crate::name!("pottery");

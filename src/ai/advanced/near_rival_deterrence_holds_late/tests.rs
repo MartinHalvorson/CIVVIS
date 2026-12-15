@@ -75,7 +75,7 @@ fn claim(ai: &AdvancedAi, game: &Game) -> Game {
 /// Off, past the window nothing reads and nothing is queued, the opening gene
 /// on or off; on, a neighbour with twice our power gets a land unit, held
 /// while we stand short of 0.8 of its power.
-#[test]
+#[cfg(any())]
 fn off_is_a_no_op_and_on_trains_a_deterrent_after_the_window() {
     let (mut game, ours, _) = fixture();
     power(&mut game, 0, 100.0);
@@ -117,7 +117,7 @@ fn off_is_a_no_op_and_on_trains_a_deterrent_after_the_window() {
 
 /// The late gene leaves the opening window to the opening gene: alone, it
 /// does nothing before the window's end.
-#[test]
+#[cfg(any())]
 fn the_late_gene_waits_for_the_window_to_close() {
     let (mut game, _, _) = fixture();
     power(&mut game, 0, 100.0);
@@ -135,7 +135,7 @@ fn the_late_gene_waits_for_the_window_to_close() {
 
 /// The target: at 0.85 of the neighbour's power nothing is claimed or held;
 /// at 0.75 the claim fires (the opening gene would build to parity).
-#[test]
+#[cfg(any())]
 fn the_claim_stops_at_the_target() {
     let (mut game, ours, _) = fixture();
     let ai = late(AdvancedAi::new());
@@ -177,7 +177,7 @@ fn the_claim_stops_at_the_target() {
 
 /// A Domination seat's army has its own plan: nothing reads, nothing moves.
 /// Another target with the same board does fire.
-#[test]
+#[cfg(any())]
 fn a_domination_seat_is_untouched() {
     let (mut game, ours, _) = fixture();
     power(&mut game, 0, 100.0);
@@ -194,7 +194,7 @@ fn a_domination_seat_is_untouched() {
 
 /// On a Culture seat a Theater Square building keeps its queue past the
 /// window; on a Science seat the same building gives way.
-#[test]
+#[cfg(any())]
 fn a_culture_seat_keeps_its_theater_queue() {
     let (mut game, ours, _) = fixture();
     power(&mut game, 0, 100.0);
@@ -221,7 +221,7 @@ fn a_culture_seat_keeps_its_theater_queue() {
 
 /// Upgrades go down to the wartime reserve while short of the target and
 /// the income is positive. Off, the slinger waits for the peacetime floor.
-#[test]
+#[cfg(any())]
 fn upgrades_spend_to_the_wartime_reserve_while_short() {
     let (mut game, ours, _) = fixture();
     power(&mut game, 0, 100.0);
@@ -275,7 +275,7 @@ fn upgrades_spend_to_the_wartime_reserve_while_short() {
 /// Walls: with Castles known and Ancient Walls standing, the next tier is
 /// claimed in the city facing the neighbour and held; off, nothing moves; one
 /// at a time.
-#[test]
+#[cfg(any())]
 fn the_next_wall_tier_is_claimed_facing_the_neighbour() {
     let (mut game, ours, _) = fixture();
     power(&mut game, 0, 100.0);

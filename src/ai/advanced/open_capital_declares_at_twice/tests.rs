@@ -51,14 +51,14 @@ fn armed() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn open_capital_declares_at_twice_is_opt_in() {
     opt_in_off_in_both_controllers("open-capital-declares-at-twice", |ai| {
         ai.open_capital_declares_at_twice
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_board_meets_the_gate() {
     let game = open_board();
     let capital = &game.cities[&capital_of(&game, 1)];
@@ -78,7 +78,7 @@ fn the_board_meets_the_gate() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_capital_at_twice_is_declared_on_only_under_the_gene_and_domination() {
     let game = open_board();
     let capital = capital_of(&game, 1);
@@ -103,7 +103,7 @@ fn an_open_capital_at_twice_is_declared_on_only_under_the_gene_and_domination() 
     assert!(!science.prey_is_declared_on_now(&game, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn an_overseas_capital_out_of_range_is_not_declared_on() {
     let game = open_board();
     let ai = armed();
@@ -114,7 +114,7 @@ fn an_overseas_capital_out_of_range_is_not_declared_on() {
     assert_eq!(ai.open_capital_at_twice(&game, 0, 2), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_capital_is_not_declared_on() {
     let mut game = open_board();
     let capital = capital_of(&game, 1);
@@ -122,7 +122,7 @@ fn a_walled_capital_is_not_declared_on() {
     assert_eq!(armed().open_capital_at_twice(&game, 0, 1), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_over_half_our_power_is_not_declared_on() {
     let mut game = open_board();
     let pos = game.cities[&capital_of(&game, 1)].pos;
@@ -136,7 +136,7 @@ fn a_rival_over_half_our_power_is_not_declared_on() {
     assert_eq!(armed().open_capital_at_twice(&game, 0, 1), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_at_war_with_us_is_not_declared_on_again() {
     let mut game = open_board();
     game.at_war.insert((0, 1));

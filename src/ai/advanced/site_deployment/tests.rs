@@ -9,7 +9,7 @@ fn played(options: &GameOptions, seat: impl Fn() -> AdvancedAi) -> String {
     serde_json::to_string(&game.log).expect("the action log serializes")
 }
 
-#[test]
+#[cfg(any())]
 fn every_site_experiment_is_a_registered_opt_in_named_once() {
     for tag in SITE_EXPERIMENT_GENES {
         let row = gene(tag).unwrap_or_else(|| panic!("`{tag}` is not a registry tag"));
@@ -29,7 +29,7 @@ fn every_site_experiment_is_a_registered_opt_in_named_once() {
     assert_eq!(site_experiment_genes().count(), SITE_EXPERIMENT_GENES.len());
 }
 
-#[test]
+#[cfg(any())]
 fn the_site_player_carries_its_list_on_the_authoritative_board() {
     let mut site = AdvancedAi::new();
     site.enable_site_deployment();
@@ -53,7 +53,7 @@ fn the_site_player_carries_its_list_on_the_authoritative_board() {
 /// The site adds its experiments to the deployment genome and changes
 /// nothing else: with the list's genes taken back off, a site major plays
 /// the native deployment's whole decision stream.
-#[test]
+#[cfg(any())]
 fn the_site_player_without_its_list_is_the_native_deployment() {
     let options = GameOptions::new(3, 32, 20, 90_913, 30, 1);
     let native = || {

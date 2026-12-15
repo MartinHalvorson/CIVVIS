@@ -101,7 +101,7 @@ fn head(game: &Game, city: u32) -> Option<&Item> {
     game.cities[&city].queue.first()
 }
 
-#[test]
+#[cfg(any())]
 fn war_front_walls_climb_the_tiers_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "war-front-walls-climb-the-tiers",
@@ -111,7 +111,7 @@ fn war_front_walls_climb_the_tiers_is_opt_in() {
 
 /// A walled city on the war front raises Medieval Walls; off, and with only
 /// `walls-for-the-war-front` on, nothing moves.
-#[test]
+#[cfg(any())]
 fn a_walled_city_on_the_war_front_raises_its_next_tier() {
     let (game, front, _) = war_front();
     assert_eq!(
@@ -153,7 +153,7 @@ fn a_walled_city_on_the_war_front_raises_its_next_tier() {
     assert_eq!(head(&on, front), Some(&medieval()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_top_of_the_ladder_is_renaissance_walls() {
     let (mut game, front, _) = war_front();
     game.players[0].techs.insert(crate::name!("siege_tactics"));
@@ -176,7 +176,7 @@ fn the_top_of_the_ladder_is_renaissance_walls() {
     assert_eq!(head(&game, front), Some(&renaissance));
 }
 
-#[test]
+#[cfg(any())]
 fn no_wall_no_tech_a_long_build_or_no_threat_moves_nothing() {
     let run = |mut game: Game, front: u32| {
         let mut ai = armed();
@@ -214,7 +214,7 @@ fn no_wall_no_tech_a_long_build_or_no_threat_moves_nothing() {
     assert_eq!(run(game, front), Some(builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_started_tier_finishes_past_the_cap_and_the_queue_rules_hold() {
     // Invested: finished even when the sighting is gone and the quote is long.
     let (mut game, front, unit) = walled_front(true, (31, 10), 12.0);

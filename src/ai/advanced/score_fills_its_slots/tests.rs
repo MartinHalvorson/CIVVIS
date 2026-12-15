@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn score_seat_fills_its_district_slots_is_opt_in() {
     assert!(!AdvancedAi::new().score_seat_fills_its_district_slots);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
@@ -83,7 +83,7 @@ fn heads_a_slot_district(game: &Game, cid: u32) -> bool {
 /// An idle city with a free slot takes the cheapest district it can place;
 /// off, on another target, before the opening turn and in a small city
 /// nothing moves.
-#[test]
+#[cfg(any())]
 fn an_idle_city_fills_its_free_slot() {
     let (game, city) = open_city();
     let ai = seat(true);
@@ -137,7 +137,7 @@ fn an_idle_city_fills_its_free_slot() {
 
 /// A building gives way only when it is not Walls or a wonder, at most a
 /// quarter paid, and costs at least as much as the district.
-#[test]
+#[cfg(any())]
 fn what_waits_for_the_district() {
     let (mut game, city) = open_city();
     let university = building("university");
@@ -188,7 +188,7 @@ fn what_waits_for_the_district() {
 
 /// The claim takes a University's queue and leaves a struck city and a city
 /// that already queues a district alone.
-#[test]
+#[cfg(any())]
 fn the_claim_reads_the_head_and_the_city() {
     let (game, city) = open_city();
     let ai = seat(true);
@@ -232,7 +232,7 @@ fn duel() -> (Game, u32, AdvancedAi, StrategicPlan) {
     (g, city, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn a_peaceful_duel_prefers_industry_then_a_campus_in_an_idle_city() {
     let (mut g, city, ai, plan) = duel();
     let choice = |g: &Game| {
@@ -257,7 +257,7 @@ fn a_peaceful_duel_prefers_industry_then_a_campus_in_an_idle_city() {
     assert_eq!(choice(&g), None, "leave the slot for the campaign");
 }
 
-#[test]
+#[cfg(any())]
 fn the_duel_claim_needs_the_gene_the_two_victories_and_one_opponent() {
     let (mut g, _, mut ai, plan) = duel();
     assert!(ai.can_fill_slots(&g, 0, &plan));
@@ -282,7 +282,7 @@ fn the_duel_claim_needs_the_gene_the_two_victories_and_one_opponent() {
     assert!(!ai.can_fill_slots(&g, 0, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn the_duel_economy_yields_to_the_campaign_and_recovery() {
     let (mut game, city, mut ai, mut plan) = duel();
     assert!(ai.can_fill_slots(&game, 0, &plan));

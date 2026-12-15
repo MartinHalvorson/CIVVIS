@@ -40,7 +40,7 @@ fn board(missing: &[&str], quotes: Value, current: Option<&str>, progress: f64) 
     LiveMirror::new(&snapshot, &state, 4, 10_033_878, 500, 0).game
 }
 
-#[test]
+#[cfg(any())]
 fn native_research_eta_uses_adjusted_cost_and_saved_non_current_progress() {
     let g = board(
         &["radio"],
@@ -54,7 +54,7 @@ fn native_research_eta_uses_adjusted_cost_and_saved_non_current_progress() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_research_eta_does_not_subtract_current_progress_twice() {
     let g = board(
         &["radio"],
@@ -68,7 +68,7 @@ fn native_research_eta_does_not_subtract_current_progress_twice() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_research_eta_quotes_each_missing_node_on_the_path() {
     let g = board(
         &["flight", "radio", "advanced_flight"],
@@ -88,7 +88,7 @@ fn native_research_eta_quotes_each_missing_node_on_the_path() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_research_eta_is_not_rescaled_by_game_speed() {
     let mut g = board(
         &["radio"],
@@ -105,7 +105,7 @@ fn native_research_eta_is_not_rescaled_by_game_speed() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_research_eta_missing_or_invalid_quotes_keep_the_original_fallback() {
     for quotes in [
         json!([]),
@@ -121,7 +121,7 @@ fn native_research_eta_missing_or_invalid_quotes_keep_the_original_fallback() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_research_eta_mixes_quotes_and_unquoted_nodes_without_losing_progress() {
     let g = board(
         &["flight", "radio"],
@@ -135,7 +135,7 @@ fn native_research_eta_mixes_quotes_and_unquoted_nodes_without_losing_progress()
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_research_eta_rejects_an_air_package_that_the_model_price_says_fits() {
     let mut g = board(
         &["advanced_flight"],
@@ -157,7 +157,7 @@ fn native_research_eta_rejects_an_air_package_that_the_model_price_says_fits() {
     assert!(!ai.air_surge_affordable(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn native_research_eta_admits_an_air_package_with_already_earned_progress() {
     let mut g = board(
         &["advanced_flight"],

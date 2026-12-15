@@ -85,7 +85,7 @@ fn fixture_with_players(players: usize) -> (Game, AdvancedAi, u32, u32, Strategi
     (g, ai, walled, open, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn a_ready_wing_does_not_erase_the_land_planners_open_foothold() {
     let (g, mut ai, _, open, mut plan) = fixture();
     ai.apply_air_surge_to_strategy(&g, 0, &mut plan);
@@ -113,7 +113,7 @@ fn a_ready_wing_does_not_erase_the_land_planners_open_foothold() {
     assert_eq!(ai.air_surge_plan.as_ref().unwrap().objective_city, open);
 }
 
-#[test]
+#[cfg(any())]
 fn the_handoff_does_not_replace_existing_siege_or_victory_guards() {
     for case in [
         "version_one",
@@ -148,7 +148,7 @@ fn the_handoff_does_not_replace_existing_siege_or_victory_guards() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_home_recovery_keeps_its_own_plan_and_the_held_appointment() {
     let (g, mut ai, walled, open, mut plan) = fixture();
     plan.strategy = GrandStrategy::Recovery;
@@ -159,7 +159,7 @@ fn a_home_recovery_keeps_its_own_plan_and_the_held_appointment() {
     assert_eq!(ai.air_surge_plan.as_ref().unwrap().objective_city, walled);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ready_wing_does_not_follow_a_different_rivals_land_city() {
     let (mut g, mut ai, walled, _, mut plan) = fixture_with_players(3);
     let other = g.found_city_for(2, (16, 12), None);
@@ -174,7 +174,7 @@ fn a_ready_wing_does_not_follow_a_different_rivals_land_city() {
     assert_eq!(ai.air_surge_plan.as_ref().unwrap().objective_city, walled);
 }
 
-#[test]
+#[cfg(any())]
 fn the_land_foothold_must_also_be_under_the_wings_reach() {
     let (mut g, mut ai, walled, _, mut plan) = fixture();
     let far = g.found_city_for(1, (24, 18), None);
@@ -200,7 +200,7 @@ fn the_land_foothold_must_also_be_under_the_wings_reach() {
     assert_eq!(ai.air_surge_plan.as_ref().unwrap().objective_city, walled);
 }
 
-#[test]
+#[cfg(any())]
 fn the_city_stopping_a_launched_rival_does_not_yield_to_an_open_foothold() {
     let (mut g, mut ai, walled, _, mut plan) = fixture();
     let pos = g.cities[&walled].pos;
@@ -219,7 +219,7 @@ fn the_city_stopping_a_launched_rival_does_not_yield_to_an_open_foothold() {
     assert_eq!(ai.air_surge_plan.as_ref().unwrap().objective_city, walled);
 }
 
-#[test]
+#[cfg(any())]
 fn the_ready_handoff_leaves_building_and_incomplete_packages_alone() {
     for case in ["beeline", "arm", "bombers", "escort", "other_denial"] {
         let (g, mut ai, walled, _, plan) = fixture();

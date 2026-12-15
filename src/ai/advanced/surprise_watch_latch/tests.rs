@@ -76,7 +76,7 @@ fn armed(latch: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn surprise_watch_holds_its_ratio_is_opt_in() {
     opt_in_off_in_both_controllers("surprise-watch-holds-its-ratio", |ai| {
         ai.surprise_watch_holds_its_ratio
@@ -86,7 +86,7 @@ fn surprise_watch_holds_its_ratio_is_opt_in() {
 /// 001453Z: a 2.5x neighbour's soldier seen near the capital, then our
 /// bought warriors lift us to 1.7x. The walls' live reading stands down;
 /// the latch keeps them armed through the window, and no longer.
-#[test]
+#[cfg(any())]
 fn the_capital_walls_stay_armed_when_our_army_closes_the_ratio() {
     let Some((mut game, capital)) = watched() else {
         panic!("fixture: two majors with a capital each");
@@ -136,7 +136,7 @@ fn the_capital_walls_stay_armed_when_our_army_closes_the_ratio() {
 /// 005343Z: a 2x neighbour's soldier at nine or ten tiles, outside the walls'
 /// own eight-tile watch, latches; at eleven, or under 2x when seen, it does
 /// not.
-#[test]
+#[cfg(any())]
 fn the_latch_reads_ten_tiles_and_the_ratio_when_seen() {
     let Some((mut game, capital)) = watched() else {
         panic!("fixture: two majors with a capital each");

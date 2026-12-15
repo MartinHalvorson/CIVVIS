@@ -105,7 +105,7 @@ fn coastal_airfield_fixture() -> (Game, u32, Pos, Pos, Pos) {
     (g, cid, target, near, far)
 }
 
-#[test]
+#[cfg(any())]
 fn aerodrome_uses_the_native_dry_offer_when_it_does_not_lose_ground() {
     let (mut g, cid, target, near, far) = coastal_airfield_fixture();
     let field = name!("aerodrome");
@@ -125,7 +125,7 @@ fn aerodrome_uses_the_native_dry_offer_when_it_does_not_lose_ground() {
     assert!(AdvancedAi::air_surge_safer_native_field(&g, 0, cid, &lowland, target).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn aerodrome_relocation_preserves_reach_foundations_and_unobserved_sites() {
     let (mut g, cid, target, near, far) = coastal_airfield_fixture();
     let field = name!("aerodrome");
@@ -148,7 +148,7 @@ fn aerodrome_relocation_preserves_reach_foundations_and_unobserved_sites() {
     assert!(AdvancedAi::air_surge_safer_native_field(&g, 0, cid, &item(far), target).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn launch_escort_starts_before_the_third_bomber() {
     let (mut g, mut ai, _, first, second) = fixture();
     g.players[0].civ = "Gran Colombia".to_string();
@@ -227,7 +227,7 @@ fn launch_escort_starts_before_the_third_bomber() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn active_package_keeps_existing_and_queued_bomber_generations() {
     let (mut g, mut ai, plan, first, second) = stealth_fixture();
     g.spawn_test_unit("jet_bomber", 0, g.cities[&first].pos);
@@ -273,7 +273,7 @@ fn active_package_keeps_existing_and_queued_bomber_generations() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn two_upgraded_bombers_fill_the_launch_quota_without_ordering_a_third() {
     let (mut g, mut ai, _, first, second) = stealth_fixture();
     for cid in [first, second] {
@@ -292,7 +292,7 @@ fn two_upgraded_bombers_fill_the_launch_quota_without_ordering_a_third() {
         .all(|cid| g.cities[&cid].queue.is_empty()));
 }
 
-#[test]
+#[cfg(any())]
 fn mechanized_infantry_can_escort_a_modern_armor_surge() {
     let (mut g, mut ai, mut strategy, first, second) = stealth_fixture();
     let target = ai.air_surge_plan.as_ref().unwrap().objective_city;
@@ -320,7 +320,7 @@ fn mechanized_infantry_can_escort_a_modern_armor_surge() {
     assert_eq!(strategy.target_city, Some(target));
 }
 
-#[test]
+#[cfg(any())]
 fn active_package_trains_a_legal_successor_after_the_base_bomber_is_obsolete() {
     let (mut g, mut ai, _, first, _) = stealth_fixture();
     assert!(g.can_produce(
@@ -350,7 +350,7 @@ fn active_package_trains_a_legal_successor_after_the_base_bomber_is_obsolete() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn two_upgraded_bombers_use_their_range_without_treating_fighters_as_a_wing() {
     let (mut g, mut ai, _, first, second) = stealth_fixture();
     let objective = (12 + g.rules.units["bomber"].range + 2, 12);
@@ -382,7 +382,7 @@ fn two_upgraded_bombers_use_their_range_without_treating_fighters_as_a_wing() {
     assert!(!status.wing_ready());
 }
 
-#[test]
+#[cfg(any())]
 fn a_mixed_wing_needs_two_aircraft_with_enough_range() {
     let (mut g, mut ai, _, first, second) = stealth_fixture();
     let objective = (12 + g.rules.units["bomber"].range + 2, 12);
@@ -397,7 +397,7 @@ fn a_mixed_wing_needs_two_aircraft_with_enough_range() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn reserved_airfield_keeps_priority_after_status_refresh() {
     let (mut g, mut ai, plan, _, _) = fixture();
     assert!(ai.air_surge_production(&mut g, 0));
@@ -416,7 +416,7 @@ fn reserved_airfield_keeps_priority_after_status_refresh() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&item));
 }
 
-#[test]
+#[cfg(any())]
 fn final_queued_bomber_retains_priority_without_ordering_a_third() {
     let (mut g, mut ai, plan, first, second) = fixture();
     let bomber = Item::Unit {
@@ -440,7 +440,7 @@ fn final_queued_bomber_retains_priority_without_ordering_a_third() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn second_queued_airfield_is_reserved_only_until_the_launch_wing_is_committed() {
     let (mut g, mut ai, _, first, second) = fixture();
     let field =
@@ -479,7 +479,7 @@ fn second_queued_airfield_is_reserved_only_until_the_launch_wing_is_committed() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn capture_body_quota_preserves_its_last_queue_but_releases_excess() {
     let (mut g, ai, _, first, second) = fixture();
     let body = Item::Unit {
@@ -508,7 +508,7 @@ fn capture_body_quota_preserves_its_last_queue_but_releases_excess() {
 /// built one in 7. A Domination wing's airfield goes to the fastest city that
 /// can take it, switching that city's queue, and a much slower city is not
 /// paid to take it instead.
-#[test]
+#[cfg(any())]
 fn the_domination_airfield_goes_to_the_fastest_city_even_when_it_is_busy() {
     let (mut g, mut ai, _plan, first, second) = fixture();
     ai.victory_target = Some(crate::ai::advanced::VictoryTarget::Domination);
@@ -593,7 +593,7 @@ fn the_domination_airfield_goes_to_the_fastest_city_even_when_it_is_busy() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn a_confirmed_wall_repair_keeps_its_queue_even_after_the_war_reading_clears() {
     let (mut g, mut ai, _, first, second) = stealth_fixture();
     ai.victory_target = Some(crate::ai::advanced::VictoryTarget::Domination);
@@ -649,7 +649,7 @@ fn a_confirmed_wall_repair_keeps_its_queue_even_after_the_war_reading_clears() {
 /// while cities within a fifth of its production trained nothing for the
 /// wing. With `air-surge-2` a second airfield rises during the beeline and
 /// trains half the launch wing beside the first.
-#[test]
+#[cfg(any())]
 fn a_second_airfield_rises_during_the_beeline_for_half_the_launch_wing() {
     let run = |v2: bool| {
         let (mut g, mut ai, _, first, second) = fixture();

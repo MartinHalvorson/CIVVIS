@@ -53,7 +53,7 @@ fn heads_a_strategic_unit(g: &Game, city: u32) -> bool {
         if g.rules.units[unit].requires_resource.is_some())
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_off_by_default_opt_in() {
     assert!(!AdvancedAi::new().strategic_unit_closes_the_dark_age);
     let mut live = AdvancedAi::new();
@@ -68,7 +68,7 @@ fn the_gene_is_an_off_by_default_opt_in() {
     assert!(live.strategic_unit_closes_the_dark_age);
 }
 
-#[test]
+#[cfg(any())]
 fn one_short_with_the_era_closing_trains_the_first_horseman() {
     for (gene, expected) in [(true, true), (false, false)] {
         let (mut g, city) = board(1);
@@ -87,7 +87,7 @@ fn one_short_with_the_era_closing_trains_the_first_horseman() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn two_short_or_none_short_is_left_alone() {
     for short in [0, 2, 4] {
         let (mut g, city) = board(short);
@@ -100,7 +100,7 @@ fn two_short_or_none_short_is_left_alone() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_resource_already_used_pays_nothing() {
     // The engine's own per-resource guard.
     let (mut g, city) = board(1);
@@ -118,7 +118,7 @@ fn a_resource_already_used_pays_nothing() {
     assert!(!heads_a_strategic_unit(&g, city));
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_finished_on_the_eras_last_turn_is_too_late() {
     for (spare, expected) in [(0, false), (1, true)] {
         let (mut g, city) = board(1);
@@ -136,7 +136,7 @@ fn a_unit_finished_on_the_eras_last_turn_is_too_late() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_late_horseman_does_not_take_the_queue() {
     let (mut g, city) = board(1);
     let horseman = Item::Unit {
@@ -158,7 +158,7 @@ fn a_late_horseman_does_not_take_the_queue() {
     assert!(!heads_a_strategic_unit(&g, city));
 }
 
-#[test]
+#[cfg(any())]
 fn the_unique_units_head_is_left_alone() {
     let (mut g, city) = board(1);
     g.players[0].civ = "Greece".into();

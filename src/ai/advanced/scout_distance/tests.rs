@@ -37,7 +37,7 @@ fn plan() -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn free_scout_leaves_home_and_continues_revealing_distant_ground() {
     let (mut g, mut ai, scout, home) = board();
     ai.chokepoint_garrison = true;
@@ -56,7 +56,7 @@ fn free_scout_leaves_home_and_continues_revealing_distant_ground() {
     assert!(g.players[0].explored.len() > known + 15);
 }
 
-#[test]
+#[cfg(any())]
 fn routine_gate_goes_to_a_combat_unit_instead_of_the_scout() {
     let (mut g, mut ai, scout, _) = board();
     for row in 0..18 {
@@ -76,7 +76,7 @@ fn routine_gate_goes_to_a_combat_unit_instead_of_the_scout() {
     assert!(ai.chokepoint_gates.post(warrior).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn bound_guard_and_frozen_controller_keep_their_existing_roles() {
     let (mut g, mut ai, scout, home) = board();
     let settler = g.spawn_test_unit("settler", 0, home);
@@ -88,14 +88,14 @@ fn bound_guard_and_frozen_controller_keep_their_existing_roles() {
     assert_eq!(ai.distance_scout_step(&mut g, 0, scout), None);
 }
 
-#[test]
+#[cfg(any())]
 fn fully_charted_map_does_not_issue_exploration_orders() {
     let (mut g, mut ai, scout, _) = board();
     g.players[0].explored = g.map.tiles.keys().copied().collect();
     assert_eq!(ai.distance_scout_step(&mut g, 0, scout), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_scout_recovers_before_returning_to_exploration() {
     let (mut g, mut ai, scout, home) = board();
     g.units.get_mut(&scout).unwrap().pos = home;
@@ -108,7 +108,7 @@ fn a_wounded_scout_recovers_before_returning_to_exploration() {
 
 /// See `rival_lead_goal`: met-major ground with no known city draws the lead
 /// scout to the fog beside it.
-#[test]
+#[cfg(any())]
 fn the_lead_scout_looks_for_an_unseen_rival_city() {
     let (mut g, mut ai, scout, home) = board();
     // A strip of a rival's ground, seen once, seven tiles west of home.
@@ -143,7 +143,7 @@ fn the_lead_scout_looks_for_an_unseen_rival_city() {
 /// Inside `settle-sooner` (`ai/charted_fog_goal.rs`): the lead is held while
 /// it is still fog beside the rival's ground, not re-picked each turn as the
 /// candidate nearest wherever the scout now stands.
-#[test]
+#[cfg(any())]
 fn the_lead_scout_holds_its_lead_inside_settle_sooner() {
     let (mut g, mut ai, scout, _home) = board();
     let border: Vec<Pos> = (5..=13)

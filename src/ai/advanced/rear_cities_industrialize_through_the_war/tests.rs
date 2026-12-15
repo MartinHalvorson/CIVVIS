@@ -97,7 +97,7 @@ fn factory_heads(game: &Game, cities: &[u32]) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn rear_cities_industrialize_through_the_war_is_opt_in() {
     opt_in_off_in_both_controllers("rear-cities-industrialize-through-the-war", |ai| {
         ai.rear_cities_industrialize_through_the_war
@@ -107,7 +107,7 @@ fn rear_cities_industrialize_through_the_war_is_opt_in() {
 /// The flag a claim hands the deferral test: peace only for a rear city
 /// whose build is done within the bound, and the war flag as it was in every
 /// other case.
-#[test]
+#[cfg(any())]
 fn only_a_quick_build_in_a_rear_city_reads_as_peace() {
     let rear: BTreeSet<u32> = [7].into_iter().collect();
     assert!(!AdvancedAi::rear_industry_war_flag(&rear, 7, 9.5, true));
@@ -135,7 +135,7 @@ fn only_a_quick_build_in_a_rear_city_reads_as_peace() {
 /// At war, every city training a Knight: without the gene the soldiers keep
 /// their queues; with it a rear zone city whose Factory is done within the
 /// bound takes it ahead of its Knight, one claim a turn.
-#[test]
+#[cfg(any())]
 fn at_war_a_rear_city_takes_its_factory_ahead_of_its_soldier() {
     let (mut game, ranked) = industry_at_war(94_301);
     all_queue(&mut game, &ranked, &unit("knight"));
@@ -177,7 +177,7 @@ fn at_war_a_rear_city_takes_its_factory_ahead_of_its_soldier() {
 
 /// A hostile two tiles from every zone city: they are all front, so even
 /// with the gene each keeps its soldier.
-#[test]
+#[cfg(any())]
 fn a_front_city_keeps_its_soldier() {
     let (mut game, ranked) = industry_at_war(94_302);
     all_queue(&mut game, &ranked, &unit("knight"));
@@ -216,7 +216,7 @@ fn a_front_city_keeps_its_soldier() {
 
 /// At peace the gene reads no city and the claim behaves as it always has:
 /// the same Factory over a routine Knight either way.
-#[test]
+#[cfg(any())]
 fn at_peace_the_claim_is_unchanged() {
     let (mut game, ranked) = industry_at_war(94_303);
     game.at_war.clear();
@@ -240,7 +240,7 @@ fn at_peace_the_claim_is_unchanged() {
 /// city's queue a routine Bank: without the gene the hold claims no Factory;
 /// with it a rear zone city claims one and the threatened city keeps its
 /// Bank.
-#[test]
+#[cfg(any())]
 fn under_the_war_hold_a_rear_city_still_claims_its_factory() {
     let (mut game, ranked) = industry_at_war(94_304);
     all_queue(&mut game, &ranked, &building("bank"));

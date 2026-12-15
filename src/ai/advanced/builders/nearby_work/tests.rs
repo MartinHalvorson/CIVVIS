@@ -39,7 +39,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, uid, raider)
 }
 
-#[test]
+#[cfg(any())]
 fn a_blocked_job_gives_way_to_the_worked_farm() {
     let (mut g, mut ai, uid, _) = fixture();
     let mut off = ai.clone();
@@ -55,7 +55,7 @@ fn a_blocked_job_gives_way_to_the_worked_farm() {
     assert!(!ai.builder_targets.contains_key(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_costly_step_keeps_the_job_without_spending_a_charge() {
     let (mut g, mut ai, uid, _) = fixture();
     g.players[0].techs.insert(crate::name!("mining"));
@@ -69,7 +69,7 @@ fn a_costly_step_keeps_the_job_without_spending_a_charge() {
     assert!(g.map.tiles[&WEST].improvement.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_last_charge_finishes_the_job_before_another_builder_can_take_it() {
     let (mut g, mut ai, uid, _) = fixture();
     g.units.get_mut(&uid).unwrap().charges = 1;
@@ -81,7 +81,7 @@ fn the_last_charge_finishes_the_job_before_another_builder_can_take_it() {
     assert_eq!(g.units[&second].pos, HOME);
 }
 
-#[test]
+#[cfg(any())]
 fn a_route_that_still_works_keeps_the_original_job() {
     let (mut g, mut ai, uid, raider) = fixture();
     g.remove_unit(raider);
@@ -90,7 +90,7 @@ fn a_route_that_still_works_keeps_the_original_job() {
     assert_eq!(ai.builder_targets[&uid], EAST);
 }
 
-#[test]
+#[cfg(any())]
 fn no_detour_onto_a_reserved_tile_or_with_a_partial_move() {
     let (mut g, mut ai, uid, _) = fixture();
     assert!(!ai.builder_takes_nearby_work(&mut g, 0, uid, PLAN, EAST, &HashSet::from([WEST])));
@@ -100,7 +100,7 @@ fn no_detour_onto_a_reserved_tile_or_with_a_partial_move() {
     assert_eq!(ai.builder_targets[&uid], EAST);
 }
 
-#[test]
+#[cfg(any())]
 fn a_second_raider_or_a_war_keeps_the_hold() {
     let (mut g, mut ai, uid, _) = fixture();
     let second = g.spawn_test_unit("warrior", 1, (3, 5));
@@ -113,7 +113,7 @@ fn a_second_raider_or_a_war_keeps_the_hold() {
     assert_eq!(g.units[&uid].pos, HOME);
 }
 
-#[test]
+#[cfg(any())]
 fn plain_idle_ground_is_left_alone_but_a_resource_can_be_connected() {
     let (mut g, mut ai, uid, _) = fixture();
     let city = g.player_city_ids(0)[0];

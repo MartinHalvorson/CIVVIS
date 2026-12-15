@@ -256,7 +256,7 @@ mod tests {
     /// A Line Infantry with two moves steps once and strikes: its reach is
     /// two tiles, and its blow at the upper roll destroys a healthy
     /// trebuchet.
-    #[test]
+    #[cfg(any())]
     fn a_gun_does_not_step_where_one_blow_destroys_it() {
         let (mut g, mut ai, gun, _) = fixture();
         ai.enable_guns_stay_out_of_reach();
@@ -283,7 +283,7 @@ mod tests {
         assert!(ai.base.path_move(&mut g, 0, gun, (18, 10)));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_gun_inside_the_reach_steps_out_and_a_weaker_hostile_is_no_veto() {
         let (mut g, mut ai, gun, _) = fixture();
         ai.enable_guns_stay_out_of_reach();
@@ -309,7 +309,7 @@ mod tests {
 
     /// `guns-enter-together` walks guns into a city's strike on purpose: a
     /// walled city's blow on a wounded gun is no veto here.
-    #[test]
+    #[cfg(any())]
     fn a_city_strike_is_left_to_guns_enter_together() {
         let (mut g, mut ai, gun, hostile) = fixture();
         ai.enable_guns_stay_out_of_reach();

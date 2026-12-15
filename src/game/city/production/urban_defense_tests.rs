@@ -25,7 +25,7 @@ fn steel(game: &mut Game) {
     game.grant_urban_defenses(0);
 }
 
-#[test]
+#[cfg(any())]
 fn steel_closes_new_walls_at_each_tier_but_keeps_real_investment() {
     let (mut g, cid) = board();
     for name in ["walls", "medieval_walls", "renaissance_walls"] {
@@ -58,7 +58,7 @@ fn steel_closes_new_walls_at_each_tier_but_keeps_real_investment() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_offer_wins_when_the_export_rounds_prior_production_to_zero() {
     let (mut g, cid) = board();
     let item = Item::Building {

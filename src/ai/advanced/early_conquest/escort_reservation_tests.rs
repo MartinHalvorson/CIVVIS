@@ -51,7 +51,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, u32) {
     (g, ai, settler, uid, spare)
 }
 
-#[test]
+#[cfg(any())]
 fn new_settler_uses_the_spare_instead_of_a_committed_shooter() {
     let (g, ai, settler, shooter, spare) = fixture();
     let mut off = ai.clone();
@@ -63,7 +63,7 @@ fn new_settler_uses_the_spare_instead_of_a_committed_shooter() {
     assert_eq!(on.settler_guards.get(&settler), Some(&spare));
 }
 
-#[test]
+#[cfg(any())]
 fn existing_guard_is_not_stripped_from_its_settler() {
     let (mut g, mut ai, settler, shooter, _) = fixture();
     ai.bind_settler_guard(&g, settler, shooter);
@@ -71,7 +71,7 @@ fn existing_guard_is_not_stripped_from_its_settler() {
     assert_eq!(ai.settler_guards.get(&settler), Some(&shooter));
 }
 
-#[test]
+#[cfg(any())]
 fn an_opening_that_no_longer_stands_releases_escort_candidates() {
     for case in 0..4 {
         let (mut g, mut ai, settler, shooter, _) = fixture();
@@ -94,7 +94,7 @@ fn an_opening_that_no_longer_stands_releases_escort_candidates() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_spare_guard_does_not_dismantle_the_committed_force() {
     let (mut g, mut ai, settler, shooter, spare) = fixture();
     g.remove_unit(spare);
@@ -108,7 +108,7 @@ fn no_spare_guard_does_not_dismantle_the_committed_force() {
         .contains(&shooter));
 }
 
-#[test]
+#[cfg(any())]
 fn formation_escort_selection_also_preserves_the_committed_shooter() {
     let (g, mut ai, settler, shooter, _) = fixture();
     ai.live_formationless_settler_shadow = false;

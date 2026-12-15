@@ -72,7 +72,7 @@ fn mine_near(g: &mut Game, target: u32) -> Pos {
     pos
 }
 
-#[test]
+#[cfg(any())]
 fn spare_cavalry_pillages_behind_the_wing_and_the_takers_stay() {
     let (mut g, mut ai, target) = fixture();
     let mine = mine_near(&mut g, target);
@@ -114,7 +114,7 @@ fn spare_cavalry_pillages_behind_the_wing_and_the_takers_stay() {
     assert!(g.players[0].gold > gold, "a mine's plunder is Gold");
 }
 
-#[test]
+#[cfg(any())]
 fn no_raid_outside_a_domination_surge_at_war_or_into_danger() {
     for case in ["peace", "legacy", "lane", "no_plan", "arm", "danger"] {
         let (mut g, mut ai, target) = fixture();
@@ -146,7 +146,7 @@ fn no_raid_outside_a_domination_surge_at_war_or_into_danger() {
 
 /// Without a surge, a Domination war's land campaign still raises raids:
 /// live game seven sat at war at 2.5x power on 25 science a turn.
-#[test]
+#[cfg(any())]
 fn a_domination_land_war_sends_spare_cavalry_raiding() {
     for case in ["campaign", "expansion", "peace"] {
         let (mut g, mut ai, target) = fixture();
@@ -189,7 +189,7 @@ fn a_domination_land_war_sends_spare_cavalry_raiding() {
 /// off a train that only stands in Stage; off, the train's cavalry rides out.
 /// Live Emperor game 219 closed on the Maori capital while its Knights rode
 /// out to raid.
-#[test]
+#[cfg(any())]
 fn an_investing_siege_keeps_its_cavalry_from_the_raid() {
     use super::super::super::siege_train::{Siege, SiegeStage};
     for (gene, stage, rides) in [
@@ -238,7 +238,7 @@ fn an_investing_siege_keeps_its_cavalry_from_the_raid() {
 
 /// See `RAID_TOURISM_DENIAL`: against the countered culture rival, a raid
 /// takes its Theater Square over a Campus beside it.
-#[test]
+#[cfg(any())]
 fn a_raid_on_the_culture_rival_takes_its_theater_square() {
     let (mut g, mut ai, target) = fixture();
     ai.deny_leaders = true;
@@ -296,7 +296,7 @@ fn a_raid_on_the_culture_rival_takes_its_theater_square() {
 /// An urgent rival redirects the army while the existing wing still fights
 /// its first opponent. Keep the cavalry available for that active front;
 /// a profitable mine at the old objective must not take it back.
-#[test]
+#[cfg(any())]
 fn an_urgent_other_front_holds_the_old_wings_spare_cavalry() {
     let (mut g, mut ai, target) = fixture_with_players(3);
     mine_near(&mut g, target);

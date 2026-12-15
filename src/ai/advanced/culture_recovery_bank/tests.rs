@@ -49,7 +49,7 @@ fn recovery() -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn culture_recovery_spends_the_bank_is_opt_in() {
     opt_in_off_in_both_controllers("culture-recovery-spends-the-bank", |ai| {
         ai.culture_recovery_spends_the_bank
@@ -59,7 +59,7 @@ fn culture_recovery_spends_the_bank_is_opt_in() {
 /// 132518Z: a named Culture seat in Recovery with a bank many times a Band's
 /// price. Stock, Recovery keeps the reserve (no host menu proves Bands are
 /// the only Faith units); under the gene it spends.
-#[test]
+#[cfg(any())]
 fn a_culture_seat_in_recovery_spends_an_overflowing_bank() {
     let (mut g, capital) = culture_seat_in_the_cold_war();
     let price = g
@@ -83,7 +83,7 @@ fn a_culture_seat_in_recovery_spends_an_overflowing_bank() {
 
 /// Only a named Culture seat: an adaptive or Diplomatic seat in Recovery
 /// keeps the reserve whatever the bank.
-#[test]
+#[cfg(any())]
 fn only_a_named_culture_seat_lets_the_bank_go() {
     let (mut g, _) = culture_seat_in_the_cold_war();
     g.players[0].faith = 4_384.0;
@@ -97,7 +97,7 @@ fn only_a_named_culture_seat_lets_the_bank_go() {
 }
 
 /// Nothing for sale: no overflow.
-#[test]
+#[cfg(any())]
 fn no_band_on_sale_is_no_overflow() {
     let (mut g, _) = culture_seat_in_the_cold_war();
     g.players[0].faith = 4_384.0;

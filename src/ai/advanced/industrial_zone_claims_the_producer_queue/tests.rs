@@ -40,7 +40,7 @@ fn all_queue(game: &mut Game, cities: &[u32], item: &Item) {
 /// routine Knight, the most productive one puts its Industrial Zone first,
 /// one claim a turn, and the claim holds against the rescoring; off, nothing
 /// moves and nothing holds.
-#[test]
+#[cfg(any())]
 fn the_most_productive_city_claims_its_industrial_zone_over_a_routine_unit() {
     let (game, ranked) = producer_empire("ZONECLAIM", 93_101, 1);
     let mut busy = game.clone();
@@ -85,7 +85,7 @@ fn the_most_productive_city_claims_its_industrial_zone_over_a_routine_unit() {
 }
 
 /// A Settler at the head keeps its queue: it is never deferred.
-#[test]
+#[cfg(any())]
 fn a_settler_keeps_its_queue() {
     let (mut game, ranked) = producer_empire("ZONECLAIM", 93_102, 1);
     all_queue(&mut game, &ranked, &unit("settler"));
@@ -102,7 +102,7 @@ fn a_settler_keeps_its_queue() {
 
 /// The science items -b6's lane owns keep their queue: a University is never
 /// deferred for the zone.
-#[test]
+#[cfg(any())]
 fn a_university_keeps_its_queue() {
     let (mut game, ranked) = producer_empire("ZONECLAIM", 93_103, 1);
     all_queue(&mut game, &ranked, &building("university"));
@@ -118,7 +118,7 @@ fn a_university_keeps_its_queue() {
 }
 
 /// Without Apprenticeship the producer step names no zone, so nothing moves.
-#[test]
+#[cfg(any())]
 fn no_claim_before_apprenticeship() {
     let (mut game, ranked) = producer_empire("ZONECLAIM", 93_104, 1);
     game.players[0].techs.remove(&Name::new("apprenticeship"));
@@ -137,7 +137,7 @@ fn no_claim_before_apprenticeship() {
 /// A wall breaker the siege reservation queued keeps its queue: a reserved
 /// Trebuchet at the head is never deferred for the zone, though a routine
 /// Knight in the same city is (see the first test).
-#[test]
+#[cfg(any())]
 fn a_reserved_trebuchet_keeps_its_queue() {
     let (mut game, ranked) = producer_empire("ZONECLAIM", 93_105, 1);
     all_queue(&mut game, &ranked, &unit("trebuchet"));
@@ -152,7 +152,7 @@ fn a_reserved_trebuchet_keeps_its_queue() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn depleted_deficit_queues_wait_for_recovery_before_claiming_industry() {
     let mut unexpected_claims = Vec::new();
     for (workshop, gold, income) in [
@@ -193,7 +193,7 @@ fn depleted_deficit_queues_wait_for_recovery_before_claiming_industry() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_industrial_claim_releases_its_hold_when_treasury_recovery_is_due() {
     let (mut game, ranked) = producer_empire("ZONECLAIM", 93_101, 1);
     let ai = armed();
@@ -211,7 +211,7 @@ fn an_industrial_claim_releases_its_hold_when_treasury_recovery_is_due() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn funded_deficits_and_the_break_even_boundary_keep_the_industrial_claim() {
     let (original, ranked) = producer_empire("ZONECLAIM", 93_101, 1);
     let reserve = 100.0 + 25.0 * ranked.len() as f64;

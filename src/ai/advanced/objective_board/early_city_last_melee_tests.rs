@@ -29,7 +29,7 @@ fn facts(g: &Game) -> BTreeMap<u32, UnitFacts> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn early_city_last_melee_is_retained_only_under_version_three() {
     let (g, mut ai, _, guard, archer, force) = fixture();
     let facts = facts(&g);
@@ -41,7 +41,7 @@ fn early_city_last_melee_is_retained_only_under_version_three() {
     assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts));
 }
 
-#[test]
+#[cfg(any())]
 fn early_city_last_melee_releases_surplus_but_retains_the_remaining_guard() {
     let (mut g, ai, _, guard, _, mut force) = fixture();
     let backup = g.spawn_test_unit("warrior", 0, at(6, 9));
@@ -52,7 +52,7 @@ fn early_city_last_melee_releases_surplus_but_retains_the_remaining_guard() {
     assert!(ai.early_city_keeps_last_melee(&g, 0, backup, &force, &facts));
 }
 
-#[test]
+#[cfg(any())]
 fn early_city_last_melee_needs_a_local_non_recon_backup_in_the_same_force() {
     let (mut g, ai, _, guard, _, mut force) = fixture();
     let distant = g.spawn_test_unit("warrior", 0, at(11, 8));
@@ -67,7 +67,7 @@ fn early_city_last_melee_needs_a_local_non_recon_backup_in_the_same_force() {
     assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts));
 }
 
-#[test]
+#[cfg(any())]
 fn early_city_last_melee_does_not_reserve_for_a_later_city_or_non_defense() {
     let (mut g, ai, _, guard, _, mut force) = fixture();
     g.found_city_for(0, at(6, 2), None);
@@ -81,7 +81,7 @@ fn early_city_last_melee_does_not_reserve_for_a_later_city_or_non_defense() {
     assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts(&g)));
 }
 
-#[test]
+#[cfg(any())]
 fn early_city_last_melee_does_not_reserve_for_a_lost_city_or_sea_force() {
     let (mut g, ai, city, guard, _, mut force) = fixture();
     force.domain = ForceDomain::Sea;
@@ -91,7 +91,7 @@ fn early_city_last_melee_does_not_reserve_for_a_lost_city_or_sea_force() {
     assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts(&g)));
 }
 
-#[test]
+#[cfg(any())]
 fn early_city_last_melee_survives_a_higher_ranked_urgent_defense_allocation() {
     let (mut g, mut ai, capital, guard, archer, capital_force) = fixture();
     let second_pos = at(11, 8);

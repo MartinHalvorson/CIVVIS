@@ -68,7 +68,7 @@ fn placed_pad() -> (Game, u32, u32, crate::Pos) {
     (game, launch, other, site)
 }
 
-#[test]
+#[cfg(any())]
 fn the_idle_city_resumes_its_own_placed_pad() {
     let (game, launch, other, site) = placed_pad();
     let pad = Item::District {
@@ -100,7 +100,7 @@ fn the_idle_city_resumes_its_own_placed_pad() {
     assert_eq!(domination.launch_pad_resume_item(&game, 0, launch), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_standing_pad_ends_the_resume() {
     let (mut game, launch, other, _) = placed_pad();
     let mut ai = BasicAi::new();

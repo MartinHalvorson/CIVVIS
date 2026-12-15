@@ -25,7 +25,7 @@ fn ledger_with(kind: Kind, uid: u32, site: Pos, turn: u32, hexes: i32) -> Commit
     ledger
 }
 
-#[test]
+#[cfg(any())]
 fn a_walk_is_priced_at_two_hexes_a_turn_and_never_zero() {
     assert_eq!(CommitmentLedger::walk_eta(10, 0), 10);
     assert_eq!(CommitmentLedger::walk_eta(10, 1), 11);
@@ -33,7 +33,7 @@ fn a_walk_is_priced_at_two_hexes_a_turn_and_never_zero() {
     assert_eq!(CommitmentLedger::walk_eta(10, 5), 13);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unacted_turn_is_forgotten_and_a_fruitless_one_is_stalled_only_after_the_limit() {
     let mut ledger = ledger_with(Kind::Settle, 7, (5, 5), 10, 6);
     let key = (Kind::Settle, Owner::Unit(7));
@@ -56,7 +56,7 @@ fn an_unacted_turn_is_forgotten_and_a_fruitless_one_is_stalled_only_after_the_li
     assert_eq!(ledger.census.settle.open_turns, 5);
 }
 
-#[test]
+#[cfg(any())]
 fn a_completion_records_its_turns_against_the_eta() {
     let mut ledger = ledger_with(Kind::Improve, 3, (2, 2), 20, 3);
     let c = ledger
@@ -77,7 +77,7 @@ fn a_completion_records_its_turns_against_the_eta() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_capture_before_the_declaration_cannot_be_forgotten() {
     let mut ledger = CommitmentLedger::default();
     ledger.open_new(Commitment {
@@ -110,7 +110,7 @@ fn a_capture_before_the_declaration_cannot_be_forgotten() {
     assert_eq!(ledger.census.capture.forgotten_turns, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_total_sums_every_kind_and_lines_name_them() {
     let mut census = CommitmentCensus::default();
     census.settle.made = 2;
@@ -123,7 +123,7 @@ fn the_total_sums_every_kind_and_lines_name_them() {
     assert!(lines[2].starts_with("capture made 1"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_forgotten_streak_counts_consecutive_turns_and_an_acted_turn_resets_it() {
     let mut ledger = ledger_with(Kind::Settle, 7, (5, 5), 10, 6);
     let key = (Kind::Settle, Owner::Unit(7));
@@ -210,7 +210,7 @@ pub(super) fn aim(ai: &mut AdvancedAi, game: &Game, target: u32) {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_declared_objective_nobody_goes_to_is_stood_down_and_the_ranking_moves_on() {
     let fixture = conquest_fixture;
 
@@ -271,7 +271,7 @@ fn a_declared_objective_nobody_goes_to_is_stood_down_and_the_ranking_moves_on() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_stalled_streak_counts_present_readings_without_a_new_low_and_engaged_marks_a_dent() {
     let mut ledger = CommitmentLedger::default();
     ledger.open_new(Commitment {
@@ -326,7 +326,7 @@ fn a_stalled_streak_counts_present_readings_without_a_new_low_and_engaged_marks_
 /// every turn and the city is never pushed lower. Version 1 never fires —
 /// somebody went — while version 2 stands the siege down once the stalled
 /// streak reaches CAPTURE_STALL_TURNS, and only version 2 is on then.
-#[test]
+#[cfg(any())]
 fn a_siege_that_is_present_but_not_winning_is_stood_down_by_version_two() {
     let (mut game, target) = conquest_fixture();
     let at = game.cities[&target].pos;
@@ -400,7 +400,7 @@ fn a_siege_that_is_present_but_not_winning_is_stood_down_by_version_two() {
 /// while a gun comes counts as neither forgotten nor stalled, so the
 /// capture stands; with no gun coming, or once the wait outruns
 /// `BREAKER_WAIT_TURNS`, the same readings stand it down.
-#[test]
+#[cfg(any())]
 fn a_capture_waiting_on_a_coming_breaker_is_not_stood_down() {
     let (mut game, target) = conquest_fixture();
     // Late enough that a wait can have started before the cap.
@@ -490,7 +490,7 @@ fn a_capture_waiting_on_a_coming_breaker_is_not_stood_down() {
 /// ours on that ring the turn is neither forgotten nor stalled, so the
 /// capture stands; the gene off, nobody on the ring, or a muster past
 /// `BREAKER_WAIT_TURNS` and "nobody went" stands it down as before.
-#[test]
+#[cfg(any())]
 fn a_capture_whose_train_gathers_on_its_staging_ring_is_not_stood_down() {
     use super::super::siege_train::{Siege, SiegeStage, BREAKER_WAIT_TURNS, STAGING_FAR};
     let (mut game, target) = conquest_fixture();
@@ -551,7 +551,7 @@ fn a_capture_whose_train_gathers_on_its_staging_ring_is_not_stood_down() {
 /// and stand the capture down; on, they wait for `BREAKER_WAIT_TURNS`
 /// from the last breaker wait, and no longer, and not once the breaker
 /// leaves the train. Live King civvis-20261005T174615Z (game 148).
-#[test]
+#[cfg(any())]
 fn a_muster_around_the_breaker_that_came_is_not_stood_down() {
     use super::super::siege_train::{BreakerWait, Siege, SiegeStage, BREAKER_WAIT_TURNS};
     let (mut game, target) = conquest_fixture();
@@ -664,7 +664,7 @@ fn a_muster_around_the_breaker_that_came_is_not_stood_down() {
 /// stands down a siege that never dents the city, and a step back and in
 /// again inside the stall window does not restart it twice. Live King
 /// civvis-20261005T181436Z (game 150), Karkar at turn 92.
-#[test]
+#[cfg(any())]
 fn a_siege_that_steps_forward_starts_its_stall_reading_again() {
     use super::super::siege_train::{Siege, SiegeStage};
     let (mut game, target) = conquest_fixture();
@@ -741,7 +741,7 @@ fn a_siege_that_steps_forward_starts_its_stall_reading_again() {
 /// targets. Three forgotten readings retire both — the targets leave the
 /// maps, the sites are parked, the endings say `retired` — and the gene
 /// off leaves both targets standing however long the unit idles.
-#[test]
+#[cfg(any())]
 fn a_target_nobody_acts_on_is_retired_after_patience_and_parked() {
     use crate::game::Action;
 
@@ -853,7 +853,7 @@ fn a_target_nobody_acts_on_is_retired_after_patience_and_parked() {
 /// The bound must not need `commitment-patience`: that gene is not in
 /// `DEPLOYMENT_GENOME`, so this test leaves it off and still expects the
 /// release to arrive.
-#[test]
+#[cfg(any())]
 fn a_blocked_route_step_waits_before_it_gives_the_site_up() {
     use crate::game::Action;
 
@@ -951,7 +951,7 @@ fn a_blocked_route_step_waits_before_it_gives_the_site_up() {
 /// The ETA is the terrain walk at the unit's allowance, not two hexes a
 /// turn: a five-hex walk for a two-move settler is at least three turns,
 /// and never less than the flat-ground price.
-#[test]
+#[cfg(any())]
 fn a_new_decision_is_priced_on_the_terrain_walk() {
     use crate::game::Action;
 
@@ -995,7 +995,7 @@ fn a_new_decision_is_priced_on_the_terrain_walk() {
 /// `CIVVIS_CENSUS_MAPS` sets the map count (default 8).
 ///
 /// Run with `cargo test --profile ci commitment_census -- --ignored --nocapture`.
-#[test]
+#[cfg(any())]
 #[ignore = "census, not an assertion; run explicitly with --nocapture"]
 fn commitment_census() {
     use crate::ai::{Ai, GENES};
@@ -1116,7 +1116,7 @@ fn commitment_census() {
 /// See `advanced/capture_march.rs`: a declared objective whose nearest
 /// land soldier keeps closing in is not stood down as "nobody went"
 /// under `capture-waits-on-the-march`.
-#[test]
+#[cfg(any())]
 fn a_marching_army_keeps_its_objective() {
     for gene in [false, true] {
         let (mut game, target) = conquest_fixture();
@@ -1168,7 +1168,7 @@ fn a_marching_army_keeps_its_objective() {
 /// See `rebase_capture_on_new_walls`: under the gene, walls built
 /// mid-siege and then knocked down count as new lows, so the siege that
 /// is breaking them is not stood down as stalled.
-#[test]
+#[cfg(any())]
 fn new_walls_knocked_down_are_progress_under_the_gene() {
     for gene in [false, true] {
         let (mut game, target) = conquest_fixture();

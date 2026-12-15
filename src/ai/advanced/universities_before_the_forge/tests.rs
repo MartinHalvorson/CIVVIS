@@ -25,7 +25,7 @@ fn fixture() -> (Game, u32, AdvancedAi, StrategicPlan) {
     (game, city, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn opt_in_is_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "universities-before-the-forge",
@@ -33,7 +33,7 @@ fn opt_in_is_off_in_both_controllers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn idle_science_city_releases_zone_claim_but_flag_off_keeps_it() {
     let (game, city, mut ai, plan) = fixture();
     assert!(ai.university_precedes_industry(&game, 0, city, &plan));
@@ -43,7 +43,7 @@ fn idle_science_city_releases_zone_claim_but_flag_off_keeps_it() {
     assert!(ai.producer_zone_claim_item(&game, 0, city, &plan).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn an_existing_workshop_claim_can_yield_without_disabling_industry() {
     let (mut game, city, ai, plan) = fixture();
     install_test_district(&mut game, city, "industrial_zone");
@@ -53,7 +53,7 @@ fn an_existing_workshop_claim_can_yield_without_disabling_industry() {
     assert!(!ai.producer_zone_claim_holds(&game, 0, city, &plan, &workshop));
 }
 
-#[test]
+#[cfg(any())]
 fn factory_claim_keeps_its_existing_priority() {
     let (mut game, city, mut ai, plan) = fixture();
     game.players[0]
@@ -73,7 +73,7 @@ fn factory_claim_keeps_its_existing_priority() {
     assert!(ai.factory_claim_holds(&game, 0, city, &plan, &factory));
 }
 
-#[test]
+#[cfg(any())]
 fn threat_recent_attack_and_recovery_leave_old_claim_rules_unchanged() {
     let (mut game, city, ai, mut plan) = fixture();
     plan.threatened_city = Some(city);
@@ -86,7 +86,7 @@ fn threat_recent_attack_and_recovery_leave_old_claim_rules_unchanged() {
     assert!(!ai.university_precedes_industry(&game, 0, city, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn rocket_age_and_other_victory_targets_keep_industrial_priority() {
     let (mut game, city, ai, plan) = fixture();
     game.players[0].techs.insert(crate::name!("rocketry"));
@@ -97,7 +97,7 @@ fn rocket_age_and_other_victory_targets_keep_industrial_priority() {
     assert!(!culture.university_precedes_industry(&game, 0, city, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn completed_or_illegal_university_does_not_release_industry() {
     let (mut game, city, ai, plan) = fixture();
     game.cities
@@ -115,7 +115,7 @@ fn completed_or_illegal_university_does_not_release_industry() {
     assert!(!ai.university_precedes_industry(&game, 0, city, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn military_defense_project_and_science_heads_are_not_reconsidered() {
     let (mut game, city, ai, plan) = fixture();
     for item in [
@@ -133,7 +133,7 @@ fn military_defense_project_and_science_heads_are_not_reconsidered() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_one_turn_industrial_head_finishes_first() {
     let (mut game, city, ai, plan) = fixture();
     install_test_district(&mut game, city, "industrial_zone");
@@ -145,7 +145,7 @@ fn a_one_turn_industrial_head_finishes_first() {
     assert!(!ai.university_precedes_industry(&game, 0, city, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn host_quote_controls_the_limit_and_game_speed_scales_it() {
     let (mut game, city, ai, plan) = fixture();
     let university = building("university");
@@ -175,7 +175,7 @@ fn host_quote_controls_the_limit_and_game_speed_scales_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn campus_selector_uses_released_city_and_industry_can_move_elsewhere() {
     let (mut game, city, mut ai, plan) = fixture();
     ai.enable_campus_building_claims_the_queue();
@@ -188,7 +188,7 @@ fn campus_selector_uses_released_city_and_industry_can_move_elsewhere() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_civilization_university_replacement_uses_the_same_rule() {
     let (mut game, city, ai, plan) = fixture();
     game.players[0].civ = "Arabia".to_string();

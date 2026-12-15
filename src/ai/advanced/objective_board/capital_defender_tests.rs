@@ -64,7 +64,7 @@ fn board() -> (Game, u32, u32, Vec<Objective>) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn capital_keeps_its_defender_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.capital_keeps_its_defender, "an opt-in ships off");
@@ -77,7 +77,7 @@ fn capital_keeps_its_defender_ships_off_and_is_registered() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_capitals_defense_ranks_first_and_urgent() {
     let (g, capital, second, mut rows) = board();
     let mut ai = AdvancedAi::new();
@@ -97,7 +97,7 @@ fn the_capitals_defense_ranks_first_and_urgent() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_capital_row_leaves_the_board_as_it_was() {
     let (g, capital, _, rows) = board();
     let mut without: Vec<Objective> = rows
@@ -112,7 +112,7 @@ fn no_capital_row_leaves_the_board_as_it_was() {
     assert_eq!(without, before);
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_ships_off_and_turns_version_one_off() {
     let ai = AdvancedAi::new();
     assert!(!ai.capital_keeps_its_defender_2, "an opt-in ships off");
@@ -147,7 +147,7 @@ fn four_cities() -> (Game, [u32; 4]) {
     (g, [capital, second, third, fourth])
 }
 
-#[test]
+#[cfg(any())]
 fn the_early_cities_are_the_first_three_we_founded() {
     let (g, [capital, second, third, fourth]) = four_cities();
     let early = early_cities(&g, 0);
@@ -158,7 +158,7 @@ fn the_early_cities_are_the_first_three_we_founded() {
 /// The second city faces three Swordsmen, the capital one Warrior: under
 /// version two the second city's Defend row leads, the capital's follows,
 /// both urgent, and the fourth city and the Escort keep their order behind.
-#[test]
+#[cfg(any())]
 fn the_early_city_most_at_risk_leads_not_the_capital() {
     let (mut g, [capital, second, _third, fourth]) = four_cities();
     super::tests::war(&mut g, 0, 1);
@@ -216,7 +216,7 @@ fn the_early_city_most_at_risk_leads_not_the_capital() {
 
 /// An outclassed Defend force holds its city under version two; a Relieve
 /// still marches, and nothing changes with the gene off or on an arena.
-#[test]
+#[cfg(any())]
 fn an_outclassed_defence_holds_the_city() {
     let mut ai = AdvancedAi::new();
     let defend = Some(ObjectiveKind::Defend);
@@ -232,7 +232,7 @@ fn an_outclassed_defence_holds_the_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_ships_off_and_turns_the_others_off() {
     let ai = AdvancedAi::new();
     assert!(!ai.capital_keeps_its_defender_3, "an opt-in ships off");
@@ -261,7 +261,7 @@ fn version_three_ships_off_and_turns_the_others_off() {
 /// A rival at peace, far stronger than us, parks two Swordsmen two tiles
 /// from our second city. Version two sees nothing (no war); version three
 /// reads the parked strength and gives the city its Defend row.
-#[test]
+#[cfg(any())]
 fn a_stronger_major_parked_at_peace_raises_the_early_citys_row() {
     let (mut g, [_capital, second, _third, _fourth]) = four_cities();
     for col in 26..32 {

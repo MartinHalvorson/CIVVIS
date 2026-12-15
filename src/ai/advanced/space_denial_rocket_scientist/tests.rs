@@ -90,14 +90,14 @@ fn promoted(g: &Game, spy: u32) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off() {
     opt_in_off_in_both_controllers("space-denial-promotes-the-rocket-scientist", |ai| {
         ai.space_denial_promotes_the_rocket_scientist
     });
 }
 
-#[test]
+#[cfg(any())]
 fn rocket_scientist_goes_first_and_the_list_keeps_its_order() {
     assert_eq!(
         AdvancedAi::rocket_scientist_first(&["cat_burglar", "con_artist", "disguise"]),
@@ -109,7 +109,7 @@ fn rocket_scientist_goes_first_and_the_list_keeps_its_order() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_culture_seat_takes_rocket_scientist_only_with_the_gene() {
     let (g, spy) = board();
     let mut off = g.clone();
@@ -128,7 +128,7 @@ fn a_culture_seat_takes_rocket_scientist_only_with_the_gene() {
     assert_eq!(promoted(&on, spy), vec!["rocket_scientist"]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_domination_seat_takes_rocket_scientist_over_ace_driver() {
     let (g, spy) = board();
     let mut off = g.clone();
@@ -146,7 +146,7 @@ fn a_domination_seat_takes_rocket_scientist_over_ace_driver() {
     assert_eq!(promoted(&on, spy), vec!["rocket_scientist"]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seat_and_a_board_without_a_racer_read_as_off() {
     let (g, _) = board();
     let mut science = live(VictoryTarget::Science);

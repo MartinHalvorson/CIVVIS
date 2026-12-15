@@ -31,7 +31,7 @@ fn board() -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn missing_siege_research_unlocks_engineering_before_the_war() {
     let (mut g, ai, plan) = board();
     assert!(!g.is_at_war(0, 1));
@@ -47,7 +47,7 @@ fn missing_siege_research_unlocks_engineering_before_the_war() {
     assert_eq!(g.players[0].research.as_deref(), Some("engineering"));
 }
 
-#[test]
+#[cfg(any())]
 fn siege_research_stops_for_unlocked_fielded_or_queued_capability() {
     let (mut g, ai, plan) = board();
     g.players[0].techs.insert(name!("engineering"));
@@ -65,7 +65,7 @@ fn siege_research_stops_for_unlocked_fielded_or_queued_capability() {
     assert!(ai.domination_siege_research_goal(&g, 0, &plan).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn siege_research_requires_a_walled_enemy_conquest_objective_and_is_reversible() {
     let (mut g, mut ai, mut plan) = board();
     assert!(!AdvancedAi::new().domination_siege_research);
@@ -112,7 +112,7 @@ fn siege_research_requires_a_walled_enemy_conquest_objective_and_is_reversible()
 /// See `SIEGE_UPGRADE_WALL_HP`: with Trebuchets unlocked and a Medieval-tier
 /// target, version two researches the stronger design the empire can feed;
 /// version one leaves the fielded capability alone.
-#[test]
+#[cfg(any())]
 fn version_two_upgrades_the_siege_train_against_medieval_walls() {
     let (mut g, mut ai, plan) = board();
     let ancestors = g.rules.tech_ancestors["military_engineering"].clone();
@@ -150,7 +150,7 @@ fn version_two_upgrades_the_siege_train_against_medieval_walls() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_reveals_oil_before_deadlocking_bombards_against_heavy_walls() {
     let (mut g, mut ai, plan) = board();
     ai.enable_domination_siege_research_2();

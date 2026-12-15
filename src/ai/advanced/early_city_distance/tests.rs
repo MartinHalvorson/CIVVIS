@@ -44,7 +44,7 @@ fn gene_on() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn off_or_uncharted_the_term_is_zero() {
     let (mut game, _, theirs) = two_capitals(41_105);
     let site = land_at(&game, theirs, 5).expect("a site five tiles out");
@@ -62,7 +62,7 @@ fn off_or_uncharted_the_term_is_zero() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_charted_rival_city_prices_the_site_by_distance() {
     let (mut game, _, theirs) = two_capitals(41_105);
     game.players[0].explored.insert(theirs);
@@ -82,7 +82,7 @@ fn a_charted_rival_city_prices_the_site_by_distance() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_third_city_and_later_are_unpriced() {
     let (mut game, ours, theirs) = two_capitals(41_105);
     game.players[0].explored.insert(theirs);

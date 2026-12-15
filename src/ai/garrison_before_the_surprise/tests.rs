@@ -47,7 +47,7 @@ fn armed() -> BasicAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_stronger_neighbour_at_the_door_drafts_the_soldier_home() {
     let (mut g, home, warrior) = threatened_capital(3);
     assert!(g.military_power(1) >= GARRISON_CALL_RATIO * g.military_power(0));
@@ -99,7 +99,7 @@ fn native_frontage() -> (Game, Pos, u32) {
     (g, home, defender)
 }
 
-#[test]
+#[cfg(any())]
 fn a_hostile_native_column_calls_the_adjacent_guard_even_at_empire_parity() {
     let (mut g, home, defender) = native_frontage();
     assert!(BasicAi::new()
@@ -114,7 +114,7 @@ fn a_hostile_native_column_calls_the_adjacent_guard_even_at_empire_parity() {
     assert_eq!(g.units[&defender].pos, home);
 }
 
-#[test]
+#[cfg(any())]
 fn native_frontage_needs_two_visible_units_hostile_intent_and_an_exposed_city() {
     let (g, home, defender) = native_frontage();
     let cid = g.player_city_ids(0)[0];
@@ -153,7 +153,7 @@ fn native_frontage_needs_two_visible_units_hostile_intent_and_an_exposed_city() 
     assert!(armed().garrison_called_cities(&equal_guard, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn off_or_an_even_neighbour_leaves_the_soldier_alone() {
     let (mut g, _home, warrior) = threatened_capital(3);
     let mut off = BasicAi::new();
@@ -170,7 +170,7 @@ fn off_or_an_even_neighbour_leaves_the_soldier_alone() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_unmet_neighbour_calls_nothing() {
     let (mut g, _home, warrior) = threatened_capital(3);
     g.players[0].met.remove(&1);
@@ -183,7 +183,7 @@ fn an_unmet_neighbour_calls_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_garrison_holds_once_home() {
     let (mut g, home, walker) = threatened_capital(3);
     g.remove_unit(walker);

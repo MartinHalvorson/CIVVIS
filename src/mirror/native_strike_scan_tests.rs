@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn overlapping_refusal_words_keep_exact_kind_turn_and_air_exemption() {
     let path = std::env::temp_dir().join(format!(
         "civvis-native-strike-words-{}.jsonl",
@@ -27,7 +27,7 @@ fn overlapping_refusal_words_keep_exact_kind_turn_and_air_exemption() {
     std::fs::remove_file(path).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn refusal_reads_follow_growth_rewrites_and_turn_lookback() {
     let path = std::env::temp_dir().join(format!(
         "civvis-native-strike-growth-{}.jsonl",

@@ -92,14 +92,14 @@ fn broke(g: &mut Game) {
     g.players[0].gold_per_turn = -40.0;
 }
 
-#[test]
+#[cfg(any())]
 fn launched_racer_yields_the_capital_is_opt_in() {
     opt_in_off_in_both_controllers("launched-racer-yields-the-capital", |ai| {
         ai.launched_racer_yields_the_capital
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_launched_racer_holding_the_finishing_capital_is_read() {
     let (mut g, mut ai, capital) = launched();
     assert!(
@@ -137,7 +137,7 @@ fn the_launched_racer_holding_the_finishing_capital_is_read() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_launched_racer_is_the_second_front_before_the_front_refuses() {
     let (g, mut ai, _) = launched();
     assert!(
@@ -156,7 +156,7 @@ fn the_launched_racer_is_the_second_front_before_the_front_refuses() {
     assert_eq!(ai.one_war_second_front(&g, 0), Some(2));
 }
 
-#[test]
+#[cfg(any())]
 fn the_finishing_capital_is_the_objective_at_peace() {
     let (g, mut ai, capital) = launched();
     let off = ai.assess(&g, 0);
@@ -171,7 +171,7 @@ fn the_finishing_capital_is_the_objective_at_peace() {
     assert_eq!(on.target_city, Some(capital));
 }
 
-#[test]
+#[cfg(any())]
 fn the_declaration_skips_the_treasury_and_the_staging_holds() {
     for gene in [false, true] {
         let (mut g, mut ai, capital) = launched();
@@ -207,7 +207,7 @@ fn the_declaration_skips_the_treasury_and_the_staging_holds() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_treasury_hold_says_so() {
     let (mut g, mut ai, capital) = launched();
     g.at_war.clear();

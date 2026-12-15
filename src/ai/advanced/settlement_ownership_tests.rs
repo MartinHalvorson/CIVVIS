@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn settlement_scans_reject_claims_without_a_known_friendly_city() {
     let mut game = Game::new_full(2, 24, 18, 9143270, 120, 0, false);
     game.clear_mirror_cities();

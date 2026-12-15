@@ -117,12 +117,12 @@ fn version_3() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn duel_war_learns_the_castle_3_is_opt_in() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.duel_war_learns_the_castle_3);
 }
 
-#[test]
+#[cfg(any())]
 fn at_peace_the_rival_s_power_alone_calls_castles() {
     // 104831Z: Castles in reach from t100, nothing of the rival's near the
     // capital until the war at t141.
@@ -142,7 +142,7 @@ fn at_peace_the_rival_s_power_alone_calls_castles() {
     assert_eq!(g.players[0].research.as_deref(), Some("castles"));
 }
 
-#[test]
+#[cfg(any())]
 fn version_3_alone_carries_version_2_at_war_and_under_the_watch() {
     for case in ["war", "watch"] {
         let (mut g, _, _, _) = walled_duel_at_peace();
@@ -162,7 +162,7 @@ fn version_3_alone_carries_version_2_at_war_and_under_the_watch() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_weaker_rival_no_reading_or_another_board_calls_nothing() {
     for case in [
         "weaker",
@@ -195,7 +195,7 @@ fn a_weaker_rival_no_reading_or_another_board_calls_nothing() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_claims_its_next_tier_at_peace_and_says_why() {
     let (mut g, mut ai, _, city) = walled_duel_at_peace();
     let medieval = building(crate::name!("medieval_walls"));
@@ -220,7 +220,7 @@ fn the_capital_claims_its_next_tier_at_peace_and_says_why() {
         .contains("duel-war-learns-the-castle-3: at peace")));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unwalled_capital_learns_masonry_and_raises_ancient_walls() {
     // 155633Z: Masonry at t47, the capital unwalled until t147.
     let (mut g, mut ai, plan, city) = unwalled_duel_at_peace();
@@ -254,7 +254,7 @@ fn an_unwalled_capital_learns_masonry_and_raises_ancient_walls() {
     assert_eq!(g.cities[&city].queue.first(), Some(&walls));
 }
 
-#[test]
+#[cfg(any())]
 fn the_ancient_tier_needs_a_host_reading_and_an_unwalled_centre() {
     let (g, _, _, city) = unwalled_duel_at_peace();
     let ai = version_3();

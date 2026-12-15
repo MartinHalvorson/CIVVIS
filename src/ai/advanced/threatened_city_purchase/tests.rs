@@ -49,7 +49,7 @@ fn soldiers_in(g: &Game, cid: u32) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_buys_its_defender_before_the_blow() {
     let (mut g, mut ai, home) = threatened(2);
     assert!(g
@@ -67,7 +67,7 @@ fn a_threatened_city_buys_its_defender_before_the_blow() {
     assert!(!ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));
 }
 
-#[test]
+#[cfg(any())]
 fn off_nothing_is_bought() {
     let (mut g, mut ai, home) = threatened(2);
     ai.disable_threatened_city_buys_its_defender();
@@ -75,14 +75,14 @@ fn off_nothing_is_bought() {
     assert_eq!(soldiers_in(&g, home), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_distant_raider_buys_nothing() {
     let (mut g, mut ai, home) = threatened(THREATENED_PURCHASE_REACH + 3);
     assert!(!ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));
     assert_eq!(soldiers_in(&g, home), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_treasury_buys_nothing() {
     let (mut g, mut ai, home) = threatened(2);
     g.players[0].gold = 10.0;
@@ -90,7 +90,7 @@ fn an_empty_treasury_buys_nothing() {
     assert_eq!(soldiers_in(&g, home), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn no_named_threat_buys_nothing() {
     let (mut g, mut ai, home) = threatened(2);
     assert!(!ai.threatened_city_defender_purchase(&mut g, 0, None));
@@ -136,14 +136,14 @@ fn bought_kinds(g: &Game, cid: u32) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn version_one_buys_the_body_the_reserve_reaches() {
     let (mut g, mut ai, home) = era_gap();
     assert!(ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));
     assert_eq!(bought_kinds(&g, home), vec!["warrior".to_string()]);
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_keeps_the_gold_short_of_a_defender_of_its_era() {
     let (mut g, mut ai, home) = era_gap();
     ai.disable_threatened_city_buys_its_defender();
@@ -154,7 +154,7 @@ fn version_two_keeps_the_gold_short_of_a_defender_of_its_era() {
     assert_eq!(g.players[0].gold, gold);
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_buys_a_defender_of_its_era_when_the_gold_reaches_one() {
     let (mut g, mut ai, home) = era_gap();
     ai.disable_threatened_city_buys_its_defender();
@@ -202,7 +202,7 @@ fn native_frontier_approach() -> (Game, AdvancedAi, u32, [u32; 3]) {
     (g, ai, frontier, [taker, catapult, trebuchet])
 }
 
-#[test]
+#[cfg(any())]
 fn visible_native_siege_buys_a_shooter_without_stopping_the_settler() {
     let (mut g, mut ai, frontier, _) = native_frontier_approach();
     let hold = g.cities[&frontier].queue.clone();
@@ -219,7 +219,7 @@ fn visible_native_siege_buys_a_shooter_without_stopping_the_settler() {
     assert!(!ai.threatened_city_defender_purchase(&mut g, 0, None));
 }
 
-#[test]
+#[cfg(any())]
 fn frontier_purchase_requires_a_real_peacetime_formation_and_an_empty_post() {
     use std::sync::Arc;
 

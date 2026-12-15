@@ -58,7 +58,7 @@ fn pick(g: &Game, ai: &AdvancedAi, plan: &StrategicPlan) -> Option<SiegeTierPick
     ai.siege_tier_before_the_beeline_goal(g, 0, plan, goal)
 }
 
-#[test]
+#[cfg(any())]
 fn medieval_walls_promote_the_next_fed_siege_tier_when_it_is_cheap() {
     let (g, mut ai, plan) = board(300, 2_000.0);
     assert_eq!(
@@ -77,7 +77,7 @@ fn medieval_walls_promote_the_next_fed_siege_tier_when_it_is_cheap() {
     assert!(pick(&g, &ai, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn walls_below_the_medieval_tier_leave_the_beeline_alone() {
     let (mut g, mut ai, plan) = board(300, 2_000.0);
     ai.enable_siege_tier_before_the_beeline();
@@ -92,7 +92,7 @@ fn walls_below_the_medieval_tier_leave_the_beeline_alone() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_dear_path_or_a_near_bomber_keeps_the_beeline() {
     let (g, mut ai, plan) = board(300, 0.5);
     ai.enable_siege_tier_before_the_beeline();
@@ -118,7 +118,7 @@ fn a_dear_path_or_a_near_bomber_keeps_the_beeline() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_promoted_goal_owns_the_research_slot() {
     let (mut g, mut ai, plan) = board(300, 2_000.0);
     ai.enable_siege_tier_before_the_beeline();

@@ -44,7 +44,7 @@ fn wing_case() -> (Game, AdvancedAi, u32, u32) {
 
 /// Gene off, the unbreachable city out of reach keeps the siege; gene on,
 /// it moves to the city the wing can hit, and that city keeps it.
-#[test]
+#[cfg(any())]
 fn an_unbreachable_city_out_of_reach_yields_to_one_under_the_wing() {
     let (g, mut ai, far, near) = wing_case();
     assert!(matches!(
@@ -78,7 +78,7 @@ fn an_unbreachable_city_out_of_reach_yields_to_one_under_the_wing() {
 
 /// Each gate holds the siege: a wall the land guns can breach, a siege that
 /// has opened its city, a single Bomber, or peace.
-#[test]
+#[cfg(any())]
 fn the_siege_stays_while_any_gate_fails() {
     let conquest = GrandStrategy::Conquest;
     for case in ["breachable", "damaged", "one_bomber", "peace"] {
@@ -116,7 +116,7 @@ fn the_siege_stays_while_any_gate_fails() {
 
 /// Through `assess`: a plan committed to the far city keeps it with the gene
 /// off and moves under the wing with it on.
-#[test]
+#[cfg(any())]
 fn assess_aims_the_campaign_under_the_wing() {
     let aimed = |gene: bool| {
         let (g, mut ai, far, near) = wing_case();

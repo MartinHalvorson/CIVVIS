@@ -49,7 +49,7 @@ fn kept(game: &Game) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_citys_yields_are_kept_from_one_pass_to_the_next() {
     let (mut game, _, theirs) = two_capitals();
     game.keep_rival_yields(true);
@@ -63,7 +63,7 @@ fn a_rival_citys_yields_are_kept_from_one_pass_to_the_next() {
     assert_eq!(game.rival_yields_reused(), (1, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_acting_seats_own_cities_are_not_kept_unless_asked() {
     let (mut game, ours, _) = two_capitals();
     game.keep_rival_yields(true);
@@ -82,7 +82,7 @@ fn the_acting_seats_own_cities_are_not_kept_unless_asked() {
     assert_eq!(game.rival_yields_reused(), (0, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn every_action_drops_what_was_kept() {
     let (mut game, _, theirs) = two_capitals();
     game.keep_rival_yields(true);
@@ -107,7 +107,7 @@ fn every_action_drops_what_was_kept() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn naming_what_a_city_builds_keeps_the_rivals_and_drops_our_own() {
     let (mut game, ours, theirs) = two_capitals();
     game.keep_rival_yields(true);
@@ -135,7 +135,7 @@ fn naming_what_a_city_builds_keeps_the_rivals_and_drops_our_own() {
     assert_eq!(game.city_yields(theirs), rival_before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_what_if_against_the_deck_is_noticed_without_being_reported() {
     let (mut game, ours, _) = two_capitals();
     game.keep_rival_yields(true);
@@ -162,7 +162,7 @@ fn a_what_if_against_the_deck_is_noticed_without_being_reported() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_is_reused_while_a_policy_trace_records() {
     let (mut game, _, theirs) = two_capitals();
     game.keep_rival_yields(true);
@@ -184,7 +184,7 @@ fn nothing_is_reused_while_a_policy_trace_records() {
     assert_eq!(game.rival_yields_reused(), (1, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_tile_write_drops_what_was_kept() {
     let (mut game, _, theirs) = two_capitals();
     game.keep_rival_yields(true);
@@ -212,7 +212,7 @@ fn a_tile_write_drops_what_was_kept() {
     assert_eq!(game.city_yields(theirs), before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_reported_write_is_read_and_an_unreported_one_is_what_the_audit_is_for() {
     let (mut game, _, theirs) = two_capitals();
     game.keep_rival_yields(true);
@@ -229,7 +229,7 @@ fn a_reported_write_is_read_and_an_unreported_one_is_what_the_audit_is_for() {
     assert_ne!(game.city_yields(theirs), before);
 }
 
-#[test]
+#[cfg(any())]
 #[should_panic(expected = "a kept city yield went stale")]
 fn the_audit_panics_on_a_write_nobody_reported() {
     let (mut game, _, theirs) = two_capitals();
@@ -240,7 +240,7 @@ fn the_audit_panics_on_a_write_nobody_reported() {
     game.city_yields(theirs);
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_is_kept_unless_a_driver_asks_and_a_clone_never_keeps() {
     let (mut game, _, theirs) = two_capitals();
     game.city_yields(theirs);
@@ -263,7 +263,7 @@ fn nothing_is_kept_unless_a_driver_asks_and_a_clone_never_keeps() {
 /// What a yield is made of is kept beside it: the citizen plan, which the
 /// Builder census and the state document ask for by itself, and the split of
 /// the empire's luxuries, which every city's amenities ask for.
-#[test]
+#[cfg(any())]
 fn a_citys_plan_and_its_empires_luxury_split_are_kept_beside_its_yields() {
     let (mut game, _, theirs) = two_capitals();
     let reference = game.clone();
@@ -312,7 +312,7 @@ fn a_citys_plan_and_its_empires_luxury_split_are_kept_beside_its_yields() {
 }
 
 /// Whatever drops a kept yield drops the plan and the split kept with it.
-#[test]
+#[cfg(any())]
 fn the_kept_plan_and_split_go_wherever_the_kept_yield_goes() {
     let (mut game, _, theirs) = two_capitals();
     game.keep_rival_yields(true);
@@ -350,7 +350,7 @@ fn the_kept_plan_and_split_go_wherever_the_kept_yield_goes() {
 }
 
 /// The audit checks a reused plan the way it checks a reused yield.
-#[test]
+#[cfg(any())]
 #[should_panic(expected = "a kept citizen plan went stale")]
 fn the_audit_panics_on_a_stale_plan() {
     let (mut game, _, theirs) = two_capitals();

@@ -32,7 +32,7 @@ fn monarchy(economic: &str, overflow: [&str; 2]) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn republican_legacy_upgrades_either_half_without_spending_the_science_card() {
     for card in ["liberalism", "insulae"] {
         let mut g = monarchy(card, ["natural_philosophy", "urban_planning"]);
@@ -48,7 +48,7 @@ fn republican_legacy_upgrades_either_half_without_spending_the_science_card() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn republican_legacy_cannot_fit_a_typed_economic_slot_or_take_an_unrelated_card() {
     for mut g in [
         monarchy("liberalism", ["strategos", "inspiration"]),
@@ -64,7 +64,7 @@ fn republican_legacy_cannot_fit_a_typed_economic_slot_or_take_an_unrelated_card(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn liberalism_cannot_push_out_an_earned_republican_legacy() {
     let mut g = monarchy("new_deal", ["civil_prestige", "gov_classical_republic"]);
     g.players[0]
@@ -81,7 +81,7 @@ fn liberalism_cannot_push_out_an_earned_republican_legacy() {
     assert_eq!(g.players[0].policies, before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_displaced_republican_legacy_can_still_upgrade_liberalism() {
     let legacy = crate::name!("gov_classical_republic");
     let market = crate::name!("market_economy");

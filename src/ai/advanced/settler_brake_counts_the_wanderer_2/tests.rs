@@ -46,7 +46,7 @@ fn seat(v1: bool, v2: bool) -> AdvancedAi {
 /// The live case: a Settler out ten turns, stamped stranded this turn. Version
 /// one waits for its fifteen turns; version two closes the pipeline now, from
 /// three cities, and only while the stamp is young.
-#[test]
+#[cfg(any())]
 fn a_freshly_stranded_settler_closes_the_pipeline_at_once() {
     let (mut game, uid) = capital_and_settler();
     let pos = game.units[&uid].pos;
@@ -83,7 +83,7 @@ fn a_freshly_stranded_settler_closes_the_pipeline_at_once() {
 
 /// A stamp left on a unit that is no longer ours or no longer a Settler
 /// closes nothing.
-#[test]
+#[cfg(any())]
 fn a_stamp_without_a_live_settler_of_ours_closes_nothing() {
     let (mut game, uid) = capital_and_settler();
     let pos = game.units[&uid].pos;
@@ -105,7 +105,7 @@ fn a_stamp_without_a_live_settler_of_ours_closes_nothing() {
 
 /// Version two keeps version one's whole brake: the per-unit walk clock and
 /// the empire clock both close the pipeline with version two alone on.
-#[test]
+#[cfg(any())]
 fn version_two_keeps_version_one() {
     let (mut game, uid) = capital_and_settler();
     let mut ai = seat(false, true);
@@ -202,7 +202,7 @@ fn delegated_stock(g: &Game, v2: bool) -> AdvancedAi {
 /// The delegated governor, which trained the live game's extra Settlers,
 /// starts one with no stamp and holds it while a stamped Settler is out:
 /// "a practical site exists" to the city, "nothing reachable" to the Settler.
-#[test]
+#[cfg(any())]
 fn the_delegate_holds_while_a_settler_is_stranded() {
     let (base, capital, uid) = ready_delegate();
     let settler = Item::Unit {

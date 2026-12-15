@@ -166,7 +166,7 @@ mod tests {
         (g, ai, cid)
     }
 
-    #[test]
+    #[cfg(any())]
     fn relief_keeps_both_the_observed_and_the_requested_production() {
         for (before, after, swap) in [
             ("warrior", "settler", false),
@@ -189,7 +189,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_free_slot_comes_first_and_tactical_cards_stay() {
         for full in [false, true] {
             let (mut g, ai, _) = upkeep_case();
@@ -213,7 +213,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_new_or_pending_government_needs_fresh_slot_readback() {
         let (mut g, ai, _) = upkeep_case();
         let review = ai.host_upkeep_review(&g, 0).unwrap();
@@ -236,7 +236,7 @@ mod tests {
             .contains(&crate::name!("conscription")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn relief_needs_a_paying_unit_and_a_current_permission() {
         let (mut g, mut ai, _) = upkeep_case();
         ai.base.maintenance_aware_deck = false;

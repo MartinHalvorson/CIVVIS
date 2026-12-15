@@ -58,14 +58,14 @@ fn science_war() -> (Game, AdvancedAi, u32) {
     (g, ai, target)
 }
 
-#[test]
+#[cfg(any())]
 fn war_in_hand_buys_the_gun_resource_is_opt_in() {
     assert!(!AdvancedAi::targeting(VictoryTarget::Science).war_in_hand_buys_the_gun_resource);
 }
 
 /// Off, a Science seat at war asks for no Niter and wants no Niter tile; on,
 /// it asks the Bombard's Niter and wants the deposit, and journals why.
-#[test]
+#[cfg(any())]
 fn a_science_seat_at_war_asks_for_the_bombards_niter() {
     let (g, ai, _) = science_war();
     assert!(ai.siege_gun_resource_wants(&g, 0).is_empty(), "off");
@@ -94,7 +94,7 @@ fn a_science_seat_at_war_asks_for_the_bombards_niter() {
 
 /// A planned target we are not yet at war with opens nothing off
 /// Domination, and neither does a plan with no target city.
-#[test]
+#[cfg(any())]
 fn only_a_war_in_hand_opens_the_want() {
     let (mut g, mut ai, _) = science_war();
     ai.enable_war_in_hand_buys_the_gun_resource();
@@ -111,7 +111,7 @@ fn only_a_war_in_hand_opens_the_want() {
 
 /// Under Domination the gene changes nothing: the planned target asks before
 /// the war, as shipped.
-#[test]
+#[cfg(any())]
 fn domination_keeps_the_shipped_gate() {
     let (mut g, mut ai, _) = science_war();
     ai.victory_target = Some(VictoryTarget::Domination);

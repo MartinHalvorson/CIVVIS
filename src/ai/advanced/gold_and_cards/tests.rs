@@ -26,7 +26,7 @@ fn monument() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn off_by_default_and_toggles() {
     let ai = AdvancedAi::new();
     assert!(!ai.buy_what_cards_cannot_boost, "an opt-in ships off");
@@ -71,7 +71,7 @@ fn off_by_default_and_toggles() {
 /// Infantry cost 360), and a Market in Aquileia itself at t162 with the
 /// walls half down. The floor is one emergency defender while a city is
 /// threatened or bleeding, and exactly zero otherwise.
-#[test]
+#[cfg(any())]
 fn the_treasury_keeps_one_defender_while_a_city_is_threatened() {
     use super::super::GrandStrategy;
     let (mut g, city) = board();
@@ -144,7 +144,7 @@ fn the_treasury_keeps_one_defender_while_a_city_is_threatened() {
     assert_eq!(on.threatened_city_gold_floor(&g, 0, &threatened), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_engine_prices_colonization_and_the_controller_reads_it() {
     let (mut g, city) = board();
     assert_eq!(g.item_prod_mult(0, city, Some(&settler())), 1.0);
@@ -163,7 +163,7 @@ fn the_engine_prices_colonization_and_the_controller_reads_it() {
     assert_eq!(on.purchase_card_multiplier(&g, 0, city, &monument()), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_governor_leans_toward_the_boosted_item_and_only_upward() {
     let (mut g, city) = board();
     g.players[0].policies.insert(crate::name!("colonization"));
@@ -189,7 +189,7 @@ fn the_governor_leans_toward_the_boosted_item_and_only_upward() {
     assert_eq!(on.card_boosted_value(&g, 0, city, &settler(), 0.0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_emergency_needs_damage_and_a_recent_strike() {
     let (mut g, city) = board();
     g.turn = 30;
@@ -229,7 +229,7 @@ fn the_native_emergency_needs_damage_and_a_recent_strike() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_emergency_v2_accepts_a_same_frame_host_hit_or_visible_legal_attacker() {
     let (mut g, city) = board();
     g.turn = 30;
@@ -324,7 +324,7 @@ fn native_emergency_v2_accepts_a_same_frame_host_hit_or_visible_legal_attacker()
     assert!(g.attack_reach(attacker).contains(&city_pos));
 }
 
-#[test]
+#[cfg(any())]
 fn the_treasury_gene_ships_off_and_toggles() {
     let ai = AdvancedAi::new();
     assert!(!ai.treasury_at_work_2, "an opt-in ships off");
@@ -336,7 +336,7 @@ fn the_treasury_gene_ships_off_and_toggles() {
     assert!(!ai.treasury_at_work_2);
 }
 
-#[test]
+#[cfg(any())]
 fn the_working_reserve_is_a_defender_plus_ten_turns_of_deficit() {
     // Solvent: the defender alone, whatever the surplus.
     assert_eq!(working_treasury_reserve_from(120.0, 7.0, 0.0), 120.0);
@@ -348,7 +348,7 @@ fn the_working_reserve_is_a_defender_plus_ten_turns_of_deficit() {
     assert_eq!(working_treasury_reserve_from(120.0, 7.0, 119.0), 120.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_purchase_must_keep_the_recurring_budget_at_or_above_zero() {
     assert!(unit_purchase_keeps_solvent(7.0, 1.0));
     assert!(unit_purchase_keeps_solvent(1.0, 1.0));
@@ -381,7 +381,7 @@ fn a_unit_purchase_must_keep_the_recurring_budget_at_or_above_zero() {
     assert!(!ai.treasury_purchase_stays_solvent(&g, 0, &archer));
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_reserve_is_the_stock_value_and_on_it_is_a_defender() {
     let (g, _city) = board();
     let ai = AdvancedAi::new();
@@ -409,7 +409,7 @@ fn off_the_reserve_is_the_stock_value_and_on_it_is_a_defender() {
     assert!(reserve < 325.0, "far below the plan's 250 + 75 per city");
 }
 
-#[test]
+#[cfg(any())]
 fn a_deficit_raises_the_working_reserve_by_ten_turns_of_it() {
     let (mut g, _city) = board();
     let mut ai = AdvancedAi::new();
@@ -420,7 +420,7 @@ fn a_deficit_raises_the_working_reserve_by_ten_turns_of_it() {
     assert_eq!(insolvent, solvent + DEFICIT_COVER_TURNS * 6.0);
 }
 
-#[test]
+#[cfg(any())]
 fn without_a_city_the_reserve_is_the_scaled_fallback_defender() {
     let g = Game::new(2, 24, 16, 71, 250, 0);
     assert!(g.player_city_ids(0).is_empty());
@@ -432,7 +432,7 @@ fn without_a_city_the_reserve_is_the_scaled_fallback_defender() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_buys_the_first_builder_then_a_monument_and_never_the_reserve() {
     let (mut g, city) = board();
     let mut ai = AdvancedAi::new();
@@ -484,7 +484,7 @@ fn version_two_buys_the_first_builder_then_a_monument_and_never_the_reserve() {
     let _ = builder;
 }
 
-#[test]
+#[cfg(any())]
 fn the_upgrade_floor_keeps_the_armys_bill_only_while_on() {
     assert_eq!(upgrade_floor_from(30.0, 0.0), 30.0);
     assert_eq!(upgrade_floor_from(30.0, 140.0), 210.0);

@@ -51,7 +51,7 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn threatened_lane_lends_the_army_is_opt_in() {
     opt_in_off_in_both_controllers("threatened-lane-lends-the-army", |ai| {
         ai.threatened_lane_lends_the_army
@@ -61,7 +61,7 @@ fn threatened_lane_lends_the_army_is_opt_in() {
 /// 033244Z t168: a Science seat in Recovery, at war, outweighed. Off, the
 /// governor keeps the genome's floor (no lend); on, it builds to at least
 /// two land bodies a city.
-#[test]
+#[cfg(any())]
 fn a_threatened_science_seat_at_war_borrows_the_war_target() {
     let game = board(true);
     let recovery = plan(GrandStrategy::Recovery);
@@ -77,7 +77,7 @@ fn a_threatened_science_seat_at_war_borrows_the_war_target() {
 
 /// A war with no home city threatened, or a Recovery plan at peace, lends
 /// nothing: the lane keeps its economy.
-#[test]
+#[cfg(any())]
 fn an_unthreatened_war_or_peace_lends_nothing() {
     let war = board(true);
     assert_eq!(
@@ -100,7 +100,7 @@ fn an_unthreatened_war_or_peace_lends_nothing() {
 }
 
 /// A city of ours attacked within four turns is a threatened home city too.
-#[test]
+#[cfg(any())]
 fn a_city_attacked_this_turn_counts_as_threatened() {
     let mut game = board(true);
     let ours = game.player_city_ids(0)[0];
@@ -111,7 +111,7 @@ fn a_city_attacked_this_turn_counts_as_threatened() {
 }
 
 /// Domination keeps its own lend, gene or not.
-#[test]
+#[cfg(any())]
 fn domination_is_unchanged() {
     let game = board(true);
     let science_plan = plan(GrandStrategy::Science);

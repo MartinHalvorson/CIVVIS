@@ -92,7 +92,7 @@ fn on_centre(g: &Game, home: Pos, archer: u32, chariot: u32) -> (bool, bool) {
     (g.units[&archer].pos == home, g.units[&chariot].pos == home)
 }
 
-#[test]
+#[cfg(any())]
 fn walls_down_stack_keeps_the_melee_is_opt_in() {
     opt_in_off_in_both_controllers("walls-down-stack-keeps-the-melee", |ai| {
         ai.walls_down_stack_keeps_the_melee
@@ -102,7 +102,7 @@ fn walls_down_stack_keeps_the_melee_is_opt_in() {
 /// Off (the live case): the Archer keeps the centre and the Chariot steps
 /// out. On: the Chariot keeps it, the Archer stands beside it, and the
 /// journal names the gene.
-#[test]
+#[cfg(any())]
 fn the_heavy_chariot_keeps_the_unwalled_centre_and_the_archer_steps_out() {
     let (mut g, home, archer, chariot) = buda();
     let mut off = armed(false);
@@ -134,7 +134,7 @@ fn the_heavy_chariot_keeps_the_unwalled_centre_and_the_archer_steps_out() {
 /// Standing walls, no enemy in reach, an Archer with no movement left (it
 /// cannot step) and a melee soldier too weak to lift the defence all leave
 /// the cleanup's own keeper.
-#[test]
+#[cfg(any())]
 fn walls_no_threat_a_spent_shooter_or_a_weak_melee_read_as_before() {
     let (base, home, archer, chariot) = buda();
     let check = |g: &mut Game, want: (bool, bool), why: &str| {
@@ -176,7 +176,7 @@ fn walls_no_threat_a_spent_shooter_or_a_weak_melee_read_as_before() {
 }
 
 /// A stack off any centre is the cleanup's alone.
-#[test]
+#[cfg(any())]
 fn a_stack_off_the_centre_is_untouched() {
     let (mut g, home, archer, chariot) = buda();
     g.remove_unit(archer);

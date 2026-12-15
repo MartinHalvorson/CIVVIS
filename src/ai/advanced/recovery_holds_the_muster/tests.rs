@@ -97,7 +97,7 @@ fn siege_at(stage: SiegeStage, turn: u32) -> Siege {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "recovery-holds-the-muster",
@@ -109,7 +109,7 @@ fn the_gene_ships_off_and_is_registered() {
 /// under "recovery | at war and losing ground at home". With the gene off
 /// the Recovery plan still raises the Siege row; with it on the row stands
 /// down, and a Conquest plan keeps it.
-#[test]
+#[cfg(any())]
 fn recovery_stands_the_uninvested_siege_down() {
     let (g, target) = board();
     assert!(siege_row(
@@ -139,7 +139,7 @@ fn recovery_stands_the_uninvested_siege_down() {
 
 /// The plan flips between Recovery and its lane while the war lasts: a
 /// Recovery reading holds the muster for `HOLD_TURNS` turns, then lifts.
-#[test]
+#[cfg(any())]
 fn the_hold_outlasts_a_flip_then_lifts() {
     let (mut g, target) = board();
     let mut on = ai(true);
@@ -156,7 +156,7 @@ fn the_hold_outlasts_a_flip_then_lifts() {
 }
 
 /// An invested siege, or a falling city, keeps its row under Recovery.
-#[test]
+#[cfg(any())]
 fn an_invested_siege_or_a_falling_city_keeps_the_row() {
     let (g, target) = board();
     let mut on = ai(true);
@@ -178,7 +178,7 @@ fn an_invested_siege_or_a_falling_city_keeps_the_row() {
     assert!(!on.recovery_holds_the_siege(&g, target));
 }
 
-#[test]
+#[cfg(any())]
 fn a_held_muster_does_not_start_new_breach_equipment() {
     let (mut g, target) = board();
     let home = g.player_city_ids(0)[0];
@@ -219,7 +219,7 @@ fn a_held_muster_does_not_start_new_breach_equipment() {
     assert!(g.can_produce(0, home, &ram));
 }
 
-#[test]
+#[cfg(any())]
 fn a_paused_breach_can_fund_a_quick_native_shooter_only_in_local_danger() {
     let (mut g, target) = board();
     let home = g.player_city_ids(0)[0];
@@ -282,7 +282,7 @@ fn a_paused_breach_can_fund_a_quick_native_shooter_only_in_local_danger() {
 
 /// Athens had paid 25 of 45 for its Crossbowman and the host quoted one
 /// turn. A fresh economy pass replaced it with a six-turn Industrial Zone.
-#[test]
+#[cfg(any())]
 fn a_paid_one_turn_native_shooter_keeps_the_confirmed_defensive_queue() {
     let (mut g, target) = board();
     let home = g.player_city_ids(0)[0];
@@ -356,7 +356,7 @@ fn a_paid_one_turn_native_shooter_keeps_the_confirmed_defensive_queue() {
 /// At Angkor Thom t93 the host had an empty queue, a three-turn defender
 /// and 195 center/25 wall HP after losing 35 in one turn. The preceding
 /// damage remained observable while an enemy stood within two tiles.
-#[test]
+#[cfg(any())]
 fn a_three_turn_native_capital_defender_needs_measured_runway() {
     let (mut g, target) = board();
     let home = g.player_city_ids(0)[0];

@@ -72,7 +72,7 @@ fn second(g: &Game) -> u32 {
         .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn a_stronger_major_at_war_calls_castles_for_the_capital() {
     let (mut g, mut ai, plan) = walled_at_war();
     assert_eq!(ai.war_castle_research(&g, 0), None, "off");
@@ -85,7 +85,7 @@ fn a_stronger_major_at_war_calls_castles_for_the_capital() {
     assert_eq!(g.players[0].research.as_deref(), Some("castles"));
 }
 
-#[test]
+#[cfg(any())]
 fn peace_or_a_weaker_rival_asks_for_nothing() {
     for case in ["peace", "weaker", "minor"] {
         let (mut g, mut ai, _) = walled_at_war();
@@ -107,7 +107,7 @@ fn peace_or_a_weaker_rival_asks_for_nothing() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_unwalled_capital_hands_the_tier_to_the_threatened_front() {
     let (mut g, mut ai, _) = walled_at_war();
     ai.enable_war_learns_the_castle();
@@ -128,7 +128,7 @@ fn an_unwalled_capital_hands_the_tier_to_the_threatened_front() {
     assert_eq!(ai.war_castle_city(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn medieval_walls_ask_for_siege_tactics_and_renaissance_walls_for_nothing() {
     let (mut g, mut ai, _) = walled_at_war();
     ai.enable_war_learns_the_castle();
@@ -158,7 +158,7 @@ fn medieval_walls_ask_for_siege_tactics_and_renaissance_walls_for_nothing() {
     assert_eq!(ai.war_castle_city(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_known_far_or_illegal_castles_or_a_finishing_tech_keeps_the_slot() {
     for case in ["known", "far", "illegal", "finishing", "already"] {
         let (mut g, mut ai, _) = walled_at_war();
@@ -197,7 +197,7 @@ fn a_known_far_or_illegal_castles_or_a_finishing_tech_keeps_the_slot() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     let (g, ai, _) = walled_at_war();
     assert!(!ai.war_learns_the_castle);

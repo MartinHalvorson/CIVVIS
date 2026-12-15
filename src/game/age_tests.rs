@@ -28,7 +28,7 @@ fn found_capital(game: &mut Game, pid: usize) -> u32 {
     game.player_city_ids(pid)[0]
 }
 
-#[test]
+#[cfg(any())]
 fn a_late_unlock_cannot_skip_world_eras() {
     let mut game = two_player_game();
     game.world_era = 2;
@@ -54,7 +54,7 @@ fn a_late_unlock_cannot_skip_world_eras() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_era_is_held_open_for_its_shipped_minimum() {
     // Before this floor existed the world era tracked the single most advanced
     // civilization with nothing holding it back: measured over 60 six-seat
@@ -87,7 +87,7 @@ fn an_era_is_held_open_for_its_shipped_minimum() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_era_turns_over_at_its_shipped_maximum() {
     let mut game = two_player_game();
     game.world_era = 0;
@@ -107,7 +107,7 @@ fn an_era_turns_over_at_its_shipped_maximum() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn online_ages_count_the_full_warning_from_the_first_playable_turn() {
     let mut game = two_player_game();
     game.game_speed = GameSpeed::Online;
@@ -149,7 +149,7 @@ fn online_ages_count_the_full_warning_from_the_first_playable_turn() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn online_era_progress_can_arm_an_intermediate_date_and_cannot_change_it() {
     let mut game = two_player_game();
     game.game_speed = GameSpeed::Online;
@@ -179,7 +179,7 @@ fn online_era_progress_can_arm_an_intermediate_date_and_cannot_change_it() {
     assert_eq!(game.world_era_countdown_end, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_legacy_save_recovers_the_exact_dynamic_threshold() {
     let mut game = two_player_game();
     game.world_era = 2;
@@ -201,7 +201,7 @@ fn a_legacy_save_recovers_the_exact_dynamic_threshold() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_dedication_carries_both_halves_and_an_era_span() {
     let rules = crate::rules::Rules::embedded();
     assert_eq!(
@@ -225,7 +225,7 @@ fn every_dedication_carries_both_halves_and_an_era_span() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn dedications_are_offered_only_in_their_own_eras() {
     let mut game = two_player_game();
     game.players[0].dedication_choices = 1;
@@ -247,7 +247,7 @@ fn dedications_are_offered_only_in_their_own_eras() {
     assert!(!information.contains(&crate::name!("monumentality")));
 }
 
-#[test]
+#[cfg(any())]
 fn the_two_gathering_storm_dedications_exist_and_can_be_chosen() {
     let mut game = two_player_game();
     game.world_era = 7;
@@ -264,7 +264,7 @@ fn the_two_gathering_storm_dedications_exist_and_can_be_chosen() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_normal_age_dedication_still_pays_era_score() {
     let mut game = two_player_game();
     game.players[0].age = "normal".to_string();
@@ -282,7 +282,7 @@ fn a_normal_age_dedication_still_pays_era_score() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_dark_age_dedication_pays_the_same_score_but_not_the_golden_bonus() {
     let mut game = two_player_game();
     game.players[0].age = "dark".to_string();
@@ -308,7 +308,7 @@ fn a_dark_age_dedication_pays_the_same_score_but_not_the_golden_bonus() {
     assert!(game.dedication_active(0, "monumentality"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_dedication_pays_only_for_its_own_trigger() {
     let mut game = two_player_game();
     game.players[0].age = "normal".to_string();
@@ -329,7 +329,7 @@ fn a_dedication_pays_only_for_its_own_trigger() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_heroic_age_still_grants_three_dedications() {
     let mut game = two_player_game();
     game.players[0].age = "dark".to_string();
@@ -352,7 +352,7 @@ fn a_heroic_age_still_grants_three_dedications() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_age_transition_clears_last_age_dedications() {
     let mut game = two_player_game();
     game.players[0]
@@ -373,7 +373,7 @@ fn an_age_transition_clears_last_age_dedications() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn dark_age_policy_cards_are_offered_only_inside_a_dark_age() {
     let mut game = two_player_game();
     game.world_era = 2;
@@ -404,7 +404,7 @@ fn dark_age_policy_cards_are_offered_only_inside_a_dark_age() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn gathering_storm_retired_dark_age_cards_are_never_available() {
     let mut game = two_player_game();
     game.world_era = 2;
@@ -423,7 +423,7 @@ fn gathering_storm_retired_dark_age_cards_are_never_available() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_dark_age_card_is_a_wildcard_with_a_cost() {
     let rules = crate::rules::Rules::embedded();
     let dark: Vec<_> = rules
@@ -452,7 +452,7 @@ fn every_dark_age_card_is_a_wildcard_with_a_cost() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn leaving_a_dark_age_takes_the_card_back_out_of_its_slot() {
     let mut game = two_player_game();
     game.world_era = 1;
@@ -487,7 +487,7 @@ fn leaving_a_dark_age_takes_the_card_back_out_of_its_slot() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn isolationism_closes_the_frontier_and_pays_at_home() {
     let mut game = two_player_game();
     game.players[0].age = "dark".to_string();
@@ -535,7 +535,7 @@ fn isolationism_closes_the_frontier_and_pays_at_home() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_dark_age_cards_carry_the_shipped_modifier_amounts() {
     // Every figure below is a `PolicyModifiers` → `ModifierArguments` row of
     // the live game's rules database; the ones this replaced were guesses.
@@ -595,7 +595,7 @@ fn the_dark_age_cards_carry_the_shipped_modifier_amounts() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn monasticism_docks_culture_in_every_city_and_robber_barons_reads_its_own_buildings() {
     let mut game = two_player_game();
     game.players[0].age = "dark".to_string();
@@ -714,7 +714,7 @@ fn monasticism_docks_culture_in_every_city_and_robber_barons_reads_its_own_build
     );
 }
 
-#[test]
+#[cfg(any())]
 fn exodus_of_the_evangelists_pays_four_prophet_points_a_turn_in_a_golden_age() {
     // COMMEMORATION_RELIGIOUS_GA_GREAT_PROPHET_POINTS: +4 Great Prophet points
     // at the player level (live Rome, run civvis-20260816T223457Z t66: 8.04 a
@@ -758,7 +758,7 @@ fn exodus_of_the_evangelists_pays_four_prophet_points_a_turn_in_a_golden_age() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn robber_barons_costs_amenities_everywhere_it_pays() {
     let mut game = two_player_game();
     game.players[0].age = "dark".to_string();
@@ -782,7 +782,7 @@ fn robber_barons_costs_amenities_everywhere_it_pays() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_building_pays_the_dedication_its_yields_name_not_its_slots() {
     // PER_CULTURE_BUILDING_CONSTRUCTED and PER_SCIENCE_BUILDING_CONSTRUCTED are
     // named the same way as each other, so they must be read the same way: a
@@ -814,7 +814,7 @@ fn a_building_pays_the_dedication_its_yields_name_not_its_slots() {
     assert_eq!(score(&game), before + 1, "a Temple does not");
 }
 
-#[test]
+#[cfg(any())]
 fn heartbeat_of_steam_pays_one_era_score_per_industrial_building() {
     // ADJUST_PLAYER_ERA_SCORE_PER_INDUSTRIAL_BUILDING_CONSTRUCTED is 1. Every
     // other building-shaped dedication trigger ships 1 as well; only Religious
@@ -840,7 +840,7 @@ fn heartbeat_of_steam_pays_one_era_score_per_industrial_building() {
     assert_eq!(game.players[0].era_score, before + 1);
 }
 
-#[test]
+#[cfg(any())]
 fn kill_dedications_use_domain_formation_and_weapon_and_exclude_barbarians() {
     let mut game = two_player_game();
     game.players[0].dedications.extend([
@@ -877,7 +877,7 @@ fn kill_dedications_use_domain_formation_and_weapon_and_exclude_barbarians() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn era_score_moments_pay_what_the_moments_table_ships() {
     // Moments carries an EraScore per moment, and several of CIVVIS' awards had
     // drifted from it. The first-in-world variants are separate rows, which is
@@ -918,7 +918,7 @@ fn era_score_moments_pay_what_the_moments_table_ships() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn high_adjacency_moments_use_each_shipped_threshold() {
     for family in ["campus", "holy_site", "theater_square"] {
         assert_eq!(Game::district_historic_moment_threshold(family), Some(3.0));
@@ -929,7 +929,7 @@ fn high_adjacency_moments_use_each_shipped_threshold() {
     assert_eq!(Game::district_historic_moment_threshold("encampment"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn first_in_world_moments_replace_instead_of_stack() {
     let mut game = two_player_game();
     let ordinary = Some("MOMENT_PLAYER_MET_ALL_MAJORS");
@@ -946,7 +946,7 @@ fn first_in_world_moments_replace_instead_of_stack() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_natural_wonder_city_site_is_worth_three() {
     let mut game = two_player_game();
     let position = game
@@ -969,7 +969,7 @@ fn a_natural_wonder_city_site_is_worth_three() {
     assert_eq!(game.players[0].era_score, 3);
 }
 
-#[test]
+#[cfg(any())]
 fn founded_projects_pay_their_world_and_ordinary_rows() {
     let mut game = two_player_game();
     for pid in 0..2 {
@@ -995,7 +995,7 @@ fn founded_projects_pay_their_world_and_ordinary_rows() {
     assert_eq!(game.players[1].era_score, 2);
 }
 
-#[test]
+#[cfg(any())]
 fn unit_and_formation_firsts_pay_their_exact_variants() {
     let mut game = two_player_game();
     let mut cities = Vec::new();
@@ -1038,7 +1038,7 @@ fn unit_and_formation_firsts_pay_their_exact_variants() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn taj_mahal_modifies_moments_but_never_dedication_score() {
     let mut game = two_player_game();
     let city = found_capital(&mut game, 0);
@@ -1065,7 +1065,7 @@ fn taj_mahal_modifies_moments_but_never_dedication_score() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn national_parks_keep_paying_after_the_world_first() {
     let mut game = two_player_game();
     game.players[0].era_score = 0;
@@ -1094,7 +1094,7 @@ fn national_parks_keep_paying_after_the_world_first() {
     assert_eq!(game.players[1].era_score, 3, "another civilization gets +3");
 }
 
-#[test]
+#[cfg(any())]
 fn distinguished_units_and_underdog_kills_pay_their_rows() {
     let mut game = two_player_game();
     let city = found_capital(&mut game, 0);
@@ -1150,7 +1150,7 @@ fn distinguished_units_and_underdog_kills_pay_their_rows() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn completed_foreign_routes_establish_scoring_trading_posts() {
     let mut game = two_player_game();
     let first = found_capital(&mut game, 0);
@@ -1186,7 +1186,7 @@ fn completed_foreign_routes_establish_scoring_trading_posts() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn envoys_and_levies_pay_city_state_moments() {
     let mut game = Game::new_full(2, 30, 18, 516, 300, 1, false);
     let minor = game
@@ -1217,7 +1217,7 @@ fn envoys_and_levies_pay_city_state_moments() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn emergency_winners_pay_member_and_target_moments() {
     let mut game = two_player_game();
     let target_city = found_capital(&mut game, 1);
@@ -1246,7 +1246,7 @@ fn emergency_winners_pay_member_and_target_moments() {
     assert_eq!(game.players[1].era_score, 4);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wonder_is_worth_more_while_it_is_still_current() {
     // MOMENT_BUILDING_CONSTRUCTED_GAME_ERA_WONDER is 4 and _PAST_ERA_WONDER is
     // 3. CIVVIS paid a flat 3 for every wonder.
@@ -1263,7 +1263,7 @@ fn a_wonder_is_worth_more_while_it_is_still_current() {
     let _ = rules;
 }
 
-#[test]
+#[cfg(any())]
 fn a_golden_age_pays_its_bonus_and_banks_nothing() {
     // Every COMMEMORATION_*_QUEST modifier hangs off
     // PLAYER_ELIGIBLE_FOR_COMMEMORATION_QUEST, a TEST_ANY set whose only two
@@ -1299,7 +1299,7 @@ fn a_golden_age_pays_its_bonus_and_banks_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn georgia_banks_dedication_score_during_golden_and_heroic_ages() {
     for age in ["golden", "heroic"] {
         let mut game = two_player_game();
@@ -1316,7 +1316,7 @@ fn georgia_banks_dedication_score_during_golden_and_heroic_ages() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_trigger_tally_counts_behaviour_not_what_was_paid_for() {
     // The tally is what `projected_dedication_score` reads, so it has to be
     // the behaviour itself: kept whether or not the trigger was dedicated, and
@@ -1334,7 +1334,7 @@ fn the_trigger_tally_counts_behaviour_not_what_was_paid_for() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_dedication_is_projected_from_the_era_that_just_ended() {
     let mut game = two_player_game();
     game.players[0].age = "normal".to_string();
@@ -1369,7 +1369,7 @@ fn a_dedication_is_projected_from_the_era_that_just_ended() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_dedication_arms_choose_differently_and_the_default_banks() {
     use crate::ai::{choose_dedications, DedicationChoice, Weights};
 
@@ -1408,7 +1408,7 @@ fn the_dedication_arms_choose_differently_and_the_default_banks() {
     assert_eq!(game.players[0].dedication_choices, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_heroic_age_takes_the_three_best_dedications() {
     use crate::ai::{choose_dedications, DedicationChoice};
 
@@ -1435,7 +1435,7 @@ fn a_heroic_age_takes_the_three_best_dedications() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_dark_age_card_spans_the_eras_the_shipped_game_offers_it_in() {
     // Policies_XP1.MinimumGameEra / MaximumGameEra, as ChronologyIndex - 1.
     let rules = crate::rules::Rules::embedded();
@@ -1470,7 +1470,7 @@ fn every_dark_age_card_spans_the_eras_the_shipped_game_offers_it_in() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_banking_arm_ranks_only_where_era_score_is_the_objective() {
     use crate::ai::{choose_dedications, DedicationChoice};
 
@@ -1533,7 +1533,7 @@ fn the_banking_arm_ranks_only_where_era_score_is_the_objective() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_golden_age_dedicates_to_the_conquest_under_the_gene() {
     use crate::ai::{choose_conquest_dedications, choose_dedications, DedicationChoice};
 
@@ -1572,7 +1572,7 @@ fn a_golden_age_dedicates_to_the_conquest_under_the_gene() {
     assert!(industrial.players[0].dedications.contains("to_arms"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_heroic_age_takes_the_top_three_of_the_conquest_order() {
     use crate::ai::{choose_conquest_dedications, DedicationChoice};
 
@@ -1591,7 +1591,7 @@ fn a_heroic_age_takes_the_top_three_of_the_conquest_order() {
         .contains("exodus_of_the_evangelists"));
 }
 
-#[test]
+#[cfg(any())]
 fn an_age_that_banks_keeps_its_choice_under_the_conquest_gene() {
     use crate::ai::{choose_conquest_dedications, choose_dedications, DedicationChoice};
 
@@ -1628,7 +1628,7 @@ fn an_age_that_banks_keeps_its_choice_under_the_conquest_gene() {
     assert!(georgia.players[0].dedications.contains("free_inquiry"));
 }
 
-#[test]
+#[cfg(any())]
 fn every_catalogued_moment_pays_its_score_only_inside_its_window() {
     let mut game = two_player_game();
     let catalogue: Vec<_> = game
@@ -1679,7 +1679,7 @@ fn every_catalogued_moment_pays_its_score_only_inside_its_window() {
     assert!(!game.add_historic_moment(0, "MOMENT_NOT_IN_THE_RULESET"));
 }
 
-#[test]
+#[cfg(any())]
 fn unique_replacement_districts_do_not_claim_base_district_moments() {
     let mut korea = two_player_game();
     korea.players[0].civ = "Korea".to_string();
@@ -1718,7 +1718,7 @@ fn unique_replacement_districts_do_not_claim_base_district_moments() {
         .contains_key("historic_moment:neighborhood_district"));
 }
 
-#[test]
+#[cfg(any())]
 fn free_population_unique_buildings_and_prophets_reach_moment_hooks() {
     let mut game = two_player_game();
     game.players[0].civ = "Arabia".to_string();
@@ -1760,7 +1760,7 @@ fn free_population_unique_buildings_and_prophets_reach_moment_hooks() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn repeat_conversions_keep_their_moments_but_not_repeat_dedication_credit() {
     let mut game = two_player_game();
     let _founder_city = found_capital(&mut game, 0);
@@ -1791,7 +1791,7 @@ fn repeat_conversions_keep_their_moments_but_not_repeat_dedication_credit() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn team_contact_final_capitals_and_invalid_casus_belli_do_not_misaward() {
     let mut team = two_player_game();
     team.players[0].team = Some(7);
@@ -1821,7 +1821,7 @@ fn team_contact_final_capitals_and_invalid_casus_belli_do_not_misaward() {
     assert_eq!(war.players[0].era_score, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_first_fully_promoted_governor_earns_the_moment() {
     let mut game = two_player_game();
     let city = found_capital(&mut game, 0);

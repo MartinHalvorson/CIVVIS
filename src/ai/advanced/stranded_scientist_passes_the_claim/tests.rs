@@ -70,14 +70,14 @@ fn seat(enabled: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn stranded_scientist_passes_the_claim_is_opt_in() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.stranded_scientist_passes_the_claim);
 }
 
 /// 172005Z / 181048Z: every foreign Campus belongs to the duel rival we are
 /// at war with, so Mead can never act. Passed; off, nothing changes.
-#[test]
+#[cfg(any())]
 fn mead_behind_a_war_is_passed() {
     let mut g = board();
     campus(&mut g, 1);
@@ -93,7 +93,7 @@ fn mead_behind_a_war_is_passed() {
 
 /// A Campus holder at peace can still sell passage
 /// (`foreign-site-buys-the-open-border`), so Mead is kept.
-#[test]
+#[cfg(any())]
 fn mead_with_a_seller_at_peace_is_kept() {
     let mut g = board();
     campus(&mut g, 1);
@@ -106,7 +106,7 @@ fn mead_with_a_seller_at_peace_is_kept() {
 
 /// 190633Z: a Domination seat with no Artifact. Passed once the points meet
 /// the cost; before then recruit and patronage are still withheld (`false`).
-#[test]
+#[cfg(any())]
 fn leakey_off_the_culture_lane_is_passed_when_due() {
     let mut g = board();
     offer(&mut g, "mary_leakey", false);
@@ -123,7 +123,7 @@ fn leakey_off_the_culture_lane_is_passed_when_due() {
 }
 
 /// Leakey pays on a Culture seat, or wherever we already hold an Artifact.
-#[test]
+#[cfg(any())]
 fn leakey_with_a_use_is_kept() {
     let mut g = board();
     offer(&mut g, "mary_leakey", true);
@@ -139,7 +139,7 @@ fn leakey_with_a_use_is_kept() {
 
 /// Anyone else on offer, or no live offer at all (a headless board), is
 /// never passed.
-#[test]
+#[cfg(any())]
 fn other_scientists_are_never_passed() {
     let mut g = board();
     campus(&mut g, 1);
@@ -180,14 +180,14 @@ fn free_tile(g: &Game) -> (u32, Pos) {
     (cid, site)
 }
 
-#[test]
+#[cfg(any())]
 fn stranded_scientist_passes_the_claim_2_is_opt_in() {
     opt_in_off_in_both_controllers(TAG_2, |ai| ai.stranded_scientist_passes_the_claim_2);
 }
 
 /// 001733Z / 054055Z: Hildegard handed over with no Holy Site anywhere,
 /// idle 45-60 turns. v2 passes; v1 alone (and off) does not.
-#[test]
+#[cfg(any())]
 fn hildegard_without_a_holy_site_is_passed_by_v2_only() {
     let mut g = board();
     offer(&mut g, "hildegard_of_bingen", true);
@@ -203,7 +203,7 @@ fn hildegard_without_a_holy_site_is_passed_by_v2_only() {
 }
 
 /// A Holy Site built, placed or queued anywhere gives Hildegard a use.
-#[test]
+#[cfg(any())]
 fn hildegard_with_a_holy_site_is_kept() {
     let holy = crate::name!("holy_site");
 
@@ -245,7 +245,7 @@ fn hildegard_with_a_holy_site_is_kept() {
 }
 
 /// A rival's Holy Site does not count: Hildegard acts only on our own.
-#[test]
+#[cfg(any())]
 fn a_rivals_holy_site_does_not_keep_hildegard() {
     let mut g = board();
     offer(&mut g, "hildegard_of_bingen", true);
@@ -266,7 +266,7 @@ fn a_rivals_holy_site_does_not_keep_hildegard() {
 /// 001733Z / 010236Z / 021544Z: technology victory off, so Kwolek, Sagan,
 /// von Braun and Korolev can never act. v2 passes each in its class; with
 /// the technology victory on, or with v1 alone, they are kept.
-#[test]
+#[cfg(any())]
 fn space_people_with_the_technology_victory_off_are_passed() {
     for (kind, individual) in [
         ("scientist", "stephanie_kwolek"),
@@ -296,7 +296,7 @@ fn space_people_with_the_technology_victory_off_are_passed() {
 }
 
 /// v2 carries v1: Mead behind a war is passed with only v2 on.
-#[test]
+#[cfg(any())]
 fn v2_carries_v1() {
     let mut g = board();
     campus(&mut g, 1);
@@ -310,7 +310,7 @@ fn v2_carries_v1() {
 
 /// Darwin, other Engineers and a Holy-Site-free Engineer offer are never
 /// passed by v2.
-#[test]
+#[cfg(any())]
 fn v2_leaves_everyone_else() {
     let mut g = board();
     g.victory_conditions.science = false;

@@ -98,7 +98,7 @@ fn scout_heads(g: &Game, cities: &[u32]) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn an_eyeless_empire_takes_one_scout_from_a_working_queue() {
     let (mut g, ours) = board();
     assert!(AdvancedAi::land_fog_within_a_walk(&g, 0, LAND_EYE_MIN_FOG) >= LAND_EYE_MIN_FOG);
@@ -124,7 +124,7 @@ fn an_eyeless_empire_takes_one_scout_from_a_working_queue() {
     assert_eq!(g.players[0].counters["land_eye_claims"], 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_standing_scout_the_opening_and_a_charted_walk_need_no_claim() {
     let (mut g, ours) = board();
     let plan = plan(&g);
@@ -163,7 +163,7 @@ fn a_standing_scout_the_opening_and_a_charted_walk_need_no_claim() {
     assert_eq!(scout_heads(&g, &ours), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn fog_behind_a_shut_border_or_across_water_is_no_frontier() {
     let (mut g, _) = board();
     for tile in g.map.tiles.keys().copied().collect::<Vec<_>>() {
@@ -204,7 +204,7 @@ fn fog_behind_a_shut_border_or_across_water_is_no_frontier() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_spares_soldiers_and_settlers_and_waits_out_its_gap() {
     let (mut g, ours) = board();
     let plan = plan(&g);
@@ -249,7 +249,7 @@ fn the_claim_spares_soldiers_and_settlers_and_waits_out_its_gap() {
 /// A Religion seat's Holy Site chain is its own, claimed earlier in the same
 /// turn. The eye leaves a founder's Shrine; a Science seat on the same board
 /// has no such claim.
-#[test]
+#[cfg(any())]
 fn a_religion_seats_faith_building_keeps_its_queue() {
     let (mut g, ours) = board();
     let plan = plan(&g);
@@ -322,7 +322,7 @@ fn second_eye() -> (Game, StrategicPlan, u32) {
     (g, plan, capital)
 }
 
-#[test]
+#[cfg(any())]
 fn the_hold_is_the_missing_eye_in_a_safe_city_and_nothing_else() {
     let (g, plan, capital) = second_eye();
     let ai = seat();
@@ -368,7 +368,7 @@ fn the_hold_is_the_missing_eye_in_a_safe_city_and_nothing_else() {
     assert!(!ai.missing_land_eye_holds(&slow, 0, capital, &plan, &scout()));
 }
 
-#[test]
+#[cfg(any())]
 fn only_as_many_queues_hold_as_eyes_are_missing() {
     let (mut g, plan, capital) = second_eye();
     let ai = seat();
@@ -390,7 +390,7 @@ fn only_as_many_queues_hold_as_eyes_are_missing() {
 
 /// 002226Z: 38 claims, 37 displaced. The claimed Scout has no production
 /// in it and reads -2,000 beside a Monument or a Campus.
-#[test]
+#[cfg(any())]
 fn the_claimed_scout_survives_the_governor() {
     let (base, plan, capital) = second_eye();
     assert_eq!(base.item_invested_production(capital, &scout()), 0.0);

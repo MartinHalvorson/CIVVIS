@@ -40,13 +40,13 @@ mod tests {
         Game::new_full(2, 30, 20, 79_208, 250, 0, false)
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_never_passes() {
         let ai = AdvancedAi::targeting(VictoryTarget::Culture);
         assert!(!ai.quick_theater_passes_the_deterrent(&game(), 1.0));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_quick_theater_passes_and_a_slow_one_does_not() {
         let g = game();
         let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);

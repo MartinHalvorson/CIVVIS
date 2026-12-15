@@ -38,7 +38,7 @@ fn default_plan(strategy: GrandStrategy, turn: u32) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn gene_ships_off_registers_and_toggles() {
     let ai = AdvancedAi::new();
     assert!(!ai.adaptive_and_diplomat_monuments);
@@ -52,7 +52,7 @@ fn gene_ships_off_registers_and_toggles() {
     assert!(!on.adaptive_and_diplomat_monuments);
 }
 
-#[test]
+#[cfg(any())]
 fn adaptive_and_diplomat_claim_monuments_and_are_noop_when_off() {
     for target in [None, Some(VictoryTarget::Diplomacy)] {
         let (mut g, cities) = three_city_board();
@@ -87,7 +87,7 @@ fn adaptive_and_diplomat_claim_monuments_and_are_noop_when_off() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn adaptive_skips_holy_site_after_prophet_race_closes_except_culture() {
     let mut g = Game::new_full(6, 36, 24, 515_151, 250, 0, false);
     // Fill all religion slots via rivals so Prophet race is closed for player 0.

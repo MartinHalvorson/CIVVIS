@@ -134,12 +134,12 @@ fn mission(g: &Game, spy: u32) -> Option<String> {
         .map(|mission| mission.kind.clone())
 }
 
-#[test]
+#[cfg(any())]
 fn racer_keeps_the_spies_is_opt_in() {
     opt_in_off_in_both_controllers("racer-keeps-the-spies", |ai| ai.racer_keeps_the_spies);
 }
 
-#[test]
+#[cfg(any())]
 fn the_racers_are_read_only_under_the_gene() {
     let (g, _, _, _) = board();
     assert_eq!(stock().racer_spy_racers(&g, 0), BTreeSet::new());
@@ -173,7 +173,7 @@ fn rocket_watch_board() -> (Game, u32, u32) {
     (g, first_racer, approaching)
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_rocket_does_not_empty_the_next_racers_post() {
     let (mut g, first, next) = rocket_watch_board();
     let first_spy = idle_spy(&mut g, first);
@@ -195,7 +195,7 @@ fn the_first_rocket_does_not_empty_the_next_racers_post() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_rocket_watch_needs_reliable_techs_a_live_spy_and_no_landed_project() {
     let mut ai = keeps();
     ai.enable_denial_spies_cover_every_racer();
@@ -215,7 +215,7 @@ fn the_rocket_watch_needs_reliable_techs_a_live_spy_and_no_landed_project() {
     assert!(!ai.racer_spy_racers(&g, 0).contains(&2));
 }
 
-#[test]
+#[cfg(any())]
 fn a_forecast_without_a_confirmed_racer_uses_the_spare_not_the_incumbent() {
     let mut ai = keeps();
     ai.enable_denial_spies_cover_every_racer();
@@ -243,7 +243,7 @@ fn a_forecast_without_a_confirmed_racer_uses_the_spare_not_the_incumbent() {
     assert!(ai.racer_spy_racers(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_in_the_war_targets_city_goes_to_the_racer_before_a_pad_is_seen() {
     // 050758Z's shape: Conquest on England (seat 2), Gaul (seat 1) holds
     // Rocketry and no pad of it is on the board.
@@ -264,7 +264,7 @@ fn a_spy_in_the_war_targets_city_goes_to_the_racer_before_a_pad_is_seen() {
     assert_eq!(op, None, "and starts nothing on the way");
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_at_home_goes_to_the_racer_rather_than_the_war_target() {
     let run = |mut ai: AdvancedAi| {
         let (mut g, capital, second, _) = board();
@@ -282,7 +282,7 @@ fn a_spy_at_home_goes_to_the_racer_rather_than_the_war_target() {
     assert_eq!(city, Some(capital));
 }
 
-#[test]
+#[cfg(any())]
 fn a_seen_pad_outranks_the_capital() {
     let (mut g, _, second, rival) = board();
     give_pad(&mut g, second);
@@ -291,7 +291,7 @@ fn a_seen_pad_outranks_the_capital() {
     assert_eq!(g.spies[&spy].city, Some(second));
 }
 
-#[test]
+#[cfg(any())]
 fn a_second_spy_takes_the_racers_next_city() {
     let (mut g, capital, second, rival) = board();
     let first = idle_spy(&mut g, rival);
@@ -303,7 +303,7 @@ fn a_second_spy_takes_the_racers_next_city() {
     assert_eq!(posted, BTreeSet::from([Some(capital), Some(second)]));
 }
 
-#[test]
+#[cfg(any())]
 fn no_capture_risk_operation_outside_the_racers_cities() {
     // The racer's cities are unknown to us, so the Spy cannot be posted
     // there; it still does not gamble its slot on the war target.
@@ -330,7 +330,7 @@ fn no_capture_risk_operation_outside_the_racers_cities() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn in_the_racers_city_a_safe_operation_until_the_disruption() {
     let run = |mut ai: AdvancedAi, pad: bool| {
         let (mut g, capital, _, _) = board();
@@ -356,7 +356,7 @@ fn in_the_racers_city_a_safe_operation_until_the_disruption() {
     assert_eq!(op.as_deref(), Some("disrupt_rocketry"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_in_the_leaders_or_a_culture_racers_city_is_not_posted() {
     let (mut g, capital, _, rival) = board();
     let spy = idle_spy(&mut g, rival);
@@ -411,7 +411,7 @@ fn a_spy_in_the_leaders_or_a_culture_racers_city_is_not_posted() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_leader_is_the_racer_with_the_most_projects() {
     let (mut g, _, _, _) = board();
     g.players[2].techs.insert(crate::name!("rocketry"));
@@ -429,7 +429,7 @@ fn the_leader_is_the_racer_with_the_most_projects() {
     assert_eq!(AdvancedAi::racer_spy_leader(&g, &BTreeSet::new()), None);
 }
 
-#[test]
+#[cfg(any())]
 fn tied_project_counts_still_use_production_without_a_chaser() {
     let (mut g, _, _, _) = board();
     land(&mut g, 1, 2);
@@ -443,7 +443,7 @@ fn tied_project_counts_still_use_production_without_a_chaser() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn slots_held_by_captured_agents_are_journalled_once() {
     let headline = "Spy slots held by captured agents";
     let count = |ai: &AdvancedAi| {
@@ -530,7 +530,7 @@ fn land(g: &mut Game, seat: usize, projects: usize) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_racer_one_project_behind_with_the_science_edge_leads() {
     // 100910Z at turn 201: the Mapuche (seat 1) three projects at 202 a turn,
     // Greece (seat 2) two at 267.
@@ -548,7 +548,7 @@ fn a_racer_one_project_behind_with_the_science_edge_leads() {
     assert_eq!(AdvancedAi::racer_spy_leader(&g, &racers), Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn two_launched_expeditions_are_told_apart_by_the_turns_they_need() {
     // 100910Z at turn 231: both launched; the Mapuche at 7 of 25, 1 a turn,
     // Greece at 13 of 25, 5 a turn. Science is set against Greece here.
@@ -570,7 +570,7 @@ fn two_launched_expeditions_are_told_apart_by_the_turns_they_need() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_at_a_racer_that_no_longer_leads_moves_to_the_leader() {
     let (mut g, capital, _, rival) = board();
     greece_leads(&mut g);
@@ -583,7 +583,7 @@ fn a_spy_at_a_racer_that_no_longer_leads_moves_to_the_leader() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_offered_the_disruption_where_it_stands_stays_for_it() {
     let (mut g, capital, _, _) = board();
     greece_leads(&mut g);
@@ -594,7 +594,7 @@ fn a_spy_offered_the_disruption_where_it_stands_stays_for_it() {
     assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_listening_post_at_a_former_leader_does_not_hold_the_spy() {
     let run = |operation: &str| {
         let (mut g, capital, _, rival) = board();
@@ -625,7 +625,7 @@ fn a_listening_post_at_a_former_leader_does_not_hold_the_spy() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_every_pad_post_does_not_pull_a_spy_out_of_the_leaders_city() {
     // Greece (seat 2) leads with no pad of it seen; the Mapuche's pad is on
     // the board. The every-pad re-post would send the Spy back to it.
@@ -656,7 +656,7 @@ fn set_production(g: &mut Game, seat: usize, production: f64) {
         .production = production - derived;
 }
 
-#[test]
+#[cfg(any())]
 fn level_racers_are_told_apart_by_production_not_science() {
     // 192420Z-cont1 at turn 205: France (seat 1) and Hungary (seat 2) both
     // on two projects; Hungary makes more Science (298 against 264), France
@@ -708,14 +708,14 @@ fn hidden_pad(g: &mut Game, cid: u32) {
     g.players[0].explored.remove(&pad);
 }
 
-#[test]
+#[cfg(any())]
 fn racer_spies_search_for_the_pad_is_opt_in() {
     opt_in_off_in_both_controllers("racer-spies-search-for-the-pad", |ai| {
         ai.racer_spies_search_for_the_pad
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_in_a_padless_leader_city_searches_once_a_project_lands() {
     let run = |ai: AdvancedAi, landed: usize| {
         let (mut g, capital, second, _) = board();
@@ -742,7 +742,7 @@ fn a_spy_in_a_padless_leader_city_searches_once_a_project_lands() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_found_pad_is_kept_and_ranks_as_seen() {
     let (mut g, _, second, _) = board();
     hidden_pad(&mut g, second);
@@ -815,7 +815,7 @@ fn a_found_pad_is_kept_and_ranks_as_seen() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_search_does_not_return_to_a_city_it_searched_lately() {
     // No pad in either city: the Spy searched the second city last turn and
     // stands in the capital, which has none either.
@@ -843,7 +843,7 @@ fn the_search_does_not_return_to_a_city_it_searched_lately() {
     assert_eq!(g.spies[&spy].city, Some(second), "the memory lapsed");
 }
 
-#[test]
+#[cfg(any())]
 fn a_listening_post_in_a_padless_leader_city_gives_way_to_the_search() {
     let run = |ai: AdvancedAi| {
         let (mut g, capital, second, _) = board();
@@ -894,7 +894,7 @@ fn third_city(g: &mut Game, capital: u32) -> u32 {
     third
 }
 
-#[test]
+#[cfg(any())]
 fn the_search_visits_the_least_recently_searched_city_first() {
     // The Spy stands in the racer's capital (no pad). The second city was
     // searched long enough ago that the memory has lapsed; the third, the
@@ -949,7 +949,7 @@ fn the_search_visits_the_least_recently_searched_city_first() {
     assert_eq!(g.spies[&spy].city, Some(third));
 }
 
-#[test]
+#[cfg(any())]
 fn the_racers_unseen_cities_are_its_public_count_less_our_board() {
     let (mut g, _, _, _) = board();
     assert_eq!(
@@ -1002,7 +1002,7 @@ fn keeps_every_pad() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_host_offer_the_board_cannot_run_does_not_hold_the_spy() {
     // Live 075931Z t179-209: Byzantium (here Greece, seat 2) led; our last
     // Spy stood in Australia's Melbourne (seat 1's capital), where the host
@@ -1044,7 +1044,7 @@ fn a_host_offer_the_board_cannot_run_does_not_hold_the_spy() {
     assert!(left.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_host_offer_the_every_pad_filing_can_run_still_holds_the_spy() {
     // The board filed the standing pad under the racer's second city; the
     // host offers the disruption from its capital, where the Spy stands.

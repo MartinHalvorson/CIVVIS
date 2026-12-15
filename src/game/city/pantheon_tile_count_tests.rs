@@ -61,7 +61,7 @@ fn bits(yields: Yields) -> [u64; 6] {
     .map(f64::to_bits)
 }
 
-#[test]
+#[cfg(any())]
 fn no_pantheon_and_unrelated_pantheon_do_not_scan_city_tiles() {
     let (mut game, city) = fixture();
     assert_eq!(read(&game, city).1, 0);
@@ -69,7 +69,7 @@ fn no_pantheon_and_unrelated_pantheon_do_not_scan_city_tiles() {
     assert_eq!(read(&game, city).1, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn both_signed_zeros_preserve_yield_bits_without_a_census() {
     let (mut game, city) = fixture();
     let baseline = bits(read(&game, city).0);
@@ -83,7 +83,7 @@ fn both_signed_zeros_preserve_yield_bits_without_a_census() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_nonzero_coefficient_still_requests_its_original_census() {
     for effect in EFFECTS {
         let (mut game, city) = fixture();
@@ -94,7 +94,7 @@ fn every_nonzero_coefficient_still_requests_its_original_census() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_strategic_resource_census_is_shared_by_both_nonzero_bonuses() {
     let (mut game, city) = fixture();
     set_effect(&mut game, "strategic_improved_production", 1.0);

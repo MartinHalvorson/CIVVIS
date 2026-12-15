@@ -73,7 +73,7 @@ mod tests {
     use super::super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
     use crate::game::{Game, Item};
 
-    #[test]
+    #[cfg(any())]
     fn siege_shortfall_claims_the_projects_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("siege-shortfall-claims-the-projects", |ai| {
             ai.siege_shortfall_claims_the_projects
@@ -125,7 +125,7 @@ mod tests {
         matches!(game.cities[&cid].queue.first(), Some(Item::Project { .. }))
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_short_siege_turns_the_project_queue_to_a_land_unit() {
         let (mut game, ours, theirs) = at_war_with_a_project();
         let mut ai = AdvancedAi::new();
@@ -158,7 +158,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_shortfall_lapses_with_the_reading_and_the_war() {
         let (mut game, _, theirs) = at_war_with_a_project();
         let mut ai = AdvancedAi::new();

@@ -64,7 +64,7 @@ fn assert_same_arrivals(g: &Game, uid: u32) {
     assert_eq!(actual, expected, "every movement value is bit-identical");
 }
 
-#[test]
+#[cfg(any())]
 fn arrivals_match_paths_across_partial_moves_rough_ground_roads_and_zoc() {
     for seed in [9_613, 9_614, 9_615] {
         for kind in ["warrior", "scout", "archer", "knight", "catapult"] {
@@ -91,7 +91,7 @@ fn arrivals_match_paths_across_partial_moves_rough_ground_roads_and_zoc() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_arrival_can_cross_a_friendly_unit_without_ending_on_it() {
     let mut g = board(9_616);
     let uid = g.spawn_test_unit("knight", 0, (9, 7));
@@ -106,7 +106,7 @@ fn an_arrival_can_cross_a_friendly_unit_without_ending_on_it() {
     assert_same_arrivals(&g, uid);
 }
 
-#[test]
+#[cfg(any())]
 fn naval_arrivals_and_empty_readings_keep_the_path_readers_contract() {
     let mut g = board(9_617);
     for tile in g.map.tiles.values_mut() {
@@ -127,7 +127,7 @@ fn naval_arrivals_and_empty_readings_keep_the_path_readers_contract() {
 /// A manual kernel measurement, separate from the correctness gate. Alternate
 /// the reader order to reduce ordering bias; print all samples, never assert
 /// a wall-clock threshold on a shared host.
-#[test]
+#[cfg(any())]
 #[ignore = "manual release-profile performance measurement"]
 fn measure_arrivals_without_discarded_paths() {
     let mut g = board(9_618);

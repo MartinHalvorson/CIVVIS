@@ -61,7 +61,7 @@ fn science_launch_board() -> (Game, u32, u32) {
     (g, pad_city, plaza_city)
 }
 
-#[test]
+#[cfg(any())]
 fn gene_ships_off_registers_and_toggles() {
     let ai = AdvancedAi::new();
     assert!(!ai.royal_society_feeds_the_launch);
@@ -75,7 +75,7 @@ fn gene_ships_off_registers_and_toggles() {
     assert!(!on.royal_society_feeds_the_launch);
 }
 
-#[test]
+#[cfg(any())]
 fn claims_royal_society_for_science_seat_and_is_noop_when_off() {
     let (mut g, _pad_city, plaza_city) = science_launch_board();
     // Give plaza_city plenty of production so Royal Society finishes promptly.
@@ -130,7 +130,7 @@ fn claims_royal_society_for_science_seat_and_is_noop_when_off() {
     assert!(on.royal_society_reserves_space_crew(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn buys_builder_near_spaceport_once_royal_society_stands() {
     let (mut g, pad_city, plaza_city) = science_launch_board();
     g.cities

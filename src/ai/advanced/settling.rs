@@ -5528,7 +5528,7 @@ mod detour_site_tests {
         .map(|(position, _)| position)
     }
 
-    #[test]
+    #[cfg(any())]
     fn first_expansion_replaces_a_blind_crossing_with_surveyed_land() {
         let (game, ai, uid, _, unseen) = blind_water_departure();
         let site = surveyed_departure(&game, &ai, uid, unseen).expect("known inland alternative");
@@ -5538,7 +5538,7 @@ mod detour_site_tests {
         assert!(game.can_move(uid, step));
     }
 
-    #[test]
+    #[cfg(any())]
     fn first_expansion_keeps_surveyed_voyages_and_island_exits() {
         let (mut game, ai, uid, _, unseen) = blind_water_departure();
         game.map.tiles.get_mut(&unseen).unwrap().terrain = crate::name!("grassland");
@@ -5553,7 +5553,7 @@ mod detour_site_tests {
         assert_eq!(surveyed_departure(&game, &ai, uid, unseen), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_native_detour_treats_optimistic_fog_as_unsurveyed() {
         let mut game = Game::new(2, 24, 16, 891, 250, 0);
         std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();

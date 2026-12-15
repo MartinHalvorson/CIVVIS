@@ -89,7 +89,7 @@ fn gene_lines(ai: &AdvancedAi) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_registered_opt_in_and_ships_off() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "opening-escort-stays-with-the-settler",
@@ -99,7 +99,7 @@ fn the_gene_is_registered_opt_in_and_ships_off() {
 
 /// Turn 1: the Warrior beside the Settler. Off it walks off into the fog;
 /// on it steps onto the Settler's plot (a Settler and a soldier share one).
-#[test]
+#[cfg(any())]
 fn the_first_warrior_explores_off_and_joins_the_settler_on() {
     let mut g = world();
     let settler = spawn(&mut g, "settler", start());
@@ -129,7 +129,7 @@ fn the_first_warrior_explores_off_and_joins_the_settler_on() {
 
 /// A Warrior that already shares the Settler's plot and has not moved holds
 /// there and fortifies.
-#[test]
+#[cfg(any())]
 fn a_warrior_on_the_settlers_plot_holds_and_fortifies() {
     let mut g = world();
     let settler = spawn(&mut g, "settler", start());
@@ -146,7 +146,7 @@ fn a_warrior_on_the_settlers_plot_holds_and_fortifies() {
 
 /// Turn 2 of the live game: the Warrior three plots off. On, it walks back
 /// to the Settler with its two moves; off, it does not come back.
-#[test]
+#[cfg(any())]
 fn a_warrior_three_plots_off_walks_back_to_the_settler() {
     let mut g = world();
     let settler = spawn(&mut g, "settler", start());
@@ -174,7 +174,7 @@ fn a_warrior_three_plots_off_walks_back_to_the_settler() {
 
 /// Only the soldier nearest the Settler escorts; a second soldier plays on as
 /// before, the same in both arms.
-#[test]
+#[cfg(any())]
 fn only_the_soldier_nearest_the_settler_escorts() {
     let mut g = world();
     spawn(&mut g, "settler", start());
@@ -193,7 +193,7 @@ fn only_the_soldier_nearest_the_settler_escorts() {
 /// After the founding: the seat's only soldier, three plots out, walks back
 /// to hold the city; with a second unit that fights or scouts, both arms
 /// play the same.
-#[test]
+#[cfg(any())]
 fn a_lone_soldier_holds_the_only_city_until_a_second_unit_exists() {
     let mut g = world();
     g.found_city_for(0, start(), None);

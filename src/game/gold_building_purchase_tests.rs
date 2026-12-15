@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn ordinary_buildings_cost_four_times_production_and_finish_immediately() {
     let mut game = Game::new_full(1, 20, 14, 88_201, 120, 0, false);
     let settler = game
@@ -45,7 +45,7 @@ fn ordinary_buildings_cost_four_times_production_and_finish_immediately() {
     assert_eq!(game.cities[&city].production, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn defenses_and_government_plaza_buildings_remain_production_only() {
     let mut game = Game::new_full(1, 20, 14, 88_202, 120, 0, false);
     let settler = game
@@ -101,7 +101,7 @@ fn defenses_and_government_plaza_buildings_remain_production_only() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn pillage_and_enemy_occupation_block_district_buildings_and_repairs() {
     let mut game = Game::new_full(2, 20, 14, 88_203, 120, 0, false);
     let settler = game

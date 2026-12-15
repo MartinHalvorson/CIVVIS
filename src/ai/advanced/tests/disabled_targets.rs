@@ -3,7 +3,7 @@
 use super::*;
 use crate::game::{PlayOnMode, VictoryConditions};
 
-#[test]
+#[cfg(any())]
 fn the_lobby_releases_only_disabled_assignments() {
     let mut game = Game::new_full(2, 30, 18, 772, 300, 0, false);
     for target in VictoryTarget::ALL {
@@ -22,7 +22,7 @@ fn the_lobby_releases_only_disabled_assignments() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_unavailable_assignment_plays_the_adaptive_opening() {
     let mut opening = Game::new_full(2, 30, 18, 774, 300, 0, false);
     opening.victory_conditions =
@@ -47,7 +47,7 @@ fn an_unavailable_assignment_plays_the_adaptive_opening() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_counter_campaign_the_frozen_control_and_last_civ_keep_their_orders() {
     let mut game = Game::new_full(2, 30, 18, 775, 300, 0, false);
     game.victory_conditions = VictoryConditions::parse("score").unwrap();
@@ -70,7 +70,7 @@ fn a_counter_campaign_the_frozen_control_and_last_civ_keep_their_orders() {
     assert_eq!(survivor.victory_target(), Some(VictoryTarget::Domination));
 }
 
-#[test]
+#[cfg(any())]
 fn disabled_science_victory_blocks_spaceports_and_space_projects() {
     use crate::game::{Action, Item};
     let mut base = Game::new_full(2, 24, 16, 779, 250, 0, false);

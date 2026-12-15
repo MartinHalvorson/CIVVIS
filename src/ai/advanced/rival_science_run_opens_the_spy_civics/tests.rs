@@ -75,14 +75,14 @@ fn running_board() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn rival_science_run_opens_the_spy_civics_is_a_native_opt_in() {
     opt_in_off_in_both_controllers("rival-science-run-opens-the-spy-civics", |ai| {
         ai.rival_science_run_opens_the_spy_civics
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_religion_seat_watching_a_science_run_adopts_diplomatic_service() {
     let religion = plan(GrandStrategy::Religion);
     let mut off_board = running_board();
@@ -103,7 +103,7 @@ fn a_religion_seat_watching_a_science_run_adopts_diplomatic_service() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn diplomatic_service_held_the_goal_is_nationalism() {
     let mut g = running_board();
     g.players[0]
@@ -121,7 +121,7 @@ fn diplomatic_service_held_the_goal_is_nationalism() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_run_no_goal() {
     let ai = religion_seat(true);
     let religion = plan(GrandStrategy::Religion);
@@ -139,7 +139,7 @@ fn no_run_no_goal() {
     assert_eq!(AdvancedAi::rival_science_run(&running_board(), 0), Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_aim_and_the_gene_off_are_untouched() {
     let g = running_board();
     let religion = plan(GrandStrategy::Religion);

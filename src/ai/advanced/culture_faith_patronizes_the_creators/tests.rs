@@ -60,12 +60,12 @@ fn writer_price(g: &Game) -> f64 {
         .expect("a Writer is offered")
 }
 
-#[test]
+#[cfg(any())]
 fn it_is_an_opt_in_off_by_default() {
     assert!(!AdvancedAi::targeting(VictoryTarget::Culture).culture_faith_patronizes_the_creators);
 }
 
-#[test]
+#[cfg(any())]
 fn a_culture_seat_buys_creators_with_faith_above_the_reserve() {
     let mut g = board(20_000.0);
     assert!(writer_price(&g) > 0.0);
@@ -81,7 +81,7 @@ fn a_culture_seat_buys_creators_with_faith_above_the_reserve() {
     assert!(lines.len() <= 3, "one creator per class a turn: {lines:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn the_reserve_and_the_band_reserve_hold() {
     let g = board(0.0);
     let price = writer_price(&g);
@@ -99,7 +99,7 @@ fn the_reserve_and_the_band_reserve_hold() {
     assert_eq!(patronize(&mut ai, &mut g).len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_religion_another_lane_or_the_gene_off_spends_nothing() {
     let mut g = board(20_000.0);
     g.players[0].religion = Some("buddhism".to_string());

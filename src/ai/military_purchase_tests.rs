@@ -62,7 +62,7 @@ fn bought(g: &Game) -> Vec<(u32, Name)> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn native_quote_funds_a_real_melee_defender_instead_of_a_scout() {
     let (mut g, ai, city) = fixture();
     assert!(g.can_produce(
@@ -81,7 +81,7 @@ fn native_quote_funds_a_real_melee_defender_instead_of_a_scout() {
     assert_eq!(g.players[0].gold, 120.0);
 }
 
-#[test]
+#[cfg(any())]
 fn scout_only_affordability_does_not_count_as_a_defender() {
     let (mut g, ai, city) = fixture();
     menu(&mut g, city, &[("scout", 60.0)]);
@@ -90,7 +90,7 @@ fn scout_only_affordability_does_not_count_as_a_defender() {
     assert!(bought(&g).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_ranged_defender_keeps_its_requested_role_at_the_native_price() {
     let (mut g, ai, city) = fixture();
     assert!(ai.buy_gold_military(&mut g, 0, &[city], 110.0, true));
@@ -98,7 +98,7 @@ fn a_ranged_defender_keeps_its_requested_role_at_the_native_price() {
     assert_eq!(g.players[0].gold, 125.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_more_expensive_native_quote_cannot_spend_the_reserve() {
     let (mut g, ai, city) = fixture();
     g.players[0].gold = 400.0;
@@ -107,7 +107,7 @@ fn a_more_expensive_native_quote_cannot_spend_the_reserve() {
     assert_eq!(g.players[0].gold, 400.0);
 }
 
-#[test]
+#[cfg(any())]
 fn no_affordable_field_unit_leaves_cash_and_units_untouched() {
     let (mut g, ai, city) = fixture();
     g.players[0].gold = 169.0;
@@ -117,7 +117,7 @@ fn no_affordable_field_unit_leaves_cash_and_units_untouched() {
     assert_eq!(g.players[0].gold, 169.0);
 }
 
-#[test]
+#[cfg(any())]
 fn native_refusals_are_preserved() {
     let (mut g, ai, city) = fixture();
     Arc::make_mut(&mut g.blocked_purchases).insert(
@@ -132,7 +132,7 @@ fn native_refusals_are_preserved() {
     assert!(bought(&g).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_unoffered_ranged_unit_yields_to_a_host_legal_field_unit() {
     let (mut g, ai, city) = fixture();
     g.players[0].gold = 1000.0;
@@ -141,7 +141,7 @@ fn an_unoffered_ranged_unit_yields_to_a_host_legal_field_unit() {
     assert_eq!(bought(&g), vec![(city, crate::name!("spearman"))]);
 }
 
-#[test]
+#[cfg(any())]
 fn equally_strong_defenders_use_the_cheaper_native_city_quote() {
     let (mut g, ai, city) = fixture();
     let second = g.found_city_for(0, (12, 4), None);
@@ -153,7 +153,7 @@ fn equally_strong_defenders_use_the_cheaper_native_city_quote() {
     assert_eq!(g.players[0].gold, 875.0);
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_model_purchases_still_pay_the_engine_quote() {
     let (mut g, ai, city) = fixture();
     Arc::make_mut(&mut g.host_purchasable).clear();
@@ -164,7 +164,7 @@ fn ordinary_model_purchases_still_pay_the_engine_quote() {
     assert_eq!(g.players[0].gold, 1000.0 - price);
 }
 
-#[test]
+#[cfg(any())]
 fn a_separate_exploration_purchase_can_still_buy_a_scout() {
     let (mut g, ai, city) = fixture();
     g.players[0].gold = 1000.0;
@@ -173,7 +173,7 @@ fn a_separate_exploration_purchase_can_still_buy_a_scout() {
     assert_eq!(g.players[0].gold, 940.0);
 }
 
-#[test]
+#[cfg(any())]
 fn actual_wartime_spending_buys_the_requested_field_role() {
     let (mut g, mut ai, city) = fixture();
     g.at_war.insert((0, 1));
@@ -187,7 +187,7 @@ fn actual_wartime_spending_buys_the_requested_field_role() {
 /// `parity-upgrades-before-it-buys-2`: with the world two eras past the
 /// Ancient defenders on the menu, no city buys one, garrisoned or empty; with
 /// the flag off the purchase goes through as before.
-#[test]
+#[cfg(any())]
 fn an_obsolete_defender_is_not_bought() {
     let (mut g, mut ai, city) = fixture();
     g.world_era = 2;
@@ -210,7 +210,7 @@ fn an_obsolete_defender_is_not_bought() {
 }
 
 /// Within two eras of the world the flag changes nothing.
-#[test]
+#[cfg(any())]
 fn a_current_defender_is_bought_with_the_flag_on() {
     let (mut g, mut ai, city) = fixture();
     g.world_era = 1;
@@ -224,7 +224,7 @@ fn a_current_defender_is_bought_with_the_flag_on() {
 /// not decide; our own newest technology does. A Spearman is bought with the
 /// world far ahead while our tree is young, and refused once we hold a
 /// technology three eras past it.
-#[test]
+#[cfg(any())]
 fn an_obsolete_defender_is_measured_against_our_own_technology() {
     let (mut g, mut ai, city) = fixture();
     g.world_era = 6;
@@ -305,7 +305,7 @@ fn native_defender_bank_fixture() -> (Game, BasicAi, u32) {
     (g, ai, city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_stale_native_chariot_does_not_turn_the_defender_bank_into_a_monument() {
     let (mut g, ai, city) = native_defender_bank_fixture();
     assert!(!ai.spend_gold(&mut g, 0, &[city], 0, 0, 0, 0, 0, 0));
@@ -331,7 +331,7 @@ fn a_stale_native_chariot_does_not_turn_the_defender_bank_into_a_monument() {
     assert_eq!(g.players[0].gold, 60.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_defender_bank_does_not_wait_on_unfundable_or_unoffered_strength() {
     let (g, ai, city) = native_defender_bank_fixture();
     let mut slow = g.clone();

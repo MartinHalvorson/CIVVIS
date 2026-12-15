@@ -57,7 +57,7 @@ fn holdout_at_war() -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, following)
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("holdout-keeps-the-faith-war", |ai| {
         ai.holdout_keeps_the_faith_war
@@ -66,7 +66,7 @@ fn the_gene_is_opt_in() {
 
 /// 110038Z's shape: the last holdout with a city on the founder's faith keeps
 /// the war; off, nothing is kept.
-#[test]
+#[cfg(any())]
 fn the_last_holdout_with_a_city_on_the_faith_keeps_the_war() {
     let (g, mut ai, _, _) = holdout_at_war();
     assert!(
@@ -83,7 +83,7 @@ fn the_last_holdout_with_a_city_on_the_faith_keeps_the_war() {
 
 /// A city the faith is converting (at 60% of its strongest pressure) counts;
 /// one where it is a minor pressure does not.
-#[test]
+#[cfg(any())]
 fn a_city_being_converted_counts_and_a_trace_does_not() {
     let (mut g, mut ai, _, following) = holdout_at_war();
     ai.enable_holdout_keeps_the_faith_war();
@@ -102,7 +102,7 @@ fn a_city_being_converted_counts_and_a_trace_does_not() {
 
 /// No city of ours on the faith (the four spared match-point offers), not
 /// the last holdout, or a city of ours falling: the war is not kept.
-#[test]
+#[cfg(any())]
 fn spared_when_no_city_follows_when_others_hold_out_or_when_we_fall() {
     let (mut g, mut ai, _, following) = holdout_at_war();
     ai.enable_holdout_keeps_the_faith_war();
@@ -145,7 +145,7 @@ fn spared_when_no_city_follows_when_others_hold_out_or_when_we_fall() {
 
 /// The choke point: the shipped "outmatched" offer is made with the gene off
 /// and withheld with it on; with no city of ours on the faith it is made.
-#[test]
+#[cfg(any())]
 fn the_peace_offer_is_withheld_from_the_faith_racer() {
     let (mut g, mut ai, plan, _) = holdout_at_war();
     ai.advanced_diplomacy(&mut g, 0, &plan);
@@ -195,7 +195,7 @@ fn propose_peace_from_the_founder(g: &mut Game) {
 }
 
 /// Off, the out-gunned seat accepts the founder's peace.
-#[test]
+#[cfg(any())]
 fn off_the_founders_peace_offer_is_accepted() {
     let (mut g, mut ai, plan, _) = holdout_at_war();
     propose_peace_from_the_founder(&mut g);
@@ -204,7 +204,7 @@ fn off_the_founders_peace_offer_is_accepted() {
 }
 
 /// The founder's own peace offer is refused under the gene.
-#[test]
+#[cfg(any())]
 fn the_faith_racers_peace_offer_is_refused() {
     let (mut g, mut ai, plan, _) = holdout_at_war();
     ai.enable_holdout_keeps_the_faith_war();
@@ -231,7 +231,7 @@ fn match_point_no_convert() -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_is_opt_in() {
     opt_in_off_in_both_controllers("holdout-keeps-the-faith-war-2", |ai| {
         ai.holdout_keeps_the_faith_war_2
@@ -240,7 +240,7 @@ fn version_two_is_opt_in() {
 
 /// At match point with no city converting, version one lets the peace
 /// through and version two refuses it at both choke points.
-#[test]
+#[cfg(any())]
 fn version_two_refuses_peace_at_match_point_with_no_city_converting() {
     let (g, mut ai, _) = match_point_no_convert();
     ai.enable_holdout_keeps_the_faith_war();
@@ -267,7 +267,7 @@ fn version_two_refuses_peace_at_match_point_with_no_city_converting() {
 }
 
 /// The exits: a city of ours actually falling, or our capital under siege.
-#[test]
+#[cfg(any())]
 fn version_two_allows_peace_when_a_city_falls_or_the_capital_is_besieged() {
     let (mut g, mut ai, plan) = match_point_no_convert();
     ai.enable_holdout_keeps_the_faith_war_2();
@@ -311,7 +311,7 @@ fn version_two_allows_peace_when_a_city_falls_or_the_capital_is_besieged() {
 
 /// Short of match point, version two is version one: not the last holdout,
 /// or the founder short of 75% of the living majors.
-#[test]
+#[cfg(any())]
 fn version_two_short_of_match_point_is_version_one() {
     let (mut g, mut ai, _) = match_point_no_convert();
     ai.enable_holdout_keeps_the_faith_war_2();

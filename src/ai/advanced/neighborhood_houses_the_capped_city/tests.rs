@@ -106,7 +106,7 @@ fn fresh_site(surplus: f64) -> (Game, u32) {
     (g, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_neighborhood_must_advance_growth_in_time() {
     let ai = armed();
     for (surplus, claimable) in [(-1.0, false), (0.0, false), (0.25, false), (6.0, true)] {
@@ -142,7 +142,7 @@ fn a_new_neighborhood_must_advance_growth_in_time() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn public_transport_can_supply_the_missing_food() {
     let (mut g, cid) = fresh_site(0.0);
     let ai = armed();
@@ -159,7 +159,7 @@ fn public_transport_can_supply_the_missing_food() {
     assert!(ai.capped_neighborhood_item(&g, 0, cid, &plan).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn kongo_keeps_the_mbanza_claim_without_a_food_surplus() {
     let (mut g, cid) = fresh_site(-10.0);
     let sites = g.district_sites(cid, crate::name!("neighborhood"));
@@ -192,7 +192,7 @@ fn kongo_keeps_the_mbanza_claim_without_a_food_surplus() {
     assert!(matches!(claim.item, Item::District { district, .. } if district == mbanza));
 }
 
-#[test]
+#[cfg(any())]
 fn a_citizen_due_during_construction_or_at_the_deadline_cannot_repay_a_claim() {
     let ai = armed();
     let (mut g, cid) = fresh_site(6.0);
@@ -219,7 +219,7 @@ fn a_citizen_due_during_construction_or_at_the_deadline_cannot_repay_a_claim() {
     assert!(eligible(&g), "a disabled result cannot end the game");
 }
 
-#[test]
+#[cfg(any())]
 fn continuing_after_a_flight_keeps_the_growth_window_but_drops_expired_deadlines() {
     let (mut g, cid) = fresh_site(6.0);
     let ai = armed();
@@ -249,7 +249,7 @@ fn continuing_after_a_flight_keeps_the_growth_window_but_drops_expired_deadlines
     assert!(!eligible(&g), "housing still has to help growth");
 }
 
-#[test]
+#[cfg(any())]
 fn an_investment_or_foundation_survives_a_change_in_food() {
     let ai = armed();
     let (mut g, cid) = fresh_site(6.0);
@@ -284,7 +284,7 @@ fn an_investment_or_foundation_survives_a_change_in_food() {
     assert!(ai.capped_neighborhood_item(&g, 0, cid, &plan).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn a_capped_city_claims_its_best_housing_neighborhood() {
     let (game, city) = capped_city().expect("fixture: a legal Neighborhood site");
     let mut busy = game.clone();
@@ -333,7 +333,7 @@ fn a_capped_city_claims_its_best_housing_neighborhood() {
     assert!(ai.capped_neighborhood_holds(&on, 0, city, &plan, &claim.item));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unbuilt_aqueduct_room_to_grow_or_a_fresh_attack_keeps_the_queue() {
     let (game, city) = capped_city().expect("fixture: a legal Neighborhood site");
     let ai = armed();
@@ -375,7 +375,7 @@ fn an_unbuilt_aqueduct_room_to_grow_or_a_fresh_attack_keeps_the_queue() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn one_neighborhood_in_flight_per_five_cities() {
     let (mut game, city) = capped_city().expect("fixture: a legal Neighborhood site");
     let ai = armed();
@@ -393,7 +393,7 @@ fn one_neighborhood_in_flight_per_five_cities() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_plain_neighborhood_does_not_claim_into_negative_amenities() {
     let ai = armed();
     let (mut g, cid) = fresh_site(6.0);

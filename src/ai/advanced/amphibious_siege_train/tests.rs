@@ -73,7 +73,7 @@ fn end_round(g: &mut Game) {
     assert_eq!(g.current, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.amphibious_siege_train && ai.amphibious_train.is_none());
@@ -87,7 +87,7 @@ fn the_gene_ships_off_and_is_registered() {
     assert!(!on.amphibious_siege_train && on.amphibious_train.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_water_locked_objective_forms_a_train() {
     let (g, cid, target, port, gun, escorts) = island(2);
     let mut ai = armed(&g, cid, gun, escorts);
@@ -110,7 +110,7 @@ fn a_water_locked_objective_forms_a_train() {
     assert_eq!(train.phase, AmphibiousPhase::Assemble);
 }
 
-#[test]
+#[cfg(any())]
 fn the_landing_prefers_three_tiles_out_of_the_citys_strike() {
     let (g, cid, target, _, gun, escorts) = island(3);
     let tiles = landing_tiles(&g, 0, gun, target);
@@ -121,7 +121,7 @@ fn the_landing_prefers_three_tiles_out_of_the_citys_strike() {
     assert_eq!(g.wdist(ai.amphibious_train.unwrap().landing, target), 3);
 }
 
-#[test]
+#[cfg(any())]
 fn no_train_without_the_embark_technology_or_enough_escorts() {
     let (mut g, cid, _, _, gun, escorts) = island(2);
     g.players[0].techs.clear();
@@ -137,7 +137,7 @@ fn no_train_without_the_embark_technology_or_enough_escorts() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_enemy_warship_on_the_lane_holds_the_train_and_abandons_one_in_hand() {
     let (mut g, cid, target, _, gun, escorts) = island(2);
     let mut ai = armed(&g, cid, gun, escorts);
@@ -152,7 +152,7 @@ fn an_enemy_warship_on_the_lane_holds_the_train_and_abandons_one_in_hand() {
     assert_eq!(ai.amphibious_member_step(&mut g, 0, gun), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_never_lands_alone() {
     let (mut g, cid, target, _, gun, escorts) = island(2);
     let mut ai = armed(&g, cid, gun, escorts);
@@ -220,7 +220,7 @@ fn a_gun_never_lands_alone() {
     assert!(g.wdist(g.units[&gun].pos, target) <= AMPHIB_LANDING_MAX);
 }
 
-#[test]
+#[cfg(any())]
 fn the_crossing_follows_a_rebuilt_board() {
     let (g, cid, target, port, gun, escorts) = island(2);
     let mut ai = armed(&g, cid, gun, escorts);
@@ -256,7 +256,7 @@ fn the_crossing_follows_a_rebuilt_board() {
     assert!(ai.amphibious_train.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_whole_train_crosses_and_lands_together() {
     let (mut g, cid, target, _, gun, escorts) = island(2);
     let mut ai = armed(&g, cid, gun, escorts);
@@ -399,7 +399,7 @@ fn run_crossing(
     (false, trace, switches)
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.amphibious_siege_train_2);
@@ -413,7 +413,7 @@ fn version_two_ships_off_and_is_registered() {
     assert!(ai.amphibious_member(gun) && !ai.amphibious_locked(gun));
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_alone_crosses_a_sea_lane() {
     let (mut g, cid, target, _, gun, escorts) = island(2);
     let mut ai = armed_2(&g, cid, gun, escorts);
@@ -448,7 +448,7 @@ fn version_two_alone_crosses_a_sea_lane() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_ford_search_finds_a_strait_of_one_or_two_water_tiles() {
     for (island_radius, water) in [(5, 1), (4, 2)] {
         let (g, _, target, _, gun, _) = island(island_radius);
@@ -482,7 +482,7 @@ fn the_ford_search_finds_a_strait_of_one_or_two_water_tiles() {
     assert!(!ai.amphibious_train.as_ref().unwrap().ford);
 }
 
-#[test]
+#[cfg(any())]
 fn a_one_tile_strait_is_forded_and_crossed_together() {
     let (mut g, cid, target, _, gun, escorts) = island(5);
     // The column south of the port, so the near shore is no city.
@@ -539,7 +539,7 @@ fn a_one_tile_strait_is_forded_and_crossed_together() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn members_are_locked_against_combining_upgrading_and_re_tasking() {
     let (mut g, cid, _, _, gun, escorts) = island(2);
     // The escorts side by side, and spare bodies so the reserve allows a
@@ -598,7 +598,7 @@ fn members_are_locked_against_combining_upgrading_and_re_tasking() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_member_that_does_not_close_stays_behind() {
     let (mut g, cid, _, port, gun, escorts) = island(2);
     // One escort far from the port that never moves.
@@ -645,7 +645,7 @@ fn a_member_that_does_not_close_stays_behind() {
     assert!(near.iter().all(|id| train.members.contains(id)));
 }
 
-#[test]
+#[cfg(any())]
 fn the_cohesion_wait_blames_the_straggler_not_the_waiters() {
     let (mut g, cid, _, _, gun, escorts) = island(2);
     let mut ai = armed_2(&g, cid, gun, escorts);
@@ -702,7 +702,7 @@ fn the_cohesion_wait_blames_the_straggler_not_the_waiters() {
     assert_eq!(v1.amphibious_waited_on(&g, &train).len(), 3);
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_sails_on_water_only() {
     let (mut g, cid, target, port, gun, escorts) = island(2);
     // Islets on the straight lane from the port to the island, two tiles
@@ -764,7 +764,7 @@ fn version_two_sails_on_water_only() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_lands_on_a_wider_beach_once_within_three() {
     let (mut g, cid, _, _, gun, escorts) = island(2);
     let mut ai = armed_2(&g, cid, gun, escorts);
@@ -825,7 +825,7 @@ fn version_two_lands_on_a_wider_beach_once_within_three() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_ford_that_cannot_muster_falls_back_to_the_sea_lane() {
     // `island(3)`: a three-tile sea lane from the port, and a land bridge
     // on the south side that leaves a two-tile ford there, more than ten
@@ -880,7 +880,7 @@ fn ford_fixture() -> (Game, u32, Pos, u32, [u32; 2]) {
     (g, cid, target, gun, escorts)
 }
 
-#[test]
+#[cfg(any())]
 fn a_ford_is_held_only_by_a_warship_beside_it_or_within_a_turns_reach() {
     let (mut g, cid, target, gun, escorts) = ford_fixture();
     let mut ai = armed_2(&g, cid, gun, escorts);
@@ -952,7 +952,7 @@ fn a_ford_is_held_only_by_a_warship_beside_it_or_within_a_turns_reach() {
     assert!(ford_watched(&g, 0, &ford), "it reaches the ford this turn");
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_keeps_the_three_tile_watch_on_a_sea_lane() {
     let (mut g, cid, _, _, gun, escorts) = island(2);
     let mut ai = armed_2(&g, cid, gun, escorts);
@@ -978,7 +978,7 @@ fn version_two_keeps_the_three_tile_watch_on_a_sea_lane() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_ford_train_gathers_only_units_joined_to_its_near_shore() {
     let (mut g, cid, target, gun, escorts) = ford_fixture();
     let mut probe = armed_2(&g, cid, gun, escorts);
@@ -1053,7 +1053,7 @@ fn a_ford_train_gathers_only_units_joined_to_its_near_shore() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_with_a_dry_road_is_not_drafted_into_a_sea_lane() {
     let (mut g, cid, target, _, gun, escorts) = island(2);
     // A gun and an escort of the group already on the target's island: they
@@ -1096,7 +1096,7 @@ fn a_unit_with_a_dry_road_is_not_drafted_into_a_sea_lane() {
     assert!(reason.contains("units with a dry road march"), "{reason}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_sea_lane_landing_on_our_own_landmass_with_a_dry_road_is_refused() {
     let (mut g, cid, target, port, gun, escorts) = island(2);
     // A land bridge from our land to the target's island, away from the

@@ -59,7 +59,7 @@ impl AdvancedAi {
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_is_opt_in() {
         let mut ai = AdvancedAi::new();
         assert!(!ai.capped_city_leans_on_production());

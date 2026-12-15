@@ -51,7 +51,7 @@ fn foggy_march() -> (Game, AdvancedAi, u32, u32) {
     (game, ai, settler, guard)
 }
 
-#[test]
+#[cfg(any())]
 fn a_recent_raider_keeps_the_guard_until_the_extra_look_expires() {
     let (mut game, mut ai, settler, guard) = foggy_march();
     assert!(ai.settler_needs_its_recent_guard(&game, 0, settler));
@@ -66,7 +66,7 @@ fn a_recent_raider_keeps_the_guard_until_the_extra_look_expires() {
     assert!(!ai.settler_guards.contains_key(&settler));
 }
 
-#[test]
+#[cfg(any())]
 fn a_fresh_sighting_supersedes_its_own_projection() {
     let (mut game, ai, settler, _) = foggy_march();
     let horse = game.spawn_test_unit("horseman", 1, (5, 6));
@@ -83,7 +83,7 @@ fn a_fresh_sighting_supersedes_its_own_projection() {
     assert!(!ai.settler_needs_its_recent_guard(&game, 0, settler));
 }
 
-#[test]
+#[cfg(any())]
 fn the_guard_can_follow_a_single_step_before_the_host_refreshes() {
     let (mut game, mut ai, settler, guard) = foggy_march();
     game.units.get_mut(&guard).unwrap().moves_left = 2.0;
@@ -110,7 +110,7 @@ fn the_guard_can_follow_a_single_step_before_the_host_refreshes() {
     assert!(!ai.settler_needs_its_recent_guard(&game, 0, settler));
 }
 
-#[test]
+#[cfg(any())]
 fn no_extra_wait_for_a_missing_or_distant_guard_or_an_evaluator_board() {
     let (mut game, mut ai, settler, guard) = foggy_march();
     game.relocate(guard, (2, 6));

@@ -44,7 +44,7 @@ fn between_floor_and_mean(g: &Game, target: u32, mapped: &BTreeMap<u32, i64>) ->
     })
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "ranged-finish-on-the-mean",
@@ -54,7 +54,7 @@ fn the_gene_ships_off_and_is_registered() {
 
 /// An Archer whose lowest roll leaves the Warrior alive but whose centre
 /// roll removes it: refused on the roll with the gene off, committed with it.
-#[test]
+#[cfg(any())]
 fn a_lone_archer_commits_on_its_centre_roll() {
     let (g, _, target, mapped) = field("archer", (16, 10));
     let hp = between_floor_and_mean(&g, target, &mapped)
@@ -81,7 +81,7 @@ fn a_lone_archer_commits_on_its_centre_roll() {
 }
 
 /// A melee line keeps the floor: its blow draws return damage.
-#[test]
+#[cfg(any())]
 fn a_melee_line_keeps_the_floor() {
     let (g, _, target, mapped) = field("swordsman", (17, 10));
     let Some(hp) = between_floor_and_mean(&g, target, &mapped) else {

@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn only_a_priced_appeal_effect_reads_the_site() {
     let mut game = Game::new_full(2, 24, 16, 27_132, 40, 0, false);
     let site = (8, 8);

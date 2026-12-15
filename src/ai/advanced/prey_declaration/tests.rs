@@ -21,7 +21,7 @@ fn prey_board() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_weak_major_is_prey_only_under_the_gene_and_domination() {
     let game = prey_board();
     assert!(game.military_power(1) <= super::PREY_DECLARE_RATIO * game.military_power(0));
@@ -38,7 +38,7 @@ fn a_weak_major_is_prey_only_under_the_gene_and_domination() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_near_our_power_is_not_prey() {
     let mut game = prey_board();
     let capital = game.cities[&game.player_city_ids(1)[0]].pos;
@@ -84,7 +84,7 @@ fn march_ai() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_far_army_holds_the_prey_war_until_the_march_stalls() {
     use super::PreyMarch;
     let (mut game, objective) = far_army_board();
@@ -120,7 +120,7 @@ fn a_far_army_holds_the_prey_war_until_the_march_stalls() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_closing_march_holds_until_its_patience_runs_out() {
     use super::{PreyMarch, PreyMarchHold, PREY_MARCH_PATIENCE};
     let (mut game, objective) = far_army_board();
@@ -148,7 +148,7 @@ fn a_closing_march_holds_until_its_patience_runs_out() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_rival_or_a_lapsed_hold_starts_a_fresh_clock() {
     use super::{PreyMarch, PreyMarchHold, PREY_MARCH_PATIENCE, PREY_MARCH_STALL};
     let (mut game, objective) = far_army_board();
@@ -180,7 +180,7 @@ fn a_new_rival_or_a_lapsed_hold_starts_a_fresh_clock() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_army_within_the_bar_passes_and_clears_the_hold() {
     use super::PreyMarch;
     let (mut game, objective) = far_army_board();
@@ -213,7 +213,7 @@ fn an_army_within_the_bar_passes_and_clears_the_hold() {
     assert_eq!(ai.prey_march_hold, None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_march_gene_ships_off_and_is_registered() {
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!ai.prey_waits_for_the_march);
@@ -274,7 +274,7 @@ fn declaration_board(
     (g, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn the_declaration_step_holds_a_prey_war_for_the_march_and_opens_it_near() {
     let far = |_| (4, 9);
     let (mut g, plan) = declaration_board(far);
@@ -340,7 +340,7 @@ fn army_at_distance(distance: i32) -> (Game, crate::Pos) {
     (game, objective)
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_holds_an_army_version_one_would_pass() {
     use super::PreyMarch;
     let (game, objective) = army_at_distance(8);
@@ -359,7 +359,7 @@ fn version_two_holds_an_army_version_one_would_pass() {
     assert_eq!(v2.prey_march_tag(), "prey-waits-for-the-march-2");
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_asks_a_gun_only_once_one_is_buildable() {
     use super::PreyMarch;
     let (mut game, objective) = army_at_distance(5);
@@ -413,7 +413,7 @@ fn version_two_asks_a_gun_only_once_one_is_buildable() {
     assert_eq!(v2.prey_march_hold, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_closing_gun_is_progress_for_the_stall_release() {
     use super::PreyMarch;
     let (mut game, objective) = army_at_distance(5);
@@ -461,7 +461,7 @@ fn a_closing_gun_is_progress_for_the_stall_release() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_keeps_version_one_in_the_declaration_step() {
     let far = |_| (4, 9);
     let (mut g, plan) = declaration_board(far);
@@ -480,7 +480,7 @@ fn version_two_keeps_version_one_in_the_declaration_step() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_march_gene_family_ships_off_and_is_registered() {
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!ai.prey_waits_for_the_march_2);

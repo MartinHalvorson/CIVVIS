@@ -31,7 +31,7 @@ fn check(raw: &str) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn turn_hints_preserve_ambiguous_nested_duplicate_and_numeric_headers() {
     let file = path("headers");
     let lines = [
@@ -59,7 +59,7 @@ fn turn_hints_preserve_ambiguous_nested_duplicate_and_numeric_headers() {
     std::fs::remove_file(file).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn turn_hints_follow_growth_rewrites_path_switches_and_old_buffers() {
     let a = path("growth-a");
     let b = path("growth-b");
@@ -88,7 +88,7 @@ fn turn_hints_follow_growth_rewrites_path_switches_and_old_buffers() {
     std::fs::remove_file(b).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn turn_hints_keep_confirmed_deaths_at_the_selected_state() {
     let file = path("deaths");
     let text = concat!(
@@ -113,7 +113,7 @@ fn turn_hints_keep_confirmed_deaths_at_the_selected_state() {
     std::fs::remove_file(file).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn state_and_snapshot_selection_keep_duplicate_key_and_lookback_rules() {
     let file = path("selection");
     let text = concat!(

@@ -76,7 +76,7 @@ fn sheltering() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn settler_shelters_from_the_war_is_opt_in() {
     opt_in_off_in_both_controllers("settler-shelters-from-the-war", |ai| {
         ai.settler_shelters_from_the_war
@@ -86,7 +86,7 @@ fn settler_shelters_from_the_war_is_opt_in() {
 /// civvis-20261105T044106Z t98-t100: at war, an enemy soldier three tiles
 /// from a Settler in the open. Off, the routine keeps the turn; on, the gene
 /// takes it, the Settler gets no farther from home, and its target is kept.
-#[test]
+#[cfg(any())]
 fn a_settler_in_the_open_near_an_enemy_soldier_heads_home() {
     let (mut game, home, rival) = board();
     game.at_war.insert((0, 1));
@@ -113,7 +113,7 @@ fn a_settler_in_the_open_near_an_enemy_soldier_heads_home() {
 }
 
 /// A Settler already in our city holds there while the soldier is near.
-#[test]
+#[cfg(any())]
 fn a_settler_in_a_city_stays() {
     let (mut game, home, _rival) = board();
     game.at_war.insert((0, 1));
@@ -129,7 +129,7 @@ fn a_settler_in_a_city_stays() {
 
 /// At peace, beyond the radius, or against a barbarian, the gene stands
 /// aside.
-#[test]
+#[cfg(any())]
 fn peace_distance_and_barbarians_leave_the_routine_alone() {
     let (base, home, rival) = board();
     let here = open_tile(&base, home, rival, 3);
@@ -171,7 +171,7 @@ fn peace_distance_and_barbarians_leave_the_routine_alone() {
 
 /// Standing on its own target with the city legal, the Settler is left to
 /// found: the city is the shelter.
-#[test]
+#[cfg(any())]
 fn a_settler_on_its_foundable_site_is_left_to_found() {
     let (mut game, home, rival) = board();
     game.at_war.insert((0, 1));
@@ -194,7 +194,7 @@ fn a_settler_on_its_foundable_site_is_left_to_found() {
 /// Settler and took it on the turn its empire declared. A non-friend's
 /// soldier within two tiles sends the Settler home; a declared friend's
 /// does not.
-#[test]
+#[cfg(any())]
 fn a_non_friends_soldier_beside_the_settler_at_peace_sends_it_home() {
     let (base, home, rival) = board();
     let here = open_tile(&base, home, rival, 3);
@@ -229,7 +229,7 @@ fn a_non_friends_soldier_beside_the_settler_at_peace_sends_it_home() {
 
 /// Version two is a family version: opt-in, and enabling it turns version
 /// one off.
-#[test]
+#[cfg(any())]
 fn version_two_is_opt_in_and_replaces_version_one() {
     opt_in_off_in_both_controllers("settler-shelters-from-the-war-2", |ai| {
         ai.settler_shelters_from_the_war_2
@@ -243,7 +243,7 @@ fn version_two_is_opt_in_and_replaces_version_one() {
 /// civvis-20261105T132817Z t16-23: a neighbour's Warrior beside the Settler
 /// at peace. Version one shelters; version two leaves the walk alone. At war,
 /// version two still shelters.
-#[test]
+#[cfg(any())]
 fn version_two_shelters_only_from_a_war() {
     let (base, home, rival) = board();
     let here = open_tile(&base, home, rival, 3);

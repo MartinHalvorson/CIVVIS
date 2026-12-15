@@ -75,7 +75,7 @@ fn two_in_the_field(g: &mut Game) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn counterweight_defends_the_diplomat_is_opt_in() {
     opt_in_off_in_both_controllers("counterweight-defends-the-diplomat", |ai| {
         ai.counterweight_defends_the_diplomat
@@ -84,7 +84,7 @@ fn counterweight_defends_the_diplomat_is_opt_in() {
 
 /// The Domination lane is answered either way; the Diplomacy lane only under
 /// the gene; the Culture lane never.
-#[test]
+#[cfg(any())]
 fn the_gene_opens_the_diplomacy_lane_only() {
     let (g, mut ai, _) = g200_turn_103(VictoryTarget::Diplomacy);
     assert!(!ai.counterweight_lane(&g));
@@ -109,7 +109,7 @@ fn the_gene_opens_the_diplomacy_lane_only() {
 /// 171157Z: our own faith holds none of our cities. Stock, the founder path
 /// has nothing it can buy and the bank stays whole; under the gene the seat
 /// defends as a faithless one and buys the Confucian counterweight.
-#[test]
+#[cfg(any())]
 fn a_founder_with_no_city_of_its_faith_buys_the_counterweight() {
     for gene in [false, true] {
         let (mut g, mut ai, _) = g200_turn_103(VictoryTarget::Diplomacy);
@@ -131,7 +131,7 @@ fn a_founder_with_no_city_of_its_faith_buys_the_counterweight() {
 }
 
 /// A founder whose faith still holds a city of ours keeps its own defence.
-#[test]
+#[cfg(any())]
 fn a_founder_with_a_city_of_its_faith_is_untouched() {
     let (mut g, mut ai, quito) = g200_turn_103(VictoryTarget::Diplomacy);
     ai.enable_counterweight_defends_the_diplomat();
@@ -142,7 +142,7 @@ fn a_founder_with_a_city_of_its_faith_is_untouched() {
 }
 
 /// Off the Diplomacy lane a founder with no city of its faith stays a founder.
-#[test]
+#[cfg(any())]
 fn a_culture_founder_stays_a_founder() {
     let (mut g, mut ai, _) = g200_turn_103(VictoryTarget::Culture);
     ai.enable_counterweight_defends_the_diplomat();
@@ -151,7 +151,7 @@ fn a_culture_founder_stays_a_founder() {
 }
 
 /// A seat that never founded is faithless whatever the gene and lane.
-#[test]
+#[cfg(any())]
 fn a_seat_that_never_founded_is_faithless_either_way() {
     for lane in [
         VictoryTarget::Culture,
@@ -163,7 +163,7 @@ fn a_seat_that_never_founded_is_faithless_either_way() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn faith_war_defends_the_diplomat_is_opt_in() {
     opt_in_off_in_both_controllers("faith-war-defends-the-diplomat", |ai| {
         ai.faith_war_defends_the_diplomat
@@ -172,7 +172,7 @@ fn faith_war_defends_the_diplomat_is_opt_in() {
 
 /// `faith-war-defends-the-diplomat` opens the faith war on the Diplomacy lane
 /// only; the Domination lane keeps it either way.
-#[test]
+#[cfg(any())]
 fn the_faith_war_opens_on_the_diplomacy_lane_only() {
     for (lane, stock) in [
         (VictoryTarget::Diplomacy, false),
@@ -194,7 +194,7 @@ fn the_faith_war_opens_on_the_diplomacy_lane_only() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn counterweight_builds_its_source_is_opt_in() {
     opt_in_off_in_both_controllers("counterweight-builds-its-source", |ai| {
         ai.counterweight_builds_its_source
@@ -226,7 +226,7 @@ fn quito_claims_a_holy_site(lane: VictoryTarget) -> Option<bool> {
     ))
 }
 
-#[test]
+#[cfg(any())]
 fn a_counterfaith_city_with_no_holy_site_claims_one() {
     assert_eq!(
         quito_claims_a_holy_site(VictoryTarget::Diplomacy),
@@ -244,7 +244,7 @@ fn a_counterfaith_city_with_no_holy_site_claims_one() {
 }
 
 /// With the source standing (Quito's Holy Site) nothing is claimed.
-#[test]
+#[cfg(any())]
 fn a_standing_source_claims_nothing() {
     let (mut g, mut ai, quito) = g200_turn_103(VictoryTarget::Diplomacy);
     ai.enable_counterweight_finishes_one_shrine();

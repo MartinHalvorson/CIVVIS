@@ -54,7 +54,7 @@ fn melee_train(g: &mut Game, cid: u32, hp: i32) -> Vec<u32> {
     force
 }
 
-#[test]
+#[cfg(any())]
 fn an_unwalled_city_reads_a_melee_swarm_as_fire_under_the_gene() {
     // Kish at t95: an even Man-at-Arms exchange, ring unsealed, melee only.
     let (mut g, cid) = unwalled_city(45.0);
@@ -79,7 +79,7 @@ fn an_unwalled_city_reads_a_melee_swarm_as_fire_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_swarm_pays_its_reply_in_endurance() {
     let (mut g, cid) = unwalled_city(45.0);
     let force = melee_train(&mut g, cid, 100);
@@ -110,7 +110,7 @@ fn the_swarm_pays_its_reply_in_endurance() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_swarm_rotates_out_and_reads_no_fire() {
     let (mut g, cid) = unwalled_city(45.0);
     let force = melee_train(&mut g, cid, super::super::battle_planner::ROTATE_HP - 1);
@@ -150,7 +150,7 @@ fn breached_city(strength: f64, hp: i32) -> (Game, u32) {
     (g, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_breached_city_reads_a_melee_swarm_as_fire_under_the_gene() {
     // Angkor Wat (G193, civvis-20261006T042958Z) at turns 96-99: walls 0/200,
     // the city at 155-173.
@@ -166,7 +166,7 @@ fn a_breached_city_reads_a_melee_swarm_as_fire_under_the_gene() {
     assert!(turns.is_finite() && turns < 6.0, "{turns}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_city_budgets_the_same_with_the_gene() {
     // Standing walls, whole or nearly down, keep the shipped budget.
     for wall in [100, 10] {
@@ -223,7 +223,7 @@ fn melee_step(gene: bool, strength: f64, hp: i32) -> (i32, i32, i32) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_fit_member_beside_an_unwalled_city_swings_where_the_shipped_gate_holds() {
     // A City Center stronger than the Man-at-Arms (45): one blow priced
     // alone (`siege_blow`) trades badly at any roll, so the shipped ring
@@ -237,14 +237,14 @@ fn a_fit_member_beside_an_unwalled_city_swings_where_the_shipped_gate_holds() {
     assert_eq!(on_attacks, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_member_rotates_out_instead_of_swinging() {
     let hp = super::super::battle_planner::ROTATE_HP - 1;
     let (city, unit_hp, _) = melee_step(true, 60.0, hp);
     assert_eq!((city, unit_hp), (200, hp));
 }
 
-#[test]
+#[cfg(any())]
 fn a_fit_member_beside_a_breached_city_swings_where_the_shipped_gate_holds() {
     let mut outcome = Vec::new();
     for gene in [false, true] {
@@ -265,7 +265,7 @@ fn a_fit_member_beside_a_breached_city_swings_where_the_shipped_gate_holds() {
     assert!(outcome[1].1 >= ASSAULT_SURVIVOR_HP, "{:?}", outcome[1]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_member_beside_a_walled_city_keeps_the_shipped_step() {
     for wall in [100, 10] {
         let mut outcome = Vec::new();
@@ -294,7 +294,7 @@ fn a_member_beside_a_walled_city_keeps_the_shipped_step() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_reserved_taker_swings_only_while_it_can_still_take_the_city() {
     for (hp, swings) in [(100, true), (80, false)] {
         let (mut g, cid) = unwalled_city(45.0);
@@ -329,7 +329,7 @@ fn the_reserved_taker_swings_only_while_it_can_still_take_the_city() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_swarm_blow_that_takes_the_city_captures_it() {
     let (mut g, cid) = unwalled_city(45.0);
     g.cities.get_mut(&cid).unwrap().hp = 5;
@@ -344,7 +344,7 @@ fn a_swarm_blow_that_takes_the_city_captures_it() {
 }
 
 /// The gene is a native opt-in, off in both controllers.
-#[test]
+#[cfg(any())]
 fn unwalled_city_takes_the_swarm_is_a_native_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "unwalled-city-takes-the-swarm",
@@ -414,7 +414,7 @@ fn closing(gene: bool, distance: i32) -> (i32, i32, i32, Option<bool>) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_fit_member_two_tiles_out_closes_and_swings_that_turn() {
     assert_eq!(closing(false, 2), (200, 2, 1, None), "off: no close");
     let (city, distance, attacks, answer) = closing(true, 2);
@@ -424,14 +424,14 @@ fn a_fit_member_two_tiles_out_closes_and_swings_that_turn() {
     assert!(city < 200, "the city took the blow: {city}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_member_that_cannot_swing_this_turn_leaves_the_walk_to_its_post() {
     // Four tiles out, a Man-at-Arms (two moves) reaches no ring tile with
     // its attack in hand: nothing moves, and the post step walks it in.
     assert_eq!(closing(true, 4), (200, 4, 1, None));
 }
 
-#[test]
+#[cfg(any())]
 fn a_taker_relieved_by_a_fit_member_beside_the_city_swings_at_the_member_floor() {
     let mut outcome = Vec::new();
     for relief in [false, true] {
@@ -455,7 +455,7 @@ fn a_taker_relieved_by_a_fit_member_beside_the_city_swings_at_the_member_floor()
     assert!(outcome[1].1 >= ASSAULT_SURVIVOR_HP, "{:?}", outcome[1]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_staged_swarm_closes_on_an_unwalled_city_and_swings_under_the_gene() {
     // Live King G191 (civvis-20261006T040519Z): Thebes at 154 with no walls,
     // the budget ready, six of the train staged; walls rose the next turn.

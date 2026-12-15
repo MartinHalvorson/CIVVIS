@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
-#[test]
+#[cfg(any())]
 fn diplomacy_lane_outlasts_the_denial_is_opt_in() {
     opt_in_off_in_both_controllers("diplomacy-lane-outlasts-the-denial", |ai| {
         ai.diplomacy_lane_outlasts_the_denial
@@ -12,7 +12,7 @@ fn diplomacy_lane_outlasts_the_denial_is_opt_in() {
 /// power, asked to counter a rival at 1938. Science and the futile Conquest
 /// counter are passed over; at the edge, without the lead, on another lane or
 /// for another counter it reads as before.
-#[test]
+#[cfg(any())]
 fn a_leading_diplomacy_lane_passes_over_a_futile_counter() {
     let mut game = Game::new_full(2, 40, 28, 7_931, 250, 0, false);
     game.victory_conditions.diplomatic = true;

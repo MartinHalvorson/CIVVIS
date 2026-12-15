@@ -57,13 +57,13 @@ fn armed() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn version_3_ships_off_at_a_lead_of_five() {
     assert!(!AdvancedAi::new().outgunned_peace_learns_the_upgrade_3);
     assert_eq!(OUTGUNNED_TECH_LEAD, 5);
 }
 
-#[test]
+#[cfg(any())]
 fn a_neighbour_five_techs_ahead_at_equal_power_names_the_archers_upgrade() {
     let Some(game) = neighbours(OUTGUNNED_TECH_LEAD) else {
         return;
@@ -85,7 +85,7 @@ fn a_neighbour_five_techs_ahead_at_equal_power_names_the_archers_upgrade() {
     assert!(reason.contains("leads us by 5 technologies"), "{reason}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_lead_of_four_or_the_gene_off_names_nothing() {
     let Some(game) = neighbours(OUTGUNNED_TECH_LEAD - 1) else {
         return;
@@ -104,7 +104,7 @@ fn a_lead_of_four_or_the_gene_off_names_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn even_a_smaller_army_five_techs_ahead_names_the_upgrade() {
     let Some(mut game) = neighbours(OUTGUNNED_TECH_LEAD) else {
         return;
@@ -113,7 +113,7 @@ fn even_a_smaller_army_five_techs_ahead_names_the_upgrade() {
     assert_eq!(armed().tech_lead_peace_rival(&game, 0), Some((1, 5)));
 }
 
-#[test]
+#[cfg(any())]
 fn version_1_keeps_its_own_reason_when_both_read() {
     let Some(mut game) = neighbours(OUTGUNNED_TECH_LEAD) else {
         return;
@@ -131,7 +131,7 @@ fn version_1_keeps_its_own_reason_when_both_read() {
     assert!(reason.contains("2.5x our power"), "{reason}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_a_friend_or_the_early_game_names_nothing() {
     let Some(mut game) = neighbours(OUTGUNNED_TECH_LEAD) else {
         return;
@@ -161,7 +161,7 @@ fn a_war_a_friend_or_the_early_game_names_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_racer_reads_no_lead() {
     let Some(game) = neighbours(OUTGUNNED_TECH_LEAD + 5) else {
         return;

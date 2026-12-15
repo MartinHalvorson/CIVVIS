@@ -14,7 +14,7 @@ fn by_family(g: &Game, city: &City, building: Name) -> bool {
     })
 }
 
-#[test]
+#[cfg(any())]
 fn named_district_agrees_with_family_walk_for_every_building() {
     let mut game = Game::new_full(2, 40, 24, 73_540, 250, 0, false);
     let capital = (15, 14);

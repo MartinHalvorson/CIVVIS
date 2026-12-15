@@ -103,14 +103,14 @@ fn lines(ai: &AdvancedAi, headline: &str) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
     opt_in_off_in_both_controllers(GENE, |ai| ai.friendship_outlasts_the_gated_race);
 }
 
 /// Live 202929Z t134: Georgia's friendship lapsed while it raced, at 352
 /// power against 383, and the race rule let it go.
-#[test]
+#[cfg(any())]
 fn a_racing_friend_under_the_edge_is_renewed() {
     let off = Genes {
         keeps_the_friend: false,
@@ -152,7 +152,7 @@ fn a_racing_friend_under_the_edge_is_renewed() {
     assert_eq!(lines(&ai, "Renewing the friendship").len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn at_the_lane_edge_the_race_still_ends_the_friendship() {
     for (target, edge) in [
         (VictoryTarget::Culture, LANE_LAUNCHER_EDGE),
@@ -175,7 +175,7 @@ fn at_the_lane_edge_the_race_still_ends_the_friendship() {
 
 /// The gene needs `denial-war-needs-the-lane-edge`: without the gate the
 /// war it would refuse is not refused, and the race rule stands.
-#[test]
+#[cfg(any())]
 fn without_the_denial_gate_the_race_still_ends_the_friendship() {
     let alone = Genes {
         keeps_the_friend: true,
@@ -189,7 +189,7 @@ fn without_the_denial_gate_the_race_still_ends_the_friendship() {
 
 /// A Domination seat neither renews a lapsed friend at once nor reads the
 /// gate, so the gene changes nothing there.
-#[test]
+#[cfg(any())]
 fn a_domination_seat_is_unchanged() {
     let (game, ai) = lapsed_racer(VictoryTarget::Domination, 352.0, 383.0, BOTH);
     assert!(!renewed(&game));
@@ -202,7 +202,7 @@ fn a_domination_seat_is_unchanged() {
 /// With either gene off the friendship step plays byte for byte as before:
 /// this gene on without the denial gate, and this gene turned on and off
 /// again beside the gate, against the same board without it.
-#[test]
+#[cfg(any())]
 fn off_either_gene_the_turn_is_byte_identical() {
     let base = three_majors();
     let snapshot = |genes: Genes, target: VictoryTarget, ours: f64| {

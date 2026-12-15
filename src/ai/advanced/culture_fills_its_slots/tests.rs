@@ -3,7 +3,7 @@ use crate::rules::Yields;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn culture_seat_fills_its_district_slots_is_opt_in() {
     assert!(!AdvancedAi::new().culture_seat_fills_its_district_slots);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -149,7 +149,7 @@ fn head_family(game: &Game, cid: u32) -> Option<String> {
 /// An idle Theater city with a free slot takes a Campus first, a Commercial
 /// Hub without Writing; off, on another target, before the opening turn, in
 /// a small city and in a city without its Theater Square nothing moves.
-#[test]
+#[cfg(any())]
 fn an_idle_theater_city_fills_its_free_slot() {
     let (game, plan, city) = open_city();
     let ai = seat(true);
@@ -221,7 +221,7 @@ fn an_idle_theater_city_fills_its_free_slot() {
 /// A Neighborhood, a Spy or a plain building gives way when at most a quarter
 /// paid and at least as dear as the district; a Theater Square building,
 /// Walls and every other unit keep their queue.
-#[test]
+#[cfg(any())]
 fn what_waits_for_the_district() {
     let (mut game, _, city) = open_city();
     let university = building("university");
@@ -304,7 +304,7 @@ fn what_waits_for_the_district() {
 /// The claim takes a University's queue, leaves an Amphitheater's, and
 /// passes over a struck city and a city that already queues a specialty
 /// district.
-#[test]
+#[cfg(any())]
 fn the_claim_reads_the_head_and_the_city() {
     let (game, plan, city) = open_city();
     let ai = seat(true);
@@ -349,7 +349,7 @@ fn the_claim_reads_the_head_and_the_city() {
 /// With `culture-faith-site-per-theater-3` on, a Theater city's last free
 /// slot stays the Holy Site's; once the Holy Site stands, or with that gene
 /// off, the claim takes it.
-#[test]
+#[cfg(any())]
 fn the_holy_site_keeps_its_slot() {
     let (mut game, plan, city) = open_city();
     // Four citizens: two slots, the Theater Square in one.

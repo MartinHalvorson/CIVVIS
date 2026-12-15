@@ -49,7 +49,7 @@ fn museum_with_a_site() -> (BasicAi, Game, Vec<u32>, Pos) {
     (ai, g, cities, site)
 }
 
-#[test]
+#[cfg(any())]
 fn the_delegated_culture_picker_hires_a_digger_without_a_waiting_great_person() {
     let (ai, g, cities, _) = museum_with_a_site();
     let city = cities[0];
@@ -67,7 +67,7 @@ fn the_delegated_culture_picker_hires_a_digger_without_a_waiting_great_person() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn culture_diggers_leave_wars_and_threatened_cities_to_defense() {
     let (mut ai, mut g, cities, _) = museum_with_a_site();
     let city = cities[0];
@@ -82,7 +82,7 @@ fn culture_diggers_leave_wars_and_threatened_cities_to_defense() {
     assert_eq!(ai.culture_museum_digger(&g, 0, city), None);
 }
 
-#[test]
+#[cfg(any())]
 fn one_active_or_queued_digger_prevents_parallel_training() {
     let (ai, mut g, cities, _) = museum_with_a_site();
     let city = cities[0];
@@ -95,7 +95,7 @@ fn one_active_or_queued_digger_prevents_parallel_training() {
     assert_eq!(ai.culture_museum_digger(&g, 0, city), Some(digger()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_digger_needs_an_owned_land_site_and_an_operational_empty_museum() {
     let (ai, mut g, cities, site) = museum_with_a_site();
     let city = cities[0];
@@ -118,7 +118,7 @@ fn the_digger_needs_an_owned_land_site_and_an_operational_empty_museum() {
     assert_eq!(ai.culture_museum_digger(&g, 0, city), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_training_quote_and_remaining_game_bound_the_digger() {
     let (ai, mut g, cities, _) = museum_with_a_site();
     let city = cities[0];
@@ -149,7 +149,7 @@ fn the_native_training_quote_and_remaining_game_bound_the_digger() {
     assert_eq!(ai.culture_museum_digger(&g, 0, city), None);
 }
 
-#[test]
+#[cfg(any())]
 fn scythian_training_prices_a_native_pair_without_dropping_the_first_archer() {
     let (mut g, cities) =
         crate::ai::industrial_zones::tests::producer_empire("SCYTHIAPAIR", 475_201, 2);

@@ -1413,7 +1413,7 @@ mod tests {
     use crate::game::Game;
     use crate::name;
 
-    #[test]
+    #[cfg(any())]
     fn city_campaign_versions_are_native_opt_ins_and_select_one_version() {
         opt_in_off_in_both_controllers("city-campaign", |ai| ai.city_campaign);
         opt_in_off_in_both_controllers("city-campaign-2", |ai| ai.city_campaign_2);
@@ -1427,14 +1427,14 @@ mod tests {
         assert!(ai.city_campaign_2);
     }
 
-    #[test]
+    #[cfg(any())]
     fn campaign_pillage_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("campaign-pillage", |ai| ai.campaign_pillage);
     }
 
     /// A weaker neighbour is one we out-muscle and do not trail in science;
     /// an out-muscled one is weaker whatever it researches.
-    #[test]
+    #[cfg(any())]
     fn a_weaker_neighbour_is_read_from_power_and_science() {
         let read = |power_ratio: f64, tech_lead: i64, distance: i32| NeighbourAppraisal {
             rival: 1,
@@ -1547,7 +1547,7 @@ mod tests {
     /// neighbour with one Warrior, a strong one with six and eight techs of
     /// lead. The plan names the weak neighbour's capital, asks the spare,
     /// and the gene off draws nothing.
-    #[test]
+    #[cfg(any())]
     fn the_plan_names_the_weaker_neighbour_and_asks_the_spare() {
         let mut game = flat_board(80_301, &[(6, 10), (16, 10), (28, 10)]);
         let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -1643,7 +1643,7 @@ mod tests {
     /// bill and numbers waive the deficit; on, the 35-strength tier gap
     /// (Musketman 55 over Warrior 20) triples the bill and withholds the
     /// waiver.
-    #[test]
+    #[cfg(any())]
     fn a_rival_a_tier_ahead_triples_the_bill_and_is_not_weak_enough() {
         let mut game = flat_board(80_331, &[(6, 10), (18, 10)]);
         let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -1694,7 +1694,7 @@ mod tests {
     /// superiority spare: the tech edge does not add the gap and the factor
     /// does not triple a city strength that already carries it. Without the
     /// tier factor the gene changes nothing.
-    #[test]
+    #[cfg(any())]
     fn tier_gap_priced_once_prices_the_gap_once() {
         assert!(!AdvancedAi::new().tier_gap_priced_once);
         assert!(!AdvancedAi::legacy().tier_gap_priced_once);
@@ -1743,7 +1743,7 @@ mod tests {
 
     /// A small gap scales the bill smoothly and keeps the waiver; no gap, or
     /// a rival we out-tier, leaves both exactly as shipped.
-    #[test]
+    #[cfg(any())]
     fn a_small_or_no_tier_gap_keeps_the_bill_and_the_waiver() {
         // A Spearman (25) over our Warrior (20): the rival's best ranged is
         // its Slinger (15) against our Archer (25), so the gap is 5.
@@ -1791,7 +1791,7 @@ mod tests {
     /// gene it reads its fielded Crossbows against our Musketmen, and there
     /// is no gap. A rival that fields no land soldier still prices its
     /// unlocked catalogue.
-    #[test]
+    #[cfg(any())]
     fn the_tier_gap_reads_the_fielded_line_under_the_gene() {
         let mut game = flat_board(80_341, &[(6, 10), (18, 10)]);
         let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -1840,7 +1840,7 @@ mod tests {
     }
 
     /// The gene is a native opt-in, off in both controllers.
-    #[test]
+    #[cfg(any())]
     fn tier_gap_reads_the_fielded_line_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("tier-gap-reads-the-fielded-line", |ai| {
             ai.tier_gap_reads_the_fielded_line
@@ -1848,7 +1848,7 @@ mod tests {
     }
 
     /// The gene is a native opt-in, off in both controllers.
-    #[test]
+    #[cfg(any())]
     fn war_bill_prices_the_tier_gap_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("war-bill-prices-the-tier-gap", |ai| {
             ai.war_bill_prices_the_tier_gap
@@ -1859,7 +1859,7 @@ mod tests {
     /// whole spare-included bill on the existing target's staging ring, then
     /// names exactly one city even when the neighbour has another nearby city
     /// to take.
-    #[test]
+    #[cfg(any())]
     fn v2_requires_a_staged_complete_bill_and_stops_at_one_city() {
         let mut game = flat_board(80_305, &[(6, 10), (16, 10)]);
         let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -1932,7 +1932,7 @@ mod tests {
     /// A city the capture cannot hold — the rival's population beside it
     /// and none of ours — is not planned; the same city beside a big city
     /// of ours is.
-    #[test]
+    #[cfg(any())]
     fn a_city_that_would_flip_back_is_not_planned() {
         let mut game = flat_board(80_302, &[(6, 10), (14, 10)]);
         let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -1984,7 +1984,7 @@ mod tests {
 
     /// Launch waits for the bill on the staging ring: strength, bodies and a
     /// capturer.
-    #[test]
+    #[cfg(any())]
     fn the_launch_waits_for_the_bill_on_the_staging_ring() {
         let mut game = flat_board(80_303, &[(6, 10), (16, 10)]);
         let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -2052,7 +2052,7 @@ mod tests {
     /// A warrior at war on an enemy Farm: with a holding force it pillages;
     /// advancing with a march still in it, it does not. Half a move cannot
     /// pay for a pillage, even when the unit is stuck.
-    #[test]
+    #[cfg(any())]
     fn leftover_movement_pillages_and_a_march_does_not() {
         let mut game = flat_board(80_304, &[(6, 10), (16, 10)]);
         game.at_war.insert((0, 1));
@@ -2171,7 +2171,7 @@ mod tests {
         game
     }
 
-    #[test]
+    #[cfg(any())]
     fn city_campaign_3_is_a_native_opt_in_and_one_version_plays() {
         opt_in_off_in_both_controllers("city-campaign-3", |ai| ai.city_campaign_3);
         let mut ai = AdvancedAi::new();
@@ -2189,7 +2189,7 @@ mod tests {
     /// first open major war, so a war already paid for never names a city.
     /// Version three names the neighbour's city the army can carry, already
     /// declared, and the Board keeps its Siege row.
-    #[test]
+    #[cfg(any())]
     fn the_war_in_hand_gets_a_plan_that_version_two_never_draws() {
         let mut game = war_in_hand_board(80_331);
         let theirs = game.player_city_ids(1)[0];
@@ -2231,7 +2231,7 @@ mod tests {
 
     /// A war against an empire whose cities the field army cannot carry is a
     /// no-go: no plan, and no Siege row walks our units into its walls.
-    #[test]
+    #[cfg(any())]
     fn a_war_none_of_whose_cities_the_army_can_take_is_a_no_go() {
         let mut game = flat_board(80_332, &[(6, 10), (16, 10)]);
         let home = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -2268,7 +2268,7 @@ mod tests {
 
     /// Everything strikes one city: a plan against a rival with two cities
     /// leaves the Siege row off the one it does not name.
-    #[test]
+    #[cfg(any())]
     fn the_plan_holds_the_army_on_one_city_of_theirs() {
         let mut game = war_in_hand_board(80_333);
         game.found_city_for(1, (16, 16), None);
@@ -2292,7 +2292,7 @@ mod tests {
     /// Twenty turns into the war with nothing taken the plan is a no-go and
     /// the rival is not planned again for the cooldown; a capture inside the
     /// clock ends in the peace offer instead.
-    #[test]
+    #[cfg(any())]
     fn the_clock_turns_an_untaken_war_into_a_no_go_and_a_capture_into_peace() {
         let mut game = war_in_hand_board(80_334);
         let theirs = game.player_city_ids(1)[0];

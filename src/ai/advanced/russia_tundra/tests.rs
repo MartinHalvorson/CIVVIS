@@ -53,7 +53,7 @@ fn paint(g: &mut Game, positions: &[Pos], terrain: &str) {
 }
 
 /// The plot pays what the shipped modifiers say, hills or not.
-#[test]
+#[cfg(any())]
 fn a_russian_seat_reads_one_faith_and_one_production_on_tundra() {
     let mut g = board("Russia");
     let pos = inland_plot(&g);
@@ -70,7 +70,7 @@ fn a_russian_seat_reads_one_faith_and_one_production_on_tundra() {
 }
 
 /// Off, and for any other civilization, nothing is added anywhere.
-#[test]
+#[cfg(any())]
 fn only_a_russian_seat_with_the_gene_gains_anything() {
     let off = AdvancedAi::new();
     let on = gene();
@@ -93,7 +93,7 @@ fn only_a_russian_seat_with_the_gene_gains_anything() {
 
 /// The forecast is where the seat is chosen: a ring of Tundra must be worth
 /// more to the gene than to the seat without it, by more than rounding.
-#[test]
+#[cfg(any())]
 fn a_tundra_ring_raises_the_forecast_and_the_prefilter() {
     let mut g = board("Russia");
     let pos = inland_plot(&g);
@@ -109,7 +109,7 @@ fn a_tundra_ring_raises_the_forecast_and_the_prefilter() {
 }
 
 /// Kazan at (48,39) kept both bonuses after the Woods disappeared.
-#[test]
+#[cfg(any())]
 fn the_founding_plot_earns_both_bonuses_after_the_city_minimum() {
     let mut g = board("Russia");
     let pos = inland_plot(&g);

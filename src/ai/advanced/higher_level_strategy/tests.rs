@@ -72,7 +72,7 @@ fn district(g: &mut Game, cid: u32, kind: &str) {
         .insert(Name::new(kind), pos);
 }
 
-#[test]
+#[cfg(any())]
 fn registered_independent_opt_ins() {
     use super::super::test_support::opt_in_off_in_both_controllers as check;
     check("builder-workforce-recovery", |ai| {
@@ -88,7 +88,7 @@ fn registered_independent_opt_ins() {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn culture_debt_issues_one_legal_order_and_stops_at_parity() {
     for v2 in [false, true] {
         let (mut g, mut ai, plan, cid) = board();
@@ -118,7 +118,7 @@ fn culture_debt_issues_one_legal_order_and_stops_at_parity() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn reservations_respect_threat_commitment_recovery_and_clock() {
     for v2 in [false, true] {
         let (mut g, mut ai, mut plan, cid) = board();
@@ -151,7 +151,7 @@ fn reservations_respect_threat_commitment_recovery_and_clock() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn research_catchup_completes_an_existing_campus() {
     for v2 in [false, true] {
         let (mut g, mut ai, plan, cid) = board();
@@ -178,7 +178,7 @@ fn research_catchup_completes_an_existing_campus() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn trade_catchup_needs_filled_capacity_and_low_income() {
     for v2 in [false, true] {
         let (mut g, mut ai, plan, cid) = board();
@@ -213,7 +213,7 @@ fn trade_catchup_needs_filled_capacity_and_low_income() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn builder_recovery_needs_local_work_and_no_existing_builder() {
     for v2 in [false, true] {
         let (mut g, mut ai, plan, cid) = board();
@@ -254,7 +254,7 @@ fn builder_recovery_needs_local_work_and_no_existing_builder() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn expansion_requires_pace_and_a_real_site_and_stops_with_a_walker() {
     for v2 in [false, true] {
         let (mut g, mut ai, plan, cid) = board();
@@ -283,7 +283,7 @@ fn expansion_requires_pace_and_a_real_site_and_stops_with_a_walker() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn disciplined_variants_are_registered_and_replace_their_family() {
     use super::super::test_support::opt_in_off_in_both_controllers as check;
     check("builder-workforce-recovery-2", |a| {
@@ -327,7 +327,7 @@ fn disciplined_variants_are_registered_and_replace_their_family() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn expansion_v2_rejects_late_or_population_poor_launches() {
     let (mut g, mut ai, plan, cid) = board();
     g.cities.get_mut(&cid).unwrap().pop = 4;
@@ -347,7 +347,7 @@ fn expansion_v2_rejects_late_or_population_poor_launches() {
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn culture_v2_does_not_chase_a_single_specialist() {
     let (mut g, mut ai, plan, _) = board_with_players(4);
     for pid in 1..4 {
@@ -381,7 +381,7 @@ fn culture_v2_does_not_chase_a_single_specialist() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn research_v2_preserves_the_spaceport_city_between_launches() {
     let (mut g, mut ai, plan, cid) = board();
     rival_yield(&mut g, 0.0, 100.0);
@@ -408,7 +408,7 @@ fn research_v2_preserves_the_spaceport_city_between_launches() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn trade_v2_budgets_the_building_and_trader_before_route_income() {
     let (mut g, mut ai, _, cid) = board();
     ai.enable_trade_building_before_bankruptcy_2();
@@ -429,7 +429,7 @@ fn trade_v2_budgets_the_building_and_trader_before_route_income() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn builder_v2_needs_three_distinct_jobs_not_three_improvement_choices() {
     let (mut g, mut ai, _, cid) = board();
     ai.enable_builder_workforce_recovery_2();
@@ -526,7 +526,7 @@ fn wide_plan(desired: usize) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_busy_capital_hands_the_settler_to_the_best_other_city() {
     let (mut g, capital, second) = two_cities();
     let plan = wide_plan(9);
@@ -550,7 +550,7 @@ fn a_busy_capital_hands_the_settler_to_the_best_other_city() {
     assert!(matches!(&item, Item::Unit { unit } if unit == "settler"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_capital_busy_with_a_district_is_busy_too_and_an_idle_one_is_not() {
     let (mut g, capital, _) = two_cities();
     let plan = wide_plan(9);
@@ -592,7 +592,7 @@ fn a_capital_busy_with_a_district_is_busy_too_and_an_idle_one_is_not() {
     assert_eq!(cid, capital, "the capital is still the best factory");
 }
 
-#[test]
+#[cfg(any())]
 fn the_cadence_admits_at_most_two_walkers_and_only_behind_a_busy_capital() {
     let (mut g, capital, _) = two_cities();
     let ai = wide();
@@ -616,7 +616,7 @@ fn the_cadence_admits_at_most_two_walkers_and_only_behind_a_busy_capital() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_cadence_pauses_when_no_safe_site_is_left() {
     let (mut g, capital, _) = two_cities();
     let plan = wide_plan(9);

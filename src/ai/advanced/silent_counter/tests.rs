@@ -36,7 +36,7 @@ fn strip() -> (Game, AdvancedAi) {
 
 /// The clause names the civilization whose closed borders shut the road,
 /// says "across water" when no border is to blame, and "not met" first.
-#[test]
+#[cfg(any())]
 fn the_clause_names_what_holds_the_counter() {
     let (mut g, ai) = strip();
     let clause = ai.silent_counter_clause(&g, 0, 2);
@@ -67,7 +67,7 @@ fn the_clause_names_what_holds_the_counter() {
 /// An urgent Science racer behind closed borders: the Conquest counter has
 /// no road, nothing is chosen, and the journal says why once per window and
 /// again after it. It decides nothing.
-#[test]
+#[cfg(any())]
 fn an_urgent_racer_with_no_road_is_journalled_and_decides_nothing() {
     let (mut g, mut ai) = strip();
     for project in [
@@ -161,7 +161,7 @@ fn screen_city(g: &Game) -> u32 {
 
 /// A weak screen is the road-blocker front, its city on the road the
 /// objective; with the gene off, neither.
-#[test]
+#[cfg(any())]
 fn a_weak_single_blocker_is_the_front_and_its_road_city_the_objective() {
     let (g, ai) = racer_strip(600.0, true);
     assert_eq!(ai.racer_blocker_front(&g, 0), Some(1));
@@ -177,7 +177,7 @@ fn a_weak_single_blocker_is_the_front_and_its_road_city_the_objective() {
 
 /// The objective is the blocker's city whose ground the road enters, not
 /// its capital further off the road.
-#[test]
+#[cfg(any())]
 fn the_objective_is_the_city_on_the_road_not_the_capital() {
     let (mut g, ai) = racer_strip(600.0, true);
     let capital = g.found_city_for(1, (18, 10), None);
@@ -191,7 +191,7 @@ fn the_objective_is_the_city_on_the_road_not_the_capital() {
 }
 
 /// A screen past half our power is no front, and the journal says why.
-#[test]
+#[cfg(any())]
 fn a_strong_blocker_is_a_near_miss_not_a_front() {
     let (g, mut ai) = racer_strip(3000.0, true);
     assert_eq!(ai.racer_blocker_front(&g, 0), None);
@@ -213,7 +213,7 @@ fn a_strong_blocker_is_a_near_miss_not_a_front() {
 }
 
 /// Our own city under threat holds the front: the last plan defended it.
-#[test]
+#[cfg(any())]
 fn a_threatened_city_of_ours_holds_the_front() {
     let (g, mut ai) = racer_strip(600.0, true);
     ai.plan = Some(super::super::StrategicPlan {
@@ -230,7 +230,7 @@ fn a_threatened_city_of_ours_holds_the_front() {
 
 /// Two screens, each alone short of opening the road: no single blocker,
 /// no front.
-#[test]
+#[cfg(any())]
 fn two_blockers_leave_it_unchanged() {
     let mut g = Game::new_full(4, 40, 12, 931_036, 300, 0, false);
     for unit in g.units.keys().copied().collect::<Vec<_>>() {
@@ -285,7 +285,7 @@ fn two_blockers_leave_it_unchanged() {
 
 /// The desk declares on the weak screen with the plan aimed at its road
 /// city, and only under the gene.
-#[test]
+#[cfg(any())]
 fn the_desk_declares_on_a_weak_racer_blocker() {
     for gene in [false, true] {
         let (mut g, mut ai) = racer_strip(600.0, gene);

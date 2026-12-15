@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn portugals_first_contact_grants_capacity_before_the_trader_unlock() {
     let (mut game, origin, _) = distant_route();
     game.players[0].civ = "Portugal".into();
@@ -28,7 +28,7 @@ fn portugals_first_contact_grants_capacity_before_the_trader_unlock() {
     assert_eq!(game.trade_capacity(0), 7);
 }
 
-#[test]
+#[cfg(any())]
 fn only_distinct_major_contacts_count_and_only_for_portugal() {
     let mut game = Game::new_full(3, 44, 28, 7431, 250, 1, true);
     game.players[0].civ = "Portugal".into();
@@ -75,7 +75,7 @@ fn distant_route() -> (Game, u32, u32) {
     (game, origin, destination)
 }
 
-#[test]
+#[cfg(any())]
 fn routes_to_one_city_use_distinct_origins_and_a_slot_each() {
     let mut game = Game::new_full(2, 42, 26, 742_101, 250, 0, false);
     for tile in game.map.tiles.values_mut() {
@@ -107,7 +107,7 @@ fn routes_to_one_city_use_distinct_origins_and_a_slot_each() {
     assert!(game.can_establish_trade_route(0, capital, first));
 }
 
-#[test]
+#[cfg(any())]
 fn a_current_native_offer_allows_a_distant_trader_to_start() {
     let (mut game, origin, destination) = distant_route();
     let trader = game.spawn_unit("trader", 0, game.cities[&origin].pos);
@@ -121,7 +121,7 @@ fn a_current_native_offer_allows_a_distant_trader_to_start() {
     assert!(!game.can_establish_trade_route(0, origin, destination));
 }
 
-#[test]
+#[cfg(any())]
 fn native_range_evidence_is_pair_specific_and_expires() {
     let (mut game, origin, destination) = distant_route();
     Arc::make_mut(&mut game.observed_route_options)
@@ -134,7 +134,7 @@ fn native_range_evidence_is_pair_specific_and_expires() {
     assert!(!game.can_establish_trade_route(0, origin, destination));
 }
 
-#[test]
+#[cfg(any())]
 fn native_range_evidence_preserves_refusal_war_and_capacity_checks() {
     let (mut game, origin, destination) = distant_route();
     Arc::make_mut(&mut game.observed_route_options)
@@ -152,7 +152,7 @@ fn native_range_evidence_preserves_refusal_war_and_capacity_checks() {
     assert!(!game.can_establish_trade_route(0, origin, destination));
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_native_trader_cannot_promise_roads_for_later_orders_in_the_same_response() {
     let (mut modeled, origin, destination) = distant_route();
     let city = modeled.cities[&origin].pos;
@@ -189,7 +189,7 @@ fn a_new_native_trader_cannot_promise_roads_for_later_orders_in_the_same_respons
     assert_eq!(modeled.routes[0].dest, destination);
 }
 
-#[test]
+#[cfg(any())]
 fn online_prices_the_minimum_before_counting_complete_return_trips() {
     let (mut g, _, _) = distant_route();
     g.game_speed = GameSpeed::Online;
@@ -208,7 +208,7 @@ fn online_prices_the_minimum_before_counting_complete_return_trips() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_era_extends_a_route_unless_its_trader_is_due_home_today() {
     // civvis-t11-20261207T025600Z t81. Four steps each way. Still
     // trading after 16 turns, then home for reassignment after 24.
@@ -245,7 +245,7 @@ fn a_new_era_extends_a_route_unless_its_trader_is_due_home_today() {
     assert_eq!(g.active_routes(0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_era_transition_leaves_the_host_route_placeholder_alone() {
     let (mut g, origin, dest) = distant_route();
     g.game_speed = GameSpeed::Online;

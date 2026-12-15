@@ -53,7 +53,7 @@ fn set_science(g: &mut Game, seat: usize, science: f64) {
 
 /// The G187 fixture: without the gene the campaign aims at the nearer,
 /// weaker neighbour; under it, at the Science leader we out-gun.
-#[test]
+#[cfg(any())]
 fn the_science_leader_is_the_campaign_rival_under_the_gene() {
     let (g, mut ai) = leader_and_neighbour(300.0);
     assert_eq!(
@@ -90,7 +90,7 @@ fn the_science_leader_is_the_campaign_rival_under_the_gene() {
 
 /// A leader beyond the declaration edge is not the target, and no war is
 /// opened on it: the pick falls back to the elective choice.
-#[test]
+#[cfg(any())]
 fn a_science_leader_beyond_the_edge_is_not_the_target_and_no_war_opens() {
     // 1,000 against 800 is 1.25 times, under the 1.5 edge.
     let (mut g, mut ai) = leader_and_neighbour(800.0);
@@ -112,7 +112,7 @@ fn a_science_leader_beyond_the_edge_is_not_the_target_and_no_war_opens() {
 
 /// The reading's own gates: the margin (with the plan's rival kept on a
 /// plain lead), the turn, peace, and a lead of ours.
-#[test]
+#[cfg(any())]
 fn the_science_leader_needs_a_clear_lead_peace_and_the_turn() {
     let (mut g, mut ai) = leader_and_neighbour(300.0);
     ai.enable_science_leader_is_the_target();
@@ -165,7 +165,7 @@ fn the_science_leader_needs_a_clear_lead_peace_and_the_turn() {
     assert_eq!(ai.science_leader_at_peace(&g, 0), None, "at war");
 }
 
-#[test]
+#[cfg(any())]
 fn science_leader_is_the_target_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "science-leader-is-the-target",

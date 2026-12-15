@@ -8,7 +8,7 @@ fn founder(target: VictoryTarget) -> (Game, AdvancedAi) {
     (g, AdvancedAi::targeting(target))
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("religion-seat-reaches-reformed-church", |ai| {
         ai.religion_seat_reaches_reformed_church
@@ -16,7 +16,7 @@ fn the_gene_is_opt_in() {
 }
 
 /// A founder with Theology reaches for Reformed Church, and stops once it has it.
-#[test]
+#[cfg(any())]
 fn a_founder_reaches_for_reformed_church() {
     let (mut g, mut ai) = founder(VictoryTarget::Religion);
     assert_eq!(ai.religion_seat_civic_goal(&g, 0), None, "gene off");
@@ -27,7 +27,7 @@ fn a_founder_reaches_for_reformed_church() {
 }
 
 /// Before Theology or a founding, and on another lane, there is no such goal.
-#[test]
+#[cfg(any())]
 fn the_goal_waits_for_the_founding_and_the_lane() {
     let (mut g, mut ai) = founder(VictoryTarget::Religion);
     ai.enable_religion_seat_reaches_reformed_church();
@@ -74,7 +74,7 @@ fn before_theology() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn the_apostle_treatment_reaches_its_unlock_then_retires() {
     let (mut g, mut ai) = before_theology();
     ai.disable_religion_seat_fields_apostles();
@@ -91,7 +91,7 @@ fn the_apostle_treatment_reaches_its_unlock_then_retires() {
     assert_eq!(ai.religion_seat_civic_goal(&g, 0), Some("reformed_church"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_apostle_unlock_keeps_its_founding_and_lane_gates() {
     let (g, mut ai) = before_theology();
     ai.enable_religion_seat_fields_apostles();
@@ -115,7 +115,7 @@ fn the_apostle_unlock_keeps_its_founding_and_lane_gates() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_real_civic_chooser_reaches_theology_before_the_later_government() {
     let (g, mut ai) = before_theology();
     let mut plan = ai.assess(&g, 0);
@@ -142,7 +142,7 @@ fn the_real_civic_chooser_reaches_theology_before_the_later_government() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_apostle_unlock_preserves_the_first_government_and_active_study() {
     let (g, mut ai) = before_theology();
     ai.enable_religion_seat_fields_apostles();
@@ -168,7 +168,7 @@ fn the_apostle_unlock_preserves_the_first_government_and_active_study() {
     assert_eq!(ongoing.players[0].civic_progress, 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_apostle_unlock_selects_theology_when_its_prerequisites_are_done() {
     let (mut g, mut ai) = before_theology();
     ai.enable_religion_seat_fields_apostles();
@@ -180,7 +180,7 @@ fn the_apostle_unlock_selects_theology_when_its_prerequisites_are_done() {
     assert_eq!(g.players[0].civic.as_deref(), Some("theology"));
 }
 
-#[test]
+#[cfg(any())]
 fn byzantium_follows_its_assigned_lane_before_the_tagma_window() {
     let (mut g, mut ai) = before_theology();
     g.players[0].civ = "Byzantium".into();

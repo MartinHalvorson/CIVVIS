@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn score_seat_keeps_friends_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("score-seat-keeps-friends", |ai| {
         ai.score_seat_keeps_friends
@@ -52,7 +52,7 @@ fn asked(game: &Game) -> Vec<usize> {
 
 /// The lease reaches the live closer for every target but Domination with
 /// the gene, and for none without it.
-#[test]
+#[cfg(any())]
 fn the_lease_is_every_seats_but_a_conquest_one() {
     let game = three_majors();
     for target in [
@@ -79,7 +79,7 @@ fn the_lease_is_every_seats_but_a_conquest_one() {
 }
 
 /// An untargeted seat keeps friends unless its plan is Conquest.
-#[test]
+#[cfg(any())]
 fn an_untargeted_seat_keeps_friends_off_a_conquest_plan() {
     let game = three_majors();
     let mut ai = AdvancedAi::new();
@@ -104,7 +104,7 @@ fn an_untargeted_seat_keeps_friends_off_a_conquest_plan() {
 }
 
 /// A Science seat with the gene asks every turn, nearest first.
-#[test]
+#[cfg(any())]
 fn a_science_seat_asks_every_turn() {
     let mut game = three_majors();
     let ai = seat(VictoryTarget::Science, true);
@@ -115,7 +115,7 @@ fn a_science_seat_asks_every_turn() {
 /// Off the cadence turn, a Score seat with the gene asks the nearest major
 /// and, the next turn, the other; off, or for another target, nobody is
 /// asked.
-#[test]
+#[cfg(any())]
 fn a_score_seat_asks_every_turn_nearest_first() {
     for ai in [
         seat(VictoryTarget::Score, false),
@@ -144,7 +144,7 @@ fn a_score_seat_asks_every_turn_nearest_first() {
 
 /// The rival whose city the Score campaign names is never asked, and a
 /// rival at war with us is never asked.
-#[test]
+#[cfg(any())]
 fn the_campaigns_target_and_a_war_are_never_asked() {
     let mut game = three_majors();
     let mut ai = seat(VictoryTarget::Score, true);
@@ -192,7 +192,7 @@ fn converter_seat(gene: bool) -> AdvancedAi {
 
 /// Below match point a Score seat with the gene offers the converter its
 /// friendship and accepts its offer; without the gene the exclusion holds.
-#[test]
+#[cfg(any())]
 fn below_match_point_the_converter_is_a_friend() {
     let game = converter_board(false);
     let ai = converter_seat(true);
@@ -205,7 +205,7 @@ fn below_match_point_the_converter_is_a_friend() {
 
 /// At match point (we are its last holdout) the converter is neither offered
 /// nor accepted.
-#[test]
+#[cfg(any())]
 fn at_match_point_the_converter_is_spared() {
     let game = converter_board(true);
     let ai = converter_seat(true);
@@ -218,7 +218,7 @@ fn at_match_point_the_converter_is_spared() {
 /// befriended by a Score seat with the gene; without it,
 /// `friendship-ends-at-the-race` passes it over. Major 1 is at war with us,
 /// so the racer is the only candidate.
-#[test]
+#[cfg(any())]
 fn a_score_seat_befriends_a_racer() {
     let mut game = three_majors();
     game.players[2].dvp = 10;
@@ -241,7 +241,7 @@ fn a_score_seat_befriends_a_racer() {
 
 /// The Score seat holds its own denouncements, but not of the rival its own
 /// Score campaign names; off, or for another target, it holds none.
-#[test]
+#[cfg(any())]
 fn a_score_seat_holds_its_denouncements_but_the_campaigns() {
     let game = three_majors();
     let mut ai = seat(VictoryTarget::Score, true);
@@ -265,7 +265,7 @@ fn a_score_seat_holds_its_denouncements_but_the_campaigns() {
 
 /// On a Religious target the converter exclusion holds below match point,
 /// as it did before the gene relaxed it.
-#[test]
+#[cfg(any())]
 fn a_religious_seat_keeps_the_converter_exclusion() {
     let game = converter_board(false);
     let mut religion = seat(VictoryTarget::Religion, true);

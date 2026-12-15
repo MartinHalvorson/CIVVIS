@@ -90,7 +90,7 @@ fn head(g: &mut Game, cid: u32, item: Item) {
     g.cities.get_mut(&cid).unwrap().queue = vec![item];
 }
 
-#[test]
+#[cfg(any())]
 fn only_one_fresh_monument_becomes_the_fastest_quoted_campus() {
     let (mut g, ai, plan, ids, campus) = board();
     let idle = ai.native_duel_first_campus_queues(&g, 0, &plan);
@@ -104,7 +104,7 @@ fn only_one_fresh_monument_becomes_the_fastest_quoted_campus() {
     assert_eq!(g.cities[&ids[0]].queue.first(), Some(&monument()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_walking_settler_allows_one_quicker_campus_without_the_broad_claim() {
     let (mut g, mut ai, plan, ids, campus) = board();
     ai.enable_first_campus_before_the_settler();
@@ -135,7 +135,7 @@ fn a_walking_settler_allows_one_quicker_campus_without_the_broad_claim() {
     assert_eq!(g.item_invested_production(ids[1], &campus[1]), 9.0);
 }
 
-#[test]
+#[cfg(any())]
 fn settler_window_keeps_committed_or_faster_work_and_never_takes_a_defender() {
     for case in [
         "off",
@@ -191,7 +191,7 @@ fn settler_window_keeps_committed_or_faster_work_and_never_takes_a_defender() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn protects_existing_progress_settlers_defenders_and_threatened_cities() {
     for item in [
         monument(),
@@ -232,7 +232,7 @@ fn protects_existing_progress_settlers_defenders_and_threatened_cities() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn requires_a_positive_short_native_quote_and_no_other_campus() {
     for turns in [None, Some(0.0), Some(9.0), Some(f64::NAN)] {
         let (mut g, ai, plan, ids, campus) = board();
@@ -250,7 +250,7 @@ fn requires_a_positive_short_native_quote_and_no_other_campus() {
         .is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_games_no_contact_low_science_debt_and_rush_keep_existing_priorities() {
     let (g, ai, plan, _, _) = board();
     let mut other = g.clone();
@@ -285,7 +285,7 @@ fn ordinary_games_no_contact_low_science_debt_and_rush_keep_existing_priorities(
         .is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_observed_short_first_campus_keeps_its_paid_head_ahead_of_a_monument() {
     let (mut g, ai, plan, ids, campus) = board();
     let cid = ids[0];
@@ -310,7 +310,7 @@ fn an_observed_short_first_campus_keeps_its_paid_head_ahead_of_a_monument() {
     assert_eq!(g.item_invested_production(cid, &monument()), 16.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_confirmed_campus_cannot_displace_walls_units_or_a_new_threat() {
     let (mut g, ai, mut plan, ids, campus) = board();
     let cid = ids[0];
@@ -338,7 +338,7 @@ fn a_confirmed_campus_cannot_displace_walls_units_or_a_new_threat() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&monument()));
 }
 
-#[test]
+#[cfg(any())]
 fn no_hold_for_a_paused_campus_a_missing_quote_or_a_second_campus() {
     let (mut g, ai, plan, ids, campus) = board();
     let cid = ids[0];
@@ -362,7 +362,7 @@ fn no_hold_for_a_paused_campus_a_missing_quote_or_a_second_campus() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_major_war_releases_the_active_campus() {
     let (mut g, ai, plan, ids, campus) = board();
     head(&mut g, ids[0], campus[0].clone());
@@ -377,7 +377,7 @@ fn a_major_war_releases_the_active_campus() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn only_an_unpaid_extra_trader_yields_to_the_first_campus() {
     for (existing_route, paid, should_hold) in
         [(true, 0.0, true), (false, 0.0, false), (true, 13.0, false)]

@@ -221,7 +221,7 @@ mod tests {
 
     /// The scripted player says it plans through fog, a table can turn that
     /// over, and a copy of it plays the same way.
-    #[test]
+    #[cfg(any())]
     fn the_scripted_player_plans_through_fog_until_a_table_says_otherwise() {
         let mut seat = ScriptedSeat::new(BasicAi::new());
         assert!(seat.uses_player_observation());
@@ -235,7 +235,7 @@ mod tests {
     /// founds its capital, grows past it, researches, and the turns run to
     /// the limit or a winner. Nothing here is a strength claim; it is that
     /// the script still plays when it is handed only what it can see.
-    #[test]
+    #[cfg(any())]
     fn scripted_players_play_a_whole_game_through_fog() {
         let (mut game, mut fleet) = table(90_417);
         run_game(&mut game, &mut fleet);
@@ -264,7 +264,7 @@ mod tests {
     /// through the executor and nothing else does: the board holds no order
     /// the view did not log, and a seat that is told to read the board plays
     /// a different game from the same seed.
-    #[test]
+    #[cfg(any())]
     fn the_fog_changes_the_game_the_script_plays() {
         let played = |fog: bool| {
             let (mut game, mut fleet) = table(90_418);

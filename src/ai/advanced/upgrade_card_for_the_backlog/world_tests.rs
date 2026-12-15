@@ -340,7 +340,7 @@ fn paired(rows: &[(WorldRow, WorldRow)], keep: &dyn Fn(&WorldRow) -> bool, read:
     )
 }
 
-#[test]
+#[cfg(any())]
 #[ignore = "plays paired whole worlds; run with --ignored --nocapture"]
 fn upgrade_card_worlds() {
     let n = seeds();

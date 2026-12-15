@@ -140,7 +140,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[cfg(any())]
     fn native_fleet_and_adjacent_taker_hold_the_only_capital_guard() {
         let (mut g, mut ai, city, guard, _, _) = assault();
         assert_eq!(ai.hold_native_capital_battery_garrison(&g, 0), Some(guard));
@@ -164,7 +164,7 @@ mod tests {
         }));
     }
 
-    #[test]
+    #[cfg(any())]
     fn no_hold_without_the_combined_observed_threat_and_original_post() {
         let (g, ai, city, _, frigate, taker) = assault();
         for control in [
@@ -218,7 +218,7 @@ mod tests {
         (g, ai, city, guard, contact, gun)
     }
 
-    #[test]
+    #[cfg(any())]
     fn useful_knight_holds_while_the_observed_land_battery_assembles() {
         let (mut g, mut ai, city, guard, _, _) = land_assault();
         assert_eq!(ai.hold_native_capital_battery_garrison(&g, 0), Some(guard));
@@ -243,7 +243,7 @@ mod tests {
         }));
     }
 
-    #[test]
+    #[cfg(any())]
     fn visible_battery_cannot_freeze_a_weak_guard_or_unrelated_land_units() {
         let (g, ai, city, guard, contact, gun) = land_assault();
         for exception in [

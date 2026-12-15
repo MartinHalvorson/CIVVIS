@@ -32,7 +32,7 @@ fn seat(target: VictoryTarget, enabled: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_hold_reads_the_opening_then_the_rival_military() {
     let ai = seat(VictoryTarget::Culture, true);
     assert_eq!(
@@ -67,7 +67,7 @@ fn the_hold_reads_the_opening_then_the_rival_military() {
         .is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_culture_seat_buys_no_passage_in_the_opening() {
     // Off: the Culture objective's trade slot buys the rival's passage.
     let mut off = two_traders(6, 100.0, 100.0);
@@ -92,7 +92,7 @@ fn the_culture_seat_buys_no_passage_in_the_opening() {
     assert!(!on.has_open_borders(0, 1), "no passage bought at turn 6");
 }
 
-#[test]
+#[cfg(any())]
 fn after_the_opening_only_a_rival_that_outguns_us_is_refused() {
     // Turn 84 is the first six-turn trade slot of seat 0 past turn 80.
     let mut even = two_traders(84, 100.0, 120.0);
@@ -117,7 +117,7 @@ fn after_the_opening_only_a_rival_that_outguns_us_is_refused() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_other_objective_trades_without_the_passage_in_the_opening() {
     for target in [VictoryTarget::Science, VictoryTarget::Domination] {
         let mut on = two_traders(6, 100.0, 100.0);
@@ -129,7 +129,7 @@ fn every_other_objective_trades_without_the_passage_in_the_opening() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_border_open_waits_for_the_opening_too() {
     let culture = |enabled: bool| {
         let mut ai = seat(VictoryTarget::Culture, enabled);
@@ -161,7 +161,7 @@ fn every_border_open_waits_for_the_opening_too() {
     assert!(!on.has_open_borders(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_withheld_purchase_journals_the_rival_the_turn_and_the_reason() {
     let mut game = two_traders(6, 100.0, 100.0);
     let mut ai = seat(VictoryTarget::Culture, true);

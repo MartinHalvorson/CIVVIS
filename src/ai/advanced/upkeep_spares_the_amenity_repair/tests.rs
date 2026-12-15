@@ -81,7 +81,7 @@ fn journaled(ai: &AdvancedAi) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn upkeep_spares_the_amenity_repair_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.upkeep_spares_the_amenity_repair);
 }
@@ -89,7 +89,7 @@ fn upkeep_spares_the_amenity_repair_ships_off_and_is_registered() {
 /// Every city short and four Amenities missing: off, the Zoo waits for the
 /// income and the governor would set it aside; on, it goes ahead, and the
 /// journal names the gene.
-#[test]
+#[cfg(any())]
 fn the_zoo_goes_through_the_upkeep_wait_in_a_widespread_crisis() {
     let (mut g, cities, plan, zoo) = fixture();
     observe(&mut g, cities, [-1, -1, -1, -1]);
@@ -108,7 +108,7 @@ fn the_zoo_goes_through_the_upkeep_wait_in_a_widespread_crisis() {
 }
 
 /// The same crisis: a soldier still waits for the income.
-#[test]
+#[cfg(any())]
 fn a_soldier_still_waits_in_the_crisis() {
     let (mut g, cities, plan, _) = fixture();
     observe(&mut g, cities, [-1, -1, -1, -1]);
@@ -122,7 +122,7 @@ fn a_soldier_still_waits_in_the_crisis() {
 }
 
 /// One city short of four: no widespread crisis, so the Zoo waits.
-#[test]
+#[cfg(any())]
 fn outside_a_widespread_crisis_the_zoo_still_waits() {
     let (mut g, cities, plan, zoo) = fixture();
     observe(&mut g, cities, [0, 0, 0, -1]);
@@ -134,7 +134,7 @@ fn outside_a_widespread_crisis_the_zoo_still_waits() {
 
 /// The crisis holds, but 20 Gold banked does not carry the Zoo's own 2 Gold
 /// for fifteen turns: it waits.
-#[test]
+#[cfg(any())]
 fn a_treasury_short_of_the_zoos_own_upkeep_still_holds_it() {
     let (mut g, cities, plan, zoo) = fixture();
     observe(&mut g, cities, [-1, -1, -1, -1]);

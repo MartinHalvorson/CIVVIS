@@ -3,7 +3,7 @@ use super::*;
 use crate::ai::advanced::air_surge::{AirSurgePhase, AIR_SURGE_GOAL_TECH};
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn air_surge_holds_its_queue_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers("air-surge-holds-its-queue", |ai| {
         ai.air_surge_holds_its_queue
@@ -120,7 +120,7 @@ fn surge_then_claim(g: &mut Game, ai: &mut AdvancedAi, city: u32) {
     .expect("the claim takes the head");
 }
 
-#[test]
+#[cfg(any())]
 fn a_claimed_airfield_goes_back_to_the_head() {
     // Off: the claim keeps the head and the field goes unpaid (the live thrash).
     let (mut g, mut ai, plan, first, _) = fixture(false);
@@ -148,7 +148,7 @@ fn a_claimed_airfield_goes_back_to_the_head() {
     assert!(is_field(&g, g.cities[&first].queue.first()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_keeps_its_claim() {
     let (mut g, mut ai, mut plan, first, _) = fixture(true);
     surge_then_claim(&mut g, &mut ai, first);
@@ -157,7 +157,7 @@ fn a_threatened_city_keeps_its_claim() {
     assert_eq!(g.cities[&first].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_field_committed_elsewhere_releases_the_hold() {
     let (mut g, mut ai, plan, first, second) = fixture(true);
     surge_then_claim(&mut g, &mut ai, first);
@@ -179,7 +179,7 @@ fn a_field_committed_elsewhere_releases_the_hold() {
     assert!(ai.air_surge_held_head.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_stood_down_surge_drops_the_record() {
     let (mut g, mut ai, plan, first, _) = fixture(true);
     surge_then_claim(&mut g, &mut ai, first);

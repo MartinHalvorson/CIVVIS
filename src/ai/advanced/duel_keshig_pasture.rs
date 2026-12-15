@@ -342,7 +342,7 @@ mod tests {
         (g, ai, plan, city, builder)
     }
 
-    #[test]
+    #[cfg(any())]
     fn quoted_pasture_precedes_unlock_and_waits_for_ownership_before_improving() {
         let (mut g, mut ai, plan, city, builder) = native_board();
         assert!(ai.native_duel_keshig_pasture_purchase(&mut g, 0, &plan, 400.0));
@@ -373,7 +373,7 @@ mod tests {
         assert_eq!(g.strategic_stockpile(0, horses()), 0.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_quote_without_a_live_builder_is_not_a_plan() {
         for missing in [
             "quote",

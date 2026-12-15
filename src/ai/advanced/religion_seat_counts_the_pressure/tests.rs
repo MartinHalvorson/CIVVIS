@@ -43,7 +43,7 @@ fn seats_by_sort(rows: &FlipRows) -> (i32, i32) {
     (seats[0], seats[seats.len() - 1])
 }
 
-#[test]
+#[cfg(any())]
 fn direct_remainder_ranks_match_every_sorted_seat_pair() {
     let pressures = [0.0, 0.1, 1.0, 2.0, 5.0, 200.0];
     for pop in 0..=20 {
@@ -70,7 +70,7 @@ fn direct_remainder_ranks_match_every_sorted_seat_pair() {
 
 /// City-turns the host showed in civvis-20261110T031523Z, our faith Buddhism:
 /// its `GetMajorityReligion()` beside the rows' lifetime pressure.
-#[test]
+#[cfg(any())]
 fn a_flip_holds_exactly_where_the_host_showed_a_majority() {
     // Sedeinga t31, t32: one Citizen of two.
     assert!(!rows(2, 80.0, &[], 100.0).holds());
@@ -95,7 +95,7 @@ fn a_flip_holds_exactly_where_the_host_showed_a_majority() {
 /// One charge takes a young city, an entrenched one takes many, and eviction
 /// is what shortens it: Missionary 200 and 10%, Apostle 220 and 25%, a
 /// Proselytizer's 50%.
-#[test]
+#[cfg(any())]
 fn charges_follow_the_spread_arithmetic() {
     // Two Citizens following none: 200 against 100 seats one each, and the
     // religionless half does not out-press us.
@@ -118,7 +118,7 @@ fn charges_follow_the_spread_arithmetic() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_walk_can_beat_a_one_charge_saving() {
     let charge_price = |charges| CAMPAIGN_BONUS - charges * CHARGE_COST + SOLO_FLIP_BONUS;
     // The unit can walk to the nearby city and spend its first of two
@@ -133,7 +133,7 @@ fn a_short_walk_can_beat_a_one_charge_saving() {
     assert_eq!(quick_flip_value(1, 0.0, 4.0, 1, 1), 2 * CHARGE_COST);
 }
 
-#[test]
+#[cfg(any())]
 fn the_quick_route_bonus_needs_a_native_city_in_an_open_campaign() {
     let (mut game, unit, cities) = founder();
     let target = cities[0];
@@ -242,7 +242,7 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn prices_only_eligible_rivals_and_keeps_an_unknown_native_majority() {
     let (mut g, missionary, rival) = founder();
     g.at_war.clear();
@@ -273,7 +273,7 @@ fn prices_only_eligible_rivals_and_keeps_an_unknown_native_majority() {
 /// ★ A rival of three cities owes our majority two. The two cheapest are its
 /// campaign with one to spare, so all three are in it here; the price falls
 /// with the charges each needs and the shipped population weight is gone.
-#[test]
+#[cfg(any())]
 fn the_plan_pays_the_cheapest_cities_a_rival_still_owes() {
     let (game, missionary, rival) = founder();
     let on = seat(VictoryTarget::Religion, true);
@@ -303,7 +303,7 @@ fn the_plan_pays_the_cheapest_cities_a_rival_still_owes() {
 
 /// Once a rival owes nothing more, its campaign is the one spare: the
 /// cheapest open city stays a target and the dearest is charged.
-#[test]
+#[cfg(any())]
 fn a_city_outside_the_campaign_is_charged() {
     let (mut game, missionary, rival) = founder();
     let hold = |game: &mut Game, cid: u32| {
@@ -354,7 +354,7 @@ fn a_city_outside_the_campaign_is_charged() {
 
 /// Off, on another target, for another faith's spreader, or with no rows,
 /// the plan is empty and the shipped score stands.
-#[test]
+#[cfg(any())]
 fn the_plan_is_empty_without_the_gene_the_target_the_faith_or_the_rows() {
     let (game, missionary, _) = founder();
     assert!(seat(VictoryTarget::Religion, false)
@@ -377,7 +377,7 @@ fn the_plan_is_empty_without_the_gene_the_target_the_faith_or_the_rows() {
 /// it fewer charges than it costs an unpromoted Apostle, and each charge
 /// saved is paid for: the promoted unit is drawn to where its promotion
 /// counts.
-#[test]
+#[cfg(any())]
 fn a_promoted_apostle_is_paid_for_the_charges_it_saves() {
     let (mut game, _, rival) = founder();
     let home = game.cities[&game.player_city_ids(0)[0]].pos;

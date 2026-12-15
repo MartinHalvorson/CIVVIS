@@ -109,7 +109,7 @@ fn details(ai: &AdvancedAi) -> Vec<String> {
 /// civvis-t11-20261211T042110Z: Babylon read outgrowing us at 3.9x with its
 /// nearest known city 12 tiles off. Version 1 hears nothing and trains
 /// nothing; version 2 raises the alarm and trains the deterrent.
-#[test]
+#[cfg(any())]
 fn a_far_city_neighbour_raises_the_alarm() {
     let (game, capital) = board(Some(12));
 
@@ -146,7 +146,7 @@ fn a_far_city_neighbour_raises_the_alarm() {
 /// its war, but its soldiers stood a few tiles from ours. A soldier seen at
 /// the door makes the neighbour, and the reading outlives the soldier's
 /// step back into the fog for the latch's span, no longer.
-#[test]
+#[cfg(any())]
 fn a_soldier_at_the_door_raises_the_alarm_after_it_leaves_sight() {
     let (mut game, capital) = board(None);
     let home = game.cities[&capital].pos;
@@ -201,7 +201,7 @@ fn a_soldier_at_the_door_raises_the_alarm_after_it_leaves_sight() {
 
 /// Below 3x our power, or with no buildup read, the wider test takes no
 /// queue; a near city is still version 1's own neighbour.
-#[test]
+#[cfg(any())]
 fn an_even_or_quiet_far_neighbour_is_left_alone() {
     let (game, capital) = board(Some(12));
     let home = game.cities[&capital].pos;

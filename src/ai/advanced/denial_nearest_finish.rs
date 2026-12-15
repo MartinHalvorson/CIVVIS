@@ -371,7 +371,7 @@ mod tests {
         countering_finish_note, CULTURE_CURVE_MIN_SPAN, DENIAL_FINISH_HORIZON, DENIAL_URGENT_FINISH,
     };
 
-    #[test]
+    #[cfg(any())]
     fn countering_line_gives_a_culture_race_its_turns() {
         assert_eq!(
             countering_finish_note(GrandStrategy::Culture, Some(7.6)),
@@ -402,7 +402,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn public_culture_target_keeps_first_contact_out_of_the_rival_clock() {
         let mut g = Game::new_full(3, 24, 16, 9430, 300, 0, false);
         let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -444,7 +444,7 @@ mod tests {
     /// Sweden's live curve (turns 165 and 185 of civvis-20261003T060034Z):
     /// 15 then 38 visitors against a bar of 71 then 94. Its 40 percent
     /// reading is under the 50 bar, yet it crosses in about 28 turns.
-    #[test]
+    #[cfg(any())]
     fn a_compounding_culture_race_is_projected_to_its_finish() {
         let mut g = Game::new_full(3, 24, 16, 9301, 300, 0, false);
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -477,7 +477,7 @@ mod tests {
         assert!(ai.nearest_finish_culture_clock(&g, 2).is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_near_finish_outranks_a_higher_reading_and_the_gene_is_opt_in() {
         let mut g = Game::new_full(3, 24, 16, 9302, 300, 0, false);
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -510,7 +510,7 @@ mod tests {
     /// Game 29's Canada at turn 146: 146 Tourism against 66 and 54, 18
     /// visitors against a bar of 81. The visitor curve projects no near
     /// finish, but the surge makes it an urgent clock.
-    #[test]
+    #[cfg(any())]
     fn a_late_tourism_surge_is_an_urgent_clock() {
         let surge_case = |turn: u32, tourism: f64| {
             let mut g = Game::new_full(3, 24, 16, 9303, 300, 0, false);

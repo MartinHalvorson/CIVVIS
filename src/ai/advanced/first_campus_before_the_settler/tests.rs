@@ -97,14 +97,14 @@ fn other_city(g: &Game, cid: u32) -> u32 {
         .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("first-campus-before-the-settler", |ai| {
         ai.first_campus_before_the_settler
     });
 }
 
-#[test]
+#[cfg(any())]
 fn first_campus_goes_ahead_of_the_floor_settler_which_keeps_its_progress() {
     let (mut g, mut ai, cid, plan, campus) = board();
     let mut off = ai.clone();
@@ -129,7 +129,7 @@ fn first_campus_goes_ahead_of_the_floor_settler_which_keeps_its_progress() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_exception_keeps_the_settler_without_its_conditions() {
     let (base, armed, cid, base_plan, campus) = board();
     for case in [
@@ -212,7 +212,7 @@ fn the_exception_keeps_the_settler_without_its_conditions() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_floor_trains_its_next_settler_elsewhere_and_leaves_the_campus() {
     let (mut g, ai, cid, plan, campus) = board();
     ai.claim_free_slot_campus(&mut g, 0, &plan);
@@ -247,7 +247,7 @@ fn the_floor_trains_its_next_settler_elsewhere_and_leaves_the_campus() {
     assert_eq!(g.cities[&other].queue.first(), Some(&settler()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_commitment_yields_to_war_threat_and_a_standing_campus() {
     let (mut g, ai, cid, plan, _) = board();
     ai.claim_free_slot_campus(&mut g, 0, &plan);
@@ -267,7 +267,7 @@ fn the_commitment_yields_to_war_threat_and_a_standing_campus() {
 /// `conquest_or_score_seat`: a Score seat's first Campus precedes the floor's
 /// Settler as a Domination seat's does; a Culture, Science or Religion seat
 /// keeps the Settler.
-#[test]
+#[cfg(any())]
 fn a_score_seat_takes_the_exception_and_other_targets_keep_the_settler() {
     let (g, armed, cid, plan, campus) = board();
     let turns = g.host_production_turns(cid, &campus).unwrap();

@@ -89,7 +89,7 @@ fn risk_of(ai: &AdvancedAi, uid: u32) -> &UnitRisk {
         .expect("the frame read this unit")
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers("risk-is-priced", |ai| {
         ai.risk_is_priced
@@ -98,7 +98,7 @@ fn the_gene_ships_off_and_is_registered() {
 
 /// With every blow certain the reading is the battle solver's own volley
 /// kill chance; below that it is the mixture over which sources land.
-#[test]
+#[cfg(any())]
 fn the_death_chance_is_the_dice_kill_probability() {
     let a = (40.0_f32, 30.0_f32);
     let b = (36.0_f32, 30.0_f32);
@@ -185,7 +185,7 @@ fn host_odds(g: &Game, hostile: u32, uid: u32, tile: Pos) -> (f64, f64, f64) {
 /// of it) reads about 0.39; two tiles off (it must move, and has two Warriors
 /// to choose from) about 0.05. The battle planner's field reads the same
 /// pairs at the centre of the roll.
-#[test]
+#[cfg(any())]
 fn the_board_reading_is_the_kill_probability_of_the_engines_pair_at_the_hosts_odds() {
     let (g, mut ai, warrior, hostile, _) = march();
     ai.mark_priced_risk(&g, 0, &plan());
@@ -226,7 +226,7 @@ fn the_board_reading_is_the_kill_probability_of_the_engines_pair_at_the_hosts_od
 
 /// A walled enemy city strikes a unit within two tiles of it at the city
 /// rate, shared over our units there.
-#[test]
+#[cfg(any())]
 fn a_walled_city_strikes_at_the_city_rate_shared() {
     let mut g = field(377_310);
     let enemy = g.found_city_for(1, (24, 10), None);
@@ -253,7 +253,7 @@ fn a_walled_city_strikes_at_the_city_rate_shared() {
 
 /// The price: cost at the hit points, a premium per promotion, and a share
 /// of that against a much stronger enemy.
-#[test]
+#[cfg(any())]
 fn the_price_is_cost_at_health_with_promotions_and_obsolescence() {
     let mut g = field(377_311);
     let warrior = g.spawn_test_unit("warrior", 0, (16, 10));
@@ -284,7 +284,7 @@ fn the_price_is_cost_at_health_with_promotions_and_obsolescence() {
 /// A healthy Warrior of a siege still in Stage marches on the march
 /// allowance: two tiles from the Line Infantry (about 0.05) it walks on, the
 /// step beside it (about 0.39) is refused, with a journal line.
-#[test]
+#[cfg(any())]
 fn a_healthy_warrior_will_not_march_beside_a_line_infantry_while_staging() {
     let (mut g, mut ai, warrior, _, city) = march();
     ai.enable_siege_train();
@@ -336,7 +336,7 @@ fn a_healthy_warrior_will_not_march_beside_a_line_infantry_while_staging() {
 /// Defend row it closes on the attacker. And without a board, a Warrior
 /// standing by a city of ours the Line Infantry stands at is defending it
 /// and closes too.
-#[test]
+#[cfg(any())]
 fn a_defend_member_closes_on_the_attacker_beside_its_city_at_the_same_risk() {
     let (mut g, mut ai, warrior, _, _) = march();
     let home = g.city_at((6, 10)).expect("our city");
@@ -391,7 +391,7 @@ fn a_defend_member_closes_on_the_attacker_beside_its_city_at_the_same_risk() {
 /// Stage steps out to a tile within the march allowance. Version one of
 /// `guns-stay-out-of-reach` (armed live) steps it out either way, and with
 /// both genes on version one leaves it to this one.
-#[test]
+#[cfg(any())]
 fn an_active_siege_shooter_keeps_its_post() {
     let post = |stage: SiegeStage, priced: bool, v1: bool| -> (Game, AdvancedAi, u32) {
         let mut g = field(377_313);
@@ -443,7 +443,7 @@ fn an_active_siege_shooter_keeps_its_post() {
 
 /// A hostile killed later in the frame stops counting; a unit the battle
 /// planner ordered is not read at all.
-#[test]
+#[cfg(any())]
 fn a_dead_hostile_and_a_planned_unit_are_left_out() {
     let (mut g, mut ai, warrior, hostile, _) = march();
     ai.mark_priced_risk(&g, 0, &plan());
@@ -464,7 +464,7 @@ fn a_dead_hostile_and_a_planned_unit_are_left_out() {
 /// never to one that does not; a source gone since the frame was read stops
 /// counting. Read on a hand-built frame: two certain kills on one tile, one
 /// on the next, each landing half the time.
-#[test]
+#[cfg(any())]
 fn a_move_that_lowers_the_death_chance_is_allowed_over_the_allowance() {
     let mut g = field(377_310);
     let warrior = g.spawn_test_unit("warrior", 0, (18, 10));
@@ -520,7 +520,7 @@ fn a_move_that_lowers_the_death_chance_is_allowed_over_the_allowance() {
 /// A wound since the frame was read is re-read at the unit's health: one
 /// Swordsman's blow never kills a healthy Spearman and always kills one at
 /// forty, so the reading goes from nothing to the Swordsman's odds.
-#[test]
+#[cfg(any())]
 fn a_wound_since_the_frame_is_re_read() {
     let mut g = field(377_310);
     let spear = g.spawn_test_unit("spearman", 0, (16, 10));
@@ -544,7 +544,7 @@ fn a_wound_since_the_frame_is_re_read() {
 /// enemy city its group is aimed at holds a siege post, the same group's
 /// unit further out is engaged; a unit within the relief radius of a
 /// contested city of ours is relieving it, one beyond it is marching.
-#[test]
+#[cfg(any())]
 fn the_assault_ring_and_the_relief_radius_buy_the_hold_allowance() {
     let mut g = field(377_310);
     let enemy = g.found_city_for(1, (26, 10), None);

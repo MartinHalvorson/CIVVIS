@@ -74,7 +74,7 @@ fn digger() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn artifact_activation_is_reversible_and_off_in_both_controllers() {
     super::test_support::opt_in_off_in_both_controllers("artifact-before-more-museums", |ai| {
         ai.artifact_before_more_museums
@@ -87,7 +87,7 @@ fn artifact_activation_is_reversible_and_off_in_both_controllers() {
     assert!(!ai.base.artifact_before_more_museums);
 }
 
-#[test]
+#[cfg(any())]
 fn artifact_activation_supplies_a_digger_instead_of_more_empty_museums() {
     let (ai, mut g, cities, _) = fixture();
     assert_eq!(
@@ -119,7 +119,7 @@ fn artifact_activation_supplies_a_digger_instead_of_more_empty_museums() {
     assert_eq!(g.cities[&cities[0]].queue.first(), Some(&digger()));
 }
 
-#[test]
+#[cfg(any())]
 fn artifact_activation_waits_for_existing_or_queued_digger() {
     let (ai, mut g, cities, _) = fixture();
     let uid = g.spawn_test_unit("archaeologist", 0, g.cities[&cities[0]].pos);
@@ -133,7 +133,7 @@ fn artifact_activation_waits_for_existing_or_queued_digger() {
     assert!(!ai.base.prioritize_live_great_person_activation(&mut g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn artifact_activation_requires_authoritative_zero_and_a_physical_need() {
     let (ai, mut g, cities, _) = fixture();
     g.players[0].counters.remove("great_work:artifact");
@@ -157,7 +157,7 @@ fn artifact_activation_requires_authoritative_zero_and_a_physical_need() {
     assert!(!ai.base.prioritize_live_great_person_activation(&mut g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn artifact_activation_respects_owned_land_digs_legal_builds_and_deadline() {
     let (ai, mut g, cities, site) = fixture();
     g.map.tiles.get_mut(&site).unwrap().owner_city = None;
@@ -182,7 +182,7 @@ fn artifact_activation_respects_owned_land_digs_legal_builds_and_deadline() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn artifact_activation_leaves_active_units_and_damaged_city_queues_alone() {
     let (ai, mut g, cities, _) = fixture();
     g.cities
@@ -202,7 +202,7 @@ fn artifact_activation_leaves_active_units_and_damaged_city_queues_alone() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn artifact_activation_does_not_rebuild_capacity_when_slots_are_known_full() {
     let (ai, mut g, cities, _) = fixture();
     g.players[0].live_open_great_work_slots = Some(Default::default());

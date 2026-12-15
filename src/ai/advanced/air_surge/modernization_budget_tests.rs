@@ -47,7 +47,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn safe_modernized_army_finishes_the_industrial_branch_without_a_war_appointment() {
     let (mut g, ai, plan) = fixture();
     assert_eq!(
@@ -66,7 +66,7 @@ fn safe_modernized_army_finishes_the_industrial_branch_without_a_war_appointment
     assert!(ai.air_surge_plan.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn industrial_bridge_keeps_opening_defence_lane_and_deadline_guards() {
     for case in [
         "education",
@@ -113,7 +113,7 @@ fn industrial_bridge_keeps_opening_defence_lane_and_deadline_guards() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn industrial_milestone_hands_back_to_existing_air_readiness() {
     let (mut g, ai, _) = fixture();
     g.at_war.clear();

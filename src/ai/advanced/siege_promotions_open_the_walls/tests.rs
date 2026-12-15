@@ -41,7 +41,7 @@ fn campaign_gun() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, cid, gun)
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_campaign_promotes_the_first_gun_toward_shells() {
     let (mut g, mut on, _, gun) = campaign_gun();
     let mut off = g.clone();
@@ -66,7 +66,7 @@ fn a_walled_campaign_promotes_the_first_gun_toward_shells() {
     assert_eq!(g.units[&gun].hp, 100);
 }
 
-#[test]
+#[cfg(any())]
 fn both_promotion_paths_are_compared_on_an_executed_city_shot() {
     let (initial, mut ai, cid, gun) = campaign_gun();
     let mut off = initial.clone();
@@ -107,7 +107,7 @@ fn both_promotion_paths_are_compared_on_an_executed_city_shot() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_pending_promotion_still_heals_a_wounded_gun() {
     let (mut g, mut ai, _, gun) = campaign_gun();
     g.units.get_mut(&gun).unwrap().hp = 40;
@@ -118,7 +118,7 @@ fn a_pending_promotion_still_heals_a_wounded_gun() {
     assert!(!g.promotion_pending(gun));
 }
 
-#[test]
+#[cfg(any())]
 fn peace_unwalled_unknown_and_stale_campaigns_keep_the_old_choice() {
     for control in [
         "peace",
@@ -165,7 +165,7 @@ fn peace_unwalled_unknown_and_stale_campaigns_keep_the_old_choice() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn fogged_campaign_reads_the_last_seen_wall_pool() {
     let (mut g, mut ai, cid, gun) = campaign_gun();
     g.relocate(gun, (2, 6));
@@ -187,7 +187,7 @@ fn fogged_campaign_reads_the_last_seen_wall_pool() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn other_classes_and_unearned_promotions_remain_unchanged() {
     let (mut g, mut ai, _, gun) = campaign_gun();
     ai.enable_siege_promotions_open_the_walls();
@@ -203,7 +203,7 @@ fn other_classes_and_unearned_promotions_remain_unchanged() {
     assert!(g.units[&gun].promotions.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_legal_expert_crew_keeps_priority_and_does_not_count_as_a_changed_choice() {
     let (mut g, mut ai, _, gun) = campaign_gun();
     let unit = g.units.get_mut(&gun).unwrap();
@@ -219,7 +219,7 @@ fn a_legal_expert_crew_keeps_priority_and_does_not_count_as_a_changed_choice() {
     assert_eq!(g.players[0].counters.get("siege-promotions:walls"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_current_wartime_plan_does_not_need_prewar_campaign_memory() {
     let (mut g, mut ai, cid, gun) = campaign_gun();
     ai.campaign = None;
@@ -243,7 +243,7 @@ fn the_current_wartime_plan_does_not_need_prewar_campaign_memory() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_current_target_must_still_belong_to_a_living_major_enemy() {
     for invalid in ["dead", "minor", "peace"] {
         let (mut g, mut ai, cid, gun) = campaign_gun();

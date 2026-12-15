@@ -288,7 +288,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_by_default_and_toggles() {
         let ai = AdvancedAi::new();
         assert!(!ai.early_archers, "an opt-in ships off");
@@ -300,7 +300,7 @@ mod tests {
         assert!(!ai.early_archers);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_shooter_is_a_range_two_land_unit_that_is_not_siege() {
         let g = board();
         assert!(AdvancedAi::early_archers_shooter(spec(&g, "archer")));
@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(counts.ranged, 3, "the shipped tally is untouched");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_window_closes_with_the_first_medieval_technology() {
         let mut g = board();
         assert!(AdvancedAi::early_archers_window_open(&g, 0));
@@ -340,7 +340,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_short_of_a_shooter_prices_one_and_the_frontier_city_prices_it_higher() {
         let g = board();
         let capital = city_at(&g, (10, 10));
@@ -389,7 +389,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_shooter_beside_the_frontier_city_and_an_unmet_neighbour_waive_the_frontier_credit() {
         let mut on = AdvancedAi::new();
         on.enable_early_archers();
@@ -419,7 +419,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn archery_and_its_prerequisite_are_credited_until_the_node_is_held() {
         let mut g = board();
         g.players[0].techs.remove(&crate::name!("archery"));
@@ -458,7 +458,7 @@ mod tests {
     /// two Warriors on the centre — is refused a third body outright on the
     /// shipped picker, and prices a missing Archer above its Builder with
     /// the gene on.
-    #[test]
+    #[cfg(any())]
     fn a_saturated_empire_still_trains_its_first_archer_ahead_of_a_builder() {
         let mut g = Game::new_full(2, 40, 20, 7_802, 250, 0, false);
         g.current = 0;

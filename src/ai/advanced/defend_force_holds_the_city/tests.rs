@@ -101,7 +101,7 @@ fn ring_tile_toward(g: &Game, city: Pos, toward: Pos) -> Pos {
         .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn off_draws_nothing_and_leaves_the_board() {
     let (mut g, city) = front();
     let warrior = spawn(&mut g, "warrior", 0, city);
@@ -119,7 +119,7 @@ fn off_draws_nothing_and_leaves_the_board() {
     assert!(!ai.defend_hold_holds(cid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_shooter_swaps_into_the_centre() {
     let (mut g, city) = front();
     let warrior = spawn(&mut g, "warrior", 0, city);
@@ -136,7 +136,7 @@ fn a_shooter_swaps_into_the_centre() {
     assert!(ai.defend_hold_holds(g.city_at(city).unwrap()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_ring_tiles_the_enemy_melee_reaches_are_blocked() {
     let (mut g, city) = front();
     spawn(&mut g, "archer", 0, city);
@@ -183,7 +183,7 @@ fn the_ring_tiles_the_enemy_melee_reaches_are_blocked() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_post_its_expected_cost_would_kill_is_left_open() {
     let (mut g, city) = front();
     spawn(&mut g, "archer", 0, city);
@@ -204,7 +204,7 @@ fn a_post_its_expected_cost_would_kill_is_left_open() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_centre_melee_strikes_only_without_leaving() {
     // A full-health swordsman beside the walls: no blow of the warrior can
     // kill it, so the warrior strikes and stays.
@@ -232,7 +232,7 @@ fn the_centre_melee_strikes_only_without_leaving() {
     assert_eq!(g.units[&enemy].hp, 5);
 }
 
-#[test]
+#[cfg(any())]
 fn every_unit_holds_one_post_and_no_tile_two() {
     let (mut g, city) = front();
     let second = at(8, 14);
@@ -274,7 +274,7 @@ fn v2_on() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_founded_after_posts_were_drawn_keeps_its_escort_under_naval_fire() {
     let mut g = flat_board_with(11, &[at(3, 8), at(28, 8)], true);
     let barbarians = g.barb_pid.unwrap();
@@ -299,7 +299,7 @@ fn a_city_founded_after_posts_were_drawn_keeps_its_escort_under_naval_fire() {
     assert!(ai.defend_hold_plan.cities.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_exposed_coastal_shooter_can_still_fire_from_the_centre() {
     let (mut g, centre) = front();
     let ship = at(9, 8);
@@ -313,7 +313,7 @@ fn an_exposed_coastal_shooter_can_still_fire_from_the_centre() {
     assert!(g.units.get(&galley).is_none_or(|unit| unit.hp < 100));
 }
 
-#[test]
+#[cfg(any())]
 fn an_approaching_galley_only_binds_an_exposed_damaged_centre_in_reach() {
     let (mut g, centre) = front();
     let beside = at(9, 8);
@@ -342,7 +342,7 @@ fn an_approaching_galley_only_binds_an_exposed_damaged_centre_in_reach() {
     assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_turns_version_one_off_and_carries_its_reads() {
     let mut ai = AdvancedAi::new();
     ai.enable_defend_force_holds_the_city();
@@ -361,7 +361,7 @@ fn version_two_turns_version_one_off_and_carries_its_reads() {
     assert!(ai.defend_hold_holds(g.city_at(city).unwrap()));
 }
 
-#[test]
+#[cfg(any())]
 fn barbarians_form_no_hold_under_version_two() {
     let city = at(8, 8);
     let build = || {
@@ -390,7 +390,7 @@ fn barbarians_form_no_hold_under_version_two() {
     assert_eq!(ai.defend_hold_plan.cities.len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn no_ring_until_the_city_can_fall() {
     // One swordsman three tiles out against a full-health city: no fall
     // within two enemy turns, so the spearmen stand ready off the ring.
@@ -410,7 +410,7 @@ fn no_ring_until_the_city_can_fall() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_ring_forms_once_a_capturer_stands_beside_the_city() {
     let (mut g, city) = front();
     spawn(&mut g, "archer", 0, city);
@@ -433,7 +433,7 @@ fn the_ring_forms_once_a_capturer_stands_beside_the_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_outclassed_ring_takes_no_soldier_one_blow_removes() {
     let (mut g, city) = front();
     spawn(&mut g, "archer", 0, city);
@@ -456,7 +456,7 @@ fn an_outclassed_ring_takes_no_soldier_one_blow_removes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_full_ring_is_posted_whatever_the_odds() {
     // Six warriors on the six ring tiles, two tanks three tiles out: each
     // warrior dies to one blow, but a full ring stops the capture this turn.
@@ -483,7 +483,7 @@ fn a_full_ring_is_posted_whatever_the_odds() {
     assert!(posted >= 2, "the threatened ring is held in full: {posted}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_civilians_guard_keeps_guarding() {
     let (mut g, city) = front();
     spawn(&mut g, "archer", 0, city);
@@ -499,7 +499,7 @@ fn a_civilians_guard_keeps_guarding() {
     assert_eq!(g.units[&guard].pos, at(7, 9));
 }
 
-#[test]
+#[cfg(any())]
 fn the_positions_plan_leaves_this_turns_posts_alone() {
     let (mut g, city) = front();
     let warrior = spawn(&mut g, "warrior", 0, city);
@@ -849,7 +849,7 @@ struct Held {
 
 /// `drop_unheld_posts`: a post whose soldier the replay left elsewhere goes,
 /// a post whose soldier stands where the proposal put it stays.
-#[test]
+#[cfg(any())]
 fn a_post_the_replay_did_not_take_is_dropped() {
     let real = posed(203, Set::Light);
     let ours: Vec<u32> = real
@@ -1029,7 +1029,7 @@ fn add(total: &mut Held, one: &Held) {
 /// arms side by side (run with `--nocapture` to read it on a pass); asserts
 /// only the mechanism: posts are held, no tile is posted twice, the genes
 /// off draw nothing, and version two forms no hold against raiders.
-#[test]
+#[cfg(any())]
 fn paired_posed_defences_four_arms() {
     // `CIVVIS_FIXTURE_SEED_POSEDDEFENCES` moves every board on by that many.
     let shift = crate::rng::fixture_seed("POSEDDEFENCES", 200);

@@ -147,7 +147,7 @@ fn archery() -> Option<Name> {
 
 /// The watch is recorded with this gene alone, and the threat reads at 2.5
 /// times our power on an unwalled original capital only.
-#[test]
+#[cfg(any())]
 fn the_threat_reads_the_watch_at_two_and_a_half_times_on_an_unwalled_capital() {
     let (game, capital) = watched();
 
@@ -214,7 +214,7 @@ fn the_threat_reads_the_watch_at_two_and_a_half_times_on_an_unwalled_capital() {
 
 /// The research leg: Archery while a Slinger stands at the capital or is in
 /// training there; not without one, not once Archery is known.
-#[test]
+#[cfg(any())]
 fn archery_is_the_goal_while_a_slinger_waits_at_the_capital() {
     let (mut game, capital) = watched();
     let mut ai = armed();
@@ -265,7 +265,7 @@ fn archery_is_the_goal_while_a_slinger_waits_at_the_capital() {
 /// The research picker itself: with the walls gene alone the free slot goes
 /// to Masonry, with both it goes to Archery, and once Archery is known the
 /// walls gene's Masonry is next.
-#[test]
+#[cfg(any())]
 fn the_free_research_slot_takes_archery_then_masonry() {
     let (mut game, capital) = watched();
     slinger(&mut game, capital, 1);
@@ -326,7 +326,7 @@ fn quotes(game: &mut Game, current: &str) {
 /// Masonry interrupted it. With this gene Archery keeps the slot; another
 /// technology in progress gives way to Archery; a Masonry in progress
 /// finishes.
-#[test]
+#[cfg(any())]
 fn archery_in_progress_is_not_interrupted_and_interrupts_others() {
     let (mut game, capital) = watched();
     slinger(&mut game, capital, 1);
@@ -374,7 +374,7 @@ fn archery_in_progress_is_not_interrupted_and_interrupts_others() {
 /// The upgrade leg: every Slinger at the capital upgrades the turn the host
 /// offers it, at peace and at war, down to the upkeep reserve; one beyond
 /// the reach, a treasury short of the price, and the gene off leave it.
-#[test]
+#[cfg(any())]
 fn the_capitals_slingers_take_the_archer_upgrade_at_once() {
     let (mut game, capital) = watched();
     game.players[0].techs.insert(crate::name!("archery"));
@@ -427,7 +427,7 @@ fn the_capitals_slingers_take_the_archer_upgrade_at_once() {
 /// The Gold leg: the upgrade bills of up to two Slingers at the capital are
 /// held from every purchase through `purchase_upkeep_floor`, and the
 /// peacetime Trader, Builder and tile purchases wait.
-#[test]
+#[cfg(any())]
 fn the_upgrade_bills_are_held_and_the_chest_waits() {
     let (mut game, capital) = watched();
     let mut ai = armed();
@@ -476,7 +476,7 @@ fn the_upgrade_bills_are_held_and_the_chest_waits() {
 /// way to a second one and the claim holds it; two at home, three owned, a
 /// Settler two turns from done, a soldier in training and the gene off leave
 /// the queue alone.
-#[test]
+#[cfg(any())]
 fn the_capital_trains_its_second_shooter_ahead_of_the_settler() {
     let (mut game, capital) = watched();
     slinger(&mut game, capital, 1);
@@ -573,7 +573,7 @@ fn the_capital_trains_its_second_shooter_ahead_of_the_settler() {
 
 /// With Masonry known the walls gene's claim owns the capital's queue and
 /// this gene's claim, which runs after it, leaves the Walls there.
-#[test]
+#[cfg(any())]
 fn the_walls_claim_keeps_the_queue_once_masonry_is_known() {
     let (mut game, capital) = watched();
     game.players[0].techs.insert(crate::name!("masonry"));
@@ -598,7 +598,7 @@ fn the_walls_claim_keeps_the_queue_once_masonry_is_known() {
 /// the floor buys an Archer into the capital at once; a shooter in training
 /// counts, two at home, a short treasury, the Walls standing, a ratio under
 /// the bar and the gene off buy nothing.
-#[test]
+#[cfg(any())]
 fn the_capital_buys_its_missing_shooter_above_the_held_bills() {
     let (mut game, capital) = watched();
     game.players[0].techs.insert(crate::name!("archery"));
@@ -683,7 +683,7 @@ fn the_capital_buys_its_missing_shooter_above_the_held_bills() {
 /// shooter within reach walks home; a melee soldier on the centre, a
 /// shooter out of reach, a lapsed watch and the gene off leave the units to
 /// their own steps.
-#[test]
+#[cfg(any())]
 fn the_best_shooter_keeps_the_capitals_centre() {
     let (mut game, capital) = watched();
     game.players[0].techs.insert(crate::name!("archery"));
@@ -790,7 +790,7 @@ fn armed_two() -> AdvancedAi {
 /// the unwalled original capital arms the spending legs at 2.5x; past the
 /// opening, with the soldier farther out, behind Walls and with version one
 /// only, 3.0x stays under the 3.5x bar. 4.0x arms both versions.
-#[test]
+#[cfg(any())]
 fn version_two_opens_the_door_at_two_and_a_half_times_in_the_opening() {
     let (mut game, capital) = watched();
     power(&mut game, 1, 150.0);

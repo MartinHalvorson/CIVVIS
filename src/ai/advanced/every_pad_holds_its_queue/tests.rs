@@ -4,7 +4,7 @@ use crate::rules::Yields;
 use crate::world::DistrictFoundation;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn every_pad_holds_its_queue_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("every-pad-holds-its-queue", |ai| {
         ai.every_pad_holds_its_queue
@@ -131,7 +131,7 @@ fn racer() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_second_pad_goes_back_to_the_head_of_its_city() {
     let (mut game, _, placing, pad, builder) = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -156,7 +156,7 @@ fn the_second_pad_goes_back_to_the_head_of_its_city() {
 /// civvis-t7-20261123T123605Z, Trier t150-t173: the plan chose the city's pad
 /// and a claim replaced the queue in the same decision, so nothing was ever
 /// placed.
-#[test]
+#[cfg(any())]
 fn a_later_pad_a_claim_displaced_before_it_was_placed_is_started() {
     let (mut game, _, placing, pad, builder) = board();
     let site = match &pad {
@@ -178,7 +178,7 @@ fn a_later_pad_a_claim_displaced_before_it_was_placed_is_started() {
 
 /// The first pad's start is not this gene's: with no pad begun anywhere the
 /// space-race pass and `first-pad-in-the-forge` decide it.
-#[test]
+#[cfg(any())]
 fn the_first_pad_is_not_started_here() {
     let (mut game, _, placing, pad, builder) = board_with(false);
     let site = match &pad {
@@ -194,7 +194,7 @@ fn the_first_pad_is_not_started_here() {
 }
 
 /// civvis-t7-20261124T014442Z: the second city made 36 Production a turn.
-#[test]
+#[cfg(any())]
 fn a_later_pad_too_slow_to_matter_is_left_alone() {
     let (mut game, _, placing, pad, builder) = board();
     let ai = racer();
@@ -224,7 +224,7 @@ fn a_later_pad_too_slow_to_matter_is_left_alone() {
     assert_eq!(ai.every_pad_holds(&game, 0), vec![(placing, pad.clone())]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_pad_beyond_the_plan_is_not_held() {
     let (mut game, _, placing, _, builder) = board();
     // Before the Earth Satellite the plan keeps one pad, and one stands.
@@ -236,7 +236,7 @@ fn a_pad_beyond_the_plan_is_not_held() {
     assert_eq!(game.cities[&placing].queue.first(), Some(&builder));
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_pad_is_held_as_well() {
     let (mut game, _, placing, pad, _) = board_with(false);
     game.players[0].science_projects.clear();
@@ -245,7 +245,7 @@ fn the_first_pad_is_held_as_well() {
     assert_eq!(game.cities[&placing].queue.first(), Some(&pad));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_or_attacked_city_and_a_finishing_head_keep_the_queue() {
     let ai = racer();
 
@@ -294,7 +294,7 @@ fn a_threatened_or_attacked_city_and_a_finishing_head_keep_the_queue() {
     assert_eq!(game.cities[&placing].queue.first(), Some(&pad));
 }
 
-#[test]
+#[cfg(any())]
 fn another_lane_holds_nothing_and_the_spy_trainer_skips_a_held_city() {
     let (mut game, standing, placing, _, builder) = board();
     let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);

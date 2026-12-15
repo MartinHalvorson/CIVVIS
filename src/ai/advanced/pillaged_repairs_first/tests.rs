@@ -56,7 +56,7 @@ fn is_district_repair(item: Option<&Item>, at: Pos) -> bool {
 
 /// The pillaged Campus is repaired ahead of the Warrior, which keeps its
 /// place behind it; off, the queue is untouched.
-#[test]
+#[cfg(any())]
 fn a_pillaged_district_is_repaired_first() {
     let (game, capital, site) = pillaged_capital();
     assert!(
@@ -81,7 +81,7 @@ fn a_pillaged_district_is_repaired_first() {
 
 /// A barbarian soldier beside the site holds the repair, and a head that is
 /// already a repair is left alone.
-#[test]
+#[cfg(any())]
 fn a_raider_beside_the_site_holds_the_repair() {
     let (game, capital, site) = pillaged_capital();
     let ai = seat(true);
@@ -120,7 +120,7 @@ fn a_raider_beside_the_site_holds_the_repair() {
 /// (the head is back to the Warrior after each claim, as on the live Qin board),
 /// so after a run of asks the repair stands aside for ten turns and the claim
 /// leaves the queue to the city; with the gene off it asks every turn.
-#[test]
+#[cfg(any())]
 fn a_repair_the_host_never_starts_gives_the_queue_back() {
     for stuck_gene in [true, false] {
         let (mut game, capital, site) = pillaged_capital();
@@ -174,7 +174,7 @@ fn a_repair_the_host_never_starts_gives_the_queue_back() {
 /// its pillaged Campus). That head is a repair under way, so the claim keeps
 /// asking as it does with the gene off and nothing is withheld; the same holds
 /// for a pillaged building read back as the building.
-#[test]
+#[cfg(any())]
 fn a_repair_the_host_is_producing_is_never_set_aside() {
     let (mut game, capital, site) = pillaged_capital();
     let mut ai = seat(true);

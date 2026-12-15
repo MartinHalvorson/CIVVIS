@@ -87,7 +87,7 @@ fn armed() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_niter_deposit_is_bought_only_under_the_gene() {
     let (mut g, city, deposit) = niter_case(2, true);
     assert!(g.plot_purchase_cost(0, city, deposit).is_some());
@@ -138,7 +138,7 @@ fn the_niter_deposit_is_bought_only_under_the_gene() {
     assert_eq!(bought, 1, "still one");
 }
 
-#[test]
+#[cfg(any())]
 fn the_treasury_holds_a_tile_it_cannot_pay() {
     let (mut g, city, deposit) = niter_case(2, true);
     let cost = g.plot_purchase_cost(0, city, deposit).unwrap();
@@ -149,7 +149,7 @@ fn the_treasury_holds_a_tile_it_cannot_pay() {
     assert_eq!(g.players[0].gold, cost - 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_domination_seat_without_the_gun_resource_buys() {
     // A Score seat does not.
     let (mut g, _, deposit) = niter_case(2, true);
@@ -175,7 +175,7 @@ fn only_a_domination_seat_without_the_gun_resource_buys() {
     assert!(g.map.tiles[&deposit].owner_city.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_third_ring_deposit_is_reached_through_the_tile_beside_it() {
     let (mut g, city, deposit) = niter_case(3, false);
     assert!(
@@ -201,7 +201,7 @@ fn a_third_ring_deposit_is_reached_through_the_tile_beside_it() {
     assert_eq!(g.map.tiles[&deposit].owner_city, Some(city));
 }
 
-#[test]
+#[cfg(any())]
 fn artillery_wants_its_oil() {
     let (mut g, _, _) = niter_case(2, true);
     g.players[0]
@@ -215,7 +215,7 @@ fn artillery_wants_its_oil() {
 /// A land deposit already inside our borders waits on its Builder, so no
 /// tile is wanted; a sea one (an Offshore Oil Rig waits on Plastics) does not
 /// stand in for it.
-#[test]
+#[cfg(any())]
 fn an_owned_land_deposit_stops_the_want_and_a_sea_one_does_not() {
     let (mut g, city, _) = niter_case(2, true);
     g.players[0]

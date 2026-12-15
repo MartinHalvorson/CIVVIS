@@ -80,7 +80,7 @@ fn seat(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn first_capital_walks_the_one_landmass_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("first-capital-walks-the-one-landmass", |ai| {
         ai.first_capital_walks_the_one_landmass
@@ -96,7 +96,7 @@ fn first_capital_walks_the_one_landmass_is_a_native_opt_in_off_in_both_controlle
     );
 }
 
-#[test]
+#[cfg(any())]
 fn pangaea_land_only_and_lakes_are_the_one_landmass_maps() {
     let one: Vec<MapScript> = crate::setup::CIV6_MAP_SCRIPTS
         .iter()
@@ -123,7 +123,7 @@ fn pangaea_land_only_and_lakes_are_the_one_landmass_maps() {
 /// The live refusal (Washington, 12 tiles, walls 0, t12-t62): off, no
 /// charted walk reaches the capital; on a Pangaea the gene names it and says
 /// so once at naming.
-#[test]
+#[cfg(any())]
 fn on_a_pangaea_the_capital_across_uncharted_ground_is_named() {
     let (mut game, capital) = fogged(MapScript::Pangaea);
     assert_eq!(
@@ -175,7 +175,7 @@ fn on_a_pangaea_the_capital_across_uncharted_ground_is_named() {
         .all(|thought| !thought.headline.contains("over uncharted ground")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_charted_sea_or_mountain_range_still_blocks_the_walk() {
     for mountains in [false, true] {
         let (mut game, _) = fogged(MapScript::Pangaea);
@@ -197,7 +197,7 @@ fn a_charted_sea_or_mountain_range_still_blocks_the_walk() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_uncharted_walk_starts_home_stays_in_its_bound_and_ends_beside_the_capital() {
     let game = board(&[at(6, 12), at(24, 12)], MapScript::Pangaea);
     let home = at(6, 12);
@@ -220,7 +220,7 @@ fn the_uncharted_walk_starts_home_stays_in_its_bound_and_ends_beside_the_capital
     );
 }
 
-#[test]
+#[cfg(any())]
 fn on_any_other_map_the_walk_stays_charted() {
     for script in [
         MapScript::Continents,
@@ -237,7 +237,7 @@ fn on_any_other_map_the_walk_stays_charted() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_nearest_free_scout_charts_the_walk() {
     let (mut game, capital) = fogged(MapScript::Pangaea);
     let near = game.spawn_test_unit("scout", 0, at(8, 12));

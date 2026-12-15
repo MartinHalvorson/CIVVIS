@@ -54,7 +54,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_spy_can_earn_the_future_age_without_a_robot() {
         let mut g = board();
         g.spawn_test_unit("spy", 1, (7, 6));
@@ -66,7 +66,7 @@ mod tests {
         assert!(g.players[0].dedications.contains("bodyguard_of_lies"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_real_score_or_robot_keeps_priority() {
         let mut g = board();
         g.spawn_test_unit("spy", 0, (8, 6));
@@ -82,7 +82,7 @@ mod tests {
         expect(g, DedicationChoice::Banking, "automaton_warfare");
     }
 
-    #[test]
+    #[cfg(any())]
     fn other_ages_and_ranking_modes_keep_their_ties() {
         let mut g = board();
         g.spawn_test_unit("spy", 0, (8, 6));

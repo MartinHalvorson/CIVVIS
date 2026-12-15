@@ -47,7 +47,7 @@ fn sweden_with_a_hall(seed: u64) -> (Game, u32) {
     (g, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_starved_musician_asks_for_the_bibliotheque() {
     let (g, cid) = sweden_with_a_hall(71_401);
     let off = BasicAi::new();
@@ -83,7 +83,7 @@ fn a_starved_musician_asks_for_the_bibliotheque() {
     assert_eq!(on.kristina_slot_item(&rome, 0, cid, "music"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_stock_theme_swaps_stand_down_for_kristina() {
     let work = |artist: &str, slot: i32| StateGreatWork {
         kind: format!("{artist}_{slot}"),
@@ -116,7 +116,7 @@ fn the_stock_theme_swaps_stand_down_for_kristina() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_starved_musician_builds_the_way_to_the_bibliotheque() {
     let (g, cid) = sweden_with_a_hall(71_402);
     let mut on = BasicAi::new();

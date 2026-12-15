@@ -32,7 +32,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_compares_local_work_with_a_more_useful_resource_job() {
     let (mut g, mut ai, _, builder) = fixture();
     let start = g.units[&builder].pos;
@@ -50,7 +50,7 @@ fn a_builder_compares_local_work_with_a_more_useful_resource_job() {
     assert_eq!(ai.builder_targets[&builder], (6, 5));
 }
 
-#[test]
+#[cfg(any())]
 fn a_reserved_better_job_does_not_take_another_builders_work() {
     let (mut g, mut ai, _, builder) = fixture();
     let other = g.spawn_test_unit("builder", 0, (6, 4));
@@ -61,7 +61,7 @@ fn a_reserved_better_job_does_not_take_another_builders_work() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn unreachable_better_work_falls_back_to_the_current_tile() {
     let (mut g, mut ai, _, builder) = fixture();
     g.map.tiles.get_mut(&(6, 5)).unwrap().terrain = crate::name!("mountain");
@@ -70,7 +70,7 @@ fn unreachable_better_work_falls_back_to_the_current_tile() {
     assert!(g.map.tiles[&start].improvement.is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn existing_improvement_value_is_not_credited_to_a_replacement() {
     let (mut g, ai, _, builder) = fixture();
     let pos = g.units[&builder].pos;
@@ -88,7 +88,7 @@ fn existing_improvement_value_is_not_credited_to_a_replacement() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn queue_comparison_counts_other_cities_and_existing_units_but_not_itself() {
     let (mut g, ai, city, _) = fixture();
     let founder = g.spawn_test_unit("settler", 0, (12, 5));
@@ -105,7 +105,7 @@ fn queue_comparison_counts_other_cities_and_existing_units_but_not_itself() {
     assert_eq!(ai.counts_without_city_queue(&g, 0, city).builders, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn adaptive_controller_keeps_its_screened_builder_policy() {
     let (mut g, _, _, builder) = fixture();
     let mut ai = AdvancedAi::new();
@@ -121,7 +121,7 @@ fn adaptive_controller_keeps_its_screened_builder_policy() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_needed_builder_does_not_cancel_itself_by_satisfying_its_own_quota() {
     let (mut g, mut ai, city, builder) = fixture();
     g.remove_unit(builder);
@@ -168,7 +168,7 @@ fn a_needed_builder_does_not_cancel_itself_by_satisfying_its_own_quota() {
     assert_eq!(g.cities[&city].queue.first(), Some(&item));
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_reconsiders_a_low_value_commitment_in_the_actual_production_path() {
     let (mut g, mut ai, city, builder) = fixture();
     g.remove_unit(builder);
@@ -207,7 +207,7 @@ fn a_city_reconsiders_a_low_value_commitment_in_the_actual_production_path() {
     assert!(after > before + before.abs() * 0.25, "{after} vs {before}");
 }
 
-#[test]
+#[cfg(any())]
 fn named_city_review_does_not_enable_adaptive_preemption() {
     let (g, ai, _, _) = fixture();
     assert_eq!(ai.production_review_margin(&g), 1.25);

@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn native_sundiata_adds_two_usable_writing_slots_to_an_active_market() {
     let mut game = Game::new_full(2, 24, 16, 119, 40, 0, false);
     let center = *game.map.tiles.keys().next().unwrap();

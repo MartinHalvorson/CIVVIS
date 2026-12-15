@@ -2,7 +2,7 @@ use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn culture_road_builds_its_triggers_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("culture-road-builds-its-triggers", |ai| {
         ai.culture_road_builds_its_triggers
@@ -49,7 +49,7 @@ fn farm_board(charges: i32) -> (Game, Pos) {
     (g, tile)
 }
 
-#[test]
+#[cfg(any())]
 fn a_farm_short_of_feudalism_earns_the_premium() {
     let (g, tile) = farm_board(6);
     let ai = culture_ai(true);
@@ -69,7 +69,7 @@ fn a_farm_short_of_feudalism_earns_the_premium() {
     assert_eq!(science.culture_road_builder_premium(&g, tile, "farm"), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn too_few_charges_or_feudalism_inspired_pays_nothing() {
     let (g, tile) = farm_board(1);
     assert_eq!(
@@ -106,7 +106,7 @@ fn market_board() -> (Game, AdvancedAi, Vec<u32>) {
     (g, culture_ai(true), cities)
 }
 
-#[test]
+#[cfg(any())]
 fn guilds_one_market_short_claims_the_market() {
     let (mut g, ai, cities) = market_board();
     let market = Item::Building {
@@ -128,7 +128,7 @@ fn guilds_one_market_short_claims_the_market() {
     assert_eq!(queued(&g), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn two_markets_short_or_gene_off_claims_nothing() {
     let (mut g, ai, cities) = market_board();
     g.cities

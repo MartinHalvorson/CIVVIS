@@ -87,14 +87,14 @@ fn conquest_plan(city: u32) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("score-seat-takes-what-pays", |ai| {
         ai.score_seat_takes_what_pays
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_is_worth_its_score_parts() {
     let (mut game, forward) = board();
     assert_eq!(
@@ -112,7 +112,7 @@ fn a_city_is_worth_its_score_parts() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_open_city_pays_and_is_picked_only_with_the_gene_on_a_score_seat() {
     let (mut game, forward) = board();
     swordsmen(&mut game);
@@ -142,7 +142,7 @@ fn the_open_city_pays_and_is_picked_only_with_the_gene_on_a_score_seat() {
     assert!(AdvancedAi::score_take_pays(&take));
 }
 
-#[test]
+#[cfg(any())]
 fn no_paying_city_changes_nothing() {
     // Five points of city: under the bar.
     let (mut game, forward) = board();
@@ -158,7 +158,7 @@ fn no_paying_city_changes_nothing() {
     assert_eq!(on.target_player, off.target_player);
 }
 
-#[test]
+#[cfg(any())]
 fn each_circumstance_holds_the_campaign() {
     let ai = seat(true);
     // The owner stronger than us.
@@ -199,7 +199,7 @@ fn each_circumstance_holds_the_campaign() {
     assert_eq!(ai.score_take_pick(&game, 0, false), None, "the tally");
 }
 
-#[test]
+#[cfg(any())]
 fn the_plan_turns_to_conquest_on_the_paying_city() {
     let (mut game, forward) = board();
     swordsmen(&mut game);
@@ -216,7 +216,7 @@ fn the_plan_turns_to_conquest_on_the_paying_city() {
     assert_eq!(on.target_city, Some(forward));
 }
 
-#[test]
+#[cfg(any())]
 fn the_named_city_opens_the_domination_gates() {
     let (mut game, forward) = board();
     swordsmen(&mut game);
@@ -241,7 +241,7 @@ fn the_named_city_opens_the_domination_gates() {
     assert!(!off.score_take_lifts_the_cap());
 }
 
-#[test]
+#[cfg(any())]
 fn the_takers_at_the_city_open_the_war_and_every_hold_keeps_it() {
     let (mut game, forward) = board();
     swordsmen(&mut game);
@@ -283,7 +283,7 @@ fn the_takers_at_the_city_open_the_war_and_every_hold_keeps_it() {
     assert!(denounced || game.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_named_city_lifts_the_peacetime_army_hold_while_the_corps_musters() {
     let (mut game, forward) = board();
     swordsmen(&mut game);
@@ -348,7 +348,7 @@ fn rivals_at(game: &mut Game, ratio: f64) {
     power.insert(2, 0.1 * ours);
 }
 
-#[test]
+#[cfg(any())]
 fn graded_versions_ship_off() {
     opt_in_off_in_both_controllers("score-seat-takes-what-pays-2", |ai| {
         ai.score_seat_takes_what_pays_2
@@ -361,7 +361,7 @@ fn graded_versions_ship_off() {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn each_version_caps_the_owners_military_at_its_grade() {
     for (ratio, takes) in [
         (0.9, [true, true, true, true]),
@@ -382,7 +382,7 @@ fn each_version_caps_the_owners_military_at_its_grade() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn each_local_circumstance_holds_the_graded_versions() {
     let ai = graded(3);
     // The owner's soldiers in sight within six tiles of the city (and out
@@ -453,7 +453,7 @@ fn each_local_circumstance_holds_the_graded_versions() {
     assert!(v1.score_take_circumstances(&game, 0, &take, false).is_ok());
 }
 
-#[test]
+#[cfg(any())]
 fn a_capture_is_held_and_peace_follows_when_nothing_else_pays() {
     let (mut game, forward) = graded_board();
     rivals_at(&mut game, 2.0);

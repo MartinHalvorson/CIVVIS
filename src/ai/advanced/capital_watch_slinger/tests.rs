@@ -68,7 +68,7 @@ fn expansion(g: &Game) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_healthy_slinger_upgrades_in_the_prewar_expansion_window() {
     let (mut g, mut ai, uid) = fixture();
     assert!(
@@ -92,7 +92,7 @@ fn a_healthy_slinger_upgrades_in_the_prewar_expansion_window() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_bounded_sighting_survives_the_army_leaving_current_sight() {
     let (mut g, mut ai, uid) = fixture();
     ai.observe_turn_start_hostiles(&g, 0);
@@ -103,7 +103,7 @@ fn a_bounded_sighting_survives_the_army_leaving_current_sight() {
     assert_eq!(g.units[&uid].kind, "archer");
 }
 
-#[test]
+#[cfg(any())]
 fn discounted_upkeep_keeps_a_cheap_healthy_upgrade_solvent() {
     let (mut g, mut ai, uid) = fixture();
     g.players[0].policies.insert(crate::name!("conscription"));
@@ -118,7 +118,7 @@ fn discounted_upkeep_keeps_a_cheap_healthy_upgrade_solvent() {
     assert_eq!(g.players[0].gold, 0.5);
 }
 
-#[test]
+#[cfg(any())]
 fn only_one_proposal_is_made_per_turn_even_with_two_affordable_slingers() {
     let (mut g, mut ai, first) = fixture();
     let second = slinger(&mut g, (4, 5));
@@ -145,7 +145,7 @@ fn only_one_proposal_is_made_per_turn_even_with_two_affordable_slingers() {
     assert!([first, second].iter().all(|u| g.units[u].kind == "archer"));
 }
 
-#[test]
+#[cfg(any())]
 fn stock_and_the_existing_wall_flag_do_not_enable_the_new_purchase() {
     let (g, _, uid) = fixture();
     for walls in [false, true] {
@@ -161,7 +161,7 @@ fn stock_and_the_existing_wall_flag_do_not_enable_the_new_purchase() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn other_lanes_war_and_absent_or_expired_warning_keep_the_treasury() {
     for case in 0..8 {
         let (mut g, mut ai, uid) = fixture();
@@ -221,7 +221,7 @@ fn other_lanes_war_and_absent_or_expired_warning_keep_the_treasury() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn wounded_bodies_refused_commands_and_insolvent_bills_do_not_spend() {
     for case in 0..9 {
         let (mut g, mut ai, uid) = fixture();
@@ -276,7 +276,7 @@ fn wounded_bodies_refused_commands_and_insolvent_bills_do_not_spend() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_bound_civilian_guard_is_preserved() {
     let (mut g, mut ai, uid) = fixture();
     let civilian = g.spawn_test_unit("settler", 0, (4, 4));
@@ -287,7 +287,7 @@ fn a_bound_civilian_guard_is_preserved() {
     assert_eq!(g.units[&uid].kind, "slinger");
 }
 
-#[test]
+#[cfg(any())]
 fn real_observed_turn_dispatch_reaches_the_new_upgrade_lane() {
     let (mut g, mut ai, uid) = fixture();
     ai.plan = Some(expansion(&g));

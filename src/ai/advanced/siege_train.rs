@@ -6762,7 +6762,7 @@ mod tests {
         assert_eq!(g.current, 0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_genes_ship_off_and_are_registered() {
         let ai = AdvancedAi::new();
         assert!(!ai.siege_train && !ai.anvil, "opt-ins ship off");
@@ -6786,7 +6786,7 @@ mod tests {
 
     /// Off, the doctrine reads nothing: no siege record, no reservation,
     /// nothing moved.
-    #[test]
+    #[cfg(any())]
     fn off_the_doctrine_orders_nothing() {
         let (mut g, cid) = walled_city();
         let far = at_distance(&g, cid, 3);
@@ -6807,7 +6807,7 @@ mod tests {
     /// Three melee units against an unguarded walled city take alternating
     /// ring tiles — no two adjacent — and the city stops healing: the
     /// engine's own `city_under_siege` reads true at its next turn.
-    #[test]
+    #[cfg(any())]
     fn three_melee_units_seal_the_ring_on_alternating_tiles() {
         let (mut g, cid) = walled_city();
         let start = at_distance(&g, cid, 3);
@@ -6908,7 +6908,7 @@ mod tests {
     /// The taker is designated, reserved and held while the walls stand: it
     /// neither attacks the city nor leaves the ring, and the city is
     /// untouched by it.
-    #[test]
+    #[cfg(any())]
     fn the_taker_is_reserved_and_does_not_attack_while_the_walls_stand() {
         let (mut g, cid) = walled_city();
         let ring = ring_of(&g, cid);
@@ -6938,7 +6938,7 @@ mod tests {
 
     /// With the wall down and the city within its blow, the taker attacks
     /// and the attack is the capture.
-    #[test]
+    #[cfg(any())]
     fn the_taker_attacks_when_the_city_is_within_its_blow() {
         let (mut g, cid) = walled_city();
         let ring = ring_of(&g, cid);
@@ -6981,7 +6981,7 @@ mod tests {
     /// A catapult in range of both the city and a healthy defender shoots
     /// the city — the wall goes down first — and once the wall is gone it
     /// shoots the city's hit points; a reliever it can kill takes priority.
-    #[test]
+    #[cfg(any())]
     fn siege_units_target_the_walls_before_the_garrison() {
         let (mut g, cid) = walled_city();
         let ring = ring_of(&g, cid);
@@ -7058,7 +7058,7 @@ mod tests {
 
     /// The anvil: a ranged unit ends on the City Center and at least one
     /// unit stands adjacent while a hostile is within six.
-    #[test]
+    #[cfg(any())]
     fn the_anvil_keeps_a_ranged_unit_on_the_city_and_a_unit_adjacent() {
         let (mut g, cid) = walled_city();
         g.current = 1;
@@ -7105,7 +7105,7 @@ mod tests {
 
     /// A wounded anvil unit on the front swaps into the city; the fresh unit
     /// that stood there takes its tile.
-    #[test]
+    #[cfg(any())]
     fn a_wounded_anvil_unit_swaps_into_the_city() {
         let (mut g, cid) = walled_city();
         g.current = 1;

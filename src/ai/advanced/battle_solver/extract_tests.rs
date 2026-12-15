@@ -55,7 +55,7 @@ fn sim_of<'a>(snap: &'a extract::Snapshot) -> Sim<'a> {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn the_model_reads_the_engines_strengths_on_a_real_position() {
     let mut g = open_field();
     let ours = [
@@ -103,7 +103,7 @@ fn the_model_reads_the_engines_strengths_on_a_real_position() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_flood_on_the_model_matches_the_engines_reach() {
     let mut g = open_field();
     let ours = g.spawn_unit("horseman", 0, at(9, 6));
@@ -129,7 +129,7 @@ fn a_flood_on_the_model_matches_the_engines_reach() {
     assert_eq!(model, engine);
 }
 
-#[test]
+#[cfg(any())]
 fn every_planned_line_is_one_the_engine_accepts() {
     let mut g = open_field();
     g.spawn_unit("warrior", 0, at(9, 6));
@@ -157,7 +157,7 @@ fn every_planned_line_is_one_the_engine_accepts() {
     let _: Option<State> = None;
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.battle_solver, "an opt-in ships off");

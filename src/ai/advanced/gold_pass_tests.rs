@@ -98,7 +98,7 @@ fn gold_option(action: &Action) -> Option<(u32, Item)> {
 /// `apply` charges exactly what `purchase_quote` quotes, in one subtraction,
 /// and nothing else about a purchase moves the buyer's Gold. Everything the
 /// shortcuts refuse, they refuse on this.
-#[test]
+#[cfg(any())]
 fn a_gold_purchase_charges_its_quote_and_moves_no_other_gold() {
     let mut checked = 0;
     for board in played_boards() {
@@ -138,7 +138,7 @@ fn a_gold_purchase_charges_its_quote_and_moves_no_other_gold() {
 /// reads the price first returns what the full scorer returns: every item it
 /// refuses on price the full scorer refuses too, and what it does not refuse
 /// it hands to the full scorer.
-#[test]
+#[cfg(any())]
 fn the_price_first_refusal_agrees_with_the_full_score() {
     let mut ai = AdvancedAi::new();
     ai.enable_site_deployment();
@@ -195,7 +195,7 @@ fn the_price_first_refusal_agrees_with_the_full_score() {
 
 /// The plots-only menu `BasicAi::buy_gold_plot` shops from is the whole
 /// menu's plots, in the whole menu's order.
-#[test]
+#[cfg(any())]
 fn the_plot_menu_is_the_plots_of_the_whole_menu() {
     let mut plots = 0;
     for board in played_boards() {

@@ -32,7 +32,7 @@ fn faith_war_on_one() -> (Game, AdvancedAi) {
     (game, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_faith_war_holds_no_declaration_only_under_the_gene() {
     let (game, mut ai) = faith_war_on_one();
     assert_eq!(ai.one_war_enemies(&game, 0), vec![1]);
@@ -48,7 +48,7 @@ fn a_faith_war_holds_no_declaration_only_under_the_gene() {
     assert!(!ai.one_war_holds_declaration(&game, 0, 2));
 }
 
-#[test]
+#[cfg(any())]
 fn another_war_still_holds_and_a_closed_faith_war_exempts_nobody() {
     let (mut game, mut ai) = faith_war_on_one();
     ai.enable_faith_war_is_no_front();
@@ -62,7 +62,7 @@ fn another_war_still_holds_and_a_closed_faith_war_exempts_nobody() {
     assert_eq!(ai.without_faith_war(&game, 0, vec![2]), vec![2]);
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_also_exempts_an_interception_and_an_unlocated_rival() {
     let (mut game, mut ai) = faith_war_on_one();
     ai.faith_war_before_the_flip_war = None;

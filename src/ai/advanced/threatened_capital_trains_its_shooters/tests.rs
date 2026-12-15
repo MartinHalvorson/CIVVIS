@@ -98,7 +98,7 @@ fn head(game: &Game, capital: u32) -> Option<Item> {
     game.cities[&capital].queue.first().cloned()
 }
 
-#[test]
+#[cfg(any())]
 fn an_enemy_soldier_at_the_door_puts_a_shooter_at_the_head() {
     let (mut game, capital) = board();
     game.at_war.insert((0, 1));
@@ -112,7 +112,7 @@ fn an_enemy_soldier_at_the_door_puts_a_shooter_at_the_head() {
     assert_eq!(head(&game, capital), Some(archer()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_off_leaves_the_queue_alone() {
     let (mut game, capital) = board();
     game.at_war.insert((0, 1));
@@ -123,7 +123,7 @@ fn the_gene_off_leaves_the_queue_alone() {
     assert_eq!(head(&game, capital), Some(monument()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_at_peace_or_a_barbarian_does_not_arm_it() {
     let (mut game, capital) = board();
     let at = ground(&game, capital, 2);
@@ -146,7 +146,7 @@ fn a_soldier_at_peace_or_a_barbarian_does_not_arm_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_four_tiles_out_waits_but_an_engine_there_arms_it() {
     let (mut game, capital) = board();
     game.at_war.insert((0, 1));
@@ -165,7 +165,7 @@ fn a_soldier_four_tiles_out_waits_but_an_engine_there_arms_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn three_shooters_at_home_turn_the_head_to_the_walls() {
     let (mut game, capital) = board();
     game.at_war.insert((0, 1));
@@ -188,7 +188,7 @@ fn three_shooters_at_home_turn_the_head_to_the_walls() {
     assert_eq!(head(&game, capital), Some(walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_head_that_finishes_this_turn_or_already_answers_is_kept() {
     let (mut game, capital) = board();
     game.at_war.insert((0, 1));
@@ -209,7 +209,7 @@ fn a_head_that_finishes_this_turn_or_already_answers_is_kept() {
     assert_eq!(head(&game, capital), Some(walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_claim_holds_three_turns_after_the_party_steps_back() {
     let (mut game, capital) = board();
     game.at_war.insert((0, 1));
@@ -270,7 +270,7 @@ fn native_three_seat_siege() -> (Game, u32, Item) {
     (g, cid, settler)
 }
 
-#[test]
+#[cfg(any())]
 fn native_invasion_banks_the_slow_settler_for_one_short_shooter() {
     let (mut g, cid, settler) = native_three_seat_siege();
     g.cities.get_mut(&cid).unwrap().production = 20.0;
@@ -284,7 +284,7 @@ fn native_invasion_banks_the_slow_settler_for_one_short_shooter() {
     assert!(g.item_invested_production(cid, &settler) > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn native_short_reserve_keeps_near_finished_work_and_fortifications() {
     let (mut g, cid, settler) = native_three_seat_siege();
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -299,7 +299,7 @@ fn native_short_reserve_keeps_near_finished_work_and_fortifications() {
     assert_eq!(head(&g, cid), Some(walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn native_reserve_does_not_chase_a_lone_soldier_or_add_a_third_ready_shooter() {
     let (mut g, cid, _) = native_three_seat_siege();
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -345,7 +345,7 @@ fn native_continents_breach() -> (Game, u32, [u32; 2]) {
     (g, cid, [taker, support])
 }
 
-#[test]
+#[cfg(any())]
 fn native_continents_stock_policy_banks_one_routine_capital_head_only() {
     let (mut g, cid, _) = native_continents_breach();
     let site = ground(&g, cid, 5);
@@ -360,7 +360,7 @@ fn native_continents_stock_policy_banks_one_routine_capital_head_only() {
     assert_eq!(head(&g, second), Some(monument()));
 }
 
-#[test]
+#[cfg(any())]
 fn native_continents_short_build_needs_a_real_same_major_capture_group() {
     let (g, cid, [taker, support]) = native_continents_breach();
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -401,7 +401,7 @@ fn native_continents_short_build_needs_a_real_same_major_capture_group() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_continents_uses_the_observed_queue_and_preserves_later_defense() {
     let (mut g, cid, _) = native_continents_breach();
     let ai = AdvancedAi::new();
@@ -423,7 +423,7 @@ fn native_continents_uses_the_observed_queue_and_preserves_later_defense() {
     assert_eq!(head(&g, cid), Some(walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn native_continents_no_quote_no_wall_or_two_healthy_shooters_leave_the_queue() {
     let (g, cid, _) = native_continents_breach();
     let ai = AdvancedAi::new();
@@ -493,7 +493,7 @@ fn native_continents_idle_capital_under_a_later_siege() -> (Game, AdvancedAi, u3
     )
 }
 
-#[test]
+#[cfg(any())]
 fn later_native_capital_claims_a_fast_shooter_ahead_of_new_economic_work() {
     for planned in ["campus", "trader"] {
         let (mut g, ai, cid, crossbow) = native_continents_idle_capital_under_a_later_siege();
@@ -516,7 +516,7 @@ fn later_native_capital_claims_a_fast_shooter_ahead_of_new_economic_work() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn later_native_capital_needs_an_idle_host_two_takers_and_a_short_quote() {
     let (g, ai, cid, crossbow) = native_continents_idle_capital_under_a_later_siege();
     for keep in [

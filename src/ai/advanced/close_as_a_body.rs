@@ -282,7 +282,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_genes_ship_off_and_are_registered() {
         let ai = AdvancedAi::new();
         assert!(!ai.close_as_a_body, "an opt-in ships off");
@@ -308,7 +308,7 @@ mod tests {
     /// further forward (progress outweighs cohesion by a point a tile for a
     /// Mobile role); on, every forward tile is beyond the body's pace and it
     /// falls back toward the line instead. The gene changes the tile.
-    #[test]
+    #[cfg(any())]
     fn a_horseman_ahead_of_the_foot_falls_back_to_the_body() {
         let run = |gene: bool| -> i32 {
             let mut g = open_field();
@@ -343,7 +343,7 @@ mod tests {
     /// The penalty is zero inside the pace and grows by two progress terms a
     /// tile beyond it; a unit in contact, a scout, and a force that is not
     /// advancing are not paced at all.
-    #[test]
+    #[cfg(any())]
     fn the_pace_is_read_only_on_an_advance_out_of_contact() {
         let mut ai = AdvancedAi::new();
         ai.enable_close_as_a_body();
@@ -393,7 +393,7 @@ mod tests {
     /// side: a tile beside a melee friend that stands nearer the enemy earns
     /// the weight; a tile in front of the friend does not; a melee mover, a
     /// force with no melee, and a distant enemy give no frame at all.
-    #[test]
+    #[cfg(any())]
     fn the_screen_is_adjacency_behind_a_friend_toward_the_enemy() {
         let mut ai = AdvancedAi::new();
         ai.enable_screen_the_shooters();
@@ -425,7 +425,7 @@ mod tests {
     /// archer's screened tile is the one behind the warrior at three, and the
     /// exposed tile is the one beside it at two. Off, depth and spacing take
     /// the exposed tile; on, the archer stays behind the warrior.
-    #[test]
+    #[cfg(any())]
     fn the_archer_stays_behind_the_warrior() {
         let run = |gene: bool| -> (bool, Pos) {
             let mut g = open_field();

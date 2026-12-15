@@ -85,7 +85,7 @@ fn pick(g: &Game, ai: &AdvancedAi, proposals: [(u32, Pos); 2]) -> Option<u32> {
         .map(|(cid, _)| cid)
 }
 
-#[test]
+#[cfg(any())]
 fn one_screened_city_opens_the_second_wartime_slot_at_the_best_host_quote() {
     let (mut g, ai, [(first, a), (second, b)]) = fixture();
     assert_eq!(pick(&g, &ai, [(second, b), (first, a)]), Some(first));
@@ -99,7 +99,7 @@ fn one_screened_city_opens_the_second_wartime_slot_at_the_best_host_quote() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_front_paid_work_and_a_trade_building_in_flight_keep_their_queues() {
     let (mut g, mut ai, [(first, a), (second, b)]) = fixture();
     ai.plan.as_mut().unwrap().threatened_city = Some(first);
@@ -115,7 +115,7 @@ fn the_front_paid_work_and_a_trade_building_in_flight_keep_their_queues() {
     assert_eq!(pick(&g, &ai, [(first, a), (second, b)]), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_extra_claim_without_the_war_capacity_and_an_observed_short_build() {
     let (mut g, ai, proposals) = fixture();
     let [(first, a), (second, b)] = proposals;

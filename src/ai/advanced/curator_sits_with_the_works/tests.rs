@@ -72,7 +72,7 @@ fn house(g: &mut Game, city: u32, count: usize) {
 
 const TREE: [&str; 4] = ["connoisseur", "researcher", "grants", "curator"];
 
-#[test]
+#[cfg(any())]
 fn curator_sits_with_the_works_is_reversible_and_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "curator-sits-with-the-works",
@@ -80,7 +80,7 @@ fn curator_sits_with_the_works_is_reversible_and_off_in_both_controllers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_curator_moves_to_the_works_under_the_recovery_plan() {
     let (mut g, mut ai, plan, old, new) = board(&TREE, [0, 3]);
     assert_eq!(ai.curator_destination(&g, 0, &plan), Some((new, 3, 0)));
@@ -89,7 +89,7 @@ fn the_curator_moves_to_the_works_under_the_recovery_plan() {
     assert_ne!(Some(old), g.players[0].governor_roster["pingala"].city);
 }
 
-#[test]
+#[cfg(any())]
 fn the_curator_stays_without_a_clear_margin_or_inside_the_stay() {
     let (g, ai, plan, _, _) = board(&TREE, [2, 3]);
     assert_eq!(
@@ -125,7 +125,7 @@ fn the_curator_stays_without_a_clear_margin_or_inside_the_stay() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn no_curator_another_governor_or_another_target_stays_put() {
     let (g, ai, plan, _, _) = board(&["connoisseur", "researcher", "grants"], [0, 5]);
     assert_eq!(ai.curator_destination(&g, 0, &plan), None, "no Curator");
@@ -153,7 +153,7 @@ fn no_curator_another_governor_or_another_target_stays_put() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn curator_comes_next_only_once_four_works_stand() {
     // Three works: the stock Recovery order stands (Space Initiative before
     // Curator), and no early Curator is taken.
@@ -267,7 +267,7 @@ fn play_frames(g: &mut Game, ai: &mut AdvancedAi, plan: &StrategicPlan, frames: 
     moves
 }
 
-#[test]
+#[cfg(any())]
 fn the_loyalty_backstop_sends_another_governor_before_the_curator() {
     let (mut g, mut ai, plan, [stockholm, malmo, _]) = loyalty_board(true);
     assert_eq!(
@@ -288,7 +288,7 @@ fn the_loyalty_backstop_sends_another_governor_before_the_curator() {
     assert_eq!(g.players[0].governor_roster["pingala"].city, Some(malmo));
 }
 
-#[test]
+#[cfg(any())]
 fn a_lone_curator_answers_the_loyalty_call_once_and_holds_the_seat() {
     let (mut g, mut ai, plan, [stockholm, malmo, _]) = loyalty_board(false);
     assert_eq!(

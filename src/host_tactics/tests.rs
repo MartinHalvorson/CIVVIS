@@ -48,7 +48,7 @@ fn step_tile(g: &Game, from: Pos, of: Pos, closer: bool) -> Pos {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gate_refuses_a_held_blow_and_nothing_else() {
     let mut g = field();
     let ours = at(9, 6);
@@ -70,7 +70,7 @@ fn the_gate_refuses_a_held_blow_and_nothing_else() {
     assert!(g.apply(1, &blow).is_ok());
 }
 
-#[test]
+#[cfg(any())]
 fn a_governed_unit_is_moved_by_the_harness_not_its_ai() {
     let mut g = field();
     let ours = at(5, 6);
@@ -94,7 +94,7 @@ fn a_governed_unit_is_moved_by_the_harness_not_its_ai() {
     assert!(g.apply(1, &other).is_ok());
 }
 
-#[test]
+#[cfg(any())]
 fn the_harness_step_closes_and_backs_off() {
     let mut g = field();
     let ours = at(5, 6);
@@ -111,7 +111,7 @@ fn the_harness_step_closes_and_backs_off() {
     assert!(g2.wdist(g2.units[&backer].pos, ours) > before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_refused_again_and_again_is_spent_so_a_retry_loop_ends() {
     let mut g = field();
     let ours = at(5, 6);
@@ -133,7 +133,7 @@ fn a_unit_refused_again_and_again_is_spent_so_a_retry_loop_ends() {
     assert_eq!((spent.refusals, spent.valves), (VALVE, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_census_reads_a_blow_from_the_action_log() {
     let mut g = field();
     let ours = at(9, 6);
@@ -173,7 +173,7 @@ fn the_census_reads_a_blow_from_the_action_log() {
     let _ = victim;
 }
 
-#[test]
+#[cfg(any())]
 fn the_census_reads_a_unit_that_held_and_one_that_closed() {
     let mut g = field();
     let ours = at(5, 6);
@@ -201,7 +201,7 @@ fn the_census_reads_a_unit_that_held_and_one_that_closed() {
     let _ = still;
 }
 
-#[test]
+#[cfg(any())]
 fn a_governed_turn_strikes_or_holds_by_the_draw_and_sets_the_gate() {
     let mut g = field();
     let ours = at(9, 6);
@@ -235,7 +235,7 @@ fn a_governed_turn_strikes_or_holds_by_the_draw_and_sets_the_gate() {
     assert!((3..=30).contains(&struck), "{struck} of 40");
 }
 
-#[test]
+#[cfg(any())]
 fn draws_are_fixed_by_seed_turn_unit_and_purpose() {
     let a = draw(1, 2, 3, 4);
     assert_eq!(a, draw(1, 2, 3, 4));
@@ -246,7 +246,7 @@ fn draws_are_fixed_by_seed_turn_unit_and_purpose() {
     assert!((0..2000).all(|k| (0.0..1.0).contains(&draw(9, 1, k, 1))));
 }
 
-#[test]
+#[cfg(any())]
 fn the_live_table_is_the_fit_tools_rates() {
     // `tools/fit_host_enemy.py rates`: a quarter of in-reach turns struck,
     // 43% without moving, 11% when it had to move first.

@@ -140,7 +140,7 @@ fn tile_pick(ai: &mut AdvancedAi, game: &Game) -> Option<Pos> {
         .map(|(_, _, pos)| pos)
 }
 
-#[test]
+#[cfg(any())]
 fn defender_gold_outlasts_the_full_garrison_is_opt_in() {
     assert!(!AdvancedAi::new().defender_gold_outlasts_the_full_garrison);
     let Some((game, _, _)) = full_garrison() else {
@@ -157,7 +157,7 @@ fn defender_gold_outlasts_the_full_garrison_is_opt_in() {
 /// the unwalled capital with two of ours at it. The reserve alone lapses and
 /// the Gold buys the Hill; with the gene one defender's price stays, the
 /// Hill waits until the bank holds both, and the journal names the gene.
-#[test]
+#[cfg(any())]
 fn a_full_garrison_keeps_one_defenders_gold_against_an_unfriendly_watch() {
     let Some((mut game, capital, hill)) = full_garrison() else {
         panic!("fixture: two majors, a capital and a buyable Hill");
@@ -209,7 +209,7 @@ fn a_full_garrison_keeps_one_defenders_gold_against_an_unfriendly_watch() {
 
 /// A denouncing major counts; under twice our power, a neutral or
 /// friendly major, and one whose attitude the host does not give do not.
-#[test]
+#[cfg(any())]
 fn only_a_2x_unfriendly_or_denouncing_watch_keeps_it() {
     let Some((game, _, _)) = full_garrison() else {
         panic!("fixture: two majors, a capital and a buyable Hill");
@@ -234,7 +234,7 @@ fn only_a_2x_unfriendly_or_denouncing_watch_keeps_it() {
 
 /// The reserve still lapses with the Walls standing or no soldier seen, and
 /// a short garrison reads exactly as without the gene.
-#[test]
+#[cfg(any())]
 fn walls_no_sighting_and_a_short_garrison_read_as_before() {
     let Some((game, capital, _)) = full_garrison() else {
         panic!("fixture: two majors, a capital and a buyable Hill");

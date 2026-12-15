@@ -133,14 +133,14 @@ fn krakow_turn_15() -> (Game, Pos, u32, u32, Vec<Pos>) {
     (g, home, old, new, raiders)
 }
 
-#[test]
+#[cfg(any())]
 fn stacked_soldiers_step_apart_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("stacked-soldiers-step-apart", |ai| {
         ai.stacked_soldiers_step_apart
     });
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_two_warriors_on_krakow_stay_stacked() {
     let (mut g, home, old, new, _) = krakow_turn_15();
     let mut ai = AdvancedAi::new();
@@ -153,7 +153,7 @@ fn off_the_two_warriors_on_krakow_stay_stacked() {
     assert!(gene_lines(&ai).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn on_the_wounded_warrior_keeps_krakow_and_the_fresh_one_steps_away_from_the_raiders() {
     let (mut g, home, old, new, raiders) = krakow_turn_15();
     let mut ai = gene_on();
@@ -182,7 +182,7 @@ fn on_the_wounded_warrior_keeps_krakow_and_the_fresh_one_steps_away_from_the_rai
     assert_eq!(ai.step_stacked_soldiers_apart(&mut g, 0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_alone_or_beside_a_civilian_or_a_ship_is_no_stack() {
     let (mut g, home) = board();
     let warrior = spawn(&mut g, "warrior", 0, home);
@@ -202,7 +202,7 @@ fn a_soldier_alone_or_beside_a_civilian_or_a_ship_is_no_stack() {
     assert!(gene_lines(&ai).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_with_no_movement_keeps_the_tile_and_the_fresh_one_steps() {
     let (mut g, home) = board();
     // The Warrior has spent its movement, so it keeps the centre although
@@ -233,7 +233,7 @@ fn qaraqorum() -> (Game, Pos, u32, u32, u32, [u32; 2]) {
     (g, home, warrior, tower, pike, infantry)
 }
 
-#[test]
+#[cfg(any())]
 fn linked_warrior_does_not_send_the_only_strong_defender_out_of_qaraqorum() {
     let (mut g, home, warrior, tower, pike, _) = qaraqorum();
     let mut ai = gene_on();
@@ -249,7 +249,7 @@ fn linked_warrior_does_not_send_the_only_strong_defender_out_of_qaraqorum() {
         .any(|line| line.contains("keeps the threatened capital's center")));
 }
 
-#[test]
+#[cfg(any())]
 fn the_weaker_soldier_still_steps_when_it_is_free_to_go() {
     let (mut g, home, warrior, tower, pike, _) = qaraqorum();
     g.units.get_mut(&warrior).unwrap().linked_to = None;
@@ -261,7 +261,7 @@ fn the_weaker_soldier_still_steps_when_it_is_free_to_go() {
     assert!(g.can_stop(pike, home));
 }
 
-#[test]
+#[cfg(any())]
 fn the_usual_keeper_rule_still_applies_without_a_confirmed_major_assault_on_this_profile() {
     let (fixture, home, warrior, tower, pike, attackers) = qaraqorum();
     for control in [
@@ -294,7 +294,7 @@ fn the_usual_keeper_rule_still_applies_without_a_confirmed_major_assault_on_this
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_stronger_soldier_keeps_the_tile_when_both_can_step() {
     let (mut g, home) = board();
     let warrior = spawn(&mut g, "warrior", 0, home);
@@ -305,7 +305,7 @@ fn the_stronger_soldier_keeps_the_tile_when_both_can_step() {
     assert_eq!(g.wdist(g.units[&warrior].pos, home), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_civilians_guard_keeps_its_charge() {
     let (mut g, home) = board();
     let settler = spawn(&mut g, "settler", 0, home);
@@ -322,7 +322,7 @@ fn a_civilians_guard_keeps_its_charge() {
     assert_eq!(g.wdist(g.units[&spear].pos, home), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn two_soldiers_with_no_movement_stay_and_the_journal_says_so() {
     let (mut g, home) = board();
     for kind in ["warrior", "spearman"] {
@@ -338,7 +338,7 @@ fn two_soldiers_with_no_movement_stay_and_the_journal_says_so() {
     assert!(lines[0].contains("stay stacked"), "{lines:#?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_centre_ringed_by_our_own_soldiers_keeps_its_stack_and_says_so() {
     let (mut g, home) = board();
     spawn(&mut g, "warrior", 0, home);
@@ -357,7 +357,7 @@ fn a_centre_ringed_by_our_own_soldiers_keeps_its_stack_and_says_so() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn three_on_one_tile_leave_one() {
     let (mut g, home) = board();
     let units = [

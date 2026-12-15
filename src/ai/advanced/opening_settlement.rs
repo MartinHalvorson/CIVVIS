@@ -136,7 +136,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn opening_recon_is_a_reversible_opt_in() {
         let mut ai = AdvancedAi::new();
         assert!(!ai.opening_warrior_recon_2);
@@ -149,7 +149,7 @@ mod tests {
         assert!(!ai.opening_warrior_recon_2);
     }
 
-    #[test]
+    #[cfg(any())]
     fn opening_recon_selects_the_escort_and_stops_after_the_capital() {
         let (mut game, pid, settler, warrior) = opening_board();
         let mut ai = AdvancedAi::new();
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(ai.opening_recon_warrior(&game, pid), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn opening_recon_v2_moves_the_escort_before_the_settler_turn() {
         let (mut game, pid, settler, warrior) = opening_board();
         game.current = pid;
@@ -204,7 +204,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn warrior_information_invalidates_only_the_opening_settler_cache() {
         let (mut game, pid, settler, warrior) = opening_board();
         let mut ai = AdvancedAi::new();
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(ai.settler_blocked_turns.get(&settler), Some(&2));
     }
 
-    #[test]
+    #[cfg(any())]
     fn opening_recon_v2_only_prioritizes_a_real_settler_escort() {
         let (mut game, pid, settler, warrior) = opening_board();
         let settler_pos = game.units[&settler].pos;

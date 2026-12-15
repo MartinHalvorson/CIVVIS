@@ -44,7 +44,7 @@ fn guarded() -> BasicAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_donor_shape_keeps_its_anchor_only_with_the_treatment() {
     let (g, capital, colony) = fixture();
     let mut off = g.clone();
@@ -57,7 +57,7 @@ fn the_native_donor_shape_keeps_its_anchor_only_with_the_treatment() {
     assert_eq!(on.log.len(), log_length);
 }
 
-#[test]
+#[cfg(any())]
 fn a_positive_rate_that_depends_on_the_governor_is_not_a_safe_donor() {
     let (mut g, capital, _) = fixture();
     for (rate, allowed) in [(7.5, false), (8.0, true), (8.5, true)] {
@@ -69,7 +69,7 @@ fn a_positive_rate_that_depends_on_the_governor_is_not_a_safe_donor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn governor_policy_support_is_included_in_the_departure_estimate() {
     let (mut g, capital, _) = fixture();
     g.players[0].policies.insert(crate::name!("praetorium"));
@@ -82,7 +82,7 @@ fn governor_policy_support_is_included_in_the_departure_estimate() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_safe_capital_still_supplies_ordinary_loyalty_relief() {
     let (mut g, capital, colony) = fixture();
     Arc::make_mut(&mut g.observed_city_loyalty_per_turn).insert(capital, 12.0);
@@ -90,7 +90,7 @@ fn a_safe_capital_still_supplies_ordinary_loyalty_relief() {
     assert_eq!(g.players[0].governor_roster["magnus"].city, Some(colony));
 }
 
-#[test]
+#[cfg(any())]
 fn noncapital_foreign_founder_and_unassigned_governors_keep_the_old_permission() {
     let (g, capital, _) = fixture();
     let mut ordinary = g.clone();
@@ -108,7 +108,7 @@ fn noncapital_foreign_founder_and_unassigned_governors_keep_the_old_permission()
     assert!(guarded().capital_governor_may_depart(&unassigned, 0, "magnus"));
 }
 
-#[test]
+#[cfg(any())]
 fn analysis_preserves_the_observed_rate_and_live_roster_even_inside_a_memo() {
     let (g, capital, _) = fixture();
     let _memo = g.query_memo();

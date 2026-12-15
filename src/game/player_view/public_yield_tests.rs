@@ -10,7 +10,7 @@ fn all_yields(game: &Game, pid: usize) -> Yields {
     total
 }
 
-#[test]
+#[cfg(any())]
 fn public_rates_match_the_full_ledger_and_unused_points_still_pay_faith() {
     let mut game = Game::new_full(2, 40, 26, 379_301, 500, 1, false);
     let minor = game

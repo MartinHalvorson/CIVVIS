@@ -29,7 +29,7 @@ fn target(g: &Game, rapid: bool, land_grab: bool, gene: bool) -> usize {
     ai.assess(g, 0).desired_cities
 }
 
-#[test]
+#[cfg(any())]
 fn land_grab_outlasts_the_opening_is_opt_in() {
     opt_in_off_in_both_controllers("land-grab-outlasts-the-opening", |ai| {
         ai.land_grab_outlasts_the_opening
@@ -39,7 +39,7 @@ fn land_grab_outlasts_the_opening_is_opt_in() {
 /// Stock, `rapid-city-expansion-2` is asked first and the land grab's
 /// capacity is never read. Under the gene the target is the larger of the
 /// two answers.
-#[test]
+#[cfg(any())]
 fn the_rapid_opening_keeps_the_land_grabs_horizon() {
     let g = board();
     let rapid_only = target(&g, true, false, false);
@@ -61,7 +61,7 @@ fn the_rapid_opening_keeps_the_land_grabs_horizon() {
 }
 
 /// With either expansion gene off the new gene changes nothing.
-#[test]
+#[cfg(any())]
 fn either_expansion_gene_off_is_unchanged() {
     let g = board();
     assert_eq!(

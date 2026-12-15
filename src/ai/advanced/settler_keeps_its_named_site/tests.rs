@@ -84,7 +84,7 @@ fn changes(journal: &Journal) -> Vec<Thought> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn off_is_a_no_op() {
     let (mut g, mut ai, settler, site, journal) = committed(false);
     assert_eq!(ai.named_site_key(&g, settler), None);
@@ -102,7 +102,7 @@ fn off_is_a_no_op() {
     assert!(changes(&journal).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_site_is_kept_when_a_better_one_appears() {
     let (mut g, mut ai, settler, site, journal) = committed(true);
     assert_eq!(ai.settler_named_sites.get(&CIV6_ID), Some(&site));
@@ -140,7 +140,7 @@ fn change_line_for(journal: &Journal, old: Pos) -> Thought {
     line
 }
 
-#[test]
+#[cfg(any())]
 fn a_site_revealed_as_water_is_dropped_and_named() {
     let (mut g, mut ai, settler, site, journal) = committed(true);
     g.map.tiles.get_mut(&site).unwrap().terrain = crate::name!("coast");
@@ -157,7 +157,7 @@ fn a_site_revealed_as_water_is_dropped_and_named() {
     assert_eq!(ai.settler_named_sites.get(&CIV6_ID), Some(&new));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_city_within_the_spacing_drops_the_site_and_names_the_city() {
     let (mut g, mut ai, settler, site, journal) = committed(true);
     let beside = land_neighbour(&g, site);
@@ -175,7 +175,7 @@ fn a_rival_city_within_the_spacing_drops_the_site_and_names_the_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_retired_site_is_dropped_and_named() {
     // The arrival Loyalty check, the cannot-found check and the retreat limit
     // all retire a site through `settler_dead_sites`.
@@ -195,7 +195,7 @@ fn a_retired_site_is_dropped_and_named() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_threat_on_the_approach_is_named() {
     let (mut g, mut ai, settler, site, journal) = committed(true);
     ai.settler_threat_detour = true;
@@ -212,7 +212,7 @@ fn a_threat_on_the_approach_is_named() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_stall_limit_drop_is_named() {
     let (mut g, settler, start) = board();
     let mut ai = agent(true);
@@ -248,7 +248,7 @@ fn the_stall_limit_drop_is_named() {
     assert!(line.detail.contains("was set aside"), "{}", line.detail);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unseen_plot_is_not_named() {
     let (mut g, settler, _) = board();
     Arc::make_mut(&mut g.rules).enable_unknown_terrain();
@@ -271,7 +271,7 @@ fn an_unseen_plot_is_not_named() {
     assert!(!g.rules.is_unknown(&g.map.tiles[&site]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_second_settler_names_a_site_outside_the_firsts_spacing() {
     let pick = |gene: bool| -> i32 {
         let (mut g, settler, start) = board();

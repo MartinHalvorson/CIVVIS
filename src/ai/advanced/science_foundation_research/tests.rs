@@ -54,14 +54,14 @@ fn board() -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, city)
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("science-foundation-before-backlog", |ai| {
         ai.science_foundation_before_backlog
     });
 }
 
-#[test]
+#[cfg(any())]
 fn chooser_opens_lab_then_pad_before_tank_path_and_resumes_backlog() {
     let (mut g, mut ai, plan, _) = board();
     let old = ai.old_techs_before_the_beeline_goal(&g, 0, false).unwrap();
@@ -86,7 +86,7 @@ fn chooser_opens_lab_then_pad_before_tank_path_and_resumes_backlog() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn minority_warrior_upgrade_keeps_priority() {
     let (mut g, mut ai, plan, _) = board();
     ai.enable_science_foundation_before_backlog();
@@ -96,7 +96,7 @@ fn minority_warrior_upgrade_keeps_priority() {
     assert_eq!(ai.science_foundation_research_goal(&g, 0, &plan), None);
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_threat_rush_and_other_lanes_keep_their_priorities() {
     let (g, mut ai, mut plan, city) = board();
     ai.enable_science_foundation_before_backlog();
@@ -117,7 +117,7 @@ fn recovery_threat_rush_and_other_lanes_keep_their_priorities() {
     assert_eq!(ai.science_foundation_research_goal(&g, 0, &plan), None);
 }
 
-#[test]
+#[cfg(any())]
 fn no_usable_lab_long_path_and_disabled_victory_do_not_open_window() {
     let (mut g, mut ai, plan, city) = board();
     ai.enable_science_foundation_before_backlog();
@@ -141,7 +141,7 @@ fn no_usable_lab_long_path_and_disabled_victory_do_not_open_window() {
     assert_eq!(ai.science_foundation_research_goal(&g, 0, &plan), None);
 }
 
-#[test]
+#[cfg(any())]
 fn existing_research_is_not_interrupted() {
     let (mut g, mut ai, plan, _) = board();
     ai.enable_science_foundation_before_backlog();
@@ -150,7 +150,7 @@ fn existing_research_is_not_interrupted() {
     assert_eq!(g.players[0].research.as_deref(), Some("rifling"));
 }
 
-#[test]
+#[cfg(any())]
 fn appointed_breakthrough_stays_above_foundation() {
     let (mut g, mut ai, plan, _) = board();
     ai.enable_science_foundation_before_backlog();

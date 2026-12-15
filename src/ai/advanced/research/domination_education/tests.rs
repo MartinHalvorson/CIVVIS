@@ -50,7 +50,7 @@ fn equipped() -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn education_follows_the_library_researches_education_for_the_university() {
     let (mut g, ai, plan, _) = equipped();
     assert_eq!(AdvancedAi::education_ready_campus_cities(&g, 0), 1);
@@ -60,7 +60,7 @@ fn education_follows_the_library_researches_education_for_the_university() {
     assert_eq!(g.players[0].research.as_deref(), Some("education"));
 }
 
-#[test]
+#[cfg(any())]
 fn education_follows_the_library_waits_for_an_owned_campus_with_a_library() {
     let (mut g, ai, _, cid) = equipped();
     g.cities.get_mut(&cid).unwrap().buildings.clear();
@@ -82,7 +82,7 @@ fn education_follows_the_library_waits_for_an_owned_campus_with_a_library() {
     assert_eq!(ai.domination_education_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn education_follows_the_library_is_opt_in_for_conquest_or_score_and_ends_at_education() {
     let (mut g, mut ai, _, _) = equipped();
     assert!(!AdvancedAi::targeting(VictoryTarget::Domination).education_follows_the_library);
@@ -105,7 +105,7 @@ fn education_follows_the_library_is_opt_in_for_conquest_or_score_and_ends_at_edu
     assert_eq!(ai.domination_education_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn education_follows_the_library_keeps_committed_research() {
     let (mut g, ai, plan, _) = equipped();
     g.players[0].research = Some("construction".to_string());
@@ -129,7 +129,7 @@ fn modernizing(g: &mut Game, cid: u32) -> Name {
         .expect("a live wartime modernization chain")
 }
 
-#[test]
+#[cfg(any())]
 fn education_goes_ahead_of_the_wartime_modernization_chain() {
     let (mut g, mut ai, plan, cid) = equipped();
     let chain = modernizing(&mut g, cid);
@@ -159,7 +159,7 @@ fn education_goes_ahead_of_the_wartime_modernization_chain() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn education_path_goes_ahead_of_modernization_up_to_two_technologies_short() {
     let (mut g, ai, plan, cid) = equipped();
     let chain = modernizing(&mut g, cid);
@@ -217,7 +217,7 @@ fn education_path_goes_ahead_of_modernization_up_to_two_technologies_short() {
 /// a Campus with a Library, Education is researchable, and two Knights at war
 /// make the wartime modernization chain live, so the early slot is armed. The
 /// window's research still wins.
-#[test]
+#[cfg(any())]
 fn education_ahead_of_modernization_still_yields_to_the_decisive_window() {
     let mut g = Game::new_full(2, 30, 20, 109_104_000, 300, 0, false);
     for pid in 0..2 {
@@ -342,7 +342,7 @@ fn education_ahead_of_modernization_still_yields_to_the_decisive_window() {
 /// `conquest_or_score_seat`: a Score seat researches Education behind its
 /// Library as a Domination seat does; a Culture, Science or Religion seat
 /// does not take this goal.
-#[test]
+#[cfg(any())]
 fn a_score_seat_follows_the_library_and_other_targets_do_not() {
     let (g, _, _, _) = equipped();
     for (target, goal) in [

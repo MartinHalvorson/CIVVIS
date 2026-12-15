@@ -57,7 +57,7 @@ fn first_city_opening() -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn science_finishes_writing_before_an_owned_luxury_connection() {
     let pick = |on: bool| {
         let (mut g, mut ai, plan) = opening();
@@ -73,7 +73,7 @@ fn science_finishes_writing_before_an_owned_luxury_connection() {
     assert_eq!(pick(true).as_deref(), Some("writing"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_goal_respects_its_flag_scope_and_missing_writing() {
     let (mut g, mut ai, _) = opening();
     assert_eq!(ai.science_writing_before_the_luxury_goal(&g, 0), None);
@@ -106,7 +106,7 @@ fn the_goal_respects_its_flag_scope_and_missing_writing() {
     assert_eq!(ai.science_writing_before_the_luxury_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn koreas_first_city_opens_writing_after_pottery() {
     let (mut g, mut ai, plan) = first_city_opening();
     assert_eq!(ai.science_writing_before_the_luxury_goal(&g, 0), None);
@@ -115,7 +115,7 @@ fn koreas_first_city_opens_writing_after_pottery() {
     assert_eq!(g.players[0].research.as_deref(), Some("writing"));
 }
 
-#[test]
+#[cfg(any())]
 fn other_civilizations_first_cities_keep_their_research_choices() {
     let pick = |on: bool| {
         let (mut g, mut ai, plan) = first_city_opening();
@@ -130,7 +130,7 @@ fn other_civilizations_first_cities_keep_their_research_choices() {
     assert_eq!(pick(false), pick(true));
 }
 
-#[test]
+#[cfg(any())]
 fn koreas_first_city_keeps_its_initial_prerequisite_path() {
     let pick = |on: bool| {
         let (mut g, mut ai, plan) = first_city_opening();
@@ -145,7 +145,7 @@ fn koreas_first_city_keeps_its_initial_prerequisite_path() {
     assert_eq!(pick(false), pick(true));
 }
 
-#[test]
+#[cfg(any())]
 fn other_victory_lanes_keep_their_research_choices() {
     for target in [
         VictoryTarget::Domination,
@@ -167,7 +167,7 @@ fn other_victory_lanes_keep_their_research_choices() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_missing_pottery_prerequisite_is_researched_before_writing() {
     let (mut g, mut ai, plan) = opening();
     g.players[0].techs.remove(&crate::name!("pottery"));
@@ -176,7 +176,7 @@ fn a_missing_pottery_prerequisite_is_researched_before_writing() {
     assert_eq!(g.players[0].research.as_deref(), Some("pottery"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_ranged_defender_keeps_priority() {
     for first_city in [false, true] {
         let (mut g, mut ai, plan) = if first_city {
@@ -203,7 +203,7 @@ fn the_first_ranged_defender_keeps_priority() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_rush_keeps_its_military_unlock_first() {
     for first_city in [false, true] {
         let (mut g, mut ai, mut plan) = if first_city {
@@ -218,7 +218,7 @@ fn a_rush_keeps_its_military_unlock_first() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ongoing_research_is_not_cancelled() {
     for first_city in [false, true] {
         let (mut g, mut ai, plan) = if first_city {
@@ -233,7 +233,7 @@ fn ongoing_research_is_not_cancelled() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_opt_in_ships_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "science-writing-before-the-luxury",

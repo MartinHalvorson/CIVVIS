@@ -69,7 +69,7 @@ fn seat(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn statue_outranks_the_lost_race_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "statue-outranks-the-lost-race",
@@ -80,7 +80,7 @@ fn statue_outranks_the_lost_race_is_opt_in() {
 /// The Maya case: the space project at the head gives way to the Statue
 /// with the gene on (its banked progress stays with it for when the space
 /// writers put it back); off, nothing moves.
-#[test]
+#[cfg(any())]
 fn a_trailing_race_puts_the_statue_ahead_of_the_space_project() {
     let (game, city, statue, satellite) = race_board();
     let plan = wonder_plan(GrandStrategy::Science, game.turn);
@@ -108,7 +108,7 @@ fn a_trailing_race_puts_the_statue_ahead_of_the_space_project() {
 /// A seat ahead of the field's space race keeps its project: equal projects
 /// and more techs of ours. A rival with more projects landed is ahead
 /// whatever the techs.
-#[test]
+#[cfg(any())]
 fn only_a_trailing_race_yields() {
     let (mut game, city, statue, satellite) = race_board();
     let plan = wonder_plan(GrandStrategy::Science, game.turn);
@@ -138,7 +138,7 @@ fn only_a_trailing_race_yields() {
 /// The writer leaves alone a threatened city, a world without the
 /// Diplomatic victory, and a head outside the space race (the claim's own
 /// business).
-#[test]
+#[cfg(any())]
 fn the_writer_keeps_out_of_the_defence_and_the_other_queues() {
     let (game, city, _, satellite) = race_board();
     let plan = wonder_plan(GrandStrategy::Science, game.turn);

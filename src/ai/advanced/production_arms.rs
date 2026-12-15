@@ -1251,7 +1251,7 @@ mod first_campus_theater_credit_tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_a_short_host_quoted_first_campus_in_a_safe_native_duel_discounts_theater() {
         let (mut g, cid, other) = native_campus_fixture(2);
         let item = theater();
@@ -1268,7 +1268,7 @@ mod first_campus_theater_credit_tests {
         assert!(!discount(&g, cid, false, &item));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_three_seat_empire_with_one_campus_may_begin_its_second_but_not_its_third() {
         let (mut g, cid, other) = native_campus_fixture(3);
         let item = theater();

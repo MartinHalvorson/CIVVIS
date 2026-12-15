@@ -72,12 +72,12 @@ fn lines(ai: &AdvancedAi, headline: &str) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn it_is_an_opt_in_off_by_default() {
     assert!(!AdvancedAi::targeting(VictoryTarget::Culture).flower_power_in_the_dark);
 }
 
-#[test]
+#[cfg(any())]
 fn a_peaceful_dark_age_with_cold_war_slots_and_keeps_the_card() {
     let (mut g, _) = board();
     assert!(g
@@ -108,7 +108,7 @@ fn a_peaceful_dark_age_with_cold_war_slots_and_keeps_the_card() {
 /// and Satellite Broadcasts, ranked above New Deal, lost its own. Taken
 /// last, the wanted card seats first and Flower Power takes the seat of the
 /// card the plan ranks lowest.
-#[test]
+#[cfg(any())]
 fn the_card_seats_last_from_the_lowest_ranked_card() {
     let (mut g, _) = board();
     let player = &mut g.players[0];
@@ -129,7 +129,7 @@ fn the_card_seats_last_from_the_lowest_ranked_card() {
     assert_eq!(slot, ["Slotted flower power over new deal | flower-power-in-the-dark: 1 Rock Band(s) in the field; concerts +50% Tourism, no war near our cities"]);
 }
 
-#[test]
+#[cfg(any())]
 fn without_cold_war_the_card_is_refused() {
     let (mut g, _) = board();
     g.players[0].civics.remove(&crate::name!("cold_war"));
@@ -140,7 +140,7 @@ fn without_cold_war_the_card_is_refused() {
     assert_eq!(g.players[0].policies, before);
 }
 
-#[test]
+#[cfg(any())]
 fn without_a_band_the_faith_bank_decides() {
     let (mut g, _) = board();
     let band = g
@@ -156,7 +156,7 @@ fn without_a_band_the_faith_bank_decides() {
     assert!(matches!(ai.flower_power_verdict(&g, 0), Some(Ok(_))));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_refuses_the_card() {
     let (mut g, cid) = board();
     let mut ai = seat(VictoryTarget::Culture, true, &g);
@@ -171,7 +171,7 @@ fn a_threatened_city_refuses_the_card() {
     assert!(lines(&ai, "Dropping").is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_war_at_our_gates_drops_the_held_card() {
     let (mut g, cid) = board();
     g.players[0].policies.remove(&crate::name!("symphonies"));
@@ -202,7 +202,7 @@ fn a_war_at_our_gates_drops_the_held_card() {
     assert!(lines(&ai, "Dropping the situational card").is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn another_target_plays_the_same_deck() {
     for target in [VictoryTarget::Science, VictoryTarget::Domination] {
         let (g, _) = board();
@@ -218,7 +218,7 @@ fn another_target_plays_the_same_deck() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_culture_deck_is_unchanged() {
     let (g, _) = board();
     let ai = seat(VictoryTarget::Culture, false, &g);

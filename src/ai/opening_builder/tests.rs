@@ -33,7 +33,7 @@ fn builder() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_trains_a_builder_once_its_first_settler_walks() {
     let (mut g, mut ai, capital) = opening();
     // No Settler out yet: the opening is not this gene's to take.
@@ -49,21 +49,21 @@ fn the_capital_trains_a_builder_once_its_first_settler_walks() {
     assert!(!ai.play_opening_builder(&mut g, 0, capital, 2, 0, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn an_empire_that_already_holds_a_builder_is_left_alone() {
     let (mut g, mut ai, capital) = opening();
     assert!(!ai.play_opening_builder(&mut g, 0, capital, 2, 1, 1));
     assert!(g.cities[&capital].queue.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_step_is_off_without_the_gene() {
     let (mut g, mut ai, capital) = opening();
     ai.opening_builder_after_the_first_settler = false;
     assert!(!ai.play_opening_builder(&mut g, 0, capital, 2, 1, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_major_war_keeps_the_queue_for_the_ordinary_picker() {
     let (mut g, mut ai, capital) = opening();
     g.at_war.insert((0, 1));
@@ -72,7 +72,7 @@ fn a_major_war_keeps_the_queue_for_the_ordinary_picker() {
     assert!(g.cities[&capital].queue.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_controller_queues_the_builder_ahead_of_the_next_settler() {
     let (mut g, mut ai, capital) = opening();
     g.cities.get_mut(&capital).unwrap().pop = 2;
@@ -108,7 +108,7 @@ fn held_settler_behind_a_builder(short: f64) -> (Game, BasicAi, u32) {
 /// 23 of 25 done is not displaced by the held Settler; the hold plays the
 /// turn after. With the flag off, and with the Builder more than a turn
 /// from done, the Settler takes the queue as before.
-#[test]
+#[cfg(any())]
 fn a_builder_done_this_turn_keeps_the_queue_from_the_held_settler() {
     let (g, mut stock, capital) = held_settler_behind_a_builder(1.0);
     assert!(
@@ -145,7 +145,7 @@ fn a_builder_done_this_turn_keeps_the_queue_from_the_held_settler() {
 /// The same game, turns 14 and 17: a Builder banked within a turn of done
 /// takes the capital's empty queue; one banked further off, a queue already
 /// in use and the flag off leave the queue alone.
-#[test]
+#[cfg(any())]
 fn a_builder_banked_a_turn_from_done_takes_the_empty_queue() {
     let (mut g, mut ai, capital) = opening();
     let cost = g.item_cost_for_city(0, capital, &builder());

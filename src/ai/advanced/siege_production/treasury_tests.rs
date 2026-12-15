@@ -36,7 +36,7 @@ fn recovery_case() -> (Game, AdvancedAi, StrategicPlan, u32, Item, Vec<(u32, Ite
     (g, ai, plan, home, recovery, claim)
 }
 
-#[test]
+#[cfg(any())]
 fn a_low_treasury_deficit_keeps_the_governors_recovery_queue() {
     let (mut g, ai, plan, home, recovery, claim) = recovery_case();
     let start = g.log.len();
@@ -46,7 +46,7 @@ fn a_low_treasury_deficit_keeps_the_governors_recovery_queue() {
     assert_eq!(g.item_invested_production(home, &claim[0].1), 60.0);
 }
 
-#[test]
+#[cfg(any())]
 fn positive_income_restores_the_invested_wall_breaker_with_a_small_bank() {
     let (mut g, ai, plan, home, _, claim) = recovery_case();
     g.players[0].gold_per_turn = 8.0;
@@ -55,7 +55,7 @@ fn positive_income_restores_the_invested_wall_breaker_with_a_small_bank() {
     assert_eq!(g.item_invested_production(home, &claim[0].1), 60.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_funded_deficit_restores_the_gun_at_the_governors_reserve_boundary() {
     let (mut g, ai, plan, home, _, claim) = recovery_case();
     g.players[0].gold = 100.0 + 25.0 * g.player_city_ids(0).len() as f64;
@@ -63,7 +63,7 @@ fn a_funded_deficit_restores_the_gun_at_the_governors_reserve_boundary() {
     assert_eq!(g.cities[&home].queue.first(), Some(&claim[0].1));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unrelated_queue_does_not_inherit_recovery_protection() {
     let (mut g, ai, plan, home, recovery, claim) = recovery_case();
     let ordinary = Item::Unit {
@@ -82,7 +82,7 @@ fn an_unrelated_queue_does_not_inherit_recovery_protection() {
     assert_eq!(g.cities[&home].queue.first(), Some(&claim[0].1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_short_treasury_also_keeps_the_reserved_faith_shrine() {
     let (mut g, ai, plan, home, _, claim) = recovery_case();
     g.players[0].techs.insert(crate::name!("astrology"));

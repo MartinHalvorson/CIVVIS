@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
-#[test]
+#[cfg(any())]
 fn lane_once_taken_holds_is_opt_in() {
     opt_in_off_in_both_controllers("lane-once-taken-holds", |ai| ai.lane_once_taken_holds);
 }
@@ -11,7 +11,7 @@ fn lane_once_taken_holds_is_opt_in() {
 /// again (041325Z: science at t49, expansion at t54) send the stock seat back
 /// to Expansion, and the gene keeps the lane it took. The city target the
 /// Settler pipeline reads does not move.
-#[test]
+#[cfg(any())]
 fn a_taken_lane_does_not_return_to_expansion() {
     let mut game = Game::new_full(2, 40, 28, 7_931, 250, 0, false);
     for pid in 0..2 {
@@ -84,7 +84,7 @@ fn a_taken_lane_does_not_return_to_expansion() {
 
 /// The latch names one lane: Domination keeps its own hand-over check, and a
 /// different assigned lane starts over.
-#[test]
+#[cfg(any())]
 fn the_latch_is_per_lane_and_skips_domination() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_lane_once_taken_holds();

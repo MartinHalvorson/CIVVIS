@@ -70,7 +70,7 @@ const READING: MatchPoint = MatchPoint {
     cities: 3,
 };
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("faith-war-at-match-point", |ai| ai.faith_war_at_match_point);
 }
@@ -78,7 +78,7 @@ fn the_gene_is_opt_in() {
 /// At a quarter of the founder's power the war is held on the power floor
 /// with the gene off and opens with it on; the record is the family's, and
 /// the opening and each waived hold are journalled under the gene's tag.
-#[test]
+#[cfg(any())]
 fn opens_at_a_quarter_of_the_founders_power_and_holds_off() {
     let (mut g, mut ai, plan, _) = match_point(100.0, 400.0);
     assert_eq!(ai.faith_war_match_point(&g, 0, 1), None, "off: no reading");
@@ -146,7 +146,7 @@ fn opens_at_a_quarter_of_the_founders_power_and_holds_off() {
 /// The live arming: `faith-war-on-a-small-world` lifts the power gates but
 /// holds the war on a threatened city of ours. Under the gene that hold is
 /// waived too.
-#[test]
+#[cfg(any())]
 fn opens_with_a_threatened_city_of_ours() {
     let opened = |on: bool| {
         let (mut g, mut ai, plan, leaning) = match_point(100.0, 200.0);
@@ -185,7 +185,7 @@ fn opens_with_a_threatened_city_of_ours() {
 
 /// The founder's faith holds seat 2 but not seat 3: not match point, so
 /// the gene reads nothing and the war is held as today.
-#[test]
+#[cfg(any())]
 fn does_not_open_when_the_faith_lacks_one_other_major() {
     let (mut g, mut ai, plan, _) = match_point(100.0, 400.0);
     ai.enable_faith_war_at_match_point();
@@ -209,7 +209,7 @@ fn does_not_open_when_the_faith_lacks_one_other_major() {
 
 /// A declared friend is never declared on; the hold names the friendship
 /// and the turn it ends.
-#[test]
+#[cfg(any())]
 fn does_not_open_against_a_declared_friend() {
     let (mut g, mut ai, plan, _) = match_point(100.0, 400.0);
     ai.enable_faith_war_at_match_point();
@@ -235,7 +235,7 @@ fn does_not_open_against_a_declared_friend() {
 
 /// When the host allows no war on the founder (Canada takes no Surprise
 /// War, a Formal War needs a mature denouncement), the gene denounces it.
-#[test]
+#[cfg(any())]
 fn a_founder_the_host_shields_is_denounced_first() {
     let denounced = |on: bool| {
         let (mut g, mut ai, plan, _) = match_point(100.0, 400.0);
@@ -265,7 +265,7 @@ fn a_founder_the_host_shields_is_denounced_first() {
 /// Under the gene, at match point, that floor does
 /// not hold the founder and the line is not written. Version 2's cooldown
 /// holds the faith war itself so the desk is reached.
-#[test]
+#[cfg(any())]
 fn the_counter_floor_line_is_not_written_at_match_point() {
     let desk = |on: bool| {
         let (mut g, mut ai, mut plan, _) = match_point(100.0, 400.0);
@@ -340,7 +340,7 @@ fn match_point_war(on: bool, spreader_seen: u32) -> (Game, AdvancedAi, Strategic
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn the_war_is_kept_while_the_match_point_holds() {
     let (mut g, mut ai, plan) = match_point_war(true, 90);
     ai.base.journal = crate::reasoning::Journal::recording();

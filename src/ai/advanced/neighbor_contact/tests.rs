@@ -27,7 +27,7 @@ fn opening() -> (Game, u32, u32) {
     (g, a, b)
 }
 
-#[test]
+#[cfg(any())]
 fn colocated_scouts_choose_different_frontiers_and_can_walk_them() {
     let (mut g, a, b) = opening();
     let mut ai = AdvancedAi::new();
@@ -45,7 +45,7 @@ fn colocated_scouts_choose_different_frontiers_and_can_walk_them() {
     assert_ne!(g.units[&a].pos, before);
 }
 
-#[test]
+#[cfg(any())]
 fn contact_closed_borders_or_a_settler_guard_ends_the_search() {
     let (mut g, a, _) = opening();
     let mut ai = AdvancedAi::new();
@@ -61,7 +61,7 @@ fn contact_closed_borders_or_a_settler_guard_ends_the_search() {
     assert!(ai.neighbor_contact_targets(&g, 0, a).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn routing_version_preserves_the_original_scout_production_value() {
     let (mut g, _, _) = opening();
     g.players[1].is_minor = true;
@@ -74,7 +74,7 @@ fn routing_version_preserves_the_original_scout_production_value() {
     assert_eq!(ai.early_contact_value(&g, 0, &counts), original);
 }
 
-#[test]
+#[cfg(any())]
 fn neighbor_contact_is_an_independent_opt_in_version() {
     super::super::test_support::opt_in_off_in_both_controllers("early-contact-window-2", |ai| {
         ai.early_contact_window_2

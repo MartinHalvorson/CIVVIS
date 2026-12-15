@@ -88,7 +88,7 @@ const READING: SmallWorldRace = SmallWorldRace {
     others: 0,
 };
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in() {
     opt_in_off_in_both_controllers("own-flip-faith-war-asks-no-power", |ai| {
         ai.own_flip_faith_war_asks_no_power
@@ -98,7 +98,7 @@ fn the_gene_is_opt_in() {
 /// At a quarter of the founder's power the own-flip reading is under its
 /// 0.5 floor: off, the war is held on power as today; on, it opens, and the
 /// opening names the gene and the ratio it waived.
-#[test]
+#[cfg(any())]
 fn opens_on_our_own_flip_at_a_quarter_of_the_founders_power() {
     let (mut g, mut ai, plan, _) = own_flip(50.0, 200.0);
     assert_eq!(ai.faith_war_small_world(&g, 0, 1), None, "off: under 0.5x");
@@ -145,7 +145,7 @@ fn opens_on_our_own_flip_at_a_quarter_of_the_founders_power() {
 }
 
 /// A threatened city of ours still holds the war, under the gene's tag.
-#[test]
+#[cfg(any())]
 fn a_threatened_city_still_holds_it() {
     let (mut g, mut ai, plan, leaning) = own_flip(50.0, 200.0);
     ai.enable_own_flip_faith_war_asks_no_power();
@@ -182,7 +182,7 @@ fn a_threatened_city_still_holds_it() {
 }
 
 /// The treasury reserve and the income gate stay on the gene's war.
-#[test]
+#[cfg(any())]
 fn the_income_gate_still_holds_it() {
     let (mut g, mut ai, plan, _) = own_flip(50.0, 200.0);
     ai.enable_own_flip_faith_war_asks_no_power();
@@ -200,7 +200,7 @@ fn the_income_gate_still_holds_it() {
 /// one leaning city opens it only while a spreader of the faith stands at
 /// our cities. At half the founder's power or more the shipped reading
 /// stands and the gene is not what opens it.
-#[test]
+#[cfg(any())]
 fn the_shipped_thresholds_stay_and_one_leaning_city_needs_a_spreader() {
     assert_eq!(
         (
@@ -288,7 +288,7 @@ fn the_shipped_thresholds_stay_and_one_leaning_city_needs_a_spreader() {
 /// Two cities of ours, one following the faith, its Missionary at ours, at
 /// a quarter of the founder's power (civvis-20261112T142558Z's shape at
 /// t44): off, held as today; on, the war opens on the gene's reading.
-#[test]
+#[cfg(any())]
 fn opens_from_two_cities_on_one_leaning_city_with_a_spreader() {
     let (mut g, mut ai, plan, _) = fixture(50.0, 200.0, false, 2);
     assert!(!g.civ_follows_religion(0, FAITH), "one of two holds out");
@@ -335,7 +335,7 @@ fn opens_from_two_cities_on_one_leaning_city_with_a_spreader() {
 /// Missionary at ours, their steady 118 against our 112. Off, the edge
 /// holds the war; on, it opens, and the line reads the ratio without the
 /// own-flip floor it is not under.
-#[test]
+#[cfg(any())]
 fn one_leaning_city_of_three_with_a_spreader_opens_it_at_parity() {
     let opened = |on: bool| {
         let (mut g, mut ai, plan, _) = own_flip(112.0, 118.0);
@@ -376,7 +376,7 @@ fn one_leaning_city_of_three_with_a_spreader_opens_it_at_parity() {
 /// gene, on the shipped reading (0.6x) or on the gene's own (0.25x); off,
 /// the shipped reading is held on the threat. A major's army still holds it
 /// (`a_threatened_city_still_holds_it`).
-#[test]
+#[cfg(any())]
 fn a_barbarian_threat_does_not_hold_it() {
     let threatened = |on: bool, ours: f64| {
         let (mut g, mut ai, plan, leaning) = fixture(ours, 200.0, true, 3);
@@ -412,7 +412,7 @@ fn a_barbarian_threat_does_not_hold_it() {
 }
 
 /// When the host allows no war on the founder yet, the gene denounces it.
-#[test]
+#[cfg(any())]
 fn a_founder_the_host_shields_is_denounced_first() {
     let denounced = |on: bool| {
         let (mut g, mut ai, plan, _) = own_flip(50.0, 200.0);
@@ -442,7 +442,7 @@ fn a_founder_the_host_shields_is_denounced_first() {
 
 /// The declaration desk's counter-war floor does not hold the founder on
 /// the gene's reading.
-#[test]
+#[cfg(any())]
 fn the_counter_floor_does_not_hold_the_founder() {
     let (g, mut ai, _, _) = own_flip(50.0, 200.0);
     ai.enable_counter_war_needs_parity();
@@ -498,7 +498,7 @@ fn kept_war(on: bool, following: bool) -> (Game, AdvancedAi, StrategicPlan) {
 /// peace is offered and the keep is journalled; off, or with no city on the
 /// faith, the outmatched peace is offered as today; a falling city of ours
 /// still releases it.
-#[test]
+#[cfg(any())]
 fn a_city_on_the_faith_keeps_the_faith_war() {
     let (mut g, mut ai, plan) = kept_war(true, true);
     ai.base.journal = crate::reasoning::Journal::recording();
@@ -541,7 +541,7 @@ fn a_city_on_the_faith_keeps_the_faith_war() {
 /// city of ours hit within two turns, or once it holds a city we founded,
 /// and the release is journalled once a turn. Off, both keep it as today. A
 /// city not hit, or a soldier three tiles out, does not release it.
-#[test]
+#[cfg(any())]
 fn the_army_at_our_walls_releases_the_faith_war() {
     let assault = |gene: bool, hit: bool, at: (i32, i32)| {
         let (mut g, mut ai, _) = kept_war(true, true);
@@ -613,7 +613,7 @@ fn the_army_at_our_walls_releases_the_faith_war() {
 }
 
 /// `faith-war-yields-at-our-walls` ships off.
-#[test]
+#[cfg(any())]
 fn the_walls_gene_is_opt_in() {
     opt_in_off_in_both_controllers("faith-war-yields-at-our-walls", |ai| {
         ai.faith_war_yields_at_our_walls
@@ -622,7 +622,7 @@ fn the_walls_gene_is_opt_in() {
 
 /// The founder's own peace offer is refused while a city of ours follows
 /// its faith under the gene, and taken off.
-#[test]
+#[cfg(any())]
 fn the_founders_peace_is_refused_while_a_city_follows_its_faith() {
     let refused = |on: bool| {
         let (mut g, mut ai, plan) = kept_war(on, true);

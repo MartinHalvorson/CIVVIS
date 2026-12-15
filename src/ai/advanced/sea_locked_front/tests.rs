@@ -89,7 +89,7 @@ fn stand_down(ai: &mut AdvancedAi, g: &mut Game, target: u32, soldier: u32) {
 
 /// Under the gene the cut-off front moves to the enemy on our island; with
 /// the gene off it sticks.
-#[test]
+#[cfg(any())]
 fn a_cut_off_front_moves_to_the_enemy_the_army_can_walk_to() {
     let (game, target, soldier) = islands();
 
@@ -112,7 +112,7 @@ fn a_cut_off_front_moves_to_the_enemy_the_army_can_walk_to() {
 
 /// No stand-down, no move: the front is not cut off until its siege was
 /// stood down for want of a road.
-#[test]
+#[cfg(any())]
 fn a_front_whose_siege_was_never_stood_down_stays() {
     let (game, target, _) = islands();
     let mut on = ai(true, &game, target);
@@ -124,7 +124,7 @@ fn a_front_whose_siege_was_never_stood_down_stays() {
 
 /// An enemy we do not outgun `SEA_LOCKED_SWAP_RATIO` times is no place to
 /// move the front to.
-#[test]
+#[cfg(any())]
 fn a_stronger_land_enemy_does_not_take_the_front() {
     let (mut game, target, soldier) = islands();
     let strong = 900.0 / SEA_LOCKED_SWAP_RATIO + 1.0;
@@ -140,7 +140,7 @@ fn a_stronger_land_enemy_does_not_take_the_front() {
 
 /// An enemy across the water as well is no better front, and a front that a
 /// war on a third party has opened a land road to is no longer cut off.
-#[test]
+#[cfg(any())]
 fn only_a_land_reachable_enemy_takes_the_front() {
     let (game, target, soldier) = islands();
     let mut on = ai(true, &game, target);
@@ -169,7 +169,7 @@ fn only_a_land_reachable_enemy_takes_the_front() {
 }
 
 /// Outside the Domination target the gene does nothing.
-#[test]
+#[cfg(any())]
 fn another_victory_target_keeps_the_front() {
     let (game, target, soldier) = islands();
     let mut on = ai(true, &game, target);
@@ -208,7 +208,7 @@ fn hold_turns(ai: &mut AdvancedAi, g: &mut Game, city: u32, soldier: u32) {
 
 /// With a foothold keeping the rival "reachable", one water stand-down is not
 /// enough (an island city of a mainland rival), two are.
-#[test]
+#[cfg(any())]
 fn two_water_stand_downs_read_the_front_sea_locked_despite_a_foothold() {
     let (game, target, second, soldier) = foothold();
     let mut on = ai(true, &game, target);

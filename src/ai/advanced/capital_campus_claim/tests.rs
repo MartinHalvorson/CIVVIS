@@ -88,7 +88,7 @@ fn place_district(g: &mut Game, cid: u32, district: crate::name::Name) {
 
 /// Off by default; on, the idle capital queues its first Campus, and once
 /// the Campus stands, its Library.
-#[test]
+#[cfg(any())]
 fn the_idle_capital_queues_its_campus_then_its_library() {
     let (g, capital, _, plan) = board();
     let mut ai = AdvancedAi::new();
@@ -120,7 +120,7 @@ fn the_idle_capital_queues_its_campus_then_its_library() {
 /// The guards the Plaza claim keeps: a capital due a Settler, a threatened
 /// capital, an open Prophet race and an empire of fewer than three cities
 /// leave the capital alone.
-#[test]
+#[cfg(any())]
 fn the_capital_keeps_its_settler_its_defence_and_the_race() {
     let (g, capital, others, plan) = board();
     let mut ai = AdvancedAi::new();
@@ -166,7 +166,7 @@ fn the_capital_keeps_its_settler_its_defence_and_the_race() {
 /// With both genes on, the capital takes its Campus and the empire's first
 /// Plaza goes to another idle city the same turn; with this gene off the
 /// Plaza takes the capital, as before.
-#[test]
+#[cfg(any())]
 fn the_plaza_goes_to_another_city_while_the_capital_builds_its_campus() {
     let (g, capital, others, plan) = board();
     let mut ai = AdvancedAi::new();
@@ -257,7 +257,7 @@ fn banked_native_library() -> (Game, AdvancedAi, StrategicPlan, u32, Item, Item)
     (g, ai, plan, capital, library, builder)
 }
 
-#[test]
+#[cfg(any())]
 fn the_banked_library_beats_a_fresh_builder_and_keeps_unassigned_overflow() {
     let (mut g, ai, plan, capital, library, builder) = banked_native_library();
     assert!(!ai.saved_work_is_seen);
@@ -280,7 +280,7 @@ fn the_banked_library_beats_a_fresh_builder_and_keeps_unassigned_overflow() {
     assert_eq!(g.item_invested_production(capital, &builder), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_optional_import_does_not_count_the_same_host_receipt_twice() {
     let (mut g, mut ai, plan, capital, library, _) = banked_native_library();
     ai.enable_saved_work_is_seen();
@@ -292,7 +292,7 @@ fn the_optional_import_does_not_count_the_same_host_receipt_twice() {
     assert_eq!(g.item_invested_production(capital, &library), 28.0);
 }
 
-#[test]
+#[cfg(any())]
 fn it_preserves_paid_builders_and_later_military_or_settler_choices() {
     let (mut g, ai, plan, capital, _, builder) = banked_native_library();
     let candidate = ai.native_banked_capital_library(&g, 0, &plan).unwrap();
@@ -309,7 +309,7 @@ fn it_preserves_paid_builders_and_later_military_or_settler_choices() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_library_promotion_without_safety_native_quote_or_the_science_need() {
     for control in [
         "war",

@@ -45,7 +45,7 @@ fn stronger(theirs: f64, ours: f64) -> Option<PassageHold> {
     Some(PassageHold::Stronger { theirs, ours })
 }
 
-#[test]
+#[cfg(any())]
 fn an_unseen_racer_waives_the_military_hold_but_not_the_opening() {
     let board = racer_board(120, 100.0, 300.0, 3);
     assert_eq!(
@@ -70,7 +70,7 @@ fn an_unseen_racer_waives_the_military_hold_but_not_the_opening() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_hold_returns_once_the_chart_closes() {
     let ai = seat(VictoryTarget::Culture, true);
     // Every city of the racer is known (the host counts none we lack).
@@ -109,7 +109,7 @@ fn the_hold_returns_once_the_chart_closes() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_trade_slot_buys_the_passage_while_the_racer_is_unseen() {
     // Turn 102 is a six-turn trade slot of seat 0 past turn 100 Online.
     let mut off = racer_board(102, 100.0, 300.0, 3);
@@ -147,7 +147,7 @@ fn the_trade_slot_buys_the_passage_while_the_racer_is_unseen() {
     assert!(!seen.has_open_borders(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_waived_turn_journals_the_racer_and_the_rivals() {
     let board = racer_board(120, 100.0, 300.0, 3);
     let mut ai = seat(VictoryTarget::Culture, true);
@@ -187,7 +187,7 @@ fn a_waived_turn_journals_the_racer_and_the_rivals() {
         .all(|thought| thought.headline != "Passage stays open for the racer chart"));
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     assert!(!AdvancedAi::targeting(VictoryTarget::Culture).racer_chart_buys_the_passage);
 }

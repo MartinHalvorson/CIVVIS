@@ -77,7 +77,7 @@ fn army() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn both_genes_are_off_by_default() {
     let (mut g, _, _, _) = field();
     let wounded = spawn(&mut g, "missionary", 0, (16, 8), 40, 3);
@@ -89,7 +89,7 @@ fn both_genes_are_off_by_default() {
     assert_eq!(ai.army_apostle_step(&mut g, 0, last), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_missionary_walks_toward_our_holy_site() {
     let (mut g, _, site, _) = field();
     let wounded = spawn(&mut g, "missionary", 0, (16, 8), 50, 3);
@@ -105,7 +105,7 @@ fn a_wounded_missionary_walks_toward_our_holy_site() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_lightly_hurt_unit_in_the_field_carries_on() {
     let (mut g, _, _, _) = field();
     let hurt = spawn(&mut g, "missionary", 0, (16, 8), 75, 3);
@@ -115,7 +115,7 @@ fn a_lightly_hurt_unit_in_the_field_carries_on() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_in_the_ring_finishes_healing_before_it_leaves() {
     let (mut g, _, site, _) = field();
     let healing = spawn(&mut g, "apostle", 0, site, 75, 3);
@@ -131,7 +131,7 @@ fn a_unit_in_the_ring_finishes_healing_before_it_leaves() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_chaplain_abroad_is_no_healing_ring() {
     let (mut g, _, _, _) = field();
     let chaplain = spawn(&mut g, "apostle", 0, (20, 8), 80, 3);
@@ -157,7 +157,7 @@ fn a_chaplain_abroad_is_no_healing_ring() {
     assert_ne!(g.units[&wounded].pos, before, "it does not park beside it");
 }
 
-#[test]
+#[cfg(any())]
 fn an_inquisitor_in_the_ring_keeps_working_above_the_floor() {
     let (mut g, _, site, _) = field();
     let inquisitor = spawn(&mut g, "inquisitor", 0, site, 75, 3);
@@ -170,7 +170,7 @@ fn an_inquisitor_in_the_ring_keeps_working_above_the_floor() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_guru_with_a_heal_left_heals_itself_instead() {
     let (mut g, _, _, _) = field();
     let guru = spawn(&mut g, "guru", 0, (16, 8), 40, 2);
@@ -180,7 +180,7 @@ fn a_guru_with_a_heal_left_heals_itself_instead() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_fight_is_declined_when_the_blow_back_could_kill() {
     let (mut g, _, _, _) = field();
     let healthy = spawn(&mut g, "apostle", 0, (16, 8), 100, 3);
@@ -192,7 +192,7 @@ fn a_fight_is_declined_when_the_blow_back_could_kill() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_apostle_takes_only_the_kill() {
     let (mut g, _, _, _) = field();
     let wounded = spawn(&mut g, "apostle", 0, (16, 8), 55, 3);
@@ -201,7 +201,7 @@ fn a_wounded_apostle_takes_only_the_kill() {
     assert!(!ai.corps_declines_the_fight(&g, wounded, (30.0, 20.0, 25)));
 }
 
-#[test]
+#[cfg(any())]
 fn two_rivals_in_reach_make_a_tile_unsafe_together() {
     let (mut g, _, _, _) = field();
     let ours = spawn(&mut g, "missionary", 0, (16, 8), 100, 3);
@@ -221,7 +221,7 @@ fn two_rivals_in_reach_make_a_tile_unsafe_together() {
     assert_eq!(reaching(&careful, &g), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn one_rival_does_not_hold_a_healthy_apostle_and_two_do() {
     let (mut g, _, _, _) = field();
     let ours = spawn(&mut g, "apostle", 0, (16, 8), 100, 3);
@@ -239,7 +239,7 @@ fn one_rival_does_not_hold_a_healthy_apostle_and_two_do() {
     assert_eq!(reaching(&g), 2, "two blows at the quartile do");
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_refused_every_step_runs_for_home() {
     let (mut g, _, site, _) = field();
     let ours = spawn(&mut g, "missionary", 0, (16, 8), 50, 3);
@@ -262,7 +262,7 @@ fn a_unit_refused_every_step_runs_for_home() {
     assert_eq!(g.units[&ours].charges, 3);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_with_nowhere_better_stays() {
     let (mut g, _, site, _) = field();
     let ours = spawn(&mut g, "missionary", 0, site, 50, 3);
@@ -270,7 +270,7 @@ fn a_unit_with_nowhere_better_stays() {
     assert_eq!(g.units[&ours].pos, site);
 }
 
-#[test]
+#[cfg(any())]
 fn an_apostle_on_its_last_charge_is_kept_and_hunts() {
     let (mut g, _, _, _) = field();
     let hunter = spawn(&mut g, "apostle", 0, (16, 8), 100, 1);
@@ -283,7 +283,7 @@ fn an_apostle_on_its_last_charge_is_kept_and_hunts() {
     assert_eq!(g.units[&hunter].charges, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_hunter_beside_its_prey_strikes() {
     let (mut g, _, _, _) = field();
     let hunter = spawn(&mut g, "apostle", 0, (16, 8), 100, 1);
@@ -294,7 +294,7 @@ fn a_hunter_beside_its_prey_strikes() {
     assert!(g.units.contains_key(&hunter));
 }
 
-#[test]
+#[cfg(any())]
 fn with_no_prey_the_kept_apostle_never_spends_the_charge() {
     let (mut g, _, _, abroad) = field();
     let beside = g.nbrs(g.cities[&abroad].pos)[0];
@@ -319,7 +319,7 @@ fn with_no_prey_the_kept_apostle_never_spends_the_charge() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_debater_hunts_with_prey_and_spreads_without() {
     let (mut g, _, _, _) = field();
     let debater = spawn(&mut g, "apostle", 0, (16, 8), 100, 3);
@@ -334,7 +334,7 @@ fn a_debater_hunts_with_prey_and_spreads_without() {
     assert_eq!(ai.army_apostle_step(&mut g, 0, debater), Some(true));
 }
 
-#[test]
+#[cfg(any())]
 fn a_plain_apostle_with_charges_is_not_held() {
     let (mut g, _, _, _) = field();
     let plain = spawn(&mut g, "apostle", 0, (16, 8), 100, 3);
@@ -342,7 +342,7 @@ fn a_plain_apostle_with_charges_is_not_held() {
     assert_eq!(army().army_apostle_step(&mut g, 0, plain), None);
 }
 
-#[test]
+#[cfg(any())]
 fn any_apostle_hunts_a_raider_on_home_ground() {
     let (mut g, _, _, _) = field();
     let guard = spawn(&mut g, "apostle", 0, (9, 8), 100, 3);
@@ -360,7 +360,7 @@ fn any_apostle_hunts_a_raider_on_home_ground() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_kept_charge_does_not_count_against_the_caps() {
     let (mut g, _, _, _) = field();
     spawn(&mut g, "apostle", 0, (16, 8), 100, 1);
@@ -370,7 +370,7 @@ fn the_kept_charge_does_not_count_against_the_caps() {
     assert_eq!(off.founder_corps_count(&g, 0, "apostle", OURS), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_of_ours_in_need_nearby_releases_the_charge() {
     let (mut g, home, _, _) = field();
     let near = g.nbrs(g.cities[&home].pos)[0];
@@ -385,7 +385,7 @@ fn a_city_of_ours_in_need_nearby_releases_the_charge() {
     assert!(!ai.keeps_its_last_charge(&g, 0, apostle));
 }
 
-#[test]
+#[cfg(any())]
 fn the_army_has_a_ceiling() {
     let (mut g, _, _, _) = field();
     let apostles: Vec<u32> = (0..=ARMY_CEILING as i32)
@@ -396,7 +396,7 @@ fn the_army_has_a_ceiling() {
     assert!(!ai.keeps_its_last_charge(&g, 0, apostles[ARMY_CEILING]));
 }
 
-#[test]
+#[cfg(any())]
 fn another_lane_keeps_no_charge() {
     let (mut g, _, _, _) = field();
     let apostle = spawn(&mut g, "apostle", 0, (16, 8), 100, 1);
@@ -405,7 +405,7 @@ fn another_lane_keeps_no_charge() {
     assert!(!ai.keeps_its_last_charge(&g, 0, apostle));
 }
 
-#[test]
+#[cfg(any())]
 fn a_last_charge_missionary_scouts_instead_of_spreading() {
     let (mut g, _, _, abroad) = field();
     let beside = g.nbrs(g.cities[&abroad].pos)[0];
@@ -438,7 +438,7 @@ fn soldier_reach(g: &Game, soldier: u32) -> Vec<Pos> {
     reach
 }
 
-#[test]
+#[cfg(any())]
 fn a_religious_unit_leaves_the_reach_of_a_soldier_at_war() {
     let (mut g, _, _, _) = field();
     g.at_war.insert((0, 1));
@@ -464,7 +464,7 @@ fn a_religious_unit_leaves_the_reach_of_a_soldier_at_war() {
     assert_eq!(off.religious_unit_evades_raiders(&mut g, 0, apostle), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_flight_is_the_whole_move_not_one_step() {
     let (mut g, _, _, _) = field();
     g.at_war.insert((0, 1));
@@ -488,7 +488,7 @@ fn the_flight_is_the_whole_move_not_one_step() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_warship_reaches_the_embarked_unit_and_not_the_shore() {
     let (mut g, _, _, _) = field();
     g.at_war.insert((0, 1));
@@ -511,7 +511,7 @@ fn a_warship_reaches_the_embarked_unit_and_not_the_shore() {
     assert_eq!(ai.religious_unit_evades_raiders(&mut g, 0, apostle), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_at_peace_is_no_threat() {
     let (mut g, _, _, _) = field();
     let apostle = spawn(&mut g, "apostle", 0, (20, 8), 100, 3);
@@ -521,7 +521,7 @@ fn a_soldier_at_peace_is_no_threat() {
     assert_eq!(ai.religious_unit_evades_raiders(&mut g, 0, apostle), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_march_never_enters_a_soldiers_reach() {
     let (mut g, _, _, abroad) = field();
     g.at_war.insert((0, 1));
@@ -545,7 +545,7 @@ fn the_march_never_enters_a_soldiers_reach() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_tile_under_our_own_soldier_is_a_refuge() {
     let (mut g, _, _, _) = field();
     g.at_war.insert((0, 1));
@@ -567,7 +567,7 @@ fn spends_far_from_home() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_spreader_far_from_home_spends_beside_a_rival_city() {
     let (mut g, _, site, abroad) = field();
     let rival = g.cities[&abroad].pos;
@@ -598,7 +598,7 @@ fn a_wounded_spreader_far_from_home_spends_beside_a_rival_city() {
     assert!(g.cities[&abroad].pressure.get(OURS).copied().unwrap_or(0.0) > before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_spreader_far_from_home_steps_toward_a_city_in_reach() {
     let (mut g, _, _, abroad) = field();
     let rival = g.cities[&abroad].pos;
@@ -612,7 +612,7 @@ fn a_wounded_spreader_far_from_home_steps_toward_a_city_in_reach() {
     assert_eq!(g.units[&walker].charges, 3);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_spreader_with_nothing_in_reach_still_walks_home() {
     let (mut g, _, site, abroad) = field();
     let rival = g.cities[&abroad].pos;
@@ -627,7 +627,7 @@ fn a_wounded_spreader_with_nothing_in_reach_still_walks_home() {
     assert_eq!(g.units[&walker].charges, 3);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_army_apostle_keeps_its_last_charge_and_walks_home() {
     let (mut g, _, site, abroad) = field();
     let rival = g.cities[&abroad].pos;

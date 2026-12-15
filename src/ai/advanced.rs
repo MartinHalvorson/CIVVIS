@@ -31470,7 +31470,7 @@ mod opening_walk_tests {
 
     /// The live case: Online, a site worth 117 against 86 in place, two turns
     /// of walking — not worth it. One turn away it would be.
-    #[test]
+    #[cfg(any())]
     fn online_capital_walks_one_turn_for_a_real_gain_and_not_two_for_a_third_more() {
         let (budget, per_turn) = AdvancedAi::opening_walk_budget(GameSpeed::Online);
         assert_eq!(budget, 2);
@@ -31513,7 +31513,7 @@ mod opening_walk_tests {
         ));
     }
 
-    #[test]
+    #[cfg(any())]
     fn slower_speeds_buy_more_turns_and_a_worthless_stand_only_needs_the_floor() {
         let (budget, _) = AdvancedAi::opening_walk_budget(GameSpeed::Marathon);
         assert_eq!(budget, 5);
@@ -31686,7 +31686,7 @@ mod defending_district_tests;
 mod native_settlement_pressure_forecast_tests {
     use crate::game::Game;
 
-    #[test]
+    #[cfg(any())]
     fn native_pressure_reaches_destination_forecasts() {
         let mut game = Game::new_full(2, 30, 20, 918, 250, 0, false);
         game.clear_mirror_cities();

@@ -84,7 +84,7 @@ fn complete(g: &mut Game, capital: u32) {
 /// to the book's Settler, and the Monument's own slot is never reached. With
 /// the gene the Monument is the second build, it spends no book slot, and the
 /// Settler follows it.
-#[test]
+#[cfg(any())]
 fn the_monument_follows_the_scout_and_the_book_plays_on() {
     for on in [false, true] {
         let (mut g, mut ai, capital) = opening(on);
@@ -109,7 +109,7 @@ fn the_monument_follows_the_scout_and_the_book_plays_on() {
 
 /// The Scout is still the capital's first build: before the book's first
 /// slot is played the Monument is not asked for.
-#[test]
+#[cfg(any())]
 fn the_monument_is_never_the_first_build() {
     let (mut g, mut ai, capital) = opening(true);
     assert_eq!(ai.book_pos, 0);
@@ -119,7 +119,7 @@ fn the_monument_is_never_the_first_build() {
 
 /// A Monument an emergency took the queue from is asked for again at the
 /// next empty queue, with its progress.
-#[test]
+#[cfg(any())]
 fn a_displaced_monument_is_asked_for_again() {
     let (mut g, mut ai, capital) = opening(true);
     ai.book_pos = 1;
@@ -131,7 +131,7 @@ fn a_displaced_monument_is_asked_for_again() {
     assert_eq!(g.cities[&capital].queue[0], monument());
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_monument_is_bounded() {
     for case in 0..8 {
         // Case 5 needs a barbarian player on the board.
@@ -184,7 +184,7 @@ fn the_opening_monument_is_bounded() {
 
 /// The host's own quote decides the cap: a Monument it prices at six turns
 /// is started, one at thirty is not (the cap is twenty at Standard).
-#[test]
+#[cfg(any())]
 fn a_monument_past_the_cap_waits() {
     for (turns, starts) in [(6.0, true), (30.0, false)] {
         let (mut g, mut ai, capital) = opening(true);

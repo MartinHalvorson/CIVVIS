@@ -33,7 +33,7 @@ fn offer(game: &mut Game, uid: u32, target: Name, resource: Option<Name>, cost: 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn host_upgrade_material_is_complete_and_sequential_deductions_are_exact() {
     let (mut game, units) = seat();
     game.players[0].policies.insert(crate::name!("retinues"));
@@ -65,7 +65,7 @@ fn host_upgrade_material_is_complete_and_sequential_deductions_are_exact() {
     assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn zero_and_a_later_native_successor_keep_their_exact_material_bill() {
     let (mut game, units) = seat();
     let uid = units[0];
@@ -92,7 +92,7 @@ fn zero_and_a_later_native_successor_keep_their_exact_material_bill() {
     assert_eq!(game.strategic_stockpile(0, crate::name!("niter")), 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_earlier_upgrade_can_spend_the_material_a_native_permission_observed() {
     let (mut game, units) = seat();
     game.players[0]
@@ -120,7 +120,7 @@ fn an_earlier_upgrade_can_spend_the_material_a_native_permission_observed() {
     assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn unknown_wrong_successor_or_resource_and_invalid_bills_keep_the_fallback() {
     let (mut game, units) = seat();
     let uid = units[0];

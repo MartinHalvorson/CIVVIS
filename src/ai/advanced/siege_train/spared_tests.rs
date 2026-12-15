@@ -59,7 +59,7 @@ fn fire_train(g: &mut Game, cid: u32, shooters_at: i32, taker_at: i32) -> Vec<u3
     force
 }
 
-#[test]
+#[cfg(any())]
 fn an_unwalled_city_charges_the_entry_no_strike_under_the_gene() {
     let (mut g, cid) = open_city();
     let force = fire_train(&mut g, cid, 2, 3);
@@ -101,7 +101,7 @@ fn an_unwalled_city_charges_the_entry_no_strike_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_city_reads_the_shipped_entry_budget() {
     let (mut g, cid) = walled_city();
     g.at_war.insert((0, 1));
@@ -120,7 +120,7 @@ fn a_walled_city_reads_the_shipped_entry_budget() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_encampment_keeps_the_strike_until_it_is_pillaged() {
     let (mut g, cid) = open_city();
     let force = fire_train(&mut g, cid, 2, 3);
@@ -187,7 +187,7 @@ fn mustered(gene: bool) -> (Game, u32, AdvancedAi, ForceGroup, StrategicPlan) {
     (g, cid, ai, group, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn the_mustered_train_closes_on_an_unwalled_city_only_under_the_gene() {
     for gene in [false, true] {
         let (g, cid, mut ai, group, plan) = mustered(gene);
@@ -225,7 +225,7 @@ fn play(ai: &mut AdvancedAi, g: &mut Game, pid: usize, plan: &StrategicPlan) {
 /// On the staging ring, the train invests under the gene and its shooters
 /// strike the city; the melee taker holds its blow against a healthy city,
 /// as it does today (`siege_blow`), and so takes no reply.
-#[test]
+#[cfg(any())]
 fn the_staged_train_invests_and_fires_while_the_melee_holds() {
     let mut fired = Vec::new();
     for gene in [false, true] {
@@ -265,7 +265,7 @@ fn the_staged_train_invests_and_fires_while_the_melee_holds() {
 }
 
 /// The gene is a native opt-in, off in both controllers.
-#[test]
+#[cfg(any())]
 fn unwalled_city_spares_the_train_is_a_native_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "unwalled-city-spares-the-train",

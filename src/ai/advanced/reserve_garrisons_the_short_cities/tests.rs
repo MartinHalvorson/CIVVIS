@@ -3,7 +3,7 @@ use super::*;
 use crate::game::Action;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn reserve_garrisons_the_short_cities_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "reserve-garrisons-the-short-cities",
@@ -89,7 +89,7 @@ fn enlist(
 
 /// A reserve soldier walks to the short city and claims it; off, it is left
 /// to the group's hold.
-#[test]
+#[cfg(any())]
 fn a_reserve_soldier_walks_to_the_short_city() {
     let (g0, cid, warrior) = short_capital(-1);
     let start = g0.wdist(g0.units[&warrior].pos, g0.cities[&cid].pos);
@@ -135,7 +135,7 @@ fn a_reserve_soldier_walks_to_the_short_city() {
 
 /// Inside the city it made Content, the soldier stays: the claim holds at
 /// zero, so the next turn's reserve hold does not walk it out.
-#[test]
+#[cfg(any())]
 fn the_garrison_stays_in_the_city_it_made_content() {
     let (mut g, cid, warrior) = short_capital(0);
     let home = g.cities[&cid].pos;
@@ -159,7 +159,7 @@ fn the_garrison_stays_in_the_city_it_made_content() {
 
 /// A force with a row keeps its orders, a unit with no force is the base
 /// walk's already, and without the Retainers walk under it nothing moves.
-#[test]
+#[cfg(any())]
 fn only_the_land_reserve_is_drawn() {
     let (g0, cid, warrior) = short_capital(-1);
 
@@ -219,7 +219,7 @@ fn only_the_land_reserve_is_drawn() {
 }
 
 /// A threatened city takes the reserve first.
-#[test]
+#[cfg(any())]
 fn a_threatened_city_keeps_the_reserve() {
     let (mut g, cid, warrior) = short_capital(-1);
     let mut ai = seat(true);

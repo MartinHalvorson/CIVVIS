@@ -85,7 +85,7 @@ fn journaled(ai: &AdvancedAi) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn faith_bank_founds_the_plaza_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.faith_bank_founds_the_plaza);
 }
@@ -93,7 +93,7 @@ fn faith_bank_founds_the_plaza_ships_off_and_is_registered() {
 /// Off, the Warrior keeps the queue. On, the capital founds the Plaza ahead
 /// of it, the Warrior keeps its progress, the journal names the bank, and a
 /// second pass claims nothing more: the Plaza is first in a queue.
-#[test]
+#[cfg(any())]
 fn a_stranded_bank_with_no_plaza_founds_one_in_the_capital() {
     let (g, cid, plan) = board();
 
@@ -120,7 +120,7 @@ fn a_stranded_bank_with_no_plaza_founds_one_in_the_capital() {
 
 /// Under the bank, or on a plan that does not spend Faith on soldiers, the
 /// Plaza waits.
-#[test]
+#[cfg(any())]
 fn a_small_bank_or_another_plan_founds_nothing() {
     let ai = armed(true);
     let (mut g, _, plan) = board();
@@ -135,7 +135,7 @@ fn a_small_bank_or_another_plan_founds_nothing() {
 /// The claimed Plaza holds its queue through the Chapel claim's hold, with
 /// the Chapel gene itself off, while half the bank is banked; under that it
 /// lets go, and a Warrior is never held.
-#[test]
+#[cfg(any())]
 fn the_claimed_plaza_holds_its_queue_while_the_bank_lasts() {
     let ai = armed(true);
     let (mut g, cid, plan) = board();

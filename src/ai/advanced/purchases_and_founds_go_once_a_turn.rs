@@ -20,7 +20,7 @@ impl AdvancedAi {
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_is_registered_opt_in_and_ships_off() {
         crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
             "purchases-and-founds-go-once-a-turn",

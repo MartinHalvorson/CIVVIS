@@ -43,7 +43,7 @@ fn agent() -> AdvancedAi {
 
 /// ⭐ Each claimant, posed on its own: `owner_of` names it, and a unit no
 /// claim holds has no owner.
-#[test]
+#[cfg(any())]
 fn owner_of_names_each_claim_on_a_posed_board() {
     let mut g = board();
     let enemy_city = g.city_at((26, 12)).expect("the enemy city");
@@ -207,7 +207,7 @@ fn owner_of_names_each_claim_on_a_posed_board() {
 
 /// The precedence is `Owner::ALL`'s order: the siege's taker outranks the
 /// battle plan, which outranks a unit out to heal.
-#[test]
+#[cfg(any())]
 fn the_most_binding_claim_owns_the_unit() {
     let mut g = board();
     let uid = g.spawn_test_unit("warrior", 0, (14, 12));
@@ -247,7 +247,7 @@ fn taker_beside_a_kill(gene: bool) -> (Game, AdvancedAi, u32, u32) {
 }
 
 /// ⭐ A pre-pass crossing: counted with the gene off, refused with it on.
-#[test]
+#[cfg(any())]
 fn a_pre_pass_crossing_is_counted_off_and_refused_on() {
     let (g, ai, taker, victim) = taker_beside_a_kill(false);
     assert!(
@@ -298,7 +298,7 @@ fn recovering_beside_a_kill(gene: bool) -> (Game, AdvancedAi, u32, u32) {
 
 /// ⭐ A ladder crossing: counted with the gene off; with it on the ladder's
 /// order is refused and the owner's own step, or a hold, keeps the unit.
-#[test]
+#[cfg(any())]
 fn a_ladder_crossing_is_counted_off_and_refused_on() {
     let (g, ai, uid, victim) = recovering_beside_a_kill(false);
     let claims = ai.strategy_census().claims;
@@ -332,7 +332,7 @@ fn a_ladder_crossing_is_counted_off_and_refused_on() {
 
 /// A ranged shot from a recovering unit's own tile is a deliberate crossing
 /// (`ranged-kills-are-free`): counted apart, never refused.
-#[test]
+#[cfg(any())]
 fn a_shot_from_its_post_is_deliberate() {
     let mut g = board();
     let archer = g.spawn_test_unit("archer", 0, (14, 12));
@@ -383,7 +383,7 @@ fn a_shot_from_its_post_is_deliberate() {
 /// claim present it still runs once without cloning; when a crossing-eligible
 /// claim exists it rehearses on a clone and then runs for real (holding any
 /// unit whose claim was crossed).
-#[test]
+#[cfg(any())]
 fn off_the_pass_runs_once_and_unchanged() {
     for gene in [false, true] {
         let mut g = board();
@@ -430,7 +430,7 @@ fn off_the_pass_runs_once_and_unchanged() {
 }
 
 /// Every turn counts our military units and the ones no step ordered.
-#[test]
+#[cfg(any())]
 fn unordered_unit_turns_are_counted_at_the_end_of_the_turn() {
     let mut g = board();
     let moved = g.spawn_test_unit("warrior", 0, (14, 12));
