@@ -47,6 +47,9 @@ struct BuildingYieldTable {
     buildings: Vec<BuildingYieldEntry>,
     policy_effects: Vec<[f64; 7]>,
     wildcard_modifies: bool,
+    district_family: Vec<Option<Name>>,
+    district_building_yields: Vec<Option<Yields>>,
+    any_district_has_building_yields: bool,
 }
 
 impl BuildingYieldTable {
@@ -271,16 +274,73 @@ impl BuildingYieldTable {
                 policy_effects[id] = row;
             }
         }
+        let mut district_family: Vec<Option<Name>> = Vec::new();
+        let mut district_building_yields: Vec<Option<Yields>> = Vec::new();
+        let mut any_district_has_building_yields = false;
+        for (&dname, dspec) in &rules.districts {
+            let id = dname.id() as usize;
+            if id >= district_family.len() {
+                district_family.resize(id + 1, None);
+                district_building_yields.resize(id + 1, None);
+            }
+            district_family[id] = Some(district_family_of(dname));
+            if !dspec.effects.is_empty() {
+                let by = Yields {
+                    food: dspec.effects.get("building_food").copied().unwrap_or(0.0),
+                    production: dspec
+                        .effects
+                        .get("building_production")
+                        .copied()
+                        .unwrap_or(0.0),
+                    gold: dspec.effects.get("building_gold").copied().unwrap_or(0.0),
+                    science: dspec
+                        .effects
+                        .get("building_science")
+                        .copied()
+                        .unwrap_or(0.0),
+                    culture: dspec
+                        .effects
+                        .get("building_culture")
+                        .copied()
+                        .unwrap_or(0.0),
+                    faith: dspec.effects.get("building_faith").copied().unwrap_or(0.0),
+                };
+                if by != Yields::default() {
+                    district_building_yields[id] = Some(by);
+                    any_district_has_building_yields = true;
+                }
+            }
+        }
         Self {
             buildings,
             policy_effects,
             wildcard_modifies: rules.effect_index.modifies_building_yields("*"),
+            district_family,
+            district_building_yields,
+            any_district_has_building_yields,
         }
     }
 
     #[inline]
     fn entry(&self, b: Name) -> Option<&BuildingYieldEntry> {
         self.buildings.get(b.id() as usize).filter(|e| e.present)
+    }
+
+    #[inline]
+    fn district_family_of(&self, d: Name) -> Name {
+        self.district_family
+            .get(d.id() as usize)
+            .copied()
+            .flatten()
+            .unwrap_or(d)
+    }
+
+    #[inline]
+    fn district_building_yield(&self, d: Name) -> Option<Yields> {
+        self.district_building_yields
+            .get(d.id() as usize)
+            .copied()
+            .flatten()
     }
 }
 
@@ -559,52 +619,51 @@ impl Game {
                 None
             };
             let wildcard_modifies = table.wildcard_modifies;
-            let (gp_library, gp_university, gp_research_lab, gp_workshop) =
-                if player.counters.is_empty() {
-                    (0.0, 0.0, 0.0, 0.0)
-                } else {
-                    (
-                        player
-                            .counters
-                            .get("great_person:library_science")
-                            .copied()
-                            .unwrap_or(0) as f64,
-                        player
-                            .counters
-                            .get("great_person:university_science")
-                            .copied()
-                            .unwrap_or(0) as f64,
-                        player
-                            .counters
-                            .get("great_person:research_lab_science")
-                            .copied()
-                            .unwrap_or(0) as f64,
-                        player
-                            .counters
-                            .get("great_person:workshop_culture")
-                            .copied()
-                            .unwrap_or(0) as f64,
-                    )
-                };
-            let any_gp_building = gp_library != 0.0
-                || gp_university != 0.0
-                || gp_research_lab != 0.0
-                || gp_workshop != 0.0;
+            let has_rule_counters = !player.counters.rules().is_empty();
+            let mut gp_library: Option<f64> = None;
+            let mut gp_university: Option<f64> = None;
+            let mut gp_research_lab: Option<f64> = None;
+            let mut gp_workshop: Option<f64> = None;
             let mut policy_halves: [Option<u8>; 4] = [None; 4];
             let mut powered: Option<bool> = None;
             let mut has_electricity: Option<bool> = None;
 
-            if city.buildings.iter().any(|b| {
-                !(has_pillaged && city.pillaged_buildings.contains(b)) && table.entry(*b).is_none()
-            }) {
-                self.add_building_yields_uncached(city, ys);
-                return;
+            // Hoist active-district lookup once per city so multi-building districts
+            // (Campus, Commercial Hub, Theater Square, Industrial Zone, etc.) avoid
+            // repeated `city.districts` scans and `map.tiles` lookups per building.
+            let mut dist_stack = [(names.city_center, names.city_center, (0i32, 0i32), false); 16];
+            let mut dist_len = 0usize;
+            let mut dist_overflow = false;
+            if !city.districts.is_empty() {
+                let map_tiles = self.map.tiles.values().as_slice();
+                for (&dname, &dpos) in &city.districts {
+                    if dist_len >= dist_stack.len() {
+                        dist_overflow = true;
+                        break;
+                    }
+                    let fam = table.district_family_of(dname);
+                    let tile_pillaged = match self.map.tiles.index_of(dpos) {
+                        Some(idx) => map_tiles[idx].pillaged,
+                        None => self.map.tiles[&dpos].pillaged,
+                    };
+                    let active =
+                        !tile_pillaged && !(city.encampment_pillaged && fam == names.encampment);
+                    dist_stack[dist_len] = (dname, fam, dpos, active);
+                    dist_len += 1;
+                }
             }
+            let dist_slice = &dist_stack[..dist_len];
+
+            let saved_ys = *ys;
             for b in &city.buildings {
                 if has_pillaged && city.pillaged_buildings.contains(b) {
                     continue;
                 }
-                let entry = table.entry(*b).expect("verified in table above");
+                let Some(entry) = table.entry(*b) else {
+                    *ys = saved_ys;
+                    self.add_building_yields_uncached(city, ys);
+                    return;
+                };
                 let flags = entry.flags;
                 if city.encampment_pillaged && (flags & BY_ENCAMPMENT) != 0 {
                     continue;
@@ -612,15 +671,20 @@ impl Game {
                 if let Some(family) = entry.district {
                     if (flags & BY_CITY_CENTER) == 0 {
                         let wanted = entry.district_family.unwrap_or(family);
-                        let active = city
-                            .districts
-                            .positions(family)
-                            .iter()
-                            .any(|&pos| self.district_is_active(city, family, pos))
-                            || city.districts.iter().any(|(district, position)| {
-                                self.district_family(*district) == wanted
-                                    && self.district_is_active(city, district, *position)
-                            });
+                        let active = if !dist_overflow {
+                            dist_slice
+                                .iter()
+                                .any(|&(_, fam, _, act)| fam == wanted && act)
+                        } else {
+                            city.districts
+                                .positions(family)
+                                .iter()
+                                .any(|&pos| self.district_is_active(city, family, pos))
+                                || city.districts.iter().any(|(district, position)| {
+                                    table.district_family_of(*district) == wanted
+                                        && self.district_is_active(city, district, *position)
+                                })
+                        };
                         if !active {
                             continue;
                         }
@@ -641,9 +705,24 @@ impl Game {
                         yields.faith *= 1.0 + entry.golden_age_faith_tourism_pct / 100.0;
                     }
                 }
-                if let Some(family) = entry.district {
-                    if (flags & BY_CITY_CENTER) == 0 && !city.districts.is_empty() {
-                        yields.add(self.district_building_yields_for_family(city, family));
+                if table.any_district_has_building_yields {
+                    if let Some(family) = entry.district {
+                        if (flags & BY_CITY_CENTER) == 0 && !city.districts.is_empty() {
+                            if !dist_overflow {
+                                let wanted = entry.district_family.unwrap_or(family);
+                                if let Some(&(placed, _, _, active)) =
+                                    dist_slice.iter().find(|&&(_, fam, _, _)| fam == wanted)
+                                {
+                                    if active {
+                                        if let Some(by) = table.district_building_yield(placed) {
+                                            yields.add(by);
+                                        }
+                                    }
+                                }
+                            } else {
+                                yields.add(self.district_building_yields_for_family(city, family));
+                            }
+                        }
                     }
                 }
                 if (flags & BY_HAS_POWERED) != 0
@@ -651,18 +730,62 @@ impl Game {
                 {
                     yields.add(entry.powered_yields);
                 }
-                if any_gp_building {
-                    if gp_library != 0.0 && (flags & BY_GP_LIBRARY) != 0 {
-                        yields.science += gp_library;
+                if has_rule_counters
+                    && (flags
+                        & (BY_GP_LIBRARY | BY_GP_UNIVERSITY | BY_GP_RESEARCH_LAB | BY_GP_WORKSHOP))
+                        != 0
+                {
+                    if (flags & BY_GP_LIBRARY) != 0 {
+                        let v = *gp_library.get_or_insert_with(|| {
+                            player
+                                .counters
+                                .rules()
+                                .get("great_person:library_science")
+                                .copied()
+                                .unwrap_or(0) as f64
+                        });
+                        if v != 0.0 {
+                            yields.science += v;
+                        }
                     }
-                    if gp_university != 0.0 && (flags & BY_GP_UNIVERSITY) != 0 {
-                        yields.science += gp_university;
+                    if (flags & BY_GP_UNIVERSITY) != 0 {
+                        let v = *gp_university.get_or_insert_with(|| {
+                            player
+                                .counters
+                                .rules()
+                                .get("great_person:university_science")
+                                .copied()
+                                .unwrap_or(0) as f64
+                        });
+                        if v != 0.0 {
+                            yields.science += v;
+                        }
                     }
-                    if gp_research_lab != 0.0 && (flags & BY_GP_RESEARCH_LAB) != 0 {
-                        yields.science += gp_research_lab;
+                    if (flags & BY_GP_RESEARCH_LAB) != 0 {
+                        let v = *gp_research_lab.get_or_insert_with(|| {
+                            player
+                                .counters
+                                .rules()
+                                .get("great_person:research_lab_science")
+                                .copied()
+                                .unwrap_or(0) as f64
+                        });
+                        if v != 0.0 {
+                            yields.science += v;
+                        }
                     }
-                    if gp_workshop != 0.0 && (flags & BY_GP_WORKSHOP) != 0 {
-                        yields.culture += gp_workshop;
+                    if (flags & BY_GP_WORKSHOP) != 0 {
+                        let v = *gp_workshop.get_or_insert_with(|| {
+                            player
+                                .counters
+                                .rules()
+                                .get("great_person:workshop_culture")
+                                .copied()
+                                .unwrap_or(0) as f64
+                        });
+                        if v != 0.0 {
+                            yields.culture += v;
+                        }
                     }
                 }
                 if !skip_policies && entry.policy_yield_slot != u8::MAX {
@@ -696,7 +819,16 @@ impl Game {
                 }
                 if (flags & BY_HAS_ADJ_BONUS) != 0 {
                     if let Some(family) = entry.district {
-                        if let Some(position) = self.city_district_family_position(city, family) {
+                        let wanted = entry.district_family.unwrap_or(family);
+                        let pos_opt = if !dist_overflow {
+                            dist_slice
+                                .iter()
+                                .find(|&&(_, fam, _, _)| fam == wanted)
+                                .map(|&(_, _, pos, _)| pos)
+                        } else {
+                            self.city_district_family_position(city, family)
+                        };
+                        if let Some(position) = pos_opt {
                             let placed = self.map.tiles[&position].district.unwrap_or(family);
                             let paid = self.district_yields(placed, position);
                             let base = self.rules.districts[placed].yields;
@@ -714,7 +846,15 @@ impl Game {
                 }
                 if is_vietnam && (flags & BY_DISTRICT_SPECIALTY) != 0 {
                     if let Some(family) = entry.district_family {
-                        if let Some(position) = self.city_district_family_position(city, family) {
+                        let pos_opt = if !dist_overflow {
+                            dist_slice
+                                .iter()
+                                .find(|&&(_, fam, _, _)| fam == family)
+                                .map(|&(_, _, pos, _)| pos)
+                        } else {
+                            self.city_district_family_position(city, family)
+                        };
+                        if let Some(position) = pos_opt {
                             let amount = if self.world_era >= 4 {
                                 3.0
                             } else if self.world_era >= 2 {
