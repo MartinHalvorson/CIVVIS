@@ -55,7 +55,7 @@ impl AdvancedAi {
 
     /// The lane a lost Religion seat takes: the first of Science, Culture and
     /// Domination the game enables.
-    fn religion_handover_lane(g: &Game) -> Option<VictoryTarget> {
+    pub(super) fn religion_handover_lane(g: &Game) -> Option<VictoryTarget> {
         [
             VictoryTarget::Science,
             VictoryTarget::Culture,
