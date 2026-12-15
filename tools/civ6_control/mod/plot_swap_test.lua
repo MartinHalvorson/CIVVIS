@@ -9,6 +9,11 @@ Automation = { Log = function() end }
 Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return 33 end }
 CityCommandTypes = { SWAP_TILE_OWNER = 31, PARAM_SWAP_TILE_OWNER = "swap", PARAM_X = "x", PARAM_Y = "y" }
 CityCommandResults = { PLOTS = "plots" }
+local mode, fail = nil, nil
+UI = { GetInterfaceModeParameter = function(key)
+    assert(key == "swap")
+    return mode
+end }
 local current, worked, workers, district, owner = 5, false, 0, -1, 0
 local cities = {}
 for _, id in ipairs({ 5, 9 }) do
@@ -27,16 +32,22 @@ Map = { GetPlot = function(x, y) if x == 11 and y == 7 then return plot end end 
 Cities = { GetPlotPurchaseCity = function(p) assert(p == plot); return cities[current] end }
 local requests, targets, allowed, throws = 0, { 2, 67, 41 }, true, false
 local function check(actor, command, params)
-    assert(actor == cities[9] and command == 31 and params.swap == true)
+    assert(actor == cities[9] and command == 31 and params.swap == mode)
     assert(params.x == 11 and params.y == 7)
 end
 CityManager = {
     GetCommandTargets = function(actor, command, params)
-        assert(actor == cities[9] and command == 31 and params.swap == true)
+        assert(actor == cities[9] and command == 31 and params.swap == mode)
         assert(params.x == nil and params.y == nil)
+        if fail == "targets" then error("no targets") end
+        if fail == "absent" then return nil end
         return { plots = targets }
     end,
-    CanStartCommand = function(...) check(...); return allowed end,
+    CanStartCommand = function(...)
+        check(...)
+        if fail == "can" then error("no check") end
+        return allowed
+    end,
     RequestCommand = function(...)
         check(...)
         if throws then error("host refused") end
@@ -51,14 +62,31 @@ local function swap(verb)
 end
 local sent, why = swap()
 assert(sent and why == "plot_swap_requested" and requests == 1, tostring(why))
+for _, parameter in ipairs({ false, true, 5 }) do
+    mode = parameter
+    assert(swap())
+end
+mode = nil
+UI = {}
+assert(swap() and requests == 5)
 assert(not swap("FROM=9") and not swap("FROM=8") and not swap("5"))
 owner = 1; assert(not swap()); owner = 0
 current = 9; assert(not swap()); current = 5
 worked = true; assert(not swap()); worked = nil; assert(not swap()); worked = false
 workers = 1; assert(not swap()); workers = 0
 district = 2; assert(not swap()); district = -1
-targets = { 41 }; assert(not swap()); targets = nil; assert(not swap()); targets = { 67 }
+local function expectRefusal(reason)
+    local accepted, detail = swap()
+    assert(not accepted and detail == reason, tostring(detail))
+end
+targets = { 41 }; expectRefusal("plot_swap_not_offered")
+targets = nil; expectRefusal("plot_swap_not_offered")
+targets = { 67 }
+fail = "absent"; expectRefusal("plot_swap_not_offered")
+fail = "targets"; expectRefusal("plot_swap_targets_unavailable")
+fail = "can"; expectRefusal("plot_swap_check_unavailable")
+fail = nil
 allowed = false; assert(not swap()); allowed = true
-throws = true; assert(not swap())
-assert(requests == 1)
+throws = true; expectRefusal("plot_swap_request_unavailable")
+assert(requests == 5)
 print("The native swap command requires a still idle, owned and offered tile.")

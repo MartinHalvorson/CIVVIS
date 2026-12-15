@@ -13942,6 +13942,7 @@ function CivvisTiles.swapIdle(player, pid, subject, verb, x, y)
 	end
 	local city, donor = liveCity(player, subject), liveCity(player, from);
 	if city == nil or donor == nil then return false, "no_city"; end
+	local unavailable = "plot_swap_read_unavailable";
 	local ok, sent, reason = pcall(function()
 		local plot = Map.GetPlot(x, y);
 		if plot == nil or plot:GetOwner() ~= pid or donor:GetOwner() ~= pid
@@ -13952,26 +13953,40 @@ function CivvisTiles.swapIdle(player, pid, subject, verb, x, y)
 			or donor:GetCitizens():IsPlotWorked(x, y) ~= false then
 			return false, "plot_not_idle";
 		end
+		-- PlotInfo uses the current interface parameter for both calls.
+		-- With no parameter the key is absent, including outside the city panel.
+		unavailable = "plot_swap_targets_unavailable";
 		local swap = CityCommandTypes.SWAP_TILE_OWNER;
-		local params = { [CityCommandTypes.PARAM_SWAP_TILE_OWNER] = true };
+		local key = CityCommandTypes.PARAM_SWAP_TILE_OWNER;
+		local params = {};
+		if UI and UI.GetInterfaceModeParameter then
+			params[key] = UI.GetInterfaceModeParameter(key);
+		end
 		local targets = CityManager.GetCommandTargets(city, swap, params);
+		local plots = targets and targets[CityCommandResults.PLOTS];
+		if plots == nil then return false, "plot_swap_not_offered"; end
 		local index = plot:GetIndex();
 		local offered = false;
-		for _, target in pairs(targets[CityCommandResults.PLOTS]) do
+		for _, target in pairs(plots) do
 			if target == index then offered = true; break; end
 		end
 		if not offered then return false, "plot_swap_not_offered"; end
+		unavailable = "plot_swap_check_unavailable";
 		params[CityCommandTypes.PARAM_X] = x;
 		params[CityCommandTypes.PARAM_Y] = y;
 		if CityManager.CanStartCommand(city, swap, params) ~= true then
 			return false, "cannot_swap_plot";
 		end
+		unavailable = "plot_swap_request_unavailable";
 		if CityManager.RequestCommand(city, swap, params) == false then
 			return false, "plot_swap_rejected";
 		end
 		return true, "plot_swap_requested";
 	end);
-	if not ok then return false, "plot_swap_unavailable"; end
+	if not ok then
+		CivvisK.noteError(sent, unavailable);
+		return false, unavailable;
+	end
 	return sent, reason;
 end
 
