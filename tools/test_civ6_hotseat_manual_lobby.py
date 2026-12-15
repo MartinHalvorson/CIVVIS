@@ -685,6 +685,103 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertIn('["Difficulty"] = "DIFFICULTY_KING"', room)
         self.assertIn("Seats = { 1, 2, 3 }", room)
 
+    def test_crowded_quick_players_and_per_seat_difficulties(self) -> None:
+        """`--quick-players` and `--quick-seat-difficulties` support crowded
+        tables (e.g. 7 players on 4P Tiny Pangaea with mixed Firaxis AI levels)."""
+        for bad in (
+            dict(quick_game=False, quick_players=7),
+            dict(quick_game=False, quick_seat_difficulties="4=DIFFICULTY_DEITY"),
+            dict(quick_game=True, quick_players=1),
+            dict(quick_game=True, quick_players=13),
+            dict(quick_game=True, quick_seat_difficulties=""),
+            dict(quick_game=True, quick_seat_difficulties="bad"),
+            dict(quick_game=True, quick_seat_difficulties="12=DIFFICULTY_DEITY"),
+            dict(quick_game=True, quick_seat_difficulties="4=DIFFICULTY_BOGUS"),
+        ):
+            self.assertIsNotNone(hotseat.read_front_seats(manual_args(front_lobby=True, **bad)), bad)
+
+        crowded = manual_args(
+            front_lobby=True, quick_game=True,
+            quick_map="Pangaea.lua", quick_map_size="MAPSIZE_TINY",
+            quick_players=7, quick_difficulty="DIFFICULTY_PRINCE",
+            quick_seat_difficulties="4=DIFFICULTY_DEITY,5=DIFFICULTY_DEITY,6=DIFFICULTY_PRINCE",
+            front_seats="1,2,3", agents=["holy", "tourist", "jack", "jack", "jack"],
+        )
+        self.assertIsNone(hotseat.read_front_seats(crowded))
+        config = hotseat.manual_lobby_config(crowded, Path("/r"), Path("/r/o"))
+        self.assertEqual(config["FrontLobbyTable"], {
+            "Map": "Pangaea.lua", "MapSize": "MAPSIZE_TINY", "StartPosition": 2,
+            "GameSpeed": "GAMESPEED_ONLINE", "Difficulty": "DIFFICULTY_PRINCE",
+            "Players": 7,
+            "SeatDifficulties": {
+                "4": "DIFFICULTY_DEITY",
+                "5": "DIFFICULTY_DEITY",
+                "6": "DIFFICULTY_PRINCE",
+            },
+            "ModesOff": True, "Modes": list(hotseat.play.GAME_MODES),
+        })
+        self.assertEqual(config["FrontLobbySeats"], [1, 2, 3])
+        self.assertNotIn("HotseatAgentCheatLevels", config)
+        self.assertIn("7 players on a Tiny Pangaea map at Online speed",
+                      hotseat.quick_table_words(config["FrontLobbyTable"]))
+        self.assertIn("mixed difficulties (base Prince)",
+                      hotseat.quick_table_words(config["FrontLobbyTable"]))
+
+        # A crowded 7-player Tiny table keeps all 5 CIVVIS seats when requested
+        # (not clipped to Tiny's default 4 players).
+        five_civvis = manual_args(
+            front_lobby=True, quick_game=True,
+            quick_map="Pangaea.lua", quick_map_size="MAPSIZE_TINY",
+            quick_players=7, quick_difficulty="DIFFICULTY_PRINCE",
+            quick_seat_difficulties="6=DIFFICULTY_DEITY",
+        )
+        self.assertIsNone(hotseat.read_front_seats(five_civvis))
+        five_cfg = hotseat.manual_lobby_config(five_civvis, Path("/r"), Path("/r/o"))
+        self.assertNotIn("FrontLobbySeats", five_cfg, "all 5 MANUAL_SEATS fit on a 7-player Tiny table")
+
+        # Read-back verifies player count and per-seat difficulties.
+        good_lobby = {
+            "map": "Pangaea.lua", "size": "MAPSIZE_TINY", "start": 2, "speed": "GAMESPEED_ONLINE",
+            "players": [
+                {"id": 0, "slot": "human", "difficulty": "DIFFICULTY_PRINCE"},
+                {"id": 1, "slot": "human", "difficulty": "DIFFICULTY_PRINCE"},
+                {"id": 2, "slot": "human", "difficulty": "DIFFICULTY_PRINCE"},
+                {"id": 3, "slot": "human", "difficulty": "DIFFICULTY_PRINCE"},
+                {"id": 4, "slot": "computer", "difficulty": "DIFFICULTY_DEITY"},
+                {"id": 5, "slot": "computer", "difficulty": "DIFFICULTY_DEITY"},
+                {"id": 6, "slot": "computer", "difficulty": "DIFFICULTY_PRINCE"},
+            ],
+        }
+        self.assertEqual(hotseat.quick_table_read_back(good_lobby, config["FrontLobbyTable"]), [])
+        short_lobby = {**good_lobby, "players": good_lobby["players"][:-1]}
+        self.assertIn("players 6 (ours 7)",
+                      hotseat.quick_table_read_back(short_lobby, config["FrontLobbyTable"]))
+        wrong_diff_lobby = {
+            **good_lobby,
+            "players": [
+                {**p, "difficulty": "DIFFICULTY_PRINCE"} if p["id"] == 4 else p
+                for p in good_lobby["players"]
+            ],
+        }
+        self.assertEqual(
+            hotseat.quick_table_read_back(wrong_diff_lobby, config["FrontLobbyTable"]),
+            ["difficulty mismatch (row 5 expected DIFFICULTY_DEITY)"],
+        )
+
+        # Installed Lua carries Players and SeatDifficulties cleanly.
+        out, _ = self.quick_install(
+            self.STOCK_SETUP, self.STOCK_ROOM,
+            quick_map="Pangaea.lua", quick_map_size="MAPSIZE_TINY",
+            quick_players=7, quick_difficulty="DIFFICULTY_PRINCE",
+            quick_seat_difficulties={"4": "DIFFICULTY_DEITY", "5": "DIFFICULTY_DEITY",
+                                     "6": "DIFFICULTY_PRINCE"},
+            front_seats=[1, 2, 3],
+        )
+        menu = (out / install.FRONT_MENU).read_text(encoding="utf-8")
+        self.assertIn('["Players"] = 7', menu)
+        self.assertIn('["SeatDifficulties"] = { ["4"] = "DIFFICULTY_DEITY"', menu)
+        self.assertIn("Seats = { 1, 2, 3 }", menu)
+
     def test_a_quick_game_installs_no_ai_bonuses_by_default(self) -> None:
         out, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM)
         self.assertFalse((out / f"{install.HOTSEAT_HANDICAP}.lua").exists())

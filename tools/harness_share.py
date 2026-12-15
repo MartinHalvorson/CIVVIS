@@ -1,13 +1,68 @@
 #!/usr/bin/env python3
-"""Build and run one share of the library's unit tests.
+"""Build and run some of the library's unit tests: a share, or the files you name.
 
+    python3 tools/harness_share.py --only src/game/city/tests.rs
+    python3 tools/harness_share.py --only src/ai/advanced/tests/settling_tests.rs src/mapgen
+    python3 tools/harness_share.py --only src/game/city -- cargo test --profile ci --locked --lib founding
+    python3 tools/harness_share.py --undo
     python3 tools/harness_share.py 2/3 -- cargo test --profile ci --locked --lib --no-fail-fast
 
-The gate's unit-test jobs run this, one share to a job. Nothing else should:
-a run on your own machine is `cargo test` as it always was, every test in
-one binary.
+The last form is the gate's: its unit-test jobs run one share each. The
+first three are for your own machine, while you work on a file.
 
-WHY. The library's unit tests are one binary, built by one compiler process,
+ON YOUR OWN MACHINE: THE TESTS OF THE FILES YOU NAME. `cargo test` builds
+every unit test of the library into one binary before it runs the one you
+asked for: seven to ten minutes from nothing on a gate runner, and one
+compiler process of 10.6 GB, which a 16 GB machine cannot hold beside much
+else. `--only` builds the tests of the files and directories you name, and
+no other. Measured on one gate runner, each from nothing (#7734):
+
+    only the tests of                           tests   build   compiler's memory
+    src/rules/tests.rs                             27    44 s    3.6 GB
+    src/mapgen/                                   146    52 s    3.8 GB
+    src/game/victory_conditions.rs                109    78 s    4.3 GB
+    src/ai/advanced/tests/settling_tests.rs        78   141 s    5.5 GB
+    src/server/tests.rs                           292   160 s    5.9 GB
+    src/game/                                   1,485   203 s    6.6 GB
+    every test                                 11,198   442 s   10.6 GB
+
+What sets the cost is how much of the library the tests you kept reach. On
+a 16 GB laptop (an M4 MacBook Air) the first of those rows was 34 s and
+3.7 GB, from nothing, with cargo found in `~/.cargo/bin` because the shell's
+path did not have it. The build directory comes to about half a gigabyte.
+
+* A path means what it names, from the repository's root: a file is that
+  file, a directory is every file under it. The tests of `src/game/city.rs`
+  are mostly in `src/game/city/`: name both to have both.
+* With no command after `--`, the command is the gate's:
+  `cargo test --profile ci --locked --lib --no-fail-fast`. Give your own to
+  add a test filter or `--nocapture`.
+* The build settings are the gate's where you have not set them:
+  `CARGO_PROFILE_CI_LTO=off`, and `--cap-lints allow` added to `RUSTFLAGS`
+  (a helper that only a switched-off test calls is unused in this build;
+  `cargo check --all-targets` is where warnings are read).
+* This is for the loop while you work. What a pull request's checklist asks
+  for is still the whole suite, and the gate runs every test whatever you
+  ran.
+
+TWO THINGS TO KNOW ABOUT A RUN ON YOUR OWN MACHINE, either form.
+
+* It builds into `target/harness-share`, and nowhere else. The tool puts the
+  sources back with the times they had so that cargo takes the build for
+  fresh and runs it. Anywhere another `cargo test` builds, that would be a
+  lie waiting to be believed: a later plain `cargo test` could find "its"
+  build fresh and run a few of the tests as if they were all of them. In a
+  directory nothing else uses, nothing can. (On a gate runner the build
+  stays where the job's next step looks for it.)
+* It rewrites your working tree for the length of the build. A file you
+  change in that time keeps your change: the tool undoes only its own lines
+  in it, tells you the build was not of what is there now, and does not run
+  it. If the process is killed outright, the tree is left as a share builds
+  it: `--undo` turns every `#[cfg(any())]` line back into `#[test]` and
+  touches nothing else. (`tools/test_harness_share.py` fails on such a line,
+  so it cannot be merged.)
+
+THE GATE'S SHARES. Why: the library's unit tests are one binary, built by one compiler process,
 and that build was the longest thing in the gate and the largest: eight to
 ten minutes on a hosted runner and 10.6 GB of the runner's 15.6 GB on
 2026-12-15, the memory growing by about 0.2 GB a day with the crate (46
@@ -70,12 +125,14 @@ WHAT HOLDS IT.
   are compiled only under a feature or a target, so the two numbers are not
   equal). One that ran more was built whole after all (a cargo that no longer
   goes by file times would do that): every test ran, so the verdict stands,
-  and a warning says the job is no longer saving anything.
+  and a warning says the job is no longer saving anything. (With `--only`
+  the numbers are said and nothing is made of them: a filter of yours may
+  have run a few of what was built.)
 * The sources are put back whatever happens to the build: it failing, the
   command not existing, the job being cancelled. A tree that already holds
-  a `#[cfg(any())]` line is refused before anything is touched, and the same
-  test file fails on any such line in the tree, so a share cannot be
-  committed by accident.
+  a `#[cfg(any())]` line is refused before anything is touched (`--undo`
+  mends it), and the same test file fails on any such line in the tree, so a
+  share cannot be committed by accident.
 * Warnings are not this build's to report. Helpers that only another share's
   tests use are unused here, so the jobs build with `--cap-lints allow`;
   `rust-warnings` checks the whole crate, every test in it, and fails on any.
@@ -90,29 +147,40 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO, Sequence
+from typing import BinaryIO, Callable, Sequence
 
 REPO = Path(__file__).resolve().parent.parent
 
 #: The attribute that makes a function a test, when it is all its line holds.
 TEST = b"#[test]"
-#: What a test of another share gets in its place: a condition that is never
-#: true, so the compiler reads the function and drops it.
+#: What a test that is not in the build gets in its place: a condition that
+#: is never true, so the compiler reads the function and drops it.
 NOT_THIS_SHARE = b"#[cfg(any())]"
 #: The least part of the tests a share kept that its binary may run. Not one:
-#: on 2026-12-15, 27 of the library's 11,198 tests were compiled only under a
+#: on 2026-12-15, 13 of the library's 11,194 tests were compiled only under a
 #: feature or a target the gate's build does not have.
 LEAST_RUN = 0.95
 #: A line of the test harness's own report, colours or not.
 RESULT = re.compile(
     rb"test result: .*?(\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured"
 )
+#: What `--only` runs when it is given no command: the gate's.
+THE_GATES_COMMAND = ("cargo", "test", "--profile", "ci", "--locked", "--lib", "--no-fail-fast")
+#: Where a run that is not on a gate runner builds, under the repository's
+#: root, and where nothing else does (the module's account says why).
+OWN_TARGET = Path("target") / "harness-share"
+
+#: Which tests of a file stay in the build: asked once for each file, with
+#: the file and the number of tests in the files before it, and answers for
+#: each test of the file by its place in the file, counted from nought.
+Choice = Callable[[Path, int], Callable[[int], bool]]
 
 
 class Refused(Exception):
@@ -125,27 +193,26 @@ class Stopped(BaseException):
 
 def library_sources(root: Path) -> list[Path]:
     """Every Rust file the library's harness can be built from, in the one
-    order every share counts in. `src/bin` holds the binaries' own tests,
-    which other jobs build."""
+    order every share counts in. `src/main.rs` and `src/bin` are the
+    binaries, whose own tests other jobs build."""
     src = root / "src"
     return sorted(path for path in src.rglob("*.rs")
-                  if path.relative_to(src).parts[0] != "bin")
+                  if path.relative_to(src).parts[0] not in ("bin", "main.rs"))
 
 
 def is_test(line: bytes) -> bool:
     return line.strip() == TEST
 
 
-def split(data: bytes, before: int, which: int, of: int) -> tuple[bytes, int, int]:
-    """`data` as share `which` of `of` builds it, when `before` tests precede
-    this file. Returns the bytes, how many tests the file holds and how many
-    of them this share keeps."""
+def switch_off(data: bytes, keeps: Callable[[int], bool]) -> tuple[bytes, int, int]:
+    """`data` with every test switched off that `keeps` does not keep.
+    Returns the bytes, how many tests the file holds and how many stay."""
     lines = data.split(b"\n")
     seen = kept = 0
     for at, line in enumerate(lines):
         if not is_test(line):
             continue
-        if (before + seen) % of == which - 1:
+        if keeps(seen):
             kept += 1
         else:
             lines[at] = line.replace(TEST, NOT_THIS_SHARE)
@@ -153,57 +220,169 @@ def split(data: bytes, before: int, which: int, of: int) -> tuple[bytes, int, in
     return b"\n".join(lines), seen, kept
 
 
+def switch_on(data: bytes) -> tuple[bytes, int]:
+    """`data` with every line this tool writes turned back into the line it
+    was written over, and how many there were. Exact, because the tree holds
+    no such line of its own (`tools/test_harness_share.py`)."""
+    lines = data.split(b"\n")
+    found = 0
+    for at, line in enumerate(lines):
+        if line.strip() == NOT_THIS_SHARE:
+            lines[at] = line.replace(NOT_THIS_SHARE, TEST)
+            found += 1
+    return b"\n".join(lines), found
+
+
+def split(data: bytes, before: int, which: int, of: int) -> tuple[bytes, int, int]:
+    """`data` as share `which` of `of` builds it, when `before` tests precede
+    this file. Returns the bytes, how many tests the file holds and how many
+    of them this share keeps."""
+    return switch_off(data, lambda number: (before + number) % of == which - 1)
+
+
+def a_share(which: int, of: int) -> Choice:
+    """Every `of`th test, starting at the `which`th, counted across files."""
+    return lambda path, before: lambda number: (before + number) % of == which - 1
+
+
+def the_files(root: Path, named: Sequence[str]) -> Choice:
+    """The tests of the files and directories `named`, by their paths from
+    `root`: a file is that file, a directory is every file under it."""
+    src = root / "src"
+    files: set[Path] = set()
+    directories: list[Path] = []
+    for name in named:
+        path = Path(os.path.abspath(root / name))
+        if not path.exists():
+            raise Refused(f"there is no {name} (paths are given from the repository's root)")
+        try:
+            inside = path.relative_to(src).parts
+        except ValueError:
+            raise Refused(f"{name} is not under src/: this tool builds the library's "
+                          "unit tests and nothing else") from None
+        if inside[:1] in (("bin",), ("main.rs",)):
+            raise Refused(f"{name} belongs to one of the binaries, whose tests are a "
+                          "build of their own: `cargo test --profile ci --locked --bin NAME`")
+        if path.is_dir():
+            directories.append(path)
+        else:
+            files.add(path)
+
+    def chosen(path: Path, _before: int) -> Callable[[int], bool]:
+        kept = path in files or any(directory in path.parents for directory in directories)
+        return lambda _number: kept
+
+    return chosen
+
+
 @dataclass
 class Applied:
-    """What a share changed, and what is needed to undo it."""
+    """What a choice of tests changes in the tree, and how to undo it."""
 
     tests: int = 0
     kept: int = 0
-    #: path -> (the bytes it had, its access time, its modification time)
-    originals: dict[Path, tuple[bytes, int, int]] = field(default_factory=dict)
+    #: path -> (the bytes it had, the bytes it is given, its access time,
+    #: its modification time)
+    files: dict[Path, tuple[bytes, bytes, int, int]] = field(default_factory=dict)
+    written: list[Path] = field(default_factory=list)
 
-    def restore(self) -> None:
-        for path, (data, accessed, modified) in self.originals.items():
-            path.write_bytes(data)
-            os.utime(path, ns=(accessed, modified))
-        self.originals.clear()
+    def write(self) -> None:
+        for path, (_, rewritten, _, _) in self.files.items():
+            self.written.append(path)
+            path.write_bytes(rewritten)
+
+    def restore(self) -> list[Path]:
+        """Put back every file that was written, with the times it had.
+        Returns the files that somebody changed in the meantime: those keep
+        the change and lose only this tool's lines."""
+        changed = []
+        for path in self.written:
+            original, rewritten, accessed, modified = self.files[path]
+            try:
+                now = path.read_bytes()
+            except FileNotFoundError:
+                changed.append(path)
+                continue
+            if now == rewritten:
+                path.write_bytes(original)
+                os.utime(path, ns=(accessed, modified))
+            else:
+                path.write_bytes(switch_on(now)[0])
+                changed.append(path)
+        self.written.clear()
+        return changed
 
 
-def apply(root: Path, which: int, of: int) -> Applied:
-    """Rewrite the library's sources under `root` to share `which` of `of`."""
-    files = [(path, path.read_bytes()) for path in library_sources(root)]
-    for path, data in files:
-        for number, line in enumerate(data.split(b"\n"), 1):
-            if line.strip() == NOT_THIS_SHARE:
-                raise Refused(
-                    f"{path.relative_to(root)}:{number} already holds "
-                    f"`{NOT_THIS_SHARE.decode()}`: an earlier run of this tool was "
-                    "ended before it could put the sources back (`git checkout -- "
-                    "src` does), or the line is somebody's own and has to be "
-                    "spelled another way. Nothing was changed."
-                )
+def marked(root: Path) -> list[tuple[Path, int]]:
+    """Every line of the library's sources that this tool would have written."""
+    found = []
+    for path in library_sources(root):
+        data = path.read_bytes()
+        if NOT_THIS_SHARE in data:
+            found += [(path, number) for number, line in enumerate(data.split(b"\n"), 1)
+                      if line.strip() == NOT_THIS_SHARE]
+    return found
+
+
+def plan(root: Path, choice: Choice) -> Applied:
+    """What `choice` would change under `root`. Nothing is written."""
+    left = marked(root)
+    if left:
+        path, number = left[0]
+        raise Refused(
+            f"{path.relative_to(root)}:{number} already holds "
+            f"`{NOT_THIS_SHARE.decode()}`: an earlier run of this tool was "
+            "ended before it could put the sources back (`python3 "
+            "tools/harness_share.py --undo` does, and keeps your own changes), "
+            "or the line is somebody's own and has to be spelled another way. "
+            "Nothing was changed."
+        )
     applied = Applied()
-    try:
-        for path, data in files:
-            rewritten, seen, kept = split(data, applied.tests, which, of)
-            applied.tests += seen
-            applied.kept += kept
-            if rewritten != data:
-                stat = path.stat()
-                applied.originals[path] = (data, stat.st_atime_ns, stat.st_mtime_ns)
-                path.write_bytes(rewritten)
-    except BaseException:
-        applied.restore()
-        raise
+    for path in library_sources(root):
+        data = path.read_bytes()
+        rewritten, seen, kept = switch_off(data, choice(path, applied.tests))
+        applied.tests += seen
+        applied.kept += kept
+        if rewritten != data:
+            stat = path.stat()
+            applied.files[path] = (data, rewritten, stat.st_atime_ns, stat.st_mtime_ns)
     return applied
 
 
-def run_and_count(command: Sequence[str], out: BinaryIO) -> tuple[int, int, int]:
+def undo(root: Path) -> int:
+    """Turn every line this tool writes back into `#[test]`, wherever a run
+    that was killed left one."""
+    files = lines = 0
+    for path in library_sources(root):
+        data = path.read_bytes()
+        if NOT_THIS_SHARE not in data:
+            continue
+        mended, found = switch_on(data)
+        if found:
+            path.write_bytes(mended)
+            files += 1
+            lines += found
+    if lines:
+        say(f"{lines} tests switched back on in {files} files; nothing else was touched")
+    else:
+        say("no test is switched off: the sources are as they should be")
+    return 0
+
+
+def with_no_run(command: Sequence[str]) -> list[str]:
+    """`command` asked to build and not run: the flag is cargo's, so it goes
+    before any `--` that hands the rest to the test binary."""
+    command = list(command)
+    at = command.index("--") if "--" in command else len(command)
+    return command[:at] + ["--no-run"] + command[at:]
+
+
+def run_and_count(command: Sequence[str], out: BinaryIO, env: dict[str, str]) -> tuple[int, int, int]:
     """Run `command`, passing on what it prints as it prints it. Returns its
     exit status, how many reports the test harness made and how many tests
     they account for."""
     reports = tests = 0
-    with subprocess.Popen(list(command), stdout=subprocess.PIPE) as process:
+    with subprocess.Popen(list(command), stdout=subprocess.PIPE, env=env) as process:
         assert process.stdout is not None
         for line in process.stdout:
             out.write(line)
@@ -227,68 +406,135 @@ def parse_share(text: str) -> tuple[int, int]:
     return int(found.group(1)), int(found.group(2))
 
 
-USAGE = "usage: harness_share.py K/N -- COMMAND [ARGUMENT ...]"
+def on_a_gate_runner(env: dict[str, str]) -> bool:
+    return env.get("GITHUB_ACTIONS") == "true"
+
+
+def environment(env: dict[str, str], root: Path, only: bool) -> dict[str, str]:
+    """What the build and the run are given. On a gate runner, what the job
+    set and nothing more. Anywhere else the build goes to this tool's own
+    directory; and `--only` builds as the gate does where nothing says
+    otherwise."""
+    env = dict(env)
+    if on_a_gate_runner(env):
+        return env
+    env["CARGO_TARGET_DIR"] = str(root / OWN_TARGET)
+    if only:
+        env.setdefault("CARGO_PROFILE_CI_LTO", "off")
+        if "--cap-lints" not in env.get("RUSTFLAGS", ""):
+            env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " --cap-lints allow").strip()
+    return env
+
+
+def the_gates_command(env: dict[str, str]) -> list[str]:
+    """The gate's command, with cargo found where rustup puts it when the
+    shell's path does not have it."""
+    command = list(THE_GATES_COMMAND)
+    if not shutil.which("cargo", path=env.get("PATH")):
+        installed = Path(env.get("CARGO_HOME") or Path.home() / ".cargo") / "bin" / "cargo"
+        if installed.exists():
+            command[0] = str(installed)
+    return command
+
+
+USAGE = """usage: harness_share.py --only PATH [PATH ...] [-- COMMAND [ARGUMENT ...]]
+       harness_share.py --undo
+       harness_share.py K/N -- COMMAND [ARGUMENT ...]"""
 
 
 def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if len(argv) < 3 or argv[1] != "--":
+    if argv == ["--undo"]:
+        return undo(root)
+    at = argv.index("--") if "--" in argv else len(argv)
+    asked, command = argv[:at], argv[at + 1:]
+    only = asked[:1] == ["--only"]
+    # A path does not begin with a hyphen: what does is an option this tool
+    # does not have, or one of its own in the wrong place.
+    if (only and (len(asked) < 2 or any(name.startswith("-") for name in asked[1:]))) \
+            or (not only and (len(asked) != 1 or not command)) \
+            or (at < len(argv) and not command):
         print(USAGE, file=sys.stderr)
         return 2
-    command = argv[2:]
+    env = environment(dict(os.environ), root, only)
     out = sys.stdout.buffer
 
     def stop(signum, _frame):
         raise Stopped(signum)
 
     try:
-        which, of = parse_share(argv[0])
-        applied = apply(root, which, of)
+        if only:
+            what = "only " + ", ".join(asked[1:])
+            applied = plan(root, the_files(root, asked[1:]))
+            if not applied.kept:
+                raise Refused(f"no test of the library is in {', '.join(asked[1:])}")
+            if not applied.files:
+                raise Refused("every test of the library is in those paths: that is "
+                              "`cargo test`, and this tool would save nothing")
+            command = command or the_gates_command(env)
+        else:
+            which, of = parse_share(asked[0])
+            what = f"share {which} of {of}"
+            applied = plan(root, a_share(which, of))
     except Refused as refusal:
         print(f"harness_share: {refusal}", file=sys.stderr)
         return 2
-    share = f"share {which} of {of}"
     kept, tests = applied.kept, applied.tests
-    say(f"{share}: {kept} of the library's {tests} tests are in this build, "
-        f"in {len(applied.originals)} rewritten files")
+    say(f"{what}: {kept} of the library's {tests} tests are in this build, "
+        f"in {len(applied.files)} rewritten files")
+    if env.get("CARGO_TARGET_DIR") == str(root / OWN_TARGET):
+        say(f"{what}: building into {OWN_TARGET}, which nothing else uses")
     earlier = {number: signal.signal(number, stop)
                for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
     began = time.monotonic()
+    changed: list[Path] = []
     try:
         try:
-            built = subprocess.run(command + ["--no-run"]).returncode
+            applied.write()
+            built = subprocess.run(with_no_run(command), env=env).returncode
         except FileNotFoundError:
             print(f"harness_share: there is no {command[0]!r} to run", file=sys.stderr)
             return 2
         except Stopped as stopped:
             return 128 + int(stopped.args[0])
     finally:
-        applied.restore()
+        changed = applied.restore()
         for number, handler in earlier.items():
             signal.signal(number, handler)
     build_seconds = time.monotonic() - began
-    say(f"{share}: built in {build_seconds:.0f} s; the sources are as they were")
+    if changed:
+        names = ", ".join(str(path.relative_to(root)) for path in changed[:5])
+        say(f"{what}: {len(changed)} files changed while the build ran ({names}"
+            f"{', ...' if len(changed) > 5 else ''}). They keep what was changed, and "
+            "the build is not of what is there now, so it is not run: start again.")
+        return built or 1
+    say(f"{what}: built in {build_seconds:.0f} s; the sources are as they were")
     if built:
-        say(f"::error::{share} of the unit tests did not build (exit {built}). If "
-            "the whole crate builds (`rust-warnings` says), look for a `#[test]` "
-            "function that another function calls: the two can be in different "
-            "shares. See tools/harness_share.py.")
+        if only:
+            say(f"{what}: the build failed (exit {built})")
+        else:
+            say(f"::error::{what} of the unit tests did not build (exit {built}). If "
+                "the whole crate builds (`rust-warnings` says), look for a `#[test]` "
+                "function that another function calls: the two can be in different "
+                "shares. See tools/harness_share.py.")
         return built
     began = time.monotonic()
-    status, reports, ran = run_and_count(command, out)
+    status, reports, ran = run_and_count(command, out, env)
     run_seconds = time.monotonic() - began
-    say(f"{share}: ran {ran} of the {kept} tests it kept in {run_seconds:.0f} s "
+    say(f"{what}: ran {ran} of the {kept} tests it kept in {run_seconds:.0f} s "
         f"(exit {status})")
+    if only:
+        return status
     if status == 0 and not reports:
-        say(f"::error::{share}: the command passed and the test harness reported "
+        say(f"::error::{what}: the command passed and the test harness reported "
             "nothing, so nothing is known to have run.")
         return 1
     if reports and ran < LEAST_RUN * kept:
-        say(f"::error::{share} kept {kept} tests and its binary ran {ran}: the "
+        say(f"::error::{what} kept {kept} tests and its binary ran {ran}: the "
             "build is not the one this share asked for. See tools/harness_share.py.")
         return status or 1
     if ran > kept:
-        say(f"::warning::{share} kept {kept} tests and its binary ran {ran}: the "
+        say(f"::warning::{what} kept {kept} tests and its binary ran {ran}: the "
             "harness was built again, whole, after the sources were put back. "
             "Every test ran, so the verdict stands, but this job is saving "
             "nothing. See tools/harness_share.py.")

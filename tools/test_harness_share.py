@@ -15,7 +15,10 @@ left rewritten is a commit that switches tests off. So this file holds:
   sources come back whatever the build did;
 * the count after the run;
 * the workflow: the jobs between them give every share once, of the same
-  command, built with the same settings.
+  command, built with the same settings;
+* the other way of choosing tests, by the files somebody names on their own
+  machine: what a path means, where such a run builds and with what
+  settings, and that a change made to a file while the build ran is kept.
 """
 
 from __future__ import annotations
@@ -143,6 +146,9 @@ class TheTree(unittest.TestCase):
         self.assertFalse([path for path in self.files
                           if path.relative_to(ROOT).parts[:2] == ("src", "bin")])
         self.assertIn(ROOT / "src" / "lib.rs", self.files)
+        # `src/main.rs` is the `civvis` binary, and has tests of its own.
+        self.assertTrue((ROOT / "src" / "main.rs").is_file())
+        self.assertNotIn(ROOT / "src" / "main.rs", self.files)
 
     def test_the_files_are_counted_in_one_order_whatever_order_the_disk_gives(self):
         # Two jobs on two runners number the tests separately, and a test is
@@ -189,8 +195,9 @@ class TheTree(unittest.TestCase):
         self.assertFalse(
             held,
             "a run of tools/harness_share.py was ended before it put the sources back, "
-            "or the line is new: `git checkout -- src` undoes the first, and the second "
-            "has to be spelled another way (`#[cfg(false)]`): " + ", ".join(held[:10]),
+            "or the line is new: `python3 tools/harness_share.py --undo` undoes the first, "
+            "and the second has to be spelled another way (`#[cfg(false)]`): "
+            + ", ".join(held[:10]),
         )
 
     def test_two_three_and_four_shares_each_hold_every_test_once(self):
@@ -227,11 +234,21 @@ for path in sorted(pathlib.Path("src").rglob("*.rs")):
         tests += line.strip() == b"#[test]"
         off += line.strip() == b"#[cfg(any())]"
 building = "--no-run" in sys.argv
+given = {name: os.environ.get(name) for name in
+         ("CARGO_TARGET_DIR", "RUSTFLAGS", "CARGO_PROFILE_CI_LTO")}
 with open("seen.txt", "a") as seen:
     seen.write(f"{'build' if building else 'run'} tests={tests} off={off} "
                f"times={sorted(p.stat().st_mtime_ns for p in pathlib.Path('src').rglob('*.rs'))} "
+               f"given={given} "
                f"args={' '.join(sys.argv[1:])}\n")
 if building:
+    edit = os.environ.get("STAND_IN_EDIT")
+    if edit:
+        with open(edit, "ab") as changed:
+            changed.write(b"// a line somebody added while the build ran\n")
+    gone = os.environ.get("STAND_IN_DELETE")
+    if gone:
+        os.unlink(gone)
     time.sleep(float(os.environ.get("STAND_IN_SLEEP", "0")))
     sys.exit(int(os.environ.get("STAND_IN_BUILD", "0")))
 print("running the tests")
@@ -246,49 +263,66 @@ sys.exit(int(os.environ.get("STAND_IN_RUN", "0")))
 OLD = 1_600_000_000_000_000_000
 
 
-class ARun(unittest.TestCase):
-    """The tool itself, in a small tree of its own, with a stand-in for cargo."""
+#: What the tool reads from its surroundings. A test says which of them it
+#: runs with: the suite itself runs on a gate runner and on people's machines.
+SURROUNDINGS = ("GITHUB_ACTIONS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "RUSTFLAGS",
+                "CARGO_PROFILE_CI_LTO", "CARGO_HOME")
+
+
+class InATreeOfItsOwn(unittest.TestCase):
+    """The tool in a small tree of its own, with a stand-in for cargo."""
+
+    SOURCES = {
+        "src/lib.rs": b"mod ai;\n#[test]\nfn top() {}\n",
+        "src/ai/mod.rs": SEVEN,
+        "src/ai/plain.rs": b"pub fn nothing_to_test() {}\n",
+        "src/bin/tool.rs": b"#[test]\nfn the_binarys_own() {}\n",
+    }
 
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="harness-share-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="harness-share-")).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "tools").mkdir()
         shutil.copy(TOOL, self.tmp / "tools" / "harness_share.py")
-        (self.tmp / "src" / "ai").mkdir(parents=True)
-        (self.tmp / "src" / "bin").mkdir()
-        self.sources = {
-            "src/lib.rs": b"mod ai;\n#[test]\nfn top() {}\n",
-            "src/ai/mod.rs": SEVEN,
-            "src/ai/plain.rs": b"pub fn nothing_to_test() {}\n",
-            "src/bin/tool.rs": b"#[test]\nfn the_binarys_own() {}\n",
-        }
+        self.sources = dict(self.SOURCES)
         for at, (name, data) in enumerate(sorted(self.sources.items())):
             path = self.tmp / name
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
             os.utime(path, ns=(OLD + at, OLD + at))
         self.stand_in = self.tmp / "cargo-stand-in"
         self.stand_in.write_text(STAND_IN)
         self.stand_in.chmod(0o755)
 
+    def surroundings(self, **env: str) -> dict:
+        plain = {name: value for name, value in os.environ.items() if name not in SURROUNDINGS}
+        return {**plain, **env}
+
     def tool(self, *arguments: str, **env: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, "-B", str(self.tmp / "tools" / "harness_share.py"), *arguments],
             cwd=self.tmp, capture_output=True, text=True, timeout=60,
-            env={**os.environ, **env},
+            env=self.surroundings(**env),
         )
-
-    def run_share(self, which: str = "1/2", **env: str) -> subprocess.CompletedProcess:
-        return self.tool(which, "--", str(self.stand_in), "test", "--lib", **env)
 
     def seen(self) -> list[str]:
         path = self.tmp / "seen.txt"
         return path.read_text().splitlines() if path.exists() else []
 
-    def assert_as_it_was(self):
+    def assert_as_it_was(self, but: tuple = ()):
         for at, (name, data) in enumerate(sorted(self.sources.items())):
+            if name in but:
+                continue
             path = self.tmp / name
             self.assertEqual(path.read_bytes(), data, name)
             self.assertEqual(path.stat().st_mtime_ns, OLD + at, name)
+
+
+class ARun(InATreeOfItsOwn):
+    """A share, built and run."""
+
+    def run_share(self, which: str = "1/2", **env: str) -> subprocess.CompletedProcess:
+        return self.tool(which, "--", str(self.stand_in), "test", "--lib", **env)
 
     def test_the_build_sees_the_share_and_the_run_sees_the_tree_as_committed(self):
         done = self.run_share("1/2")
@@ -296,9 +330,9 @@ class ARun(unittest.TestCase):
         build, run = self.seen()
         # Eight library tests and the binary's one, which no share touches.
         self.assertTrue(build.startswith("build tests=5 off=4 "), build)
-        self.assertTrue(build.endswith("args=test --lib --no-run"), build)
+        self.assertTrue(build.endswith(" args=test --lib --no-run"), build)
         self.assertTrue(run.startswith("run tests=9 off=0 "), run)
-        self.assertTrue(run.endswith("args=test --lib"), run)
+        self.assertTrue(run.endswith(" args=test --lib"), run)
 
     def test_the_other_share_builds_the_other_tests(self):
         self.assertEqual(self.run_share("2/2").returncode, 0)
@@ -393,7 +427,7 @@ class ARun(unittest.TestCase):
                 [sys.executable, "-B", str(self.tmp / "tools" / "harness_share.py"),
                  "1/2", "--", str(self.stand_in), "test"],
                 cwd=self.tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                env={**os.environ, "STAND_IN_SLEEP": "30"},
+                env=self.surroundings(STAND_IN_SLEEP="30"),
             )
             try:
                 deadline = time.monotonic() + 20
@@ -410,6 +444,303 @@ class ARun(unittest.TestCase):
             self.assertEqual(process.returncode, 128 + number)
             self.assertEqual(len(self.seen()), 1)
             self.assert_as_it_was()
+
+
+class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
+    """`--only`: on somebody's own machine, the tests of what they work on."""
+
+    SOURCES = {
+        "src/lib.rs": b"mod ai;\n#[test]\nfn top() {}\n",
+        "src/main.rs": b"#[test]\nfn the_programs_own() {}\n",
+        "src/bin/tool.rs": b"#[test]\nfn the_binarys_own() {}\n",
+        "src/ai/mod.rs": SEVEN,
+        "src/ai/plain.rs": b"pub fn nothing_to_test() {}\n",
+        "src/game.rs": b"mod city;\n#[test]\nfn game() {}\n",
+        "src/game/city.rs": b"#[test]\nfn a() {}\n#[test]\nfn b() {}\n",
+        "src/game/city/tests.rs": b"#[test]\nfn c() {}\n#[test]\nfn d() {}\n#[test]\nfn e() {}\n",
+        "src/game/rules.rs": b"#[test]\nfn rule() {}\n",
+    }
+    # Fifteen tests in the library, and one each in the two binaries, which
+    # no choice of tests touches.
+    LIBRARY, ALL = 15, 17
+
+    def only(self, *paths: str, command: tuple = None, **env: str) -> subprocess.CompletedProcess:
+        command = (str(self.stand_in), "test", "--lib") if command is None else command
+        return self.tool("--only", *paths, *(("--", *command) if command else ()), **env)
+
+    def kept(self, *paths: str) -> int:
+        (self.tmp / "seen.txt").unlink(missing_ok=True)
+        done = self.only(*paths)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        build, run = self.seen()
+        self.assertTrue(run.startswith(f"run tests={self.ALL} off=0 "), run)
+        tests, off = (int(number) for number in re.match(r"build tests=(\d+) off=(\d+) ", build).groups())
+        self.assertEqual(tests + off, self.ALL)
+        self.assertIn(f"{tests - 2} of the library's {self.LIBRARY} tests are in this build", done.stdout)
+        self.assert_as_it_was()
+        return tests - 2
+
+    def test_a_file_is_that_file(self):
+        self.assertEqual(self.kept("src/game/city/tests.rs"), 3)
+        self.assertEqual(self.kept("src/game/city.rs"), 2)
+        self.assertEqual(self.kept("src/game.rs"), 1)
+        self.assertEqual(self.kept("src/ai/mod.rs"), 7)
+
+    def test_a_directory_is_every_file_under_it(self):
+        self.assertEqual(self.kept("src/game"), 6)
+        self.assertEqual(self.kept("src/game/city"), 3)
+        self.assertEqual(self.kept("src/game/"), 6)
+
+    def test_several_paths_are_all_of_them_once(self):
+        self.assertEqual(self.kept("src/game/city.rs", "src/game/city"), 5)
+        self.assertEqual(self.kept("src/game", "src/game/city/tests.rs", "src/lib.rs"), 7)
+
+    def test_a_path_may_be_given_whole(self):
+        self.assertEqual(self.kept(str(self.tmp / "src" / "game" / "rules.rs")), 1)
+
+    def test_what_names_no_test_of_the_library_is_refused_and_nothing_is_touched(self):
+        for path, reason in (
+                ("src/bin/tool.rs", "belongs to one of the binaries"),
+                ("src/bin", "belongs to one of the binaries"),
+                ("src/main.rs", "belongs to one of the binaries"),
+                ("tools", "is not under src/"),
+                ("src/game/nothing.rs", "there is no src/game/nothing.rs"),
+                ("src/ai/plain.rs", "no test of the library is in src/ai/plain.rs"),
+                ("src", "every test of the library is in those paths"),
+        ):
+            done = self.only(path)
+            self.assertEqual(done.returncode, 2, path)
+            self.assertIn(reason, done.stderr, path)
+            self.assertEqual(self.seen(), [], path)
+        self.assert_as_it_was()
+
+    def test_a_refused_path_among_good_ones_refuses_the_run(self):
+        done = self.only("src/game", "src/bin/tool.rs")
+        self.assertEqual(done.returncode, 2)
+        self.assertEqual(self.seen(), [])
+
+    def test_only_without_a_path_or_with_an_empty_command_is_not_a_request(self):
+        for arguments in (("--only",), ("--only", "--", str(self.stand_in)), ("--only", "src/game", "--"),
+                          ("--undo", "src/game"), ("--only", "src/game", "--undo")):
+            done = self.tool(*arguments)
+            self.assertEqual(done.returncode, 2, arguments)
+            self.assertIn("usage: harness_share.py --only PATH", done.stderr, arguments)
+            self.assertEqual(self.seen(), [], arguments)
+        self.assert_as_it_was()
+
+    def cargo_named(self, directory: Path) -> Path:
+        directory.mkdir(parents=True)
+        shutil.copy(self.stand_in, directory / "cargo")
+        return directory
+
+    def test_given_no_command_it_runs_the_gates(self):
+        path = self.cargo_named(self.tmp / "on-the-path")
+        done = self.only("src/game/rules.rs", command=(), PATH=f"{path}{os.pathsep}{os.environ['PATH']}")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        build, run = self.seen()
+        self.assertTrue(build.endswith(" args=test --profile ci --locked --lib --no-fail-fast --no-run"), build)
+        self.assertTrue(run.endswith(" args=test --profile ci --locked --lib --no-fail-fast"), run)
+        self.assertEqual(share.THE_GATES_COMMAND,
+                         tuple(TheGate.COMMAND.split()))
+
+    def test_cargo_is_found_where_rustup_puts_it_when_the_path_does_not_have_it(self):
+        home = self.tmp / "cargo-home"
+        self.cargo_named(home / "bin")
+        bare = os.pathsep.join(part for part in ("/usr/bin", "/bin", str(Path(sys.executable).parent)))
+        if shutil.which("cargo", path=bare):
+            self.skipTest("this machine has a cargo among its system programs")
+        done = self.only("src/game/rules.rs", command=(), PATH=bare, CARGO_HOME=str(home))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(len(self.seen()), 2)
+        nowhere = self.only("src/game/rules.rs", command=(), PATH=bare, CARGO_HOME=str(self.tmp / "none"))
+        self.assertEqual(nowhere.returncode, 2)
+        self.assertIn("there is no 'cargo' to run", nowhere.stderr)
+        self.assert_as_it_was()
+
+    def test_a_command_of_ones_own_keeps_what_it_hands_the_test_binary(self):
+        done = self.only("src/game", command=(str(self.stand_in), "test", "--lib", "--", "--nocapture", "city"))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        build, run = self.seen()
+        # `--no-run` is cargo's: after the `--` the test binary would get it,
+        # and cargo would build and run.
+        self.assertTrue(build.endswith(" args=test --lib --no-run -- --nocapture city"), build)
+        self.assertTrue(run.endswith(" args=test --lib -- --nocapture city"), run)
+
+    def given(self, line: str) -> dict:
+        return eval(re.search(r" given=(\{.*?\}) args=", line).group(1))  # the stand-in's own dict
+
+    def test_on_ones_own_machine_it_builds_where_nothing_else_does(self):
+        own = str(self.tmp / "target" / "harness-share")
+        for arguments, env in (
+                (("--only", "src/game", "--", str(self.stand_in), "test"), {}),
+                (("--only", "src/game", "--", str(self.stand_in), "test"),
+                 {"CARGO_TARGET_DIR": "/somewhere/else", "CARGO_BUILD_TARGET_DIR": "/and/another"}),
+                (("1/2", "--", str(self.stand_in), "test"), {"CARGO_TARGET_DIR": "/somewhere/else"}),
+                (("1/2", "--", str(self.stand_in), "test"), {"GITHUB_ACTIONS": "false"}),
+        ):
+            (self.tmp / "seen.txt").unlink(missing_ok=True)
+            done = self.tool(*arguments, **env)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn("building into target/harness-share, which nothing else uses", done.stdout)
+            for line in self.seen():
+                self.assertEqual(self.given(line)["CARGO_TARGET_DIR"], own, arguments)
+
+    def test_on_a_gate_runner_the_build_stays_where_the_job_looks_for_it(self):
+        for arguments in (("1/2", "--", str(self.stand_in), "test"),
+                          ("--only", "src/game", "--", str(self.stand_in), "test")):
+            for env, wanted in (({}, None), ({"CARGO_TARGET_DIR": "/the/jobs/own"}, "/the/jobs/own")):
+                (self.tmp / "seen.txt").unlink(missing_ok=True)
+                done = self.tool(*arguments, GITHUB_ACTIONS="true", **env)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertNotIn("building into", done.stdout)
+                for line in self.seen():
+                    self.assertEqual(self.given(line), {"CARGO_TARGET_DIR": wanted, "RUSTFLAGS": None,
+                                                        "CARGO_PROFILE_CI_LTO": None})
+
+    def test_it_builds_as_the_gate_does_where_nothing_says_otherwise(self):
+        self.assertEqual(self.only("src/game").returncode, 0)
+        for line in self.seen():
+            given = self.given(line)
+            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_LTO"]), ("--cap-lints allow", "off"))
+        (self.tmp / "seen.txt").unlink()
+        self.assertEqual(self.only("src/game", RUSTFLAGS="-C target-cpu=native",
+                                   CARGO_PROFILE_CI_LTO="thin").returncode, 0)
+        for line in self.seen():
+            given = self.given(line)
+            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_LTO"]),
+                             ("-C target-cpu=native --cap-lints allow", "thin"))
+        (self.tmp / "seen.txt").unlink()
+        self.assertEqual(self.only("src/game", RUSTFLAGS="--cap-lints warn").returncode, 0)
+        self.assertEqual(self.given(self.seen()[0])["RUSTFLAGS"], "--cap-lints warn")
+
+    def test_a_share_built_on_ones_own_machine_gets_no_settings_it_did_not_ask_for(self):
+        self.assertEqual(self.tool("1/2", "--", str(self.stand_in), "test").returncode, 0)
+        for line in self.seen():
+            given = self.given(line)
+            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_LTO"]), (None, None))
+
+    def test_how_many_ran_is_said_and_nothing_is_made_of_it(self):
+        # A filter of one's own runs a few of what was built.
+        done = self.only("src/game", STAND_IN_REPORT="1")
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertIn("only src/game: ran 1 of the 6 tests it kept", done.stdout)
+        self.assertNotIn("::", done.stdout)
+        self.assertEqual(self.only("src/game", STAND_IN_REPORT="nothing").returncode, 0)
+        self.assertEqual(self.only("src/game", STAND_IN_RUN="101").returncode, 101)
+        failed = self.only("src/game", STAND_IN_BUILD="101")
+        self.assertEqual(failed.returncode, 101)
+        self.assertIn("only src/game: the build failed (exit 101)", failed.stdout)
+        self.assertNotIn("::error::", failed.stdout)
+
+    def test_a_file_changed_while_the_build_ran_keeps_the_change(self):
+        added = b"// a line somebody added while the build ran\n"
+        for name in ("src/game/rules.rs", "src/game/city/tests.rs"):
+            (self.tmp / "seen.txt").unlink(missing_ok=True)
+            done = self.only("src/game/city.rs", STAND_IN_EDIT=name)
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            self.assertIn(f"1 files changed while the build ran ({name})", done.stdout)
+            self.assertIn("it is not run", done.stdout)
+            # The build is of a tree that is no longer there: nothing is run.
+            self.assertEqual(len(self.seen()), 1)
+            self.assertEqual((self.tmp / name).read_bytes(), self.sources[name] + added)
+            self.assert_as_it_was(but=(name,))
+            (self.tmp / name).write_bytes(self.sources[name])
+            os.utime(self.tmp / name, ns=(OLD + sorted(self.sources).index(name),) * 2)
+
+    def test_a_file_of_the_build_that_was_changed_keeps_the_change_too(self):
+        # `src/game/city.rs` is not rewritten (its tests are the ones kept),
+        # so the tool has nothing of its own to undo in it and leaves it be.
+        done = self.only("src/game/city.rs", STAND_IN_EDIT="src/game/city.rs")
+        self.assertEqual((self.tmp / "src/game/city.rs").read_bytes(),
+                         self.sources["src/game/city.rs"] + b"// a line somebody added while the build ran\n")
+        self.assert_as_it_was(but=("src/game/city.rs",))
+        self.assertEqual(done.returncode, 0)
+
+    def test_a_file_deleted_while_the_build_ran_stays_deleted(self):
+        done = self.only("src/game/city.rs", STAND_IN_DELETE="src/game/rules.rs")
+        self.assertEqual(done.returncode, 1)
+        self.assertFalse((self.tmp / "src/game/rules.rs").exists())
+        self.assert_as_it_was(but=("src/game/rules.rs",))
+
+    def killed_in_the_middle_of_a_build(self):
+        process = subprocess.Popen(
+            [sys.executable, "-B", str(self.tmp / "tools" / "harness_share.py"),
+             "--only", "src/game/city.rs", "--", str(self.stand_in), "test"],
+            cwd=self.tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env=self.surroundings(STAND_IN_SLEEP="2"),
+        )
+        deadline = time.monotonic() + 20
+        while not self.seen() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        process.kill()
+        process.wait()
+        time.sleep(2.2)  # the stand-in, which nobody waits for now, ends by itself
+
+    def test_killed_outright_it_leaves_a_tree_that_undo_mends_and_nothing_else_will_build(self):
+        self.killed_in_the_middle_of_a_build()
+        left = (self.tmp / "src/ai/mod.rs").read_bytes()
+        self.assertEqual(left.count(share.NOT_THIS_SHARE), 7)
+        (self.tmp / "seen.txt").unlink()
+        # Somebody's own change, made before they notice.
+        mine = b"// mine\n"
+        (self.tmp / "src/ai/mod.rs").write_bytes(left + mine)
+        again = self.only("src/game")
+        self.assertEqual(again.returncode, 2)
+        self.assertIn("--undo", again.stderr)
+        self.assertEqual(self.seen(), [])
+        mended = self.tool("--undo")
+        self.assertEqual(mended.returncode, 0)
+        self.assertIn("13 tests switched back on in 5 files; nothing else was touched", mended.stdout)
+        self.assertEqual((self.tmp / "src/ai/mod.rs").read_bytes(), SEVEN + mine)
+        for name, data in self.sources.items():
+            if name != "src/ai/mod.rs":
+                self.assertEqual((self.tmp / name).read_bytes(), data, name)
+        self.assertEqual(self.only("src/game").returncode, 0)
+
+    def test_undo_on_a_tree_that_needs_none_says_so_and_changes_nothing(self):
+        done = self.tool("--undo")
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("no test is switched off", done.stdout)
+        self.assert_as_it_was()
+
+    def test_switching_on_is_the_exact_undoing_of_switching_off(self):
+        for of in (2, 3):
+            for which in range(1, of + 1):
+                off, _, kept = share.split(SEVEN, 0, which, of)
+                self.assertEqual(share.switch_on(off), (SEVEN, 7 - kept))
+        self.assertEqual(share.switch_on(SEVEN), (SEVEN, 0))
+
+
+class WhereItIsSaid(unittest.TestCase):
+    """The gate uses shares and never a choice by path, and the guide tells
+    people the command."""
+
+    def test_no_workflow_builds_only_some_files_tests(self):
+        # An experiment's workflow (`exp-<name>.yml`, which is never merged)
+        # may measure whatever it likes.
+        for path in sorted((ROOT / ".github").rglob("*.yml")):
+            if path.name.startswith("exp-"):
+                continue
+            self.assertNotIn("harness_share.py --only", without_comments(path.read_text()), path.name)
+            self.assertNotIn("harness_share.py --undo", without_comments(path.read_text()), path.name)
+
+    def test_the_guide_and_the_agents_file_give_the_command(self):
+        guide = (ROOT / "docs" / "VERSION_CONTROL.md").read_text()
+        self.assertIn("python3 tools/harness_share.py --only ", guide)
+        self.assertIn("python3 tools/harness_share.py --undo", guide)
+        self.assertIn("tools/harness_share.py --only", (ROOT / "AGENTS.md").read_text())
+
+    def test_what_the_tool_says_of_itself_is_how_it_is_called(self):
+        text = TOOL.read_text()
+        for line in ("    python3 tools/harness_share.py --only src/game/city/tests.rs\n",
+                     "    python3 tools/harness_share.py --undo\n",
+                     "    python3 tools/harness_share.py 2/3 -- cargo test --profile ci --locked --lib --no-fail-fast\n"):
+            self.assertIn(line, text)
+        self.assertIn(str(share.OWN_TARGET), text.split('"""', 2)[1])
+        for path in ("src/game/city/tests.rs", "src/ai/advanced/tests/settling_tests.rs", "src/mapgen",
+                     "src/game/city", "src/rules/tests.rs", "src/server/tests.rs",
+                     "src/game/victory_conditions.rs"):
+            self.assertTrue((ROOT / path).exists(), f"the tool's examples name {path}")
 
 
 def job_texts() -> dict[str, str]:

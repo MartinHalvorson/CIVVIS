@@ -119,12 +119,34 @@ STANDARD_MODS_SUMMARY = (
     "Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report Screen, "
     "Better Trade Screen, Builder Charges, Sukritact's UI"
 )
-#: (key, what the player reads): who sets the game up.
+#: (key, what the player reads): who sets the game up. Kept as a pure string
+#: literal tuple because `beta/battle_page_test.py` reads it with `ast.literal_eval`.
 SETUPS = (
     ("quick", "Quick game: it starts by itself"),
+    ("crowded", "Crowded 7/4P Pangaea"),
     ("mine", "I choose the map and my leader in Civ VI"),
     ("resume", "Resume a saved Hot Seat game"),
 )
+#: Crowded 7/4P Pangaea preset: 7 players (1 human + 6 opponents) on a Tiny
+#: (4-player) Pangaea map, defaulting to top 3 CIVVIS agents (fair, no cheats),
+#: 2 Firaxis Deity AIs, and 1 no-cheat Prince AI.
+CROWDED_SETUP = "crowded"
+CROWDED_MAP = "Pangaea.lua"
+CROWDED_MAP_SIZE = "MAPSIZE_TINY"
+CROWDED_PLAYERS = 7
+CROWDED_OPPONENTS = CROWDED_PLAYERS - 1
+CROWDED_DIFFICULTY = "DIFFICULTY_PRINCE"
+FIRAXIS_DEITY = "firaxis_deity"
+FIRAXIS_PRINCE = "firaxis_prince"
+FIRAXIS_CROWDED_LABELS = {
+    FIRAXIS_DEITY: "Firaxis Deity AI (Lv 8)",
+    FIRAXIS_PRINCE: "No-cheat Prince AI (Lv 4)",
+}
+FIRAXIS_CROWDED_DIFFICULTIES = {
+    FIRAXIS_DEITY: "DIFFICULTY_DEITY",
+    FIRAXIS_PRINCE: "DIFFICULTY_PRINCE",
+}
+DEFAULT_TOP_AGENTS = ("holy", "tourist", "jack", "siege", "moonshot", "swing")
 #: What a quick game is, said before Play: our single-player game, not Civ
 #: VI's own Hot Seat defaults (`civ6_hotseat.QUICK_TABLE`; its words,
 #: `QUICK_TABLE_WORDS`, are held here by `test_the_quick_game_says_what_game_it_is`).
@@ -307,6 +329,38 @@ def seat_choices(lanes: dict[str, str], handles: dict[str, str],
             words.append(f"Elo {ratings[agent]:.0f}")
         out.append((agent, " · ".join(words)))
     return out + [(FIRAXIS, "Civ VI's own AI")]
+
+
+def top_civvis_agents(count: int = 3, ratings: dict[str, float] | None = None) -> list[str]:
+    """Top `count` CIVVIS roster agents by published Elo (highest first)."""
+    if ratings is None:
+        ratings = published_ratings(PUBLISHED_ELO)
+    if not any(agent in ratings for agent in AGENTS):
+        return list(DEFAULT_TOP_AGENTS[:count])
+    order = sorted(AGENTS, key=lambda agent: (-ratings.get(agent, float("-inf")), agent))
+    return order[:count]
+
+
+def default_crowded_seats(ratings: dict[str, float] | None = None) -> list[str]:
+    """Default 6 opponent seats for Crowded 7/4P Pangaea: top 3 CIVVIS agents,
+    2 Firaxis Deity AIs, and 1 no-cheat Prince AI."""
+    return [*top_civvis_agents(3, ratings), FIRAXIS_DEITY, FIRAXIS_DEITY, FIRAXIS_PRINCE]
+
+
+def crowded_seat_choices(lanes: dict[str, str], handles: dict[str, str],
+                         ratings: dict[str, float], *,
+                         allow_civvis: bool = True) -> list[tuple[str, str]]:
+    """(key, label) choices for one opponent seat in Crowded 7/4P Pangaea."""
+    if not allow_civvis:
+        return [
+            (FIRAXIS_PRINCE, FIRAXIS_CROWDED_LABELS[FIRAXIS_PRINCE]),
+            (FIRAXIS_DEITY, FIRAXIS_CROWDED_LABELS[FIRAXIS_DEITY]),
+        ]
+    agents = seat_choices(lanes, handles, ratings)[:-1]  # drop generic FIRAXIS
+    return agents + [
+        (FIRAXIS_DEITY, FIRAXIS_CROWDED_LABELS[FIRAXIS_DEITY]),
+        (FIRAXIS_PRINCE, FIRAXIS_CROWDED_LABELS[FIRAXIS_PRINCE]),
+    ]
 
 
 def published_ratings(path: Path) -> dict[str, float]:
@@ -583,6 +637,37 @@ def quick_note(options: "Options", leaders: dict[str, str] | None = None) -> str
     return text
 
 
+def crowded_note(options: "Options", leaders: dict[str, str] | None = None,
+                 ratings: dict[str, float] | None = None) -> str:
+    """One short description of Crowded 7/4P Pangaea and its active opponent lineup."""
+    speed_word = dict(GAME_SPEEDS).get(options.speed, options.speed)
+    if options.leader == RANDOM_LEADER:
+        who = "with a random leader for you"
+    else:
+        named = (leaders or {}).get(options.leader) or options.leader
+        who = f"playing as {named}"
+    plan = options.crowded_plan(ratings)
+    civvis_names = [AGENTS[seat][0] for seat in plan[:SEATS] if seat in AGENTS]
+    deity_count = sum(1 for seat in plan if seat == FIRAXIS_DEITY)
+    prince_count = sum(1 for seat in plan if seat == FIRAXIS_PRINCE)
+    parts = ["you (Prince)"]
+    if civvis_names:
+        n = len(civvis_names)
+        parts.append(
+            f"{n} CIVVIS agent{'' if n == 1 else 's'} ({', '.join(civvis_names)} — no AI cheats)"
+        )
+    if deity_count:
+        parts.append(f"{deity_count} Firaxis Deity AI{'' if deity_count == 1 else 's'}")
+    if prince_count:
+        parts.append(f"{prince_count} no-cheat Prince AI{'' if prince_count == 1 else 's'}")
+    lineup = ", ".join(parts[:-1]) + f", and {parts[-1]}" if len(parts) > 1 else parts[0]
+    text = (f"{CROWDED_PLAYERS} players on a Tiny (4P) Pangaea map at {speed_word} speed, "
+            f"no game modes, {who}. Lineup: {lineup}.")
+    if options.bbs:
+        text += " Better Balanced Starts (BBS) balances map spawns."
+    return text
+
+
 @dataclass
 class Options:
     """What the player chose, as the harness is told it."""
@@ -593,7 +678,7 @@ class Options:
     fast: bool = True
     #: With `opponents` EACH: each of the five seats' agent, or FIRAXIS.
     seats: list[str] = field(default_factory=lambda: ["jack"] * SEATS)
-    #: `SETUPS`: "quick" (the game sets itself up and starts) or "mine".
+    #: `SETUPS`: "quick", "crowded", "mine", or "resume".
     setup: str = SETUPS[0][0]
     #: Top selections of Civ VI's Create Game screen (used when `setup` is "quick").
     leader: str = QUICK_DEFAULTS["leader"]
@@ -606,6 +691,9 @@ class Options:
     bbs: bool = False
     #: Optional user-located Civilization VI install directory (set from "Locate...").
     custom_install: str = ""
+    #: Optional custom 6-opponent lineup for Crowded 7/4P Pangaea (None = live top 3
+    #: CIVVIS agents, 2 Firaxis Deity AIs, and 1 no-cheat Prince AI).
+    crowded_seats: list[str] | None = None
 
     def active_seats(self) -> int:
         """How many opponent rows (1..SEATS) are in play for the chosen setup/map size."""
@@ -621,8 +709,61 @@ class Options:
         named = {key: agents for key, _label, agents in OPPONENTS}.get(self.opponents)
         return named.split(",") if named else ["jack"] * SEATS
 
+    def crowded_plan(self, ratings: dict[str, float] | None = None) -> list[str]:
+        """The 6 opponent rows (Players 2..7, Civ VI seats 1..6) for Crowded 7/4P Pangaea."""
+        if (isinstance(self.crowded_seats, list)
+                and len(self.crowded_seats) == CROWDED_OPPONENTS):
+            plan = list(self.crowded_seats)
+        else:
+            plan = default_crowded_seats(ratings)
+        # Seat 6 (Player 7) is past `MANUAL_SEATS` (1..5), so it stays Civ VI's AI.
+        if plan[SEATS] not in FIRAXIS_CROWDED_DIFFICULTIES:
+            plan[SEATS] = FIRAXIS_PRINCE
+        if not any(seat in AGENTS for seat in plan[:SEATS]):
+            plan[0] = top_civvis_agents(1, ratings)[0]
+        return plan
+
+    def _crowded_flags(self) -> list[str]:
+        """Harness options after `--manual-lobby` for Crowded 7/4P Pangaea."""
+        flags: list[str] = [FRONT_LOBBY, QUICK_GAME]
+        if self.leader != QUICK_DEFAULTS["leader"]:
+            flags += ["--quick-leader", self.leader]
+        flags += ["--quick-difficulty", CROWDED_DIFFICULTY]
+        if self.speed != QUICK_DEFAULTS["speed"]:
+            flags += ["--quick-speed", self.speed]
+        flags += ["--quick-map", CROWDED_MAP,
+                  "--quick-map-size", CROWDED_MAP_SIZE,
+                  "--quick-players", str(CROWDED_PLAYERS)]
+        plan = self.crowded_plan()
+        seat_diffs = [
+            f"{row}={FIRAXIS_CROWDED_DIFFICULTIES[seat]}"
+            for row, seat in enumerate(plan, start=1)
+            if seat in FIRAXIS_CROWDED_DIFFICULTIES
+        ]
+        if seat_diffs:
+            flags += ["--quick-seat-difficulties", ",".join(seat_diffs)]
+        agents = [seat if seat in AGENTS else "jack" for seat in plan[:SEATS]]
+        if any(agent != "jack" for agent in agents):
+            flags += ["--agents", ",".join(agents)]
+        civvis = [row for row, seat in enumerate(plan[:SEATS], start=1) if seat in AGENTS]
+        if len(civvis) < SEATS:
+            flags += ["--front-seats", ",".join(str(row) for row in civvis)]
+        if self.wait == "cover":
+            flags.append("--no-see-through")
+        if self.sound in {key for key, _label in SOUNDS} and self.sound != SOUNDS[0][0]:
+            flags += ["--cover-sound", self.sound]
+        if self.fast:
+            flags += ["--fast-turns", "--fast-animations"]
+        if self.standard_mods:
+            flags.append(STANDARD_MODS_FLAG)
+        if self.bbs:
+            flags.append(BBS_FLAG)
+        return flags
+
     def flags(self) -> list[str]:
         """The harness options after `--manual-lobby`."""
+        if self.setup == CROWDED_SETUP:
+            return self._crowded_flags()
         flags: list[str] = [FRONT_LOBBY]
         if self.setup == SETUPS[0][0]:
             flags.append(QUICK_GAME)
@@ -706,6 +847,14 @@ class Options:
         if (isinstance(seats, list) and len(seats) == SEATS and all(s in known for s in seats)
                 and any(s != FIRAXIS for s in seats)):
             options.seats = list(seats)
+        crowded_seats = saved.get("crowded_seats")
+        crowded_ai = set(FIRAXIS_CROWDED_DIFFICULTIES)
+        crowded_known = set(SEAT_KEYS) | crowded_ai
+        if (isinstance(crowded_seats, list) and len(crowded_seats) == CROWDED_OPPONENTS
+                and all(s in crowded_known for s in crowded_seats[:SEATS])
+                and crowded_seats[SEATS] in crowded_ai
+                and any(s in AGENTS for s in crowded_seats[:SEATS])):
+            options.crowded_seats = list(crowded_seats)
         return options
 
     def save(self, path: Path) -> None:
@@ -2354,6 +2503,7 @@ class App:
         for key, label in SETUPS[2:]:
             choice("setup", key, label, into=self.setup_box)
         self.build_quick_setup(parent)
+        self.build_crowded_setup(parent)
         self.build_resume_setup(parent)
         heading("MODS")
         mods_row = tk.Frame(parent, bg=INK)
@@ -2364,10 +2514,12 @@ class App:
                                         font=self.fonts["small"], anchor="w", justify="left",
                                         wraplength=WIDTH - 64)
         self.mods_note_label.pack(fill="x", padx=(25, 0), pady=(1, 0))
-        heading("CIVVIS PLAYS AS")
+        self.opponents_section = tk.Frame(parent, bg=INK)
+        heading("CIVVIS PLAYS AS", self.opponents_section)
         for key, label, _agents in OPPONENTS:
-            choice("opponents", key, label)
-        self.build_seats(parent)
+            choice("opponents", key, label, into=self.opponents_section)
+        self.build_seats(self.opponents_section)
+        self.build_crowded_seats(parent)
         # What few players change, one click away: with it open the first
         # screen did not fit a 768-point display (CI's picture, 2026-12-03).
         self.more_open = False
@@ -2386,11 +2538,13 @@ class App:
         heading("SPEED", self.more)
         choice("fast", None, "Shorter waits: CIVVIS's turns run faster", into=self.more)
         self.paint_quick()
+        self.paint_crowded()
         self.paint_resume()
         self.paint_mods()
         self.paint_more()
         self.paint_marks()
         self.paint_seats()
+        self.paint_crowded_seats()
 
     def build_resume_setup(self, parent) -> None:
         """Guidance and recent Hot Seat saves shown under 'Resume a saved Hot Seat game'."""
@@ -2450,7 +2604,8 @@ class App:
         self.quick_frame = tk.Frame(parent, bg=INK)
         self.quick_pickers: dict[str, tuple] = {}
 
-        def make_picker(container, label: str, var_name: str, items, opener):
+        def make_picker(container, label: str, var_name: str, items, opener,
+                        registry: dict[str, tuple] | None = None):
             col = tk.Frame(container, bg=INK)
             tk.Label(col, text=label, bg=INK, fg=MUTED, font=self.fonts["small"],
                      anchor="w").pack(fill="x", pady=(0, 2))
@@ -2477,8 +2632,11 @@ class App:
                 widget.bind("<Enter>", enter)
                 widget.bind("<Leave>", leave)
                 widget.bind("<Button-1>", open_it)
-            self.quick_pickers[var_name] = (shown, dict(items))
+            target = self.quick_pickers if registry is None else registry
+            target[var_name] = (shown, dict(items))
             return col
+
+        self._make_picker = make_picker
 
         row1 = tk.Frame(self.quick_frame, bg=INK)
         row1.pack(fill="x", padx=(25, 0), pady=(2, 4))
@@ -2505,6 +2663,26 @@ class App:
                                          font=self.fonts["small"], anchor="w", justify="left",
                                          wraplength=WIDTH - 80)
         self.quick_note_label.pack(fill="x", padx=(25, 0), pady=(0, 2))
+
+    def build_crowded_setup(self, parent) -> None:
+        """Leader/Civ, Game speed, and summary shown under Crowded 7/4P Pangaea."""
+        tk = self.tk
+        self.crowded_frame = tk.Frame(parent, bg=INK)
+        self.crowded_pickers: dict[str, tuple] = {}
+        row = tk.Frame(self.crowded_frame, bg=INK)
+        row.pack(fill="x", padx=(25, 0), pady=(2, 4))
+        row.columnconfigure(0, weight=3, uniform="crowded1")
+        row.columnconfigure(1, weight=2, uniform="crowded1")
+        self._make_picker(row, "Leader / Civ", "leader", self.leader_options,
+                          self.open_leader_picker, self.crowded_pickers).grid(
+            row=0, column=0, sticky="ew", padx=(0, 5))
+        self._make_picker(row, "Game speed", "speed", GAME_SPEEDS,
+                          self.open_menu_picker, self.crowded_pickers).grid(
+            row=0, column=1, sticky="ew", padx=(5, 0))
+        self.crowded_note_label = tk.Label(self.crowded_frame, text="", bg=INK, fg=MUTED,
+                                           font=self.fonts["small"], anchor="w", justify="left",
+                                           wraplength=WIDTH - 80)
+        self.crowded_note_label.pack(fill="x", padx=(25, 0), pady=(0, 2))
 
     def select_quick(self, var_name: str, value: str) -> None:
         self.vars[var_name].set(value)
@@ -2677,6 +2855,25 @@ class App:
             self.quick_frame.pack_forget()
             self.fit()
 
+    def paint_crowded(self) -> None:
+        for var_name, (label_widget, names) in self.crowded_pickers.items():
+            value = self.vars[var_name].get()
+            label = names.get(value, value)
+            if var_name == "leader":
+                label = truncate_label(label, 28)
+            label_widget.configure(text=label)
+        self.crowded_note_label.configure(
+            text=crowded_note(self.options, self.leader_names, self.seat_ratings))
+        showing = bool(self.crowded_frame.winfo_manager())
+        want = self.vars["setup"].get() == CROWDED_SETUP
+        if want and not showing:
+            self.crowded_frame.pack(after=self.setup_box, anchor="w", fill="x")
+            self.fit()
+        elif not want and showing:
+            self.close_leader_picker()
+            self.crowded_frame.pack_forget()
+            self.fit()
+
     def toggle_more(self) -> None:
         self.more_open = not self.more_open
         self.paint_more()
@@ -2765,10 +2962,10 @@ class App:
         preset is chosen; `pack_forget` while not, or the frame keeps its
         height."""
         tk = self.tk
-        ratings = published_ratings(PUBLISHED_ELO)
-        self.seat_options = seat_choices({k: lane for k, (_h, lane) in AGENTS.items()},
-                                         {k: handle for k, (handle, _l) in AGENTS.items()},
-                                         ratings)
+        self.seat_ratings = published_ratings(PUBLISHED_ELO)
+        lanes = {k: lane for k, (_h, lane) in AGENTS.items()}
+        handles = {k: handle for k, (handle, _l) in AGENTS.items()}
+        self.seat_options = seat_choices(lanes, handles, self.seat_ratings)
         self.seat_frame = tk.Frame(parent, bg=INK)
         self.seat_labels = []
         for row in range(SEATS):
@@ -2787,6 +2984,66 @@ class App:
         tk.Label(self.seat_frame, text="Click a seat to change it. Rows past your map's player "
                  "count are left out.", anchor="w", bg=INK, fg=MUTED,
                  font=self.fonts["small"]).pack(anchor="w", padx=(25, 0), pady=(2, 0))
+
+    def build_crowded_seats(self, parent) -> None:
+        """The 6-opponent seat picker for Crowded 7/4P Pangaea (Players 2..7):
+        defaults to top 3 CIVVIS agents, 2 Firaxis Deity AIs, and 1 no-cheat Prince AI."""
+        tk = self.tk
+        lanes = {k: lane for k, (_h, lane) in AGENTS.items()}
+        handles = {k: handle for k, (handle, _l) in AGENTS.items()}
+        self.crowded_seat_options = crowded_seat_choices(
+            lanes, handles, self.seat_ratings, allow_civvis=True)
+        self.crowded_ai_seat_options = crowded_seat_choices(
+            lanes, handles, self.seat_ratings, allow_civvis=False)
+        self.crowded_seats_section = tk.Frame(parent, bg=INK)
+        header = tk.Frame(self.crowded_seats_section, bg=INK)
+        header.pack(fill="x", pady=(8, 2))
+        tk.Label(header, text="CROWDED 7/4P LINEUP (6 OPPONENTS)", bg=INK, fg=MUTED,
+                 font=self.fonts["small"], anchor="w").pack(side="left")
+        self.crowded_reset_btn = tk.Label(header, text="Reset defaults", bg=INK, fg=GOLD,
+                                          font=self.fonts["small"], cursor="hand2")
+        self.crowded_reset_btn.bind("<Button-1>", lambda _e: self.reset_crowded_seats())
+        self.crowded_seat_labels = []
+        for row in range(CROWDED_OPPONENTS):
+            line = tk.Frame(self.crowded_seats_section, bg=INK, cursor="hand2")
+            line.pack(anchor="w", pady=1, padx=(25, 0))
+            tk.Label(line, text=f"Player {row + 2}", width=9, anchor="w", bg=INK, fg=MUTED,
+                     font=self.fonts["small"]).pack(side="left")
+            shown = tk.Label(line, text="", anchor="w", bg=INK, fg=GOLD, font=self.fonts["body"])
+            shown.pack(side="left")
+            self.crowded_seat_labels.append(shown)
+            for widget in (line, shown):
+                widget.bind("<Button-1>", lambda e, row=row: self.step_crowded_seat(row, 1))
+                widget.bind("<Button-2>", lambda e, row=row: self.step_crowded_seat(row, -1))
+                widget.bind("<Button-3>", lambda e, row=row: self.step_crowded_seat(row, -1))
+        tk.Label(self.crowded_seats_section,
+                 text="Click a seat to change it (Player 7 stays Civ VI's AI; CIVVIS plays up to "
+                      "5 seats with no AI cheats).",
+                 anchor="w", bg=INK, fg=MUTED, font=self.fonts["small"],
+                 justify="left", wraplength=WIDTH - 80).pack(anchor="w", padx=(25, 0), pady=(2, 0))
+
+    def step_crowded_seat(self, row: int, by: int) -> None:
+        options = self.crowded_seat_options if row < SEATS else self.crowded_ai_seat_options
+        keys = [key for key, _label in options]
+        seats = list(self.options.crowded_plan(self.seat_ratings))
+        at = keys.index(seats[row]) if seats[row] in keys else 0
+        next_idx = (at + by) % len(keys)
+        seats[row] = keys[next_idx]
+        if row < SEATS and not any(seat in AGENTS for seat in seats[:SEATS]):
+            # Keep at least one active CIVVIS seat.
+            for step in range(2, len(keys) + 1):
+                candidate = keys[(at + step * by) % len(keys)]
+                if candidate in AGENTS:
+                    seats[row] = candidate
+                    break
+        self.options.crowded_seats = (
+            None if seats == default_crowded_seats(self.seat_ratings) else seats
+        )
+        self.chose()
+
+    def reset_crowded_seats(self) -> None:
+        self.options.crowded_seats = None
+        self.chose()
 
     def step_seat(self, row: int, by: int) -> None:
         keys = [key for key, _label in self.seat_options]
@@ -2843,6 +3100,42 @@ class App:
             self.seat_frame.pack_forget()
             self.fit()
 
+    def paint_crowded_seats(self) -> None:
+        want_crowded = self.vars["setup"].get() == CROWDED_SETUP
+        names = dict(self.crowded_seat_options)
+        names.update(dict(self.crowded_ai_seat_options))
+        plan = self.options.crowded_plan(self.seat_ratings)
+        for label, seat in zip(self.crowded_seat_labels, plan):
+            label.configure(
+                text=names.get(seat, seat),
+                fg=GOLD if seat in AGENTS else MUTED,
+            )
+        custom = self.options.crowded_seats is not None
+        reset_showing = bool(self.crowded_reset_btn.winfo_manager())
+        if custom and not reset_showing:
+            self.crowded_reset_btn.pack(side="right")
+        elif not custom and reset_showing:
+            self.crowded_reset_btn.pack_forget()
+        opponents_showing = bool(self.opponents_section.winfo_manager())
+        crowded_showing = bool(self.crowded_seats_section.winfo_manager())
+        changed = False
+        if want_crowded:
+            if opponents_showing:
+                self.opponents_section.pack_forget()
+                changed = True
+            if not crowded_showing:
+                self.crowded_seats_section.pack(before=self.more_toggle, fill="x")
+                changed = True
+        else:
+            if crowded_showing:
+                self.crowded_seats_section.pack_forget()
+                changed = True
+            if not opponents_showing:
+                self.opponents_section.pack(before=self.more_toggle, fill="x")
+                changed = True
+        if changed:
+            self.fit()
+
     def choice_holder(self, option: str, key: str):
         """The line of the choice `(option, key)`."""
         for mark, name, choice_key in self.marks:
@@ -2880,14 +3173,18 @@ class App:
                                map_size=self.vars["map_size"].get(),
                                standard_mods=bool(self.vars["standard_mods"].get()),
                                bbs=bool(self.vars["bbs"].get()),
-                               custom_install=self.options.custom_install)
+                               custom_install=self.options.custom_install,
+                               crowded_seats=(list(self.options.crowded_seats)
+                                              if self.options.crowded_seats is not None else None))
         self.session.options = self.options
         self.options.save(self.options_path)
         self.paint_marks()
         self.paint_quick()
+        self.paint_crowded()
         self.paint_resume()
         self.paint_mods()
         self.paint_seats()
+        self.paint_crowded_seats()
         self.paint_more()
 
     # ---- drawing
@@ -3358,11 +3655,37 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
         if "vanilla" not in app.mods_note_label.cget("text").lower():
             raise SystemExit("app smoke: disabling mods did not update the mods note")
         app.vars["standard_mods"].set(True)
+        app.vars["setup"].set(CROWDED_SETUP)
+        app.chose()
+        root.update()
+        if (not app.crowded_frame.winfo_ismapped()
+                or not app.crowded_seats_section.winfo_ismapped()
+                or app.quick_frame.winfo_ismapped()
+                or app.opponents_section.winfo_ismapped()):
+            raise SystemExit("app smoke: Crowded 7/4P Pangaea panels did not appear cleanly")
+        crowded_text = app.crowded_note_label.cget("text")
+        for expected in ("7 players", "Tiny (4P) Pangaea", "3 CIVVIS agents",
+                         "2 Firaxis Deity AIs", "1 no-cheat Prince AI"):
+            if expected not in crowded_text:
+                raise SystemExit(f"app smoke: Crowded note missing {expected!r}: {crowded_text!r}")
+        drawn.append("crowded-7-4p")
+        if shots:
+            pictures += shoot(root, shots / f"{len(drawn):02d}-crowded-7-4p.png")
+        app.step_crowded_seat(5, 1)
+        root.update()
+        if not app.crowded_reset_btn.winfo_ismapped():
+            raise SystemExit("app smoke: Reset defaults link did not appear after customizing crowded seat")
+        app.reset_crowded_seats()
+        root.update()
+        if app.crowded_reset_btn.winfo_ismapped():
+            raise SystemExit("app smoke: Reset defaults link stayed after resetting crowded seats")
         app.vars["setup"].set("mine")
         app.chose()
         root.update()
-        if app.quick_frame.winfo_ismapped():
-            raise SystemExit("app smoke: the quick game selectors stayed under 'mine'")
+        if app.quick_frame.winfo_ismapped() or app.crowded_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the quick/crowded selectors stayed under 'mine'")
+        if not app.opponents_section.winfo_ismapped() or app.crowded_seats_section.winfo_ismapped():
+            raise SystemExit("app smoke: normal opponents section did not return under 'mine'")
         app.vars["setup"].set("resume")
         app.chose()
         root.update()

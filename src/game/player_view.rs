@@ -2028,6 +2028,83 @@ impl Game {
         (science, culture)
     }
 
+    pub(super) fn begin_turn_rate_audit_enabled() -> bool {
+        public_rate_audit_enabled()
+    }
+
+    pub(super) fn cached_owner_city_science_culture_sums(&self, other: usize) -> (f64, f64) {
+        if self.cities.with_ids_for_owner(other, <[u32]>::is_empty) {
+            return (0.0, 0.0);
+        }
+        let has_entry = self.can_use_public_city_rates_cache()
+            && self
+                .query_memo
+                .public_city_rates
+                .borrow()
+                .entries
+                .get(other)
+                .is_some_and(Option::is_some);
+        if has_entry {
+            let fallout_active = self.sync_public_city_rates_tiles();
+            let gs = self.public_city_rates_global_stamp(fallout_active);
+            let mut ctx = VIEW_RATES_CTX.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+            ctx.populate(self, gs);
+            let (stamps, is_hit) = self.resolve_owner_rates_stamp(other, &ctx);
+            VIEW_RATES_CTX.with(|cell| {
+                *cell.borrow_mut() = ctx;
+            });
+            if is_hit {
+                let hit = {
+                    let cache = self.query_memo.public_city_rates.borrow();
+                    cache
+                        .entries
+                        .get(other)
+                        .and_then(Option::as_ref)
+                        .filter(|entry| entry.stamps.stamp == stamps.stamp)
+                        .map(|entry| {
+                            let (mut sci, mut cul) = (0.0, 0.0);
+                            for &(_, y) in &entry.city_yields {
+                                sci += y.science;
+                                cul += y.culture;
+                            }
+                            (sci, cul)
+                        })
+                };
+                if let Some(sums) = hit {
+                    if public_rate_audit_enabled() {
+                        let fresh = self.cities.with_ids_for_owner(other, |cids| {
+                            let (mut sci, mut cul) = (0.0, 0.0);
+                            for &cid in cids {
+                                let y = self.city_yields_uncached(cid);
+                                sci += y.science;
+                                cul += y.culture;
+                            }
+                            (sci, cul)
+                        });
+                        assert_eq!(
+                            (sums.0.to_bits(), sums.1.to_bits()),
+                            (fresh.0.to_bits(), fresh.1.to_bits()),
+                            "CIVVIS_PUBLIC_RATE_AUDIT alliance city sums mismatch on turn {} for owner {}",
+                            self.turn,
+                            other
+                        );
+                    }
+                    return sums;
+                }
+            }
+        }
+        let _memo = self.query_memo();
+        self.cities.with_ids_for_owner(other, |cids| {
+            let (mut sci, mut cul) = (0.0, 0.0);
+            for &cid in cids {
+                let y = self.city_yields(cid);
+                sci += y.science;
+                cul += y.culture;
+            }
+            (sci, cul)
+        })
+    }
+
     /// Domain-specific exploration priors, derived only from known terrain.
     ///
     /// Every decision view ends with this, and a seat builds up to three

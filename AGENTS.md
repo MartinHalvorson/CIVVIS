@@ -208,6 +208,13 @@ green; something simply asserts a fact that nothing verifies.
 
 - Keep tasks small and single-purpose. Split independent work into independent
   branches and PRs.
+- While you work, run the tests of the files you are changing with
+  `python3 tools/harness_share.py --only <files or directories>`. It builds
+  those tests and no others: one to three minutes and 4 to 6 GB, where the
+  whole harness is about ten minutes and one compiler process of 10.6 GB
+  (`docs/VERSION_CONTROL.md`, "Before marking the PR ready"). A machine that
+  cannot hold the whole build can hold this one, so a failing test need not
+  be found by a push.
 - Before a PR becomes ready, run the validation required by `CONTRIBUTING.md`
   and record the results in the PR. Bringing the branch up to the latest
   `origin/main` is `ship`'s step, not yours: it merges `main` and starts the

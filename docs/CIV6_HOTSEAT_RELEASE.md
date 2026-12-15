@@ -231,6 +231,18 @@ The question a player asks first, so the answer with its evidence:
    CIVVIS can hear it (one live try: two clicks, and the game started all the
    same). Simpler is to choose the other line before Play.
 
+   **Crowded 7/4P Pangaea**: choose **Crowded 7/4P Pangaea** under **THE GAME**
+   to launch a 7-player Hot Seat game on a Tiny (4-player) Pangaea map at
+   Online speed (leader and speed customizable in the menu). The default lineup
+   is you (Prince), the top 3 CIVVIS agents by published Elo (fair, with no AI
+   cheats), 2 Firaxis Deity AIs, and 1 no-cheat Prince AI; click any opponent
+   row in the lineup picker to customize seats or click **Reset defaults** to
+   restore the default mix. Under the hood the window passes `--quick-map
+   Pangaea.lua --quick-map-size MAPSIZE_TINY --quick-players 7
+   --quick-difficulty DIFFICULTY_PRINCE --quick-seat-difficulties ...` and the
+   front lobby raises `MapConfiguration.SetMaxMajorPlayers(7)` and the
+   participating player count before launching.
+
    **Your own map and leader**: the window's other choice, "I choose the map
    and my leader in Civ VI", and the only way in a download older than
    2026-12-04. Civilization VI opens its Hot Seat setup page by itself
