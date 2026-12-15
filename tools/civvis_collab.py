@@ -3219,6 +3219,11 @@ def finish_ship(
         timeout_seconds=live_timeout_seconds,
         poll_seconds=poll_seconds,
     )
+    # Merged is not published. When the publish is failing, the change that
+    # just merged will not be on civvis.ai until it is repaired, and the
+    # session most likely to go and look for it there is this one.
+    for line in site_not_publishing():
+        print(line)
     return 0
 
 
@@ -4513,14 +4518,29 @@ def red_on_main() -> List[str]:
 #: Three is over an hour of it: one failed run is often a runner, and two can
 #: be the same fault already repaired, with the repair's own run still to come.
 PUBLISH_WORKFLOW = "to-test-auto-30.yml"
-PUBLISH_FAILURES_TO_SAY = 3
+PUBLISH_FAILURES_TO_SAY = 2
 
 #: How many of its finished runs are read: twenty hours of them.
 PUBLISH_RUNS_READ = 40
 
 
+def publish_failed_at(run_id: Any) -> str:
+    """The step a failed publish stopped at, as its workflow names it, or ""."""
+    try:
+        status, listed = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{run_id}/jobs?per_page=50")
+        for job in ([] if status else (listed or {}).get("jobs") or []):
+            if job.get("conclusion") != "failure":
+                continue
+            for step in job.get("steps") or []:
+                if step.get("conclusion") == "failure" and str(step.get("name") or "").strip():
+                    return " ".join(str(step["name"]).split())
+    except Exception:  # the line is said without it
+        pass
+    return ""
+
+
 def site_not_publishing(now: Optional[dt.datetime] = None) -> List[str]:
-    """One line when civvis.ai has stopped publishing, and none otherwise.
+    """One line when civvis.ai's publish is failing, and none otherwise.
 
     ★ A SITE THAT STOPS PUBLISHING FAILS NOBODY'S PULL REQUEST. The publish
     runs on a schedule, against `main`, and its red run is on no page anybody
@@ -4533,12 +4553,26 @@ def site_not_publishing(now: Optional[dt.datetime] = None) -> List[str]:
 
     The runs that count are the finished ones that tried: a cancelled run
     says nothing (the next tick took its place). The newest of them all
-    having failed, `PUBLISH_FAILURES_TO_SAY` or more, is the fault; one
-    success among them is the end of it.
+    having failed is the fault; one success among them is the end of it.
+
+    ★ FROM THE FIRST FAILED RUN, AND WITH THE STEP IT FAILED AT. This waited
+    for three failures, which is an hour and a half of a half-hourly publish.
+    On 2026-12-15 a script error on `main` failed the publish's check of the
+    page from 09:20Z (#7780, mended by #7791 at 10:00Z): for those forty
+    minutes this said nothing, two sessions that happened to be watching the
+    run found it, and the change's own author was never told. Of the four
+    times the publish failed from 2026-12-07 to 2026-12-15, three were faults
+    that stood until somebody repaired them (3, 20 and 2 runs) and one was a
+    single run the next one followed green. So one failed run is said as what
+    it is, a run that failed and where, with the fact that the next may pass;
+    `PUBLISH_FAILURES_TO_SAY` in a row are said as a site that is not
+    publishing. Both name the step, because "Check the test lane plays" sends
+    its reader to the page's scripts and "Build the test lane" to the bundle,
+    and both give the command that prints the rest.
 
     Empty when all is well and empty when GitHub could not be asked, as
     `red_on_main` is: a word at the start of a task, never a reason to
-    refuse one.
+    refuse one. The step is asked for only when there is a failure to say.
     """
     try:
         status, listed = gh_api_optional(
@@ -4548,18 +4582,31 @@ def site_not_publishing(now: Optional[dt.datetime] = None) -> List[str]:
         runs = [] if status else (listed or {}).get("workflow_runs") or []
         tried = [run for run in runs if run.get("conclusion") in ("success", "failure")]
         failed = list(itertools.takewhile(lambda run: run.get("conclusion") == "failure", tried))
-        if len(failed) < PUBLISH_FAILURES_TO_SAY:
+        if not failed:
             return []
         began = dt.datetime.fromisoformat(str(failed[-1]["created_at"]).replace("Z", "+00:00"))
         minutes = int(((now or dt.datetime.now(dt.timezone.utc)) - began).total_seconds() // 60)
+        span = f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+        newest = failed[0]["id"]
+        step = publish_failed_at(newest)
+        why = f"`python3 tools/civvis_collab.py why --run {newest}` says what failed."
+        name = PUBLISH_WORKFLOW.removesuffix(".yml")
+        at = f' at "{step}"' if step else ""
+        if len(failed) < PUBLISH_FAILURES_TO_SAY:
+            return [
+                f"note: civvis.ai's newest publish failed{at} "
+                f"(run {newest} of {name}, begun {began:%Y-%m-%d %H:%MZ}, {span} ago), so nothing "
+                "merged since the publish before it is on the site yet. One failed run can be "
+                f"followed by a green one; {PUBLISH_FAILURES_TO_SAY} in a row are said here as a site "
+                f"that is not publishing. {why}"
+            ]
         # With no success in what was read, it began before the oldest run seen.
         every = "all" if len(failed) < len(tried) else "at least"
-        span = f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
         return [
             f"note: civvis.ai is not publishing: {every} {len(failed)} runs of "
-            f"{PUBLISH_WORKFLOW.removesuffix('.yml')} since {began:%Y-%m-%d %H:%MZ} failed "
-            f"({span}), so nothing merged since then is on the site. "
-            f"`python3 tools/civvis_collab.py why --run {failed[0]['id']}` says what failed. "
+            f"{name} since {began:%Y-%m-%d %H:%MZ} failed "
+            f"({span}){', the newest' + at if at else ''}, so nothing merged since then "
+            f"is on the site. {why} "
             "If no pull request repairs it (open, or merged within the hour: the runs "
             "that began before a repair still fail), that repair is worth a task of its own."
         ]

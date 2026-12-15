@@ -5984,6 +5984,47 @@ class SiteNearBudgetTests(unittest.TestCase):
         self.assertIn("if [ $(( bundle_bytes * 100 )) -ge $(( budget * 97 )) ]; then", script)
 
 
+class ShipSaysAFailingPublishTests(unittest.TestCase):
+    """Merged is not published: `ship` ends with the same line `start` does."""
+
+    def finish(self, note, deleted=0):
+        printed = io.StringIO()
+        with patch.object(collab, "run", return_value=mock.Mock(returncode=deleted)), \
+                patch.object(collab, "fetch_main"), \
+                patch.object(collab, "wait_for_local_live_build", return_value=False) as waited, \
+                patch.object(collab, "site_not_publishing", return_value=note) as asked, \
+                contextlib.redirect_stdout(printed):
+            code = collab.finish_ship(Path("/nowhere"), number=7791, branch="agent/x/y/z",
+                                      merged_sha="d640610d2c", live_url="https://example.invalid/",
+                                      live_timeout_seconds=0, poll_seconds=1)
+        return code, printed.getvalue().splitlines(), asked, waited
+
+    def test_a_site_that_publishes_adds_nothing_to_a_merge(self):
+        code, lines, asked, _ = self.finish([])
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, ["PR #7791 squash-merged as d640610"])
+        asked.assert_called_once_with()
+
+    def test_a_failing_publish_is_the_last_thing_a_merge_says(self):
+        note = 'note: civvis.ai is not publishing: all 2 runs of to-test-auto-30 since 2026-12-15 09:20Z failed'
+        code, lines, _, waited = self.finish([note], deleted=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, ["PR #7791 squash-merged as d640610",
+                                 "remote branch was already deleted or could not be deleted", note])
+        # After the wait for a local spectator, so nothing is printed below it.
+        waited.assert_called_once()
+
+    def test_it_is_asked_after_the_merge_is_settled_and_never_refuses_one(self):
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def finish_ship("):source.index("\n_MERGE_", source.index("def finish_ship("))]
+        self.assertLess(body.index("wait_for_local_live_build("), body.index("for line in site_not_publishing():"))
+        self.assertTrue(body.rstrip().endswith("return 0"))
+        # What GitHub answers cannot turn a merge into a failure: the notice
+        # itself returns nothing when it cannot be asked.
+        with patch.object(collab, "gh_api_optional", side_effect=OSError("no gh")):
+            self.assertEqual(collab.site_not_publishing(), [])
+
+
 class SiteNotPublishingTests(unittest.TestCase):
     """`start` says when civvis.ai has stopped publishing."""
 
@@ -5997,18 +6038,26 @@ class SiteNotPublishingTests(unittest.TestCase):
                  "created_at": f"{at - dt.timedelta(minutes=30 * index):%Y-%m-%dT%H:%M:%SZ}"}
                 for index, conclusion in enumerate(conclusions)]
 
-    def ask(self, answer, now=None):
+    #: What GitHub says of a failed run's jobs: the publish job stopped at one step.
+    STOPPED = (0, {"jobs": [
+        {"name": "gate", "conclusion": "success", "steps": [{"name": "Is a scheduled deploy worth it?", "conclusion": "success"}]},
+        {"name": "publish", "conclusion": "failure", "steps": [
+            {"name": "Build the test lane", "conclusion": "success"},
+            {"name": "Check the test lane plays", "conclusion": "failure"},
+            {"name": "Deploy to Cloudflare Pages", "conclusion": "skipped"}]}]})
+
+    def ask(self, answer, now=None, jobs=STOPPED):
         asked = []
 
         def api(path):
             asked.append(path)
-            return answer
+            return jobs if "/jobs?" in path else answer
 
         with patch.object(collab, "gh_api_optional", side_effect=api):
             return collab.site_not_publishing(now or self.NOW), asked
 
-    def said(self, *conclusions, **how):
-        lines, _ = self.ask((0, {"workflow_runs": self.runs(*conclusions, **how)}))
+    def said(self, *conclusions, jobs=STOPPED, **how):
+        lines, _ = self.ask((0, {"workflow_runs": self.runs(*conclusions, **how)}), jobs=jobs)
         return lines
 
     def test_a_site_that_publishes_says_nothing_and_is_asked_once(self):
@@ -6021,22 +6070,78 @@ class SiteNotPublishingTests(unittest.TestCase):
         self.assertIn(f"per_page={collab.PUBLISH_RUNS_READ}", path)
         self.assertGreaterEqual(collab.PUBLISH_RUNS_READ, 30)
 
-    def test_three_failures_in_a_row_are_said_with_when_it_began_and_how_to_read_why(self):
+    def test_failures_in_a_row_are_said_with_when_it_began_where_it_stopped_and_how_to_read_why(self):
         (line,) = self.said("failure", "failure", "failure", "success", "failure")
         self.assertEqual(
             line,
             "note: civvis.ai is not publishing: all 3 runs of to-test-auto-30 since "
-            "2026-12-14 19:41Z failed (2 h 3 min), so nothing merged since then is on the site. "
+            '2026-12-14 19:41Z failed (2 h 3 min), the newest at "Check the test lane plays", '
+            "so nothing merged since then is on the site. "
             "`python3 tools/civvis_collab.py why --run 900` says what failed. "
             "If no pull request repairs it (open, or merged within the hour: the runs "
             "that began before a repair still fail), that repair is worth a task of its own.")
 
-    def test_one_or_two_failures_are_not_yet_a_fault(self):
-        self.assertEqual(collab.PUBLISH_FAILURES_TO_SAY, 3)
-        self.assertEqual(self.said("failure", "success", "success"), [])
-        self.assertEqual(self.said("failure", "failure", "success", "failure", "failure", "failure"), [])
-        self.assertEqual(self.said("failure", "failure"), [])
+    def test_two_in_a_row_are_a_site_that_is_not_publishing(self):
+        self.assertEqual(collab.PUBLISH_FAILURES_TO_SAY, 2)
+        (line,) = self.said("failure", "failure", "success", "failure", "failure", "failure")
+        self.assertIn("note: civvis.ai is not publishing: all 2 runs of to-test-auto-30 since "
+                      '2026-12-14 20:11Z failed (1 h 33 min), the newest at "Check the test lane plays"', line)
+        (line,) = self.said("failure", "failure")
+        self.assertIn("at least 2 runs of to-test-auto-30 since", line)
+
+    def test_one_failed_run_is_said_as_one_failed_run(self):
+        (line,) = self.said("failure", "success", "success")
+        self.assertEqual(
+            line,
+            'note: civvis.ai\'s newest publish failed at "Check the test lane plays" '
+            "(run 900 of to-test-auto-30, begun 2026-12-14 20:41Z, 1 h 3 min ago), so nothing "
+            "merged since the publish before it is on the site yet. One failed run can be "
+            "followed by a green one; 2 in a row are said here as a site that is not publishing. "
+            "`python3 tools/civvis_collab.py why --run 900` says what failed.")
+        # It is not called a fault, and nobody is sent to repair it yet.
+        self.assertNotIn("is not publishing:", line)
+        self.assertNotIn("worth a task", line)
         self.assertEqual(self.said(), [])
+
+    def test_the_step_is_asked_for_only_when_there_is_a_failure_to_say(self):
+        _, asked = self.ask((0, {"workflow_runs": self.runs("success", "failure", "failure")}))
+        self.assertEqual(len(asked), 1)
+        _, asked = self.ask((0, {"workflow_runs": self.runs("cancelled", "failure", "failure", "success")}))
+        self.assertEqual(len(asked), 2)
+        # Of the newest run that failed, which is the one `why` is pointed at.
+        self.assertIn("/actions/runs/899/jobs?", asked[1])
+
+    def test_the_step_is_the_first_failed_step_of_the_job_that_failed(self):
+        jobs = (0, {"jobs": [
+            {"conclusion": "success", "steps": [{"name": "never this", "conclusion": "failure"}]},
+            {"conclusion": "failure", "steps": [
+                {"name": "Fetch what the two lanes read", "conclusion": "success"},
+                {"name": "  Build the\n  test lane ", "conclusion": "failure"},
+                {"name": "Post Run actions/checkout@v4", "conclusion": "failure"}]},
+            {"conclusion": "failure", "steps": [{"name": "nor this", "conclusion": "failure"}]}]})
+        (line,) = self.said("failure", "success", jobs=jobs)
+        self.assertIn('newest publish failed at "Build the test lane" (run 900', line)
+
+    def test_without_the_step_the_line_is_said_all_the_same(self):
+        unanswered = ((1, None), (0, None), (0, {}), (0, {"jobs": []}), (0, {"jobs": "no"}), (0, []),
+                      (0, {"jobs": [{"conclusion": "failure"}]}),
+                      (0, {"jobs": [{"conclusion": "failure", "steps": [{"name": "", "conclusion": "failure"}]}]}),
+                      (0, {"jobs": [{"conclusion": "failure", "steps": [{"name": "Deploy", "conclusion": "success"}]}]}))
+        for jobs in unanswered:
+            with self.subTest(jobs=jobs):
+                (line,) = self.said("failure", "success", jobs=jobs)
+                self.assertIn("note: civvis.ai's newest publish failed (run 900 of to-test-auto-30, begun", line)
+                (line,) = self.said("failure", "failure", "failure", "success", jobs=jobs)
+                self.assertIn("failed (2 h 3 min), so nothing merged since then is on the site.", line)
+
+        def api(path):
+            if "/jobs?" in path:
+                raise OSError("no gh")
+            return 0, {"workflow_runs": self.runs("failure", "failure", "success")}
+
+        with patch.object(collab, "gh_api_optional", side_effect=api):
+            (line,) = collab.site_not_publishing(self.NOW)
+        self.assertIn("all 2 runs of to-test-auto-30 since 2026-12-14 20:11Z failed (1 h 33 min), so nothing", line)
 
     def test_one_success_is_the_end_of_it(self):
         self.assertEqual(self.said("success", *["failure"] * 19), [])
@@ -6047,8 +6152,10 @@ class SiteNotPublishingTests(unittest.TestCase):
                             "success")
         self.assertIn("all 3 runs of to-test-auto-30 since 2026-12-14 18:11Z failed (3 h 33 min)", line)
         self.assertIn("why --run 899`", line)          # The newest that failed, not the cancelled one.
-        self.assertEqual(self.said("cancelled", "failure", "failure", "cancelled", "success"), [])
-        self.assertEqual(self.said("timed_out", "failure", "failure", None, "success"), [])
+        (line,) = self.said("cancelled", "failure", "cancelled", "success", "failure")
+        self.assertIn("newest publish failed", line)
+        self.assertIn("(run 899 of to-test-auto-30, begun 2026-12-14 20:11Z, 1 h 33 min ago)", line)
+        self.assertEqual(self.said("timed_out", "cancelled", None, "success", "failure", "failure"), [])
 
     def test_with_no_success_in_sight_it_does_not_claim_to_know_the_first(self):
         (line,) = self.said(*["failure"] * 5)
@@ -6077,6 +6184,29 @@ class SiteNotPublishingTests(unittest.TestCase):
         (line,) = self.ask((0, {"workflow_runs": early}),
                            dt.datetime(2026, 12, 14, 11, 2, tzinfo=dt.timezone.utc))[0]
         self.assertIn("all 3 runs of to-test-auto-30 since 2026-12-14 09:24Z failed (1 h 37 min)", line)
+
+    def test_the_day_it_was_made_to_speak_sooner_for(self):
+        """2026-12-15: a script error on `main` failed the publish's check of
+        the page in the run begun 09:20Z and in the one begun 09:43Z; the
+        repair merged at 10:00Z. Waiting for three, this said nothing at all."""
+        def listed(*runs):
+            return (0, {"workflow_runs": [
+                {"id": ident, "status": "completed", "conclusion": conclusion, "created_at": created}
+                for ident, conclusion, created in runs]})
+
+        first = (49506630142, "failure", "2026-12-15T09:20:38Z")
+        green = (49500566016, "success", "2026-12-15T08:45:39Z")
+        # 09:36Z, the first failed run a minute old as a finished one.
+        (line,), asked = self.ask(listed(first, green), dt.datetime(2026, 12, 15, 9, 36, tzinfo=dt.timezone.utc))
+        self.assertIn('note: civvis.ai\'s newest publish failed at "Check the test lane plays" '
+                      "(run 49506630142 of to-test-auto-30, begun 2026-12-15 09:20Z, 15 min ago)", line)
+        self.assertIn("/actions/runs/49506630142/jobs?", asked[1])
+        # 10:01Z, the second finished: a site that is not publishing, forty minutes in.
+        second = (49510751937, "failure", "2026-12-15T09:43:39Z")
+        (line,), _ = self.ask(listed(second, first, green), dt.datetime(2026, 12, 15, 10, 1, tzinfo=dt.timezone.utc))
+        self.assertIn("note: civvis.ai is not publishing: all 2 runs of to-test-auto-30 since "
+                      '2026-12-15 09:20Z failed (40 min), the newest at "Check the test lane plays"', line)
+        self.assertIn("why --run 49510751937`", line)
 
     def test_a_question_github_does_not_answer_is_silence(self):
         for answer in ((1, None), (0, None), (0, {}), (0, {"workflow_runs": []}), (0, []), (0, "no"),
