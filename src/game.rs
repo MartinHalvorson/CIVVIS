@@ -9180,6 +9180,16 @@ pub struct HostMirror {
     /// sent). Set by the seat each spy pass; native games have no host
     /// targets, so it changes nothing there.
     pub spy_targets_read_the_host: bool,
+    /// The seats whose World Congress ballots the live host moves onto the
+    /// side the other cast votes carry before the session resolves
+    /// (`CivvisWcJoinCast` / `DvJoinCast` in `CivvisControlAgent.lua`, armed
+    /// live since 2026-12-05). Live, the rivals vote before our seat and the
+    /// host reads their selections off `GetReview`; a native game resolves
+    /// the session itself, so the self-play harness names the seats our
+    /// strategies play and [`Game::join_the_cast`] does the same move at
+    /// resolution. Empty everywhere else: nothing changes. Not carried in a
+    /// save.
+    pub congress_host_joiners: BTreeSet<usize>,
     /// Sites a HOST ruleset forbids for a reason CIVVIS's own rules cannot see.
     ///
     /// ★★★★ Empty in an ordinary game, and load-bearing when CIVVIS is driving a
@@ -10579,6 +10589,7 @@ impl From<GameSer> for Game {
                 exploration_replans_need_a_sighting: false,
                 heist_reads_the_host_menu: false,
                 spy_targets_read_the_host: false,
+                congress_host_joiners: BTreeSet::new(),
                 // Not carried in a save: host refusals are rebuilt from the run's event
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
@@ -11402,6 +11413,7 @@ impl Game {
                 exploration_replans_need_a_sighting: false,
                 heist_reads_the_host_menu: false,
                 spy_targets_read_the_host: false,
+                congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
