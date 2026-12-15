@@ -14040,6 +14040,22 @@ impl Game {
         result
     }
 
+    #[cold]
+    #[inline(never)]
+    fn populate_player_fast(&self, pid: usize, epoch: u64) {
+        let mut slots = self.query_memo.player_fast.borrow_mut();
+        if slots.len() <= pid {
+            slots.resize(pid + 1, None);
+        }
+        if let Some(entry) = slots[pid].as_mut() {
+            if Arc::ptr_eq(&entry.rules, &self.rules) {
+                self.refresh_player_fast_entry(pid, epoch, entry);
+                return;
+            }
+        }
+        slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+    }
+
     #[inline]
     fn with_player_fast<R>(
         &self,
@@ -14055,20 +14071,9 @@ impl Game {
                 }
             }
         }
-        let mut slots = self.query_memo.player_fast.borrow_mut();
-        if slots.len() <= pid {
-            slots.resize(pid + 1, None);
-        }
-        if let Some(entry) = slots[pid].as_mut() {
-            if Arc::ptr_eq(&entry.rules, &self.rules) {
-                self.refresh_player_fast_entry(pid, epoch, entry);
-                return Some(read(entry));
-            }
-        }
-        let fresh = self.build_player_fast_entry(pid, epoch);
-        let result = read(&fresh);
-        slots[pid] = Some(fresh);
-        Some(result)
+        self.populate_player_fast(pid, epoch);
+        let slots = self.query_memo.player_fast.borrow();
+        slots.get(pid)?.as_ref().map(read)
     }
 
     #[inline]
@@ -15828,17 +15833,18 @@ impl Game {
 
     pub fn military_power(&self, pid: usize) -> f64 {
         let mut represented = 0.0;
-        for u in self.units.values() {
-            if u.owner != pid {
-                continue;
+        let by_owner = self.units.by_owner_arc();
+        if let Some(uids) = by_owner.get(pid) {
+            for &uid in uids {
+                let u = &self.units[&uid];
+                let base = self.rules.units[u.kind].strength;
+                let bonus = if u.formation == 0 {
+                    0.0
+                } else {
+                    self.unit_formation_bonus(u)
+                };
+                represented += (base + bonus) * u.hp as f64 / 100.0;
             }
-            let base = self.rules.units[u.kind].strength;
-            let bonus = if u.formation == 0 {
-                0.0
-            } else {
-                self.unit_formation_bonus(u)
-            };
-            represented += (base + bonus) * u.hp as f64 / 100.0;
         }
         self.observed_military_power
             .get(&pid)
@@ -15853,20 +15859,21 @@ impl Game {
     /// Use our complete unit roster when sizing a land campaign instead.
     pub fn land_military_power(&self, pid: usize) -> f64 {
         let mut total = 0.0;
-        for unit in self.units.values() {
-            if unit.owner != pid {
-                continue;
+        let by_owner = self.units.by_owner_arc();
+        if let Some(uids) = by_owner.get(pid) {
+            for &uid in uids {
+                let unit = &self.units[&uid];
+                let spec = &self.rules.units[unit.kind];
+                if matches!(spec.domain.as_deref(), Some("sea" | "air")) {
+                    continue;
+                }
+                let bonus = if unit.formation == 0 {
+                    0.0
+                } else {
+                    self.unit_formation_bonus(unit)
+                };
+                total += (spec.strength + bonus) * unit.hp as f64 / 100.0;
             }
-            let spec = &self.rules.units[unit.kind];
-            if matches!(spec.domain.as_deref(), Some("sea" | "air")) {
-                continue;
-            }
-            let bonus = if unit.formation == 0 {
-                0.0
-            } else {
-                self.unit_formation_bonus(unit)
-            };
-            total += (spec.strength + bonus) * unit.hp as f64 / 100.0;
         }
         total
     }
