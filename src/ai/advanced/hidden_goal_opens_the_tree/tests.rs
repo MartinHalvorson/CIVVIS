@@ -116,6 +116,60 @@ fn hidden_goal_opens_the_future_tree_is_opt_in() {
 }
 
 #[test]
+fn diplomatic_match_point_opens_hidden_seasteads_on_the_host_tree() {
+    let (mut g, _, mut plan) = seat(&[]);
+    plan.strategy = GrandStrategy::Recovery;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplo_match_point_beelines_the_points();
+    g.players[0].dvp = 19;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "simulated tree");
+    show(&mut g, &[]);
+    assert_eq!(
+        step(&ai, &g, "seasteads"),
+        Some((
+            "advanced_ballistics".into(),
+            "nuclear_fusion".into(),
+            HiddenGoalOpening::Gateway,
+            5
+        ))
+    );
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("advanced_ballistics")
+    );
+
+    // Follow the host's reveals, including the real goal as soon as it opens.
+    for (tech, opens) in [("predictive_systems", true), ("seasteads", false)] {
+        let (mut g, _, _) = seat(&[]);
+        g.players[0].dvp = 16;
+        show(&mut g, &[(tech, &["nanotechnology"])]);
+        assert_eq!(step(&ai, &g, "seasteads").is_some(), opens);
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(g.players[0].research.as_deref(), Some(tech));
+    }
+}
+
+#[test]
+fn hidden_seasteads_needs_a_live_diplomatic_beeline() {
+    let (mut g, science, _) = seat(&[]);
+    show(&mut g, &[]);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    g.players[0].dvp = 19;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "off");
+    assert_eq!(step(&science, &g, "seasteads"), None, "Science goal");
+    ai.enable_diplo_match_point_beelines_the_points();
+    g.players[0].dvp = 15;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "too soon");
+    g.players[0].dvp = 19;
+    g.victory_conditions.diplomatic = false;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "victory disabled");
+    g.victory_conditions.diplomatic = true;
+    ai.lane_lost = true;
+    assert_eq!(step(&ai, &g, "seasteads"), None, "lost lane");
+}
+
+#[test]
 fn the_gateways_are_the_last_fixed_column() {
     let g = Game::new(2, 24, 16, 21, 250, 0);
     let mut gateways: Vec<String> = AdvancedAi::future_tree_gateways(&g)
