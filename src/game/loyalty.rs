@@ -273,6 +273,12 @@ impl Game {
         let mut foreign_pressure = 0.0;
         let mut pressure_by_civ: BTreeMap<usize, f64> = BTreeMap::new();
         for source in self.cities.values() {
+            if Some(source.id) != own {
+                let owner = &self.players[source.owner];
+                if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+                    continue;
+                }
+            }
             let distance = self.wdist_capped(source.pos, cpos, 9);
             if distance > 9 {
                 continue;
@@ -341,8 +347,12 @@ impl Game {
         // modified. For example, Citizens in a Capital city exert an
         // additional 1 pressure." Every per-citizen modifier stacks onto
         // that base before the distance falloff is applied to the total.
-        let mut pressure_per_citizen = self.citizen_age_factor(source.owner)
-            + self.city_active_project_effect(source, "citizen_loyalty_pressure");
+        let project_pressure = if matches!(source.queue.first(), Some(Item::Project { .. })) {
+            self.city_active_project_effect(source, "citizen_loyalty_pressure")
+        } else {
+            0.0
+        };
+        let mut pressure_per_citizen = self.citizen_age_factor(source.owner) + project_pressure;
         let is_palace = if !self.observed_city_palaces.is_empty() {
             self.observed_city_palaces
                 .get(&source.id)
@@ -377,12 +387,13 @@ impl Game {
         let has_policy_effects = !player.policies.is_empty()
             || !player.attached_modifiers.is_empty()
             || trace_policy_reads;
-        let no_gov_loyalty = self
-            .cities
-            .values()
-            .filter(|source| source.owner == pid && !source.buildings.is_empty())
-            .map(|source| self.city_building_effect(source, names.no_governor_loyalty))
-            .sum::<f64>();
+        let no_gov_loyalty = self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .map(|cid| &self.cities[cid])
+                .filter(|source| !source.buildings.is_empty())
+                .map(|source| self.city_building_effect(source, names.no_governor_loyalty))
+                .sum::<f64>()
+        });
         let victor = if !player.governor_roster.is_empty() {
             self.established_governor_city(pid, names.victor)
                 .map(|victor_city| {
@@ -411,29 +422,31 @@ impl Game {
         let mut wonder_protectors = Vec::new();
         let mut regional_wonders = Vec::new();
         if self.cities.player_has_any_wonder(pid) {
-            for source in self
-                .cities
-                .values()
-                .filter(|source| source.owner == pid && !source.wonders.is_empty())
-            {
-                for (wonder, position) in &source.wonders {
-                    let spec = &self.rules.wonders[wonder];
-                    if !spec.effects.is_empty() {
-                        if let Some(range) =
-                            spec.effects.get_name(names.regional_full_loyalty_range)
-                        {
-                            wonder_protectors.push((*position, range as i32));
+            self.cities.with_ids_for_owner(pid, |cids| {
+                for cid in cids {
+                    let source = &self.cities[cid];
+                    if source.wonders.is_empty() {
+                        continue;
+                    }
+                    for (wonder, position) in &source.wonders {
+                        let spec = &self.rules.wonders[wonder];
+                        if !spec.effects.is_empty() {
+                            if let Some(range) =
+                                spec.effects.get_name(names.regional_full_loyalty_range)
+                            {
+                                wonder_protectors.push((*position, range as i32));
+                            }
+                        }
+                        if spec.regional_loyalty > 0.0 && spec.regional_range > 0 {
+                            regional_wonders.push((
+                                source.pos,
+                                spec.regional_range,
+                                spec.regional_loyalty,
+                            ));
                         }
                     }
-                    if spec.regional_loyalty > 0.0 && spec.regional_range > 0 {
-                        regional_wonders.push((
-                            source.pos,
-                            spec.regional_range,
-                            spec.regional_loyalty,
-                        ));
-                    }
                 }
-            }
+            });
         }
         let preslav = (!player.is_minor || !player.alliances.is_empty())
             && self.grants_city_state_unique_bonus(pid, "Preslav");
@@ -584,7 +597,12 @@ impl Game {
                 .iter()
                 .filter(|uid| {
                     let u = &self.units[uid];
-                    u.owner == pid && self.rules.units[u.kind].class == "military"
+                    u.owner == pid
+                        && tf_table
+                            .unit_is_military
+                            .get(u.kind.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
                 })
                 .map(|uid| self.units[uid].formation)
                 .max()
@@ -756,11 +774,7 @@ impl Game {
                 0
             };
             if mission_count > 0 {
-                let per_mission = self.rules.improvements[mission_name]
-                    .effects
-                    .get("foreign_continent_city_loyalty")
-                    .copied()
-                    .unwrap_or(0.0);
+                let per_mission = tf_table.mission_foreign_continent_loyalty;
                 for _ in 0..mission_count {
                     delta += per_mission;
                 }
@@ -1099,7 +1113,12 @@ impl Game {
                 .iter()
                 .filter(|uid| {
                     let u = &self.units[uid];
-                    u.owner == pid && self.rules.units[u.kind].class == "military"
+                    u.owner == pid
+                        && tf_table
+                            .unit_is_military
+                            .get(u.kind.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
                 })
                 .map(|uid| self.units[uid].formation)
                 .max()
@@ -1197,11 +1216,7 @@ impl Game {
                 0
             };
             if mission_count > 0 {
-                let per_mission = self.rules.improvements[mission_name]
-                    .effects
-                    .get("foreign_continent_city_loyalty")
-                    .copied()
-                    .unwrap_or(0.0);
+                let per_mission = tf_table.mission_foreign_continent_loyalty;
                 for _ in 0..mission_count {
                     delta += per_mission;
                 }
