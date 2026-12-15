@@ -36,8 +36,9 @@
 //!
 //! ## What the gene does
 //!
-//! Only on a seat whose assigned victory target is Score, from standard turn
-//! [`SCORE_SLOT_START_STANDARD`] (60 at Online). Off, an exact no-op.
+//! From standard turn [`SCORE_SLOT_START_STANDARD`] (60 at Online), a Score
+//! seat or a peaceful Domination seat in a duel decided by capitals or
+//! points. Off, an exact no-op.
 //!
 //! Every turn, each city of [`SCORE_SLOT_MIN_POP`] citizens or more, neither
 //! threatened nor attacked lately, with no specialty district in its queue,
@@ -105,6 +106,34 @@ impl AdvancedAi {
             && self.victory_target == Some(VictoryTarget::Score)
     }
 
+    /// A Domination seat can also build its economy until it mobilizes.
+    /// The assignment and the war planner keep control of the campaign.
+    fn can_fill_slots(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
+        if self.score_fills_its_slots() {
+            return true;
+        }
+        let rules = &g.victory_conditions;
+        self.score_seat_fills_its_district_slots
+            && self.victory_target == Some(VictoryTarget::Domination)
+            && rules.domination
+            && rules.score
+            && !(rules.religious || rules.diplomatic || rules.science || rules.culture)
+            && plan.strategy != GrandStrategy::Recovery
+            && !plan.rush
+            && self.forced_target_player.is_none()
+            && self.war_plan.as_ref().is_none_or(|war| war.phase == WarPhase::Research)
+            && super::duel_lead_keeps_the_offensive::two_major_world(g, pid)
+            && g.players.iter().any(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && !rival.is_minor
+                    && !rival.is_barbarian
+                    && !rival.is_free_city
+                    && !g.same_team(pid, rival.id)
+                    && !g.is_at_war(pid, rival.id)
+            })
+    }
+
     /// Whether `item` is a specialty district of one of the claim's families.
     fn score_slot_district(g: &Game, item: &Item) -> bool {
         matches!(item, Item::District { district, .. }
@@ -120,13 +149,15 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.score_fills_its_slots() || g.turn < g.standard_duration(SCORE_SLOT_START_STANDARD)
+        if !self.can_fill_slots(g, pid, plan) || g.turn < g.standard_duration(SCORE_SLOT_START_STANDARD)
         {
             return None;
         }
         let city = g.cities.get(&cid)?;
+        let duel = self.victory_target == Some(VictoryTarget::Domination);
         if city.owner != pid
             || city.pop < SCORE_SLOT_MIN_POP
+            || (duel && !city.queue.is_empty())
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= SCORE_SLOT_ATTACK_MEMORY)
@@ -138,8 +169,19 @@ impl AdvancedAi {
             return None;
         }
         let budget = g.standard_duration(SCORE_SLOT_MAX_STANDARD) as f64;
+        let _memo = g.query_memo();
+        if duel {
+            // The next military unlock matters more than the district discount.
+            if let Some(item) =
+                BasicAi::first_district_item_with_budget(g, pid, cid, "campus", budget)
+            {
+                let cost = g.item_cost_for_city(pid, cid, &item);
+                return Some((item, cost));
+            }
+        }
         let offers: Vec<(Item, f64)> = SCORE_SLOT_FAMILIES
             .iter()
+            .filter(|family| !duel || **family != "campus")
             .filter_map(|family| {
                 let item = BasicAi::first_district_item_with_budget(g, pid, cid, family, budget)?;
                 let cost = g.item_cost_for_city(pid, cid, &item);
@@ -183,7 +225,7 @@ impl AdvancedAi {
     /// in time and a queue that may wait puts that district at its head.
     /// Exact no-op with the gene off.
     pub(super) fn claim_score_slots(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.score_fills_its_slots() {
+        if !self.can_fill_slots(g, pid, plan) {
             return;
         }
         for cid in g.player_city_ids(pid) {
