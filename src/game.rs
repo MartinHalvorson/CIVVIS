@@ -2720,10 +2720,10 @@ impl QueryCache {
         let mut rival = self.rival_yields.borrow_mut();
         rival
             .yields
-            .retain(|cid, _| cities.get(cid).is_some_and(|c| c.owner != next));
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
         rival
             .plans
-            .retain(|cid, _| cities.get(cid).is_some_and(|c| c.owner != next));
+            .retain(|cid, _| cities.owner_of(*cid).is_some_and(|owner| owner != next));
         rival.luxuries.remove(&next);
         let mut own = self.own_yields.borrow_mut();
         if self.keeps_own_yields.get() && self.own_yields_stamp.get() == ending_own_stamp {
@@ -2914,41 +2914,90 @@ impl Drop for PolicyMemoReusableGuard<'_> {
     }
 }
 
+#[derive(Default)]
+struct QueryMemoSpares {
+    yields: crate::fast_map::FastMap<u32, Yields>,
+    appeal: crate::fast_map::FastMap<Pos, i32>,
+    tile_yields: crate::fast_map::FastMap<Pos, Yields>,
+    district_yields: crate::fast_map::FastMap<(Name, Pos), Yields>,
+    traversal: crate::fast_map::FastMap<u32, Option<TraversalClass>>,
+    movement: crate::fast_map::FastMap<u32, MovementProfile>,
+    amenities: crate::fast_map::FastMap<u32, i64>,
+    housing: crate::fast_map::FastMap<u32, HousingSources>,
+    unit_territory_access: TerritoryAccessByClass,
+    lux_alloc: crate::fast_map::FastMap<usize, BTreeMap<u32, i64>>,
+    lux_names: crate::fast_map::FastMap<usize, BTreeSet<Name>>,
+    suzerain: crate::fast_map::FastMap<usize, Option<usize>>,
+    regional: crate::fast_map::FastMap<u32, (Yields, f64)>,
+    tree_effects: crate::fast_map::FastMap<(usize, u32), f64>,
+}
+
+thread_local! {
+    static QUERY_MEMO_SPARES: std::cell::RefCell<QueryMemoSpares> =
+        std::cell::RefCell::new(QueryMemoSpares::default());
+}
+
+const QUERY_MEMO_SPARE_MAX_CAP: usize = 2048;
+
+#[inline]
+fn recycle_query_map<K, V>(
+    slot: &mut Option<crate::fast_map::FastMap<K, V>>,
+    spare: &mut crate::fast_map::FastMap<K, V>,
+) {
+    if let Some(mut map) = slot.take() {
+        let cap = map.capacity();
+        if cap > 0 && cap <= QUERY_MEMO_SPARE_MAX_CAP {
+            map.clear();
+            *spare = map;
+        }
+    }
+}
+
 impl Drop for QueryMemo<'_> {
     fn drop(&mut self) {
         if self.outermost {
-            *self.game.query_memo.yields.borrow_mut() = None;
-            self.game.query_memo.alternate_production.set(None);
-            *self.game.query_memo.appeal.borrow_mut() = None;
-            *self.game.query_memo.tile_yields.borrow_mut() = None;
-            *self.game.query_memo.district_yields.borrow_mut() = None;
-            *self.game.query_memo.traversal.borrow_mut() = None;
-            *self.game.query_memo.air_patrols.borrow_mut() = None;
-            *self.game.query_memo.passage_improvements.borrow_mut() = None;
-            *self.game.query_memo.movement.borrow_mut() = None;
-            *self.game.query_memo.builder_candidates.borrow_mut() = None;
-            *self.game.query_memo.amenities.borrow_mut() = None;
-            *self.game.query_memo.housing.borrow_mut() = None;
-            *self.game.query_memo.purchase_price.borrow_mut() = None;
-            *self.game.query_memo.worked_backlog.borrow_mut() = None;
-            *self.game.query_memo.production_backlog.borrow_mut() = None;
-            *self.game.query_memo.unit_territory_access.borrow_mut() = None;
-            *self.game.query_memo.lux_alloc.borrow_mut() = None;
-            *self.game.query_memo.lux_names.borrow_mut() = None;
-            *self.game.query_memo.housed_works.borrow_mut() = None;
-            *self.game.query_memo.housed_pieces.borrow_mut() = None;
-            *self.game.query_memo.suzerain.borrow_mut() = None;
-            self.game.query_memo.city_state_names.set(None);
-            *self.game.query_memo.gw_slots.borrow_mut() = None;
-            *self.game.query_memo.gw_housing.borrow_mut() = None;
-            *self.game.query_memo.regional.borrow_mut() = None;
-            *self.game.query_memo.powered.borrow_mut() = None;
-            *self.game.query_memo.national_parks.borrow_mut() = None;
-            *self.game.query_memo.regional_slots.borrow_mut() = None;
-            *self.game.query_memo.wonder_effects.borrow_mut() = None;
-            *self.game.query_memo.tourism.borrow_mut() = None;
-            *self.game.query_memo.tree_effects.borrow_mut() = None;
-            *self.game.query_memo.domestic_tourists.borrow_mut() = None;
+            let q = &self.game.query_memo;
+            QUERY_MEMO_SPARES.with(|cell| {
+                let mut spares = cell.borrow_mut();
+                recycle_query_map(&mut q.yields.borrow_mut(), &mut spares.yields);
+                recycle_query_map(&mut q.appeal.borrow_mut(), &mut spares.appeal);
+                recycle_query_map(&mut q.tile_yields.borrow_mut(), &mut spares.tile_yields);
+                recycle_query_map(
+                    &mut q.district_yields.borrow_mut(),
+                    &mut spares.district_yields,
+                );
+                recycle_query_map(&mut q.traversal.borrow_mut(), &mut spares.traversal);
+                recycle_query_map(&mut q.movement.borrow_mut(), &mut spares.movement);
+                recycle_query_map(&mut q.amenities.borrow_mut(), &mut spares.amenities);
+                recycle_query_map(&mut q.housing.borrow_mut(), &mut spares.housing);
+                recycle_query_map(
+                    &mut q.unit_territory_access.borrow_mut(),
+                    &mut spares.unit_territory_access,
+                );
+                recycle_query_map(&mut q.lux_alloc.borrow_mut(), &mut spares.lux_alloc);
+                recycle_query_map(&mut q.lux_names.borrow_mut(), &mut spares.lux_names);
+                recycle_query_map(&mut q.suzerain.borrow_mut(), &mut spares.suzerain);
+                recycle_query_map(&mut q.regional.borrow_mut(), &mut spares.regional);
+                recycle_query_map(&mut q.tree_effects.borrow_mut(), &mut spares.tree_effects);
+            });
+            q.alternate_production.set(None);
+            *q.air_patrols.borrow_mut() = None;
+            *q.passage_improvements.borrow_mut() = None;
+            *q.builder_candidates.borrow_mut() = None;
+            *q.purchase_price.borrow_mut() = None;
+            *q.worked_backlog.borrow_mut() = None;
+            *q.production_backlog.borrow_mut() = None;
+            *q.housed_works.borrow_mut() = None;
+            *q.housed_pieces.borrow_mut() = None;
+            q.city_state_names.set(None);
+            *q.gw_slots.borrow_mut() = None;
+            *q.gw_housing.borrow_mut() = None;
+            *q.powered.borrow_mut() = None;
+            *q.national_parks.borrow_mut() = None;
+            *q.regional_slots.borrow_mut() = None;
+            *q.wonder_effects.borrow_mut() = None;
+            *q.tourism.borrow_mut() = None;
+            *q.domestic_tourists.borrow_mut() = None;
         }
     }
 }
@@ -14694,22 +14743,22 @@ impl Game {
         pid: usize,
         f: impl Fn(&crate::rules::BuildingSpec) -> f64,
     ) -> f64 {
-        let mut total = 0.0;
-        for c in self.cities.values() {
-            if c.owner != pid {
-                continue;
-            }
-            for building in &c.buildings {
-                let value = f(&self.rules.buildings[building]);
-                if value != 0.0
-                    && !c.pillaged_buildings.contains(building)
-                    && self.building_district_is_active(c, building)
-                {
-                    total += value;
+        self.cities.with_ids_for_owner(pid, |cids| {
+            let mut total = 0.0;
+            for &cid in cids {
+                let c = &self.cities[&cid];
+                for building in &c.buildings {
+                    let value = f(&self.rules.buildings[building]);
+                    if value != 0.0
+                        && !c.pillaged_buildings.contains(building)
+                        && self.building_district_is_active(c, building)
+                    {
+                        total += value;
+                    }
                 }
             }
-        }
-        total
+            total
+        })
     }
 
     fn city_building_effect(&self, city: &City, effect: impl crate::effect_map::EffectKey) -> f64 {
