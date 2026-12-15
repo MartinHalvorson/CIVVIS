@@ -163,7 +163,7 @@ impl MovementTables {
     }
 
     #[inline]
-    pub(super) fn is_water(&self, tile: &Tile) -> bool {
+    pub(crate) fn is_water(&self, tile: &Tile) -> bool {
         (self
             .terrain_flags
             .get(tile.terrain.id() as usize)
@@ -174,7 +174,18 @@ impl MovementTables {
     }
 
     #[inline]
-    fn move_cost(&self, rules: &crate::rules::Rules, t: &Tile) -> f64 {
+    pub(crate) fn is_unknown(&self, tile: &Tile) -> bool {
+        (self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0)
+            & MOV_T_UNKNOWN)
+            != 0
+    }
+
+    #[inline]
+    pub(crate) fn move_cost(&self, rules: &crate::rules::Rules, t: &Tile) -> f64 {
         let tid = t.terrain.id() as usize;
         let mut c = if tid < self.terrain_move_cost.len() {
             self.terrain_move_cost[tid]
@@ -549,6 +560,34 @@ impl Game {
                 Some("air") => None,
                 domain => Some(self.traversal_class_for(unit, domain == Some("sea"))),
             }
+        })
+    }
+
+    /// Precomputed movement/traversal rule tables for this game's ruleset.
+    #[inline]
+    pub(crate) fn movement_tables(&self) -> &MovementTables {
+        movement_tables(&self.rules)
+    }
+
+    /// City id standing on `index` in `self.map.tiles`, if any.
+    #[inline]
+    pub(crate) fn city_id_at_index(&self, index: usize) -> Option<u32> {
+        self.city_by_pos.get_index(index)
+    }
+
+    /// Indexed equivalent of [`Self::class_can_enter`] for floods that already
+    /// hold `(index, tile)` in `self.map.tiles` and `tables`.
+    #[inline]
+    pub(crate) fn class_can_enter_index(
+        &self,
+        tables: &MovementTables,
+        class: TraversalClass,
+        index: usize,
+        tile: &Tile,
+    ) -> bool {
+        let city_slots = self.city_by_pos.slots().as_slice();
+        tables.class_can_traverse_with_city(Some(self), class, tile, || {
+            pos_map::CityIndex::names_a_city(city_slots.get(index))
         })
     }
 
