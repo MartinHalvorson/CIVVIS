@@ -103,6 +103,63 @@ fn chooser_crosses_the_window_only_for_the_enabled_science_chain() {
 }
 
 #[test]
+fn an_adaptive_science_plan_recovers_its_missing_rocketry_route() {
+    let (mut g, mut ai, mut plan) = board();
+    g.turn = 150;
+    plan.assessed_turn = g.turn;
+    ai.victory_target = None;
+    g.victory_conditions.diplomatic = false;
+    g.victory_conditions.religious = false;
+    let window = BasicAi::era_window_techs(&g, 0);
+    assert!(window.iter().all(|t| !ai.tech_leads_to(&g, t, "rocketry")));
+    ai.advanced_research(&mut g, 0, &plan);
+    assert!(window.contains(&Name::new(g.players[0].research.as_deref().unwrap())));
+
+    g.players[0].research = None;
+    ai.enable_science_chain_crosses_window();
+    let mut unhurried = window.clone();
+    ai.admit_science_chain_steps(&g, 0, Some("rocketry"), Some("rocketry"), &mut unhurried);
+    assert_eq!(unhurried, window);
+    g.record_contact(0, 1);
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".to_string());
+    ai.advanced_research(&mut g, 0, &plan);
+    let step = g.players[0].research.as_deref().unwrap();
+    assert!(g.available_techs(0).contains(&Name::new(step)));
+    assert!(ai.tech_leads_to(&g, step, "rocketry"));
+    assert_eq!(ai.victory_target, None);
+}
+
+#[test]
+fn adaptive_admission_keeps_the_selected_goal_and_usable_window() {
+    let (mut g, mut ai, _) = board();
+    ai.enable_science_chain_crosses_window();
+    ai.victory_target = None;
+    g.record_contact(0, 1);
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".to_string());
+    let initial = BasicAi::era_window_techs(&g, 0);
+    for (diplomatic, religious, selected) in [
+        (true, false, "rocketry"),
+        (false, true, "rocketry"),
+        (false, false, "machinery"),
+    ] {
+        g.victory_conditions.diplomatic = diplomatic;
+        g.victory_conditions.religious = religious;
+        let mut candidates = initial.clone();
+        ai.admit_science_chain_steps(&g, 0, Some("rocketry"), Some(selected), &mut candidates);
+        assert_eq!(candidates, initial);
+    }
+    let mut candidates = initial;
+    candidates.push(crate::name!("flight"));
+    let in_window = candidates.clone();
+    ai.admit_science_chain_steps(&g, 0, Some("rocketry"), Some("rocketry"), &mut candidates);
+    assert_eq!(candidates, in_window);
+}
+
+#[test]
 fn admission_keeps_legal_steps_unique_and_excludes_unrelated_branches() {
     let (g, mut ai, _) = board();
     ai.enable_science_chain_crosses_window();

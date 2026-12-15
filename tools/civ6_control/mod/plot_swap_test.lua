@@ -56,6 +56,24 @@ CityManager = {
 }
 assert(pcall(assert(loadfile(here .. "/CivvisControlAgent.lua"))))
 local apply = assert(rawget(_G, "CivvisApplyOrder"))
+local offered = assert(CivvisTiles.offeredSwaps)
+Map.GetPlotByIndex = function(index)
+    if index == 2 then return nil end
+    return {
+        GetX = function() return index % 8 end,
+        GetY = function() return math.floor(index / 8) end,
+    }
+end
+local list = offered(cities[9], 0, 6)
+assert(#list == 2 and list[1][1] == 1 and list[1][2] == 5)
+assert(list[2][1] == 3 and list[2][2] == 8)
+assert(offered(cities[9], 1, 6) == nil and offered(cities[9], 0, 7) == nil)
+for _, failure in ipairs({ "absent", "targets" }) do
+    fail = failure
+    assert(#offered(cities[9], nil, 1) == 0)
+end
+fail = nil
+assert(requests == 0)
 local function swap(verb)
     return apply(player, 0, { kind = "swap_plot", subject = "9", verb = verb or "FROM=5",
         x = "11", y = "7" }, 33)
@@ -81,6 +99,7 @@ local function expectRefusal(reason)
 end
 targets = { 41 }; expectRefusal("plot_swap_not_offered")
 targets = nil; expectRefusal("plot_swap_not_offered")
+assert(#offered(cities[9], 0, 1) == 0)
 targets = { 67 }
 fail = "absent"; expectRefusal("plot_swap_not_offered")
 fail = "targets"; expectRefusal("plot_swap_targets_unavailable")
