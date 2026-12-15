@@ -539,6 +539,72 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(out["afterStaleLean"], {"fitCalls": 1, "settling": 1, "timers": [12000]})
         self.assertEqual(out["afterStaleFull"], {"fitCalls": 2, "settling": 1, "timers": [12000, 4000]})
 
+    def test_wave16_row_level_hud_patching_skips_unchanged_rows_and_reuses_template(self):
+        standings = source("app_standings.js")
+        fast_block = standings[standings.index("let hudPatchTemplate = null;"):]
+        script = (
+            "let templateCreates = 0, fullPatches = 0;\n"
+            "const parsedStrings = [], patchedTargets = [], cssWrites = [];\n"
+            "const makeEl = (tag, id) => ({\n"
+            "  nodeName: tag, id, classList: { toggle() {} },\n"
+            "  style: { bag: {}, getPropertyValue(k) { return this.bag[k] || ''; }, setProperty(k, v) { this.bag[k] = v; cssWrites.push([k, v]); } },\n"
+            "});\n"
+            "const plate = makeEl('SECTION', 'plate');\n"
+            "const rows = [0, 1, 2, 3].map(i => makeEl('DIV', 'row' + i));\n"
+            "const ribbon = { ...makeEl('DIV', 'ribbon'), children: rows };\n"
+            "const hud = { id: 'hud', querySelector: s => s === 'section.victory-turn' ? plate : s === '.diplomacy-ribbon' ? ribbon : null };\n"
+            "let lastTemplateHtml = '';\n"
+            "const document = {\n"
+            "  createElement(tag) {\n"
+            "    if (tag !== 'template') throw new Error('unexpected tag ' + tag);\n"
+            "    templateCreates++;\n"
+            "    const tpl = { content: { firstElementChild: null, childElementCount: 0 } };\n"
+            "    Object.defineProperty(tpl, 'innerHTML', {\n"
+            "      get() { return lastTemplateHtml; },\n"
+            "      set(v) {\n"
+            "        lastTemplateHtml = v;\n"
+            "        if (!v) { tpl.content = { firstElementChild: null, childElementCount: 0 }; return; }\n"
+            "        parsedStrings.push(v);\n"
+            "        const isMulti = v.includes('CITY_ROW');\n"
+            "        const tagName = v.startsWith('<section') ? 'SECTION' : 'DIV';\n"
+            "        tpl.content = { firstElementChild: { nodeName: tagName, html: v }, childElementCount: isMulti ? 2 : 1, html: v };\n"
+            "      }\n"
+            "    });\n"
+            "    return tpl;\n"
+            "  }\n"
+            "};\n"
+            "function patchHudAttributes(live) { patchedTargets.push('attr:' + live.id); }\n"
+            "function patchHudChildren(live) { if (live === hud) fullPatches++; else patchedTargets.push('child:' + live.id); }\n"
+            + function("app.js", "setCssProp") + "\n"
+            + fast_block + "\n"
+            + function("app.js", "patchHudMarkup") + "\n"
+            # Turn 1: cold cache -> full fallback parse + caches parts + clears template.
+            "pendingHudParts = { root: hud, turnPlate: '<section>T1</section>', rowStrings: ['<div>A1</div>', '<div>B1</div>', '<div>C1</div>', '<div>D1</div>'], rows: 4, windowed: false };\n"
+            "patchHudMarkup(hud, 'FULL_1');\n"
+            "const after1 = { templateCreates, fullPatches, parsed: parsedStrings.splice(0), cleared: lastTemplateHtml === '', pendingCleared: pendingHudParts === null };\n"
+            # Turn 2: only turnPlate + row 1 changed -> parses ONLY those 2 fragments, skips rows 0/2/3!
+            "pendingHudParts = { root: hud, turnPlate: '<section>T2</section>', rowStrings: ['<div>A1</div>', '<div>B2</div>', '<div>C1</div>', '<div>D1</div>'], rows: 4, windowed: false };\n"
+            "patchHudMarkup(hud, 'FULL_2');\n"
+            "const after2 = { templateCreates, fullPatches, parsed: parsedStrings.splice(0), patched: patchedTargets.splice(0), cleared: lastTemplateHtml === '' };\n"
+            # Turn 3: city list opens on row 1 (2 elements) -> safely falls back to full patch.
+            "pendingHudParts = { root: hud, turnPlate: '<section>T2</section>', rowStrings: ['<div>A1</div>', '<div>B2</div>CITY_ROW', '<div>C1</div>', '<div>D1</div>'], rows: 5, windowed: false };\n"
+            "patchHudMarkup(hud, 'FULL_3');\n"
+            "const after3 = { templateCreates, fullPatches, parsed: parsedStrings.splice(0), cleared: lastTemplateHtml === '' };\n"
+            "console.log(JSON.stringify({after1, after2, after3}));\n"
+        )
+        out = node(script)
+        self.assertEqual(out["after1"], {"templateCreates": 1, "fullPatches": 1, "parsed": ["FULL_1"], "cleared": True, "pendingCleared": True})
+        self.assertEqual(out["after2"], {
+            "templateCreates": 1, "fullPatches": 1,
+            "parsed": ["<section>T2</section>", "<div>B2</div>"],
+            "patched": ["attr:plate", "child:plate", "attr:row1", "child:row1"],
+            "cleared": True,
+        })
+        self.assertEqual(out["after3"]["templateCreates"], 1)
+        self.assertEqual(out["after3"]["fullPatches"], 2)
+        self.assertEqual(out["after3"]["parsed"], ["<div>B2</div>CITY_ROW", "FULL_3"])
+        self.assertTrue(out["after3"]["cleared"])
+
 
 if __name__ == "__main__":
     unittest.main()
