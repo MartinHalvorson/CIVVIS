@@ -857,8 +857,18 @@ by itself as well: it fails a lane with any file over 25 MiB, in words that
 say so, and the run carries a warning from 80% of it. On 2026-12-15 the
 engine was 17.9 MB, 68% of the wall, and at that pace reaches it between
 12-22 and 12-25. Before then the engine is served another way (only its
-compressed copy uploaded, which is 3.8 MB of brotli) or stops growing at this
-pace. The note beside the number in `publish.sh` has the measurements, where
+compressed copies uploaded) or stops growing at this pace.
+
+The first half of the other way is in place. Beside the engine a lane carries
+`civvis.wasm.br` (3.8 MB that day), which every browser is already sent, and
+`civvis.wasm.gz` (5.9 MB), which `_worker.js` sends to whatever reads gzip
+and not brotli. A deployment that held those two and not the engine itself
+would answer every request for the engine: the Worker falls back to the gzip
+copy, said to be gzip, when the file is not there (`worker_test.py`, "the
+engine is served from whatever the deployment holds of it"). No lane is
+published that way yet.
+
+The note beside the number in `publish.sh` has the measurements, where
 weight is known to be, and why the count itself (bytes on disk, not the 4.8 MB
 a visitor is sent) is still the question to settle.
 `tools/test_bundle_budget.py` holds every place that states the number to the
