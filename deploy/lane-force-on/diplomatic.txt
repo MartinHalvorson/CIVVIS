@@ -1,0 +1,35 @@
+# Added to the native host's resolved treatments for the assigned Diplomatic lane
+# (`--victory diplomatic`, hotseat Diplomatic seats). Read by `tools/lane_force.py`.
+#
+# Evidence (2026-12-15, strictly out-of-sample calibrated 6p Continents, Immortal & Deity):
+# - 256-game OOS confirmation (seeds 7501001..7501064 & 7601001..7601064):
+#   - `diplomat-budgets-the-congress` alone: 51/256 (19.9%) -> 187/256 (73.0%),
+#     +139/-3 (+53.12 pp, p < 1e-35), elim 2 -> 1.
+#   - Paired with the Statue of Liberty finisher stack below:
+#     51/256 (19.9%) -> 199/256 (77.7%), +151/-3 (+57.81 pp, p < 1e-40);
+#     Immortal 40/128 (31.2%) -> 113/128 (88.3%), Deity 11/128 (8.6%) -> 86/128 (67.2%).
+# - 128-game held-out unseen verification (seeds 7801001..7801064):
+#   - 30/128 (23.4%) -> 107/128 (83.6%), +80/-3 (+60.16 pp);
+#     Immortal 25/64 (39.1%) -> 59/64 (92.2%, wMed 202 -> 179),
+#     Deity 5/64 (7.8%) -> 48/64 (75.0%, wMed 192 -> 170).
+
+# World Congress Favor budgeting, world_leader priority, and self-vote gambit.
+diplomat-budgets-the-congress
+favor-bought-before-congress
+
+# Early civic tempo via locally-held three-city Monuments.
+adaptive-and-diplomat-monuments
+
+# Statue of Liberty finisher chain (+4 DVP stepping over the Congress wall).
+diplo-seat-statue-harbor
+diplo-seat-statue-civic-first
+diplo-seat-statue-is-the-finisher
+diplo-wonder-takes-skyscrapers
+diplo-wonder-takes-the-chops
+statue-claim-counts-to-twenty
+
+# Coordinated World Congress anti-religion voting.
+world-religion-condemns-the-faith-2
+
+# Native replans keep the first diplomatic request, deal, or trade route.
+asks-go-once-a-turn
