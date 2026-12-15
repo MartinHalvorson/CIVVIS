@@ -19,6 +19,9 @@ use crate::shared_sort::SharedSort;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
 
+#[path = "policies/observed_routes.rs"]
+mod observed_routes;
+
 #[cfg(test)]
 #[path = "policies/rationalism_tests.rs"]
 mod rationalism_tests;
@@ -1723,6 +1726,7 @@ impl AdvancedAi {
                 }
             }
         }
+        self.compare_route_income(g, pid);
         for (current, card) in solvency_kept {
             think!(self.journal(), Policies, Decision,
                    "Keeping {} while income is not positive", plain(&current);
