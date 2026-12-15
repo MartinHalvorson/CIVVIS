@@ -1,0 +1,104 @@
+# Experiment, not for merge (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"). One runner.
+#
+# #7739 changes `tools/harness_share.py`, which builds the gate's two shares
+# of the unit tests, and changes nothing that makes its own gate compile
+# Rust. So its next version is run here first, as the gate would run it:
+#
+# 1. a share, built and run by the job's own steps, with the job's settings;
+# 2. the step only a push to `main` runs, one commit in sixteen, which no
+#    pull request has ever shown: `cargo nextest` after the share, which
+#    should find the share's build fresh and run its tests, not build again;
+# 3. the tests of one file (`--only`), as a job would get them and as a
+#    machine that is not a gate runner would.
+name: exp-share-tool-on-a-runner
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-share-tool-on-a-runner.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-share-tool-on-a-runner-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+      RUSTFLAGS: --cap-lints allow
+      TOOL_COMMIT: 428d353c0290e45bf5b2a7ad1de00f7f0a6eaf77
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - uses: taiki-e/install-action@nextest
+      - name: Take the tool and its tests from the pull request that changes them
+        run: |
+          git fetch --no-tags --depth=1 origin "$TOOL_COMMIT"
+          git show "$TOOL_COMMIT:tools/harness_share.py" > "$RUNNER_TEMP/harness_share.py"
+          git show "$TOOL_COMMIT:tools/test_harness_share.py" > "$RUNNER_TEMP/test_harness_share.py"
+          cp "$RUNNER_TEMP/harness_share.py" tools/harness_share.py
+          cp "$RUNNER_TEMP/test_harness_share.py" tools/test_harness_share.py
+          git status --porcelain
+      - name: The tool's own tests, on this runner
+        run: |
+          set +e
+          python3 -B -m unittest discover -s tools -p test_harness_share.py > "$RUNNER_TEMP/unit.log" 2>&1
+          echo "exit $?"
+          tail -n 4 "$RUNNER_TEMP/unit.log"
+          grep -E -A 12 '^(FAIL|ERROR):' "$RUNNER_TEMP/unit.log" | head -n 80
+      - name: A share, as the gate's job runs it
+        run: |
+          set +e
+          python3 tools/harness_share.py 2/2 -- cargo test --profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/share.log" 2>&1
+          echo "SHARE exit $?"
+          grep -E '^share 2 of 2|Finished|^test result:|building into|::(error|warning)::' "$RUNNER_TEMP/share.log"
+          grep -E '^test .* \.\.\. FAILED' "$RUNNER_TEMP/share.log" | head -n 20
+          echo "tree: $(git status --porcelain | tr '\n' ' ')"
+      - name: The sampled step after it
+        run: |
+          set +e
+          began=$(date +%s)
+          cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/nextest.log" 2>&1
+          echo "NEXTEST exit $? in $(( $(date +%s) - began )) s"
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/nextest.log" > "$RUNNER_TEMP/nextest.txt"
+          echo "compiles of the crate: $(grep -c 'Compiling civvis' "$RUNNER_TEMP/nextest.txt")"
+          grep -E 'Finished|Starting|Summary|tests run' "$RUNNER_TEMP/nextest.txt" | head -n 8
+          grep -E '^\s+(FAIL|TIMEOUT|SIGABRT)' "$RUNNER_TEMP/nextest.txt" | head -n 20
+      - name: One file's tests, as a job would get them
+        run: |
+          set +e
+          python3 tools/harness_share.py --only src/rules/tests.rs > "$RUNNER_TEMP/only-job.log" 2>&1
+          echo "ONLY (on a gate runner) exit $?"
+          grep -E '^only |Finished|^test result:|building into' "$RUNNER_TEMP/only-job.log"
+          ls -d target/harness-share 2>/dev/null || echo "no target/harness-share, as it should be here"
+      - name: One file's tests, as somebody's own machine would get them
+        run: |
+          set +e
+          env -u GITHUB_ACTIONS -u RUSTFLAGS -u CARGO_PROFILE_CI_LTO \
+            python3 tools/harness_share.py --only src/game/victory_conditions.rs src/rules -- \
+            cargo test --profile ci --locked --lib -- --skip nothing_is_named_this > "$RUNNER_TEMP/only-own.log" 2>&1
+          echo "ONLY (as on one's own machine) exit $?"
+          grep -E '^only |Finished|^test result:|building into' "$RUNNER_TEMP/only-own.log"
+          du -sh target/harness-share
+          echo "tree: $(git status --porcelain | tr '\n' ' ')"
+      - name: And a plain cargo test afterwards does not take any of those for its own
+        run: |
+          set +e
+          began=$(date +%s)
+          env -u RUSTFLAGS cargo test --profile ci --locked --lib --no-run > "$RUNNER_TEMP/plain.log" 2>&1 &
+          builder=$!
+          sleep 45
+          if kill -0 "$builder" 2>/dev/null; then
+            echo "PLAIN: still building after 45 s, so it was building the harness for itself (stopped here: the whole build is not this experiment's)"
+            kill "$builder"
+          else
+            echo "PLAIN: finished within 45 s"
+            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/plain.log" | grep -E 'Compiling civvis|Finished' | head -n 4
+          fi
