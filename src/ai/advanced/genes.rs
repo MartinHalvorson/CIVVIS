@@ -5486,6 +5486,17 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `amphibious-siege-train-3`: strict superset of v2 that plans ocean-scale
+    // crossings (up to 28 water tiles, 18-tile muster, 40-turn patience), finds
+    // beachheads on the target's landmass for inland overseas capitals, embarks
+    // from owned coastal border tiles, and counts Corps/Army escorts by
+    // formation strength. See `advanced/amphibious_siege_train_3.rs`.
+    Gene { tag: "amphibious-siege-train-3", field: "amphibious_siege_train_3", kind: Kind::OptIn, enable: AdvancedAi::enable_amphibious_siege_train_3, disable: AdvancedAi::disable_amphibious_siege_train_3 },
+    // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
+    // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
+    // Holy Site discipline for adaptive seats. See
+    // `advanced/adaptive_and_diplomat_monuments.rs`.
+    Gene { tag: "adaptive-and-diplomat-monuments", field: "adaptive_and_diplomat_monuments", kind: Kind::OptIn, enable: AdvancedAi::enable_adaptive_and_diplomat_monuments, disable: AdvancedAi::disable_adaptive_and_diplomat_monuments },
     // `army-edge-raids-the-neighbour` (operator 2026-12-08: "our civvis
     // strategies should be more aggressive ... actively scout out and disrupt
     // our neighbors to slow their progress"). In the 90 six-player T11/T12
@@ -5661,6 +5672,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // `diplomat-budgets-the-congress`: evaluates `world_leader` first for
+    // Diplomatic seats, uses the 1-vote `B:self` gambit when outvoted as DVP
+    // leader, vetoes rival match points, and splits remaining Favor evenly
+    // across the session's other resolutions. See
+    // `advanced/diplomat_budgets_the_congress.rs`.
+    Gene { tag: "diplomat-budgets-the-congress", field: "diplomat_budgets_the_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomat_budgets_the_congress, disable: AdvancedAi::disable_diplomat_budgets_the_congress },
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
     // See `advanced/diplo_wonder_takes_skyscrapers.rs`.
@@ -7105,6 +7122,12 @@ pub const GENES: &[Gene] = &[
     // see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
     Gene { tag: "outgrown-hold-lets-the-first-campus-through", field: "outgrown_hold_lets_the_first_campus_through", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_hold_lets_the_first_campus_through, disable: AdvancedAi::disable_outgrown_hold_lets_the_first_campus_through },
     // ---- append: p-r ------------------------------------------------
+    // `royal-society-feeds-the-launch`: claims the Government Plaza chain
+    // through Royal Society for Science-committed seats, reserves Builder
+    // `ContributeProject` for Space Race launches and Laser Stations, and
+    // supplies the Spaceport with Builders. See
+    // `advanced/royal_society_feeds_the_launch.rs`.
+    Gene { tag: "royal-society-feeds-the-launch", field: "royal_society_feeds_the_launch", kind: Kind::OptIn, enable: AdvancedAi::enable_royal_society_feeds_the_launch, disable: AdvancedAi::disable_royal_society_feeds_the_launch },
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
     // worked backlog's Builder in the same frame, a median 5.5 turns (up to 19)

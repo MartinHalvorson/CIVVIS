@@ -455,51 +455,44 @@ impl AdvancedAi {
         let origin = g.units[&uid].pos;
         let class = g.unit_traversal(uid)?;
         let explored = &g.players[pid].explored;
-        let tile_count = g.map.tiles.len();
-        let mut explored_bits = crate::world::TileBits::with_capacity(tile_count);
-        let mut explored_on_map = 0usize;
-        for &pos in explored {
-            if let Some(idx) = g.map.tiles.index_of(pos) {
-                if !explored_bits.contains(idx) {
-                    explored_bits.insert(idx);
-                    explored_on_map += 1;
-                }
-            }
-        }
-        if explored_on_map >= tile_count {
-            return None;
-        }
+        let tiles_slice = g.map.tiles.values().as_slice();
+        let tile_count = tiles_slice.len();
         let flat_dist = super::settlement_value::FlatDist::of(&g.map);
         let tables = g.movement_tables();
-        let mut candidates: Vec<(Pos, i32)> = g
-            .map
-            .tiles
-            .values()
-            .enumerate()
-            .filter_map(|(idx, tile)| {
-                if tile.pos == origin || explored_bits.contains(idx) {
-                    return None;
-                }
-                let dist = flat_dist.dist_capped(g, origin, tile.pos, MISSIONARY_EXPEDITION_RADIUS);
-                if dist > MISSIONARY_EXPEDITION_RADIUS
-                    || tables.is_water(tile)
-                    || !g.class_can_enter_index(tables, class, idx, tile)
-                    || !g.rules.is_passable(tile)
-                    || Self::religious_tile_in_reach(g, pid, tile.pos, threats)
-                {
-                    return None;
-                }
-                Some((tile.pos, dist))
-            })
-            .collect();
-        if candidates.is_empty() {
+        let max_radius = MISSIONARY_EXPEDITION_RADIUS as usize;
+        // Collect candidates into exact distance buckets while walking
+        // `tiles_slice` (already in ascending `Pos` order). Iterating
+        // `dist` descending and each bucket forward yields the exact
+        // `(dist desc, pos asc)` order without any comparison sort.
+        let mut by_dist: Vec<Vec<Pos>> = vec![Vec::new(); max_radius + 1];
+        let mut max_dist_seen = 0usize;
+        let mut any_candidate = false;
+        let has_threats = !threats.is_empty();
+        for (idx, tile) in tiles_slice.iter().enumerate() {
+            if tile.pos == origin
+                || tables.is_water(tile)
+                || explored.contains(&tile.pos)
+                || !g.rules.is_passable(tile)
+            {
+                continue;
+            }
+            let dist = flat_dist.dist_capped(g, origin, tile.pos, MISSIONARY_EXPEDITION_RADIUS);
+            if dist > MISSIONARY_EXPEDITION_RADIUS
+                || !g.class_can_enter_index(tables, class, idx, tile)
+                || (has_threats && Self::religious_tile_in_reach(g, pid, tile.pos, threats))
+            {
+                continue;
+            }
+            let d = dist as usize;
+            by_dist[d].push(tile.pos);
+            if d > max_dist_seen {
+                max_dist_seen = d;
+            }
+            any_candidate = true;
+        }
+        if !any_candidate {
             return None;
         }
-        // Each key reads the fog around its tile, and a comparison sort asks
-        // for a key at every comparison: on a Religion seat's charting turns
-        // that re-reading was most of this function. Read once per tile. The
-        // order is the same, because the key ends in the tile itself and no
-        // two candidates share one.
         let sight = g.unit_sight(uid);
         let width = g.map.width;
         let height = g.map.height;
@@ -512,39 +505,113 @@ impl AdvancedAi {
             && width > 2 * sight
             && height > 0
             && slots.len() == (width * height) as usize;
-        candidates.sort_by_cached_key(|&(position, dist)| {
-            let reveal = if dense_cylinder_disk {
-                let mut count = 0usize;
-                let dr_lo = (-sight).max(-position.1);
-                let dr_hi = sight.min(height - 1 - position.1);
-                for dr in dr_lo..=dr_hi {
-                    let row = position.1 + dr;
-                    let row_base = (row * width) as usize;
-                    let col_base = position.0 + (row >> 1);
-                    let dq_lo = (-sight).max(-dr - sight);
-                    let dq_hi = sight.min(-dr + sight);
-                    for dq in dq_lo..=dq_hi {
-                        let mut col = col_base + dq;
-                        if col < 0 {
-                            col += width;
-                        } else if col >= width {
-                            col -= width;
+        if dense_cylinder_disk {
+            let max_reveal = (1 + 3 * sight * (sight + 1)) as usize;
+            let mut unreachable: Option<crate::world::TileBits> = None;
+            let mut by_reveal: Vec<Vec<Pos>> = vec![Vec::new(); max_reveal];
+            let mut explored_bits: Option<crate::world::TileBits> = None;
+            let mut evaluated = 0usize;
+            for d in (0..=max_dist_seen).rev() {
+                for &position in &by_dist[d] {
+                    evaluated += 1;
+                    if evaluated == 33 && explored_bits.is_none() {
+                        let mut bits = crate::world::TileBits::with_capacity(tile_count);
+                        for &pos in explored {
+                            if let Some(idx) = g.map.tiles.index_of(pos) {
+                                bits.insert(idx);
+                            }
                         }
-                        let idx = slots[row_base + col as usize] as usize;
-                        if !explored_bits.contains(idx) {
-                            count += 1;
+                        explored_bits = Some(bits);
+                    }
+                    let mut count = 0usize;
+                    let dr_lo = (-sight).max(-position.1);
+                    let dr_hi = sight.min(height - 1 - position.1);
+                    if let Some(bits) = explored_bits.as_ref() {
+                        for dr in dr_lo..=dr_hi {
+                            let row = position.1 + dr;
+                            let row_base = (row * width) as usize;
+                            let col_base = position.0 + (row >> 1);
+                            let dq_lo = (-sight).max(-dr - sight);
+                            let dq_hi = sight.min(-dr + sight);
+                            for dq in dq_lo..=dq_hi {
+                                let mut col = col_base + dq;
+                                if col < 0 {
+                                    col += width;
+                                } else if col >= width {
+                                    col -= width;
+                                }
+                                let idx = slots[row_base + col as usize] as usize;
+                                if !bits.contains(idx) {
+                                    count += 1;
+                                }
+                            }
+                        }
+                    } else {
+                        for dr in dr_lo..=dr_hi {
+                            let row = position.1 + dr;
+                            let row_base = (row * width) as usize;
+                            let col_base = position.0 + (row >> 1);
+                            let dq_lo = (-sight).max(-dr - sight);
+                            let dq_hi = sight.min(-dr + sight);
+                            for dq in dq_lo..=dq_hi {
+                                let mut col = col_base + dq;
+                                if col < 0 {
+                                    col += width;
+                                } else if col >= width {
+                                    col -= width;
+                                }
+                                let idx = slots[row_base + col as usize] as usize;
+                                if !explored.contains(&tiles_slice[idx].pos) {
+                                    count += 1;
+                                }
+                            }
                         }
                     }
+                    // No candidate anywhere can exceed `max_reveal`, and we walk
+                    // `(dist desc, pos asc)`, so the first reachable tile at
+                    // `max_reveal` is strictly identical to sorting all candidates.
+                    if count == max_reveal {
+                        if g.route_step_with_unreachable(uid, position, 0, &mut unreachable)
+                            .is_some()
+                        {
+                            return Some(position);
+                        }
+                    } else {
+                        by_reveal[count].push(position);
+                    }
                 }
-                count
-            } else {
-                g.map.disk_count(position, sight, |pos| {
-                    !g.map
-                        .tiles
-                        .index_of(pos)
-                        .is_some_and(|idx| explored_bits.contains(idx))
-                })
-            };
+            }
+            for bucket in by_reveal.iter().rev() {
+                for &position in bucket {
+                    if g.route_step_with_unreachable(uid, position, 0, &mut unreachable)
+                        .is_some()
+                    {
+                        return Some(position);
+                    }
+                }
+            }
+            return None;
+        }
+        let mut explored_bits = crate::world::TileBits::with_capacity(tile_count);
+        for &pos in explored {
+            if let Some(idx) = g.map.tiles.index_of(pos) {
+                explored_bits.insert(idx);
+            }
+        }
+        let mut candidates: Vec<(Pos, i32)> = Vec::new();
+        for (d, bucket) in by_dist.into_iter().enumerate() {
+            let dist = d as i32;
+            for pos in bucket {
+                candidates.push((pos, dist));
+            }
+        }
+        candidates.sort_by_cached_key(|&(position, dist)| {
+            let reveal = g.map.disk_count(position, sight, |pos| {
+                !g.map
+                    .tiles
+                    .index_of(pos)
+                    .is_some_and(|idx| explored_bits.contains(idx))
+            });
             std::cmp::Reverse((reveal, dist, std::cmp::Reverse(position)))
         });
         let mut unreachable: Option<crate::world::TileBits> = None;
