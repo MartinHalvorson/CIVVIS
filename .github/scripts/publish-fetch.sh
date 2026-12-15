@@ -57,8 +57,10 @@ fi
 # bytes of difference from the `runs` before it, which git reads once and
 # keeps; fetched as one commit it arrives whole and is unpacked at every
 # asking. Measured on one machine, 7,084 summaries by path: 0.7 s with the
-# history, 3.0 s without. In the job (run 49425169245) the one-commit fetch
-# made a lane's page assembly 194 s where it had been 74 s. The history of
+# history, 3.0 s without. In the job the one-commit fetch made a lane's page
+# assembly 193 s and 179 s where it had been 74 s and 70 s (run
+# 49425169245); with the history it was 86 s for the lane that fetches the
+# logs it reads and 65 s for the other (run 49433999206). The history of
 # 7,152 commits is 5 MB and one second.
 if grep -q "refs/heads/ledger$" "${RUNNER_TEMP:-/tmp}/publish-refs"; then
   git fetch --no-tags --filter=blob:none "$remote" \

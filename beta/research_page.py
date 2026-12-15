@@ -413,9 +413,13 @@ def summaries(source: pathlib.Path, tags: list[str], said) -> dict[str, object]:
     time a path goes through it: asked by path, 7,084 summaries read `runs`
     7,084 times. On one machine that pass took 4.8 s by path and 2.1 s this
     way, the same answers, and what is left is the reading of 349 MB of
-    JSON. In a clone that holds one commit of the ledger, as the publish
-    job's does since 2026-12-15, the pages ask often enough that reading by
-    path made a lane's page assembly 194 s where a full clone's took 74 s."""
+    JSON. How dear a reading of `runs` is depends on how the clone came by
+    it: whole, as a clone of one commit of the ledger has it, the pages ask
+    often enough that a lane's page assembly took 193 s where a full
+    clone's took 74 s (publish run 49425169245). The publish job's fetch
+    keeps the ledger's history of directories for that reason
+    (`.github/scripts/publish-fetch.sh`), and this asks in a way that does
+    not need it."""
     trees = run_trees(source)
     # A name with a slash in it is no directory of `runs`; it is asked by its
     # path, as every name was. Any other name `runs` does not list has no
