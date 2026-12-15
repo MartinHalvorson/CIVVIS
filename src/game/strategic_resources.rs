@@ -15,6 +15,68 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy)]
+struct StrategicNames {
+    horses: Name,
+    iron: Name,
+    niter: Name,
+    coal: Name,
+    oil: Name,
+    aluminum: Name,
+    uranium: Name,
+    industry: Name,
+    corporation: Name,
+    strategic_resource_accumulation: Name,
+    spaceport: Name,
+    early_strategic_resource_rate: Name,
+    industrial_strategic_resource_rate: Name,
+    modern_strategic_resource_rate: Name,
+    spaceport_aluminum: Name,
+    iron_per_turn: Name,
+    amani: Name,
+}
+
+impl StrategicNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<StrategicNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            horses: crate::name!("horses"),
+            iron: crate::name!("iron"),
+            niter: crate::name!("niter"),
+            coal: crate::name!("coal"),
+            oil: crate::name!("oil"),
+            aluminum: crate::name!("aluminum"),
+            uranium: crate::name!("uranium"),
+            industry: crate::name!("industry"),
+            corporation: crate::name!("corporation"),
+            strategic_resource_accumulation: crate::name!("strategic_resource_accumulation"),
+            spaceport: crate::name!("spaceport"),
+            early_strategic_resource_rate: crate::name!("early_strategic_resource_rate"),
+            industrial_strategic_resource_rate: crate::name!("industrial_strategic_resource_rate"),
+            modern_strategic_resource_rate: crate::name!("modern_strategic_resource_rate"),
+            spaceport_aluminum: crate::name!("spaceport_aluminum"),
+            iron_per_turn: crate::name!("iron_per_turn"),
+            amani: crate::name!("amani"),
+        })
+    }
+
+    #[inline]
+    fn resource_name(&self, res: &str) -> Name {
+        match res {
+            "horses" => self.horses,
+            "iron" => self.iron,
+            "niter" => self.niter,
+            "coal" => self.coal,
+            "oil" => self.oil,
+            "aluminum" => self.aluminum,
+            "uranium" => self.uranium,
+            _ => Name::new(res),
+        }
+    }
+}
 
 impl Game {
     /// Whether an improvement is one of the ruleset-defined ways to connect
@@ -26,13 +88,15 @@ impl Game {
         let Some(resource_spec) = self.rules.resources.get_interned(resource) else {
             return false;
         };
+        let names = StrategicNames::get();
         resource_spec.improvement == improvement.as_str()
+            || improvement == names.industry
+            || improvement == names.corporation
             || self
                 .rules
                 .improvements
                 .get_interned(improvement)
                 .is_some_and(|spec| spec.resources.contains(&resource))
-            || matches!(improvement.as_str(), "industry" | "corporation")
     }
 
     /// A resource connection is live only while the tile is unpillaged. City
@@ -62,30 +126,36 @@ impl Game {
         let adjustment = self
             .observed_strategic_income_adjustments
             .get(&pid)
-            .and_then(|rates| rates.get(&Name::new(res)))
+            .and_then(|rates| rates.get(&StrategicNames::get().resource_name(res)))
             .copied();
         adjustment.map_or(modeled, |delta| (modeled + delta).max(0.0))
     }
 
     pub(super) fn modeled_strategic_resource_rate(&self, pid: usize, res: &str) -> f64 {
-        if !self.resource_visible_to(pid, res) {
+        let names = StrategicNames::get();
+        let resource = names.resource_name(res);
+        let Some(resource_spec) = self.rules.resources.get_interned(resource) else {
+            return 0.0;
+        };
+        let bits = self.player_tech_civic_bits(pid);
+        if !self.unlocked_with_bits(pid, bits, &resource_spec.tech, &resource_spec.civic) {
             return 0.0;
         }
         let player = &self.players[pid];
         let is_major = !player.is_minor && !player.is_barbarian;
         let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
         let has_governors = !player.governor_roster.is_empty();
-        let resource = Name::new(res);
-        let resource_spec = self.rules.resources.get_interned(resource);
-        let accumulation_effect = crate::name!("strategic_resource_accumulation");
-        let spaceport_family = crate::name!("spaceport");
-        let check_spaceport = res == "aluminum";
+        let accumulation_effect = names.strategic_resource_accumulation;
+        let spaceport_family = names.spaceport;
+        let check_spaceport = resource == names.aluminum;
         let mut has_spaceport = false;
         let mut improved = 0.0;
         let mut government_improved = 0.0;
         let mut governor_accumulation = 0.0;
         let mut building = 0.0;
         let map_tiles = self.map.tiles.values().as_slice();
+        let industry = names.industry;
+        let corporation = names.corporation;
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let c = &self.cities[&cid];
@@ -96,68 +166,63 @@ impl Game {
                 {
                     has_spaceport = true;
                 }
-                if let Some(spec) = resource_spec {
-                    let mut city_connected = false;
-                    let mut city_gov_accum: Option<f64> = None;
-                    for &pos in &c.owned_tiles {
-                        let tile = match self.map.tiles.index_of(pos) {
-                            Some(index) => &map_tiles[index],
-                            None => &self.map.tiles[&pos],
-                        };
-                        if tile.resource != Some(resource) || tile.pillaged {
-                            continue;
+                let mut city_connected = false;
+                let mut city_gov_accum: Option<f64> = None;
+                for &pos in &c.owned_tiles {
+                    let tile = match self.map.tiles.index_of(pos) {
+                        Some(index) => &map_tiles[index],
+                        None => &self.map.tiles[&pos],
+                    };
+                    if tile.resource != Some(resource) || tile.pillaged {
+                        continue;
+                    }
+                    let imp_connects = tile.improvement.is_some_and(|improvement| {
+                        resource_spec.improvement == improvement.as_str()
+                            || improvement == industry
+                            || improvement == corporation
+                            || self
+                                .rules
+                                .improvements
+                                .get_interned(improvement)
+                                .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
+                    });
+                    if imp_connects || pos == c.pos {
+                        city_connected = true;
+                        improved += 1.0;
+                        if imp_connects {
+                            government_improved += 1.0;
                         }
-                        let imp_connects = tile.improvement.is_some_and(|improvement| {
-                            spec.improvement == improvement.as_str()
-                                || self
-                                    .rules
-                                    .improvements
-                                    .get_interned(improvement)
-                                    .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
-                                || matches!(improvement.as_str(), "industry" | "corporation")
-                        });
-                        if imp_connects || pos == c.pos {
-                            city_connected = true;
-                            improved += 1.0;
-                            if imp_connects {
-                                government_improved += 1.0;
-                            }
-                            if has_governors {
-                                governor_accumulation += *city_gov_accum.get_or_insert_with(|| {
-                                    self.governor_effect(pid, c.id, accumulation_effect)
-                                });
-                            }
+                        if has_governors {
+                            governor_accumulation += *city_gov_accum.get_or_insert_with(|| {
+                                self.governor_effect(pid, c.id, accumulation_effect)
+                            });
                         }
                     }
-                    if city_connected && !c.buildings.is_empty() {
-                        building += self.city_building_effect(c, accumulation_effect);
-                    }
+                }
+                if city_connected && !c.buildings.is_empty() {
+                    building += self.city_building_effect(c, accumulation_effect);
                 }
             }
         });
         let extra = if improved > 0.0 {
             match res {
-                "horses" | "iron" => {
-                    self.policy_effect(pid, crate::name!("early_strategic_resource_rate"))
-                }
+                "horses" | "iron" => self.policy_effect(pid, names.early_strategic_resource_rate),
                 "niter" | "coal" => {
-                    self.policy_effect(pid, crate::name!("industrial_strategic_resource_rate"))
+                    self.policy_effect(pid, names.industrial_strategic_resource_rate)
                 }
-                "oil" | "aluminum" => {
-                    self.policy_effect(pid, crate::name!("modern_strategic_resource_rate"))
-                }
+                "oil" | "aluminum" => self.policy_effect(pid, names.modern_strategic_resource_rate),
                 _ => 0.0,
             }
         } else {
             0.0
         };
         let spaceport = if has_spaceport {
-            self.policy_effect(pid, crate::name!("spaceport_aluminum"))
+            self.policy_effect(pid, names.spaceport_aluminum)
         } else {
             0.0
         };
-        let wonder = if res == "iron" && self.cities.player_has_any_wonder(pid) {
-            self.empire_wonder_effect(pid, crate::name!("iron_per_turn"))
+        let wonder = if resource == names.iron && self.cities.player_has_any_wonder(pid) {
+            self.empire_wonder_effect(pid, names.iron_per_turn)
         } else {
             0.0
         };
@@ -170,7 +235,7 @@ impl Game {
             _ => 0.0,
         };
         let amani_minor = if base > 0.0 && has_governors {
-            self.established_governor_city(pid, crate::name!("amani"))
+            self.established_governor_city(pid, names.amani)
                 .and_then(|cid| self.cities.get(&cid).map(|city| city.owner))
         } else {
             None
@@ -196,25 +261,27 @@ impl Game {
         let amani = if base > 0.0 && amani_minor.is_some() {
             self.amani_city_state_for_effect(pid, "city_state_resource_access")
                 .map(|(_, minor)| {
-                    let sources = self
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == minor)
-                        .flat_map(|city| {
-                            city.owned_tiles
-                                .iter()
-                                .map(move |position| (city, position))
-                        })
-                        .filter(|(city, position)| {
-                            let tile = &self.map.tiles[position];
-                            self.tile_connects_resource(tile, resource, **position == city.pos)
-                        })
-                        .count() as f64;
+                    let mut sources = 0usize;
+                    self.cities.with_ids_for_owner(minor, |cids| {
+                        for &cid in cids {
+                            let city = &self.cities[&cid];
+                            for &position in &city.owned_tiles {
+                                let tile = match self.map.tiles.index_of(position) {
+                                    Some(index) => &map_tiles[index],
+                                    None => &self.map.tiles[&position],
+                                };
+                                if self.tile_connects_resource(tile, resource, position == city.pos)
+                                {
+                                    sources += 1;
+                                }
+                            }
+                        }
+                    });
                     // Foreign Investor supplies the assigned state's resources
                     // without Suzerainty. If Amani also makes us Suzerain, this
                     // becomes the second copy; the ordinary Suzerain copy is
                     // accounted for above.
-                    sources * base
+                    sources as f64 * base
                 })
                 .unwrap_or(0.0)
         } else {

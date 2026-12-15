@@ -512,16 +512,46 @@ impl<'b> Sim<'b> {
         let n = self.b.n;
         let target = d.tile;
         let flank_rate = self.b.flank[a.side as usize];
-        let flank = if flank_rate != 0.0 {
-            flank_rate * self.adjacent_friends(a.side, target, i, true) as f32
-        } else {
-            0.0
-        };
         let support_rate = self.b.support[d.side as usize];
-        let support = if support_rate != 0.0 {
-            support_rate * self.adjacent_friends(d.side, target, j, false) as f32
+        let (flank, support) = if flank_rate != 0.0 && support_rate != 0.0 {
+            let target_idx = target as usize;
+            let a_side = a.side;
+            let d_side = d.side;
+            let river_mask = self.b.river[target_idx];
+            let mut flank_count = 0u32;
+            let mut support_count = 0u32;
+            for (dir, &nb) in self.b.nbrs[target_idx].iter().enumerate() {
+                if nb == NO_TILE {
+                    continue;
+                }
+                let at = self.s.occ[nb as usize];
+                if at == NO_UNIT {
+                    continue;
+                }
+                let at_idx = at as usize;
+                let side = self.s.units[at_idx].side;
+                if side == a_side && at_idx != i && (river_mask & (1 << dir)) == 0 {
+                    flank_count += 1;
+                } else if side == d_side && at_idx != j {
+                    support_count += 1;
+                }
+            }
+            (
+                flank_rate * flank_count as f32,
+                support_rate * support_count as f32,
+            )
         } else {
-            0.0
+            let flank = if flank_rate != 0.0 {
+                flank_rate * self.adjacent_friends(a.side, target, i, true) as f32
+            } else {
+                0.0
+            };
+            let support = if support_rate != 0.0 {
+                support_rate * self.adjacent_friends(d.side, target, j, false) as f32
+            } else {
+                0.0
+            };
+            (flank, support)
         };
         let river = if self.b.crosses_river(a.tile, target) {
             5.0
@@ -1469,31 +1499,59 @@ impl<'b> Sim<'b> {
     /// the fit's "no move needed" reads); otherwise the stock enemy's stand
     /// (`act`): the nearest tile in range with movement left for a shooter,
     /// the free stand beside the target with the best cover for melee.
-    /// Reads `flood(i)`.
-    fn host_stand(&self, i: usize, j: usize) -> Option<u16> {
+    /// Runs `flood(i)` lazily only when a movement stand is needed and within
+    /// `max_shoot_steps`.
+    fn host_stand(
+        &mut self,
+        i: usize,
+        j: usize,
+        distance: u8,
+        max_shoot_steps: i32,
+        flooded: &mut bool,
+    ) -> Option<u16> {
         let me = self.s.units[i];
         let other = self.s.units[j];
         if me.shoots() {
-            if self.b.d(me.tile, other.tile) as i32 <= me.range as i32 {
+            if distance as i32 <= me.range as i32 {
                 return Some(me.tile);
             }
-            if !me.fires_after_moving() {
+            if !me.fires_after_moving()
+                || (max_shoot_steps < i32::MAX
+                    && distance as i32 > me.range as i32 + max_shoot_steps)
+            {
                 return None;
             }
-            return self
-                .reach
-                .iter()
-                .filter(|(t, kept)| {
-                    *kept > 0 && (self.b.d(*t, other.tile) as i32) <= me.range as i32
-                })
-                .min_by_key(|(t, _)| self.b.d(*t, me.tile))
-                .map(|(t, _)| *t);
+            if !*flooded {
+                self.flood(i);
+                *flooded = true;
+            }
+            let n_tiles = self.b.tiles;
+            let other_row = &self.b.dist[other.tile as usize * n_tiles..];
+            let me_row = &self.b.dist[me.tile as usize * n_tiles..];
+            let me_range = me.range;
+            let mut best_stand: Option<(u16, u8)> = None;
+            for &(t, kept) in &self.reach {
+                if kept > 0 && other_row[t as usize] <= me_range {
+                    let d = me_row[t as usize];
+                    if best_stand.is_none_or(|(_, bd)| d < bd) {
+                        best_stand = Some((t, d));
+                    }
+                }
+            }
+            return best_stand.map(|(t, _)| t);
         }
         if !me.has(F_MELEE) {
             return None;
         }
-        if self.b.d(me.tile, other.tile) == 1 {
+        if distance == 1 {
             return Some(me.tile);
+        }
+        if max_shoot_steps < i32::MAX && distance as i32 > max_shoot_steps.saturating_add(1) {
+            return None;
+        }
+        if !*flooded {
+            self.flood(i);
+            *flooded = true;
         }
         let mut stand: Option<(u16, f32)> = None;
         for t in self.b.nbrs[other.tile as usize] {
@@ -1516,7 +1574,12 @@ impl<'b> Sim<'b> {
 
     /// The stock enemy's blow at a city of ours (`act`'s city half), for a
     /// unit with no unit of ours in reach.
-    fn host_city_blow(&self, i: usize) -> Option<(u16, Aim)> {
+    fn host_city_blow(
+        &mut self,
+        i: usize,
+        max_shoot_steps: i32,
+        flooded: &mut bool,
+    ) -> Option<(u16, Aim)> {
         let me = self.s.units[i];
         if me.attacks == 0 {
             return None;
@@ -1543,12 +1606,20 @@ impl<'b> Sim<'b> {
                     best = Some((me.tile, Aim::City(c as u8)));
                 }
             } else if me.has(F_MELEE) {
-                let att = effective_strength(melee, me.hp as i32);
-                let taken = mean_damage(self.city_strength(c), att);
-                if (self.s.city_wall[c] > 0 && self.s.city_hp[c] > 30 && taken * 2.0 > me.hp as f32)
-                    || range > 3
+                if range > 3
+                    || (max_shoot_steps < i32::MAX
+                        && range as i32 > max_shoot_steps.saturating_add(1))
                 {
                     continue;
+                }
+                let att = effective_strength(melee, me.hp as i32);
+                let taken = mean_damage(self.city_strength(c), att);
+                if self.s.city_wall[c] > 0 && self.s.city_hp[c] > 30 && taken * 2.0 > me.hp as f32 {
+                    continue;
+                }
+                if !*flooded {
+                    self.flood(i);
+                    *flooded = true;
                 }
                 let stand = self.b.nbrs[tile as usize].into_iter().find(|t| {
                     *t != NO_TILE
@@ -1614,22 +1685,34 @@ impl<'b> Sim<'b> {
     /// stepped back on about one turn in five and held on two in five.
     fn act_as_host(&mut self, i: usize) {
         let me = self.s.units[i];
-        self.flood(i);
+        let mut flooded = false;
+        let n_tiles = self.b.tiles;
+        let me_dist_base = me.tile as usize * n_tiles;
+        let max_shoot_steps = me
+            .mp
+            .saturating_sub(1)
+            .checked_div(self.cheapest_edge)
+            .map_or(i32::MAX, i32::from);
         let (class, owner) = self.host_traits(i);
         let mut targets = std::mem::take(&mut self.host_targets);
         targets.clear();
         let mut edge = f32::MIN;
+        let mut nearest_enemy: (u16, u8) = (NO_TILE, u8::MAX);
         if me.attacks > 0 {
             for j in 0..self.s.units.len() {
                 let other = self.s.units[j];
-                if !other.alive() || other.side == me.side || self.garrisoned(&other) {
+                if !other.alive() || other.side == me.side {
                     continue;
                 }
-                let distance = self.b.d(me.tile, other.tile);
-                if distance > 8 {
+                let distance = self.b.dist[me_dist_base + other.tile as usize];
+                if distance < nearest_enemy.1 {
+                    nearest_enemy = (other.tile, distance);
+                }
+                if distance > 8 || self.garrisoned(&other) {
                     continue;
                 }
-                let Some(stand) = self.host_stand(i, j) else {
+                let Some(stand) = self.host_stand(i, j, distance, max_shoot_steps, &mut flooded)
+                else {
                     continue;
                 };
                 let (att, def) = if me.shoots() {
@@ -1650,16 +1733,18 @@ impl<'b> Sim<'b> {
                     },
                 ));
             }
+        } else {
+            nearest_enemy = self.enemy_near(me.side, me.tile);
         }
         let situation = if targets.is_empty() {
-            if let Some((stand, aim)) = self.host_city_blow(i) {
+            if let Some((stand, aim)) = self.host_city_blow(i, max_shoot_steps, &mut flooded) {
                 if self.uniform(i) < self.w.enemy_aggression {
                     self.host_targets = targets;
                     self.play_line(i, Line { tile: stand, aim });
                     return;
                 }
             }
-            Situation::Gap(self.enemy_near(me.side, me.tile).1)
+            Situation::Gap(nearest_enemy.1)
         } else {
             let home = self.b.cities.iter().enumerate().any(|(c, city)| {
                 self.s.city_side[c] == me.side && self.b.d(me.tile, city.tile) <= 1
@@ -1693,17 +1778,21 @@ impl<'b> Sim<'b> {
         }
         // Close on us: the stock enemy's step toward the nearest unit of
         // ours or the city it holds.
-        let (near, _) = self.enemy_near(me.side, me.tile);
+        let near = nearest_enemy.0;
         if near == NO_TILE {
             return;
         }
+        if !flooded {
+            self.flood(i);
+        }
         let goal = self.goal(me.side, near);
         let wanted = if me.shoots() { me.range as f32 } else { 1.0 };
+        let goal_row = &self.b.dist[goal as usize * n_tiles..];
         let mut pick = me.tile;
         let mut pick_score = f32::MIN;
         for &(t, _) in &self.reach {
             let score =
-                -(self.b.d(t, goal) as f32 - wanted).abs() + self.b.defense[t as usize] * 0.05;
+                -(goal_row[t as usize] as f32 - wanted).abs() + self.b.defense[t as usize] * 0.05;
             if score > pick_score {
                 pick_score = score;
                 pick = t;
