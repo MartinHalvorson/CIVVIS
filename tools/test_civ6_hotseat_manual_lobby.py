@@ -985,14 +985,14 @@ CHILD = textwrap.dedent(r"""
     hotseat.record_person_game = record
     # How often the log is relayed against how often the loop's upkeep runs.
     counts = {"pumps": 0, "beats": 0, "ps": 0}
-    RealPump, RealBeat = hotseat.watch.EventLogBridge.pump, hotseat.HarnessBeat.beat
+    RealPump, RealBeat = hotseat.watch.HotseatLogDemux.pump, hotseat.HarnessBeat.beat
     def counted_pump(self):
         counts["pumps"] += 1
         return RealPump(self)
     def counted_beat(self):
         counts["beats"] += 1
         return RealBeat(self)
-    hotseat.watch.EventLogBridge.pump = counted_pump
+    hotseat.watch.HotseatLogDemux.pump = counted_pump
     hotseat.HarnessBeat.beat = counted_beat
 
     TAG = "hs-manual-e2e"
@@ -1031,11 +1031,20 @@ CHILD = textwrap.dedent(r"""
         steps += [lambda: event(ctx="heartbeat", kind="victory", run=TAG, turn=1, t=1795803600,
                                 team=0, victory=3, victory_type="VICTORY_TECHNOLOGY", members=[0],
                                 source="table", local_player=0)] + [lambda: None] * 4
+    if scenario == "reload":
+        # Reloading a save or starting a second Hot Seat game emits another
+        # hotseat_lobby; CIVVIS resets its workers cleanly and keeps playing.
+        LOBBY2 = dict(LOBBY, turn=3)
+        steps += [lambda: event(**LOBBY2), lambda: turn(0, "begin", True), lambda: turn(0, "end", True),
+                  lambda: turn(1, "begin", False),
+                  lambda: event(ctx="agent", kind="turn", run=TAG + "-p1", turn=3, orders_applied=2,
+                                orders_source="civvis", cities=1, units=3, score=7),
+                  lambda: turn(1, "end", False)]
     if scenario == "resign":
         # `--stop --resign`: its request, then the signal (stop_command).
         steps += [lambda: (hotseat.RUN_ROOT / TAG / "stop.json").write_text(
             json.dumps({"quit_game": False, "resign": True})), lambda: os.kill(os.getpid(), signal.SIGTERM)]
-    elif scenario in ("close", "stall", "won", "dlc"):
+    elif scenario in ("close", "stall", "won", "dlc", "reload"):
         steps += [lambda: pids.clear()]
     else:
         steps += [lambda: None] * 6 + [lambda: os.kill(os.getpid(), signal.SIGTERM)]
@@ -1148,12 +1157,19 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
                               r"\S*/Mods/CivvisControl;")
         self.assertNotIn("/Assets/DLC/CivvisControl", log)
         self.assertEqual(result["index_drops"], 0)
-        # Six logs relayed (the table's and seats 1-5's) 25 times a pass and
-        # once at its start, against one beat a pass: a board reaches its
-        # decider within 20 ms, not at the next pass (live 2026-11-28: 523 ms).
+        # One shared demux relays all six logs (table + seats 1-5) with 1 stat()
+        # per poll (25 times/pass on CIVVIS turns, calmed to 100 ms on human turns).
         counts = result["counts"]
         self.assertGreater(counts["beats"], 5)
-        self.assertGreaterEqual(counts["pumps"], 6 * 25 * (counts["beats"] - 2))
+        self.assertGreaterEqual(counts["pumps"], 15 * (counts["beats"] - 2))
+
+    def test_in_session_save_reload_resets_workers_and_keeps_playing(self) -> None:
+        result = self.run_child("reload")
+        self.assertEqual(result["rc"], 0)
+        self.assertIn("resetting CIVVIS workers and continuing", result["log"])
+        self.assertEqual(result["started"], [[1, 2], [1, 2]],
+                         "workers restarted cleanly for the reloaded/second Hot Seat game")
+        self.assertEqual(result["summary"]["reason"], "Civ VI closed")
 
 
     def test_without_a_scanned_user_folder_the_mod_goes_in_the_install(self) -> None:

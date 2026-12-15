@@ -300,6 +300,64 @@ class RelayForTest(unittest.TestCase):
         self.assertEqual(clock.sleeps, [0.5])
         self.assertEqual(bridge.pumped_at, [100.5])
 
+    def test_idle_read_s_widens_sleep_during_quiet_human_turns(self) -> None:
+        clock = self.Clock()
+        bridge = self.Bridge(clock)
+        bridge.idle_read_s = 0.125
+        watch.relay_for([bridge], 0.5, 0.01, clock=clock, sleep=clock.sleep)
+        self.assertEqual(clock.sleeps, [0.125] * 4)
+
+
+class HotseatLogDemuxTest(unittest.TestCase):
+    """Single-stat Automation.log demultiplexer with O(1) stamp splicing and wake hooks."""
+
+    def test_splice_relay_stamp_inserts_or_defers_existing(self) -> None:
+        raw = '{"kind":"state","run":"live","turn":3}'
+        stamped = watch.splice_relay_stamp(raw, "2026-12-15T00:00:00.123Z")
+        self.assertIsNotNone(stamped)
+        parsed = json.loads(stamped)
+        self.assertEqual(parsed[watch.RELAY_STAMP], "2026-12-15T00:00:00.123Z")
+        self.assertEqual(parsed["turn"], 3)
+        # Already stamped -> returns None so caller falls back to dict replace.
+        self.assertIsNone(watch.splice_relay_stamp(stamped, "2026-12-15T00:00:01.000Z"))
+
+    def test_demux_routes_tags_wakes_workers_and_skips_state_on_event(self) -> None:
+        from datetime import datetime, timezone
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            log = root / "Automation.log"
+            log.touch()
+            wakes: list[str] = []
+            events: list[tuple[str, dict]] = []
+            demux = watch.HotseatLogDemux(
+                {"hs": root / "base", "hs-p1": root / "p1", "hs-p2": root / "p2"},
+                log_path=log,
+                clock=lambda: datetime(2026, 12, 15, 2, 0, 0, 500000, tzinfo=timezone.utc),
+                on_wake=wakes.append,
+                on_event=lambda tag, ev: events.append((tag, ev)),
+            )
+            try:
+                with log.open("a", encoding="utf-8") as handle:
+                    handle.write(
+                        PREFIX + '{"kind":"hotseat_turn","run":"hs","player":1,"turn":1}\n'
+                        + PREFIX + '{"kind":"tiles","run":"hs-p1","tiles":[1,2,3]}\n'
+                        + PREFIX + '{"kind":"state","run":"hs-p1","turn":1,"frame":0}\n'
+                        + PREFIX + '{"kind":"orders","run":"hs-p1","applied":4}\n'
+                        + PREFIX + '{"kind":"loaded","run":"hs-p2"}\n'
+                        + PREFIX + '{"kind":"state","run":"other-run","turn":9}\n'
+                    )
+                self.assertEqual(demux.pump(), 5)
+                self.assertEqual(demux.pump(), 0)
+            finally:
+                demux.close()
+            self.assertEqual(set(wakes), {"hs-p1", "hs-p2"})
+            # `state` and `tiles` bypass on_event so 100 KB boards are never re-parsed.
+            self.assertEqual([(t, e["kind"]) for t, e in events],
+                             [("hs", "hotseat_turn"), ("hs-p1", "orders"), ("hs-p2", "loaded")])
+            p1_rows = [json.loads(r) for r in (root / "p1" / "events.jsonl").read_text().splitlines()]
+            self.assertEqual([r["kind"] for r in p1_rows], ["tiles", "state", "orders"])
+            self.assertTrue(all(r[watch.RELAY_STAMP] == "2026-12-15T02:00:00.500Z" for r in p1_rows))
+
     def test_the_real_bridge_relays_through_it(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

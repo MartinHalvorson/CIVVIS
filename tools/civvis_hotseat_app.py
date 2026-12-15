@@ -824,6 +824,11 @@ def _check_window_play(state: dict, root: Path, orders_bin: str | None) -> str:
         target = modinstall.install_dir()
         _need(target.is_relative_to(root) and target.is_dir(), f"no mod at {target}")
         session.stop()
+        # Capture the immediate "stopping" phase before polling: a fast clean
+        # shutdown can exit before the first `reader.read()` returns.
+        stopping_phase = session.view().phase
+        if not seen or seen[-1] != stopping_phase:
+            seen.append(stopping_phase)
         until("stopped", 120)
         if env.game_pids():
             modinstall.uninstall()  # left in place beside a running game, as it should be
