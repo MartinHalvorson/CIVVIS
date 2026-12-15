@@ -549,3 +549,27 @@ jobs:
             echo "- https://civvis.ai/home and /test/home — the landing pages"
             echo "- https://civvis.ai/download/ and /test/download/ — the native binaries"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Everything above this run checked on its own disk: the lanes are
+      # played from a plain file server. What a visitor is sent is decided
+      # after that, by what was uploaded, by the Worker and by Cloudflare in
+      # front of both, and until 2026-12-15 nothing looked. That day the head
+      # lane's engine was left out of the upload for the first time, and a
+      # request at /test/civvis.wasm that read no compression was sent an
+      # earlier deployment's engine with a 200 (Pages goes on answering an
+      # address with a file it has served there after a deployment drops the
+      # file). It was found by hand.
+      #
+      # So the site is asked: each lane's engine, at the address its page
+      # asks for it at and at the plain one, reading brotli, gzip and
+      # neither, and each answer has to be the engine this run built. An
+      # answer that is not fails the run, by name. The deploy has happened by
+      # then; failing is how it is said, and `start` and `ship` repeat a
+      # failed publish with the step it stopped at. Whatever the script could
+      # not learn (a site that does not show this run's builds yet, a request
+      # that kept failing, a fault of its own) is a warning and passes.
+      #
+      # Last, so that nothing else this run reports waits on it.
+      - name: Check the live site serves the engines that were built
+        if: ${{ env.WANT_DEPLOY == 'true' && env.CLOUDFLARE_API_TOKEN != '' }}
+        run: python3 beta/live_check.py site --url https://civvis.ai

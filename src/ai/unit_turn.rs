@@ -873,10 +873,18 @@ impl BasicAi {
                 let Some(survivor) = future.units.get(&uid) else {
                     return false;
                 };
-                let envelopes = self.enemy_attack_envelopes(&future, pid);
-                Self::evacuation_incoming_damage(&future, pid, uid, survivor.pos, &envelopes)
-                    + f64::from(reserve)
-                    < f64::from(survivor.hp)
+                let survivor_pos = survivor.pos;
+                let survivor_hp = survivor.hp;
+                let incoming = if future.city_at(survivor_pos).is_some()
+                    || future.defending_district_at(survivor_pos).is_some()
+                {
+                    Self::movement_hazard_damage(&future, pid, survivor_pos)
+                } else {
+                    let envelopes =
+                        self.enemy_attack_envelopes_for_tile(&future, pid, survivor_pos);
+                    Self::evacuation_incoming_damage(&future, pid, uid, survivor_pos, &envelopes)
+                };
+                incoming + f64::from(reserve) < f64::from(survivor_hp)
             })
     }
 
@@ -922,13 +930,24 @@ impl BasicAi {
     /// ordinary recovery then holds there until the unit is healthy enough to
     /// resume its campaign objective.
     pub(crate) fn retreat_step(&self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
+        self.retreat_step_with_killing_blow(g, pid, uid).0
+    }
+
+    fn retreat_step_with_killing_blow(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> (Option<bool>, Option<f64>) {
         if !self.precise_evacuation {
-            return None;
+            return (None, None);
         }
         if g.is_arena() {
-            return None;
+            return (None, None);
         }
-        let unit = g.units.get(&uid)?;
+        let Some(unit) = g.units.get(&uid) else {
+            return (None, Some(0.0));
+        };
         let spec = &g.rules.units[unit.kind];
         if unit.owner != pid
             || unit.moves_left <= 0.0
@@ -936,7 +955,7 @@ impl BasicAi {
             || spec.domain.as_deref() == Some("air")
             || (!spec.is_melee_capable() && !spec.has_ranged_attack())
         {
-            return None;
+            return (None, Some(0.0));
         }
         let here = unit.pos;
         let hp = unit.hp;
@@ -946,55 +965,65 @@ impl BasicAi {
                 .filter(|until| g.turn < *until)
                 .and(memory.danger)
         });
-        let envelopes = self.enemy_attack_envelopes(g, pid);
-        // ★★★★ MOST UNITS ARE OUT OF EVERY ENVELOPE AND WERE PAYING A FULL
-        // EVACUATION PRICE TO FIND OUT. `retreat_step` runs for every military
-        // unit of every seat every turn — 87% of that bill is on city-states
-        // and barbarians (`docs/SIMULATOR_PERFORMANCE.md`, 2026-08-22) — and
-        // on a quiet tile it priced a heal rate, a City Center's ownership and
-        // a suzerain, only to read an incoming pool of `0.0`, conclude "not
-        // lethal" and return. `anything_can_reach` is the same source test
-        // `incoming_damage` performs anyway, asked before the rest is paid
-        // for.
-        //
-        // ⚠ NOT THE ENVELOPE UNION, AND THAT WAS MEASURED. A first version
-        // answered this from `covered_tiles`, one binary search instead of one
-        // per envelope — and building an 800-tile union to answer a single
-        // membership question cost `sample` 1.8% of the main thread against
-        // the 1.2% the skip saves. The union earns its keep across
-        // `safe_healing_step`'s whole-map scan and nowhere else.
-        //
-        // This skips work whose answer was zero, it does not change an answer:
-        // incoming `0.0` is below any live unit's hit points, so `lethal` was
-        // false and with no remembered danger the tile below returns `None` —
-        // which is exactly what an unmapped tile's `?` returns too.
-        if remembered.is_none() && hp > 0 && !Self::anything_can_reach(g, pid, here, &envelopes) {
-            return None;
-        }
-        let holding = Self::evacuation_tile(
-            g,
-            pid,
-            uid,
-            here,
-            remembered.map(|d| d.position),
-            &envelopes,
-        )?;
-        // `veterans-withdraw-early`: the pool is lethal to a veteran once it
-        // would leave less than the margin the unit keeps in hand.
-        // `ranged-hp-reserve` adds to the same margin: an archer reads the pool
-        // as lethal while it would still be left standing, and leaves.
-        let margin = self.veteran_hp_margin(g, uid) + self.ranged_hp_reserve(g, uid);
-        let lethal =
-            holding.incoming > 0.0 && holding.incoming + f64::from(margin) >= f64::from(hp);
-        if remembered.is_none() && !lethal {
-            return None;
-        }
-        if lethal && self.can_survive_by_attacking(g, pid, uid, self.ranged_hp_reserve(g, uid)) {
-            return None;
-        }
+        let garrisoned = g.city_at(here).is_some() || g.defending_district_at(here).is_some();
+        let (envelopes, lethal, incoming_total) = if remembered.is_none() {
+            if garrisoned
+                && Self::movement_hazard_damage(g, pid, here) <= 0.0
+                && g.map.get(here).is_some()
+            {
+                return (None, Some(0.0));
+            }
+            let here_envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
+            if hp > 0 && !Self::anything_can_reach(g, pid, here, &here_envelopes) {
+                return (None, Some(0.0));
+            }
+            if g.map.get(here).is_none() {
+                return (None, None);
+            }
+            let incoming = Self::incoming_damage(g, pid, uid, here, &here_envelopes);
+            let killing_blow = if garrisoned {
+                0.0
+            } else {
+                (incoming.worst * COMBAT_ROLL_MAX).min(MAX_SINGLE_BLOW)
+            };
+            // `veterans-withdraw-early`: the pool is lethal to a veteran once it
+            // would leave less than the margin the unit keeps in hand.
+            // `ranged-hp-reserve` adds to the same margin: an archer reads the pool
+            // as lethal while it would still be left standing, and leaves.
+            let margin = self.veteran_hp_margin(g, uid) + self.ranged_hp_reserve(g, uid);
+            let lethal =
+                incoming.total > 0.0 && incoming.total + f64::from(margin) >= f64::from(hp);
+            if !lethal {
+                return (None, Some(killing_blow));
+            }
+            if self.can_survive_by_attacking(g, pid, uid, self.ranged_hp_reserve(g, uid)) {
+                return (None, Some(killing_blow));
+            }
+            (self.enemy_attack_envelopes(g, pid), true, incoming.total)
+        } else {
+            let envelopes = self.enemy_attack_envelopes(g, pid);
+            let Some(holding) = Self::evacuation_tile(
+                g,
+                pid,
+                uid,
+                here,
+                remembered.map(|d| d.position),
+                &envelopes,
+            ) else {
+                return (None, None);
+            };
+            let margin = self.veteran_hp_margin(g, uid) + self.ranged_hp_reserve(g, uid);
+            let lethal =
+                holding.incoming > 0.0 && holding.incoming + f64::from(margin) >= f64::from(hp);
+            if lethal && self.can_survive_by_attacking(g, pid, uid, self.ranged_hp_reserve(g, uid))
+            {
+                return (None, None);
+            }
+            (envelopes, lethal, holding.incoming)
+        };
 
         if lethal {
-            let expected_damage = holding.incoming.ceil().clamp(1.0, 100.0) as u32;
+            let expected_damage = incoming_total.ceil().clamp(1.0, 100.0) as u32;
             let until = g.turn.saturating_add(UNIT_RETREAT_TURNS);
             let mut memories = self.unit_memories.borrow_mut();
             let memory = memories.entry(uid).or_default();
@@ -1013,7 +1042,9 @@ impl BasicAi {
             .get(&uid)
             .and_then(|memory| memory.danger)
             .map(|danger| danger.position);
-        let holding = Self::evacuation_tile(g, pid, uid, here, danger, &envelopes)?;
+        let Some(holding) = Self::evacuation_tile(g, pid, uid, here, danger, &envelopes) else {
+            return (None, None);
+        };
         let mut candidates: Vec<EvacuationTile> = g
             .reachable(uid)
             .into_iter()
@@ -1025,7 +1056,7 @@ impl BasicAi {
             }
         }
         let next = candidates.into_iter().max_by(Self::evacuation_tile_cmp);
-        match next {
+        let acted = match next {
             Some(next)
                 if Self::evacuation_tile_is_better(next, holding)
                     || (lethal && next.incoming <= holding.incoming + 1e-9) =>
@@ -1036,7 +1067,8 @@ impl BasicAi {
                 )
             }
             _ => Some(self.fortify_or_stop(g, pid, uid)),
-        }
+        };
+        (acted, None)
     }
 
     /// What a candidate tile is worth against the fact that this unit has been
@@ -3279,7 +3311,7 @@ impl BasicAi {
         if g.city_at(here).is_some() || g.defending_district_at(here).is_some() {
             return 0.0;
         }
-        let envelopes = self.enemy_attack_envelopes(g, pid);
+        let envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
         Self::killing_blow(g, pid, uid, here, &envelopes)
     }
 
@@ -3353,14 +3385,17 @@ impl BasicAi {
         // fresh-looking unit can still be dead to several exact enemy attack
         // envelopes next turn, and needs to evacuate before it spends this
         // turn on a low-value attack or march.
+        let mut cached_killing_blow = None;
         if self.precise_evacuation {
-            if let Some(acted) = self.retreat_step(g, pid, uid) {
+            let (acted, kb) = self.retreat_step_with_killing_blow(g, pid, uid);
+            if let Some(acted) = acted {
                 // A threat-created retreat is recovery, not merely a two-turn
                 // positional dodge. Keep this unit at the safe destination until
                 // the normal rejoin threshold says it has actually healed up.
                 self.recovering_units.insert(uid);
                 return Some(acted);
             }
+            cached_killing_blow = kb;
         }
         let withdraw_at_hp = self.w.withdraw_hp.round() as i32;
         let return_at_hp = self.w.rejoin_hp.max(self.w.withdraw_hp + 5.0).round() as i32;
@@ -3379,7 +3414,13 @@ impl BasicAi {
         // whatever its hit points say, and keeps it there while the offer
         // stands — rejoining at the static line walks it back under the same
         // gun on the same hit points.
-        let killing_blow = self.one_shot_killing_blow(g, pid, uid);
+        let killing_blow = if !self.one_shot_recovery {
+            0.0
+        } else if let Some(kb) = cached_killing_blow {
+            kb
+        } else {
+            self.one_shot_killing_blow(g, pid, uid)
+        };
         let one_blow_from_death =
             killing_blow > 0.0 && f64::from(hp - veteran_margin) <= killing_blow;
         if hp >= return_at_hp && !one_blow_from_death {
