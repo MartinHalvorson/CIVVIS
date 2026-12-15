@@ -1113,6 +1113,20 @@ if command -v brotli >/dev/null; then
     esac
   done
 fi
+# The engine has a gzip copy as well, and it is the only file that does.
+# Cloudflare Pages takes no file over 25 MiB and the engine is on its way
+# there (the note at the bundle budget below has the pace). With this copy
+# beside the brotli one, `_worker.js` can answer every request for the engine
+# from a copy: brotli to a browser that reads it, which is all of them, gzip
+# to whatever does not. So a deployment need not hold the engine itself, and
+# the day it is too large to upload it can be left out. 5.9 MB on 2026-12-15
+# where the engine was 17.9 MB and its brotli copy 3.8 MB. `-n`: no name and
+# no time in it, so the same engine is the same copy.
+# --- the engine's gzip copy: tools/test_bundle_budget.py runs from here ---
+if command -v gzip >/dev/null; then
+  gzip -9 -n -c "$out/civvis.wasm" > "$out/civvis.wasm.gz"
+fi
+# --- the engine's gzip copy: to here ---
 
 # The Build size civvis.ai shows: what a browser downloads for the game page —
 # each file's brotli copy where there is one, the page at the quality the edge
@@ -1160,7 +1174,22 @@ wasm_bytes=$(wc -c < "$out/civvis.wasm" | tr -d ' ')
 # The engine's differences are not part of the bundle either: they are the
 # engine again, in the form a browser that holds an older one takes it, and
 # beta/engine_delta.mjs holds them to a budget of their own.
-bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f ! -name '*.br' -exec wc -c {} + | tail -1 | awk '{print $1}')
+# Nor is the engine's gzip copy, for the reason its brotli copy is not.
+# --- the bundle's weight: tools/test_bundle_budget.py runs from here ---
+bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f ! -name '*.br' ! -name 'civvis.wasm.gz' -exec wc -c {} + | tail -1 | awk '{print $1}')
+# --- the bundle's weight: to here ---
+# The largest single file of everything that is uploaded, whatever it is:
+# the budget below is held to the bundle, and this to Cloudflare's own limit.
+# --- the largest file: tools/test_bundle_budget.py runs from here ---
+largest_bytes=0
+largest_file=""
+while read -r bytes name; do
+  if [ "$name" != total ] && [ "$bytes" -gt "$largest_bytes" ]; then
+    largest_bytes=$bytes
+    largest_file=${name#"$out"/}
+  fi
+done < <(find "$out" -type f -exec wc -c {} +)
+# --- the largest file: to here ---
 delta_count=0
 delta_bytes=0
 if [ -d "$out/assets/engine-deltas" ]; then
@@ -1207,6 +1236,9 @@ echo "published build $short -> $out"
 echo "  engine      $(printf "%'d" "$wasm_bytes") bytes"
 if [ -f "$out/civvis.wasm.br" ]; then
   echo "  over a wire $(printf "%'d" "$(wc -c < "$out/civvis.wasm.br" | tr -d ' ')") bytes brotli"
+  if [ -f "$out/civvis.wasm.gz" ]; then
+    echo "              $(printf "%'d" "$(wc -c < "$out/civvis.wasm.gz" | tr -d ' ')") bytes gzip, for what does not read brotli"
+  fi
 fi
 echo "  download    $(printf "%'d" "$download_bytes") bytes for the whole game page"
 echo "  bundle      $(printf "%'d" "$bundle_bytes") bytes on disk"
@@ -1221,8 +1253,10 @@ fi
 # weight. (The assets are already compressed images; the module is not, and
 # `wasm-opt` plus brotli is where the room is.)
 #
-# ★ 27 MiB SINCE 2026-12-14, AND THAT IS ROOM FOR ABOUT A WEEK. It was 25 MiB
-# from 2026-08-01. On 2026-12-14 the head lane came to 26,678,385 bytes and
+# ★ 33 MiB SINCE 2026-12-15, WHICH IS WHERE THE WALL BELOW STANDS. It was
+# 25 MiB from 2026-08-01 and 27 MiB from 2026-12-14.
+#
+# On 2026-12-14 the head lane came to 26,678,385 bytes and
 # every publish failed here from 09:24Z: for twelve hours nothing merged
 # reached civvis.ai/test or the front page, and nothing said so but a red run
 # nobody was reading. The pull request that crossed the line added 297 KB of
@@ -1231,24 +1265,62 @@ fi
 # 3.8 MB, the viewer's scripts 1.9 MB, the baked openings 2.3 MB, and none of
 # them had a quarter of a megabyte to give in an hour.
 #
-# So this raise is a stopgap, the one the line above allows, and it does not
-# settle anything: at the engine's pace alone 27 MiB is reached in six to ten
-# days. Before then either weight is found (one place is known: the same
-# data written into several pages. The 57 genes the browser engine kept only
-# for being named where a gene is switched off went the same day, 258 KB of
-# it: `OFF_ONLY_ITEMS` in tools/wasm_gene_prune.py) or what the budget counts
-# is decided again. It counts bytes on disk, the
-# engine whole. What a visitor is sent is `download_bytes` above, 4.7 MB of
-# brotli, and the choices made for the engine since (`-ocimfs=0`, the inline
-# scale) each spent bytes on disk to save bytes on the wire.
+# That raise, to 27 MiB, was sized for a week at 160 KB a day. It would have
+# lasted two days. On 2026-12-15 the head lane was at 26,981,797 bytes, 95%
+# of it, and the engine was no longer taking 160 KB a day but about a
+# megabyte:
 #
-# One wall does not move: Cloudflare Pages takes no file over 25 MiB, and at
-# 160 KB a day the engine alone is there in about seven weeks.
+#     the engine of            bytes        since the one before
+#     2026-12-13 19:50Z   16,829,801
+#     2026-12-14 23:39Z   17,556,935   +985 KB in 27.8 h (224 commits; the
+#                                       prune of that day took 258 KB back)
+#     2026-12-15 06:27Z   17,895,104   +338 KB in  6.8 h  (55 commits)
 #
-# And it is said before it is reached: from 97% the run carries a warning,
-# which at this pace is four or five days of notice.
+# That is some 5 KB of engine for each commit merged, and the fleet now
+# merges about 190 a day. The function maps every publish keeps say what it
+# is: between the first engine and the last, 83% of the growth is the
+# engine's own code (`ai::advanced` +346 KB, the methods of `Game` +314 KB),
+# new functions and larger ones, and the library code instantiated for it
+# +139 KB. It is not a thing that can be found and taken out. (Weight that
+# can: the same data written into several pages, about 1 MB; and the stable
+# sorts, 1.28 MB in 203 instantiations, one for each type sorted. The 57
+# genes the browser engine kept only for being named where a gene is switched
+# off went on 12-14, 258 KB: `OFF_ONLY_ITEMS` in tools/wasm_gene_prune.py.
+# Each is a day of this growth.)
+#
+# So a raise of a megabyte or two buys a day or two and ends in the same
+# freeze, at whatever hour it runs out. The number is therefore put where
+# the one wall is. Cloudflare Pages takes no file over 25 MiB, the engine is
+# one file, and with the 9.1 MB of everything else an engine of 24.3 MiB is
+# a bundle of 33 MiB. From here the budget refuses a lane, in words that say
+# what happened, just before Cloudflare would refuse it in its own; and the
+# wall is checked by itself below, with a warning from 80% of it, because
+# the wall is what there is to act on. At this pace the engine reaches it
+# between 12-22 and 12-25. Either the engine is then served another way
+# (only its compressed copy uploaded: 3.8 MB of brotli today), or it stops
+# growing at this pace, and which is not this script's to decide.
+#
+# What the budget counts has not changed and is still the open question. It
+# counts bytes on disk, the engine whole. What a visitor is sent is
+# `download_bytes` above, 4.8 MB of brotli, and the choices made for the
+# engine since (`-ocimfs=0`, the inline scale) each spent bytes on disk to
+# save bytes on the wire.
+#
+# And it is said before it is reached: from 97% the run carries a warning.
 # --- the bundle budget: tools/test_bundle_budget.py runs from here ---
-budget=${BUNDLE_BUDGET_BYTES:-28311552}
+budget=${BUNDLE_BUDGET_BYTES:-34603008}
+# The wall first: it is the one no setting moves, and a lane with a file
+# over it would be refused at the upload, by a message about the upload.
+file_limit=26214400
+if [ "${largest_bytes:-0}" -gt "$file_limit" ]; then
+  echo
+  echo "${largest_file:-a file} is $(printf "%'d" "$largest_bytes") bytes, over the $(printf "%'d" "$file_limit") bytes that Cloudflare Pages takes in one file" >&2
+  echo "no budget moves that: the file has to shrink or be served in parts (beta/README.md, 'Weight')" >&2
+  exit 1
+fi
+if [ $(( ${largest_bytes:-0} * 100 )) -ge $(( file_limit * 80 )) ]; then
+  echo "::warning title=A file is nearing the largest Cloudflare Pages takes::${largest_file:-a file} is $(printf "%'d" "$largest_bytes") of $(printf "%'d" "$file_limit") bytes ($(( largest_bytes * 100 / file_limit ))%). Over that nothing publishes, to /test or to the front page, and no budget of the repository's moves it: the file has to shrink or be served in parts (beta/README.md, 'Weight')."
+fi
 if [ "$bundle_bytes" -gt "$budget" ]; then
   echo
   echo "the bundle is $(printf "%'d" "$bundle_bytes") bytes, over the $(printf "%'d" "$budget") byte budget" >&2

@@ -63,6 +63,19 @@ impl ExploreDist {
 }
 
 impl SafeHealingTargets {
+    pub(super) fn neutral_tiles_for_with(
+        &self,
+        g: &Game,
+        pid: usize,
+        build_covered: impl FnOnce() -> std::sync::Arc<crate::fast_map::FastSet<Pos>>,
+    ) -> &crate::fast_map::FastSet<Pos> {
+        if let Some(existing) = self.neutral_tiles.get() {
+            return existing;
+        }
+        let covered = build_covered();
+        self.neutral_tiles_for(g, pid, &covered)
+    }
+
     pub(super) fn neutral_tiles_for(
         &self,
         g: &Game,
@@ -109,10 +122,20 @@ impl SafeHealingTargets {
                             && g.suzerain_of(owner) == Some(pid))
                 }
             };
+            let mut last_cid = u32::MAX;
+            let mut last_owner: Option<usize> = None;
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
                 let position = raw_tile.pos;
                 let aligned = g.map.tiles.index_of(position) == Some(index);
                 let (tile, city_here) = if aligned {
+                    if raw_tile.owner_city.is_none()
+                        && raw_tile.district.is_none()
+                        && (!has_blocked || !blocked_bits.contains(index))
+                        && g.city_id_at_index(index).is_none()
+                    {
+                        neutral_tiles.insert(position);
+                        continue;
+                    }
                     (raw_tile, g.city_id_at_index(index))
                 } else {
                     let Some(tile) = g.map.get(position) else {
@@ -134,10 +157,16 @@ impl SafeHealingTargets {
                     continue;
                 }
                 let is_neutral = if aligned {
-                    let claim_owner = tile
-                        .owner_city
-                        .and_then(|city| g.cities.get(&city))
-                        .map(|city| city.owner);
+                    let claim_owner = match tile.owner_city {
+                        None => None,
+                        Some(cid) => {
+                            if cid != last_cid {
+                                last_cid = cid;
+                                last_owner = g.cities.get(&cid).map(|city| city.owner);
+                            }
+                            last_owner
+                        }
+                    };
                     let friendly_owner = claim_owner.is_some_and(is_friendly);
                     let rate = if tile.district.is_some() || city_here.is_some() {
                         20
@@ -529,6 +558,8 @@ impl BasicAi {
                         && g.suzerain_of(owner) == Some(pid))
             }
         };
+        let mut last_cid = u32::MAX;
+        let mut last_owner: Option<usize> = None;
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
             let position = raw_tile.pos;
             let aligned = g.map.tiles.index_of(position) == Some(index);
@@ -544,10 +575,16 @@ impl BasicAi {
                 (tile, g.city_at(position))
             };
             let priority = if aligned {
-                let claim_owner = tile
-                    .owner_city
-                    .and_then(|city| g.cities.get(&city))
-                    .map(|city| city.owner);
+                let claim_owner = match tile.owner_city {
+                    None => None,
+                    Some(cid) => {
+                        if cid != last_cid {
+                            last_cid = cid;
+                            last_owner = g.cities.get(&cid).map(|city| city.owner);
+                        }
+                        last_owner
+                    }
+                };
                 let friendly_owner = claim_owner.is_some_and(is_friendly);
                 if !friendly_owner {
                     continue;
@@ -620,6 +657,9 @@ impl BasicAi {
         uid: u32,
         envelopes: &std::sync::Arc<AttackEnvelopes>,
     ) -> Option<Pos> {
+        if g.units.get(&uid).is_none_or(|u| u.moves_left <= 0.0) {
+            return None;
+        }
         // A route to a city settles the choice. Only the other two
         // priorities need a map scan and the coverage of hostile sources.
         // Keep the movement check after choosing the first route.
@@ -640,8 +680,10 @@ impl BasicAi {
                 .route_step_to_any(uid, &targets.cities)
                 .or_else(|| g.route_step_to_any(uid, &targets.friendly_tiles))
                 .or_else(|| {
-                    let covered = self.covered_tiles(envelopes);
-                    g.route_step_to_any(uid, targets.neutral_tiles_for(g, pid, &covered))
+                    g.route_step_to_any(
+                        uid,
+                        targets.neutral_tiles_for_with(g, pid, || self.covered_tiles(envelopes)),
+                    )
                 })
                 .filter(|next| g.can_move(uid, *next));
         }
@@ -652,8 +694,11 @@ impl BasicAi {
                 debug_assert_eq!(targets.cities, cities);
                 g.route_step_to_any(uid, &targets.friendly_tiles)
                     .or_else(|| {
-                        let covered = self.covered_tiles(envelopes);
-                        g.route_step_to_any(uid, targets.neutral_tiles_for(g, pid, &covered))
+                        g.route_step_to_any(
+                            uid,
+                            targets
+                                .neutral_tiles_for_with(g, pid, || self.covered_tiles(envelopes)),
+                        )
                     })
             })
             .filter(|next| g.can_move(uid, *next))

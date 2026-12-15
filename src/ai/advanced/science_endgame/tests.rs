@@ -782,3 +782,50 @@ fn older_space_projects_do_not_override_another_explicit_victory_target() {
         .insert("exoplanet_expedition".into());
     assert!(AdvancedAi::targeting(VictoryTarget::Culture).science_endgame_committed(&g, 0));
 }
+
+#[test]
+fn science_research_runs_ahead_of_launch_construction() {
+    let (mut g, first, _) = board();
+    g.players[0].science_projects.clear();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    for tech in [
+        "satellites",
+        "nanotechnology",
+        "smart_materials",
+        "offworld_mission",
+    ] {
+        g.players[0].techs.remove(&Name::new(tech));
+    }
+    assert_eq!(ai.science_endgame_research_goal(&g, 0), None);
+    ai.enable_science_victory_drive_2();
+    g.turn = 140;
+    let city = g.cities.get_mut(&first).unwrap();
+    city.hp = 40;
+    city.last_attacked = 139;
+    assert_eq!(ai.science_endgame_research_goal(&g, 0), None);
+    g.cities.get_mut(&first).unwrap().last_attacked = 0;
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    for tech in [
+        "satellites",
+        "nanotechnology",
+        "smart_materials",
+        "offworld_mission",
+    ] {
+        let goal = ai.science_endgame_research_goal(&g, 0);
+        assert_eq!(goal, Some(tech));
+        assert!(ai.science_endgame_research_preempts_wartime(&g, 0, goal));
+        g.players[0].research = None;
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(g.players[0].research.as_deref(), Some(tech));
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    assert_eq!(ai.science_endgame_research_goal(&g, 0), None);
+}

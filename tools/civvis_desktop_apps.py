@@ -496,9 +496,13 @@ def write_info_plist(path: pathlib.Path, spec: AppSpec, short: str, version: str
         plistlib.dump(payload, plist, sort_keys=True)
 
 
+#: The engine again in gzip, which `beta/publish.sh` writes beside it for the
+#: site's Worker to serve. No app carries it.
+ENGINE_GZIP_COPY = "civvis.wasm.gz"
+
 #: The most a published lane may weigh: `beta/publish.sh` fails a build over
 #: it, and `tools/test_bundle_budget.py` holds the two to one number.
-BUNDLE_BUDGET_BYTES = 27 * 1024 * 1024
+BUNDLE_BUDGET_BYTES = 33 * 1024 * 1024
 
 
 def build_note(spec: AppSpec, artifacts: BuildArtifacts, built_at: str) -> str:
@@ -611,7 +615,11 @@ def stage_apps(repo: pathlib.Path, artifacts: BuildArtifacts, template_path: pat
                 json.dumps(runtime, indent=2) + "\n", encoding="utf-8"
             )
         else:
-            shutil.copytree(artifacts.wasm_site, resources / "site")
+            # The engine's gzip copy is for the site alone: `beta/_worker.js`
+            # serves it there, and `serve.py`, which serves this app, never
+            # reads it. Six megabytes the app would carry for nothing.
+            shutil.copytree(artifacts.wasm_site, resources / "site",
+                            ignore=shutil.ignore_patterns(ENGINE_GZIP_COPY))
             shutil.copy2(artifacts.serve_script, resources / "serve.py")
             (resources / "serve.py").chmod(0o755)
 

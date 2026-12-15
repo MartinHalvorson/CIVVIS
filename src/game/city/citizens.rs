@@ -997,13 +997,39 @@ impl Game {
                 cands.reserve(need);
             }
             let map_tiles = self.map.tiles.values().as_slice();
+            let dense_flat = self.map.sphere().is_none()
+                && self.map.tiles.is_complete_dense()
+                && matches!(
+                    self.map.topology,
+                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                );
+            let width = self.map.width;
+            let height = self.map.height;
+            let wraps = self.map.topology == crate::world::Topology::Cylinder;
+            let slot_slice = self.map.tiles.slot_arc().as_slice();
             for &pos in &city.owned_tiles {
                 if pos == city.pos {
                     continue;
                 }
-                let tile = match self.map.tiles.index_of(pos) {
-                    Some(index) => &map_tiles[index],
-                    None => &self.map.tiles[&pos],
+                let tile = if dense_flat && pos.1 >= 0 && pos.1 < height {
+                    let mut col = pos.0 + (pos.1 >> 1);
+                    if wraps {
+                        if col < 0 || col >= width {
+                            col = col.rem_euclid(width);
+                        }
+                        let idx = slot_slice[(pos.1 * width + col) as usize] as usize;
+                        &map_tiles[idx]
+                    } else if col >= 0 && col < width {
+                        let idx = slot_slice[(pos.1 * width + col) as usize] as usize;
+                        &map_tiles[idx]
+                    } else {
+                        &self.map.tiles[&pos]
+                    }
+                } else {
+                    match self.map.tiles.index_of(pos) {
+                        Some(index) => &map_tiles[index],
+                        None => &self.map.tiles[&pos],
+                    }
                 };
                 if tile.district.is_some()
                     || tile.district_foundation.is_some()
@@ -1038,6 +1064,7 @@ impl Game {
                     is_active_farm,
                 });
             }
+            let tile_cand_count = cands.len();
             if !city.districts.is_empty() && !city.buildings.is_empty() {
                 CITIZEN_SPEC_JOBS.with(|spec_cell| {
                     let mut specialists = spec_cell.borrow_mut();
@@ -1057,6 +1084,7 @@ impl Game {
                     }
                 });
             }
+            let has_specialists = cands.len() > tile_cand_count;
             let workers = (city.pop.max(0) as usize).min(cands.len());
             if !trace_policy_reads && workers == 0 {
                 return (0, materialize_plan.then(|| (Vec::new(), Vec::new())));
@@ -1073,6 +1101,87 @@ impl Game {
                             ys_out.food += farm_food;
                         }
                         return (1, None);
+                    }
+                    if all_selected && !has_specialists && cands.len() == 2 {
+                        let (a, b) = match (cands[0].slot, cands[1].slot) {
+                            (CitizenSlot::Tile(p0), CitizenSlot::Tile(p1)) if p1 < p0 => {
+                                (&cands[1], &cands[0])
+                            }
+                            _ => (&cands[0], &cands[1]),
+                        };
+                        ys_out.add(a.yields);
+                        if farm_food != 0.0 && a.is_active_farm {
+                            ys_out.food += farm_food;
+                        }
+                        ys_out.add(b.yields);
+                        if farm_food != 0.0 && b.is_active_farm {
+                            ys_out.food += farm_food;
+                        }
+                        return (2, None);
+                    }
+                    if !has_specialists && cands.len() <= 8 {
+                        let mut sel_tiles = [((0i32, 0i32), 0u32); 8];
+                        let mut sel_tiles_len = 0usize;
+                        let mut tiles_sorted = true;
+                        let mut prev_pos: Option<Pos> = None;
+                        for (idx, job) in cands.iter().enumerate() {
+                            if all_selected || job.selected {
+                                if let CitizenSlot::Tile(pos) = job.slot {
+                                    if let Some(prev) = prev_pos {
+                                        if pos < prev {
+                                            tiles_sorted = false;
+                                        }
+                                    }
+                                    prev_pos = Some(pos);
+                                    sel_tiles[sel_tiles_len] = (pos, idx as u32);
+                                    sel_tiles_len += 1;
+                                }
+                            }
+                        }
+                        let tiles_slice = &mut sel_tiles[..sel_tiles_len];
+                        if !tiles_sorted && sel_tiles_len > 1 {
+                            sort_small_by_key(tiles_slice, |(pos, _)| *pos);
+                        }
+                        for &(_, idx) in tiles_slice.iter() {
+                            let job = &cands[idx as usize];
+                            ys_out.add(job.yields);
+                            if farm_food != 0.0 && job.is_active_farm {
+                                ys_out.food += farm_food;
+                            }
+                        }
+                        return (sel_tiles_len, None);
+                    }
+                    if !has_specialists && cands.len() <= 32 {
+                        let mut sel_tiles = [((0i32, 0i32), 0u32); 32];
+                        let mut sel_tiles_len = 0usize;
+                        let mut tiles_sorted = true;
+                        let mut prev_pos: Option<Pos> = None;
+                        for (idx, job) in cands.iter().enumerate() {
+                            if all_selected || job.selected {
+                                if let CitizenSlot::Tile(pos) = job.slot {
+                                    if let Some(prev) = prev_pos {
+                                        if pos < prev {
+                                            tiles_sorted = false;
+                                        }
+                                    }
+                                    prev_pos = Some(pos);
+                                    sel_tiles[sel_tiles_len] = (pos, idx as u32);
+                                    sel_tiles_len += 1;
+                                }
+                            }
+                        }
+                        let tiles_slice = &mut sel_tiles[..sel_tiles_len];
+                        if !tiles_sorted && sel_tiles_len > 1 {
+                            sort_small_by_key(tiles_slice, |(pos, _)| *pos);
+                        }
+                        for &(_, idx) in tiles_slice.iter() {
+                            let job = &cands[idx as usize];
+                            ys_out.add(job.yields);
+                            if farm_food != 0.0 && job.is_active_farm {
+                                ys_out.food += farm_food;
+                            }
+                        }
+                        return (sel_tiles_len, None);
                     }
                     if cands.len() <= 32 {
                         let mut sel_tiles = [((0i32, 0i32), 0u32); 32];
@@ -1265,6 +1374,69 @@ impl Game {
                     if best_idx != 0 {
                         cands.swap(0, best_idx);
                     }
+                } else if workers == 2 && cands.len() > 2 {
+                    let (mut b0, mut b1) = if cmp_citizen_job(&cands[1], &cands[0]).is_lt() {
+                        (1usize, 0usize)
+                    } else {
+                        (0usize, 1usize)
+                    };
+                    for i in 2..cands.len() {
+                        if cmp_citizen_job(&cands[i], &cands[b1]).is_lt() {
+                            if cmp_citizen_job(&cands[i], &cands[b0]).is_lt() {
+                                b1 = b0;
+                                b0 = i;
+                            } else {
+                                b1 = i;
+                            }
+                        }
+                    }
+                    if b0 != 0 {
+                        cands.swap(0, b0);
+                        if b1 == 0 {
+                            b1 = b0;
+                        }
+                    }
+                    if b1 != 1 {
+                        cands.swap(1, b1);
+                    }
+                } else if workers == 3 && cands.len() > 3 {
+                    let mut top = [0usize, 1, 2];
+                    if cmp_citizen_job(&cands[top[1]], &cands[top[0]]).is_lt() {
+                        top.swap(0, 1);
+                    }
+                    if cmp_citizen_job(&cands[top[2]], &cands[top[1]]).is_lt() {
+                        top.swap(1, 2);
+                        if cmp_citizen_job(&cands[top[1]], &cands[top[0]]).is_lt() {
+                            top.swap(0, 1);
+                        }
+                    }
+                    for i in 3..cands.len() {
+                        if cmp_citizen_job(&cands[i], &cands[top[2]]).is_lt() {
+                            if cmp_citizen_job(&cands[i], &cands[top[1]]).is_lt() {
+                                if cmp_citizen_job(&cands[i], &cands[top[0]]).is_lt() {
+                                    top[2] = top[1];
+                                    top[1] = top[0];
+                                    top[0] = i;
+                                } else {
+                                    top[2] = top[1];
+                                    top[1] = i;
+                                }
+                            } else {
+                                top[2] = i;
+                            }
+                        }
+                    }
+                    for slot in 0..3 {
+                        let idx = top[slot];
+                        if idx != slot {
+                            cands.swap(slot, idx);
+                            for other in &mut top[(slot + 1)..] {
+                                if *other == slot {
+                                    *other = idx;
+                                }
+                            }
+                        }
+                    }
                 } else if workers > 0 && workers < cands.len() {
                     cands.select_nth_unstable_by(workers - 1, cmp_citizen_job);
                 }
@@ -1304,7 +1476,7 @@ impl Game {
                     food += self.district_yields(name, *pos).food;
                 }
                 for name in &city.buildings {
-                    food += self.rules.buildings[name].yields.food;
+                    food += tables.building_food(&self.rules, *name);
                 }
             }
             if !self.routes.is_empty() {

@@ -187,6 +187,14 @@ static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new()
 /// chairs and field seats keep every one. Without the flag nothing changes.
 static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
+/// ⭐ `--no-host-join` (2026-12-15): the probe escape from the live host's
+/// World Congress join (`Game::congress_host_joiners`). Without the flag
+/// every seat our strategies play has its ballots moved onto the side the
+/// other cast votes carry, as the live host does; with it no seat does, which
+/// is how a probe prices the join. A process-wide switch like
+/// [`VIEW_YIELDS`]: a screen runs without it.
+static HOST_JOIN_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
 /// Switch off the host-only genes one measured seat withholds under
 /// `--host-only-p` and return their tags. The draw is the seat's own, from the
 /// game's seed and the seat's major index, apart from its genome draw.
@@ -3351,6 +3359,16 @@ fn play_game_with_target(
     // since the competitions landed, off by default and waiting for an
     // instrument that could price it.
     world.native_competitions = profile.native_competitions;
+    // ⭐ The live host's World Congress join (`Game::congress_host_joiners`):
+    // live, every seat our strategies play has its ballots moved onto the
+    // side the rivals' cast votes carry (`CivvisWcJoinCast`, `DvJoinCast`).
+    // The seats here that are ours are the majors outside the rival chairs.
+    // `--no-host-join` leaves it empty.
+    if HOST_JOIN_OFF.get().is_none() {
+        world.congress_host_joiners = (0..profile.players)
+            .filter(|&index| rival_chair(index).is_none())
+            .collect();
+    }
     // Test scaffolding: see `test_setup`. Nothing outside tests.
     test_setup(&mut world);
     let pinned = pinned_seats(profile.players, game, &profile.field);
@@ -8659,6 +8677,10 @@ fn main() {
     let city_states = number(&args, "--city-states", SCREEN_CITY_STATES as i64).max(0) as usize;
     let jobs = number(&args, "--jobs", civvis::parallel::default_jobs() as i64).max(1) as usize;
     let quiet = present(&args, "--quiet");
+    // See `HOST_JOIN_OFF`.
+    if present(&args, "--no-host-join") {
+        let _ = HOST_JOIN_OFF.set(());
+    }
     // See `VIEW_YIELDS`. The audit wins when both are given: it is the one
     // that can fail.
     if present(&args, "--audit-kept-yields") {

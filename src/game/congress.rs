@@ -12,6 +12,8 @@
 
 use super::*;
 
+#[cfg(test)]
+mod join_the_cast_tests;
 mod online;
 
 impl Game {
@@ -413,7 +415,7 @@ impl Game {
     }
 
     pub(super) fn resolve_congress(&mut self) {
-        let Some(session) = self.congress.take() else {
+        let Some(mut session) = self.congress.take() else {
             return;
         };
         if session.resolutions.len() == 1
@@ -422,6 +424,7 @@ impl Game {
             self.resolve_emergency_session(&session.resolutions[0]);
             return;
         }
+        self.join_the_cast(&mut session);
         // Reconstruct each voter's Favor at the start of the session. Ballots
         // store vote counts rather than a redundant snapshot, and voting has
         // already deducted the corresponding escalating cost.
@@ -609,6 +612,115 @@ impl Game {
             .map(|(id, _)| id)
         {
             self.set_winner(winner, "diplomatic");
+        }
+    }
+
+    /// The live host's join, for the seats in
+    /// [`Game::congress_host_joiners`]: each of their regular ballots, and
+    /// the Diplomatic Victory one, moves onto the outcome the other cast
+    /// votes carry with its own votes added, when that is not what it voted.
+    ///
+    /// **Why.** A ballot whose option and target both equal the result is a
+    /// Diplomatic Victory point (`resolve_congress`). Live, the rivals vote
+    /// before our seat, and since 2026-12-05 the host reads their selections
+    /// off `GetReview` and moves our vote onto the side that wins
+    /// (`CivvisWcJoinCast`, `DvJoinCast`; `CIVVIS_WC_JOIN_CAST=1`,
+    /// `CIVVIS_DV_JOIN_CAST=1`). Replayed over the 876 regular Deity
+    /// resolutions of 2026-12-02..05 it matched 740 where the seat as played
+    /// matched 376. The simulated seat votes on a view with every other
+    /// ballot hidden, so it kept the as-played rate: in the Deity proxy (no
+    /// Diplomatic or Religious victory, 31 games of 2026-12-15) it ended with
+    /// 6.0 Diplomatic Victory points where the live seat ends with 12.8 (52
+    /// games since 2026-11-20), and with every victory on it never reached
+    /// twenty, where Diplomatic is two thirds of the live Deity wins.
+    ///
+    /// **The host's rule**, as `CivvisWcJoinCast` reads it: the outcome is
+    /// the option with more votes, then the target with the most votes among
+    /// that option's voters; a tie on either is left alone (the host breaks
+    /// it, and the seat cannot tell how). The ballot stands when the outcome
+    /// is what it voted, on a tie, when nobody else voted, or when the
+    /// winning choice is not on its ballot. Otherwise it moves there with the
+    /// fewest of its votes that still carry it, and the Favor of the rest
+    /// comes back. Moving a ballot onto the side that wins with it cannot
+    /// change the result, so the order the joiners are taken in does not
+    /// matter. Emergencies are left alone, as live.
+    pub(super) fn join_the_cast(&mut self, session: &mut CongressSession) {
+        if self.congress_host_joiners.is_empty() {
+            return;
+        }
+        let joiners: Vec<usize> = self.congress_host_joiners.iter().copied().collect();
+        for resolution in &mut session.resolutions {
+            if Self::emergency_id_from_resolution(&resolution.id).is_some() {
+                continue;
+            }
+            for &pid in &joiners {
+                let Some((choice, votes)) = resolution.ballots.get(&pid).cloned() else {
+                    continue;
+                };
+                let others: Vec<(String, String, u32)> = resolution
+                    .ballots
+                    .iter()
+                    .filter(|(voter, (_, n))| **voter != pid && *n > 0)
+                    .map(|(_, (cast, n))| {
+                        let (option, target) = Self::congress_choice_parts(cast);
+                        (option.to_string(), target.to_string(), *n)
+                    })
+                    .collect();
+                if others.is_empty() {
+                    continue;
+                }
+                // The strict outcome with `n` of ours on (`option`, `target`).
+                let outcome = |option: &str, target: &str, n: u32| -> Option<(String, String)> {
+                    let mut by_option: BTreeMap<String, u32> = BTreeMap::new();
+                    for (o, _, v) in &others {
+                        *by_option.entry(o.clone()).or_insert(0) += v;
+                    }
+                    *by_option.entry(option.to_string()).or_insert(0) += n;
+                    let top = by_option.values().copied().max()?;
+                    let mut leaders = by_option.iter().filter(|(_, v)| **v == top);
+                    let (won, _) = leaders.next()?;
+                    if leaders.next().is_some() {
+                        return None;
+                    }
+                    let mut by_target: BTreeMap<String, u32> = BTreeMap::new();
+                    for (o, t, v) in &others {
+                        if o == won {
+                            *by_target.entry(t.clone()).or_insert(0) += v;
+                        }
+                    }
+                    if option == won.as_str() {
+                        *by_target.entry(target.to_string()).or_insert(0) += n;
+                    }
+                    let top = by_target.values().copied().max()?;
+                    let mut leaders = by_target.iter().filter(|(_, v)| **v == top);
+                    let (target, _) = leaders.next()?;
+                    if leaders.next().is_some() {
+                        return None;
+                    }
+                    Some((won.clone(), target.clone()))
+                };
+                let (option, target) = Self::congress_choice_parts(&choice);
+                let Some((won, carried)) = outcome(option, target, votes) else {
+                    continue;
+                };
+                if won == option && carried == target {
+                    continue;
+                }
+                let joined = Self::congress_choice_key(&won, &carried);
+                if !resolution.choices.contains(&joined) {
+                    continue;
+                }
+                let fewest = (1..=votes)
+                    .find(|&n| outcome(&won, &carried, n) == Some((won.clone(), carried.clone())))
+                    .unwrap_or(votes);
+                let refund = self.congress_vote_cost(votes) - self.congress_vote_cost(fewest);
+                self.players[pid].diplomatic_favor += refund.max(0.0);
+                resolution.ballots.insert(pid, (joined, fewest));
+                *self.players[pid]
+                    .counters
+                    .entry("congress:joined_the_cast".to_string())
+                    .or_insert(0) += 1;
+            }
         }
     }
 
