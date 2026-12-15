@@ -1983,7 +1983,7 @@ impl AdvancedAi {
             cities_loc_stamp: u64,
             foreign_major_mask: u64,
             write_chain: u64,
-            grid: crate::world::TileGrid,
+            grid: crate::world::TileGridWeak,
             owner_is_foreign: Vec<u8>,
             counts: Arc<Vec<u8>>,
         }
@@ -2020,7 +2020,7 @@ impl AdvancedAi {
                         && entry.has_sphere == has_sphere
                         && entry.cities_loc_stamp == cities_loc_stamp
                         && entry.foreign_major_mask == foreign_major_mask
-                        && g.map.tiles.shares_tiles_with(&entry.grid))
+                        && entry.grid.matches(&g.map.tiles))
                     .then(|| Arc::clone(&entry.counts))
                 })
             });
@@ -2118,7 +2118,7 @@ impl AdvancedAi {
                         })
                 };
                 if unchanged {
-                    entry.grid = g.map.tiles.clone();
+                    entry.grid = g.map.tiles.weak_token();
                     entry.write_chain = g.map.tiles.write_chain();
                     Some(Arc::clone(&entry.counts))
                 } else {
@@ -2229,7 +2229,7 @@ impl AdvancedAi {
                     cities_loc_stamp,
                     foreign_major_mask,
                     write_chain: g.map.tiles.write_chain(),
-                    grid: g.map.tiles.clone(),
+                    grid: g.map.tiles.weak_token(),
                     owner_is_foreign,
                     counts: Arc::clone(&counts),
                 });

@@ -18,7 +18,7 @@ use super::*;
 use std::cell::RefCell;
 
 struct BoardVillageCache {
-    tiles: crate::world::TileGrid,
+    tiles: crate::world::TileGridWeak,
     sites: Vec<(Pos, bool)>,
 }
 
@@ -32,7 +32,7 @@ fn with_board_village_sites<R>(g: &Game, f: impl FnOnce(&[(Pos, bool)]) -> R) ->
         let mut slot = cell.borrow_mut();
         let hit = slot
             .as_ref()
-            .is_some_and(|cached| cached.tiles.shares_tiles_with(&g.map.tiles));
+            .is_some_and(|cached| cached.tiles.matches(&g.map.tiles));
         if !hit {
             let goody_hut = crate::name!("goody_hut");
             let meteor_goody = crate::name!("meteor_goody");
@@ -47,7 +47,7 @@ fn with_board_village_sites<R>(g: &Game, f: impl FnOnce(&[(Pos, bool)]) -> R) ->
                 }
             }
             *slot = Some(BoardVillageCache {
-                tiles: g.map.tiles.clone(),
+                tiles: g.map.tiles.weak_token(),
                 sites,
             });
         }

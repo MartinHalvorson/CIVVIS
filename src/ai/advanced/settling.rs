@@ -193,9 +193,10 @@ impl WalkMoveTable {
 }
 
 /// Per-board TLS cache shared by settle site scans and walk floods.
-/// Holds a single `TileGrid` handle (`shares_tiles_with` is ABA-proof) so
-/// every repeat scan or walk flood on the same unchanged board reuses its
-/// `settleable_base` bitset and `Arc<[u16]>` walk-flood results.
+/// Holds a single `TileGridWeak` token (`matches` is ABA-proof without pinning
+/// `TileGrid`'s strong count) so every repeat scan or walk flood on the same
+/// unchanged board reuses its `settleable_base` bitset and `Arc<[u16]>`
+/// walk-flood results.
 struct CachedWalkFlood {
     start: Pos,
     class: crate::game::TraversalClass,
@@ -206,7 +207,7 @@ struct CachedWalkFlood {
 
 struct BoardSettlingCache {
     rules: Arc<crate::rules::Rules>,
-    grid: crate::world::TileGrid,
+    grid: crate::world::TileGridWeak,
     width: i32,
     height: i32,
     topology: crate::world::Topology,
@@ -219,7 +220,7 @@ impl BoardSettlingCache {
     #[inline]
     fn matches(&self, g: &Game) -> bool {
         Arc::ptr_eq(&self.rules, &g.rules)
-            && self.grid.shares_tiles_with(&g.map.tiles)
+            && self.grid.matches(&g.map.tiles)
             && self.width == g.map.width
             && self.height == g.map.height
             && self.topology == g.map.topology
@@ -228,7 +229,7 @@ impl BoardSettlingCache {
 
     fn reset(&mut self, g: &Game) {
         self.rules = Arc::clone(&g.rules);
-        self.grid = g.map.tiles.clone();
+        self.grid = g.map.tiles.weak_token();
         self.width = g.map.width;
         self.height = g.map.height;
         self.topology = g.map.topology;
@@ -240,7 +241,7 @@ impl BoardSettlingCache {
     fn new(g: &Game) -> Self {
         Self {
             rules: Arc::clone(&g.rules),
-            grid: g.map.tiles.clone(),
+            grid: g.map.tiles.weak_token(),
             width: g.map.width,
             height: g.map.height,
             topology: g.map.topology,
