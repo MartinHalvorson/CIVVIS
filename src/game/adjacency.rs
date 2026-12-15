@@ -14,6 +14,7 @@
 //! production site ranking (via `district_yields`, unchanged), and the
 //! server's `GET /adjacency` for anyone planning against a live game.
 
+use super::city::{with_district_adj_cache, CachedDistrictAdj};
 use super::{AdjacencySource, Game};
 use crate::name::Name;
 use crate::rules::{AdjacencyCount, Yields};
@@ -304,9 +305,16 @@ pub(crate) struct PlotAdjacencies {
     /// Flat range `(start, len)` into `entries` indexed by `TileGrid::index_of`.
     /// Allocated lazily on the second center of a scan.
     slots: Vec<(u32, u32)>,
+    /// Flat range `(start, len)` into `entries` for plots adjacent to a plain
+    /// (unoccupied, non-district, non-city) candidate center. Allocated lazily
+    /// alongside `slots`.
+    slots_adj: Vec<(u32, u32)>,
     /// Non-adjacent plots cached during the first center before `slots` exists,
     /// keyed directly by tile index.
     first_center: Vec<(usize, u32, u32)>,
+    /// Plain-center-adjacent plots cached during the first center before
+    /// `slots_adj` exists, keyed directly by tile index.
+    first_center_adj: Vec<(usize, u32, u32)>,
     /// Flat packed `(district_index, total_yield, yields)` entries across all
     /// cached plots.
     entries: Vec<(usize, f64, Yields)>,
@@ -354,7 +362,9 @@ impl PlotAdjacencies {
                 .resize(self.districts.len(), (0.0, Yields::default()));
             self.centers_seen = 0;
             self.slots.clear();
+            self.slots_adj.clear();
             self.first_center.clear();
+            self.first_center_adj.clear();
             self.entries.clear();
             #[cfg(test)]
             {
@@ -364,6 +374,10 @@ impl PlotAdjacencies {
             self.slots.resize(tile_count, (PLOT_UNSET, 0));
             for (index, start, len) in self.first_center.drain(..) {
                 self.slots[index] = (start, len);
+            }
+            self.slots_adj.resize(tile_count, (PLOT_UNSET, 0));
+            for (index, start, len) in self.first_center_adj.drain(..) {
+                self.slots_adj[index] = (start, len);
             }
         }
         self.centers_seen = self.centers_seen.saturating_add(1);
@@ -564,41 +578,86 @@ impl Game {
         let use_slots = !plots.slots.is_empty();
         let tiles = self.map.tiles.values().as_slice();
         let center_idx = self.map.tiles.index_of(center).map(|idx| idx as u32);
-        for pos in positions.iter().copied().filter(|pos| *pos != center) {
-            let Some(tile_idx) = self.map.tiles.index_of(pos) else {
-                continue;
-            };
-            let neighbor_indices = self.map.neighbor_indices(tile_idx);
-            let adjacent_center = match center_idx {
-                Some(ci) => neighbor_indices.as_slice().contains(&ci),
-                None => self.nbrs(pos).contains(&center),
-            };
-            if adjacent_center {
-                self.settlement_plot_adjacencies_indexed(
-                    pid,
-                    vietnam,
-                    gaul,
-                    &tiles[tile_idx],
-                    &neighbor_indices,
-                    tiles,
-                    true,
-                    &plots.districts,
-                    &plots.adj_rules,
-                    &plots.multi_yields,
-                    &assume,
-                    &mut |index, yields| {
-                        let total = yields.total();
-                        if total > plots.bests[index].0 {
-                            plots.bests[index] = (total, yields);
+        let plain_center = center_idx.is_some_and(|ci| {
+            let ci = ci as usize;
+            let ct = &tiles[ci];
+            ct.district.is_none()
+                && ct.district_foundation.is_none()
+                && self.city_by_pos.get_index(ci).is_none()
+        });
+        with_district_adj_cache(&self.rules, |adj_cache| {
+            for pos in positions.iter().copied().filter(|pos| *pos != center) {
+                let Some(tile_idx) = self.map.tiles.index_of(pos) else {
+                    continue;
+                };
+                let neighbor_indices = self.map.neighbor_indices(tile_idx);
+                let adjacent_center = match center_idx {
+                    Some(ci) => neighbor_indices.as_slice().contains(&ci),
+                    None => self.nbrs(pos).contains(&center),
+                };
+                if adjacent_center && !plain_center {
+                    self.settlement_plot_adjacencies_indexed(
+                        pid,
+                        vietnam,
+                        gaul,
+                        &tiles[tile_idx],
+                        &neighbor_indices,
+                        tiles,
+                        true,
+                        &plots.districts,
+                        &plots.adj_rules,
+                        &plots.multi_yields,
+                        &assume,
+                        adj_cache,
+                        &mut |index, yields| {
+                            let total = yields.total();
+                            if total > plots.bests[index].0 {
+                                plots.bests[index] = (total, yields);
+                            }
+                        },
+                    );
+                    continue;
+                }
+                let (slots_tbl, first_tbl) = if adjacent_center {
+                    (&mut plots.slots_adj, &mut plots.first_center_adj)
+                } else {
+                    (&mut plots.slots, &mut plots.first_center)
+                };
+                let range = if use_slots {
+                    let entry = slots_tbl[tile_idx];
+                    if entry.0 != PLOT_UNSET {
+                        entry
+                    } else {
+                        let start = plots.entries.len() as u32;
+                        self.settlement_plot_adjacencies_indexed(
+                            pid,
+                            vietnam,
+                            gaul,
+                            &tiles[tile_idx],
+                            &neighbor_indices,
+                            tiles,
+                            adjacent_center,
+                            &plots.districts,
+                            &plots.adj_rules,
+                            &plots.multi_yields,
+                            &assume,
+                            adj_cache,
+                            &mut |index, yields| {
+                                plots.entries.push((index, yields.total(), yields))
+                            },
+                        );
+                        let len = plots.entries.len() as u32 - start;
+                        slots_tbl[tile_idx] = (start, len);
+                        #[cfg(test)]
+                        {
+                            plots.cached_plots += 1;
                         }
-                    },
-                );
-                continue;
-            }
-            let range = if use_slots {
-                let entry = plots.slots[tile_idx];
-                if entry.0 != PLOT_UNSET {
-                    entry
+                        (start, len)
+                    }
+                } else if let Some(&(_, start, len)) =
+                    first_tbl.iter().find(|(idx, _, _)| *idx == tile_idx)
+                {
+                    (start, len)
                 } else {
                     let start = plots.entries.len() as u32;
                     self.settlement_plot_adjacencies_indexed(
@@ -608,59 +667,31 @@ impl Game {
                         &tiles[tile_idx],
                         &neighbor_indices,
                         tiles,
-                        false,
+                        adjacent_center,
                         &plots.districts,
                         &plots.adj_rules,
                         &plots.multi_yields,
                         &assume,
+                        adj_cache,
                         &mut |index, yields| plots.entries.push((index, yields.total(), yields)),
                     );
                     let len = plots.entries.len() as u32 - start;
-                    plots.slots[tile_idx] = (start, len);
+                    first_tbl.push((tile_idx, start, len));
                     #[cfg(test)]
                     {
                         plots.cached_plots += 1;
                     }
                     (start, len)
-                }
-            } else if let Some(&(_, start, len)) = plots
-                .first_center
-                .iter()
-                .find(|(idx, _, _)| *idx == tile_idx)
-            {
-                (start, len)
-            } else {
-                let start = plots.entries.len() as u32;
-                self.settlement_plot_adjacencies_indexed(
-                    pid,
-                    vietnam,
-                    gaul,
-                    &tiles[tile_idx],
-                    &neighbor_indices,
-                    tiles,
-                    false,
-                    &plots.districts,
-                    &plots.adj_rules,
-                    &plots.multi_yields,
-                    &assume,
-                    &mut |index, yields| plots.entries.push((index, yields.total(), yields)),
-                );
-                let len = plots.entries.len() as u32 - start;
-                plots.first_center.push((tile_idx, start, len));
-                #[cfg(test)]
-                {
-                    plots.cached_plots += 1;
-                }
-                (start, len)
-            };
-            let start = range.0 as usize;
-            let end = start + range.1 as usize;
-            for &(index, total, yields) in &plots.entries[start..end] {
-                if total > plots.bests[index].0 {
-                    plots.bests[index] = (total, yields);
+                };
+                let start = range.0 as usize;
+                let end = start + range.1 as usize;
+                for &(index, total, yields) in &plots.entries[start..end] {
+                    if total > plots.bests[index].0 {
+                        plots.bests[index] = (total, yields);
+                    }
                 }
             }
-        }
+        });
         let mut summary = Yields::default();
         for &(_, best_yields) in &plots.bests {
             summary.add(best_yields);
@@ -686,10 +717,11 @@ impl Game {
         adj_rules: &[CompactAdjacencyRule],
         multi_yields: &[Yields],
         assume: &PlanAssumption,
+        adj_cache: Option<&CachedDistrictAdj>,
         visit: &mut impl FnMut(usize, Yields),
     ) {
         let names = AdjacencyNames::get();
-        if !self.tile_could_hold_a_district_with_names(tile, names) {
+        if !self.tile_could_hold_a_district_with_names_cached(tile, names, adj_cache) {
             return;
         }
         let nslice = neighbor_indices.as_slice();
@@ -697,16 +729,23 @@ impl Game {
         for (index, &ni) in nslice.iter().enumerate() {
             neighbor_tiles[index] = Some(&tiles[ni as usize]);
         }
-        let is_water = self.rules.is_water(tile);
+        let is_water = adj_cache.map_or_else(
+            || self.rules.is_water(tile),
+            |c| c.is_water_terrain(tile.terrain),
+        );
         let vietnam_feature = tile
             .feature
             .is_some_and(|f| f == names.forest || f == names.jungle || f == names.marsh);
         let has_adjacent_land = is_water
-            && nslice
-                .iter()
-                .any(|&ni| !self.rules.is_water(&tiles[ni as usize]));
+            && nslice.iter().any(|&ni| {
+                let nt = &tiles[ni as usize];
+                !adj_cache.map_or_else(
+                    || self.rules.is_water(nt),
+                    |c| c.is_water_terrain(nt.terrain),
+                )
+            });
         let mut has_adjacent_city: Option<bool> = None;
-        let mut districts_nearby: Option<NeighborDistricts> = None;
+        let mut districts_nearby: Option<(NeighborDistricts, usize)> = None;
         let mut neighbor_summary: Option<NeighborAdjacencySummary> = None;
         for (index, entry) in districts.iter().copied().enumerate() {
             if vietnam && entry.specialty && !vietnam_feature {
@@ -747,7 +786,7 @@ impl Game {
             if !fits {
                 continue;
             }
-            let nearby = *districts_nearby.get_or_insert_with(|| {
+            let (nearby, city_centers) = *districts_nearby.get_or_insert_with(|| {
                 self.neighbor_districts_indexed(pid, gaul, nslice, tiles, assume)
             });
             let summary = neighbor_summary.get_or_insert_with(|| {
@@ -764,7 +803,9 @@ impl Game {
                     summary,
                     &neighbor_tiles,
                     nearby,
+                    Some(city_centers),
                     assume,
+                    adj_cache,
                 ),
             );
         }
@@ -777,25 +818,35 @@ impl Game {
         neighbor_indices: &[u32],
         tiles: &[crate::world::Tile],
         assume: &PlanAssumption,
-    ) -> NeighborDistricts {
+    ) -> (NeighborDistricts, usize) {
         let mut nearby = NeighborDistricts::default();
+        let mut city_centers = 0usize;
         for &ni in neighbor_indices {
             let ni = ni as usize;
             let tile = &tiles[ni];
             let named = (tile.district.is_some() && !tile.pillaged)
                 || (assume.foundations && tile.district_foundation.is_some());
             nearby.has_named |= named;
+            let assumed_center = assume.treats_as_city_center(tile.pos);
+            let center_cid = if assumed_center {
+                None
+            } else {
+                self.city_by_pos.get_index(ni)
+            };
+            if assumed_center || (tile.owner_city.is_some() && center_cid == tile.owner_city) {
+                city_centers += 1;
+            }
             if gaul {
                 continue;
             }
-            if assume.treats_as_city_center(tile.pos) {
+            if assumed_center {
                 nearby.general += 1;
                 continue;
             }
             let city = if named {
                 tile.owner_city
             } else {
-                let Some(center) = self.city_by_pos.get_index(ni) else {
+                let Some(center) = center_cid else {
                     continue;
                 };
                 Some(center)
@@ -808,7 +859,7 @@ impl Game {
             }
             nearby.general += 1;
         }
-        nearby
+        (nearby, city_centers)
     }
 
     /// Count the same six tiles for settlement, planned sites and live
@@ -894,14 +945,15 @@ impl Game {
     }
 
     fn tile_could_hold_a_district(&self, tile: &crate::world::Tile) -> bool {
-        self.tile_could_hold_a_district_with_names(tile, AdjacencyNames::get())
+        self.tile_could_hold_a_district_with_names_cached(tile, AdjacencyNames::get(), None)
     }
 
     #[inline]
-    fn tile_could_hold_a_district_with_names(
+    fn tile_could_hold_a_district_with_names_cached(
         &self,
         tile: &crate::world::Tile,
         names: &AdjacencyNames,
+        adj_cache: Option<&CachedDistrictAdj>,
     ) -> bool {
         if tile.flooded
             || tile.district.is_some()
@@ -914,10 +966,15 @@ impl Game {
             return false;
         }
         if tile.feature.is_some_and(|feature| {
-            self.rules
-                .features
-                .get_interned(feature)
-                .is_some_and(|spec| spec.natural_wonder)
+            adj_cache.map_or_else(
+                || {
+                    self.rules
+                        .features
+                        .get_interned(feature)
+                        .is_some_and(|spec| spec.natural_wonder)
+                },
+                |c| c.is_natural_wonder(feature),
+            )
         }) {
             return false;
         }

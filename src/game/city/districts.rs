@@ -130,7 +130,7 @@ impl CachedDistrictAdj {
     }
 
     #[inline]
-    fn is_natural_wonder(&self, feature: Name) -> bool {
+    pub(in crate::game) fn is_natural_wonder(&self, feature: Name) -> bool {
         self.feature_natural_wonder
             .get(feature.id() as usize)
             .copied()
@@ -138,7 +138,7 @@ impl CachedDistrictAdj {
     }
 
     #[inline]
-    fn is_water_terrain(&self, terrain: Name) -> bool {
+    pub(in crate::game) fn is_water_terrain(&self, terrain: Name) -> bool {
         self.terrain_water
             .get(terrain.id() as usize)
             .copied()
@@ -155,7 +155,7 @@ impl CachedDistrictAdj {
 }
 
 #[inline]
-fn with_district_adj_cache<R>(
+pub(in crate::game) fn with_district_adj_cache<R>(
     rules: &Arc<crate::rules::Rules>,
     f: impl FnOnce(Option<&CachedDistrictAdj>) -> R,
 ) -> R {
@@ -1032,7 +1032,9 @@ impl Game {
         summary: &NeighborAdjacencySummary,
         neighbors: &[Option<&crate::world::Tile>; 6],
         nearby: NeighborDistricts,
+        city_centers: Option<usize>,
         assume: &crate::game::adjacency::PlanAssumption,
+        cache: Option<&CachedDistrictAdj>,
     ) -> Yields {
         debug_assert!(tile.owner_city.is_none());
         let mut adj = Yields::default();
@@ -1044,9 +1046,9 @@ impl Game {
                 None,
                 Some(assume),
                 Some(nearby),
-                None,
+                city_centers,
                 rule.kind,
-                None,
+                cache,
             );
             if tiles == 0 {
                 continue;

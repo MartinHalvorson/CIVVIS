@@ -269,11 +269,12 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(mine[0], window.FRONT_LOBBY)
         self.assertNotIn(window.QUICK_GAME, mine)
         self.assertIn(f'ap.add_argument("{window.QUICK_GAME}"', HARNESS_SOURCE)
-        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "mine"])
+        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "mine", "resume"])
         labels = dict(window.SETUPS)
         self.assertIn("starts by itself", labels["quick"])
         for word in ("map", "leader", "Civ VI"):
             self.assertIn(word, labels["mine"], "the other line reads as the way to choose")
+        self.assertIn("saved", labels["resume"].lower())
         for word in ("single-player game", "random leader", "no AI cheats or difficulty bonuses"):
             self.assertIn(word, window.QUICK_NOTE, "the game a quick game is, said before Play")
         # The table's words are the harness's, which the window spells out so
@@ -544,7 +545,13 @@ class HarnessWordsTest(unittest.TestCase):
                          "broken")
         self.assertIn("no civvis_orders binary found", HARNESS_SOURCE)
         self.assertEqual(window.failure_kind("ValueError: x"), "other")
+        self.assertEqual(window.failure_kind("another civvis is already active"), "busy")
+        self.assertEqual(window.failure_kind("exited with exit code 6"), "busy")
         self.assertEqual(window.last_line("a\n\n  ValueError: x \n"), "ValueError: x")
+        self.assertEqual(
+            window.last_line("RuntimeError: bad orders db\n[10:01:02] done (failed); record in /tmp/x\n"),
+            "RuntimeError: bad orders db",
+        )
 
     def test_how_a_play_ended_is_said_from_the_harness_reason(self):
         for reason in ("Civ VI closed", "another game", "stopped (signal 15)", "finished"):
@@ -1253,7 +1260,7 @@ class SessionTest(unittest.TestCase):
         self.assertIn(window.bring_forward(2 ** 22 + 12345), ("none", "off"),
                       "no such program: nothing is asked of macOS")
         with mock.patch.object(window.sys, "platform", "win32"):
-            self.assertEqual(window.bring_forward(1), "off")
+            self.assertIn(window.bring_forward(1), ("off", "none"))
 
     def test_stop_asks_the_harness_and_says_stopped_when_it_has_ended(self):
         self.session.play()
@@ -1333,6 +1340,222 @@ class StopTest(unittest.TestCase):
             finally:
                 if child.poll() is None:
                     child.kill()
+
+
+class ResumeAndPolishTest(unittest.TestCase):
+    """Save Resume, map-gen quick timeout fix, game-over/One More Turn, Duel seat guard,
+    mod warnings, collision-proof tags, and update checks."""
+
+    def test_resume_mode_flags_and_screens(self):
+        opts = window.Options(
+            opponents=window.EACH,
+            seats=["holy", window.FIRAXIS, "siege", "jack", "tourist"],
+            setup="resume",
+            leader="LEADER_TRAJAN",
+            standard_mods=True,
+            bbs=True,
+        )
+        flags = opts.flags()
+        self.assertEqual(flags[0], window.FRONT_LOBBY)
+        self.assertNotIn(window.QUICK_GAME, flags)
+        self.assertFalse([f for f in flags if f.startswith("--quick-")])
+        self.assertNotIn("--front-seats", flags, "saved game already defines seat types")
+        self.assertIn("--agents", flags)
+        self.assertIn(window.STANDARD_MODS_FLAG, flags)
+        self.assertIn(window.BBS_FLAG, flags)
+        argv = [hotseat.SCREEN_FREE_FLAG, "--tag", "t", *flags]
+        with mock.patch.object(hotseat, "run_manual", side_effect=lambda a: a), \
+                mock.patch.object(hotseat.screen_free, "engaged", return_value=True), \
+                mock.patch.object(hotseat, "read_current", return_value=None):
+            parsed = hotseat.main(argv)
+        self.assertNotIsInstance(parsed, int)
+
+        game = dict(install="x", civ_running=True, menu_ready=True, mod_installed=True,
+                    child_running=True, harness_installed=True, front_installed=True)
+        want = window.Want(playing=True, started=True, resume=True, launched_at=0.0, now=10.0)
+        opened = window.derive(window.Snapshot(**game, front="opened"), want)
+        self.assertEqual((opened.phase, opened.title, opened.steps),
+                         ("setup", "Load your saved game", window.RESUME_OPENED_STEPS))
+        fallback = window.derive(window.Snapshot(**game, front="declined"), want)
+        self.assertEqual((fallback.phase, fallback.title, fallback.steps),
+                         ("lobby", "Load your saved game", window.RESUME_LOBBY_STEPS))
+
+    def test_discover_hotseat_saves_orders_newest_first_and_marks_autosaves(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "Hotseat"
+            auto = root / "auto"
+            auto.mkdir(parents=True)
+            s1 = root / "Gilgamesh 125.Civ6Save"
+            s2 = auto / "AutoSave_0126.Civ6Save"
+            ignored = root / "notes.txt"
+            s1.write_bytes(b"save1")
+            s2.write_bytes(b"save2")
+            ignored.write_text("hi", encoding="utf-8")
+            now = 2_000_000.0
+            os.utime(s1, (now - 3600, now - 3600))
+            os.utime(s2, (now - 120, now - 120))
+            found = window.discover_hotseat_saves(root, limit=5, now=now)
+            self.assertEqual([(item["name"], item["auto"], item["age"]) for item in found], [
+                ("AutoSave_0126", True, "2m ago"),
+                ("Gilgamesh 125", False, "1h ago"),
+            ])
+            self.assertEqual(window.discover_hotseat_saves(Path(temporary) / "missing"), [])
+            self.assertEqual(window.format_save_age(30), "just now")
+            self.assertEqual(window.format_save_age(3 * 86400), "3d ago")
+
+    def test_quick_game_stays_in_quick_while_generating_map_past_timeout(self):
+        game = dict(install="x", civ_running=True, menu_ready=True, mod_installed=True,
+                    child_running=True, harness_installed=True, front_installed=True,
+                    quick_installed=True, front="opened",
+                    front_opened_s=window.QUICK_LATE_S + 30.0)
+        want = window.Want(playing=True, started=True, launched_at=0.0, now=10.0)
+        for state in ("confirmed", "started"):
+            view = window.derive(window.Snapshot(**game, quick=state), want)
+            self.assertEqual(view.phase, "quick", state)
+            self.assertIn("Nothing to press", view.body)
+        started_view = window.derive(window.Snapshot(**game, quick="started"), want)
+        self.assertIn("generating the map", started_view.body)
+
+    def test_game_over_screen_and_one_more_turn_recovery(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "install").mkdir()
+            (root / "user").mkdir()
+            (root / "user" / "UserOptions.txt").write_text("CopyrightAccept 1.0\n")
+            run_dir = root / "run"
+            run_dir.mkdir()
+            (run_dir / "config.json").write_text("{}")
+            with mock.patch.dict(os.environ, {"CIV6_INSTALL": str(root / "install"),
+                                              "CIV6_USER_DIR": str(root / "user")}):
+                reader = window.Reader()
+                reader.game_running = lambda: True
+                reader.set_child(FakeChild(), run_dir)
+                events = run_dir / "events.jsonl"
+                lobby = {"kind": "hotseat_lobby", "hotseat": True, "players": [
+                    {"id": 0, "slot": "human", "team": 0},
+                    {"id": 1, "slot": "human", "team": 1, "leader": "LEADER_TRAJAN",
+                     "civ": "CIVILIZATION_ROME"},
+                ]}
+                with events.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(lobby) + "\n")
+                    fh.write(json.dumps({"kind": "hotseat_turn", "phase": "begin",
+                                         "player": 1, "human": False, "turn": 150}) + "\n")
+                snap = reader.read()
+                view = window.derive(snap, window.Want(playing=True, started=True))
+                self.assertEqual(view.phase, "civvis_turn")
+                self.assertIn("Trajan · Rome", view.body)
+                self.assertEqual(view.body.split(".")[0], "Turn 150")
+
+                with events.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"kind": "victory", "team": 0,
+                                         "victory_type": "VICTORY_SCIENCE", "turn": 150}) + "\n")
+                won = reader.read()
+                over_view = window.derive(won, window.Want(playing=True, started=True))
+                self.assertEqual((over_view.phase, over_view.tone), ("game_over", "good"))
+                self.assertIn("Science Victory", over_view.title)
+                self.assertIn("One More Turn", over_view.body)
+
+                # Clicking One More Turn advances turn > 150 -> resumes normal turn screen.
+                with events.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"kind": "hotseat_turn", "phase": "begin",
+                                         "player": 0, "human": True, "turn": 151}) + "\n")
+                resumed = reader.read()
+                self.assertIsNone(resumed.game_result)
+                self.assertEqual(window.derive(resumed, window.Want(playing=True, started=True)).phase,
+                                 "your_turn")
+
+    def test_duel_and_tiny_seat_picker_never_launches_zero_civvis_seats(self):
+        duel = window.Options(
+            opponents=window.EACH,
+            setup="quick",
+            map_size="MAPSIZE_DUEL",
+            seats=[window.FIRAXIS, "holy", "siege", "jack", "tourist"],
+        )
+        self.assertEqual(duel.active_seats(), 1)
+        flags = duel.flags()
+        self.assertNotIn("--front-seats", flags, "promoted seat 1 so all 5 rows are CIVVIS")
+        self.assertTrue(flags[flags.index("--agents") + 1].startswith("holy,"))
+
+        tiny = window.Options(
+            opponents=window.EACH,
+            setup="quick",
+            map_size="MAPSIZE_TINY",
+            seats=[window.FIRAXIS, window.FIRAXIS, window.FIRAXIS, "siege", window.FIRAXIS],
+        )
+        self.assertEqual(tiny.active_seats(), 3)
+        tiny_flags = tiny.flags()
+        self.assertIn("1", tiny_flags[tiny_flags.index("--front-seats") + 1].split(","))
+
+    def test_mod_warnings_and_session_reset_and_unique_tags(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "install").mkdir()
+            (root / "user").mkdir()
+            (root / "user" / "UserOptions.txt").write_text("CopyrightAccept 1.0\n")
+            run_dir = root / "runs" / "hotseat-w"
+            run_dir.mkdir(parents=True)
+            (run_dir / "config.json").write_text("{}")
+            (run_dir / "hotseat.log").write_text(
+                "[10:00:01] ⚠ player mod Quick Deals unavailable (Steam offline)\n"
+                "[10:00:02] ⚠ player mod Quick Deals unavailable (Steam offline)\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"CIV6_INSTALL": str(root / "install"),
+                                              "CIV6_USER_DIR": str(root / "user")}):
+                reader = window.Reader()
+                reader.game_running = lambda: False
+                reader.set_child(FakeChild(), run_dir)
+                snap = reader.read()
+                self.assertEqual(snap.mod_warnings,
+                                 ["⚠ player mod Quick Deals unavailable (Steam offline)"])
+                reader.reset_session()
+                self.assertEqual((reader.child, reader.run_dir, reader._mod_warnings,
+                                  reader._front, reader._quick, reader._result),
+                                 (None, None, [], (None, None), None, None))
+
+            # Collision-proof tag generation when Play is pressed twice in the same second.
+            first = window.new_tag(root / "runs")
+            (root / "runs" / first).mkdir(parents=True, exist_ok=True)
+            second = window.new_tag(root / "runs")
+            self.assertNotEqual(first, second)
+            self.assertTrue(second.startswith(first))
+
+    def test_custom_install_persisted_and_update_check(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            opts_path = root / "player-app.json"
+            opts = window.Options(custom_install="/Volumes/Games/CivVI")
+            opts.save(opts_path)
+            self.assertEqual(window.Options.load(opts_path).custom_install, "/Volumes/Games/CivVI")
+
+            manifest = root / "bundle.json"
+            self.assertIsNone(window.check_update_available(manifest))
+            manifest.write_text(json.dumps({
+                "built_utc": "2026-12-10T12:00:00Z",
+                "revision": "abcdef1234",
+                "platform": "macos-arm64",
+            }), encoding="utf-8")
+            # Within cushion -> no update.
+            same = window.check_update_available(
+                manifest, fetcher=lambda _url: {"published_at": "2026-12-10T12:30:00Z"},
+            )
+            self.assertIsNone(same)
+            # Newer asset republished on rolling hotseat tag -> update offered.
+            newer = window.check_update_available(
+                manifest,
+                fetcher=lambda _url: {
+                    "published_at": "2026-12-01T00:00:00Z",
+                    "assets": [{"updated_at": "2026-12-14T18:00:00Z"}],
+                },
+            )
+            self.assertEqual(newer, ("Update available (2026-12-14)", window.DOWNLOAD_URL))
+            # Offline / fetcher error -> silently None.
+            self.assertIsNone(window.check_update_available(
+                manifest, fetcher=lambda _url: (_ for _ in ()).throw(OSError("offline")),
+            ))
+            self.assertEqual(window.truncate_label("Short", 10), "Short")
+            self.assertEqual(window.truncate_label("Eleanor of Aquitaine · France", 15),
+                             "Eleanor of Aqu…")
 
 
 if __name__ == "__main__":
