@@ -4329,7 +4329,7 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"draft PR: {result.stdout.strip()}")
     if shared:
         print(shared)
-    for line in (*red_on_main(), *site_not_publishing(), *site_near_budget()):
+    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(), *site_near_budget()):
         print(line)
     return 0
 
@@ -4614,6 +4614,99 @@ def site_not_publishing(now: Optional[dt.datetime] = None) -> List[str]:
         return []
 
 
+#: The publish's first job, and what it prints of the month's deploys on every
+#: run: how many went out, how many its pace allows by now, and how many it
+#: stretches to when a change to the site is waiting. `tools/test_civvis_collab.py`
+#: holds the workflow to these words.
+PUBLISH_GATE_JOB = "gate"
+PUBLISH_PACE_SAID = re.compile(
+    r"deploys used this month: (\d+); pace allows: (\d+); with a site change waiting: (\d+)")
+
+#: How old the run that says it may be. The publish runs every half hour, and
+#: a count from hours ago, or from the month before, is not where this month
+#: stands. And how long its log is waited for.
+PUBLISH_PACE_HOURS = 3
+PUBLISH_LOG_SECONDS = 10.0
+
+
+def site_behind_pace(now: Optional[dt.datetime] = None) -> List[str]:
+    """One line when civvis.ai/test is not following `main`, by design.
+
+    ★ A MERGE THAT IS NOT ON THE SITE HOURS LATER IS NOT ALWAYS A FAULT. The
+    publish paces itself against a number of deploys a month
+    (`.github/workflows/to-test-auto-30.yml`, at "Budget"). Ahead of that
+    pace a half-hourly run deploys only when a change under `web/` or
+    `beta/`, or a promotion, is waiting; past a second, higher line it
+    deploys nothing at all until the allowance has grown. Every such run is
+    green, and nothing but its own log says it did nothing.
+
+    On 2026-12-15 the month was at 223 deploys where the pace allowed 154.
+    From 12:40Z to 18:46Z no change to the site was waiting, no run deployed,
+    and the 49 pull requests merged in those hours reached /test a median of
+    three hours after they merged (forty minutes, the same morning). A task
+    that looks for its merge on /test would have looked for six hours.
+
+    The newest scheduled run that tried says where the month stands: one
+    line of its first job's log. Three requests, made only at the start of a
+    task, and none of them of the site. A run from another month, or older
+    than `PUBLISH_PACE_HOURS` hours, says nothing of now and is not read
+    (a publish that has stopped running is `site_not_publishing`'s to say).
+
+    Past the second line the half-hourly runs send nothing. A promotion's
+    own run does not ask this gate, and still goes out.
+
+    Empty when the month is within its pace, and empty when GitHub could not
+    be asked or the line was not found: a word at the start of a task, never
+    a reason to refuse one.
+    """
+    try:
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/workflows/{PUBLISH_WORKFLOW}/runs"
+            "?event=schedule&status=completed&per_page=5"
+        )
+        runs = [] if status else (listed or {}).get("workflow_runs") or []
+        tried = [run for run in runs if run.get("conclusion") in ("success", "failure")]
+        # Each id goes into the next request's path: one that is not a number
+        # names no run or job, and is not asked about.
+        if not tried or type(tried[0].get("id")) is not int:
+            return []
+        now = now or dt.datetime.now(dt.timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=dt.timezone.utc)
+        began = dt.datetime.fromisoformat(str(tried[0].get("created_at")).replace("Z", "+00:00")).astimezone(dt.timezone.utc)
+        if (began.year, began.month) != (now.year, now.month) or not (
+                dt.timedelta(0) <= now.astimezone(dt.timezone.utc) - began <= dt.timedelta(hours=PUBLISH_PACE_HOURS)):
+            return []
+        status, listed = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{tried[0]['id']}/jobs?per_page=50")
+        gate = [job for job in ([] if status else (listed or {}).get("jobs") or [])
+                if job.get("name") == PUBLISH_GATE_JOB and job.get("conclusion") == "success"]
+        if not gate or type(gate[0].get("id")) is not int:
+            return []
+        log = run(("gh", "api", f"repos/{REPOSITORY}/actions/jobs/{gate[0]['id']}/logs"),
+                  check=False, timeout=PUBLISH_LOG_SECONDS)
+        said = PUBLISH_PACE_SAID.findall("" if log.returncode else log.stdout or "")
+        if not said:
+            return []
+        used, allowed, stretch = (int(number) for number in said[-1])
+        if used < allowed:
+            return []
+        if used < stretch:
+            how = ("so /test is published only when a change under web/ or beta/, or a promotion, is waiting "
+                   f"(and that up to {stretch}). A merge that changes neither is on the site with the next one "
+                   "that does")
+        else:
+            how = (f"and {stretch} for a change to the site, so the half-hourly publish sends nothing, a change "
+                   "under web/ or beta/ included, until that second line has passed what was used (it rises by "
+                   "one about every hour and a half; a promotion still goes out)")
+        return [
+            f"note: civvis.ai has made {used} deploys this month where its pace allows {allowed} by now, {how}: "
+            "do not wait on /test for a merge. "
+            f"`.github/workflows/{PUBLISH_WORKFLOW}`, at \"Budget\", has the pace and why."
+        ]
+    except Exception:  # whatever GitHub answered, a task still starts
+        return []
+
+
 #: The stamp every published lane carries (`beta/publish.sh` writes it), the
 #: script whose budget the next publish is held to, and the share of that
 #: budget from which the start of a task says so. It is the share the script
@@ -4621,6 +4714,16 @@ def site_not_publishing(now: Optional[dt.datetime] = None) -> List[str]:
 SITE_BUILD_STAMP = "https://civvis.ai/test/build.json"
 BUNDLE_BUDGET_SCRIPT = "beta/publish.sh"
 BUNDLE_SHARE_TO_SAY = 97
+
+#: The stamp of the lane the front page serves: the same site as it was some
+#: hours of `main` earlier. The two stamps together are how fast the bundle
+#: is growing, with nothing else asked. Said when that pace reaches the budget
+#: within this many days; and no pace is read from less than this many hours
+#: of `main` between the lanes (a promotion has just made them one site, and
+#: one large change in an hour is not a pace).
+SITE_STABLE_STAMP = "https://civvis.ai/build.json"
+BUDGET_DAYS_TO_SAY = 7
+PACE_HOURS_TO_READ = 3
 
 
 def bundle_budget(root: Optional[Path] = None) -> Optional[int]:
@@ -4635,14 +4738,57 @@ def bundle_budget(root: Optional[Path] = None) -> Optional[int]:
 
 
 def read_site_stamp(url: str = SITE_BUILD_STAMP, timeout: float = 4.0) -> Dict[str, Any]:
-    """The build stamp of the lane civvis.ai/test serves: one small file."""
+    """The build stamp of a published lane, the one civvis.ai/test serves
+    unless another is asked for: one small file."""
     request = urllib.request.Request(url, headers={"User-Agent": "civvis-collab", "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         stamp = json.load(response)
     return stamp if isinstance(stamp, dict) else {}
 
 
-def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[int] = None) -> List[str]:
+def stamp_time(stamp: Any) -> Optional[dt.datetime]:
+    """When the commit a lane was built from was made, as its stamp says it,
+    or None for a stamp that does not say when in a way that can be placed."""
+    try:
+        when = dt.datetime.fromisoformat(str(stamp["commit_time"]).replace("Z", "+00:00"))
+        # Placed in UTC: the date said from it is UTC's, and a time UTC
+        # cannot hold (the first or last hours of the calendar) is none.
+        return when.astimezone(dt.timezone.utc) if when.tzinfo is not None else None
+    except (KeyError, OverflowError, TypeError, ValueError):
+        return None
+
+
+def bundle_pace(stamp: Any, stable: Any) -> Optional[Dict[str, Any]]:
+    """How much the bundle grew between the two published lanes, and over how
+    much of `main`: `bytes`, `seconds`, `engine` (the engine's part of it, or
+    None), `since` (the earlier lane's commit) and `until` (when the later
+    lane's commit was made). None when the two stamps do not measure a pace:
+    a size or a time missing or not one, under `PACE_HOURS_TO_READ` hours
+    between them, or a bundle that did not grow."""
+    if not isinstance(stamp, dict) or not isinstance(stable, dict):
+        return None
+
+    def a_size(value: Any) -> bool:
+        # A file of no bytes, or fewer, is a stamp written wrong: growth
+        # from it would be the whole bundle in a few hours.
+        return type(value) is int and value > 0
+
+    sizes = (stable.get("bundle_bytes"), stamp.get("bundle_bytes"))
+    times = (stamp_time(stable), stamp_time(stamp))
+    if not all(a_size(value) for value in sizes) or None in times:
+        return None
+    seconds = (times[1] - times[0]).total_seconds()
+    grown = sizes[1] - sizes[0]
+    if seconds < PACE_HOURS_TO_READ * 3600 or grown <= 0:
+        return None
+    engines = (stable.get("wasm_bytes"), stamp.get("wasm_bytes"))
+    engine = engines[1] - engines[0] if all(a_size(value) for value in engines) else None
+    return {"bytes": grown, "seconds": seconds, "engine": engine,
+            "since": str(stable.get("short") or "")[:12], "until": times[1]}
+
+
+def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[int] = None,
+                     stable: Optional[Dict[str, Any]] = None, now: Optional[dt.datetime] = None) -> List[str]:
     """A line when the published site is close to a size it cannot pass.
 
     ★ THE PULL REQUEST THAT CROSSES THE BUDGET MERGES GREEN. No check of a
@@ -4651,11 +4797,28 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
     (`site_not_publishing` is what that looks like an hour later). The
     script warns from 97%, on that same run nobody reads. The number is on
     the site all along, in the stamp each lane carries, so the start of a
-    task reads it: at the engine's growth of late 2026, about 160 KB a day,
-    97% is some five days before the freeze instead of an hour into it.
+    task reads it.
 
     One size is read: the bundle against `beta/publish.sh`'s budget, which
     is ours to move or to make room under (`beta/README.md`, "Weight").
+
+    ★ CLOSE IS A MATTER OF PACE. 97% was chosen when the engine grew about
+    160 KB a day, and was five days of notice. On 2026-12-15 it grew 1.7 MB
+    in a day (a run of speed-ups, each keeping the path it sped up beside
+    the new one), and 97% of the budget of that day was fourteen hours of
+    notice: said on the morning of a freeze, to whoever starts a task that
+    morning. The site says its own pace. Its two lanes are the same site
+    some hours of `main` apart, and each stamp has its bundle's size and
+    when its commit was made, so the growth between them over the time
+    between them is the pace of those hours. When that pace reaches the
+    budget within `BUDGET_DAYS_TO_SAY` days, the line says the pace, how
+    much of it is the engine, and about when. It is the pace of a few hours
+    and is said as that: a quiet night after it and the line is gone, which
+    is the right answer to "is it still growing like that".
+
+    With no pace to read (a promotion has just made the lanes one site, the
+    front page's stamp could not be read, the bundle shrank) the share alone
+    decides, as before.
 
     The engine was read too, against the 25 MiB a single file may be on
     Cloudflare Pages, until 2026-12-15. It is no longer held to that: the
@@ -4670,7 +4833,13 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
     refuse one.
     """
     try:
-        stamp = read_site_stamp() if stamp is None else stamp
+        if stamp is None:
+            stamp = read_site_stamp()
+            if stable is None:
+                try:
+                    stable = read_site_stamp(SITE_STABLE_STAMP)
+                except Exception:  # no pace: the share alone decides
+                    stable = None
         budget = bundle_budget() if budget is None else budget
         at = str(stamp.get("short") or "")[:12] or "the published commit"
 
@@ -4684,6 +4853,48 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
 
         lines = []
         bundle = stamp.get("bundle_bytes")
+        pace = bundle_pace(stamp, stable)
+        if pace and type(budget) is int and bundle < budget:
+            # Bytes a second, and the moment the budget is reached at it,
+            # counted from the commit the newer lane was built from. Counted
+            # in seconds first: a slow pace puts that moment past the last
+            # year a date can hold, and then the share alone decides.
+            rate = pace["bytes"] / pace["seconds"]
+            to_go = (budget - bundle) / rate
+            now = now or dt.datetime.now(dt.timezone.utc)
+            if now.tzinfo is None:
+                now = now.replace(tzinfo=dt.timezone.utc)
+            # How long ago the newer lane's commit was made. A pace is of its
+            # hours: from a site that has stood still for a week, or a stamp
+            # dated in some other year, it says nothing of now.
+            age = (now - pace["until"]).total_seconds()
+            ahead = to_go - age
+            if -86400 <= age <= BUDGET_DAYS_TO_SAY * 86400 and ahead <= BUDGET_DAYS_TO_SAY * 86400:
+                reached = pace["until"] + dt.timedelta(seconds=to_go)
+                minutes = int(pace["seconds"] // 60)
+                engine = pace["engine"]
+                a_day = rate * 86400
+                pace_said = (f"{a_day / 1e6:.1f} MB" if a_day >= 100_000
+                             else f"{a_day / 1e3:.0f} KB" if a_day >= 1000 else f"{a_day:.0f} bytes")
+                day = f"{reached.astimezone(dt.timezone.utc):%Y-%m-%d}"
+                forecast = (f"At that pace it passed the budget around {day}: what has merged since may "
+                            "already be over it." if ahead <= 0
+                            else f"At that pace it passes the budget around {day}, "
+                            + ("within the hour." if ahead < 3600
+                               else f"in about {ahead / 3600:.0f} h." if ahead < 48 * 3600
+                               else f"in about {ahead / 86400:.0f} days."))
+                return [
+                    f"note: civvis.ai's bundle is at {share(bundle, budget)} of its budget "
+                    f"({bundle:,} of {budget:,} bytes at {at}) and grew {pace['bytes']:,} bytes in the "
+                    f"{minutes // 60} h {minutes % 60} min of {DEFAULT_BRANCH} between its two lanes"
+                    + (f" (since {pace['since']})" if pace["since"] else "")
+                    # An engine that grew more than the bundle did (other
+                    # files shrank) is not a part of that growth.
+                    + (f", {engine:,} of them the engine"
+                       if type(engine) is int and 0 < engine <= pace["bytes"] else "")
+                    + f": about {pace_said} a day. {forecast} "
+                    "The publish refuses a bundle over its budget, and nothing merged after that reaches the site. "
+                    "`beta/README.md`, \"Weight\", says what the budget counts and where weight was found before."]
         if close(bundle, budget):
             left = budget - bundle
             lines.append(
