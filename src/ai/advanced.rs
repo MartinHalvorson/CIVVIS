@@ -10333,6 +10333,11 @@ pub struct AdvancedAi {
     /// measured seat sets. See `advanced/diplo_wonder_claim.rs`
     /// ([`AdvancedAi::rival_leaves_the_statue`]).
     rival_leaves_statue: bool,
+    /// `gene_screen --rivals firaxis-faithful`: this chair votes on World
+    /// Leader as the live Deity field does, `A` on itself until the leading
+    /// rival holds 16 points. `false` everywhere but a calibrated rival
+    /// chair. See `advanced/diplomacy/host_world_leader.rs`.
+    rival_votes_host_world_leader: bool,
     /// `prey-is-declared-on`: a Domination seat declares on a major rival
     /// under `prey_declaration::PREY_DECLARE_RATIO` of its military power
     /// without a home Defend row or a staged ring. See
@@ -15804,6 +15809,12 @@ impl AdvancedAi {
     /// See `advanced/diplo_wonder_claim.rs`.
     pub fn set_rival_leaves_the_statue(&mut self) {
         self.rival_leaves_statue = true;
+    }
+
+    /// `gene_screen --rivals firaxis-faithful`: vote on World Leader as the
+    /// live Deity field does; see `advanced/diplomacy/host_world_leader.rs`.
+    pub fn set_rival_votes_host_world_leader(&mut self) {
+        self.rival_votes_host_world_leader = true;
     }
 
     /// `gene_screen --seat-pace`: hold this measured seat's city horizon to
