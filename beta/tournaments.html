@@ -809,7 +809,7 @@
   .fair-elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
   .fair-elo-table .is-cheat { width: 1%; color: var(--muted); text-align: left; }
   .fair-elo-table thead th.is-cheat { width: 5.4em; min-width: 5.4em; white-space: normal; }
-  .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-weight: 700; letter-spacing: 0.5px; white-space: nowrap; }
+  .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-size: 11px; font-weight: 700; letter-spacing: 0; white-space: nowrap; }
   /* A player given no bonus says so, a little faint (operator 2026-12-13:
      "add a somewhat faint (none) to the scale of cheating col for strategies
      that don't cheat"). */
@@ -2041,7 +2041,8 @@
         const name = make("td", "is-ident", r.name);
         if (r.note) name.append(make("small", "", r.note));
         name.title = r.name + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
-          + (r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
+          + (r.cheat_note ? ": " + r.cheat_note
+            : r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
             : ": plays with no bonus") + handed(r);
         row.append(name);
         // Its place on the scale in stars, a star a step: none is no star,

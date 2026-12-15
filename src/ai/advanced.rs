@@ -15211,6 +15211,7 @@ impl AdvancedAi {
         self.forget_missionary_explore();
         self.charting_goals.get_mut().clear();
         self.rival_seekers.get_mut().clear();
+        self.spreader_hold_streaks.get_mut().clear();
         self.force_groups.clear();
         self.force_groups_dirty = true;
         self.amphibious_train = None;
@@ -15298,6 +15299,13 @@ impl AdvancedAi {
         *seeking = seeking
             .iter()
             .filter_map(|(uid, goal)| map.get(uid).map(|new| (*new, *goal)))
+            .collect();
+        // A hold belongs to the same spreader across native frames. A new
+        // unit at a departed Missionary's board id must start at zero.
+        let holds = self.spreader_hold_streaks.get_mut();
+        *holds = holds
+            .iter()
+            .filter_map(|(uid, turns)| map.get(uid).map(|new| (*new, *turns)))
             .collect();
         self.settler_stalls = self
             .settler_stalls

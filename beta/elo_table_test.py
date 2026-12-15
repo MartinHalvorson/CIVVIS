@@ -927,8 +927,7 @@ class Drawn(unittest.TestCase):
             ["is-level", "5", "Firaxis AI Lv 4 Prince", none, "1000 base", "1000 base", dash, "1000 base"],
             ["is-agent", "", "SiegeTheDay Domination", none, dash, dash, dash, "1290 ±175"],
             ["is-agent", "", "JackOfAllTrades Balanced", none, dash, dash, dash, dash],
-            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash],
-            ["is-mod", "", "RHAI v5.222 Beta Lv 4 Prince", none, dash, dash, dash, dash]])
+            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash]])
         # A margin over 200 is white: the uncertain figures are the ones
         # marked (operator 2026-12-10: "we should highlight elo margins of
         # error over 200 games in white too"; 2026-12-13: "right now we
@@ -936,7 +935,7 @@ class Drawn(unittest.TestCase):
         # highlight the over"). Dev's ±280 and the mod's ±240 are;
         # MoonshotMaven's ±160 on 260 games, white until then, and the rest
         # at 200 or under stay grey.
-        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[], [], [4], [4], [], [], [], [], []])
+        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[], [], [4], [4], [], [], [], []])
         self.assertEqual([ink.split(" ")[0] for ink in read["inks"]], ["grey", "unsure"])
         self.assertIn("unsure rgb(255, 255, 255)", read["inks"])
         self.assertIn("CIVVIS AI strategy · Scale of Cheating 0: plays with no bonus", read["titles"][0][1])
@@ -944,7 +943,7 @@ class Drawn(unittest.TestCase):
         # (operator 2026-12-13: "add a somewhat faint (none) to the scale of
         # cheating col for strategies that don't cheat"), and says so in a
         # number to a reader who is read the page.
-        self.assertEqual(read["stars"], ["0"] * 9)
+        self.assertEqual(read["stars"], ["0"] * 8)
         # Gold, silver and bronze medals mark ranks 1, 2, 3 on the scoreboard,
         # and CIVVIS AI rows carry a light blue tint and luminous light blue name.
         medals = self.dev.evaluate("""[...document.querySelectorAll('.fair-elo tbody tr')].map(row => {
@@ -1021,9 +1020,22 @@ class Drawn(unittest.TestCase):
         # "(none)".
         self.assertEqual(both["stars"][:5], ["2", "4", "0", "0", "4"])
         self.assertEqual([row[3] for row in both["rows"]], ["★" * int(said) or none for said in both["stars"]])
-        self.assertEqual(len(both["rows"]), 9 + 4 + 1 + 4 + 4 + 4)
+        self.assertEqual(len(both["rows"]), 8 + 4 + 1 + 4 + 5 + 4)
         self.assertIn("Scale of Cheating 2: plays with 2 steps of the AI bonuses Civilization VI hands its own AI over Prince",
                       both["titles"][0][1])
+        # RHAI v5.222 Beta sits under Cheating at every level (1, 2, 3, 5, 6
+        # stars) with tooltips explaining the audited mod cheats.
+        rhai5 = [(row[2], row[3], title[1]) for row, title in zip(both["rows"], both["titles"])
+                 if row[2].startswith("RHAI v5.222 Beta")]
+        self.assertEqual([(name, st) for name, st, _ in rhai5], [
+            ("RHAI v5.222 Beta Lv 4 Prince", "★"),
+            ("RHAI v5.222 Beta Lv 5 King", "★★"),
+            ("RHAI v5.222 Beta Lv 6 Emperor", "★★★"),
+            ("RHAI v5.222 Beta Lv 7 Immortal", "★★★★★"),
+            ("RHAI v5.222 Beta Lv 8 Deity", "★★★★★★"),
+        ])
+        self.assertIn("Scale of Cheating 1: Prince (0) + 1 mod step", rhai5[0][2])
+        self.assertIn("Scale of Cheating 6: Deity (4) + 2 mod steps", rhai5[4][2])
         # Non-cheating unchecked: the cheating alone, still ranked by the
         # column the page opened on (the bonused strategy first there).
         self.dev.evaluate("document.querySelector('[data-fair-check=fair]').click()")
@@ -1071,13 +1083,12 @@ class Drawn(unittest.TestCase):
             ["is-agent", "", "SiegeTheDay Domination", none, dash, dash, dash, dash],
             ["is-person", "", "Dev", none, dash, dash, dash, dash],
             ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", none, dash, dash, dash, dash],
-            ["is-mod", "", "RHAI v3.2.8 Lv 4 Prince", none, dash, dash, dash, dash],
-            ["is-mod", "", "RHAI v5.222 Beta Lv 4 Prince", none, dash, dash, dash, dash]])
+            ["is-mod", "", "RHAI v3.2.8 Lv 4 Prince", none, dash, dash, dash, dash]])
         # The same rows as Firaxis play, in its own order.
         self.assertEqual(sorted(row[2] for row in read["rows"]), sorted(row[2] for row in firaxis["rows"]))
         # Every self-play margin is ±30 or under, on 400 tables: none is
         # over 200, so none is white.
-        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[]] * 9)
+        self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[]] * 8)
         self.assertEqual(read["titles"][0][3], "HolyRoller · 6P Continents, every victory on, CIVVIS self-play: 1920 ±30 "
                                                "(95% interval 1890–1950); won 250 of 400 self-play tables")
         self.assertEqual(read["titles"][0][5], "HolyRoller · 6P Continents, Diplomatic and Religious victories off, CIVVIS self-play: 1837 "
@@ -1108,7 +1119,7 @@ class Drawn(unittest.TestCase):
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         cheating = self.dev.evaluate(self.FAIR_READ)
         self.assertEqual((cheating["title"], cheating["scale"]), ("ELO Leaderboard: Civ 6 AI", "CIVVIS self-play · non-cheating and cheating"))
-        self.assertEqual(len(cheating["rows"]), 9 + 4 + 1 + 4 + 4 + 4)
+        self.assertEqual(len(cheating["rows"]), 8 + 4 + 1 + 4 + 5 + 4)
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         # A column with nothing rated in the play switched to gives the
         # ranking to the one the page opens on: the duel is Firaxis play's alone.
@@ -1241,9 +1252,9 @@ class Drawn(unittest.TestCase):
         for at, when in enumerate(("as it opens", "after the presses")):
             self.assertEqual({key: tournaments[at][key] for key in same}, {key: home[at][key] for key in same}, when)
             self.assertFalse(tournaments[at]["hidden"], when)
-        self.assertEqual((home[0]["sorted"], home[0]["title"], len(home[0]["rows"])), (["continents6_no_diplo"], "ELO Leaderboard: Civ 6 no-cheat AI", 9))
+        self.assertEqual((home[0]["sorted"], home[0]["title"], len(home[0]["rows"])), (["continents6_no_diplo"], "ELO Leaderboard: Civ 6 no-cheat AI", 8))
         self.assertEqual((home[1]["sorted"], home[1]["title"], home[1]["play"], len(home[1]["rows"])),
-                         (["continents6"], "ELO Leaderboard: Civ 6 AI", ["self"], 9 + 4 + 1 + 4 + 4 + 4 + 1))
+                         (["continents6"], "ELO Leaderboard: Civ 6 AI", ["self"], 8 + 4 + 1 + 4 + 5 + 4 + 1))
         self.assertEqual((home[0]["named"], tournaments[0]["named"]), ("home-elo-title", "tour-elo-title"))
         self.assertEqual(self.dev.console, [])
 
@@ -1289,8 +1300,12 @@ class Drawn(unittest.TestCase):
                 self.assertTrue(fitted, f"the table scrolls sideways in a card {card}px wide")
                 self.assertTrue(page_fits)
         # Home's page at its full width has the room: a name is on one line,
-        # as it was.
+        # as it was, even with Cheating checked and 6 stars visible.
         self.scored("full", 1280, "home")
+        fitted, page_fits, head, _ = self.dev.evaluate(fits)
+        self.assertEqual((fitted, page_fits), (True, True))
+        self.assertLess(head, 40)
+        self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         fitted, page_fits, head, _ = self.dev.evaluate(fits)
         self.assertEqual((fitted, page_fits), (True, True))
         self.assertLess(head, 40)
@@ -1444,6 +1459,7 @@ class Drawn(unittest.TestCase):
         # Real Strategy green, and AI+ orange — each with distinct ink and
         # harmonious name colour.
         self.scored("dev_first", 1280, "home")
+        self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         palette = self.dev.evaluate("""(() => {
           const pick = sel => {
             const row = document.querySelector('.fair-elo tbody ' + sel);

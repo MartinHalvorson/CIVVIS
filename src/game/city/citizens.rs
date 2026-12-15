@@ -659,28 +659,41 @@ impl Game {
             }
         }
 
-        let at_war = (!self.at_war.is_empty()
-            || self.is_arena()
-            || self.plays_to_the_last_civ()
-            || player.is_free_city
-            || self.barb_pid == Some(city.owner))
-            && (self.at_war.iter().any(|&(a, b)| {
-                let other_id = if a == city.owner {
-                    b
-                } else if b == city.owner {
-                    a
-                } else {
-                    return false;
-                };
-                self.players
-                    .get(other_id)
-                    .is_some_and(|o| o.alive && !o.is_barbarian)
-            }) || self.players.iter().any(|other| {
-                other.id != city.owner
-                    && other.alive
-                    && !other.is_barbarian
-                    && self.is_at_war(city.owner, other.id)
-            }));
+        let at_war = if let Some(mut mask) = self.war_mask_cached(city.owner) {
+            let mut found = false;
+            while mask != 0 {
+                let idx = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                if idx != city.owner && self.players[idx].alive && !self.players[idx].is_barbarian {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        } else {
+            (!self.at_war.is_empty()
+                || self.is_arena()
+                || self.plays_to_the_last_civ()
+                || player.is_free_city
+                || self.barb_pid == Some(city.owner))
+                && (self.at_war.iter().any(|&(a, b)| {
+                    let other_id = if a == city.owner {
+                        b
+                    } else if b == city.owner {
+                        a
+                    } else {
+                        return false;
+                    };
+                    self.players
+                        .get(other_id)
+                        .is_some_and(|o| o.alive && !o.is_barbarian)
+                }) || self.players.iter().any(|other| {
+                    other.id != city.owner
+                        && other.alive
+                        && !other.is_barbarian
+                        && self.is_at_war(city.owner, other.id)
+                }))
+        };
         if at_war {
             weights.production += 1.00;
             if city.queue.is_empty() {
@@ -1085,6 +1098,7 @@ impl Game {
     /// pass over `map.tiles`, `query_memo.tile_yields`, and `city_specialist_jobs`,
     /// and skipping `Vec<Pos>`/`Vec<String>` allocations whenever no kept plan needs
     /// to be materialized.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn add_citizen_plan_yields(
         &self,
         cid: u32,
@@ -1092,6 +1106,7 @@ impl Game {
         weights: Option<Yields>,
         farm_food: f64,
         city_ctx: &mut Option<CityTileYieldContext>,
+        cs_mask: Option<u16>,
         ys: &mut Yields,
     ) -> usize {
         let city = &self.cities[&cid];
@@ -1104,8 +1119,14 @@ impl Game {
                                    ys: &mut Yields|
          -> usize {
             for &pos in worked_tiles {
-                let tile = &self.map.tiles[&pos];
-                ys.add(self.workable_tile_yields_for_city_lazy(city, pos, tile, city_ctx));
+                let tile_idx = self.map.tiles.index_of(pos);
+                let tile = match tile_idx {
+                    Some(idx) => &self.map.tiles.values().as_slice()[idx],
+                    None => &self.map.tiles[&pos],
+                };
+                ys.add(self.workable_tile_yields_for_city_lazy(
+                    city, pos, tile_idx, tile, city_ctx, cs_mask,
+                ));
                 if farm_food != 0.0 && !tile.pillaged && tile.improvement == Some(farm_name) {
                     ys.food += farm_food;
                 }
@@ -1157,6 +1178,7 @@ impl Game {
                 Some(center),
                 Some((district_food, building_food)),
                 city_ctx,
+                cs_mask,
                 keep_plan,
                 farm_food,
                 ys,
@@ -1180,6 +1202,7 @@ impl Game {
                     Some(center),
                     None,
                     city_ctx,
+                    cs_mask,
                     false,
                     farm_food,
                     ys,
@@ -1195,6 +1218,7 @@ impl Game {
                     Some(center),
                     Some((district_food, building_food)),
                     city_ctx,
+                    cs_mask,
                     false,
                     farm_food,
                     ys,
@@ -1241,6 +1265,7 @@ impl Game {
             None,
             Some((district_food, building_food)),
             city_ctx,
+            None,
             true,
             0.0,
             &mut Yields::default(),
@@ -1262,6 +1287,7 @@ impl Game {
         precomputed_center: Option<Yields>,
         precomputed_food: Option<(f64, f64)>,
         city_ctx: &mut Option<CityTileYieldContext>,
+        cs_mask: Option<u16>,
         materialize_plan: bool,
         farm_food: f64,
         ys_out: &mut Yields,
@@ -1296,6 +1322,7 @@ impl Game {
                     city_ctx,
                     tile_memo_guard.as_mut(),
                     has_tile_adj,
+                    cs_mask,
                 );
                 c.food = c.food.max(2.0);
                 c.production = c.production.max(1.0);
@@ -1385,6 +1412,7 @@ impl Game {
                     city_ctx,
                     tile_memo_guard.as_mut(),
                     has_tile_adj,
+                    cs_mask,
                 );
                 let fallback_tier = if growth_supported && ys.food > 0.0 {
                     FOOD_TILE_TIER
