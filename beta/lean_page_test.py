@@ -493,6 +493,50 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
         self.assertIn("drawPlanetUnitFlag(unit, point.x + offset.x, point.y + offset.y, offset.r, outline);",
                       text(ASSETS / "app_solid.js"))
 
+    def test_cache_hits_do_not_call_plate_or_icon_builders_when_atlas_globals_exist(self):
+        stand_in = """
+const window = {CIVVIS_LEAN_FX: "memory"};
+let DPR = 1.25, CIV6_FLAG_PLATE_REACH = 0.8, sel = null;
+const CIV6_FLAG_PLATE_SHAPES = new Map([["combat", {}]]);
+let CIV6_UNIT_ICON_ATLAS_READY = true;
+const CIV6_UNIT_ICON_INDEX = new Map(Array.from({length: 20}, (_, i) => ["u" + i, i]));
+let plateCalls = 0, iconCalls = 0, paintCalls = 0;
+const civ6FlagPlateShape = (style) => CIV6_FLAG_PLATE_SHAPES.get(style) || null;
+const civ6UnitFlagPlate = (style, color) => { plateCalls++; return {}; };
+const civ6UnitIconSprite = (type, color) => { iconCalls++; return {}; };
+const civ6UnitFlagStyle = () => "combat";
+const pcol = (owner) => "#c" + owner, unitTokenInk = (owner) => "#i" + owner;
+const makeCtx = () => ({globalAlpha: 1, save(){}, restore(){}, beginPath(){}, rect(){}, clip(){},
+  clearRect(){}, setTransform(){}, drawImage(){}});
+const map = makeCtx();
+let cx = map;
+const document = {createElement: () => ({width: 0, height: 0, getContext: () => makeCtx()})};
+let drawPlanetUnitFlag = function (unit, x, y, r, outline) {
+  paintCalls++;
+  civ6UnitFlagPlate("combat", pcol(unit.owner));
+  civ6UnitIconSprite(unit.type, unitTokenInk(unit.owner));
+  return "combat";
+};
+"""
+        steps = """
+const units = [];
+for (let o = 0; o < 6; o++) for (let t = 0; t < 20; t++) units.push({id: o * 20 + t, type: "u" + t, owner: o});
+for (const u of units) drawPlanetUnitFlag(u, 10, 20, 8, 1.2);
+const after1 = {plateCalls, iconCalls, paintCalls, places: unitFlagSheet.places.size};
+for (const u of units) drawPlanetUnitFlag(u, 30, 40, 8, 1.2);
+const after2 = {plateCalls, iconCalls, paintCalls, places: unitFlagSheet.places.size};
+CIV6_UNIT_ICON_ATLAS_READY = false;
+drawPlanetUnitFlag(units[0], 30, 40, 8, 1.2);
+const afterAtlasFlip = {plateCalls, iconCalls, paintCalls, places: unitFlagSheet.places.size};
+console.log(JSON.stringify({after1, after2, afterAtlasFlip}));
+"""
+        said = node(stand_in + function("app.js", "leanEffects") + cut("app_setup.js", FLAGS, AFTER_FLAGS) + "\n" + steps)
+        self.assertEqual(said["after1"], {"plateCalls": 120, "iconCalls": 120, "paintCalls": 120, "places": 120})
+        # Warm frame hits unitFlagSheet for all 120 flags with zero plate/icon builder calls (no LRU eviction thrash).
+        self.assertEqual(said["after2"], said["after1"])
+        # Atlas readiness flip still invalidates the key and repaints.
+        self.assertEqual(said["afterAtlasFlip"], {"plateCalls": 121, "iconCalls": 121, "paintCalls": 121, "places": 121})
+
 
 class RenderPaintsANewWorldOnce(unittest.TestCase):
     def test_a_refit_on_render_s_way_to_its_paint_leaves_the_paint_to_render(self):
