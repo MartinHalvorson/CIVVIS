@@ -1,0 +1,134 @@
+# Experiment, not for merge (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"). One runner, one arm after another.
+#
+# Question. #7716 found that a test harness with no test in it builds in
+# 43 s and 3.3 GB, against 442 s and 10.6 GB with all 11,198: what the tests
+# reach is what costs. Somebody working on one file wants that file's tests.
+# If the build held only those (every other `#[test]` switched off for the
+# length of the build, as the gate's shares do it since #7727), how long
+# would it take and how much memory, for the kinds of file people work on?
+#
+# The memory is the point as much as the time: two of the four machines the
+# agents work on cannot hold the whole build beside anything else, so their
+# agents never run a test before they push.
+name: exp-focused-harness
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-focused-harness.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-focused-harness-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+      RUSTFLAGS: --cap-lints allow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Write the rewrite
+        run: |
+          cat > "$RUNNER_TEMP/only.py" <<'PY'
+          import fnmatch
+          import os
+          import pathlib
+          import subprocess
+          import sys
+          import time
+
+          patterns, command = sys.argv[1].split(","), sys.argv[3:]
+          originals = {}
+          seen = kept = 0
+          for path in sorted(pathlib.Path("src").rglob("*.rs")):
+              if path.parts[1] == "bin":
+                  continue
+              keep = any(fnmatch.fnmatch(str(path), pattern) for pattern in patterns)
+              data = path.read_bytes()
+              lines = data.split(b"\n")
+              changed = False
+              for at, line in enumerate(lines):
+                  if line.strip() != b"#[test]":
+                      continue
+                  seen += 1
+                  if keep:
+                      kept += 1
+                  else:
+                      lines[at] = line.replace(b"#[test]", b"#[cfg(any())]")
+                      changed = True
+              if changed:
+                  stat = path.stat()
+                  originals[path] = (data, stat.st_atime_ns, stat.st_mtime_ns)
+                  path.write_bytes(b"\n".join(lines))
+          print(f"kept {kept} of {seen} tests; {len(originals)} files rewritten", flush=True)
+          began = time.time()
+          try:
+              built = subprocess.run(command + ["--no-run"]).returncode
+          finally:
+              for path, (data, atime, mtime) in originals.items():
+                  path.write_bytes(data)
+                  os.utime(path, ns=(atime, mtime))
+          print(f"BUILD {time.time() - began:.0f} s (exit {built})", flush=True)
+          if built:
+              sys.exit(built)
+          began = time.time()
+          ran = subprocess.run(command).returncode
+          print(f"RUN {time.time() - began:.0f} s (exit {ran})", flush=True)
+          sys.exit(ran)
+          PY
+      - name: Fetch the dependencies
+        run: cargo fetch --locked
+      - name: The arms
+        run: |
+          set +e
+          table="$RUNNER_TEMP/table.txt"
+          : > "$table"
+          arm() {
+            only="$1"; shift
+            echo "::group::arm $only ($*)"
+            rm -rf target
+            rm -f "$RUNNER_TEMP/peak.json"
+            nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak.json" > /dev/null 2>&1 &
+            watcher=$!
+            python3 "$RUNNER_TEMP/only.py" "$only" -- cargo test "$@" --locked --lib --no-fail-fast > "$RUNNER_TEMP/arm.log" 2>&1
+            status=$?
+            kill "$watcher"
+            memory="$(python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak.json" | head -n 1)"
+            test -z "$(git status --porcelain)" || { echo "THE TREE IS NOT AS IT WAS"; git status --porcelain | head; }
+            grep -E '^(kept|BUILD|RUN) |Finished|^test result:' "$RUNNER_TEMP/arm.log"
+            grep -E '^test .* \.\.\. FAILED' "$RUNNER_TEMP/arm.log" | head -n 40
+            grep -E -A 14 '^---- .* stdout ----' "$RUNNER_TEMP/arm.log" | head -n 120
+            grep -E -A 8 '^error' "$RUNNER_TEMP/arm.log" | head -n 60
+            echo "::endgroup::"
+            {
+              echo "ARM $only ($*) exit $status | $(grep -E '^kept ' "$RUNNER_TEMP/arm.log") | $(grep -E '^BUILD ' "$RUNNER_TEMP/arm.log") | $(grep -E '^RUN ' "$RUNNER_TEMP/arm.log")"
+              echo "    $(grep -E '^test result:' "$RUNNER_TEMP/arm.log" | tail -n 1)"
+              echo "    $memory"
+            } | tee -a "$table"
+          }
+          # The first build of a job is the slowest whatever it is, so the
+          # first arm is run again at the end.
+          arm 'src/game/city/tests.rs' --profile ci
+          arm 'src/rules/tests.rs' --profile ci
+          arm 'src/game/victory_conditions.rs' --profile ci
+          arm 'src/ai/advanced/tests/settling_tests.rs' --profile ci
+          arm 'src/server/tests.rs' --profile ci
+          arm 'src/ai/advanced/tests.rs' --profile ci
+          arm 'src/mapgen/*' --profile ci
+          arm 'src/game/*' --profile ci
+          arm 'src/game/city/tests.rs' --profile ci
+          # The same small file under the profile `cargo test` uses when it
+          # is given none: no optimisation, and debug assertions on.
+          arm 'src/ai/advanced/tests/settling_tests.rs'
+          echo
+          echo "=== table ==="
+          cat "$table"
