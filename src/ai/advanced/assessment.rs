@@ -458,11 +458,10 @@ impl AdvancedAi {
             // `fog_land_capacity` answers, by reading the land share of what
             // is known across the whole board. See that flag.
             let land = if self.fog_land_capacity {
-                if known_tiles == 0 {
-                    land
-                } else {
-                    (known_land.saturating_mul(g.map.tiles.len()) / known_tiles).max(land)
-                }
+                known_land
+                    .saturating_mul(g.map.tiles.len())
+                    .checked_div(known_tiles)
+                    .map_or(land, |est| est.max(land))
             } else {
                 land
             };
