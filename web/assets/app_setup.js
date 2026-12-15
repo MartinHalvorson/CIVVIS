@@ -2053,7 +2053,9 @@ function planetMiniCellPath(entry, screen) {
 // `PLANET_GPU.canvas` in <= 5 WebGL 2 instanced draw calls (~1 ms GPU), with
 // async `KHR_parallel_shader_compile` (zero boot stall) and incremental dirty-
 // rect atlas sync (zero steady-frame texture uploads).
-const PLANET_GPU_OVERLAY_STATS = {frames: 0, badges: 0, tails: 0, units: 0, health: 0, rims: 0, uploads: 0};
+const PLANET_GPU_OVERLAY_STATS = {
+  frames: 0, badges: 0, tails: 0, units: 0, health: 0, rims: 0, uploads: 0,
+};
 const PLANET_GPU_OVERLAY_QUAD_VS = `#version 300 es
 layout(location=0) in vec2 aCorner;
 layout(location=1) in vec4 aRect;
