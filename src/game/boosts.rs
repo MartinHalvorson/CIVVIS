@@ -281,10 +281,12 @@ impl Game {
                 .counters
                 .entry("district_governor_titles".to_string())
                 .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
-            self.players[pid].dvp += effects
+            let points = effects
                 .get("diplomatic_victory_points")
                 .copied()
                 .unwrap_or(0.0) as i64;
+            self.players[pid].dvp += points;
+            self.tally_dvp(pid, "tech_or_civic", points);
         }
         *self.players[pid]
             .counters
