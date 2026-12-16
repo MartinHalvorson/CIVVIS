@@ -5370,6 +5370,10 @@ function framedHexBounds(margin = 2) {
 }
 function elev() { return 0; }
 function corner(x, y, s, i) {
+  if (i >= 0 && i < 6) {
+    if (hexUnitRot !== cam.rot || hexUnitYS !== YS) syncHexUnit();
+    return [x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]];
+  }
   const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
   return [x + s * Math.cos(a), y + s * Math.sin(a) * YS];
 }
@@ -9290,14 +9294,15 @@ function drawCaptureChoice() {
 // ---------------------------------------------------------------- renderer
 const HEX_UNIT_X = new Float64Array(6), HEX_UNIT_Y = new Float64Array(6);
 let hexUnitRot = NaN, hexUnitYS = NaN;
-function appendHexPath(x, y, s) {
-  if (hexUnitRot !== cam.rot || hexUnitYS !== YS) {
-    hexUnitRot = cam.rot; hexUnitYS = YS;
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
-      HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
-    }
+function syncHexUnit() {
+  hexUnitRot = cam.rot; hexUnitYS = YS;
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
+    HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
   }
+}
+function appendHexPath(x, y, s) {
+  if (hexUnitRot !== cam.rot || hexUnitYS !== YS) syncHexUnit();
   cx.moveTo(x + s * HEX_UNIT_X[0], y + s * HEX_UNIT_Y[0]);
   for (let i = 1; i < 6; i++) cx.lineTo(x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]);
   cx.closePath();
@@ -9351,6 +9356,9 @@ function hiddenMapViewport(halfWidth, top, bottom) {
   // A veiled sheet is covered out to the frame on every side, not out to a
   // fixed margin: a margin has an end and the end can be zoomed out to.
   const veiled = !open && mapEdgeVeiled();
+  if (!open && !veiled && state.map.width > 0 && state.map.height > 0 &&
+      TMAP.size >= state.map.width * state.map.height)
+    return {open:false, solid:false, cells:[], monsterCells:[], test:hiddenMapCellAt};
   const span = open || veiled ? framedHexBounds(12)
     : {left:0, right:state.map.width - 1, top:0, bottom:state.map.height - 1};
   const test = veiled ? (q, r) => !veilDrawsGroundAt(q, r)
@@ -25873,12 +25881,13 @@ function drawScene() {
   drawHiddenMapParchment(hiddenMap);
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
-  const onscreen = [];
-  for (const t of mobiusSheetTiles(state.map.tiles)) {
-    const [x, y] = hexXY(t.pos[0], t.pos[1]);
-    if (x < -halfW || x > halfW || y < topY || y > botY) continue;
-    onscreen.push([y, x, t]);
-  }
+  const onscreen = typeof collectFlatOnscreenTiles === "function"
+    ? collectFlatOnscreenTiles(halfW, topY, botY, () => mobiusSheetTiles(state.map.tiles))
+    : mobiusSheetTiles(state.map.tiles).reduce((acc, t) => {
+        const [x, y] = hexXY(t.pos[0], t.pos[1]);
+        if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
+        return acc;
+      }, []);
   onscreen.sort((a, b) => a[0] - b[0]);
   const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
@@ -25898,11 +25907,11 @@ function drawScene() {
         hl[key(a.target)] = 2;
   }
   // --- strategic terrain, painted back-to-front
-  for (const [y0, x, t] of onscreen) {
+  if (typeof drawFlatTerrainBatch === "function") drawFlatTerrainBatch(onscreen);
+  else for (const [y0, x, t] of onscreen) {
     const base = tileGroundColor(t);
     hexPath(x, y0 - elev(t), S + 0.6);
-    cx.fillStyle = base;
-    cx.fill();
+    cx.fillStyle = base; cx.fill();
   }
   // Volcanic Soil is part of the ground: it sits over the terrain color but
   // under outlines, borders, roads, landforms, features, improvements,
@@ -25966,9 +25975,8 @@ function drawScene() {
   // nbrTile builds a string key, so asking it again per corner would be the
   // most expensive thing in this layer by a wide margin.
   const ourSide = [false, false, false, false, false, false];
-  for (const t of tiles) {
+  for (const [yy, x, t] of onscreen) {
     if (t.owner === null || t.owner === undefined) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     const y = yy - elev(t);
     for (let i = 0; i < 6; i++) {
       const n = nbrTile(t.pos, DIRS[i]);
@@ -26044,9 +26052,8 @@ function drawScene() {
   // falls into water even if an old state snapshot carried a stale edge bit.
   const cliffDone = new Set();
   const cliffEscarpments = [];
-  for (const t of tiles) {
+  for (const [yy, x, t] of onscreen) {
     if (!t.cliff_edges || !t.cliff_edges.some(Boolean)) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     const y = yy - elev(t);
     for (let i = 0; i < 6; i++) {
       if (!t.cliff_edges[i]) continue;
@@ -26071,9 +26078,8 @@ function drawScene() {
   const riverDrawn = new Set();
   const riverSegments = [];
   cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const t of tiles) {
+  for (const [yy, x, t] of onscreen) {
     if (!t.river_edges || !t.river_edges.some(Boolean)) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     for (let i = 0; i < 6; i++) {
       if (!t.river_edges[i]) continue;
       const n = nbrTile(t.pos, DIRS[i]);
@@ -26125,8 +26131,7 @@ function drawScene() {
   const drawnUnits = mapLens === "empire" ? [] : state.units;
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
-  for (const t of tiles) {
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
+  for (const [yy, x, t] of onscreen) {
     const y = yy - elev(t);
     const k = key(t.pos);
     if (isNaturalWonder(t.feature)) {
@@ -26255,15 +26260,10 @@ function drawScene() {
     else { cx.strokeStyle = "#ff5050c4"; cx.lineWidth = 3; cx.stroke(); }
   }
   // --- fog: parchment wash over explored tiles not seen this player turn
-  for (const t of tiles) {
+  if (typeof drawFlatFogBatch === "function") drawFlatFogBatch(onscreen, visSet);
+  else if (visSet !== TMAP) for (const [yy, x, t] of onscreen) {
     if (visSet.has(key(t.pos))) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     const y = yy - elev(t);
-    // A fogged tile that still touches this turn's seen region gets a lighter
-    // wash, so knowledge
-    // falls off over two steps rather than one hard hex cut. The penumbra is
-    // put on the fogged side only — bleeding haze onto a visible tile would
-    // make it ambiguous which tiles the player can actually see.
     let edge = false;
     for (let i = 0; i < 6 && !edge; i++) {
       const n = nbrTile(t.pos, DIRS[i]);

@@ -2115,9 +2115,10 @@ struct KeptThreatReach {
     units_epoch: u64,
     /// `u`, then the unit linked to it if any, as the flood read them.
     movers: Vec<Arc<Unit>>,
-    /// Every tile within two of `u`'s tile or of a tile the flood reached,
-    /// in map order.
-    region: Box<[Pos]>,
+    /// Every tile index within two of `u`'s tile or of a tile the flood
+    /// reached, stored as dense `TileGrid` indices (valid under the matching
+    /// `ThreatReachStamp::tiles` epoch/chain).
+    region: Box<[u32]>,
     /// The occupants of `region`, tile by tile in its order.
     occupants: Vec<Arc<Unit>>,
     patrols: AirPatrols,
@@ -2147,8 +2148,8 @@ impl KeptThreatReach {
             return false;
         }
         let mut kept = self.occupants.iter();
-        for position in self.region.iter() {
-            for id in g.unit_ids_at(*position) {
+        for &idx in self.region.iter() {
+            for id in g.occ.get_index(idx as usize) {
                 let Some(now) = g.units.get_shared(id) else {
                     return false;
                 };
@@ -4498,7 +4499,7 @@ impl Units {
     /// Borrow `pid`'s cached ascending unit-id slice without bumping the `Arc`
     /// refcount when the per-owner index is already populated.
     #[inline]
-    pub(super) fn with_owner_ids<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
+    pub(crate) fn with_owner_ids<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
         if self.5.borrow().is_none() {
             let mut by_owner: Vec<Vec<u32>> = Vec::new();
             for unit in self.0.values() {
