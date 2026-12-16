@@ -818,13 +818,21 @@ impl Game {
             // lets the melee neighbor loop skip redundant `price_step_for_flood`
             // calls on interior edges and price only the outer frontier ring.
             if let Some((land_only, _, _, _)) = &melee {
-                for &(raw_idx, pos, remaining) in &positions {
-                    if remaining > 0.0
-                        && pos != start
-                        && raw_idx != usize::MAX
-                        && (!*land_only || !tables.is_water(&tiles[raw_idx]))
-                    {
-                        mark_word(&mut words, &mut min_word, &mut max_word, raw_idx);
+                if *land_only {
+                    for &(raw_idx, pos, remaining) in &positions {
+                        if remaining > 0.0
+                            && pos != start
+                            && raw_idx != usize::MAX
+                            && !tables.is_water(&tiles[raw_idx])
+                        {
+                            mark_word(&mut words, &mut min_word, &mut max_word, raw_idx);
+                        }
+                    }
+                } else {
+                    for &(raw_idx, pos, remaining) in &positions {
+                        if remaining > 0.0 && pos != start && raw_idx != usize::MAX {
+                            mark_word(&mut words, &mut min_word, &mut max_word, raw_idx);
+                        }
                     }
                 }
             }
@@ -875,31 +883,47 @@ impl Game {
                                 let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
                                 let mut ring2_len = 0usize;
                                 if interior_ring2 {
-                                    for (k, &(dq, dr)) in
-                                        super::visibility::RING1_DIRS.iter().enumerate()
-                                    {
-                                        let r = from.1 + dr;
-                                        let col = from.0 + dq + (r >> 1);
-                                        let idx = slots[(r * width + col) as usize] as usize;
-                                        ring1_idx[k] = idx;
+                                    // Unrolled 5-row offsets around `from` in the
+                                    // dense flat interior (no wrap/bounds checks).
+                                    let r0 = from.1;
+                                    let row_m2 = ((r0 - 2) * width) as usize;
+                                    let row_m1 = ((r0 - 1) * width) as usize;
+                                    let row_0 = (r0 * width) as usize;
+                                    let row_p1 = ((r0 + 1) * width) as usize;
+                                    let row_p2 = ((r0 + 2) * width) as usize;
+                                    let c_m2 = from.0 + ((r0 - 2) >> 1);
+                                    let c_m1 = from.0 + ((r0 - 1) >> 1);
+                                    let c_0 = from_col;
+                                    let c_p1 = from.0 + ((r0 + 1) >> 1);
+                                    let c_p2 = from.0 + ((r0 + 2) >> 1);
+                                    ring1_idx = [
+                                        slots[row_0 + (c_0 + 1) as usize] as usize,
+                                        slots[row_m1 + (c_m1 + 1) as usize] as usize,
+                                        slots[row_m1 + c_m1 as usize] as usize,
+                                        slots[row_0 + (c_0 - 1) as usize] as usize,
+                                        slots[row_p1 + (c_p1 - 1) as usize] as usize,
+                                        slots[row_p1 + c_p1 as usize] as usize,
+                                    ];
+                                    for &idx in &ring1_idx {
                                         mark_word(&mut words, &mut min_word, &mut max_word, idx);
                                     }
-                                    for k in 0..6 {
-                                        let (dq1, dr1) = super::visibility::RING1_DIRS[k];
-                                        let r1 = from.1 + dr1 * 2;
-                                        let c1 = from.0 + dq1 * 2 + (r1 >> 1);
-                                        let idx1 = slots[(r1 * width + c1) as usize] as usize;
-                                        if (words[idx1 >> 6] & (1u64 << (idx1 & 63))) == 0 {
-                                            ring2_unmarked[ring2_len] = (idx1, k as u8, k as u8);
-                                            ring2_len += 1;
-                                        }
-                                        let next = if k == 5 { 0 } else { k + 1 };
-                                        let (dq2, dr2) = super::visibility::RING1_DIRS[next];
-                                        let r2 = from.1 + dr1 + dr2;
-                                        let c2 = from.0 + dq1 + dq2 + (r2 >> 1);
-                                        let idx2 = slots[(r2 * width + c2) as usize] as usize;
-                                        if (words[idx2 >> 6] & (1u64 << (idx2 & 63))) == 0 {
-                                            ring2_unmarked[ring2_len] = (idx2, k as u8, next as u8);
+                                    let ring2_coords: [(usize, u8, u8); 12] = [
+                                        (slots[row_0 + (c_0 + 2) as usize] as usize, 0, 0),
+                                        (slots[row_m1 + (c_m1 + 2) as usize] as usize, 0, 1),
+                                        (slots[row_m2 + (c_m2 + 2) as usize] as usize, 1, 1),
+                                        (slots[row_m2 + (c_m2 + 1) as usize] as usize, 1, 2),
+                                        (slots[row_m2 + c_m2 as usize] as usize, 2, 2),
+                                        (slots[row_m1 + (c_m1 - 1) as usize] as usize, 2, 3),
+                                        (slots[row_0 + (c_0 - 2) as usize] as usize, 3, 3),
+                                        (slots[row_p1 + (c_p1 - 2) as usize] as usize, 3, 4),
+                                        (slots[row_p2 + (c_p2 - 2) as usize] as usize, 4, 4),
+                                        (slots[row_p2 + (c_p2 - 1) as usize] as usize, 4, 5),
+                                        (slots[row_p2 + c_p2 as usize] as usize, 5, 5),
+                                        (slots[row_p1 + (c_p1 + 1) as usize] as usize, 5, 0),
+                                    ];
+                                    for (idx, k1, k2) in ring2_coords {
+                                        if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                                            ring2_unmarked[ring2_len] = (idx, k1, k2);
                                             ring2_len += 1;
                                         }
                                     }
@@ -985,7 +1009,36 @@ impl Game {
                                 }
                                 // Range 3+ lobs shots unconditionally without LOS checks.
                                 if attack_range >= 3 {
-                                    if direct_range3 {
+                                    if direct_range3 && dense_ring2 {
+                                        let dr_min = (-attack_range).max(-from.1);
+                                        let dr_max = attack_range.min(height - 1 - from.1);
+                                        for dr in dr_min..=dr_max {
+                                            let r = from.1 + dr;
+                                            let row_base = (r * width) as usize;
+                                            let col_base = from.0 + (r >> 1);
+                                            let abs_dr = dr.abs();
+                                            let dq_min = (-attack_range).max(-attack_range - dr);
+                                            let dq_max = attack_range.min(attack_range - dr);
+                                            for dq in dq_min..=dq_max {
+                                                if abs_dr.max(dq.abs()).max((dq + dr).abs()) < 3 {
+                                                    continue;
+                                                }
+                                                let mut col = col_base + dq;
+                                                if col < 0 {
+                                                    col += width;
+                                                } else if col >= width {
+                                                    col -= width;
+                                                }
+                                                let index = slots[row_base + col as usize] as usize;
+                                                mark_word(
+                                                    &mut words,
+                                                    &mut min_word,
+                                                    &mut max_word,
+                                                    index,
+                                                );
+                                            }
+                                        }
+                                    } else if direct_range3 {
                                         for dq in -attack_range..=attack_range {
                                             let dr_min = (-attack_range).max(-attack_range - dq);
                                             let dr_max = attack_range.min(attack_range - dq);
