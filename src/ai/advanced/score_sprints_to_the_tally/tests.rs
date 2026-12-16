@@ -219,7 +219,7 @@ fn close_host_duel() -> (Game, u32, Item, StrategicPlan) {
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
     g.game_speed = crate::setup::GameSpeed::Online;
-    g.turn = 250;
+    g.turn = 249;
     g.victory_conditions = crate::game::VictoryConditions {
         score: true,
         domination: true,
@@ -260,11 +260,68 @@ fn native_quote(g: &mut Game, city: u32, item: &Item, turns: f64) {
 }
 
 #[test]
+fn native_sprint_credits_the_specialty_family_and_the_specialty_replacement() {
+    let (mut g, _, _, _) = close_host_duel();
+    for (name, points) in [
+        ("campus", 2.0),
+        ("cothon", 4.0),
+        ("thanh", 2.0),
+        ("aqueduct", 0.0),
+        ("bath", 0.0),
+        ("canal", 0.0),
+        ("dam", 0.0),
+        ("neighborhood", 0.0),
+        ("mbanza", 0.0),
+        ("spaceport", 0.0),
+    ] {
+        let district = Name::new(name);
+        assert!(g.rules.districts.contains_key(&district), "{name}");
+        assert_eq!(
+            AdvancedAi::score_sprint_district_points(&g, 0, district),
+            points,
+            "{name}"
+        );
+    }
+    let bath = crate::name!("bath");
+    assert_eq!(AdvancedAi::score_sprint_district_points(&g, 1, bath), 4.0);
+    g.host_observed = Default::default();
+    assert_eq!(AdvancedAi::score_sprint_district_points(&g, 0, bath), 4.0);
+    assert_eq!(
+        AdvancedAi::score_sprint_district_points(&g, 0, crate::name!("neighborhood")),
+        2.0
+    );
+}
+
+#[test]
+fn a_native_neighborhood_only_scores_through_a_new_building_that_fits() {
+    let (mut g, cid, _, _) = close_host_duel();
+    let ai = seat(true);
+    let district = crate::name!("neighborhood");
+    let item = Item::District {
+        district,
+        pos: (5, 6),
+    };
+    native_quote(&mut g, cid, &item, 1.0);
+    assert!(ai.score_sprint_offer(&g, 0, cid, &item, 500).is_none());
+    g.players[0].civics.insert(crate::name!("capitalism"));
+    assert!(ai.score_sprint_offer(&g, 0, cid, &item, 1).is_none());
+    let offer = ai.score_sprint_offer(&g, 0, cid, &item, 500).unwrap();
+    assert_eq!(offer.points, 1.0);
+    assert!(offer.cost > g.item_remaining_cost_for_city(0, cid, &item));
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(district, (4, 5));
+    assert!(ai.score_sprint_offer(&g, 0, cid, &item, 500).is_none());
+}
+
+#[test]
 fn close_native_domination_seat_uses_an_actual_one_turn_score_quote() {
     let (mut g, city, monument, plan) = close_host_duel();
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!ai.score_sprint_on(), "no opt-in or retarget");
-    assert_eq!(ai.native_close_score_left(&g, 0), Some(1));
+    assert_eq!(ai.native_close_score_left(&g, 0), Some(2));
     // The mirror's own cost estimate cannot replace an absent host quote.
     ai.claim_score_sprint_queues(&mut g, 0, &plan);
     assert!(g.cities[&city].queue.is_empty());
@@ -277,6 +334,21 @@ fn close_native_domination_seat_uses_an_actual_one_turn_score_quote() {
     ai.claim_score_sprint_queues(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue, vec![monument]);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
+}
+
+#[test]
+fn the_native_last_turn_is_for_purchases_only() {
+    let (mut g, city, monument, plan) = close_host_duel();
+    g.turn = g.max_turns;
+    let domination = AdvancedAi::targeting(VictoryTarget::Domination);
+    let score = seat(true);
+    assert_eq!(domination.native_close_score_left(&g, 0), Some(1));
+    assert_eq!(score.score_sprint_great_person_left(&g), Some(1));
+    native_quote(&mut g, city, &monument, 1.0);
+    for ai in [domination, score] {
+        ai.claim_score_sprint_queues(&mut g, 0, &plan);
+        assert!(g.cities[&city].queue.is_empty());
+    }
 }
 
 #[test]

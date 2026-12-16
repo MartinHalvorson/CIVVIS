@@ -31,8 +31,8 @@
 //! 1. **The queues** ([`AdvancedAi::claim_score_sprint_queues`]). Each city's
 //!    head is the item with the most tally points per Production still owed
 //!    that it can finish before the tally ([`AdvancedAi::score_sprint_offer`]):
-//!    a building one point, a district two (four if unique) plus one for its
-//!    cheapest building when both fit, a wonder fifteen plus its Era Score
+//!    a building one point, a specialty district two (four if unique) plus
+//!    one for its cheapest building when both fit, a wonder fifteen plus its Era Score
 //!    moment times the chance to finish first (`score-seat-raises-wonders`'
 //!    reading), a Settler five when it can found before the tally on a site
 //!    within [`TALLY_SPRINT_SETTLER_REACH`] tiles. Nothing else scores: no
@@ -50,8 +50,8 @@
 //!    above [`TALLY_SPRINT_GOLD_RESERVE`] (never below the turns left of a
 //!    deficit, nor the reserve the treasury genes hold) buy the offer with
 //!    the fewest coins a point: a building the host sells (one point; a building
-//!    with Production already in it is left to its queue), a district (two,
-//!    four if unique) or a Great Person's patronage (five). When the best
+//!    with Production already in it is left to its queue), a specialty district
+//!    (two, four if unique) or a Great Person's patronage (five). When the best
 //!    offer is out of reach now but the income reaches it before the tally,
 //!    the bank only buys what still leaves it reachable.
 //!
@@ -143,7 +143,7 @@ pub(crate) const TALLY_SPRINT_FAITH_RESERVE: f64 = 50.0;
 /// times its points per Production: a switch that gains less churns.
 pub(crate) const TALLY_SPRINT_KEEP_SLACK: f64 = 1.25;
 
-/// A district's own points; a unique one is worth twice this.
+/// A specialty district's own points before the unique district bonus.
 pub(crate) const TALLY_SPRINT_DISTRICT_POINTS: f64 = 2.0;
 
 /// A wonder's points before its Era Score moment.
@@ -240,9 +240,8 @@ impl AdvancedAi {
         (left <= g.standard_duration(standard) + 1).then_some(left)
     }
 
-    /// Turns of production left before the tally (this turn's own end of
-    /// turn included) while the sprint is open; `None` off and outside the
-    /// window.
+    /// Turns left to act, including the last shopping turn. The mirrored
+    /// seat has one fewer turn of production than of purchases.
     pub(super) fn score_sprint_left(&self, g: &Game) -> Option<u32> {
         self.score_sprint_window(g, TALLY_SPRINT_STANDARD_TURNS)
     }
@@ -337,6 +336,31 @@ impl AdvancedAi {
         g.city_yields(cid).production.max(0.5)
     }
 
+    /// The native tally in 20261216T014153Z rose by just one point after
+    /// six Neighborhood completions on turn 235. Across the recorded games
+    /// ordinary specialty districts pay two and unique ones four. A Bath
+    /// pays nothing, while a Thành still earns its Encampment's two points.
+    /// Keep the simulator's own prices outside the mirrored seat.
+    fn score_sprint_district_points(g: &Game, pid: usize, district: Name) -> f64 {
+        let family = g.district_family(district);
+        if family.as_str() == "spaceport" {
+            return 0.0;
+        }
+        let native = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        if native && g.rules.districts.get(&family).is_some_and(|s| !s.specialty) {
+            return 0.0;
+        }
+        if g.rules
+            .districts
+            .get(&district)
+            .is_some_and(|s| s.unique_to.is_some() && (!native || s.specialty))
+        {
+            2.0 * TALLY_SPRINT_DISTRICT_POINTS
+        } else {
+            TALLY_SPRINT_DISTRICT_POINTS
+        }
+    }
+
     /// The cheapest first-tier building of `district`'s family that `pid`
     /// can build once it stands, and its Production cost in `cid`.
     fn score_sprint_follow_up(g: &Game, pid: usize, cid: u32, district: Name) -> Option<f64> {
@@ -418,19 +442,19 @@ impl AdvancedAi {
                 (points, cost)
             }
             Item::District { district, .. } => {
-                if g.district_family(*district).as_str() == "spaceport" {
+                let own = Self::score_sprint_district_points(g, pid, *district);
+                // The first Neighborhood can open a point from a Food
+                // Market. Another one in the same city unlocks nothing.
+                let family = g.district_family(*district);
+                if own == 0.0
+                    && (family.as_str() == "spaceport"
+                        || g.cities[&cid]
+                            .districts
+                            .keys()
+                            .any(|d| g.district_family(*d) == family))
+                {
                     return None;
                 }
-                let own = if g
-                    .rules
-                    .districts
-                    .get(district)
-                    .is_some_and(|spec| spec.unique_to.is_some())
-                {
-                    2.0 * TALLY_SPRINT_DISTRICT_POINTS
-                } else {
-                    TALLY_SPRINT_DISTRICT_POINTS
-                };
                 match Self::score_sprint_follow_up(g, pid, cid, *district) {
                     Some(next)
                         if (turns + next / production).ceil() <= left
@@ -536,9 +560,17 @@ impl AdvancedAi {
     /// outside the window.
     pub(super) fn claim_score_sprint_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
-        let Some(left) = self.score_sprint_left(g).or(native) else {
+        let Some(turns) = self.score_sprint_left(g).or(native) else {
             return;
         };
+        // The host tallies this turn's acquisitions before the next
+        // production tick. In 20261214T045741Z the Venetian Arsenal
+        // appeared on turn 251, but the final score rose by only three.
+        let mirrored = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        let left = turns.saturating_sub(u32::from(mirrored));
+        if left == 0 {
+            return;
+        }
         let at_war = Self::score_sprint_at_war(g, pid);
         let mut cities = g.player_city_ids(pid);
         let mut reserved_wonders = BTreeSet::new();
@@ -671,19 +703,10 @@ impl AdvancedAi {
                         currency: paid,
                         ..
                     } if paid.as_str() == currency => {
-                        if g.district_family(*district).as_str() == "spaceport" {
+                        let points = Self::score_sprint_district_points(g, pid, *district);
+                        if points == 0.0 {
                             return None;
                         }
-                        let unique = g
-                            .rules
-                            .districts
-                            .get(district)
-                            .is_some_and(|spec| spec.unique_to.is_some());
-                        let points = if unique {
-                            2.0 * TALLY_SPRINT_DISTRICT_POINTS
-                        } else {
-                            TALLY_SPRINT_DISTRICT_POINTS
-                        };
                         (
                             points,
                             format!("{} in {}", plain(district.as_str()), g.cities[city].name),
