@@ -2628,6 +2628,23 @@ pub struct QueryCache {
     /// `player_decision_view_inner` readbacks, kept across turns while nothing
     /// affecting that owner's cities has changed. Starts empty on clone.
     pub(in crate::game) public_city_rates: std::cell::RefCell<player_view::PublicCityRatesCache>,
+    /// True while [`Game::keeping_yields_across`] is evaluating speculative
+    /// counterfactual rearrangements (e.g. policy deck scoring) so one-shot
+    /// probes skip `CITY_YIELDS_BOARD_CACHE` key hashing and do not evict live
+    /// cities.
+    in_what_if: std::cell::Cell<bool>,
+    /// Epoch-validated world-global fold for `city_yields_board_key`:
+    /// `(players_epoch_beyond_sight, cities_location_stamp, turn, wars_len, congress_sig, world_global_sig)`.
+    yields_world_sig: std::cell::Cell<Option<YieldsWorldSigCache>>,
+    /// 1-slot MRU epoch-validated per-owner fold for `city_yields_board_key`:
+    /// `(owner, seat_epoch, players_epoch_beyond_sight, turn, has_garrison_policy, owner_sig, owner_envoys_sig)`.
+    yields_owner_sig: std::cell::Cell<Option<YieldsOwnerSigCache>>,
+    /// 1-slot MRU epoch-validated per-owner empire-cities fold for `city_yields_board_key`:
+    /// `(owner, cities_gen, garrison_units_epoch, empire_cities_sig)`.
+    yields_empire_cities_sig: std::cell::Cell<Option<(usize, u64, u64, u64)>>,
+    /// Epoch-validated minor city-state suzerain fold for `envelope_belligerence_fingerprint`:
+    /// `(players_epoch_beyond_sight, cities_location_stamp, turn, fold)`.
+    minor_suzerain_fold: std::cell::Cell<Option<(u64, u64, u32, u64)>>,
 }
 
 /// What one read-only sweep asked a seat's policy deck — see
@@ -2938,6 +2955,7 @@ impl Clone for QueryCache {
                 self.settlement_loyalty_index.borrow().clone(),
             ),
             adj_yield_neighbors: std::cell::RefCell::new(self.adj_yield_neighbors.borrow().clone()),
+            minor_suzerain_fold: std::cell::Cell::new(self.minor_suzerain_fold.get()),
             ..QueryCache::default()
         }
     }
@@ -2948,6 +2966,8 @@ impl Clone for QueryCache {
 /// guard clears it.
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
+type YieldsWorldSigCache = (u64, u64, u32, usize, u64, u64);
+type YieldsOwnerSigCache = (usize, u64, u64, u32, u64, u64);
 /// `true` at `Name::id` for improvements that grant passage — see
 /// `Game::passage_improvements`.
 type PassageTable = Arc<Vec<bool>>;
@@ -3051,6 +3071,7 @@ struct TerritoryAccessStable {
 enum QueryMemoKind {
     Full,
     Movement,
+    CityYields,
 }
 
 pub struct QueryMemo<'a> {
@@ -3195,6 +3216,45 @@ impl Drop for QueryMemo<'_> {
                     recycle_query_map(&mut q.suzerain.borrow_mut(), &mut spares.suzerain);
                     recycle_query_map(&mut q.tree_effects.borrow_mut(), &mut spares.tree_effects);
                 });
+                q.war_mask_last.set(None);
+                return;
+            }
+            if self.kind == QueryMemoKind::CityYields {
+                QUERY_MEMO_SPARES.with(|cell| {
+                    let mut spares = cell.borrow_mut();
+                    recycle_query_map(&mut q.yields.borrow_mut(), &mut spares.yields);
+                    recycle_query_map(&mut q.appeal.borrow_mut(), &mut spares.appeal);
+                    recycle_query_map(
+                        &mut q.district_yields.borrow_mut(),
+                        &mut spares.district_yields,
+                    );
+                    recycle_query_map(&mut q.amenities.borrow_mut(), &mut spares.amenities);
+                    recycle_query_map(&mut q.housing.borrow_mut(), &mut spares.housing);
+                    recycle_query_map(&mut q.lux_alloc.borrow_mut(), &mut spares.lux_alloc);
+                    recycle_query_map(&mut q.lux_names.borrow_mut(), &mut spares.lux_names);
+                    recycle_query_map(&mut q.suzerain.borrow_mut(), &mut spares.suzerain);
+                    recycle_query_map(&mut q.regional.borrow_mut(), &mut spares.regional);
+                    recycle_query_map(&mut q.tree_effects.borrow_mut(), &mut spares.tree_effects);
+                    recycle_query_map(&mut q.housed_works.borrow_mut(), &mut spares.housed_works);
+                    recycle_query_map(&mut q.housed_pieces.borrow_mut(), &mut spares.housed_pieces);
+                    recycle_query_map(&mut q.gw_slots.borrow_mut(), &mut spares.gw_slots);
+                    recycle_query_map(&mut q.gw_housing.borrow_mut(), &mut spares.gw_housing);
+                    recycle_query_map(&mut q.powered.borrow_mut(), &mut spares.powered);
+                    recycle_query_map(
+                        &mut q.national_parks.borrow_mut(),
+                        &mut spares.national_parks,
+                    );
+                    recycle_query_map(
+                        &mut q.regional_slots.borrow_mut(),
+                        &mut spares.regional_slots,
+                    );
+                    recycle_query_map(
+                        &mut q.wonder_effects.borrow_mut(),
+                        &mut spares.wonder_effects,
+                    );
+                });
+                q.alternate_production.set(None);
+                q.city_state_names.set(None);
                 q.war_mask_last.set(None);
                 return;
             }
@@ -4127,30 +4187,52 @@ struct SharedVec<T>(Arc<Vec<T>>);
 /// clone in O(1) across `Game::clone`, `Game::speculative_clone`,
 /// `player_decision_view`, and `Player::clone`, detaching via `Arc::make_mut`
 /// only when mutated. Serializes identically to `BTreeMap<K, V>`.
+static NEXT_COW_STATE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[inline]
+fn next_cow_state_id() -> u64 {
+    NEXT_COW_STATE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 #[derive(Debug)]
-pub struct CowMap<K, V>(Option<Arc<BTreeMap<K, V>>>);
+pub struct CowMap<K, V> {
+    inner: Option<Arc<BTreeMap<K, V>>>,
+    state_id: u64,
+}
 
 impl<K: 'static, V: 'static> CowMap<K, V> {
     const EMPTY_REF: &'static BTreeMap<K, V> = &BTreeMap::new();
 
     #[inline]
     pub const fn new() -> Self {
-        Self(None)
+        Self {
+            inner: None,
+            state_id: 0,
+        }
+    }
+
+    /// Monotonic token uniquely identifying the contents state of this map
+    /// (`0` when empty/cleared; copied verbatim on `Clone` and bumped on every
+    /// mutation, including in-place mutations via `DerefMut`).
+    #[inline]
+    pub(crate) fn state_id(&self) -> u64 {
+        self.state_id
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.0.as_ref().is_none_or(|m| m.is_empty())
+        self.inner.as_ref().is_none_or(|m| m.is_empty())
     }
 
     #[inline]
     pub fn len(&self) -> usize {
-        self.0.as_ref().map_or(0, |m| m.len())
+        self.inner.as_ref().map_or(0, |m| m.len())
     }
 
     #[inline]
     pub fn clear(&mut self) {
-        self.0 = None;
+        self.inner = None;
+        self.state_id = 0;
     }
 
     #[inline]
@@ -4159,7 +4241,9 @@ impl<K: 'static, V: 'static> CowMap<K, V> {
         K: Ord + Clone,
         V: Clone,
     {
-        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeMap::new()))).insert(key, value)
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.get_or_insert_with(|| Arc::new(BTreeMap::new())))
+            .insert(key, value)
     }
 
     #[inline]
@@ -4168,7 +4252,8 @@ impl<K: 'static, V: 'static> CowMap<K, V> {
         K: Ord + Clone,
         V: Clone,
     {
-        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeMap::new()))).entry(key)
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.get_or_insert_with(|| Arc::new(BTreeMap::new()))).entry(key)
     }
 
     #[inline]
@@ -4178,10 +4263,11 @@ impl<K: 'static, V: 'static> CowMap<K, V> {
         Q: Ord + ?Sized,
         V: Clone,
     {
-        if self.0.as_ref().is_none_or(|m| !m.contains_key(key)) {
+        if self.inner.as_ref().is_none_or(|m| !m.contains_key(key)) {
             return None;
         }
-        Arc::make_mut(self.0.as_mut().expect("checked present")).get_mut(key)
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.as_mut().expect("checked present")).get_mut(key)
     }
 
     #[inline]
@@ -4191,10 +4277,11 @@ impl<K: 'static, V: 'static> CowMap<K, V> {
         Q: Ord + ?Sized,
         V: Clone,
     {
-        if self.0.as_ref().is_none_or(|m| !m.contains_key(key)) {
+        if self.inner.as_ref().is_none_or(|m| !m.contains_key(key)) {
             return None;
         }
-        Arc::make_mut(self.0.as_mut().expect("checked present")).remove(key)
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.as_mut().expect("checked present")).remove(key)
     }
 
     #[inline]
@@ -4204,10 +4291,11 @@ impl<K: 'static, V: 'static> CowMap<K, V> {
         V: Clone,
         F: FnMut(&K, &mut V) -> bool,
     {
-        if self.0.is_none() {
+        if self.inner.is_none() {
             return;
         }
-        Arc::make_mut(self.0.as_mut().expect("checked some")).retain(f);
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.as_mut().expect("checked some")).retain(f);
     }
 
     #[inline]
@@ -4216,21 +4304,24 @@ impl<K: 'static, V: 'static> CowMap<K, V> {
         K: Clone,
         V: Clone,
     {
-        self.0.map(Arc::unwrap_or_clone).unwrap_or_default()
+        self.inner.map(Arc::unwrap_or_clone).unwrap_or_default()
     }
 }
 
 impl<K: 'static, V: 'static> Default for CowMap<K, V> {
     #[inline]
     fn default() -> Self {
-        Self(None)
+        Self::new()
     }
 }
 
 impl<K, V> Clone for CowMap<K, V> {
     #[inline]
     fn clone(&self) -> Self {
-        Self(self.0.as_ref().map(Arc::clone))
+        Self {
+            inner: self.inner.as_ref().map(Arc::clone),
+            state_id: self.state_id,
+        }
     }
 }
 
@@ -4239,7 +4330,7 @@ impl<K: 'static, V: 'static> std::ops::Deref for CowMap<K, V> {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        match self.0.as_deref() {
+        match self.inner.as_deref() {
             Some(map) => map,
             None => Self::EMPTY_REF,
         }
@@ -4249,7 +4340,8 @@ impl<K: 'static, V: 'static> std::ops::Deref for CowMap<K, V> {
 impl<K: Clone + 'static, V: Clone + 'static> std::ops::DerefMut for CowMap<K, V> {
     #[inline]
     fn deref_mut(&mut self) -> &mut Self::Target {
-        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeMap::new())))
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.get_or_insert_with(|| Arc::new(BTreeMap::new())))
     }
 }
 
@@ -4270,7 +4362,7 @@ where
 impl<K: PartialEq + 'static, V: PartialEq + 'static> PartialEq for CowMap<K, V> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        match (&self.0, &other.0) {
+        match (&self.inner, &other.inner) {
             (Some(a), Some(b)) if Arc::ptr_eq(a, b) => true,
             _ => **self == **other,
         }
@@ -4290,9 +4382,12 @@ impl<K: 'static, V: 'static> From<BTreeMap<K, V>> for CowMap<K, V> {
     #[inline]
     fn from(map: BTreeMap<K, V>) -> Self {
         if map.is_empty() {
-            Self(None)
+            Self::new()
         } else {
-            Self(Some(Arc::new(map)))
+            Self {
+                inner: Some(Arc::new(map)),
+                state_id: next_cow_state_id(),
+            }
         }
     }
 }
@@ -4367,29 +4462,44 @@ where
 /// `player_decision_view`, and `Player::clone`. Serializes identically to
 /// `BTreeSet<T>`.
 #[derive(Debug)]
-pub struct CowSet<T>(Option<Arc<BTreeSet<T>>>);
+pub struct CowSet<T> {
+    inner: Option<Arc<BTreeSet<T>>>,
+    state_id: u64,
+}
 
 impl<T: 'static> CowSet<T> {
     const EMPTY_REF: &'static BTreeSet<T> = &BTreeSet::new();
 
     #[inline]
     pub const fn new() -> Self {
-        Self(None)
+        Self {
+            inner: None,
+            state_id: 0,
+        }
+    }
+
+    /// Monotonic token uniquely identifying the contents state of this set
+    /// (`0` when empty/cleared; copied verbatim on `Clone` and bumped on every
+    /// mutation, including in-place mutations via `DerefMut`).
+    #[inline]
+    pub(crate) fn state_id(&self) -> u64 {
+        self.state_id
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.0.as_ref().is_none_or(|s| s.is_empty())
+        self.inner.as_ref().is_none_or(|s| s.is_empty())
     }
 
     #[inline]
     pub fn len(&self) -> usize {
-        self.0.as_ref().map_or(0, |s| s.len())
+        self.inner.as_ref().map_or(0, |s| s.len())
     }
 
     #[inline]
     pub fn clear(&mut self) {
-        self.0 = None;
+        self.inner = None;
+        self.state_id = 0;
     }
 
     #[inline]
@@ -4397,10 +4507,11 @@ impl<T: 'static> CowSet<T> {
     where
         T: Ord + Clone,
     {
-        if self.0.as_ref().is_some_and(|s| s.contains(&value)) {
+        if self.inner.as_ref().is_some_and(|s| s.contains(&value)) {
             return false;
         }
-        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeSet::new()))).insert(value)
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.get_or_insert_with(|| Arc::new(BTreeSet::new()))).insert(value)
     }
 
     #[inline]
@@ -4409,10 +4520,11 @@ impl<T: 'static> CowSet<T> {
         T: std::borrow::Borrow<Q> + Ord + Clone,
         Q: Ord + ?Sized,
     {
-        if self.0.as_ref().is_none_or(|s| !s.contains(value)) {
+        if self.inner.as_ref().is_none_or(|s| !s.contains(value)) {
             return false;
         }
-        Arc::make_mut(self.0.as_mut().expect("checked present")).remove(value)
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.as_mut().expect("checked present")).remove(value)
     }
 
     #[inline]
@@ -4421,10 +4533,11 @@ impl<T: 'static> CowSet<T> {
         T: Ord + Clone,
         F: FnMut(&T) -> bool,
     {
-        if self.0.is_none() {
+        if self.inner.is_none() {
             return;
         }
-        Arc::make_mut(self.0.as_mut().expect("checked some")).retain(f);
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.as_mut().expect("checked some")).retain(f);
     }
 
     #[inline]
@@ -4432,21 +4545,24 @@ impl<T: 'static> CowSet<T> {
     where
         T: Clone,
     {
-        self.0.map(Arc::unwrap_or_clone).unwrap_or_default()
+        self.inner.map(Arc::unwrap_or_clone).unwrap_or_default()
     }
 }
 
 impl<T: 'static> Default for CowSet<T> {
     #[inline]
     fn default() -> Self {
-        Self(None)
+        Self::new()
     }
 }
 
 impl<T> Clone for CowSet<T> {
     #[inline]
     fn clone(&self) -> Self {
-        Self(self.0.as_ref().map(Arc::clone))
+        Self {
+            inner: self.inner.as_ref().map(Arc::clone),
+            state_id: self.state_id,
+        }
     }
 }
 
@@ -4455,7 +4571,7 @@ impl<T: 'static> std::ops::Deref for CowSet<T> {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        match self.0.as_deref() {
+        match self.inner.as_deref() {
             Some(set) => set,
             None => Self::EMPTY_REF,
         }
@@ -4465,14 +4581,15 @@ impl<T: 'static> std::ops::Deref for CowSet<T> {
 impl<T: Clone + 'static> std::ops::DerefMut for CowSet<T> {
     #[inline]
     fn deref_mut(&mut self) -> &mut Self::Target {
-        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeSet::new())))
+        self.state_id = next_cow_state_id();
+        Arc::make_mut(self.inner.get_or_insert_with(|| Arc::new(BTreeSet::new())))
     }
 }
 
 impl<T: PartialEq + 'static> PartialEq for CowSet<T> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        match (&self.0, &other.0) {
+        match (&self.inner, &other.inner) {
             (Some(a), Some(b)) if Arc::ptr_eq(a, b) => true,
             _ => **self == **other,
         }
@@ -4492,9 +4609,12 @@ impl<T: 'static> From<BTreeSet<T>> for CowSet<T> {
     #[inline]
     fn from(set: BTreeSet<T>) -> Self {
         if set.is_empty() {
-            Self(None)
+            Self::new()
         } else {
-            Self(Some(Arc::new(set)))
+            Self {
+                inner: Some(Arc::new(set)),
+                state_id: next_cow_state_id(),
+            }
         }
     }
 }
