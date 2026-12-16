@@ -19,6 +19,38 @@ use super::*;
 use crate::game::player_view::{TerrainFlagsTable, VIEW_T_PASSABLE, VIEW_T_UNKNOWN, VIEW_T_WATER};
 use crate::shared_sort::SharedSort;
 
+struct ExcavationResourceCacheEntry {
+    grid: crate::world::TileGridWeak,
+    /// Ascending `(tile_index, pos, is_shipwreck)` for every tile currently
+    /// carrying `antiquity_site` or `shipwreck`.
+    sites: Vec<(usize, Pos, bool)>,
+}
+
+thread_local! {
+    static EXCAVATION_RESOURCE_CACHE: RefCell<[Option<ExcavationResourceCacheEntry>; 4]> =
+        const { RefCell::new([const { None }; 4]) };
+}
+
+struct ExcavationNames {
+    antiquity_site: Name,
+    shipwreck: Name,
+    archaeological_dig: Name,
+    shipwreck_excavation: Name,
+}
+
+impl ExcavationNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<ExcavationNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            antiquity_site: crate::name!("antiquity_site"),
+            shipwreck: crate::name!("shipwreck"),
+            archaeological_dig: crate::name!("archaeological_dig"),
+            shipwreck_excavation: crate::name!("shipwreck_excavation"),
+        })
+    }
+}
+
 struct DistrictSiteNames {
     mining: Name,
     bronze_working: Name,
@@ -450,15 +482,123 @@ impl Game {
     /// Archaeological Museums the land would fill reads this
     /// (`culture-digs-every-site`).
     pub(crate) fn excavation_sites_ignoring_slots(&self, pid: usize) -> Vec<(Pos, String)> {
-        self.map
-            .tiles
-            .keys()
-            .copied()
-            .filter_map(|position| {
-                self.excavation_at(pid, position)
-                    .map(|improvement| (position, improvement))
-            })
-            .collect()
+        let enames = ExcavationNames::get();
+        let can_dig = self.resource_visible_to(pid, enames.antiquity_site)
+            && self
+                .rules
+                .improvements
+                .get_interned(enames.archaeological_dig)
+                .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic));
+        let can_wreck = self.resource_visible_to(pid, enames.shipwreck)
+            && self
+                .rules
+                .improvements
+                .get_interned(enames.shipwreck_excavation)
+                .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic));
+        if !can_dig && !can_wreck {
+            return Vec::new();
+        }
+        let tiles = self.map.tiles.values().as_slice();
+        EXCAVATION_RESOURCE_CACHE.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            let hit_pos = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|e| e.grid.matches(&self.map.tiles))
+            });
+            let entry = if let Some(pos) = hit_pos {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                slots[0].as_ref().unwrap()
+            } else {
+                let mut reconciled = None;
+                for (slot_i, slot) in slots.iter_mut().enumerate() {
+                    let Some(e) = slot.as_mut() else {
+                        continue;
+                    };
+                    if !e.grid.same_shape(&self.map.tiles) {
+                        continue;
+                    }
+                    let Some(writes) = self.map.tiles.single_writes_since_state(e.grid.state_id())
+                    else {
+                        continue;
+                    };
+                    if writes.len() > 64 {
+                        continue;
+                    }
+                    let mut ok = true;
+                    for &(_, _, pos_opt) in writes {
+                        let Some(wp) = pos_opt else {
+                            ok = false;
+                            break;
+                        };
+                        let Some(idx) = self.map.tiles.index_of(wp) else {
+                            ok = false;
+                            break;
+                        };
+                        let res = tiles[idx].resource;
+                        let new_kind = if res == Some(enames.antiquity_site) {
+                            Some(false)
+                        } else if res == Some(enames.shipwreck) {
+                            Some(true)
+                        } else {
+                            None
+                        };
+                        match e.sites.binary_search_by_key(&idx, |&(i, _, _)| i) {
+                            Ok(at) => match new_kind {
+                                Some(is_wreck) => e.sites[at] = (idx, wp, is_wreck),
+                                None => {
+                                    e.sites.remove(at);
+                                }
+                            },
+                            Err(at) => {
+                                if let Some(is_wreck) = new_kind {
+                                    e.sites.insert(at, (idx, wp, is_wreck));
+                                }
+                            }
+                        }
+                    }
+                    if ok {
+                        e.grid = self.map.tiles.weak_token();
+                        reconciled = Some(slot_i);
+                        break;
+                    }
+                }
+                if let Some(pos) = reconciled {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                    slots[0].as_ref().unwrap()
+                } else {
+                    let mut sites = Vec::new();
+                    for (idx, tile) in tiles.iter().enumerate() {
+                        if let Some(res) = tile.resource {
+                            if res == enames.antiquity_site {
+                                sites.push((idx, tile.pos, false));
+                            } else if res == enames.shipwreck {
+                                sites.push((idx, tile.pos, true));
+                            }
+                        }
+                    }
+                    slots.rotate_right(1);
+                    slots[0] = Some(ExcavationResourceCacheEntry {
+                        grid: self.map.tiles.weak_token(),
+                        sites,
+                    });
+                    slots[0].as_ref().unwrap()
+                }
+            };
+            let mut out = Vec::new();
+            for &(_, pos, is_wreck) in &entry.sites {
+                if (is_wreck && !can_wreck) || (!is_wreck && !can_dig) {
+                    continue;
+                }
+                if let Some(improvement) = self.excavation_at(pid, pos) {
+                    out.push((pos, improvement));
+                }
+            }
+            out
+        })
     }
 
     pub(crate) fn city_specialty_district_capacity(&self, city: &City) -> usize {
