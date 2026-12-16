@@ -28,6 +28,8 @@ struct ZocDistrictBoardSlot {
     indices: Vec<usize>,
 }
 
+const ZOC_DISTRICT_BOARD_CACHE_CAP: usize = 32;
+
 /// Pre-resolved per-flood ZOC context: hoists a 128-bit (`idx & 63` × `(idx >> 6) & 63`)
 /// register bloom filter of ZOC-exerting districts once per movement flood so
 /// `enters_enemy_zoc_index_ctx` is `Copy`, never touches TLS, `Arc`, or `state_id()`,
@@ -46,8 +48,8 @@ thread_local! {
     /// match is ABA-free for both empty and non-empty blooms without touching
     /// `RefCell` or `Arc` atomics.
     static ZOC_BLOOM_LAST: Cell<(u64, u64, u64, u64)> = const { Cell::new((0, 0, 0, 0)) };
-    static ZOC_DISTRICT_BOARD_CACHE: RefCell<[Option<ZocDistrictBoardSlot>; 8]> =
-        const { RefCell::new([const { None }; 8]) };
+    static ZOC_DISTRICT_BOARD_CACHE: RefCell<Vec<ZocDistrictBoardSlot>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 const ZOC_U_SEA: u8 = 1;
@@ -690,83 +692,87 @@ impl Game {
         let tile_len = tiles.len();
         let (bloom_lo, bloom_hi) = ZOC_DISTRICT_BOARD_CACHE.with(|cell| {
             let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|slot| {
-                slot.as_ref().is_some_and(|s| {
-                    s.tables_id == tables_id && s.slot_ptr == slot_ptr && s.tile_len == tile_len
-                })
-            }) {
+            // Pass 1: exact `(tables_id, tiles_state_id)` hit across all cached views/boards.
+            if let Some(pos) = slots
+                .iter()
+                .position(|s| s.tables_id == tables_id && s.tiles_state_id == cur_state_id)
+            {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
                 }
-                let slot = slots[0].as_mut().unwrap();
-                if slot.tiles_state_id == cur_state_id {
-                    return (slot.bloom_lo, slot.bloom_hi);
+                let slot = &slots[0];
+                return (slot.bloom_lo, slot.bloom_hi);
+            }
+            // Pass 2: incremental delta from the shortest matching write chain
+            // without overwriting another view's or ancestor branch's slot.
+            let mut best_chain: Option<(usize, usize)> = None;
+            for (pos, s) in slots.iter().enumerate() {
+                if s.tables_id != tables_id || s.slot_ptr != slot_ptr || s.tile_len != tile_len {
+                    continue;
                 }
-                if let Some(written) = self
-                    .map
-                    .tiles
-                    .single_writes_since_state(slot.tiles_state_id)
-                {
-                    if written.len() <= 256 {
-                        let mut changed = false;
-                        for &(_, _, pos_opt) in written {
-                            let Some(wi) = pos_opt.and_then(|p| self.map.tiles.index_of(p)) else {
-                                continue;
-                            };
-                            let has_zoc = tiles[wi].district.is_some_and(|d| {
-                                tables
-                                    .district_zoc
-                                    .get(d.id() as usize)
-                                    .copied()
-                                    .unwrap_or(false)
-                            });
-                            if has_zoc {
-                                if !slot.indices.contains(&wi) {
-                                    slot.indices.push(wi);
-                                    slot.bloom_lo |= 1u64 << (wi & 63);
-                                    slot.bloom_hi |= 1u64 << ((wi >> 6) & 63);
-                                    changed = true;
-                                }
-                            } else if let Some(at) = slot.indices.iter().position(|&idx| idx == wi)
-                            {
-                                slot.indices.swap_remove(at);
+                if let Some(written) = self.map.tiles.single_writes_since_state(s.tiles_state_id) {
+                    let len = written.len();
+                    if len <= 256 && best_chain.is_none_or(|(_, best_len)| len < best_len) {
+                        best_chain = Some((pos, len));
+                        if len <= 1 {
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some((pos, _)) = best_chain {
+                let parent_state_id = slots[pos].tiles_state_id;
+                let mut indices = slots[pos].indices.clone();
+                let mut bloom_lo = slots[pos].bloom_lo;
+                let mut bloom_hi = slots[pos].bloom_hi;
+                if let Some(written) = self.map.tiles.single_writes_since_state(parent_state_id) {
+                    let mut changed = false;
+                    for &(_, _, pos_opt) in written {
+                        let Some(wi) = pos_opt.and_then(|p| self.map.tiles.index_of(p)) else {
+                            continue;
+                        };
+                        let has_zoc = tiles[wi].district.is_some_and(|d| {
+                            tables
+                                .district_zoc
+                                .get(d.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                        });
+                        if has_zoc {
+                            if !indices.contains(&wi) {
+                                indices.push(wi);
                                 changed = true;
                             }
+                        } else if let Some(at) = indices.iter().position(|&idx| idx == wi) {
+                            indices.swap_remove(at);
+                            changed = true;
                         }
-                        if changed {
-                            let mut bloom_lo = 0u64;
-                            let mut bloom_hi = 0u64;
-                            for &idx in &slot.indices {
-                                bloom_lo |= 1u64 << (idx & 63);
-                                bloom_hi |= 1u64 << ((idx >> 6) & 63);
-                            }
-                            slot.bloom_lo = bloom_lo;
-                            slot.bloom_hi = bloom_hi;
+                    }
+                    if changed {
+                        bloom_lo = 0;
+                        bloom_hi = 0;
+                        for &idx in &indices {
+                            bloom_lo |= 1u64 << (idx & 63);
+                            bloom_hi |= 1u64 << ((idx >> 6) & 63);
                         }
-                        slot.tiles_state_id = cur_state_id;
-                        return (slot.bloom_lo, slot.bloom_hi);
                     }
-                }
-                slot.indices.clear();
-                let mut bloom_lo = 0u64;
-                let mut bloom_hi = 0u64;
-                for (i, t) in tiles.iter().enumerate() {
-                    if t.district.is_some_and(|d| {
-                        tables
-                            .district_zoc
-                            .get(d.id() as usize)
-                            .copied()
-                            .unwrap_or(false)
-                    }) {
-                        slot.indices.push(i);
-                        bloom_lo |= 1u64 << (i & 63);
-                        bloom_hi |= 1u64 << ((i >> 6) & 63);
+                    if slots.len() >= ZOC_DISTRICT_BOARD_CACHE_CAP {
+                        slots.pop();
                     }
+                    slots.insert(
+                        0,
+                        ZocDistrictBoardSlot {
+                            tables_id,
+                            slot_ptr,
+                            tile_len,
+                            tiles_state_id: cur_state_id,
+                            bloom_lo,
+                            bloom_hi,
+                            indices,
+                        },
+                    );
+                    return (bloom_lo, bloom_hi);
                 }
-                slot.bloom_lo = bloom_lo;
-                slot.bloom_hi = bloom_hi;
-                slot.tiles_state_id = cur_state_id;
-                return (bloom_lo, bloom_hi);
             }
             let mut indices = Vec::new();
             let mut bloom_lo = 0u64;
@@ -784,16 +790,21 @@ impl Game {
                     bloom_hi |= 1u64 << ((i >> 6) & 63);
                 }
             }
-            slots.rotate_right(1);
-            slots[0] = Some(ZocDistrictBoardSlot {
-                tables_id,
-                slot_ptr,
-                tile_len,
-                tiles_state_id: cur_state_id,
-                bloom_lo,
-                bloom_hi,
-                indices,
-            });
+            if slots.len() >= ZOC_DISTRICT_BOARD_CACHE_CAP {
+                slots.pop();
+            }
+            slots.insert(
+                0,
+                ZocDistrictBoardSlot {
+                    tables_id,
+                    slot_ptr,
+                    tile_len,
+                    tiles_state_id: cur_state_id,
+                    bloom_lo,
+                    bloom_hi,
+                    indices,
+                },
+            );
             (bloom_lo, bloom_hi)
         });
         ZOC_BLOOM_LAST.set((cur_state_id, tables_id, bloom_lo, bloom_hi));
