@@ -48,6 +48,25 @@
 //! logit gains [`OPENING`]. That is the odds of an opening war, sized from
 //! the census, and later turns are untouched. Off Deity nothing changes.
 //!
+//! **War footing (2026-12-16).** A war the knob declares is one the chair's
+//! own AI never chose. A faithful chair keeps its drawn Science, Culture or
+//! Religion lane at war, and the assessment hands a lane its plan ahead of
+//! the "already at war" Conquest branch, so the chair's army stays home.
+//! The live Firaxis AI declares in order to attack. In the live 6-player
+//! Deity ladder our seat lost 1.54 cities a game in the all-victories lane
+//! (0.54 by turn 100) and was eliminated in 24% of games. The proxy with the
+//! opening above lost 0.17 cities a game and was never eliminated, though
+//! its wars now start on time and its chairs field 3.0x our military at
+//! turn 50 and 2.0x at 100, close to the live 2.8x at 60 and 2.4x at 100.
+//! (Lifting `--rival-host-tactics` takes fewer cities, not more: 0.05 a game
+//! against 0.38 over 21 paired games.) So at Deity a knob declaration
+//! puts the chair on a war footing: it drops its lane (`AdvancedAi::adapt`),
+//! so the assessment's at-war branch takes Conquest, for
+//! [`WAR_FOOTING_TURNS`] raw turns or until it is at peace with every seat
+//! it declared on. Then the drawn lane returns (`AdvancedAi::retarget`). A
+//! chair with no lane (own choice) already fought its wars. Off Deity
+//! nothing changes.
+//!
 //! **No friendships.** A chair turns down a measured seat's friendship,
 //! alliance or defensive pact, and its own such offers to one are withdrawn.
 //! The live Immortal AI almost never befriends our seat (91% of rivals were
@@ -55,7 +74,7 @@
 //! the seat's friendship offers bought peace from every chair, and a
 //! friendship blocks any declaration until it expires.
 
-use civvis::ai::{AdvancedAi, Ai, ExpansionCensus, PlanReport};
+use civvis::ai::{AdvancedAi, Ai, ExpansionCensus, PlanReport, VictoryTarget};
 use civvis::game::{Action, DiplomaticDeal, Game, Item};
 use civvis::reasoning::Journal;
 
@@ -84,6 +103,9 @@ pub const OPENING: f64 = 2.1;
 /// The last raw turn of the Deity opening. Live wars by turn 45 are 21% of
 /// games and by turn 60 26%; the proxy's own hazard keeps pace from here.
 pub const OPENING_RAW_TURN: u32 = 45;
+/// How long a Deity chair stays on its war footing after a knob
+/// declaration, in raw turns (see the module).
+pub const WAR_FOOTING_TURNS: u32 = 30;
 
 /// One declaration the knob made: `(turn, rival, target)`.
 pub type Declaration = (u32, usize, usize);
@@ -101,7 +123,8 @@ pub struct Pace {
     /// The measured seats this chair may declare on.
     pub targets: Vec<usize>,
     /// The game is at Deity: through [`OPENING_RAW_TURN`] the logit gains
-    /// [`OPENING`]. See the module.
+    /// [`OPENING`], and a declaration puts the chair on its war footing. See
+    /// the module.
     pub opening: bool,
 }
 
@@ -114,6 +137,9 @@ pub struct PacedSeat {
     pub refused: u32,
     /// Wall builds `--rival-walls` turned into a soldier.
     pub vetoed_walls: u32,
+    /// The war footing in force: the lane to return to and the last raw turn
+    /// of the footing. See the module.
+    pub footing: Option<(Option<VictoryTarget>, u32)>,
 }
 
 impl PacedSeat {
@@ -124,6 +150,7 @@ impl PacedSeat {
             declared: Vec::new(),
             refused: 0,
             vetoed_walls: 0,
+            footing: None,
         }
     }
 }
@@ -162,6 +189,21 @@ impl Ai for PacedSeat {
             if let Some(walls_pct) = pace.walls_pct {
                 self.vetoed_walls += veto_walls(g, pid, pace.seed, walls_pct);
             }
+            // The war footing ends on its clock or at peace with every seat
+            // the knob declared on; the drawn lane returns.
+            if let Some((lane, until)) = self.footing {
+                let still_at_war = self
+                    .declared
+                    .iter()
+                    .any(|&(_, _, target)| g.is_at_war(pid, target));
+                if footing_ends(g.turn, until, still_at_war) {
+                    match lane {
+                        Some(lane) => self.ai.retarget(lane),
+                        None => self.ai.adapt(),
+                    }
+                    self.footing = None;
+                }
+            }
             for &target in pace.targets.iter().filter(|_| pace.pct > 0) {
                 if g.winner.is_some() {
                     break;
@@ -174,6 +216,10 @@ impl Ai for PacedSeat {
                     && g.is_at_war(pid, target)
                 {
                     self.declared.push((g.turn, pid, target));
+                    if pace.opening && self.footing.is_none() {
+                        self.footing = Some((self.ai.victory_target(), g.turn + WAR_FOOTING_TURNS));
+                        self.ai.adapt();
+                    }
                 }
             }
         }
@@ -354,6 +400,13 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: boo
     Some(per_turn(logit))
 }
 
+/// Whether a war footing that runs through raw turn `until` ends on `turn`:
+/// on its clock, or once the chair is at peace with every seat it declared
+/// on.
+pub fn footing_ends(turn: u32, until: u32, still_at_war: bool) -> bool {
+    turn > until || !still_at_war
+}
+
 /// The Deity opening's extra log-odds on raw `turn`: [`OPENING`] through
 /// [`OPENING_RAW_TURN`] at Deity, else nothing. See the module.
 pub fn opening_logit(opening: bool, turn: u32) -> f64 {
@@ -456,6 +509,31 @@ mod tests {
         let without = over(per_turn(hazard_logit(None, 0, false, false, 0.0, false)));
         assert!((0.15..0.30).contains(&with), "{with}");
         assert!((0.02..0.05).contains(&without), "{without}");
+    }
+
+    #[test]
+    fn the_war_footing_ends_on_its_clock_or_at_peace() {
+        let until = 40 + WAR_FOOTING_TURNS;
+        assert!(!footing_ends(41, until, true));
+        assert!(!footing_ends(until, until, true));
+        assert!(footing_ends(until + 1, until, true));
+        assert!(footing_ends(41, until, false));
+    }
+
+    #[test]
+    fn a_footing_drops_the_lane_and_the_lane_returns() {
+        // The calls the footing makes on the chair: `adapt` clears the lane
+        // so the at-war branch plans Conquest; `retarget` restores it.
+        let mut ai = AdvancedAi::new();
+        ai.retarget(VictoryTarget::Science);
+        let saved = ai.victory_target();
+        ai.adapt();
+        assert_eq!(ai.victory_target(), None);
+        match saved {
+            Some(lane) => ai.retarget(lane),
+            None => ai.adapt(),
+        }
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
     }
 
     #[test]
