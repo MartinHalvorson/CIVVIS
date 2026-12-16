@@ -1828,6 +1828,11 @@ pub struct VisionCache {
     /// [`Game::rays_from`]. Branch-local, as `built_wonders` is, so a clone
     /// never copies it.
     rays_at: RaysAt,
+    /// Per-owner unioned unit sight cached under `(stamp, tiles_len, owner_sight_epoch)`.
+    /// Branch-local (cleared on clone/reset) so non-moving viewers (suzerained
+    /// city-states, allies, and seats whose cities/borders moved instead of
+    /// units) hit in O(1) without rescanning or hashing their unit roster.
+    unit_unions: Vec<Option<(usize, u64, SharedSight)>>,
 }
 
 /// [`VisionCache::rays_at`]: the rays, and the sight geometry they answer for.
@@ -1894,6 +1899,7 @@ impl Clone for VisionCache {
             entries: Arc::clone(&self.entries),
             built_wonders: None,
             rays_at: Default::default(),
+            unit_unions: Vec::new(),
         }
     }
 }
@@ -3350,6 +3356,50 @@ impl VisionCache {
         self.stamp = stamp;
         self.entries = Arc::new(VisionCacheEntries::default());
         self.rays_at = RaysAt::default();
+        self.unit_unions.clear();
+    }
+
+    #[inline]
+    fn unit_union(
+        &self,
+        stamp: u64,
+        pid: usize,
+        tiles_len: usize,
+        owner_epoch: u64,
+    ) -> Option<&SharedSight> {
+        if self.stamp != stamp {
+            return None;
+        }
+        self.unit_unions
+            .get(pid)
+            .and_then(|slot| slot.as_ref())
+            .filter(|(len, ep, _)| *len == tiles_len && *ep == owner_epoch)
+            .map(|(_, _, seen)| seen)
+    }
+
+    #[inline]
+    fn clear_unit_union(&mut self, pid: usize) {
+        if let Some(slot) = self.unit_unions.get_mut(pid) {
+            *slot = None;
+        }
+    }
+
+    #[inline]
+    fn put_unit_union(
+        &mut self,
+        stamp: u64,
+        pid: usize,
+        tiles_len: usize,
+        owner_epoch: u64,
+        seen: SharedSight,
+    ) {
+        if self.stamp != stamp {
+            self.reset(stamp);
+        }
+        if self.unit_unions.len() <= pid {
+            self.unit_unions.resize_with(pid + 1, || None);
+        }
+        self.unit_unions[pid] = Some((tiles_len, owner_epoch, seen));
     }
 
     /// The geometry the kept rays were cast under, when it is known.

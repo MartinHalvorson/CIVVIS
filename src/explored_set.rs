@@ -423,17 +423,26 @@ impl FromIterator<Pos> for ExploredSet {
 
 impl Extend<Pos> for ExploredSet {
     fn extend<I: IntoIterator<Item = Pos>>(&mut self, iter: I) {
+        let mut iter = iter.into_iter();
+        let Some(first) = iter.find(|pos| !self.sets.contains_index(pos)) else {
+            return;
+        };
+        let sets = Arc::make_mut(&mut self.sets);
+        sets.state_id = next_explored_state_id();
+        sets.ordered.insert(first);
+        sets.insert_index(first);
         for pos in iter {
-            self.insert(pos);
+            if !sets.contains_index(&pos) {
+                sets.ordered.insert(pos);
+                sets.insert_index(pos);
+            }
         }
     }
 }
 
 impl<'a> Extend<&'a Pos> for ExploredSet {
     fn extend<I: IntoIterator<Item = &'a Pos>>(&mut self, iter: I) {
-        for pos in iter {
-            self.insert(*pos);
-        }
+        self.extend(iter.into_iter().copied());
     }
 }
 

@@ -2958,6 +2958,24 @@ impl SharedSight {
         &self.bits
     }
 
+    /// Reclaim and zero the underlying `TileBits` buffer when this sight is
+    /// uniquely owned, avoiding `Vec<u64>` reallocation and `Arc` drop churn
+    /// when rotating TLS vision caches.
+    #[inline]
+    pub(crate) fn into_reusable_bits(self, tiles_len: usize) -> Option<TileBits> {
+        let mut bits = std::sync::Arc::try_unwrap(self.bits).ok()?;
+        let words_len = tiles_len.div_ceil(64);
+        let start = (self.start as usize).min(bits.words.len());
+        let end = (self.end as usize).min(bits.words.len());
+        if start < end {
+            bits.words[start..end].fill(0);
+        }
+        if bits.words.len() != words_len {
+            bits.words.resize(words_len, 0);
+        }
+        Some(bits)
+    }
+
     #[inline]
     pub(crate) fn add_to(&self, into: &mut TileBits) {
         let src_words = &self.bits.words;
