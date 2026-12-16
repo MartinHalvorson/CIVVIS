@@ -1926,6 +1926,7 @@ impl Game {
     fn can_use_public_city_rates_cache(&self) -> bool {
         !self.is_arena()
             && !self.query_memo.policy_reads_on.get()
+            && !self.query_memo.audits_rival_yields.get()
             && self.observed_city_yield_adjustments.is_empty()
             && self.observed_city_amenity_adjustments.is_empty()
             && self.observed_city_housing_adjustments.is_empty()
@@ -2848,6 +2849,29 @@ impl Game {
         (resolved, full_hit, shared_hit)
     }
 
+    #[inline]
+    fn credit_kept_yield_reuses(&self, owner: usize, city_ids: impl Iterator<Item = u32>) {
+        if !self.query_memo.keeps_rival_yields.get() {
+            return;
+        }
+        if let Some(held) = self.kept_derivations_for(owner) {
+            let yields = &held.borrow().yields;
+            if !yields.is_empty() {
+                let mut hits = 0u64;
+                for cid in city_ids {
+                    if yields.contains_key(&cid) {
+                        hits += 1;
+                    }
+                }
+                if hits > 0 {
+                    self.query_memo
+                        .rival_yields_reused
+                        .set(self.query_memo.rival_yields_reused.get() + hits);
+                }
+            }
+        }
+    }
+
     fn preseed_own_city_cache(&self, pid: usize, stamp: u64) -> bool {
         let cached = {
             let cache = self.query_memo.public_city_rates.borrow();
@@ -2913,6 +2937,7 @@ impl Game {
                 map.insert(cid, y);
             }
         }
+        self.credit_kept_yield_reuses(pid, city_yields.iter().map(|&(cid, _)| cid));
         if let Some(map) = self.query_memo.amenities.borrow_mut().as_mut() {
             for &(cid, am) in &local_amenities {
                 map.insert(cid, am);
@@ -2983,6 +3008,7 @@ impl Game {
                     map.insert(cid, y);
                 }
             }
+            self.credit_kept_yield_reuses(pid, unchanged_yields.iter().map(|&(cid, _)| cid));
         }
         Some(lux_alloc)
     }
@@ -3068,6 +3094,10 @@ impl Game {
                             science += y.science;
                             culture += y.culture;
                         }
+                        self.credit_kept_yield_reuses(
+                            other,
+                            entry.per_city.iter().map(|&(cid, _, _, _)| cid),
+                        );
                         (science, culture)
                     })
             };
@@ -3138,6 +3168,10 @@ impl Game {
                         })
                 };
                 if let Some(slots) = slots {
+                    self.credit_kept_yield_reuses(
+                        other,
+                        slots.iter().filter_map(|&(cid, _, _, y)| y.map(|_| cid)),
+                    );
                     let per_city: Vec<PerCityYieldRecord> = slots
                         .into_iter()
                         .map(|(cid, csig, cur_lux, cached_y)| {
