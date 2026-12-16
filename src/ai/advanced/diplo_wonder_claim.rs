@@ -218,6 +218,13 @@ pub(super) fn diplomatic_points(g: &Game, item: &Item) -> f64 {
 impl AdvancedAi {
     /// Whether the gene acts for this seat this turn.
     pub(super) fn diplo_wonder_claim_on(&self, g: &Game) -> bool {
+        // Willi Mapu, 071536Z t150, gave its Research Lab's turn to a
+        // fifteen-turn Statue for four points in a game with Diplomatic
+        // victory disabled. The Temple's Apostles still help a Religious
+        // seat in that lobby. Keep its separate claim and only that claim.
+        if !g.victory_conditions.diplomatic {
+            return self.diplo_seat_wonder_claim && self.religion_claims_the_mahabodhi(g);
+        }
         // `diplo-seat-statue-harbor-2`: the Statue claim for every racing
         // lane in a game with Diplomatic Victory on, from its turn. False
         // with it off.
@@ -266,7 +273,8 @@ impl AdvancedAi {
     /// Culture or Religious seat takes only the Statue of Liberty: a lesser
     /// wonder's points do not pay for the Production it takes from the lane.
     fn diplo_wonder_worth_it(&self, g: &Game, points: f64) -> bool {
-        points > 0.0
+        g.victory_conditions.diplomatic
+            && points > 0.0
             && (self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
                 || points >= SCIENCE_SEAT_WONDER_POINTS)
     }
@@ -412,7 +420,7 @@ impl AdvancedAi {
         // `religion-seat-claims-the-mahabodhi`: a Religious seat the gene
         // alone arms keeps only the Mahabodhi Temple.
         if self.religion_claims_the_mahabodhi(g)
-            && !self.culture_and_religion_build_the_statue
+            && !(g.victory_conditions.diplomatic && self.culture_and_religion_build_the_statue)
             && !matches!(item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
         {
             return false;
@@ -436,6 +444,7 @@ impl AdvancedAi {
     /// `science-seat-races-the-congress`.
     fn diplo_finisher_on(&self, g: &Game) -> bool {
         self.diplo_seat_statue_is_the_finisher
+            && g.victory_conditions.diplomatic
             && self.diplo_wonder_claim_on(g)
             && match self.active_victory_target(g) {
                 Some(VictoryTarget::Diplomacy) => true,

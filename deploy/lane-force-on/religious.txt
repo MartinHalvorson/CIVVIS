@@ -49,5 +49,10 @@ tagma-timing-needs-the-edge  # leave the founder's plan in place when no electiv
 # The Diplomatic Victory, on the tables that leave it on.
 favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Favor before a World Congress session while a contender stands and our bank is low
 
+# Sweden had charted one Maya city on turn 150. It lost on turn 185
+# with 123 spread charges left and only one Maya city converted. Send
+# ships to find rival cities while the spreaders visit known ones.
+contact-fleet
+
 # Native replans keep the first diplomatic request, deal, or trade route.
 asks-go-once-a-turn

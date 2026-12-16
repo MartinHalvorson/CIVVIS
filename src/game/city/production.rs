@@ -1258,6 +1258,18 @@ impl Game {
         let Some(spec) = self.rules.units.get_interned(unit) else {
             return false;
         };
+        let names = ProductionNames::get();
+        if !spec.buildable
+            || spec.class == "religious"
+            || unit == names.rock_band
+            || unit == names.naturalist
+            || spec
+                .unique_to
+                .as_deref()
+                .is_some_and(|civ| civ != self.players[pid].civ.as_str())
+        {
+            return false;
+        }
         self.can_produce_unit_spec(
             pid,
             cid,
@@ -1342,6 +1354,10 @@ impl Game {
             || spec.class == "religious"
             || unit == names.rock_band
             || unit == names.naturalist
+            || spec
+                .unique_to
+                .as_deref()
+                .is_some_and(|civilization| civilization != player.civ.as_str())
         {
             return false;
         }
