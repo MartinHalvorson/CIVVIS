@@ -649,7 +649,12 @@ impl AdvancedAi {
             let Some((item, kind, turns)) = self.trade_claim_item(g, pid, cid, plan) else {
                 continue;
             };
-            if self.early_settler_floor_holds(g, pid, cid, plan) {
+            // An expansion reservation can span several cities. Two
+            // Settlers still go ahead of the empire's first trade district.
+            let opening = kind == TradeClaim::District
+                && settlers >= 3
+                && self.first_trade_during_expansion(g, pid, cid, plan, turns);
+            if !opening && self.early_settler_floor_holds(g, pid, cid, plan) {
                 continue;
             }
             let city = &g.cities[&cid];
@@ -662,7 +667,9 @@ impl AdvancedAi {
             }
             match city.queue.first() {
                 Some(head) => {
-                    if *head == item || !self.trade_claim_may_pass(g, pid, cid, plan, head, kind) {
+                    if *head == item
+                        || (!opening && !self.trade_claim_may_pass(g, pid, cid, plan, head, kind))
+                    {
                         continue;
                     }
                 }
@@ -750,6 +757,7 @@ impl AdvancedAi {
     }
 }
 
+mod first_route;
 mod native_wartime_market;
 
 #[cfg(test)]
