@@ -125,9 +125,20 @@ const MOMENT_KINDS = [
   {kicker: "Civic completed", test: /^(.+) adopted (.+)$/, sound: "civic",
    name: match => match[2], category: "Culture", unlocks: "civics"},
 ];
+let momentUnlocksRules = null, momentUnlocksIndex = null;
 function momentUnlocks(table, name) {
-  const spec = Object.entries(RULES?.[table] || {})
-    .find(([id]) => titleCase(id).toLowerCase() === name.toLowerCase())?.[1];
+  if (momentUnlocksRules !== RULES) {
+    momentUnlocksRules = RULES;
+    momentUnlocksIndex = new Map();
+  }
+  let byName = momentUnlocksIndex.get(table);
+  if (!byName) {
+    byName = new Map();
+    for (const [id, spec] of Object.entries(RULES?.[table] || {}))
+      byName.set(titleCase(id).toLowerCase(), spec);
+    momentUnlocksIndex.set(table, byName);
+  }
+  const spec = byName.get(name.toLowerCase());
   const list = (spec?.unlocks || []).map(entry => titleCase(entry.id)).slice(0, 4);
   return list.length ? `Unlocks ${list.join(", ")}` : "";
 }
@@ -258,6 +269,7 @@ const GAME_STATS_LOG_KEY = "civvis-game-stats-log-v1";
 // The size a chart is drawn at before the card has been measured.
 const GAME_STATS_UNMEASURED = {w: 340, h: 240};
 let gameStatsView = null, gameStatsFrame = null, gameStatsDrawn = "", gameStatsObserver = null;
+let gameStatsHoverKey = "";
 
 function gameStatsLogScale() {
   try { return localStorage.getItem(GAME_STATS_LOG_KEY) === "1"; } catch (e) { return false; }
@@ -295,6 +307,8 @@ function gameStatsAvailable(st) {
 let gameStatsHeld = false;
 function gameStatsButton(st) {
   gameStatsHeld = false;
+  gameStatsObserver?.disconnect();
+  gameStatsView = null; gameStatsFrame = null; gameStatsDrawn = ""; gameStatsHoverKey = "";
   return gameStatsAvailable(st)
     ? `<button class="winner-again winner-playon" id="finale-charts" onclick="toggleGameStats()"
         aria-expanded="false" title="Graphs of every civilization's yields and cities over the whole game.">Charts</button>`
@@ -311,6 +325,7 @@ function toggleGameStats() {
   if (open) {
     open.remove();
     gameStatsObserver?.disconnect();
+    gameStatsView = null; gameStatsFrame = null; gameStatsDrawn = ""; gameStatsHoverKey = "";
     if (gameStatsHeld && SPEC && specPaused) toggleSpecPause();
     gameStatsHeld = false;
   } else {
@@ -397,6 +412,7 @@ function gameStatsFit() {
   const drawn = `${w}x${h}|${log}`;
   if (w < 60 || h < 60 || drawn === gameStatsDrawn) return;
   gameStatsDrawn = drawn;
+  gameStatsHoverKey = "";
   const charts = gameStatsCharts(view, log, w, h);
   plots.forEach((plot, i) => { plot.innerHTML = charts[i] || ""; });
 }
@@ -587,33 +603,46 @@ function gameStatsArea(turns, values, scale, floor) {
 // Hover: one turn cursor on every chart, so the same turn reads across the
 // civilizations, and that turn's figures for the chart under the pointer.
 function gameStatsHover(event) {
-  const view = gameStatsView, frame = gameStatsFrame, section = document.querySelector("#winner .game-stats");
+  const view = gameStatsView, frame = gameStatsFrame;
+  if (!view || !frame) return;
+  const section = document.querySelector("#winner .game-stats");
   const tip = section?.querySelector(".game-stats-tip");
   const chart = event.target.closest?.(".game-stats-chart");
   const cursors = document.querySelectorAll("#winner .gs-cursor");
-  const row = view && chart && view.rows.find(entry => String(entry.id) === chart.closest("figure")?.dataset.player);
-  if (!row || !tip || !frame) {
-    cursors.forEach(line => line.setAttribute("visibility", "hidden"));
-    if (tip) tip.hidden = true;
+  const row = chart && view.rows.find(entry => String(entry.id) === chart.closest("figure")?.dataset.player);
+  if (!row || !tip) {
+    if (gameStatsHoverKey) {
+      cursors.forEach(line => line.setAttribute("visibility", "hidden"));
+      if (tip) tip.hidden = true;
+      gameStatsHoverKey = "";
+    }
     return;
   }
   const rect = chart.getBoundingClientRect();
-  const t0 = view.turns[0], t1 = view.turns[view.turns.length - 1];
+  const turns = view.turns, lastIdx = turns.length - 1;
+  const t0 = turns[0], t1 = turns[lastIdx];
   const fraction = (event.clientX - rect.left - frame.left) / (frame.right - frame.left);
   const turn = t0 + Math.min(1, Math.max(0, fraction)) * (t1 - t0);
-  let index = 0;
-  for (let i = 1; i < view.turns.length; i++)
-    if (Math.abs(view.turns[i] - turn) < Math.abs(view.turns[index] - turn)) index = i;
-  const x = (frame.left + (frame.right - frame.left) * (view.turns[index] - t0) / Math.max(1, t1 - t0)).toFixed(1);
-  cursors.forEach(line => {
-    line.setAttribute("x1", x); line.setAttribute("x2", x); line.setAttribute("visibility", "visible");
-  });
-  const figure = value => value === null || value === undefined ? "—" : Math.round(value).toLocaleString();
-  tip.innerHTML = `<b>${escapeAttr(row.civ)} · Turn ${view.turns[index]}</b>` +
-    GAME_STATS_SERIES.map(series =>
-      `<span><em><i style="--c:${series.color}"></i>${series.label}</em>${figure(row[series.key]?.[index])}</span>`).join("") +
-    `<span><em><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</em>${figure(row.cities?.[index])}</span>`;
-  tip.hidden = false;
+  let lo = 0, hi = lastIdx;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (turns[mid] < turn) lo = mid + 1; else hi = mid;
+  }
+  const index = lo > 0 && Math.abs(turns[lo - 1] - turn) <= Math.abs(turns[lo] - turn) ? lo - 1 : lo;
+  const hoverKey = `${row.id}|${index}`;
+  if (hoverKey !== gameStatsHoverKey) {
+    gameStatsHoverKey = hoverKey;
+    const x = (frame.left + (frame.right - frame.left) * (turns[index] - t0) / Math.max(1, t1 - t0)).toFixed(1);
+    cursors.forEach(line => {
+      line.setAttribute("x1", x); line.setAttribute("x2", x); line.setAttribute("visibility", "visible");
+    });
+    const figure = value => value === null || value === undefined ? "—" : Math.round(value).toLocaleString();
+    tip.innerHTML = `<b>${escapeAttr(row.civ)} · Turn ${turns[index]}</b>` +
+      GAME_STATS_SERIES.map(series =>
+        `<span><em><i style="--c:${series.color}"></i>${series.label}</em>${figure(row[series.key]?.[index])}</span>`).join("") +
+      `<span><em><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</em>${figure(row.cities?.[index])}</span>`;
+    tip.hidden = false;
+  }
   const host = section.getBoundingClientRect();
   const left = event.clientX - host.left + 14, width = tip.offsetWidth, height = tip.offsetHeight;
   tip.style.left = `${Math.max(0, left + width > host.width ? left - width - 28 : left)}px`;

@@ -14,7 +14,7 @@ Latest (11/30/26): CIVVIS has won on Deity (Lv 8) on all six victory types - [Lv
 SOTA Civ 6 AI is playable now!
 
 It's not a polished process yet but roughly:
-1. Buy or make sure you already own Civ 6 (good to support the original team)
+1. Buy or make sure you already own Civ 6 with Gathering Storm (to support the original team).
 2. Follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to setup a game against CIVVIS agents (1 command and ~1 minute).
 
 [Here's](https://www.youtube.com/watch?v=gv5xTUIISX4) a 1 minute video showcasing the Mac install.

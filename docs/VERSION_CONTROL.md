@@ -698,6 +698,21 @@ not held against this change: published-build: failed here and on the main this 
 the gate does not pass: published-build: failure, and it did not fail on the main this was tested with: …
 ```
 
+The way out is as wide as what `main` fails and no wider. The job is some
+thirty test scripts and the steps around them: a step that failed here and
+not on that `main`, or a test script that failed here and not there, is the
+pull request's, and is held against it.
+
+```text
+the gate does not pass: published-build: it failed on the main this was tested with too, but not only as it failed there: idle_frames_test.py failed here and did not fail there. …
+```
+
+(`beta/run_tests.py` leaves the names of the scripts that failed on the job
+as an annotation, and the step reads them back from both runs.) Until
+2026-12-15 one failure on `main` excused the whole job: `main` failed one
+script for 36 minutes that day, a README edited by hand, and a pull request
+that broke a different script merged in them, which left `main` red again.
+
 So a red site on `main` stops nobody, and a pull request that breaks a page
 or a page's test does not merge. It was advisory until 2026-12-14, and in
 three days four pull requests merged with it red for what they had changed
