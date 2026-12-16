@@ -1957,10 +1957,8 @@ impl AdvancedAi {
                 match ground.changed_plots(g, inputs, explored) {
                     Some(plots) => {
                         for plot in plots {
-                            g.map
-                                .for_each_disk(plot, SETTLEMENT_ATLAS_GROUND_REACH, |site| {
-                                    memo.scores.remove(&g.map.tiles, site);
-                                });
+                            memo.scores
+                                .remove_disk(&g.map, plot, SETTLEMENT_ATLAS_GROUND_REACH);
                         }
                     }
                     None => memo.scores.clear(),
@@ -3737,7 +3735,7 @@ impl SettlementGround {
             rules: Arc::clone(&g.rules),
             tiles: g.map.tiles.clone(),
             observed_water: Arc::clone(&g.observed_fresh_water),
-            explored: explored.cloned(),
+            explored: explored.map(|set| set.snapshot()),
         }
     }
 
@@ -3756,7 +3754,11 @@ impl SettlementGround {
     ) -> bool {
         self.tiles.shares_tiles_with(&g.map.tiles)
             && self.same_context(g, inputs)
-            && self.explored.as_ref() == explored
+            && match (&self.explored, explored) {
+                (Some(then), Some(now)) => then.matches(now),
+                (None, None) => true,
+                _ => false,
+            }
     }
 
     /// An observed plot can change without a tile write. The third-ring
@@ -3773,8 +3775,8 @@ impl SettlementGround {
         }
         let mut changed = self.tiles.differing_positions(&g.map.tiles)?;
         match (&self.explored, explored) {
-            (Some(then), Some(now)) if then != now => {
-                changed.extend(then.symmetric_difference(now).copied());
+            (Some(then), Some(now)) if !then.matches(now) => {
+                then.symmetric_difference_into(now, &mut changed);
             }
             (Some(_), Some(_)) | (None, None) => {}
             _ => return None,
@@ -3817,10 +3819,8 @@ impl SettlementAtlas {
             match changed {
                 Some(changed) => {
                     for pos in changed {
-                        g.map
-                            .for_each_disk(pos, SETTLEMENT_ATLAS_GROUND_REACH, |p| {
-                                self.values.remove(&g.map.tiles, p);
-                            });
+                        self.values
+                            .remove_disk(&g.map, pos, SETTLEMENT_ATLAS_GROUND_REACH);
                     }
                     let mut before = self.cities.iter().peekable();
                     let mut after = cities.iter().peekable();
@@ -3833,10 +3833,8 @@ impl SettlementAtlas {
                                 continue;
                             }
                             (Some(old), Some(new)) if old.0 == new.0 => {
-                                g.map
-                                    .for_each_disk(old.1, SETTLEMENT_ATLAS_CITY_REACH, |p| {
-                                        self.values.remove(&g.map.tiles, p);
-                                    });
+                                self.values
+                                    .remove_disk(&g.map, old.1, SETTLEMENT_ATLAS_CITY_REACH);
                                 before.next();
                                 after.next()
                             }
@@ -3845,10 +3843,8 @@ impl SettlementAtlas {
                             (Some(_), None) => before.next(),
                         };
                         if let Some(city) = city {
-                            g.map
-                                .for_each_disk(city.1, SETTLEMENT_ATLAS_CITY_REACH, |p| {
-                                    self.values.remove(&g.map.tiles, p);
-                                });
+                            self.values
+                                .remove_disk(&g.map, city.1, SETTLEMENT_ATLAS_CITY_REACH);
                         }
                     }
                 }
