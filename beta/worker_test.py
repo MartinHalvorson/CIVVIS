@@ -734,11 +734,11 @@ def main(argv: list[str] | None = None) -> int:
             check(problems, f"{engine}: a deployment with none of it answers 404",
                   got["status"] == 404 and got["contentEncoding"] is None, said(got))
             # The address names these exact bytes, so the bytes may be kept
-            # for ever. That they are not here may not be: a later deployment
-            # can have them at the same address.
+            # for ever. That they are not here may not be, for any time at
+            # all: a later deployment can have them at the same address, and
+            # the one that answers the next request may.
             check(problems, f"{engine}: and no browser is told to keep that answer",
-                  "immutable" not in (got["cacheControl"] or "") and "must-revalidate" in (got["cacheControl"] or ""),
-                  f"got {got['cacheControl']!r}")
+                  got["cacheControl"] == "no-store", f"got {got['cacheControl']!r}")
             got = hit(path=asked, accepts="gzip", deployed=[br])
             check(problems, f"{engine}: nor the 404 a browser without brotli gets from a brotli copy alone",
                   got["status"] == 404 and "immutable" not in (got["cacheControl"] or ""),
@@ -819,9 +819,8 @@ def main(argv: list[str] | None = None) -> int:
         got = hit(path=script + V, accepts=None, deployed=[script + ".gz"])
         check(problems, "nor is one sent in a missing script's place", got["status"] == 404 and got["contentEncoding"] is None,
               f"got {got['status']} {got['contentEncoding']!r}")
-        check(problems, "and a versioned script that is not there is asked for again",
-              "immutable" not in (got["cacheControl"] or "") and "must-revalidate" in (got["cacheControl"] or ""),
-              f"got {got['cacheControl']!r}")
+        check(problems, "and a versioned script that is not there is kept by no cache",
+              got["cacheControl"] == "no-store", f"got {got['cacheControl']!r}")
         art = "/home/assets/civvis-sim.webp"
         got = hit(path=art + V, deployed=[art], ask={"If-None-Match": f'"of:{art}"'})
         check(problems, "an image whose copy is still good is told so and kept",
@@ -1452,13 +1451,13 @@ def main(argv: list[str] | None = None) -> int:
             got = hit(path=f"{art}?v={version}", deployed=[art], ask={"Range": "bytes=0-5"})
             check(problems, f"a part of {art} at {version[:4]}: {means}", got["status"] == 206 and told(got),
                   f"got {got['status']} {got['cacheControl']!r}")
-        # An answer that is not the file is not one to keep, whatever is held,
-        # and is asked about again, whatever is asked for: the file may be
-        # there the next time.
+        # An answer that is not the file is not one to keep, whatever is held
+        # and whatever is asked for: the file may be there the next time.
+        # The list is not read to say so.
         for said, version in (("the held version", HELD), ("another version", other)):
             got = hit(path=f"{script}?v={version}", deployed=[])
-            check(problems, f"{said} of a file that is not there: the 404, asked about again",
-                  got["status"] == 404 and asked_again(got) and got["lists"] == 0,
+            check(problems, f"{said} of a file that is not there: the 404, for no cache",
+                  got["status"] == 404 and for_no_cache(got) and got["lists"] == 0,
                   f"got {got['status']} {got['cacheControl']!r}, {got['lists']} reads")
             got = hit(path=f"{script}?v={version}", accepts=None, deployed=[], bare="down")
             check(problems, f"{said} from an asset layer that fails: its answer, asked about again",
@@ -1504,6 +1503,35 @@ def main(argv: list[str] | None = None) -> int:
                   held={"": {"assets/app.js": HELD}, "/test": "down"})
         check(problems, "a list one lane could not read costs the other lane's nothing", got["lists"] == 2 and kept(got),
               f"got {got['lists']} reads, {got['cacheControl']!r}")
+        # No such file is said for no cache, of a file a build can have: for
+        # some seconds after a deploy the deployment before answers, and it
+        # has not got what is new. Cloudflare makes `max-age=0` four hours
+        # on a script or a picture, 404 or not.
+        for address, deployed in (
+            ("/assets/app_new.js" + V, ["/assets/app.js"]),
+            ("/assets/app_new.js", ["/assets/app.js"]),
+            ("/test/assets/app_new.js" + V, ["/test/assets/app.js"]),
+            ("/assets/new-atlas.webp" + V, ["/assets/app.js"]),
+            ("/assets/engine-deltas/0f1e2d3c4b5a6978.bin.gz?v=" + HELD[:16], ["/assets/app.js"]),
+            ("/new.js" + V, ["/shim.js"]),
+            ("/test/extra.wasm", ["/test/shim.js"]),
+        ):
+            for told, bare in (("with the 404 page", False), ("with no page", True)):
+                got = hit(path=address, deployed=deployed, bare=bare)
+                check(problems, f"{address} is not there, {told}: for no cache",
+                      got["status"] == 404 and for_no_cache(got), f"got {got['status']} {got['cacheControl']!r}")
+        got = hit(path="/assets/app_new.js" + V, deployed=["/assets/app.js"], ask={"If-None-Match": '"asset:/assets/app.js"'})
+        check(problems, "nor is it kept when the browser had a copy to ask about",
+              got["status"] == 404 and for_no_cache(got), f"got {got['status']} {got['cacheControl']!r}")
+        # A page that is not there is a page: asked about again, as it was.
+        for address in ("/no-such-page/", "/test/no-such-page/", "/no-such-page.html", "/notes.txt"):
+            got = hit(path=address, deployed=["/shim.js"])
+            check(problems, f"{address} is not there either, and is asked about again",
+                  got["status"] == 404 and asked_again(got), f"got {got['status']} {got['cacheControl']!r}")
+        # And a file that is there, asked for by no version, as it was too.
+        got = hit(path="/assets/app.js", deployed=["/assets/app.js"])
+        check(problems, "a script that is there, by no version: asked about again",
+              got["status"] == 200 and asked_again(got), f"got {got['status']} {got['cacheControl']!r}")
         # A lane whose list could not be written is published with an empty
         # one (beta/publish.sh), so that its file is its own: an address with
         # no file at it would be answered with the list Pages kept of the

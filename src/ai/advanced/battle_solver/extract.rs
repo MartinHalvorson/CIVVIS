@@ -57,34 +57,64 @@ fn fights_on_land(g: &Game, uid: u32) -> bool {
 /// The fights on the board: units of ours within reach of visible hostiles,
 /// joined where they share a hostile.
 pub(super) fn theaters(ai: &AdvancedAi, g: &Game, pid: usize) -> Vec<Theater> {
+    let war_mask = g.war_mask_cached(pid);
+    if war_mask == Some(0) {
+        return Vec::new();
+    }
+    let by_owner = g.units.by_owner_arc();
     let mut mine = Vec::new();
-    for uid in g.player_unit_ids(pid) {
-        let unit = &g.units[&uid];
-        if fights_on_land(g, uid)
-            && unit.linked_to.is_none()
-            && !ai.solver_leaves_alone(g, pid, uid)
-        {
-            mine.push(uid);
+    if let Some(own_uids) = by_owner.get(pid) {
+        for &uid in own_uids {
+            let Some(unit) = g.units.get(&uid) else {
+                continue;
+            };
+            if fights_on_land(g, uid)
+                && unit.linked_to.is_none()
+                && !ai.solver_leaves_alone(g, pid, uid)
+            {
+                mine.push(uid);
+            }
         }
     }
     if mine.is_empty() {
         return Vec::new();
     }
-    let mut war = crate::ai::WarMemo::new(g, pid);
     let mut hostile = Vec::new();
-    for unit in g.units.values() {
-        if unit.owner != pid
-            && war.at_war_with(unit.owner)
-            && fights_on_land(g, unit.id)
-            && g.unit_detected_by(unit, pid)
-        {
-            hostile.push(unit.id);
+    if let Some(mut mask) = war_mask {
+        let single_owner = mask.is_power_of_two();
+        while mask != 0 {
+            let owner = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            if let Some(uids) = by_owner.get(owner) {
+                for &uid in uids {
+                    let Some(unit) = g.units.get(&uid) else {
+                        continue;
+                    };
+                    if fights_on_land(g, uid) && g.unit_detected_by(unit, pid) {
+                        hostile.push(uid);
+                    }
+                }
+            }
         }
+        if !single_owner && hostile.len() > 1 {
+            hostile.sort_unstable();
+        }
+    } else {
+        let mut war = crate::ai::WarMemo::new(g, pid);
+        for unit in g.units.values() {
+            if unit.owner != pid
+                && war.at_war_with(unit.owner)
+                && fights_on_land(g, unit.id)
+                && g.unit_detected_by(unit, pid)
+            {
+                hostile.push(unit.id);
+            }
+        }
+        hostile.sort_unstable();
     }
     if hostile.is_empty() {
         return Vec::new();
     }
-    hostile.sort_unstable();
     let total = mine.len() + hostile.len();
     let mut parent: Vec<usize> = (0..total).collect();
     fn find(parent: &mut [usize], x: usize) -> usize {
@@ -303,21 +333,51 @@ pub(super) fn snapshot(
         };
 
         // Everyone on this ground.
-        let mut war = crate::ai::WarMemo::new(g, pid);
+        let war_mask = g.war_mask_cached(pid);
+        let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
         let mut unit_ids: Vec<u32> = members.clone();
-        let others: Vec<u32> = g
-            .units
-            .values()
-            .filter(|u| {
-                !members.contains(&u.id)
-                    && lookup_pos(u.pos).is_some()
-                    && fights_on_land(g, u.id)
-                    && (u.owner == pid
-                        || (war.at_war_with(u.owner)
-                            && (hostiles.contains(&u.id) || g.unit_detected_by(u, pid))))
-            })
-            .map(|u| u.id)
-            .collect();
+        let mut others: Vec<u32> = Vec::new();
+        if let Some(mask) = war_mask {
+            let by_owner = g.units.by_owner_arc();
+            let mut relevant = mask | (1u64 << pid);
+            while relevant != 0 {
+                let owner = relevant.trailing_zeros() as usize;
+                relevant &= relevant - 1;
+                if let Some(uids) = by_owner.get(owner) {
+                    for &uid in uids {
+                        if members.contains(&uid) {
+                            continue;
+                        }
+                        let Some(u) = g.units.get(&uid) else {
+                            continue;
+                        };
+                        if lookup_pos(u.pos).is_some()
+                            && fights_on_land(g, uid)
+                            && (owner == pid
+                                || hostiles.contains(&uid)
+                                || g.unit_detected_by(u, pid))
+                        {
+                            others.push(uid);
+                        }
+                    }
+                }
+            }
+            others.sort_unstable();
+        } else {
+            others.extend(
+                g.units
+                    .values()
+                    .filter(|u| {
+                        !members.contains(&u.id)
+                            && lookup_pos(u.pos).is_some()
+                            && fights_on_land(g, u.id)
+                            && (u.owner == pid
+                                || (war.as_mut().unwrap().at_war_with(u.owner)
+                                    && (hostiles.contains(&u.id) || g.unit_detected_by(u, pid))))
+                    })
+                    .map(|u| u.id),
+            );
+        }
         unit_ids.extend(others);
         let n = unit_ids.len();
 
@@ -389,6 +449,7 @@ pub(super) fn snapshot(
             if gidx != u32::MAX {
                 let tile_idx = gidx as usize;
                 let tile = &map_tiles[tile_idx];
+                let has_river_edge = tile.river_edges != [false; 6];
                 for (d, &n_idx) in g
                     .map
                     .neighbor_indices(tile_idx)
@@ -400,9 +461,11 @@ pub(super) fn snapshot(
                     let (s_gen, k) = slot_slice[n_idx as usize];
                     if s_gen == gen {
                         nbrs[t][d] = k;
-                        let n = map_tiles[n_idx as usize].pos;
-                        if g.battle_crosses_river(*pos, n) {
-                            river[t] |= 1 << d;
+                        if has_river_edge {
+                            let n = map_tiles[n_idx as usize].pos;
+                            if g.battle_crosses_river(*pos, n) {
+                                river[t] |= 1 << d;
+                            }
                         }
                     }
                 }
@@ -422,45 +485,89 @@ pub(super) fn snapshot(
             }
         }
         for other in g.units.values() {
-            if other.owner != pid
-                && !war.at_war_with(other.owner)
-                && g.rules.units[other.kind].class == "military"
-            {
+            let at_war = match war_mask {
+                Some(mask) => (mask & (1u64 << other.owner)) != 0,
+                None => war.as_mut().unwrap().at_war_with(other.owner),
+            };
+            if other.owner != pid && !at_war && g.rules.units[other.kind].class == "military" {
                 if let Some(t) = lookup_pos(other.pos) {
                     blocked[t as usize] = true;
                 }
             }
         }
         let mut edge = vec![IMPASSABLE; classes_n * tiles * 6];
+        let mut dst_enter = vec![0u8; tiles];
         for (c, (_, rep)) in classes.iter().enumerate() {
             let step_cost = g.battle_step_costs(*rep);
+            dst_enter.fill(0);
             for (t, pos) in ground.iter().enumerate() {
                 for d in 0..6 {
                     let k = nbrs[t][d];
-                    if k == NO_TILE || blocked[k as usize] {
+                    if k == NO_TILE {
                         continue;
                     }
-                    if let Some(cost) = step_cost(*pos, ground[k as usize]) {
+                    let ki = k as usize;
+                    if blocked[ki] || dst_enter[ki] == 1 {
+                        continue;
+                    }
+                    if let Some(cost) = step_cost(*pos, ground[ki]) {
+                        dst_enter[ki] = 2;
                         edge[(c * tiles + t) * 6 + d] = (cost * MP as f64).round().max(1.0) as u16;
+                    } else {
+                        dst_enter[ki] = 1;
                     }
                 }
             }
         }
         let mut dist = vec![0u8; tiles * tiles];
-        for a in 0..tiles {
-            let pa = ground[a];
-            let row_a = a * tiles;
-            for b in (a + 1)..tiles {
-                let d = if let Some(width) = flat_cylinder_width {
-                    crate::hex::wdistance(pa, ground[b], width)
-                } else if flat_rectangle {
-                    crate::hex::distance(pa, ground[b])
-                } else {
-                    g.wdist(pa, ground[b])
+        let flat_no_wrap = if let Some(width) = flat_cylinder_width {
+            if let Some(&first) = ground.first() {
+                let c0 = first.0 + (first.1 >> 1);
+                let (mut min_c, mut max_c) = (c0, c0);
+                for &p in &ground[1..] {
+                    let c = p.0 + (p.1 >> 1);
+                    if c < min_c {
+                        min_c = c;
+                    } else if c > max_c {
+                        max_c = c;
+                    }
                 }
-                .min(250) as u8;
-                dist[row_a + b] = d;
-                dist[b * tiles + a] = d;
+                (max_c - min_c) * 2 < width
+            } else {
+                true
+            }
+        } else {
+            flat_rectangle
+        };
+        if flat_no_wrap {
+            for a in 0..tiles {
+                let pa = ground[a];
+                let row_a = a * tiles;
+                for b in (a + 1)..tiles {
+                    let d = crate::hex::distance(pa, ground[b]).min(250) as u8;
+                    dist[row_a + b] = d;
+                    dist[b * tiles + a] = d;
+                }
+            }
+        } else if let Some(width) = flat_cylinder_width {
+            for a in 0..tiles {
+                let pa = ground[a];
+                let row_a = a * tiles;
+                for b in (a + 1)..tiles {
+                    let d = crate::hex::wdistance(pa, ground[b], width).min(250) as u8;
+                    dist[row_a + b] = d;
+                    dist[b * tiles + a] = d;
+                }
+            }
+        } else {
+            for a in 0..tiles {
+                let pa = ground[a];
+                let row_a = a * tiles;
+                for b in (a + 1)..tiles {
+                    let d = g.wdist(pa, ground[b]).min(250) as u8;
+                    dist[row_a + b] = d;
+                    dist[b * tiles + a] = d;
+                }
             }
         }
 
@@ -475,7 +582,10 @@ pub(super) fn snapshot(
             };
             let side = if city.owner == pid {
                 OURS
-            } else if war.at_war_with(city.owner) {
+            } else if match war_mask {
+                Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                None => war.as_mut().unwrap().at_war_with(city.owner),
+            } {
                 THEIRS
             } else {
                 continue;
@@ -503,12 +613,19 @@ pub(super) fn snapshot(
         let rep_ours = unit_ids.iter().find(|id| g.units[id].owner == pid).copied();
         let rep_theirs = unit_ids.iter().find(|id| g.units[id].owner != pid).copied();
         let mut heal = vec![[0u8; 2]; tiles];
-        for (t, pos) in ground.iter().enumerate() {
-            if let Some(uid) = rep_ours {
-                heal[t][OURS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
-            }
-            if let Some(uid) = rep_theirs {
-                heal[t][THEIRS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+        if !(g.is_arena() && !g.tactics.heal) {
+            let ours_heals = rep_ours.filter(|uid| !g.players[g.units[uid].owner].is_barbarian);
+            let theirs_heals = rep_theirs.filter(|uid| !g.players[g.units[uid].owner].is_barbarian);
+            if ours_heals.is_some() || theirs_heals.is_some() {
+                for (t, pos) in ground.iter().enumerate() {
+                    if let Some(uid) = ours_heals {
+                        heal[t][OURS as usize] = g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+                    }
+                    if let Some(uid) = theirs_heals {
+                        heal[t][THEIRS as usize] =
+                            g.unit_heal_rate_at(uid, *pos).clamp(0, 100) as u8;
+                    }
+                }
             }
         }
 
@@ -521,6 +638,9 @@ pub(super) fn snapshot(
         let mut city_melee = vec![0.0f32; n * city_n];
         let mut city_ranged = vec![0.0f32; n * city_n];
         for (i, a) in unit_ids.iter().enumerate() {
+            let is_ours = units[i].side == OURS;
+            let is_melee = units[i].flags & F_MELEE != 0;
+            let is_shooter = units[i].flags & (F_RANGED | F_SIEGE) != 0;
             for (j, d) in unit_ids.iter().enumerate() {
                 if i == j {
                     // The diagonal holds a unit's plain defence, for city strikes.
@@ -530,11 +650,16 @@ pub(super) fn snapshot(
                         as f32;
                     continue;
                 }
-                if let Some((att, def)) = g.melee_pair_bases(*a, *d) {
-                    melee_att[i * n + j] = att as f32;
-                    melee_def[i * n + j] = def as f32;
+                let opposing = units[i].side != units[j].side;
+                // `prepare_plan` reads `melee_att` across `OURS` rows; for
+                // `THEIRS` only opposing melee attacks ever read the melee table.
+                if is_ours || (opposing && is_melee) {
+                    if let Some((att, def)) = g.melee_pair_bases(*a, *d) {
+                        melee_att[i * n + j] = att as f32;
+                        melee_def[i * n + j] = def as f32;
+                    }
                 }
-                if units[i].side != units[j].side && units[i].flags & (F_RANGED | F_SIEGE) != 0 {
+                if opposing && is_shooter {
                     if let Some((att, def)) = g.ranged_pair_bases(*a, *d) {
                         ranged_att[i * n + j] = att as f32;
                         ranged_def[i * n + j] = def as f32;

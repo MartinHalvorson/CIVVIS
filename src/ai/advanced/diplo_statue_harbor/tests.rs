@@ -290,6 +290,81 @@ fn a_diplomatic_seat_with_the_statues_harbor_goes_for_civil_engineering() {
 /// before any Harbor is queued. Off it waits for the Harbor. The rest of the
 /// goal still holds (a tier-two civic, the lane not lost, a Diplomacy seat),
 /// and with no Harbor buildable it names nothing.
+/// `statue-civic-before-the-match-point`: at sixteen points the match
+/// point's Global Warming Mitigation goal waits for Civil Engineering while
+/// the Statue's goal stands, and resumes once it is adopted, the Statue is
+/// built, or no Harbor serves it.
+#[test]
+fn the_statues_civic_goes_ahead_of_the_match_point_with_statue_civic_before_the_match_point() {
+    let (mut game, _) = coastal_empire();
+    let mut ai = seat(VictoryTarget::Diplomacy, true);
+    ai.enable_diplo_seat_statue_civic_first();
+    ai.enable_diplo_match_point_beelines_the_points();
+    game.players[0].civics.insert(crate::name!("divine_right"));
+    let harborless = game.clone();
+    claim(&ai, &mut game);
+    game.players[0].dvp = 16;
+    assert_eq!(
+        ai.diplo_statue_civic_goal(&game, 0),
+        Some("civil_engineering")
+    );
+    assert_eq!(
+        ai.diplo_match_point_civic(&game, 0),
+        Some("global_warming_mitigation"),
+        "off: the match point takes the slot first"
+    );
+    let mut on = ai.clone();
+    on.enable_statue_civic_before_the_match_point();
+    assert!(on.statue_civic_goes_first(&game, 0));
+    assert_eq!(
+        on.diplo_match_point_civic(&game, 0),
+        None,
+        "on: it waits for Civil Engineering"
+    );
+
+    let mut adopted = game.clone();
+    adopted.players[0]
+        .civics
+        .insert(crate::name!("civil_engineering"));
+    assert_eq!(
+        on.diplo_match_point_civic(&adopted, 0),
+        Some("global_warming_mitigation"),
+        "Civil Engineering adopted: the match point resumes"
+    );
+
+    let mut built = game.clone();
+    let city = built.player_city_ids(0)[0];
+    let pos = built.cities[&city].pos;
+    built
+        .cities
+        .get_mut(&city)
+        .unwrap()
+        .wonders
+        .insert(crate::name!("statue_of_liberty"), pos);
+    assert_eq!(
+        on.diplo_match_point_civic(&built, 0),
+        Some("global_warming_mitigation"),
+        "the Statue stands: the match point resumes"
+    );
+
+    let mut no_harbor = harborless;
+    no_harbor.players[0].dvp = 16;
+    assert_eq!(on.diplo_statue_civic_goal(&no_harbor, 0), None);
+    assert_eq!(
+        on.diplo_match_point_civic(&no_harbor, 0),
+        Some("global_warming_mitigation"),
+        "no Harbor serves the Statue: the match point stands"
+    );
+
+    let mut below = game.clone();
+    below.players[0].dvp = 15;
+    assert_eq!(
+        on.diplo_match_point_civic(&below, 0),
+        None,
+        "below the match point"
+    );
+}
+
 #[test]
 fn the_statues_civic_runs_beside_its_harbor() {
     let (mut game, _) = coastal_empire();

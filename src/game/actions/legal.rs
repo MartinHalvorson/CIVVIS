@@ -16,8 +16,7 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
-use std::cell::RefCell;
-use std::sync::{OnceLock, Weak};
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy)]
 struct PurchaseNames {
@@ -153,8 +152,7 @@ struct PurchaseUnitRule {
     upgrade_to: Option<Name>,
 }
 
-struct PurchaseRuleTables {
-    rules: Weak<Rules>,
+pub(crate) struct PurchaseRuleTables {
     gold_buildings: Vec<PurchaseBuildingRule>,
     faith_buildings: Vec<(Name, Option<Name>, bool)>,
     valletta_faith_buildings: Vec<(Name, Option<Name>, bool)>,
@@ -197,7 +195,7 @@ impl PurchaseRuleTables {
         }
     }
 
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let names = PurchaseNames::get();
         let tagma = crate::name!("tagma");
         let mut gold_buildings = Vec::with_capacity(rules.buildings.len());
@@ -319,7 +317,6 @@ impl PurchaseRuleTables {
         }
 
         Self {
-            rules: Arc::downgrade(rules),
             gold_buildings,
             faith_buildings,
             valletta_faith_buildings,
@@ -328,45 +325,12 @@ impl PurchaseRuleTables {
     }
 }
 
-thread_local! {
-    static PURCHASE_RULE_TABLES: RefCell<[Option<PurchaseRuleTables>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
-}
-
 #[inline]
-fn with_purchase_rule_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&PurchaseRuleTables) -> R) -> R {
-    let ptr = Arc::as_ptr(rules);
-    PURCHASE_RULE_TABLES.with(|cell| {
-        if let Ok(slots) = cell.try_borrow() {
-            for slot in slots.iter() {
-                if let Some(t) = slot.as_ref() {
-                    if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                        return f(t);
-                    }
-                }
-            }
-        }
-        if let Ok(mut slots) = cell.try_borrow_mut() {
-            if let Some(idx) = slots.iter().position(|s| {
-                s.as_ref()
-                    .is_some_and(|t| t.rules.as_ptr() == ptr && t.rules.strong_count() > 0)
-            }) {
-                if idx != 0 {
-                    slots[..=idx].rotate_right(1);
-                }
-                return f(slots[0].as_ref().expect("purchase rule table rotated"));
-            }
-            let built = PurchaseRuleTables::build(rules);
-            if Arc::strong_count(rules) > 1 {
-                slots.rotate_right(1);
-                slots[0] = Some(built);
-                return f(slots[0].as_ref().expect("purchase rule table initialized"));
-            }
-            return f(&built);
-        }
-        let built = PurchaseRuleTables::build(rules);
-        f(&built)
-    })
+fn with_purchase_rule_tables<R>(rules: &Rules, f: impl FnOnce(&PurchaseRuleTables) -> R) -> R {
+    let tables = rules
+        .purchase_rule_tables
+        .get_or_init(|| PurchaseRuleTables::build(rules));
+    f(tables)
 }
 
 struct GoldBuildingPrefilter<'a> {

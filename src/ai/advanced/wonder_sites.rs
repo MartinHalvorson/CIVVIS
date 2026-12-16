@@ -470,13 +470,24 @@ impl BasicAi {
             return None;
         }
         let unit = g.units.get(&uid)?;
+        let wonder_prox = board_wonder_proximity(g);
+        if wonder_prox.wonder_indices.is_empty() {
+            return None;
+        }
+        let tiles = g.map.tiles.values().as_slice();
         let explored = &g.players[pid].explored;
-        let cities = g
+        if !wonder_prox
+            .wonder_indices
+            .iter()
+            .any(|&idx| explored.contains(&tiles[idx].pos))
+        {
+            return None;
+        }
+        let cities: Vec<Pos> = g
             .player_city_ids(pid)
             .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
-            .map(|city| city.pos)
-            .collect::<Vec<_>>();
+            .filter_map(|cid| g.cities.get(&cid).map(|city| city.pos))
+            .collect();
         if cities.is_empty() {
             return None;
         }
@@ -486,13 +497,8 @@ impl BasicAi {
         // unseen count. See `wonder_ring_stalled`.
         let mut in_play: Vec<(Pos, usize)> = Vec::new();
         SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
-            for tile in g.map.tiles.values().as_slice() {
-                let Some(feat) = tile.feature else {
-                    continue;
-                };
-                if !rules_tbl.is_natural_wonder(feat) {
-                    continue;
-                }
+            for &idx in &wonder_prox.wonder_indices {
+                let tile = &tiles[idx];
                 let pos = tile.pos;
                 if !explored.contains(&pos) {
                     continue;
@@ -580,13 +586,24 @@ impl BasicAi {
             return None;
         }
         let unit = g.units.get(&uid)?;
+        let wonder_prox = board_wonder_proximity(g);
+        if wonder_prox.wonder_indices.is_empty() {
+            return None;
+        }
+        let tiles = g.map.tiles.values().as_slice();
         let explored = &g.players[pid].explored;
-        let cities = g
+        if !wonder_prox
+            .wonder_indices
+            .iter()
+            .any(|&idx| explored.contains(&tiles[idx].pos))
+        {
+            return None;
+        }
+        let cities: Vec<Pos> = g
             .player_city_ids(pid)
             .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
-            .map(|city| city.pos)
-            .collect::<Vec<_>>();
+            .filter_map(|cid| g.cities.get(&cid).map(|city| city.pos))
+            .collect();
         if cities.is_empty() {
             return None;
         }
@@ -600,13 +617,8 @@ impl BasicAi {
         let mut in_play: Vec<(Pos, usize)> = Vec::new();
         let unit_sight = g.unit_sight(uid);
         SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
-            for tile in g.map.tiles.values().as_slice() {
-                let Some(feat) = tile.feature else {
-                    continue;
-                };
-                if !rules_tbl.is_natural_wonder(feat) {
-                    continue;
-                }
+            for &idx in &wonder_prox.wonder_indices {
+                let tile = &tiles[idx];
                 let wonder = tile.pos;
                 if !explored.contains(&wonder) {
                     continue;

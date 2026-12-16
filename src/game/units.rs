@@ -14,42 +14,12 @@
 
 use super::*;
 
-struct CachedImpFortification {
-    rules: std::sync::Weak<crate::rules::Rules>,
+pub(crate) struct ImpFortificationTable {
     fort_by_id: Vec<i32>,
 }
 
-type ImpFortificationSlot = Option<CachedImpFortification>;
-
-thread_local! {
-    static IMP_FORTIFICATION_CACHE: std::cell::RefCell<[ImpFortificationSlot; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
-}
-
-#[inline]
-fn improvement_fortification_cached(rules: &Arc<crate::rules::Rules>, imp: Name) -> Option<i32> {
-    if Arc::strong_count(rules) <= 1 {
-        return None;
-    }
-    let ptr = Arc::as_ptr(rules);
-    IMP_FORTIFICATION_CACHE.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(idx) = slots.iter().position(|slot| {
-            slot.as_ref()
-                .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
-        }) {
-            if idx > 0 {
-                slots[..=idx].rotate_right(1);
-            }
-            let table = slots[0].as_ref().unwrap();
-            return Some(
-                table
-                    .fort_by_id
-                    .get(imp.id() as usize)
-                    .copied()
-                    .unwrap_or(0),
-            );
-        }
+impl ImpFortificationTable {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut fort_by_id = Vec::new();
         for (&name, spec) in &rules.improvements {
             if let Some(&val) = spec.effects.get("grant_fortification") {
@@ -63,14 +33,22 @@ fn improvement_fortification_cached(rules: &Arc<crate::rules::Rules>, imp: Name)
                 }
             }
         }
-        let ans = fort_by_id.get(imp.id() as usize).copied().unwrap_or(0);
-        slots.rotate_right(1);
-        slots[0] = Some(CachedImpFortification {
-            rules: Arc::downgrade(rules),
-            fort_by_id,
-        });
-        Some(ans)
-    })
+        Self { fort_by_id }
+    }
+}
+
+#[inline]
+fn improvement_fortification_cached(rules: &crate::rules::Rules, imp: Name) -> Option<i32> {
+    let table = rules
+        .imp_fortification_table
+        .get_or_init(|| ImpFortificationTable::build(rules));
+    Some(
+        table
+            .fort_by_id
+            .get(imp.id() as usize)
+            .copied()
+            .unwrap_or(0),
+    )
 }
 
 impl Game {

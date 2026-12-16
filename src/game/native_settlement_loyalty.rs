@@ -41,10 +41,23 @@ struct LensScratch {
 
 type CachedLoyaltyIndexSlot = Option<(crate::world::TileGridWeak, Arc<SettlementLoyaltyIndex>)>;
 
+struct CachedBoardSettlerLens {
+    rules_ptr: usize,
+    rules_weak: Weak<crate::rules::Rules>,
+    pid: usize,
+    stamp: u64,
+    state_id: u64,
+    explored: crate::explored_set::ExploredSet,
+    reading: Arc<NativeSettlementPressure>,
+}
+
+const SETTLER_LENS_TLS_CAP: usize = 24;
+
 thread_local! {
     static LENS_SCRATCH: RefCell<LensScratch> = RefCell::new(LensScratch::default());
     static LOYALTY_INDEX_CACHE: RefCell<[CachedLoyaltyIndexSlot; 2]> =
         const { RefCell::new([None, None]) };
+    static SETTLER_LENS_TLS: RefCell<Vec<CachedBoardSettlerLens>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Threshold below which linear scan over `NativeSettlementPressure::plots`
@@ -219,13 +232,12 @@ impl Game {
         })
     }
 
-    /// Stamp covering every non-tile input read by [`Self::board_settler_lens`]
-    /// for `pid`, or `None` when live-mirror palace overrides are present.
-    /// Tile passability mutations are validated separately via
-    /// [`Self::settler_lens_tiles_unchanged`] so unrelated tile writes (farms,
-    /// mines, chops, border expansion) and non-loyalty city mutations do not
-    /// force a full lens recomputation.
-    pub(crate) fn settler_lens_stamp(&self, pid: usize) -> Option<u64> {
+    /// Cross-turn stamp covering every non-tile, non-explored input read by
+    /// [`Self::board_settler_lens`] for `pid`, or `None` when live-mirror
+    /// palace overrides are present. Cultural alliances are hashed by active
+    /// status (`alliance.ends > self.turn`) rather than raw turn number so
+    /// unchanged boards reuse the cached lens across consecutive turns.
+    fn settler_lens_cross_turn_stamp(&self, pid: usize) -> Option<u64> {
         if !self.observed_city_palaces.is_empty() {
             return None;
         }
@@ -234,19 +246,21 @@ impl Game {
             h ^= v;
             h = h.wrapping_mul(0x100000001b3);
         };
+        let topology = match self.map.topology {
+            crate::world::Topology::Cylinder => 0,
+            crate::world::Topology::Rectangle => 1,
+            crate::world::Topology::Mobius => 1 << 31,
+            crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
+            crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)
+                .wrapping_mul(1 << 32)
+                .wrapping_add(frequency as i64 as u64),
+        };
         mix(pid as u64);
-        mix(self.turn as u64);
         mix(self.map.width as u64);
         mix(self.map.height as u64);
         mix(self.map.tiles.len() as u64);
-        let explored = &self.players[pid].explored;
-        mix(explored.len() as u64);
-        if let Some(&first) = explored.iter().next() {
-            mix((u64::from(first.0 as u32) << 32) | u64::from(first.1 as u32));
-        }
-        if let Some(&last) = explored.iter().next_back() {
-            mix((u64::from(last.0 as u32) << 32) | u64::from(last.1 as u32));
-        }
+        mix(topology);
+        mix(u64::from(self.map.sphere().is_some()));
         mix(self.players.len() as u64);
         for player in self.players.iter() {
             let age_code = match player.age.as_str() {
@@ -262,8 +276,8 @@ impl Game {
             mix(flags);
         }
         for (&partner, alliance) in &self.players[pid].alliances {
-            if alliance.kind == "cultural" {
-                mix((partner as u64) ^ ((alliance.ends as u64) << 32));
+            if alliance.kind == "cultural" && alliance.ends > self.turn {
+                mix((partner as u64) ^ 0x9e3779b97f4a7c15);
             }
         }
         for city in self.cities.values() {
@@ -288,20 +302,111 @@ impl Game {
         Some(h)
     }
 
-    /// Whether every tile written since `since_write_chain` still has the exact
-    /// same passable-land eligibility for `pid` as recorded in `cached`.
-    pub(crate) fn settler_lens_tiles_unchanged(
+    /// Cached cross-turn wrapper around [`Self::board_settler_lens`].
+    /// Validated by [`Self::settler_lens_cross_turn_stamp`], exact
+    /// [`ExploredSet`] equality (O(1) `Arc::ptr_eq` when unchanged), and
+    /// [`Self::settler_lens_tiles_unchanged`].
+    pub(crate) fn board_settler_lens_cached(&self, pid: usize) -> Arc<NativeSettlementPressure> {
+        let Some(stamp) = self.settler_lens_cross_turn_stamp(pid) else {
+            return Arc::new(self.board_settler_lens(pid));
+        };
+        let rules_ptr = Arc::as_ptr(&self.rules) as usize;
+        let cur_state_id = self.map.tiles.state_id();
+        let cur_explored = &self.players[pid].explored;
+        let cached = SETTLER_LENS_TLS.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            let hit_idx = slots.iter().position(|entry| {
+                entry.pid == pid
+                    && entry.stamp == stamp
+                    && entry.rules_ptr == rules_ptr
+                    && entry.rules_weak.strong_count() > 0
+                    && entry.explored == *cur_explored
+                    && self.settler_lens_tiles_unchanged_since_state(
+                        pid,
+                        entry.state_id,
+                        &entry.reading,
+                    )
+            });
+            let idx = hit_idx?;
+            if idx != 0 {
+                slots[..=idx].rotate_right(1);
+            }
+            let entry = &mut slots[0];
+            entry.state_id = cur_state_id;
+            if entry.reading.turn == self.turn {
+                Some(Arc::clone(&entry.reading))
+            } else {
+                let updated = Arc::new(NativeSettlementPressure {
+                    player: pid,
+                    turn: self.turn,
+                    plots: entry.reading.plots.clone(),
+                });
+                entry.reading = Arc::clone(&updated);
+                Some(updated)
+            }
+        });
+        if let Some(hit) = cached {
+            if Self::settler_lens_audit_enabled() {
+                let fresh = self.board_settler_lens(pid);
+                assert_eq!(
+                    hit.plots.len(),
+                    fresh.plots.len(),
+                    "CIVVIS_LENS_AUDIT len mismatch turn {} seat {}",
+                    self.turn,
+                    pid
+                );
+                for (&(cp, cv), &(fp, fv)) in hit.plots.iter().zip(fresh.plots.iter()) {
+                    assert_eq!(
+                        (cp, cv.to_bits()),
+                        (fp, fv.to_bits()),
+                        "CIVVIS_LENS_AUDIT plot mismatch turn {} seat {}",
+                        self.turn,
+                        pid
+                    );
+                }
+            }
+            return hit;
+        }
+        let fresh = Arc::new(self.board_settler_lens(pid));
+        SETTLER_LENS_TLS.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if slots.len() >= SETTLER_LENS_TLS_CAP {
+                slots.pop();
+            }
+            slots.insert(
+                0,
+                CachedBoardSettlerLens {
+                    rules_ptr,
+                    rules_weak: Arc::downgrade(&self.rules),
+                    pid,
+                    stamp,
+                    state_id: cur_state_id,
+                    explored: cur_explored.clone(),
+                    reading: Arc::clone(&fresh),
+                },
+            );
+        });
+        fresh
+    }
+
+    fn settler_lens_tiles_unchanged_since_state(
         &self,
         pid: usize,
-        since_write_chain: u64,
+        since_state_id: u64,
         cached: &NativeSettlementPressure,
     ) -> bool {
-        if self.map.tiles.write_chain() == since_write_chain {
-            return true;
-        }
-        let Some(written) = self.map.tiles.writes_since(since_write_chain) else {
+        let Some(written) = self.map.tiles.writes_since_state(since_state_id) else {
             return false;
         };
+        self.settler_lens_written_tiles_unchanged(pid, &written, cached)
+    }
+
+    fn settler_lens_written_tiles_unchanged(
+        &self,
+        pid: usize,
+        written: &[Pos],
+        cached: &NativeSettlementPressure,
+    ) -> bool {
         if written.is_empty() {
             return true;
         }
@@ -309,7 +414,7 @@ impl Game {
         let cached_flags = TerrainFlagsTable::get(&self.rules);
         let terrain_flags = &cached_flags.terrain_flags;
         let impassable_feature = &cached_flags.impassable_feature;
-        for pos in written {
+        for &pos in written {
             let now_eligible = explored.contains(&pos)
                 && self.map.get(pos).is_some_and(|tile| {
                     let tf = terrain_flags

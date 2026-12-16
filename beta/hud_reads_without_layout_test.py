@@ -605,6 +605,83 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(out["after3"]["parsed"], ["<div>B2</div>CITY_ROW", "FULL_3"])
         self.assertTrue(out["after3"]["cleared"])
 
+    def test_wave_d_epoch_gated_text_fitter_target_cache_and_probe_width_cache(self):
+        script = (
+            "let lean = true, nowMs = 5000, boxReads = 0, fitCalls = 0, scanCalls = 0, probeCreates = 0;\n"
+            "const leanEffects = () => lean;\n"
+            "const performance = { now: () => nowMs };\n"
+            "const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000, RESPONSIVE_TYPE_SETTLE_MS = 4000;\n"
+            "const responsiveTypeFits = new WeakMap();\n"
+            "const responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
+            "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
+            "let responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
+            "const setTimeout = () => 1, clearTimeout = () => {}, settleResponsiveType = () => {};\n"
+            "const requestAnimationFrame = () => 1;\n"
+            "const responsiveFitBox = el => { boxReads++; return el.box; };\n"
+            "const responsiveFitWithColumns = stale => stale;\n"
+            "const responsiveFit = stale => { fitCalls += stale.length; for (const el of stale)\n"
+            "  responsiveTypeFits.set(el, {rule: 'r', text: el.textContent, look: el.className, css: el.style.fontSize, clipped: false, box: null}); };\n"
+            "const makeEl = (text, cls, box='100x20') => ({ isConnected: true, textContent: text, className: cls,\n"
+            "  style: {fontSize: '12px'}, dataset: {}, box,\n"
+            "  matches: sel => sel.includes('.diplomacy-elo-value') && cls.includes('diplomacy-elo-value') });\n"
+            "const eloEl = makeEl('1420', 'diplomacy-elo-value');\n"
+            "const rootA = { isConnected: true, els: new Map([[eloEl, 'r']]) };\n"
+            "let responsiveTextTargets = root => { scanCalls++; return root.els; };\n"
+            "const responsiveTypeRootEpoch = new WeakMap();\n"
+            "const responsiveTextTargetsCache = new WeakMap();\n"
+            + function("app_setup.js", "bumpResponsiveTypeEpoch") + "\n"
+            + function("app_setup.js", "clearResponsiveTextTargetsCache") + "\n"
+            + "{\n  const scanTargets = responsiveTextTargets;\n  responsiveTextTargets = function (root) {\n"
+            "    const cached = responsiveTextTargetsCache.get(root);\n"
+            "    if (cached) { let live = true; for (const el of cached.keys()) { if (!el.isConnected) { live = false; break; } } if (live) return cached; }\n"
+            "    const fresh = scanTargets(root);\n"
+            "    if (root && typeof root === 'object') responsiveTextTargetsCache.set(root, fresh);\n"
+            "    return fresh;\n  };\n}\n"
+            + statement("app_standings.js", "const TABULAR_HUD_SELECTOR = ")
+            + statement("app_standings.js", "const TABULAR_HUD_NUMBER = ")
+            + statement("app_standings.js", "const tabularHudLastValue = ")
+            + function("app_standings.js", "hudTextSameTabularShape") + "\n"
+            + function("app.js", "scheduleResponsiveType") + "\n"
+            + function("app.js", "responsiveFitHolds") + "\n"
+            + function("app.js", "fitResponsiveType") + "\n"
+            # Initial whole pass populates fit.box, fit.epoch, and target cache.
+            "scheduleResponsiveType(rootA); fitResponsiveType();\n"
+            "const afterInitial = { fitCalls, boxReads, scanCalls };\n"
+            # Steady-turn same-shape numeric tick (1420 -> 1429): ZERO box reads, ZERO scans, ZERO fits!
+            "eloEl.textContent = '1429';\n"
+            "responsiveTypeRoots.add(rootA); fitResponsiveType();\n"
+            "const afterSteady = { fitCalls, boxReads, scanCalls };\n"
+            # Root resize bumps epoch + clears target cache -> next pass rescans & refits!
+            "scheduleResponsiveType(rootA); fitResponsiveType();\n"
+            "const afterResize = { fitCalls, boxReads, scanCalls };\n"
+            # Disconnected element auto-invalidates target cache.
+            "eloEl.isConnected = false;\n"
+            "responsiveTextTargets(rootA);\n"
+            "const scansAfterDisconnect = scanCalls;\n"
+            # widestPlayerHudText caches widths per font status + sig without creating DOM probes.
+            "const HUD_PROBE_FACE = ['fontFamily', 'fontWeight'];\n"
+            "const HUD_TEXT_WIDTH_CACHE = new Map();\n"
+            "let hudTextWidthFontStatus = '';\n"
+            "const document = { fonts: { status: 'loaded' }, body: { append() {} },\n"
+            "  createElement() { probeCreates++; return { style: {}, textContent: '', getBoundingClientRect() { return { width: this.textContent.length * 7 }; }, remove() {} }; } };\n"
+            "const getComputedStyle = () => ({ fontFamily: 'sans', fontWeight: '700', paddingLeft: '4px', paddingRight: '4px', borderLeftWidth: '0', borderRightWidth: '0' });\n"
+            + function("app_setup.js", "widestPlayerHudTextCached") + "\n"
+            "const cells = [{textContent: 'JackOfAllTrades', parentElement: {}}, {textContent: 'HolyRoller', parentElement: {}}];\n"
+            "const w1 = widestPlayerHudTextCached(cells, 10), p1 = probeCreates;\n"
+            "const w2 = widestPlayerHudTextCached(cells, 10), p2 = probeCreates;\n"
+            "document.fonts.status = 'loading';\n"
+            "const w3 = widestPlayerHudTextCached(cells, 10), p3 = probeCreates;\n"
+            "console.log(JSON.stringify({afterInitial, afterSteady, afterResize, scansAfterDisconnect, w1, w2, w3, p1, p2, p3}));\n"
+        )
+        out = node(script)
+        self.assertEqual(out["afterInitial"], {"fitCalls": 1, "boxReads": 1, "scanCalls": 1})
+        # Steady turn: 0 additional fits, 0 box reads, 0 selector scans!
+        self.assertEqual(out["afterSteady"], {"fitCalls": 1, "boxReads": 1, "scanCalls": 1})
+        self.assertEqual(out["afterResize"], {"fitCalls": 2, "boxReads": 2, "scanCalls": 2})
+        self.assertEqual(out["scansAfterDisconnect"], 3)
+        self.assertEqual((out["w1"], out["w2"], out["w3"]), (out["w1"], out["w1"], out["w1"]))
+        self.assertEqual((out["p1"], out["p2"], out["p3"]), (2, 2, 4))
+
 
 if __name__ == "__main__":
     unittest.main()

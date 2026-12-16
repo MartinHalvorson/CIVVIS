@@ -19,7 +19,7 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::OnceLock;
 
 const B_REQ_HERMETIC: u8 = 1 << 0;
 const B_REQ_OWLS: u8 = 1 << 1;
@@ -181,8 +181,7 @@ struct BuildableDistrictMeta {
 type ReplacingBuildingEntry = (Name, Option<Name>, Option<&'static str>);
 type CivUnitReplList = Box<[(Name, Name)]>;
 
-struct ProductionRuleTables {
-    rules: Weak<crate::rules::Rules>,
+pub(crate) struct ProductionRuleTables {
     /// True when every tech/civic bit across all meta tables is `< 128`
     /// (`0..126` or `NO_BIT == 127`), enabling branchless single-shift checks.
     all_fit_bits: bool,
@@ -240,7 +239,7 @@ struct ProducibleScratch {
 }
 
 impl ProductionRuleTables {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let names = ProductionNames::get();
         let district_family_of = |dname: Name| -> Name {
             let mut cur = dname;
@@ -617,7 +616,6 @@ impl ProductionRuleTables {
             .into_boxed_slice();
 
         Self {
-            rules: Arc::downgrade(rules),
             all_fit_bits,
             buildable_unit_meta: buildable_unit_meta.into_boxed_slice(),
             unit_by_id,
@@ -655,56 +653,19 @@ impl ProductionRuleTables {
     }
 }
 
-type ProdRuleTableSlot = Option<ProductionRuleTables>;
-
 thread_local! {
-    static PROD_RULE_TABLES: RefCell<[ProdRuleTableSlot; 4]> =
-        const { RefCell::new([None, None, None, None]) };
     static PROD_SCRATCH: RefCell<ProducibleScratch> = RefCell::new(ProducibleScratch::default());
 }
 
 #[inline]
 fn with_production_rule_tables<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(Option<&ProductionRuleTables>) -> R,
 ) -> R {
-    if Arc::strong_count(rules) <= 1 {
-        return f(None);
-    }
-    let ptr = Arc::as_ptr(rules);
-    PROD_RULE_TABLES.with(|cell| {
-        if let Ok(slots) = cell.try_borrow() {
-            if let Some(hit) = slots[0]
-                .as_ref()
-                .filter(|t| std::ptr::eq(t.rules.as_ptr(), ptr))
-            {
-                return f(Some(hit));
-            }
-        }
-        if let Ok(mut slots) = cell.try_borrow_mut() {
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|t| std::ptr::eq(t.rules.as_ptr(), ptr))
-            }) {
-                if idx > 0 {
-                    slots[..=idx].rotate_right(1);
-                }
-            } else {
-                let built = ProductionRuleTables::build(rules);
-                slots.rotate_right(1);
-                slots[0] = Some(built);
-            }
-        }
-        if let Ok(slots) = cell.try_borrow() {
-            if let Some(hit) = slots[0]
-                .as_ref()
-                .filter(|t| std::ptr::eq(t.rules.as_ptr(), ptr))
-            {
-                return f(Some(hit));
-            }
-        }
-        f(None)
-    })
+    let tables = rules
+        .production_rule_tables
+        .get_or_init(|| ProductionRuleTables::build(rules));
+    f(Some(tables))
 }
 
 #[derive(Clone, Copy)]

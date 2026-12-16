@@ -29,8 +29,8 @@
 //! [`super::hint_runs_the_claims::HINT_ATTACK_MEMORY`] turns, and no visible
 //! or remembered hostile presses it (the pressure test
 //! `AdvancedAi::threatened_city` uses). Front cities stay under the hold, so
-//! their idle queues still go to the war target. The Industrial Zone,
-//! Factory, culture, Monument and repair claims stay held everywhere.
+//! their idle queues still go to the war target. An idle rear city can
+//! restore a Campus or Industrial Zone ahead of routine economic work.
 //!
 //! Each claim keeps its own rules, its order and its caps. The only change is
 //! that the claim's city loop skips cities that are not rear, so every city

@@ -1429,6 +1429,9 @@ impl AdvancedAi {
         /// Expropriation require a queued Settler; see
         /// `advanced/settler_card_needs_a_settler.rs`.
         settler_card_needs_a_settler => enable_settler_card_needs_a_settler, disable_settler_card_needs_a_settler;
+        /// Opt-in gene `statue-civic-before-the-match-point`; see
+        /// `advanced/statue_civic_before_the_match_point.rs`.
+        statue_civic_before_the_match_point => enable_statue_civic_before_the_match_point, disable_statue_civic_before_the_match_point;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
