@@ -15,6 +15,205 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
+
+const SLOT_OTHER: u8 = 0;
+const SLOT_MILITARY: u8 = 1;
+const SLOT_ECONOMIC: u8 = 2;
+const SLOT_DIPLOMATIC: u8 = 3;
+
+/// Per-`Rules` lookup tables for `AdvancedAi::strategic_policies`, keyed in a
+/// 4-slot MRU TLS ring by `Weak<Rules>` so alternating live and redacted views
+/// never thrash or rescan all 150+ policies on every turn.
+struct PolicyRulesTable {
+    rules_ptr: usize,
+    rules_weak: Weak<crate::rules::Rules>,
+    /// Indexed by `policy_name.id()`: civic requirements (`None` = always
+    /// unlocked) of successor policies that replace this card.
+    replaced_by: Vec<Vec<Option<Name>>>,
+    /// Non-dark-age policies granting `diplomatic_favor_per_turn > EPSILON`.
+    direct_favor_policies: Box<[(Name, f64)]>,
+    /// Indexed by `policy_name.id()`: `SLOT_*` code.
+    slot_code: Vec<u8>,
+    /// Indexed by `policy_name.id()`: era of the unlocking civic (`0` if none).
+    civic_era: Vec<usize>,
+    /// Indexed by `policy_name.id()`: whether the policy is a Dark Age card.
+    dark_age: Vec<bool>,
+}
+
+impl PolicyRulesTable {
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let mut max_id = 0usize;
+        for (&name, spec) in &rules.policies {
+            max_id = max_id.max(name.id() as usize + 1);
+            for &old in &spec.replaces {
+                max_id = max_id.max(old.id() as usize + 1);
+            }
+        }
+        let mut replaced_by: Vec<Vec<Option<Name>>> = vec![Vec::new(); max_id];
+        let mut direct_favor_policies: Vec<(Name, f64)> = Vec::new();
+        let mut slot_code = vec![SLOT_OTHER; max_id];
+        let mut civic_era = vec![0usize; max_id];
+        let mut dark_age = vec![false; max_id];
+
+        for (&name, spec) in &rules.policies {
+            let id = name.id() as usize;
+            slot_code[id] = match spec.slot.as_str() {
+                "military" => SLOT_MILITARY,
+                "economic" => SLOT_ECONOMIC,
+                "diplomatic" => SLOT_DIPLOMATIC,
+                _ => SLOT_OTHER,
+            };
+            civic_era[id] = spec
+                .civic
+                .as_ref()
+                .and_then(|civic| rules.civics.get(civic))
+                .map_or(0, |civic| civic.era);
+            dark_age[id] = spec.dark_age;
+            for &old in &spec.replaces {
+                let old_id = old.id() as usize;
+                let req = spec.civic;
+                if !replaced_by[old_id].contains(&req) {
+                    replaced_by[old_id].push(req);
+                }
+            }
+            if !spec.dark_age {
+                let favor = spec
+                    .effects
+                    .get("diplomatic_favor_per_turn")
+                    .copied()
+                    .unwrap_or(0.0);
+                if favor.is_finite() && favor > f64::EPSILON {
+                    direct_favor_policies.push((name, favor));
+                }
+            }
+        }
+
+        Self {
+            rules_ptr: Arc::as_ptr(rules) as usize,
+            rules_weak: Arc::downgrade(rules),
+            replaced_by,
+            direct_favor_policies: direct_favor_policies.into_boxed_slice(),
+            slot_code,
+            civic_era,
+            dark_age,
+        }
+    }
+
+    fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
+        thread_local! {
+            static CACHE: RefCell<[Option<PolicyRulesTable>; 4]> =
+                const { RefCell::new([None, None, None, None]) };
+        }
+        let rules_ptr = Arc::as_ptr(rules) as usize;
+        CACHE.with(|cell| {
+            {
+                let mut slots = cell.borrow_mut();
+                if let Some(pos) = slots.iter().position(|slot| {
+                    slot.as_ref().is_some_and(|cached| {
+                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
+                    })
+                }) {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                } else {
+                    slots.rotate_right(1);
+                    slots[0] = Some(Self::build(rules));
+                }
+            }
+            let slots = cell.borrow();
+            f(slots[0].as_ref().expect("policy rules table initialized"))
+        })
+    }
+
+    #[inline]
+    fn is_obsolete(&self, card: Name, civics: &BTreeSet<Name>) -> bool {
+        self.replaced_by
+            .get(card.id() as usize)
+            .is_some_and(|succs| {
+                succs
+                    .iter()
+                    .any(|req| req.is_none_or(|civic| civics.contains(&civic)))
+            })
+    }
+
+    #[inline]
+    fn slot_of(&self, card: Name, rules: &crate::rules::Rules) -> u8 {
+        self.slot_code
+            .get(card.id() as usize)
+            .copied()
+            .unwrap_or_else(|| match rules.policies[card].slot.as_str() {
+                "military" => SLOT_MILITARY,
+                "economic" => SLOT_ECONOMIC,
+                "diplomatic" => SLOT_DIPLOMATIC,
+                _ => SLOT_OTHER,
+            })
+    }
+
+    #[inline]
+    fn era_of(&self, card: Name, rules: &crate::rules::Rules) -> usize {
+        self.civic_era
+            .get(card.id() as usize)
+            .copied()
+            .unwrap_or_else(|| {
+                rules.policies[card]
+                    .civic
+                    .as_ref()
+                    .and_then(|civic| rules.civics.get(civic))
+                    .map_or(0, |civic| civic.era)
+            })
+    }
+
+    #[inline]
+    fn is_dark_age(&self, card: Name, rules: &crate::rules::Rules) -> bool {
+        self.dark_age
+            .get(card.id() as usize)
+            .copied()
+            .unwrap_or_else(|| rules.policies[card].dark_age)
+    }
+}
+
+/// Compact snapshot of the seat's slotted cards prior to `passes` so membership
+/// in the pre-pass `available_policies` set can be tested on demand with
+/// `Game::policy_available` instead of enumerating all 150+ policies into a
+/// `HashSet<Name>` every turn.
+struct HeldPoliciesSnapshot {
+    stack: [Name; 16],
+    len: usize,
+    overflow: Vec<Name>,
+}
+
+impl HeldPoliciesSnapshot {
+    fn capture(policies: &BTreeSet<Name>) -> Self {
+        let mut stack = [crate::name!("god_king"); 16];
+        let mut len = 0usize;
+        let mut overflow = Vec::new();
+        if policies.len() <= stack.len() {
+            for &card in policies {
+                stack[len] = card;
+                len += 1;
+            }
+        } else {
+            overflow.extend(policies.iter().copied());
+        }
+        Self {
+            stack,
+            len,
+            overflow,
+        }
+    }
+
+    #[inline]
+    fn contains(&self, card: Name) -> bool {
+        if self.overflow.is_empty() {
+            self.stack[..self.len].contains(&card)
+        } else {
+            self.overflow.contains(&card)
+        }
+    }
+}
 
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
@@ -60,25 +259,29 @@ impl AdvancedAi {
     /// fails and the old card is restored.
     fn policy_swap_fits(g: &Game, pid: usize, current: &Name, candidate: &str) -> bool {
         let slots = g.gov_slots(pid);
-        let (mut military, mut economic, mut diplomatic, mut wildcard) = (0i64, 0i64, 0i64, 0i64);
-        let mut count = |card: &str| match g.rules.policies[card].slot.as_str() {
-            "military" => military += 1,
-            "economic" => economic += 1,
-            "diplomatic" => diplomatic += 1,
-            _ => wildcard += 1,
-        };
-        for card in g.players[pid]
-            .policies
-            .iter()
-            .filter(|card| *card != current)
-        {
-            count(card);
-        }
-        count(candidate);
-        let overflow = (military - slots.military).max(0)
-            + (economic - slots.economic).max(0)
-            + (diplomatic - slots.diplomatic).max(0);
-        overflow + wildcard <= slots.wildcard
+        let candidate_name = Name::new(candidate);
+        PolicyRulesTable::with_rules(&g.rules, |tbl| {
+            let (mut military, mut economic, mut diplomatic, mut wildcard) =
+                (0i64, 0i64, 0i64, 0i64);
+            let mut count = |card: Name| match tbl.slot_of(card, &g.rules) {
+                SLOT_MILITARY => military += 1,
+                SLOT_ECONOMIC => economic += 1,
+                SLOT_DIPLOMATIC => diplomatic += 1,
+                _ => wildcard += 1,
+            };
+            for &card in g.players[pid]
+                .policies
+                .iter()
+                .filter(|card| *card != current)
+            {
+                count(card);
+            }
+            count(candidate_name);
+            let overflow = (military - slots.military).max(0)
+                + (economic - slots.economic).max(0)
+                + (diplomatic - slots.diplomatic).max(0);
+            overflow + wildcard <= slots.wildcard
+        })
     }
 
     /// Whether a governed city should use the Governor-specific policy card.
@@ -302,28 +505,21 @@ impl AdvancedAi {
         // already slotted predecessor used to survive forever, which is how
         // future governments reached the archive still running Ilkum and
         // Colonization.  Retire those cards before choosing the new portfolio.
-        let obsolete: HashSet<Name> = g
-            .rules
-            .policies
-            .values()
-            .filter(|policy| {
-                policy
-                    .civic
-                    .as_ref()
-                    .is_none_or(|civic| g.players[pid].civics.contains(civic))
-            })
-            .flat_map(|policy| policy.replaces.iter().copied())
-            .collect();
-        let obsolete_active: Vec<Name> = g.players[pid]
-            .policies
-            .iter()
-            .filter(|card| obsolete.contains(&Name::new(card.as_str())))
-            .cloned()
-            .collect();
-        for card in obsolete_active {
-            think!(self.journal(), Policies, Decision, "Retiring {}", plain(&card);
-                   "a successor card has replaced it on the menu");
-            let _ = g.apply(pid, &Action::UnslotPolicy { policy: card });
+        if !g.players[pid].policies.is_empty() {
+            let obsolete_active: Vec<Name> = PolicyRulesTable::with_rules(&g.rules, |tbl| {
+                let player = &g.players[pid];
+                player
+                    .policies
+                    .iter()
+                    .copied()
+                    .filter(|&card| tbl.is_obsolete(card, &player.civics))
+                    .collect()
+            });
+            for card in obsolete_active {
+                think!(self.journal(), Policies, Decision, "Retiring {}", plain(&card);
+                       "a successor card has replaced it on the menu");
+                let _ = g.apply(pid, &Action::UnslotPolicy { policy: card });
+            }
         }
 
         let mut desired: Vec<&str> = match objective {
@@ -496,11 +692,23 @@ impl AdvancedAi {
         }
 
         let city_ids = g.player_city_ids(pid);
-        let unit_ids = g.player_unit_ids(pid);
-        let settlers = unit_ids
-            .iter()
-            .filter(|unit| g.units[unit].kind == "settler")
-            .count();
+        let (settlers, military) = {
+            let by_owner = g.units.by_owner_arc();
+            let settler_name = crate::name!("settler");
+            let mut settlers = 0usize;
+            let mut military = 0usize;
+            if let Some(uids) = by_owner.get(pid) {
+                for &uid in uids {
+                    let kind = g.units[&uid].kind;
+                    if kind == settler_name {
+                        settlers += 1;
+                    } else if g.rules.units[kind].class == "military" {
+                        military += 1;
+                    }
+                }
+            }
+            (settlers, military)
+        };
         let city_goal = self
             .plan
             .as_ref()
@@ -577,21 +785,22 @@ impl AdvancedAi {
                 desired = timed;
             }
         }
-        let at_war = g
-            .at_war
-            .iter()
-            .any(|(first, second)| *first == pid || *second == pid);
-        let military = unit_ids
-            .iter()
-            .filter(|unit| g.rules.units[g.units[unit].kind].class == "military")
-            .count();
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let war_mask = g.war_mask_cached(pid);
+        let at_war = match war_mask {
+            Some(mask) => mask != 0,
+            None => g
+                .at_war
+                .iter()
+                .any(|(first, second)| *first == pid || *second == pid),
+        };
+        let at_major_war = at_war
+            && g.players.iter().any(|player| {
+                player.id != pid
+                    && player.alive
+                    && !player.is_minor
+                    && !player.is_barbarian
+                    && g.is_at_war(pid, player.id)
+            });
         // A zero treasury turns a negative cash flow into an immediate
         // empire-wide Amenity penalty before recovery production can finish a
         // Commercial Hub. The live war governor already knows it must keep
@@ -763,45 +972,47 @@ impl AdvancedAi {
             desired.insert(0, card);
         }
 
-        let elite_active = g.players[pid]
-            .policies
-            .contains(&crate::name!("elite_forces"));
-        let elite_affordable = if elite_active {
-            g.players[pid].gold_per_turn >= 5.0
-        } else {
-            g.players[pid].gold_per_turn >= military as f64 * 2.0 + 5.0
-        };
-        let robber_active = g.players[pid]
-            .policies
-            .contains(&crate::name!("robber_barons"));
-        let robber_pays = city_ids.iter().any(|city| {
-            let city = &g.cities[city];
-            city.buildings.iter().any(|building| {
-                matches!(building.as_str(), "stock_exchange" | "factory")
-                    && !city.pillaged_buildings.contains(building)
-            })
-        });
-        let robber_safe = robber_pays && {
-            let _memo = g.query_memo();
-            city_ids.iter().all(|city| {
-                g.city_amenity_surplus(&g.cities[city]) >= if robber_active { 0 } else { 2 }
-            })
-        };
-        let holy_site_cities = city_ids
-            .iter()
-            .filter(|city| g.city_has_district_family(&g.cities[city], crate::name!("holy_site")))
-            .count();
-
         let mut temporary = Vec::new();
+        let age = &g.players[pid].age;
+        let world_era = g.world_era;
         match objective {
-            GrandStrategy::Science if holy_site_cities * 2 >= city_ids.len().max(1) => {
-                temporary.push("monasticism");
+            GrandStrategy::Science
+                if g.rules
+                    .policies
+                    .get("monasticism")
+                    .is_some_and(|p| p.offered(age, world_era)) =>
+            {
+                let holy_site_cities = city_ids
+                    .iter()
+                    .filter(|city| {
+                        g.city_has_district_family(&g.cities[city], crate::name!("holy_site"))
+                    })
+                    .count();
+                if holy_site_cities * 2 >= city_ids.len().max(1) {
+                    temporary.push("monasticism");
+                }
             }
             GrandStrategy::Religion if g.players[pid].religion.is_some() => {
                 temporary.push("inquisition");
             }
-            GrandStrategy::Conquest if at_war && elite_affordable => {
-                temporary.push("elite_forces");
+            GrandStrategy::Conquest
+                if at_war
+                    && g.rules
+                        .policies
+                        .get("elite_forces")
+                        .is_some_and(|p| p.offered(age, world_era)) =>
+            {
+                let elite_active = g.players[pid]
+                    .policies
+                    .contains(&crate::name!("elite_forces"));
+                let elite_affordable = if elite_active {
+                    g.players[pid].gold_per_turn >= 5.0
+                } else {
+                    g.players[pid].gold_per_turn >= military as f64 * 2.0 + 5.0
+                };
+                if elite_affordable {
+                    temporary.push("elite_forces");
+                }
             }
             _ => {}
         }
@@ -816,16 +1027,37 @@ impl AdvancedAi {
         {
             temporary.push("isolationism");
         }
-        if robber_safe
-            && matches!(
-                objective,
-                GrandStrategy::Science
-                    | GrandStrategy::Culture
-                    | GrandStrategy::Expansion
-                    | GrandStrategy::Recovery
-            )
+        if matches!(
+            objective,
+            GrandStrategy::Science
+                | GrandStrategy::Culture
+                | GrandStrategy::Expansion
+                | GrandStrategy::Recovery
+        ) && g
+            .rules
+            .policies
+            .get("robber_barons")
+            .is_some_and(|p| p.offered(age, world_era))
         {
-            temporary.push("robber_barons");
+            let robber_active = g.players[pid]
+                .policies
+                .contains(&crate::name!("robber_barons"));
+            let robber_pays = city_ids.iter().any(|city| {
+                let city = &g.cities[city];
+                city.buildings.iter().any(|building| {
+                    matches!(building.as_str(), "stock_exchange" | "factory")
+                        && !city.pillaged_buildings.contains(building)
+                })
+            });
+            let robber_safe = robber_pays && {
+                let _memo = g.query_memo();
+                city_ids.iter().all(|city| {
+                    g.city_amenity_surplus(&g.cities[city]) >= if robber_active { 0 } else { 2 }
+                })
+            };
+            if robber_safe {
+                temporary.push("robber_barons");
+            }
         }
         // ★★★★★ CITIES BLEEDING LOYALTY HAD ONE LEVER AND NO POLICY RESPONSE.
         //
@@ -913,28 +1145,27 @@ impl AdvancedAi {
         // bargains such as Disinformation Campaign out: their Broadcast Center
         // rate comes with an empire-wide Science/Culture cost and is not a
         // free contest score.
-        let mut nobel_peace_direct_favor_cards: Vec<(&str, f64)> = g
-            .rules
-            .policies
-            .iter()
-            .filter(|(_, policy)| !policy.dark_age)
-            .filter_map(|(name, policy)| {
-                let favor_per_turn = policy
-                    .effects
-                    .get("diplomatic_favor_per_turn")
-                    .copied()
-                    .unwrap_or(0.0);
-                (self.nobel_peace_favor_score_value(g, pid, favor_per_turn, 0.0) > f64::EPSILON)
-                    .then_some((name.as_str(), favor_per_turn))
-            })
-            .collect();
-        nobel_peace_direct_favor_cards.sort_by_shared(|left, right| {
-            right.1.total_cmp(&left.1).then_with(|| left.0.cmp(right.0))
-        });
-        let nobel_peace_direct_favor_cards: Vec<&str> = nobel_peace_direct_favor_cards
-            .into_iter()
-            .map(|(card, _)| card)
-            .collect();
+        let nobel_peace_direct_favor_cards: Vec<&str> = if g
+            .host_competition(pid, "EMERGENCY_NOBEL_PRIZE_PEACE")
+            .is_some()
+        {
+            let mut scored: Vec<(&str, f64)> = PolicyRulesTable::with_rules(&g.rules, |tbl| {
+                tbl.direct_favor_policies
+                    .iter()
+                    .filter_map(|&(name, favor_per_turn)| {
+                        (self.nobel_peace_favor_score_value(g, pid, favor_per_turn, 0.0)
+                            > f64::EPSILON)
+                            .then_some((name.as_str(), favor_per_turn))
+                    })
+                    .collect()
+            });
+            scored.sort_by_shared(|left, right| {
+                right.1.total_cmp(&left.1).then_with(|| left.0.cmp(right.0))
+            });
+            scored.into_iter().map(|(card, _)| card).collect()
+        } else {
+            Vec::new()
+        };
         if !nobel_peace_direct_favor_cards.is_empty() {
             // Diplomacy already names Diplomatic Capital in its static deck;
             // remove that ordinary occurrence before putting its live contest
@@ -1158,8 +1389,9 @@ impl AdvancedAi {
         let army_pay = self.army_pay(g, pid, &desired, protect_wartime_income);
         let mut army_paid_kept: BTreeMap<Name, String> = BTreeMap::new();
         if let Some(pay) = &army_pay {
-            let slottable: HashSet<Name> = g.available_policies(pid).into_iter().collect();
-            let back = pay.restores(&g.players[pid].policies, |card| slottable.contains(card));
+            let back = pay.restores(&g.players[pid].policies, |card| {
+                g.policy_available(pid, *card)
+            });
             for (card, projected) in back.into_iter().rev() {
                 desired.retain(|wanted| *wanted != card.as_str());
                 desired.insert(0, card.as_str());
@@ -1170,16 +1402,18 @@ impl AdvancedAi {
         // If circumstances changed, remove a downside-bearing Dark Age card
         // immediately. Isolationism must not coexist with a live Settler.
 
-        let unsafe_dark_cards: Vec<Name> = g.players[pid]
-            .policies
-            .iter()
-            .filter(|card| {
-                (g.rules.policies[card].dark_age
-                    || (self.victory_planning && card.as_str() == "music_censorship"))
-                    && !desired_set.contains(card.as_str())
-            })
-            .cloned()
-            .collect();
+        let unsafe_dark_cards: Vec<Name> = PolicyRulesTable::with_rules(&g.rules, |tbl| {
+            g.players[pid]
+                .policies
+                .iter()
+                .filter(|&&card| {
+                    (tbl.is_dark_age(card, &g.rules)
+                        || (self.victory_planning && card.as_str() == "music_censorship"))
+                        && !desired_set.contains(card.as_str())
+                })
+                .copied()
+                .collect()
+        });
         // `flower-power-in-the-dark`: one line when the seat lets the card go,
         // whether this pass unslots it or the base deck already has.
         let flower_power_dropped = match &flower_power {
@@ -1209,14 +1443,18 @@ impl AdvancedAi {
         // The base deck already prices Republican Legacy against competing
         // yields. Give it one more chance after the strategic priorities, only
         // in a free wildcard or in place of a strictly narrower benefit.
-        let available: HashSet<Name> = g.available_policies(pid).into_iter().collect();
+        // Snapshot the cards already held before `passes` so membership in the
+        // pre-pass `available_policies` set is answered on demand by
+        // `Game::policy_available` without scanning all 150+ policies.
+        let held_before_passes = HeldPoliciesSnapshot::capture(&g.players[pid].policies);
         let legacy = crate::name!("gov_classical_republic");
         let earns_legacy = || {
             city_ids
                 .iter()
                 .any(|cid| g.city_earns_republican_legacy(&g.cities[cid]))
         };
-        if available.contains(&legacy) && earns_legacy() {
+        if !held_before_passes.contains(legacy) && g.policy_available(pid, legacy) && earns_legacy()
+        {
             desired.push(legacy.as_str());
         }
 
@@ -1269,9 +1507,9 @@ impl AdvancedAi {
             }
             // Recheck a displaced legacy before unslotting any donor. The
             // host may no longer offer it even though we started with it.
-            if !available.contains(&policy)
-                && (policy != legacy || !g.available_policies(pid).contains(&legacy))
-            {
+            let was_available =
+                !held_before_passes.contains(policy) && g.policy_available(pid, policy);
+            if !was_available && (policy != legacy || !g.policy_available(pid, legacy)) {
                 continue;
             }
             if g.apply(pid, &Action::SlotPolicy { policy }).is_ok() {
@@ -1296,7 +1534,8 @@ impl AdvancedAi {
                 continue;
             }
 
-            let slot = g.rules.policies[card].slot.clone();
+            let slot_code =
+                PolicyRulesTable::with_rules(&g.rules, |tbl| tbl.slot_of(policy, &g.rules));
             let mut replaceable: Vec<Name> = g.players[pid]
                 .policies
                 .iter()
@@ -1611,21 +1850,17 @@ impl AdvancedAi {
                     false
                 });
             }
-            replaceable.sort_by_shared(|first, second| {
-                let key = |current: &str| {
-                    let policy = &g.rules.policies[current];
-                    let era = policy
-                        .civic
-                        .as_ref()
-                        .and_then(|civic| g.rules.civics.get(civic))
-                        .map_or(0, |civic| civic.era);
-                    (
-                        usize::from(policy.slot != slot),
-                        usize::from(!unproductive_economic_cards.contains(current)),
-                        era,
-                    )
-                };
-                key(first).cmp(&key(second)).then(first.cmp(second))
+            PolicyRulesTable::with_rules(&g.rules, |tbl| {
+                replaceable.sort_by_shared(|first, second| {
+                    let key = |current: &Name| {
+                        (
+                            usize::from(tbl.slot_of(*current, &g.rules) != slot_code),
+                            usize::from(!unproductive_economic_cards.contains(current.as_str())),
+                            tbl.era_of(*current, &g.rules),
+                        )
+                    };
+                    key(first).cmp(&key(second)).then(first.cmp(second))
+                });
             });
             if (medina_quarter.is_some() && card == "medina_quarter")
                 || flower_power_card == Some(card)
@@ -1701,7 +1936,12 @@ impl AdvancedAi {
         // card short. With multiple vacancies the base assignment still has
         // work to do. Filling those one at a time would change the deck on
         // every repeated strategic pass over an unchanged board.
-        if defer_rationalism && available.contains(&crate::name!("rationalism")) {
+        let rationalism_name = crate::name!("rationalism");
+        if defer_rationalism
+            && !held_before_passes.contains(rationalism_name)
+            && !g.players[pid].policies.contains(&rationalism_name)
+            && g.policy_available(pid, rationalism_name)
+        {
             let slots = g.gov_slots(pid);
             let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
             if g.players[pid].policies.len() as i64 + 1 == capacity {
@@ -1710,9 +1950,10 @@ impl AdvancedAi {
                     .chain(["rationalism"])
                 {
                     let policy = Name::new(candidate);
-                    if available.contains(&policy)
-                        && g.rules.policies[policy].slot == "economic"
+                    if !held_before_passes.contains(policy)
                         && !g.players[pid].policies.contains(&policy)
+                        && g.policy_available(pid, policy)
+                        && g.rules.policies[policy].slot == "economic"
                         && g.apply(pid, &Action::SlotPolicy { policy }).is_ok()
                     {
                         think!(self.journal(), Policies, Decision,
