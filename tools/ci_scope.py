@@ -16,6 +16,7 @@ The workflow consumes the one-line output through ``GITHUB_OUTPUT``:
 from __future__ import annotations
 
 import argparse
+import posixpath
 import re
 import sys
 from collections.abc import Iterable
@@ -42,8 +43,54 @@ FAST_PREFIXES = ("docs/", "tools/")
 EXPERIMENT_WORKFLOW = re.compile(r"\.github/workflows/exp-[a-z0-9]+(?:-[a-z0-9]+)*\.yml")
 
 
+# ★ FAST BY ITS FOLDER, AND READ BY RUST ALL THE SAME. The two prefixes above
+# say "documentation and tooling cannot change the Rust artifact", and for
+# these files that is not so: a Rust source takes each of them in whole
+# (`include_str!`) or opens it by name. Three are in the engine itself
+# (`tools/civ6_control/vocab.json` is the vocabulary `src/mirror.rs` is built
+# with, `docs/gene_ledger.json` and `GENE_HEURISTIC_RANKING.md` are compiled
+# into the library); the rest are held to something by a Rust test. A pull
+# request that changed only one of them skipped the Rust suite, so nothing
+# built the engine with it and no test that reads it ran before the merge:
+# the first to say so would have been `main`, where every pull request is
+# then tested against a tree that fails. Of the 400 pull requests merged from
+# 2026-12-14 to 12-16, thirty took the fast lane, and six of those changed
+# `CivvisControlAgent.lua`, which a test of `civvis_orders` reads.
+#
+# Spelled out, like everything else here: the job that asks has the list of
+# changed paths and not the tree. `tools/test_ci_scope.py` reads every Rust
+# source for the fast-lane files it names and fails unless this is exactly
+# that list, so a new `include_str!` of a document adds its line in the same
+# pull request, and a file nothing reads any more loses it.
+READ_BY_RUST = frozenset((
+    "GENE_HEURISTIC_RANKING.md",
+    "docs/AI_GUIDE.md",
+    "docs/ASSAULT_FORECAST.md",
+    "docs/HOST_ENEMY_MODEL.md",
+    "docs/SIMULATOR_PERFORMANCE.md",
+    "docs/SIM_DEBUGGER.md",
+    "docs/SPECTATOR_DEPLOY.md",
+    "docs/civ6_ladder.json",
+    "docs/core_state_classes.json",
+    "docs/eval/2026-08-18-we-screen-against-a-religion-game-and-lose-a-diplomacy-game.md",
+    "docs/eval/2026-11-05-same-turn-wall-handoff.native.json",
+    "docs/gene_ledger.json",
+    "tools/civ6_control/mod/CivvisControlAgent.lua",
+    "tools/civ6_control/vocab.json",
+    "tools/civ6_unit_flag_plates.py",
+    "tools/civ6_unit_glyphs.py",
+    "tools/fixtures/native_repair_postconditions.json",
+))
+
+
 def is_fast_path(path: str) -> bool:
-    """Whether ``path`` is eligible to omit Rust compilation.
+    """Whether ``path`` is eligible to omit Rust compilation: fast by its
+    folder, and not a file Rust reads."""
+    return fast_by_its_folder(path) and posixpath.normpath(path.replace("\\", "/")) not in READ_BY_RUST
+
+
+def fast_by_its_folder(path: str) -> bool:
+    """Whether ``path`` is where documentation and tooling are kept.
 
     Git itself produces normalized relative paths, but reject malformed input
     here as well: this classifier protects a merge gate and must never turn an
@@ -56,6 +103,7 @@ def is_fast_path(path: str) -> bool:
         or normalized.startswith("../")
         or "/../" in normalized
         or normalized.endswith("/..")
+        or "\0" in normalized  # two paths read as one: a NUL-delimited list read as lines
     ):
         return False
     if normalized.startswith(FAST_PREFIXES):

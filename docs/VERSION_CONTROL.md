@@ -766,6 +766,17 @@ has just moved (28 of 150 runs on 2026-12-13), and comparing with it counted
 what other pull requests had merged as this one's: a cost or a saving that
 was somebody else's, and the whole Rust suite for a change to documentation.
 
+A pull request that changes only `docs/`, `tools/` and top-level Markdown
+does not start the Rust suite (`tools/ci_scope.py`), with one exception: a
+file there that Rust reads. Seventeen do. The engine is built with
+`tools/civ6_control/vocab.json` and `docs/gene_ledger.json` (`include_str!`),
+and Rust tests hold `tools/civ6_control/mod/CivvisControlAgent.lua` and some
+documents to things. A change to one of those runs the whole suite, as a
+change to `src/` does. The list is `READ_BY_RUST` in that script, and
+`tools/test_ci_scope.py` fails unless it is exactly what the Rust sources
+name, so an `include_str!` of a new document adds its line in the same pull
+request: the test prints the line.
+
 `published-build` hands the tests in `beta/` the list of paths a pull request
 changes (`CIVVIS_CHANGED_PATHS`). A test that plays one self-contained page
 through in a browser may ask `beta/changed_paths.py` whether the pull request
