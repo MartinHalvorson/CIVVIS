@@ -1584,6 +1584,12 @@ impl AdvancedAi {
                 {
                     self.culture_civic_goal(g, pid)
                 }
+                // `statue-civic-skips-the-tier-two-wait`: an assigned
+                // Diplomatic seat's Civil Engineering, the Statue of
+                // Liberty's civic, ahead of the decisive window's unit
+                // civics. See `advanced/statue_civic_skips_the_tier_two_wait.rs`.
+                // No-op with the gene off.
+                _ if let Some(goal) = self.statue_civic_outranks_the_window(g, pid) => Some(goal),
                 _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(|goal| {
                     if tagma_waits_for_theology && goal == "divine_right" {
                         "theology"

@@ -8071,6 +8071,12 @@ pub const GENES: &[Gene] = &[
     // itself waits for 16 points. See
     // `advanced/statue_claims_run_behind_the_front.rs`.
     Gene { tag: "statue-claims-run-behind-the-front", field: "statue_claims_run_behind_the_front", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claims_run_behind_the_front, disable: AdvancedAi::disable_statue_claims_run_behind_the_front },
+    // Calibrated Deity proxy 2026-12-16 (Diplomatic lane, today's live
+    // genome, 60 games): Civil Engineering came at a median t131 in wins and
+    // t153 in losses. The Statue's civic goal waited for a tier-two
+    // government civic and ranked below the decisive window's Corps civic.
+    // See `advanced/statue_civic_skips_the_tier_two_wait.rs`.
+    Gene { tag: "statue-civic-skips-the-tier-two-wait", field: "statue_civic_skips_the_tier_two_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_skips_the_tier_two_wait, disable: AdvancedAi::disable_statue_civic_skips_the_tier_two_wait },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

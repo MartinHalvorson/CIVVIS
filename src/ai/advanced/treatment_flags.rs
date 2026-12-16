@@ -1438,6 +1438,9 @@ impl AdvancedAi {
         /// Opt-in gene `statue-claims-run-behind-the-front`; see
         /// `advanced/statue_claims_run_behind_the_front.rs`.
         statue_claims_run_behind_the_front => enable_statue_claims_run_behind_the_front, disable_statue_claims_run_behind_the_front;
+        /// Opt-in gene `statue-civic-skips-the-tier-two-wait`; see
+        /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
+        statue_civic_skips_the_tier_two_wait => enable_statue_civic_skips_the_tier_two_wait, disable_statue_civic_skips_the_tier_two_wait;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

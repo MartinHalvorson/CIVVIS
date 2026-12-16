@@ -12411,6 +12411,12 @@ pub struct AdvancedAi {
     /// still claimed in the rear cities. See
     /// `advanced/statue_claims_run_behind_the_front.rs`. Off by default.
     statue_claims_run_behind_the_front: bool,
+    /// `statue-civic-skips-the-tier-two-wait`: an assigned Diplomatic seat
+    /// names Civil Engineering once the Statue of Liberty's Harbor is there,
+    /// without a tier-two government civic first and ahead of the decisive
+    /// window's civic. See `advanced/statue_civic_skips_the_tier_two_wait.rs`.
+    /// Off by default.
+    statue_civic_skips_the_tier_two_wait: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13746,6 +13752,9 @@ mod statue_civic_before_the_spy_civics;
 /// `statue-claims-run-behind-the-front`; see
 /// `advanced/statue_claims_run_behind_the_front.rs`.
 mod statue_claims_run_behind_the_front;
+/// `statue-civic-skips-the-tier-two-wait`; see
+/// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
+mod statue_civic_skips_the_tier_two_wait;
 
 #[cfg(test)]
 mod artifact_activation_tests;

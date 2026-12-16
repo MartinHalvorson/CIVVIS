@@ -695,3 +695,110 @@ fn the_statues_harbor_is_claimed_behind_the_front_under_the_war_hold() {
     assert!(!ai.statue_runs_behind_the_front(&diplo_off));
     assert!(!seat(VictoryTarget::Diplomacy, true).statue_runs_behind_the_front(&game));
 }
+
+/// `statue-civic-skips-the-tier-two-wait`: with the Statue's Harbor queued,
+/// a Diplomatic seat names Civil Engineering without a tier-two government
+/// civic, and the goal is the one that goes ahead of the decisive window.
+/// Off, the goal waits for the tier-two civic as before.
+#[test]
+fn a_diplomatic_seat_reaches_civil_engineering_without_a_tier_two_civic() {
+    let (mut game, _) = coastal_empire();
+    let ai = seat(VictoryTarget::Diplomacy, true);
+    claim(&ai, &mut game);
+    assert!(
+        ["divine_right", "exploration", "reformed_church"]
+            .iter()
+            .all(|civic| !game.players[0].civics.contains(&Name::new(civic))),
+        "fixture: no tier-two civic in hand"
+    );
+
+    let mut first = ai.clone();
+    first.enable_diplo_seat_statue_civic_first();
+    assert_eq!(
+        first.diplo_statue_civic_goal(&game, 0),
+        None,
+        "off, the goal waits for a tier-two civic"
+    );
+    assert_eq!(
+        first.statue_civic_outranks_the_window(&game, 0),
+        None,
+        "off"
+    );
+
+    let mut skips = ai.clone();
+    skips.enable_statue_civic_skips_the_tier_two_wait();
+    assert_eq!(
+        skips.diplo_statue_civic_goal(&game, 0),
+        Some("civil_engineering"),
+        "on, the Harbor is enough"
+    );
+    assert_eq!(
+        skips.statue_civic_outranks_the_window(&game, 0),
+        Some("civil_engineering"),
+        "and it goes ahead of the decisive window"
+    );
+    let mut both = first.clone();
+    both.enable_statue_civic_skips_the_tier_two_wait();
+    assert_eq!(
+        both.statue_civic_outranks_the_window(&game, 0),
+        Some("civil_engineering")
+    );
+
+    // The rest of the goal still holds.
+    let mut adopted = game.clone();
+    adopted.players[0]
+        .civics
+        .insert(crate::name!("civil_engineering"));
+    assert_eq!(
+        skips.statue_civic_outranks_the_window(&adopted, 0),
+        None,
+        "adopted"
+    );
+    let (bare, _) = coastal_empire();
+    assert_eq!(
+        skips.statue_civic_outranks_the_window(&bare, 0),
+        None,
+        "no Harbor stands or is queued"
+    );
+    let mut built = game.clone();
+    let city = built.player_city_ids(0)[0];
+    let pos = built.cities[&city].pos;
+    built
+        .cities
+        .get_mut(&city)
+        .unwrap()
+        .wonders
+        .insert(crate::name!("statue_of_liberty"), pos);
+    assert_eq!(
+        skips.statue_civic_outranks_the_window(&built, 0),
+        None,
+        "built"
+    );
+    let mut lost = skips.clone();
+    lost.lane_lost = true;
+    assert_eq!(lost.diplo_statue_civic_goal(&game, 0), None, "a lost lane");
+    assert_eq!(lost.statue_civic_outranks_the_window(&game, 0), None);
+    let mut off_diplo = game.clone();
+    off_diplo.victory_conditions.diplomatic = false;
+    assert_eq!(
+        skips.statue_civic_outranks_the_window(&off_diplo, 0),
+        None,
+        "Diplomatic Victory off"
+    );
+
+    // Only a Diplomatic seat: a Science seat with the Statue's Harbor still
+    // waits for its tier-two civic under the racer branch.
+    let mut science = seat(VictoryTarget::Science, true);
+    science.enable_statue_civic_skips_the_tier_two_wait();
+    science.enable_racer_seat_statue_civic_first();
+    assert_eq!(
+        science.statue_civic_outranks_the_window(&game, 0),
+        None,
+        "a Science seat"
+    );
+    assert_eq!(
+        science.diplo_statue_civic_goal(&game, 0),
+        None,
+        "no tier-two civic"
+    );
+}

@@ -155,7 +155,10 @@ impl AdvancedAi {
         if !g.victory_conditions.diplomatic {
             return None;
         }
-        let diplomacy = (self.diplo_seat_statue_civic_first || self.statue_civic_beside_the_harbor)
+        // `statue-civic-skips-the-tier-two-wait` carries this branch with it.
+        let diplomacy = (self.diplo_seat_statue_civic_first
+            || self.statue_civic_beside_the_harbor
+            || self.statue_civic_skips_the_tier_two_wait)
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
         // `diplo-seat-statue-harbor-2` carries this branch with it.
@@ -172,7 +175,11 @@ impl AdvancedAi {
         let tier_two = ["divine_right", "exploration", "reformed_church"]
             .iter()
             .any(|civic| player.civics.contains(&Name::new(civic)));
-        if !tier_two || !Self::statue_still_open(g) {
+        // `statue-civic-skips-the-tier-two-wait`: a Diplomatic seat does not
+        // wait for a tier-two government civic. See
+        // `advanced/statue_civic_skips_the_tier_two_wait.rs`.
+        let skips = diplomacy && self.statue_civic_skips_the_wait(g);
+        if !(tier_two || skips) || !Self::statue_still_open(g) {
             return None;
         }
         let ours = g.player_city_ids(pid);
