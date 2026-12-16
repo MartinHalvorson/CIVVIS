@@ -341,6 +341,26 @@ impl Game {
                             } else {
                                 false
                             };
+                            let new_hp = (u.hp + heal).min(100);
+                            let mut new_fortify = if land_military && (u.fortified || !acted) {
+                                (u.fortify_turns + 1).min(2)
+                            } else if acted {
+                                0
+                            } else {
+                                u.fortify_turns
+                            };
+                            new_fortify = new_fortify.max(improvement_fortification);
+                            if u.moves_left.to_bits() == moves.to_bits()
+                                && u.attacks_left == attacks
+                                && !u.moved
+                                && !u.zoc_stopped
+                                && u.started_turn_in_zoc == started_in_zoc
+                                && u.hp == new_hp
+                                && u.fortify_turns == new_fortify
+                                && !u.acted
+                            {
+                                continue;
+                            }
                             updates.push(UnitResetUpdate {
                                 uid,
                                 moves,
@@ -757,18 +777,34 @@ impl Game {
                 memo.invalidate();
             }
         }
-        let city = self.cities.get_mut(&cid).unwrap();
-        city.struck = false;
-        city.extra_strikes_used = 0;
-        city.encampment_struck = false;
-        city.encampment_extra_strikes_used = 0;
-        for state in &mut city.defending_districts {
-            state.struck = false;
-            state.extra_strikes_used = 0;
-        }
-        let pop = city.pop;
+        let needs_strike_reset = {
+            let city = &self.cities[&cid];
+            city.struck
+                || city.extra_strikes_used != 0
+                || city.encampment_struck
+                || city.encampment_extra_strikes_used != 0
+                || city
+                    .defending_districts
+                    .iter()
+                    .any(|s| s.struck || s.extra_strikes_used != 0)
+        };
+        let pop = if needs_strike_reset {
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.struck = false;
+            city.extra_strikes_used = 0;
+            city.encampment_struck = false;
+            city.encampment_extra_strikes_used = 0;
+            for state in &mut city.defending_districts {
+                state.struck = false;
+                state.extra_strikes_used = 0;
+            }
+            city.pop
+        } else {
+            self.cities[&cid].pop
+        };
+        let city_ref = &self.cities[&cid];
         let pay_settler_first = pop >= 2
-            && matches!(city.queue.first(), Some(Item::Unit { unit }) if unit == "settler")
+            && matches!(city_ref.queue.first(), Some(Item::Unit { unit }) if unit == "settler")
             && self.settler_consumes_population(pid, cid);
         let (ys, surplus) = if let Some(saved) = city_memo.as_deref_mut() {
             let reused = saved.valid;
@@ -918,13 +954,22 @@ impl Game {
             self.bank_city_food(cid, surplus);
         }
         if self.annexes_tiles_with_own_yields(pid)
-            && !self.congress_effect_active("border_control_treaty", "B", &pid.to_string())
+            && (self.active_congress_effects.is_empty()
+                || !self.congress_effect_active("border_control_treaty", "B", &pid.to_string()))
         {
             let owned = self.cities[&cid].owned_tiles.len() as i32;
-            let border_mult = 1.0
-                + (self.pantheon_effect(pid, crate::name!("border_growth_pct"))
-                    + self.governor_effect(pid, cid, crate::name!("border_growth_pct")))
-                    / 100.0;
+            let player = &self.players[pid];
+            let pantheon_border = if player.pantheon.is_some() {
+                self.pantheon_effect(pid, crate::name!("border_growth_pct"))
+            } else {
+                0.0
+            };
+            let gov_border = if !player.governor_roster.is_empty() {
+                self.governor_effect(pid, cid, crate::name!("border_growth_pct"))
+            } else {
+                0.0
+            };
+            let border_mult = 1.0 + (pantheon_border + gov_border) / 100.0;
             let city = self.cities.get_mut(&cid).unwrap();
             // Borders grow on the city's Culture, and the next plot costs the
             // shipped curve: 10 + 6 * plots^1.3.
@@ -949,23 +994,37 @@ impl Game {
                 memo.invalidate();
             }
         }
-        let besieged = self.city_under_siege(cid);
-        let encampment =
-            self.city_district_family_position(&self.cities[&cid], crate::name!("encampment"));
-        let encampment_besieged =
-            encampment.is_some_and(|position| self.district_under_siege(pid, position));
-        let city = self.cities.get_mut(&cid).unwrap();
-        if !besieged {
-            city.hp = (city.hp + 20).min(200); // Civ 6 heal rate
+        let (need_city_heal, need_encampment_heal, need_fort_heal) = {
+            let city = &self.cities[&cid];
+            (
+                city.hp < 200,
+                !city.encampment_pillaged && city.encampment_hp < 100,
+                city.defending_districts
+                    .iter()
+                    .any(|s| !s.pillaged && s.hp < 100),
+            )
+        };
+        let heal_city = need_city_heal && !self.city_under_siege(cid);
+        let heal_encampment = need_encampment_heal
+            && self
+                .city_district_family_position(&self.cities[&cid], crate::name!("encampment"))
+                .is_some_and(|position| !self.district_under_siege(pid, position));
+        if heal_city || heal_encampment {
+            let city = self.cities.get_mut(&cid).unwrap();
+            if heal_city {
+                city.hp = (city.hp + 20).min(200); // Civ 6 heal rate
+            }
+            if heal_encampment {
+                city.encampment_hp = (city.encampment_hp + 20).min(100);
+            }
         }
-        if encampment.is_some() && !city.encampment_pillaged && !encampment_besieged {
-            city.encampment_hp = (city.encampment_hp + 20).min(100);
-        }
-        let other_forts: Vec<_> = self.cities[&cid].defending_districts.clone();
-        for mut state in other_forts {
-            if !state.pillaged && !self.district_under_siege(pid, state.pos) {
-                state.hp = (state.hp + 20).min(100);
-                self.set_defending_district_state(cid, state);
+        if need_fort_heal {
+            let other_forts: Vec<_> = self.cities[&cid].defending_districts.clone();
+            for mut state in other_forts {
+                if !state.pillaged && state.hp < 100 && !self.district_under_siege(pid, state.pos) {
+                    state.hp = (state.hp + 20).min(100);
+                    self.set_defending_district_state(cid, state);
+                }
             }
         }
         let city_upkeep = self.city_infrastructure_gold_maintenance(&self.cities[&cid]);

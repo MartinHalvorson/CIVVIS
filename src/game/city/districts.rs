@@ -24,25 +24,45 @@ use std::cell::RefCell;
 use std::sync::{Arc, OnceLock, Weak};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct DistrictYieldBoardKey {
+struct DistrictYieldSlotKey {
     rules_ptr: usize,
     slot_ptr: usize,
     topology: crate::world::Topology,
     has_sphere: bool,
     cities_loc_stamp: u64,
     cities_len: usize,
+    dname: Name,
+    index: usize,
+    owner_sig: u64,
 }
 
-struct DistrictYieldBoardSlot {
-    key: DistrictYieldBoardKey,
+struct DistrictYieldSlot {
+    key: DistrictYieldSlotKey,
     rules_weak: Weak<crate::rules::Rules>,
     tiles_state_id: u64,
-    entries: crate::fast_map::FastMap<(Name, usize, u64), Yields>,
+    yields: Yields,
+}
+
+struct DistrictYieldSet {
+    ways: [Option<DistrictYieldSlot>; 2],
+    mru: u8,
+}
+
+impl DistrictYieldSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+#[inline]
+fn district_yield_set_index(index: usize, dname: Name) -> usize {
+    (index.wrapping_mul(0x9E37_79B9) ^ (dname.id() as usize).wrapping_mul(0x517C_C1B7)) & 255
 }
 
 thread_local! {
-    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<[Option<DistrictYieldBoardSlot>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
+    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<[DistrictYieldSet; 256]> =
+        const { RefCell::new([DistrictYieldSet::EMPTY; 256]) };
 }
 
 #[inline]
@@ -905,21 +925,32 @@ impl Game {
     }
 
     #[inline]
-    fn district_yield_board_key(&self) -> DistrictYieldBoardKey {
-        DistrictYieldBoardKey {
-            rules_ptr: Arc::as_ptr(&self.rules) as usize,
-            slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,
-            topology: self.map.topology,
-            has_sphere: self.map.sphere().is_some(),
-            cities_loc_stamp: self.cities.location_stamp(),
-            cities_len: self.cities.len(),
+    fn district_tile_is_coast_or_lake(&self, index: usize, tiles: &[crate::world::Tile]) -> bool {
+        let names = AdjacencyNames::get();
+        let center_t = tiles[index].terrain;
+        if center_t == names.coast || center_t == names.lake {
+            return true;
         }
+        let fallback_nbrs;
+        let nbrs = match self.map.cached_neighbor_indices() {
+            Some(adj) => adj[index].as_slice(),
+            None => {
+                fallback_nbrs = self.map.neighbor_indices(index);
+                fallback_nbrs.as_slice()
+            }
+        };
+        nbrs.iter().any(|&ni| {
+            let t = tiles[ni as usize].terrain;
+            t == names.coast || t == names.lake
+        })
     }
 
     fn district_yield_owner_sig(
         &self,
         dname: Name,
         dpos: Pos,
+        index: usize,
+        tiles: &[crate::world::Tile],
         owner_city: Option<&City>,
         cache: &CachedDistrictAdj,
     ) -> u64 {
@@ -933,7 +964,9 @@ impl Game {
         let family = cache.family(dname);
         let info = cache.info(dname);
         let gaul = player.civ == "Gaul";
+        // Nan Madol only grants +2 Culture to districts on or adjacent to coast/lake.
         let nan_madol = self.player_can_have_cs_bonus(pid)
+            && self.district_tile_is_coast_or_lake(index, tiles)
             && self.grants_city_state_unique_bonus(pid, "Nan Madol");
         let foreign_gold_on = info.is_some_and(|i| i.foreign_continent_gold != 0.0)
             && self.on_foreign_continent(pid, dpos);
@@ -1052,72 +1085,84 @@ impl Game {
             && !self.query_memo.policy_reads_on.get()
             && owner_city.is_none_or(|c| self.players[c.owner].attached_modifiers.is_empty());
         if can_cache {
-            let board_key = self.district_yield_board_key();
-            let owner_sig = with_district_adj_cache(&self.rules, |cache| {
-                self.district_yield_owner_sig(
-                    dname,
-                    dpos,
-                    owner_city,
-                    cache.expect("shared Arc<Rules> caches district adj"),
+            let (early_yields, owner_sig) = with_district_adj_cache(&self.rules, |cache| {
+                let c = cache.expect("shared Arc<Rules> caches district adj");
+                if owner_city.is_none() {
+                    if let Some(info) = c.info(dname) {
+                        if !info.has_adjacency {
+                            return (Some(info.yields), 0);
+                        }
+                    }
+                }
+                (
+                    None,
+                    self.district_yield_owner_sig(dname, dpos, index, tiles, owner_city, c),
                 )
             });
-            let entry_key = (dname, index, owner_sig);
+            if let Some(ys) = early_yields {
+                return ys;
+            }
+            let slot_key = DistrictYieldSlotKey {
+                rules_ptr: Arc::as_ptr(&self.rules) as usize,
+                slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,
+                topology: self.map.topology,
+                has_sphere: self.map.sphere().is_some(),
+                cities_loc_stamp: self.cities.location_stamp(),
+                cities_len: self.cities.len(),
+                dname,
+                index,
+                owner_sig,
+            };
+            let set_idx = district_yield_set_index(index, dname);
             let cached = DISTRICT_YIELDS_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let pos = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|s| s.key == board_key && s.rules_weak.strong_count() > 0)
-                })?;
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
-                }
-                let slot = slots[0].as_mut().unwrap();
-                if slot.tiles_state_id != cur_state_id {
-                    let mut kept_incremental = false;
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot_opt) in set.ways.iter_mut().enumerate() {
+                    let Some(slot) = slot_opt.as_mut() else {
+                        continue;
+                    };
+                    if slot.key != slot_key || slot.rules_weak.strong_count() == 0 {
+                        continue;
+                    }
+                    if slot.tiles_state_id == cur_state_id {
+                        set.mru = w as u8;
+                        return Some(slot.yields);
+                    }
                     if let Some(written) = self
                         .map
                         .tiles
                         .single_writes_since_state(slot.tiles_state_id)
                     {
                         if written.len() <= 64 {
-                            let adj = self.map.cached_neighbor_indices();
-                            let mut dirty = [usize::MAX; 64 * 7];
-                            let mut dirty_len = 0usize;
-                            for &(_, _, pos_opt) in written {
-                                if let Some(wi) = pos_opt.and_then(|p| self.map.tiles.index_of(p)) {
-                                    if dirty_len < dirty.len() {
-                                        dirty[dirty_len] = wi;
-                                        dirty_len += 1;
-                                    }
-                                    let fallback_nbrs;
-                                    let nbrs = match adj {
-                                        Some(a) => a[wi].as_slice(),
-                                        None => {
-                                            fallback_nbrs = self.map.neighbor_indices(wi);
-                                            fallback_nbrs.as_slice()
-                                        }
-                                    };
-                                    for &nb in nbrs {
-                                        if dirty_len < dirty.len() {
-                                            dirty[dirty_len] = nb as usize;
-                                            dirty_len += 1;
-                                        }
-                                    }
+                            let fallback_nbrs;
+                            let nbrs = match self.map.cached_neighbor_indices() {
+                                Some(adj) => adj[index].as_slice(),
+                                None => {
+                                    fallback_nbrs = self.map.neighbor_indices(index);
+                                    fallback_nbrs.as_slice()
                                 }
+                            };
+                            let clean = written.iter().all(|&(_, _, pos_opt)| {
+                                let Some(wp) = pos_opt else {
+                                    return false;
+                                };
+                                if wp == dpos {
+                                    return false;
+                                }
+                                let Some(wi) = self.map.tiles.index_of(wp) else {
+                                    return false;
+                                };
+                                wi != index && !nbrs.contains(&(wi as u32))
+                            });
+                            if clean {
+                                slot.tiles_state_id = cur_state_id;
+                                set.mru = w as u8;
+                                return Some(slot.yields);
                             }
-                            let dirty_slice = &dirty[..dirty_len];
-                            slot.entries
-                                .retain(|&(_, tidx, _), _| !dirty_slice.contains(&tidx));
-                            slot.tiles_state_id = cur_state_id;
-                            kept_incremental = true;
                         }
                     }
-                    if !kept_incremental {
-                        slot.entries.clear();
-                        slot.tiles_state_id = cur_state_id;
-                    }
                 }
-                slot.entries.get(&entry_key).copied()
+                None
             });
             if let Some(hit) = cached {
                 if district_yields_audit_enabled() {
@@ -1132,33 +1177,25 @@ impl Game {
             }
             let ys = self.district_yields_compute_at(dname, dpos, index, owner_city, tiles);
             DISTRICT_YIELDS_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|s| s.key == board_key && s.rules_weak.strong_count() > 0)
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                    let slot = slots[0].as_mut().unwrap();
-                    if slot.tiles_state_id != cur_state_id {
-                        slot.entries.clear();
-                        slot.tiles_state_id = cur_state_id;
-                    }
-                    if slot.entries.len() < 1024 {
-                        slot.entries.insert(entry_key, ys);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    let mut entries = crate::fast_map::FastMap::default();
-                    entries.insert(entry_key, ys);
-                    slots[0] = Some(DistrictYieldBoardSlot {
-                        key: board_key,
-                        rules_weak: Arc::downgrade(&self.rules),
-                        tiles_state_id: cur_state_id,
-                        entries,
-                    });
-                }
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                // Reuse the same way if this exact `(dname, index)` already sits here
+                // with a stale `tiles_state_id` or `owner_sig`, avoiding evicting a sibling.
+                let target_way = set
+                    .ways
+                    .iter()
+                    .position(|s| {
+                        s.as_ref()
+                            .is_some_and(|e| e.key.index == index && e.key.dname == dname)
+                    })
+                    .unwrap_or_else(|| usize::from(set.mru ^ 1));
+                set.ways[target_way] = Some(DistrictYieldSlot {
+                    key: slot_key,
+                    rules_weak: Arc::downgrade(&self.rules),
+                    tiles_state_id: cur_state_id,
+                    yields: ys,
+                });
+                set.mru = target_way as u8;
             });
             return ys;
         }

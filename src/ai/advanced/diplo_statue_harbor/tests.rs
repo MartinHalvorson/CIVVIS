@@ -156,6 +156,34 @@ fn the_strongest_coastal_city_claims_the_statues_harbor() {
 /// `science-seat-builds-the-statue`: a Science seat claims the Harbor from
 /// t120, not before, and only under the tag.
 #[test]
+fn no_harbor_or_civic_rush_for_disabled_points() {
+    let (mut game, _) = coastal_empire();
+    game.turn = SCIENCE_STATUE_HARBOR_TURN;
+    for target in [
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Religion,
+        VictoryTarget::Diplomacy,
+    ] {
+        let mut ai = seat(target, true);
+        ai.enable_science_seat_builds_the_statue();
+        ai.enable_culture_and_religion_build_the_statue();
+        ai.enable_diplo_seat_statue_civic_first();
+        ai.enable_racer_seat_statue_civic_first();
+        game.victory_conditions.diplomatic = true;
+        assert!(ai.statue_harbor_seat(&game), "{target:?}");
+        game.victory_conditions.diplomatic = false;
+        assert!(!ai.statue_harbor_seat(&game));
+        assert_eq!(ai.diplo_statue_civic_goal(&game, 0), None);
+        let mut untouched = game.clone();
+        claim(&ai, &mut untouched);
+        for id in game.player_city_ids(0) {
+            assert_eq!(untouched.cities[&id].queue, game.cities[&id].queue);
+        }
+    }
+}
+
+#[test]
 fn a_science_seat_waits_for_the_statues_harbor() {
     let (mut game, ranked) = coastal_empire();
     let harbor_city = *ranked

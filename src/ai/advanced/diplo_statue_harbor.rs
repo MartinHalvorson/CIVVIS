@@ -98,6 +98,9 @@ impl AdvancedAi {
     /// or under `science-seat-builds-the-statue` a Science seat from
     /// [`SCIENCE_STATUE_HARBOR_TURN`].
     pub(super) fn statue_harbor_seat(&self, g: &Game) -> bool {
+        if !g.victory_conditions.diplomatic {
+            return false;
+        }
         // `diplo-seat-statue-harbor-2`: every racing lane in a game with
         // Diplomatic Victory on, from its own turn. False with it off.
         let every_lane = self.every_lane_reaches_for_the_statue(g);
@@ -149,6 +152,9 @@ impl AdvancedAi {
     /// points and lost at t183) or never; the day's Science-seat Statue wins
     /// claimed it by t134-143.
     pub(super) fn diplo_statue_civic_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        if !g.victory_conditions.diplomatic {
+            return None;
+        }
         let diplomacy = (self.diplo_seat_statue_civic_first || self.statue_civic_beside_the_harbor)
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
