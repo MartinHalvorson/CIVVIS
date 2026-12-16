@@ -3248,8 +3248,7 @@ impl Game {
         let war_mask = self.war_mask_cached(u.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         let tiles = &self.map.tiles;
-        let tiles_slice = tiles.values().as_slice();
-        let len = tiles_slice.len();
+        let len = tiles.len();
         let mut stops = Vec::with_capacity(reached.len());
         let (region, occupants) = FLOOD_REGION_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
@@ -3294,13 +3293,27 @@ impl Game {
                 }
             }
             let base_len = touched.len();
-            for i in 0..base_len {
-                let index = touched[i] as usize;
-                for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                    let nb = neighbor as usize;
-                    if seen_gen[nb] != cur_gen {
-                        seen_gen[nb] = cur_gen;
-                        touched.push(neighbor);
+            let adj = self.map.cached_neighbor_indices();
+            if let Some(adj) = adj {
+                for i in 0..base_len {
+                    let index = touched[i] as usize;
+                    for &neighbor in adj[index].as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
+                    }
+                }
+            } else {
+                for i in 0..base_len {
+                    let index = touched[i] as usize;
+                    for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
                     }
                 }
             }
@@ -3315,28 +3328,39 @@ impl Game {
                 }
             }
             let ring1_end = touched.len();
-            for i in base_len..ring1_end {
-                let index = touched[i] as usize;
-                for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                    let nb = neighbor as usize;
-                    if seen_gen[nb] != cur_gen {
-                        seen_gen[nb] = cur_gen;
-                        touched.push(neighbor);
+            if let Some(adj) = adj {
+                for i in base_len..ring1_end {
+                    let index = touched[i] as usize;
+                    for &neighbor in adj[index].as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
+                    }
+                }
+            } else {
+                for i in base_len..ring1_end {
+                    let index = touched[i] as usize;
+                    for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
                     }
                 }
             }
-            let mut region = Vec::with_capacity(touched.len());
+            let region: Box<[u32]> = touched.as_slice().into();
             let mut occupants = Vec::new();
             for &idx_u32 in touched.iter() {
-                let idx = idx_u32 as usize;
-                region.push(tiles_slice[idx].pos);
-                for id in self.occ.get_index(idx) {
+                for id in self.occ.get_index(idx_u32 as usize) {
                     if let Some(unit) = self.units.get_shared(id) {
                         occupants.push(Arc::clone(unit));
                     }
                 }
             }
-            (region.into_boxed_slice(), occupants)
+            (region, occupants)
         });
         if stops.len() <= 16 {
             for i in 1..stops.len() {
@@ -3506,9 +3530,14 @@ impl Game {
     /// tiles the mover cannot stop on. Only the first ring needs a worklist.
     #[cfg(test)]
     fn flood_region(&self, start: Pos, flooded: impl Iterator<Item = Pos>) -> Box<[Pos]> {
-        let mut region = self.flood_region_and_occupants(start, flooded).0;
+        let tiles_slice = self.map.tiles.values().as_slice();
+        let indices = self.flood_region_and_occupants(start, flooded).0;
+        let mut region: Vec<Pos> = indices
+            .iter()
+            .map(|&idx| tiles_slice[idx as usize].pos)
+            .collect();
         region.sort_unstable();
-        region
+        region.into_boxed_slice()
     }
 
     /// The flood reads two rings around every tile it relaxed, including
@@ -3519,10 +3548,9 @@ impl Game {
         &self,
         start: Pos,
         flooded: impl Iterator<Item = Pos>,
-    ) -> (Box<[Pos]>, Vec<Arc<Unit>>) {
+    ) -> (Box<[u32]>, Vec<Arc<Unit>>) {
         let tiles = &self.map.tiles;
-        let tiles_slice = tiles.values().as_slice();
-        let len = tiles_slice.len();
+        let len = tiles.len();
         FLOOD_REGION_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             if scratch.seen_gen.len() < len {
@@ -3550,13 +3578,27 @@ impl Game {
                 }
             }
             let base_len = touched.len();
-            for i in 0..base_len {
-                let index = touched[i] as usize;
-                for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                    let nb = neighbor as usize;
-                    if seen_gen[nb] != cur_gen {
-                        seen_gen[nb] = cur_gen;
-                        touched.push(neighbor);
+            let adj = self.map.cached_neighbor_indices();
+            if let Some(adj) = adj {
+                for i in 0..base_len {
+                    let index = touched[i] as usize;
+                    for &neighbor in adj[index].as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
+                    }
+                }
+            } else {
+                for i in 0..base_len {
+                    let index = touched[i] as usize;
+                    for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
                     }
                 }
             }
@@ -3572,28 +3614,39 @@ impl Game {
                 }
             }
             let ring1_end = touched.len();
-            for i in base_len..ring1_end {
-                let index = touched[i] as usize;
-                for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                    let nb = neighbor as usize;
-                    if seen_gen[nb] != cur_gen {
-                        seen_gen[nb] = cur_gen;
-                        touched.push(neighbor);
+            if let Some(adj) = adj {
+                for i in base_len..ring1_end {
+                    let index = touched[i] as usize;
+                    for &neighbor in adj[index].as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
+                    }
+                }
+            } else {
+                for i in base_len..ring1_end {
+                    let index = touched[i] as usize;
+                    for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
                     }
                 }
             }
-            let mut region = Vec::with_capacity(touched.len());
+            let region: Box<[u32]> = touched.as_slice().into();
             let mut occupants = Vec::new();
             for &idx_u32 in touched.iter() {
-                let idx = idx_u32 as usize;
-                region.push(tiles_slice[idx].pos);
-                for id in self.occ.get_index(idx) {
+                for id in self.occ.get_index(idx_u32 as usize) {
                     if let Some(u) = self.units.get_shared(id) {
                         occupants.push(Arc::clone(u));
                     }
                 }
             }
-            (region.into_boxed_slice(), occupants)
+            (region, occupants)
         })
     }
 
@@ -3602,7 +3655,7 @@ impl Game {
         &self,
         uid: u32,
         answer: &[Pos],
-        region: Box<[Pos]>,
+        region: Box<[u32]>,
         occupants: Vec<Arc<Unit>>,
     ) -> Option<KeptThreatReach> {
         self.kept_flood_with_occupants_arc(uid, Arc::from(answer), region, occupants)
@@ -3612,7 +3665,7 @@ impl Game {
         &self,
         uid: u32,
         reach: Arc<[Pos]>,
-        region: Box<[Pos]>,
+        region: Box<[u32]>,
         occupants: Vec<Arc<Unit>>,
     ) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
@@ -3769,40 +3822,161 @@ impl Game {
                 let cities_loc_stamp = self.cities.location_stamp();
                 let cities_len = self.cities.len();
                 let can_cache_board = Arc::strong_count(&self.rules) > 1;
-                let tls_hit = can_cache_board
-                    .then(|| {
-                        BOARD_ZONES_CACHE.with(|cell| {
-                            let mut cache = cell.borrow_mut();
-                            let pos = cache.iter().position(|b| {
-                                b.matches_rules(&self.rules)
-                                    && b.grid.matches(&self.map.tiles)
-                                    && b.width == self.map.width
-                                    && b.height == self.map.height
-                                    && b.topology == self.map.topology
-                                    && b.has_sphere == has_sphere
-                                    && b.cities_loc_stamp == cities_loc_stamp
-                                    && b.cities_len == cities_len
-                            })?;
+                enum BoardZonesLookup {
+                    Exact(Arc<Vec<u8>>, Arc<Vec<u32>>),
+                    DeltaUnchanged(Arc<Vec<u8>>, Arc<Vec<u32>>),
+                    DeltaFlipped(Arc<Vec<u8>>, u64),
+                    Miss,
+                }
+                let tls_lookup = if can_cache_board {
+                    let city_slots = self.city_by_pos.slots().as_slice();
+                    let tiles = self.map.tiles.values().as_slice();
+                    let tile_len = tiles.len();
+                    let tables = movement::movement_tables(&self.rules);
+                    BOARD_ZONES_CACHE.with(|cell| {
+                        let mut cache = cell.borrow_mut();
+                        if let Some(pos) = cache.iter().position(|b| {
+                            b.matches_rules(&self.rules)
+                                && b.grid.matches(&self.map.tiles)
+                                && b.width == self.map.width
+                                && b.height == self.map.height
+                                && b.topology == self.map.topology
+                                && b.has_sphere == has_sphere
+                                && b.cities_loc_stamp == cities_loc_stamp
+                                && b.cities_len == cities_len
+                        }) {
                             if pos > 0 {
                                 cache[..=pos].rotate_right(1);
                             }
-                            cache[0].entries.iter().find_map(|(c, trav, zones)| {
-                                (*c == class).then(|| (Arc::clone(trav), Arc::clone(zones)))
-                            })
-                        })
+                            if let Some((trav, zones)) =
+                                cache[0].entries.iter().find_map(|(c, trav, zones)| {
+                                    (*c == class).then(|| (Arc::clone(trav), Arc::clone(zones)))
+                                })
+                            {
+                                return BoardZonesLookup::Exact(trav, zones);
+                            }
+                        }
+                        // When a fresh decision view delta-patched a handful of
+                        // tiles without touching city positions, reconcile
+                        // against the cached ancestor board via `TileGrid`'s
+                        // write log instead of rescanning all 3,400 tiles and
+                        // relabeling every connected component.
+                        for b in cache.iter() {
+                            if !b.matches_rules(&self.rules)
+                                || !b.grid.same_shape(&self.map.tiles)
+                                || b.width != self.map.width
+                                || b.height != self.map.height
+                                || b.topology != self.map.topology
+                                || b.has_sphere != has_sphere
+                                || b.cities_loc_stamp != cities_loc_stamp
+                                || b.cities_len != cities_len
+                            {
+                                continue;
+                            }
+                            let Some((prev_trav, prev_zones)) =
+                                b.entries.iter().find_map(|(c, trav, zones)| {
+                                    (*c == class && trav.len() == tile_len).then_some((trav, zones))
+                                })
+                            else {
+                                continue;
+                            };
+                            let Some(writes) =
+                                self.map.tiles.single_writes_since_state(b.grid.state_id())
+                            else {
+                                continue;
+                            };
+                            if writes.len() > 64 {
+                                continue;
+                            }
+                            let mut any_flipped = false;
+                            let mut all_valid = true;
+                            for &(_, _, pos_opt) in writes {
+                                let Some(idx) =
+                                    pos_opt.and_then(|pos| self.map.tiles.index_of(pos))
+                                else {
+                                    all_valid = false;
+                                    break;
+                                };
+                                let fresh = tables.can_traverse_indexed(
+                                    class,
+                                    idx,
+                                    &tiles[idx],
+                                    city_slots,
+                                ) as u8;
+                                if prev_trav[idx] != fresh {
+                                    any_flipped = true;
+                                    break;
+                                }
+                            }
+                            if !all_valid {
+                                continue;
+                            }
+                            if !any_flipped {
+                                return BoardZonesLookup::DeltaUnchanged(
+                                    Arc::clone(prev_trav),
+                                    Arc::clone(prev_zones),
+                                );
+                            }
+                            return BoardZonesLookup::DeltaFlipped(
+                                Arc::clone(prev_trav),
+                                b.grid.state_id(),
+                            );
+                        }
+                        BoardZonesLookup::Miss
                     })
-                    .flatten();
-                let (traversable, zones) = match tls_hit {
-                    Some(hit) => hit,
-                    None => {
-                        let (traversable, zones) = ROUTING_TRAV_SCRATCH.with(|cell| {
-                            let mut buf = cell.borrow_mut();
-                            let city_slots = self.city_by_pos.slots().as_slice();
-                            let tiles = self.map.tiles.values().as_slice();
-                            movement::movement_tables(&self.rules)
-                                .fill_traversable_slice_into(class, tiles, city_slots, &mut buf);
-                            self.label_routing_zones_pair(&buf)
-                        });
+                } else {
+                    BoardZonesLookup::Miss
+                };
+                let (traversable, zones) = match tls_lookup {
+                    BoardZonesLookup::Exact(trav, zones) => (trav, zones),
+                    other => {
+                        let (traversable, zones) = match other {
+                            BoardZonesLookup::DeltaUnchanged(trav, zones) => (trav, zones),
+                            BoardZonesLookup::DeltaFlipped(prev_trav, base_state_id) => {
+                                ROUTING_TRAV_SCRATCH.with(|cell| {
+                                    let mut buf = cell.borrow_mut();
+                                    let city_slots = self.city_by_pos.slots().as_slice();
+                                    let tiles = self.map.tiles.values().as_slice();
+                                    let tables = movement::movement_tables(&self.rules);
+                                    if let Some(writes) =
+                                        self.map.tiles.single_writes_since_state(base_state_id)
+                                    {
+                                        buf.clear();
+                                        buf.extend_from_slice(&prev_trav);
+                                        for &(_, _, pos_opt) in writes {
+                                            if let Some(idx) =
+                                                pos_opt.and_then(|pos| self.map.tiles.index_of(pos))
+                                            {
+                                                buf[idx] = tables.can_traverse_indexed(
+                                                    class,
+                                                    idx,
+                                                    &tiles[idx],
+                                                    city_slots,
+                                                )
+                                                    as u8;
+                                            }
+                                        }
+                                    } else {
+                                        tables.fill_traversable_slice_into(
+                                            class, tiles, city_slots, &mut buf,
+                                        );
+                                    }
+                                    self.label_routing_zones_pair(&buf)
+                                })
+                            }
+                            BoardZonesLookup::Miss | BoardZonesLookup::Exact(_, _) => {
+                                ROUTING_TRAV_SCRATCH.with(|cell| {
+                                    let mut buf = cell.borrow_mut();
+                                    let city_slots = self.city_by_pos.slots().as_slice();
+                                    let tiles = self.map.tiles.values().as_slice();
+                                    movement::movement_tables(&self.rules)
+                                        .fill_traversable_slice_into(
+                                            class, tiles, city_slots, &mut buf,
+                                        );
+                                    self.label_routing_zones_pair(&buf)
+                                })
+                            }
+                        };
                         if can_cache_board {
                             BOARD_ZONES_CACHE.with(|cell| {
                                 let mut cache = cell.borrow_mut();
@@ -4064,27 +4238,49 @@ impl Game {
         let traversable = &traversable[..len];
         let mut zones = vec![0u32; len];
         let mut label = 0u32;
+        let adj = self.map.cached_neighbor_indices();
         ZONE_QUEUE.with(|cell| {
             let mut queue = cell.borrow_mut();
             queue.clear();
             if queue.capacity() < len {
                 queue.reserve(len);
             }
-            for index in 0..len {
-                if zones[index] != 0 || traversable[index] == 0 {
-                    continue;
+            if let Some(adj) = adj {
+                for index in 0..len {
+                    if zones[index] != 0 || traversable[index] == 0 {
+                        continue;
+                    }
+                    label += 1;
+                    zones[index] = label;
+                    queue.clear();
+                    queue.push(index as u32);
+                    while let Some(cur_u32) = queue.pop() {
+                        for &neighbor_index in adj[cur_u32 as usize].as_slice() {
+                            let slot = neighbor_index as usize;
+                            if zones[slot] == 0 && traversable[slot] != 0 {
+                                zones[slot] = label;
+                                queue.push(neighbor_index);
+                            }
+                        }
+                    }
                 }
-                label += 1;
-                zones[index] = label;
-                queue.clear();
-                queue.push(index as u32);
-                while let Some(cur_u32) = queue.pop() {
-                    let neighbors = self.map.neighbor_indices(cur_u32 as usize);
-                    for &neighbor_index in neighbors.as_slice() {
-                        let slot = neighbor_index as usize;
-                        if zones[slot] == 0 && traversable[slot] != 0 {
-                            zones[slot] = label;
-                            queue.push(neighbor_index);
+            } else {
+                for index in 0..len {
+                    if zones[index] != 0 || traversable[index] == 0 {
+                        continue;
+                    }
+                    label += 1;
+                    zones[index] = label;
+                    queue.clear();
+                    queue.push(index as u32);
+                    while let Some(cur_u32) = queue.pop() {
+                        let neighbors = self.map.neighbor_indices(cur_u32 as usize);
+                        for &neighbor_index in neighbors.as_slice() {
+                            let slot = neighbor_index as usize;
+                            if zones[slot] == 0 && traversable[slot] != 0 {
+                                zones[slot] = label;
+                                queue.push(neighbor_index);
+                            }
                         }
                     }
                 }
