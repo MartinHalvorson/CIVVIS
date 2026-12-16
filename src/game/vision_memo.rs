@@ -118,18 +118,23 @@ impl Game {
             stamp: u64,
         }
         thread_local! {
-            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 24]> =
-                const { std::cell::RefCell::new([const { None }; 24]) };
+            static TLS_MAP_GEOMETRY: std::cell::RefCell<Box<[Option<TlsMapGeometryEntry>]>> =
+                std::cell::RefCell::new(
+                    (0..48)
+                        .map(|_| None)
+                        .collect::<Vec<_>>()
+                        .into_boxed_slice(),
+                );
         }
         let state_id = grid.state_id();
         let tls_hit = TLS_MAP_GEOMETRY.with(|cell| {
             let mut slots = cell.borrow_mut();
             if let Some(pos) = slots.iter().position(|slot| {
                 slot.as_ref().is_some_and(|e| {
-                    e.grid.matches(grid)
+                    e.geometry.tiles.len() == grid.len()
                         && e.geometry.chain == chain
                         && e.geometry.epoch == epoch
-                        && e.geometry.tiles.len() == grid.len()
+                        && ((state_id != 0 && e.state_id == state_id) || e.grid.matches(grid))
                 })
             }) {
                 if pos != 0 {
