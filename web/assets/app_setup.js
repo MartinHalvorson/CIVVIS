@@ -3305,6 +3305,111 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
 // backends (Skia/D3D11, Metal, Cairo, CoreGraphics) while cutting draw calls
 // ~40x, and flat movement tails pre-filter once per turn and batch on lean pages.
 const FLAT_HEX_BATCH_CHUNK = 48;
+function collectFlatOnscreenTiles(halfW, topY, botY, fallbackSheet) {
+  const onscreen = [];
+  const w = state.map?.width || 0, h = state.map?.height || 0;
+  const total = state.map?.tiles?.length || 0;
+  if (!MOBIUS_H && w > 0 && h > 0 && TMAP.size > 0) {
+    const invYS = 1 / YS;
+    const vx0 = -halfW, vx1 = halfW, vy0 = topY * invYS, vy1 = botY * invYS;
+    let minCol = Infinity, maxCol = -Infinity, minRow = Infinity, maxRow = -Infinity;
+    for (let k = 0; k < 4; k++) {
+      const vx = (k & 1) ? vx1 : vx0, vy = (k & 2) ? vy1 : vy0;
+      const wx = COSR * vx + SINR * vy + cam.x;
+      const wy = -SINR * vx + COSR * vy + cam.y;
+      const col = wx / (S * SQ3), row = wy / (S * 1.5);
+      if (col < minCol) minCol = col; if (col > maxCol) maxCol = col;
+      if (row < minRow) minRow = row; if (row > maxRow) maxRow = row;
+    }
+    const wrapH = mapWrapsX(), wrapV = mapWrapsY();
+    let r0 = Math.floor(minRow) - 2, r1 = Math.ceil(maxRow) + 2;
+    let c0 = Math.floor(minCol) - 2, c1 = Math.ceil(maxCol) + 2;
+    if (!wrapV) { r0 = Math.max(0, r0); r1 = Math.min(h - 1, r1); }
+    else if (r1 - r0 + 1 >= h) { r0 = 0; r1 = h - 1; }
+    if (!wrapH) { c0 = Math.max(0, c0); c1 = Math.min(w - 1, c1); }
+    else if (c1 - c0 + 1 >= w) { c0 = 0; c1 = w - 1; }
+    const area = (r1 >= r0 && c1 >= c0) ? (r1 - r0 + 1) * (c1 - c0 + 1) : 0;
+    if (area < total * 0.65) {
+      for (let rr = r0; rr <= r1; rr++) {
+        const row = wrapV ? ((rr % h) + h) % h : rr;
+        const shift = (row - (row & 1)) >> 1;
+        const rawY = S * 1.5 * row;
+        const wy = wrapY(rawY) - cam.y;
+        for (let cc = c0; cc <= c1; cc++) {
+          const col = wrapH ? ((cc % w) + w) % w : cc;
+          const q = col - shift;
+          const t = TMAP.get(q + "," + row);
+          if (!t) continue;
+          const wx = wrapX(S * SQ3 * (q + row / 2)) - cam.x;
+          const x = COSR * wx - SINR * wy;
+          const y = (SINR * wx + COSR * wy) * YS;
+          if (x < -halfW || x > halfW || y < topY || y > botY) continue;
+          onscreen.push([y, x, t]);
+        }
+      }
+      return onscreen;
+    }
+  }
+  const sheet = fallbackSheet ? fallbackSheet() : mobiusSheetTiles(state.map.tiles);
+  for (let i = 0; i < sheet.length; i++) {
+    const t = sheet[i], q = t.pos[0], r = t.pos[1];
+    const wx = wrapX(S * SQ3 * (q + r / 2)) - cam.x;
+    const wy = wrapY(S * 1.5 * r) - cam.y;
+    const x = COSR * wx - SINR * wy;
+    const y = (SINR * wx + COSR * wy) * YS;
+    if (x < -halfW || x > halfW || y < topY || y > botY) continue;
+    onscreen.push([y, x, t]);
+  }
+  return onscreen;
+}
+function drawFlatTerrainBatch(onscreen) {
+  if (!onscreen.length) return;
+  const byColor = new Map();
+  for (let i = 0; i < onscreen.length; i++) {
+    const entry = onscreen[i], t = entry[2];
+    const color = tileGroundColor(t);
+    let coords = byColor.get(color);
+    if (!coords) { coords = []; byColor.set(color, coords); }
+    coords.push(entry[1], entry[0] - elev(t));
+  }
+  const chunk = FLAT_HEX_BATCH_CHUNK * 2;
+  const size = S + 0.6;
+  for (const [color, coords] of byColor) {
+    cx.fillStyle = color;
+    for (let start = 0; start < coords.length; start += chunk) {
+      const end = Math.min(coords.length, start + chunk);
+      cx.beginPath();
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size);
+      cx.fill();
+    }
+  }
+}
+function drawFlatFogBatch(onscreen, visSet) {
+  if (!onscreen.length || visSet === TMAP) return;
+  const edgeCoords = [], deepCoords = [];
+  for (let i = 0; i < onscreen.length; i++) {
+    const entry = onscreen[i], t = entry[2];
+    if (visSet.has(key(t.pos))) continue;
+    let edge = false;
+    for (let d = 0; d < 6; d++) {
+      const n = nbrTile(t.pos, DIRS[d]);
+      if (n && visSet.has(key(n.pos))) { edge = true; break; }
+    }
+    const target = edge ? edgeCoords : deepCoords;
+    target.push(entry[1], entry[0] - elev(t));
+  }
+  const chunk = FLAT_HEX_BATCH_CHUNK * 2, size = S + 0.6;
+  for (const [coords, color] of [[edgeCoords, "rgba(6,9,15,0.26)"], [deepCoords, "rgba(6,9,15,0.45)"]]) {
+    if (!coords.length) continue;
+    cx.fillStyle = color;
+    for (let start = 0; start < coords.length; start += chunk) {
+      const end = Math.min(coords.length, start + chunk);
+      cx.beginPath();
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size);
+      cx.fill();
+    }
+  }
+}
 function strokeFlatHexBatch(onscreen, color) {
   if (!onscreen.length) return;
   cx.strokeStyle = color;

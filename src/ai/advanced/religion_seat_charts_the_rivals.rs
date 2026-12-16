@@ -129,7 +129,9 @@
 //!   a rival's Science that turn eight Apostle charges short. So where the
 //!   host's rows price the known work
 //!   (`AdvancedAi::campaign_charges_known`), every spreader beyond
-//!   [`SURPLUS_COVER`] charges for each charge that work asks charts too.
+//!   [`SURPLUS_COVER`] charges for each charge that work asks can chart too.
+//!   Reserve the actual charges of units left to spread before sending
+//!   extra scouts. Keep the ordinary scout share even in a tight race.
 //!
 //! Off, for a seat aiming elsewhere, or before the founding, nothing changes.
 
@@ -490,11 +492,39 @@ impl AdvancedAi {
         self.religious_step_toward_range(g, pid, uid, goal, 0)
     }
 
+    /// Cap the extra scouts by what the remaining units can actually cover.
+    /// Persia had 130 charges on 34 units in civvis-t12-20261215T113524Z.
+    /// Pricing each scout at three could send even the last Apostle away.
+    /// The corps is sorted by charges, so reserve from the full end first.
+    fn surplus_scouts(&self, corps: &[(i32, u32)], seekers: &[u32], demand: u32) -> usize {
+        let supply: u32 = corps.iter().map(|(charges, _)| *charges as u32).sum();
+        let mut reserve = SURPLUS_COVER.saturating_mul(demand);
+        let estimate = (supply.saturating_sub(reserve) / CHARGES_PER_SPREADER) as usize;
+        if estimate == 0 {
+            return 0;
+        }
+        let mut slots = corps.len();
+        for &(charges, id) in corps.iter().rev() {
+            if reserve == 0 {
+                break;
+            }
+            if !seekers.contains(&id) {
+                reserve = reserve.saturating_sub(charges as u32);
+            } else if self.searchers_share_one_budget() {
+                // Version two deducts every seeker from the quota separately.
+                continue;
+            }
+            slots -= 1;
+        }
+        estimate.min(slots)
+    }
+
     /// Whether `uid` is one of the corps' scouts this turn and has ground to
     /// chart, in which case it walks there instead of spreading. The scouts
     /// are the spreaders of our faith with the fewest charges left (then the
     /// oldest), one for each met rival still under-charted, capped at one in
-    /// every [`SCOUT_SHARE`] of the corps.
+    /// every [`SCOUT_SHARE`] of the corps, plus any larger surplus the
+    /// observed pressure leaves available.
     pub(super) fn religion_seat_scout_charts(
         &self,
         g: &mut Game,
@@ -525,29 +555,15 @@ impl AdvancedAi {
             .map(|unit| (unit.charges, unit.id))
             .collect();
         corps.sort();
-        let supply: u32 = corps.iter().map(|(charges, _)| *charges as u32).sum();
-        let surplus = Self::campaign_charges_known(g, pid, religion).map_or(0, |demand| {
-            (supply.saturating_sub(SURPLUS_COVER * demand) / CHARGES_PER_SPREADER) as usize
-        });
-        // `spreaders-spread-before-they-chart`: the rivals that already have
-        // a seeker of their own need no scout as well. Zero off.
-        let seeking = self.scouts_left_to_the_seekers(g, pid, religion, offensive);
+        let seekers = self.charting_seekers(g, pid, religion, offensive);
+        let surplus = Self::campaign_charges_known(g, pid, religion)
+            .map_or(0, |demand| self.surplus_scouts(&corps, &seekers, demand));
         let scouts = under_charted
             .min(corps.len() / SCOUT_SHARE)
-            .saturating_sub(seeking)
+            .saturating_sub(seekers.len())
             .max(surplus);
-        // `spreaders-spread-before-they-chart-2`: the quota after every
-        // searcher already out, from the spreaders that are not searching.
-        // `None` off.
-        let picked = match self.scouts_after_the_searchers(
-            g,
-            pid,
-            religion,
-            offensive,
-            &corps,
-            under_charted,
-            surplus,
-        ) {
+        let picked = match self.scouts_after_the_searchers(&seekers, &corps, under_charted, surplus)
+        {
             Some(picked) => picked.contains(&uid),
             None => corps.iter().take(scouts).any(|(_, id)| *id == uid),
         };

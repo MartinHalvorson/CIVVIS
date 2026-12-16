@@ -297,12 +297,13 @@ impl Game {
             && self.grants_city_state_unique_bonus(pid, "Mohenjo-Daro")
     }
 
-    pub(crate) fn city_site_water(&self, pid: usize, pos: Pos) -> (bool, bool) {
-        let index = self
-            .map
-            .tiles
-            .index_of(pos)
-            .expect("tile position outside the world map");
+    #[inline]
+    pub(crate) fn city_site_water_indexed(
+        &self,
+        pos: Pos,
+        index: usize,
+        mohenjo_daro: bool,
+    ) -> (bool, bool) {
         let tiles = self.map.tiles.values().as_slice();
         let center = &tiles[index];
         let observed_fresh = if self.observed_fresh_water.is_empty() {
@@ -310,8 +311,7 @@ impl Game {
         } else {
             self.observed_fresh_water.get(&pos).copied()
         };
-        let mut fresh = observed_fresh
-            .unwrap_or_else(|| center.has_river() || self.mohenjo_daro_waters_every_city(pid));
+        let mut fresh = observed_fresh.unwrap_or_else(|| center.has_river() || mohenjo_daro);
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
         let names = HousingNames::get();
@@ -332,6 +332,24 @@ impl Game {
             }
         }
         (fresh, coastal)
+    }
+
+    pub(crate) fn city_site_water(&self, pid: usize, pos: Pos) -> (bool, bool) {
+        let index = self
+            .map
+            .tiles
+            .index_of(pos)
+            .expect("tile position outside the world map");
+        let center = &self.map.tiles.values().as_slice()[index];
+        let mohenjo_daro = if !center.has_river()
+            && (self.observed_fresh_water.is_empty()
+                || !self.observed_fresh_water.contains_key(&pos))
+        {
+            self.mohenjo_daro_waters_every_city(pid)
+        } else {
+            false
+        };
+        self.city_site_water_indexed(pos, index, mohenjo_daro)
     }
 
     /// Whether the city centre stands on fresh water, and whether it is

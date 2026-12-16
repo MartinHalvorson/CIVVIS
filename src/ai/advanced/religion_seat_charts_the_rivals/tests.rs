@@ -523,6 +523,15 @@ fn a_corps_far_past_its_known_work_sends_the_surplus_to_chart() {
         "the eighth stays for the city in sight"
     );
 
+    // Eight promoted spreaders with four charges each used to send all
+    // eight away (30 spare charges divided by three). Keep one at work.
+    let mut promoted = game.clone();
+    for id in &corps {
+        promoted.units.get_mut(id).unwrap().charges = 4;
+    }
+    assert!(on.religion_seat_scout_charts(&mut promoted, 0, corps[6], "Buddhism", true));
+    assert!(!on.religion_seat_scout_charts(&mut promoted, 0, corps[7], "Buddhism", true));
+
     // Work that asks as much as the corps holds leaves only the one scout.
     let mut busy = game.clone();
     std::sync::Arc::make_mut(&mut busy.observed_city_faiths).insert(
@@ -650,5 +659,34 @@ fn a_charting_spreader_with_no_dry_ground_left_takes_the_sea() {
         seat(VictoryTarget::Religion, true)
             .religion_seat_charting_goal(&game, 0, missionary, "Buddhism", true),
         None
+    );
+}
+
+#[test]
+fn surplus_reserves_real_charges_and_excludes_seekers_in_both_scouting_policies() {
+    let mut ai = seat(VictoryTarget::Religion, true);
+    let corps = [(2, 1), (4, 2), (4, 3), (6, 4)];
+    // Six charges are needed. When the full Apostle is already searching,
+    // both four-charge units have to stay. The spent unit may still chart.
+    assert_eq!(ai.surplus_scouts(&corps, &[], 3), 3);
+    assert_eq!(ai.surplus_scouts(&corps, &[4], 3), 1);
+    assert_eq!(ai.surplus_scouts(&corps, &[4], 6), 0);
+    assert_eq!(ai.surplus_scouts(&corps, &[], 0), 4);
+    // A large group of partially spent units keeps the old scout ceiling.
+    assert_eq!(
+        ai.surplus_scouts(&[(1, 1), (1, 2), (1, 3), (1, 4)], &[], 1),
+        0
+    );
+
+    ai.enable_spreaders_spread_before_they_chart_2();
+    let surplus = ai.surplus_scouts(&corps, &[4], 3);
+    assert_eq!(
+        ai.scouts_after_the_searchers(&[4], &corps, 1, surplus),
+        Some(vec![1])
+    );
+    let surplus = ai.surplus_scouts(&corps, &[1], 3);
+    assert_eq!(
+        ai.scouts_after_the_searchers(&[1], &corps, 1, surplus),
+        Some(vec![2, 3])
     );
 }
