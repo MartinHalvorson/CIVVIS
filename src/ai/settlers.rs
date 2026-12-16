@@ -571,6 +571,65 @@ impl BasicAi {
         // Headless reference games keep their recorded depth-first traversal.
         let shortest_routes = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
 
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        struct PracticalSettleCacheKey {
+            rules_ptr: usize,
+            tiles_state_id: u64,
+            tiles_len: u32,
+            cities_stamp: u64,
+            cities_len: u32,
+            pid: u16,
+            min_city_dist_bits: u64,
+            flags_bits: u8,
+            width: i32,
+            height: i32,
+        }
+        struct PracticalSettleCacheEntry {
+            key: PracticalSettleCacheKey,
+            rules_weak: std::sync::Weak<crate::rules::Rules>,
+            result: bool,
+        }
+        thread_local! {
+            static PRACTICAL_SETTLE_CACHE: std::cell::RefCell<[Option<PracticalSettleCacheEntry>; 16]> =
+                const { std::cell::RefCell::new([const { None }; 16]) };
+        }
+        let tiles_state_id = g.map.tiles.state_id();
+        let cache_key = (tiles_state_id != 0).then(|| {
+            let flags_bits = u8::from(shipbuilding)
+                | (u8::from(cartography) << 1)
+                | (u8::from(shortest_routes) << 2)
+                | (u8::from(g.map.sphere().is_some()) << 3);
+            PracticalSettleCacheKey {
+                rules_ptr: std::sync::Arc::as_ptr(&g.rules) as usize,
+                tiles_state_id,
+                tiles_len: g.map.tiles.len() as u32,
+                cities_stamp: g.cities.location_stamp(),
+                cities_len: g.cities.len() as u32,
+                pid: pid as u16,
+                min_city_dist_bits: self.w.min_city_dist.to_bits(),
+                flags_bits,
+                width: g.map.width,
+                height: g.map.height,
+            }
+        });
+        if let Some(key) = cache_key {
+            let cached = PRACTICAL_SETTLE_CACHE.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                let pos = slots.iter().position(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|e| e.key == key && e.rules_weak.strong_count() > 0)
+                })?;
+                let res = slots[pos].as_ref().unwrap().result;
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                Some(res)
+            });
+            if let Some(result) = cached {
+                return result;
+            }
+        }
+
         let tiles = g.map.tiles.values().as_slice();
         let all_cities_indexed = g
             .cities
@@ -580,27 +639,13 @@ impl BasicAi {
             let min_dist = self.w.min_city_dist;
             let cap = min_dist.ceil() as i32;
             let excl_radius = cap - 1;
-            let mut city_excluded = crate::world::TileBits::with_capacity(tiles.len());
-            let mut foreign_cities = crate::world::TileBits::with_capacity(tiles.len());
-            for city in g.cities.values() {
-                if city.owner != pid {
-                    if let Some(idx) = g.map.tiles.index_of(city.pos) {
-                        foreign_cities.insert(idx);
-                    }
-                }
-                if excl_radius >= 0 && min_dist > 0.0 {
-                    g.map.for_each_disk(city.pos, excl_radius, |p| {
-                        if let Some(idx) = g.map.tiles.index_of(p) {
-                            city_excluded.insert(idx);
-                        }
-                    });
-                }
-            }
 
             struct PracticalFloodScratch {
                 seen_gen: Vec<u32>,
                 gen: u32,
                 frontier: VecDeque<(usize, i32)>,
+                city_excluded: Vec<u64>,
+                foreign_cities: Vec<u64>,
             }
             thread_local! {
                 static PRACTICAL_FLOOD_SCRATCH: std::cell::RefCell<PracticalFloodScratch> =
@@ -609,15 +654,18 @@ impl BasicAi {
                             seen_gen: Vec::new(),
                             gen: 0,
                             frontier: VecDeque::new(),
+                            city_excluded: Vec::new(),
+                            foreign_cities: Vec::new(),
                         })
                     };
             }
 
             let ocean = crate::name!("ocean");
-            return SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
+            let found = SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
                 PRACTICAL_FLOOD_SCRATCH.with(|cell| {
                     let mut scratch = cell.borrow_mut();
                     let n = tiles.len();
+                    let words = n.div_ceil(64);
                     if scratch.seen_gen.len() < n {
                         scratch.seen_gen.resize(n, 0);
                     }
@@ -628,12 +676,25 @@ impl BasicAi {
                     }
                     let gen = scratch.gen;
                     scratch.frontier.clear();
+                    scratch.city_excluded.clear();
+                    scratch.city_excluded.resize(words, 0);
+                    scratch.foreign_cities.clear();
+                    scratch.foreign_cities.resize(words, 0);
                     for city in g.cities.values() {
-                        if city.owner == pid {
+                        if city.owner != pid {
                             if let Some(idx) = g.map.tiles.index_of(city.pos) {
-                                scratch.seen_gen[idx] = gen;
-                                scratch.frontier.push_back((idx, 0));
+                                scratch.foreign_cities[idx >> 6] |= 1u64 << (idx & 63);
                             }
+                        } else if let Some(idx) = g.map.tiles.index_of(city.pos) {
+                            scratch.seen_gen[idx] = gen;
+                            scratch.frontier.push_back((idx, 0));
+                        }
+                        if excl_radius >= 0 && min_dist > 0.0 {
+                            g.map.for_each_disk(city.pos, excl_radius, |p| {
+                                if let Some(idx) = g.map.tiles.index_of(p) {
+                                    scratch.city_excluded[idx >> 6] |= 1u64 << (idx & 63);
+                                }
+                            });
                         }
                     }
                     while let Some((idx, steps)) = if shortest_routes {
@@ -641,7 +702,7 @@ impl BasicAi {
                     } else {
                         scratch.frontier.pop_back()
                     } {
-                        if !city_excluded.contains(idx) {
+                        if (scratch.city_excluded[idx >> 6] & (1u64 << (idx & 63))) == 0 {
                             let tile = &tiles[idx];
                             if !rules_flags.is_water(tile)
                                 && tile.owner_city.is_none_or(is_own_city)
@@ -665,7 +726,9 @@ impl BasicAi {
                             if !rules_flags.is_passable(tile)
                                 || (rules_flags.is_water(tile) && !shipbuilding)
                                 || (tile.terrain == ocean && !cartography)
-                                || foreign_cities.contains(next_idx)
+                                || (scratch.foreign_cities[next_idx >> 6]
+                                    & (1u64 << (next_idx & 63)))
+                                    != 0
                             {
                                 continue;
                             }
@@ -676,6 +739,19 @@ impl BasicAi {
                     false
                 })
             });
+            if let Some(key) = cache_key {
+                let rules_weak = std::sync::Arc::downgrade(&g.rules);
+                PRACTICAL_SETTLE_CACHE.with(|cell| {
+                    let mut slots = cell.borrow_mut();
+                    slots.rotate_right(1);
+                    slots[0] = Some(PracticalSettleCacheEntry {
+                        key,
+                        rules_weak,
+                        result: found,
+                    });
+                });
+            }
+            return found;
         }
 
         let mut frontier: VecDeque<(Pos, i32)> = g

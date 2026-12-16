@@ -317,8 +317,10 @@ impl SettlementWorkCache {
 struct ForecastScratch {
     candidates: Vec<SettlementWorkTile>,
     beam: Vec<(u32, SettlementForecastState)>,
+    prev_beam: Vec<(u32, SettlementForecastState)>,
     next_states: Vec<(u32, SettlementForecastState)>,
     next_keys: Vec<(f64, u32, u16)>,
+    fast_keys: Vec<(f64, u32, u16, u16)>,
 }
 
 type SettleValueScan<'a> = (
@@ -334,8 +336,10 @@ impl ForecastScratch {
         Self {
             candidates: Vec::new(),
             beam: Vec::new(),
+            prev_beam: Vec::new(),
             next_states: Vec::new(),
             next_keys: Vec::new(),
+            fast_keys: Vec::new(),
         }
     }
 }
@@ -368,6 +372,7 @@ struct SiteThreatUnit<'a> {
     capture_reach: i32,
     attack_range: i32,
     approach_range: i32,
+    site_max_r: i32,
     effective_strength: std::cell::Cell<Option<f64>>,
 }
 
@@ -376,6 +381,11 @@ struct SiteThreatUnit<'a> {
 pub(super) struct SiteThreats<'a> {
     units: Vec<SiteThreatUnit<'a>>,
     posts: Vec<(Pos, f64)>,
+    /// Per-row bitmask of `units` whose `site_max_r` reaches row `r` (for flat
+    /// `Cylinder`/`Rectangle` maps with `height <= 128` and `units.len() <= 64`).
+    unit_row_masks: Vec<u64>,
+    /// Per-row bitmask of `posts` within radius 3 of row `r`.
+    post_row_masks: Vec<u64>,
     support: Vec<Pos>,
     barb_posts: Vec<Pos>,
     own_land_military: Vec<(Pos, i32)>,
@@ -394,6 +404,8 @@ enum SettlementRiskRead<'a> {
     Sites {
         threats: &'a SiteThreats<'a>,
         discount_support: bool,
+        flat_dist: Option<FlatDist>,
+        pos_idx: Option<usize>,
     },
     Route {
         discount_support: bool,
@@ -541,6 +553,7 @@ impl AdvancedAi {
         pos: Pos,
         center_idx: Option<usize>,
         positions_indexed: &[(Pos, usize)],
+        precomputed_rings: Option<&[i32]>,
         housing: f64,
         flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
@@ -554,6 +567,7 @@ impl AdvancedAi {
             pos,
             center_idx,
             positions_indexed,
+            precomputed_rings,
             housing,
             flat_dist,
             rules_tbl,
@@ -612,6 +626,7 @@ impl AdvancedAi {
                 pos,
                 g.map.tiles.index_of(pos),
                 indexed,
+                None,
                 housing,
                 flat_dist,
                 rules_tbl,
@@ -631,6 +646,7 @@ impl AdvancedAi {
         pos: Pos,
         center_idx: Option<usize>,
         positions_indexed: &[(Pos, usize)],
+        precomputed_rings: Option<&[i32]>,
         housing: f64,
         flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
@@ -655,10 +671,12 @@ impl AdvancedAi {
 
         let candidates = &mut scratch.candidates;
         let beam = &mut scratch.beam;
+        let prev_beam = &mut scratch.prev_beam;
         let next_states = &mut scratch.next_states;
         let next_keys = &mut scratch.next_keys;
+        let fast_keys = &mut scratch.fast_keys;
         candidates.clear();
-        for &(work, idx) in positions_indexed {
+        for (slot_i, &(work, idx)) in positions_indexed.iter().enumerate() {
             if work == pos {
                 continue;
             }
@@ -703,9 +721,13 @@ impl AdvancedAi {
                 if !entry.workable {
                     continue;
                 }
+                let ring = match precomputed_rings {
+                    Some(rings) => rings[slot_i],
+                    None => flat_dist.dist(g, pos, work),
+                };
                 candidates.push(SettlementWorkTile {
                     pos: work,
-                    ring: flat_dist.dist(g, pos, work),
+                    ring,
                     yields: entry.yields,
                     resource_value: entry.resource_value,
                 });
@@ -731,9 +753,13 @@ impl AdvancedAi {
             // `russia-settles-the-tundra`: zero with the gene off and
             // for any other civilization.
             paid.add(self.mother_russia_tile_yields(g, pid, tile));
+            let ring = match precomputed_rings {
+                Some(rings) => rings[slot_i],
+                None => flat_dist.dist(g, pos, work),
+            };
             candidates.push(SettlementWorkTile {
                 pos: work,
-                ring: flat_dist.dist(g, pos, work),
+                ring,
                 yields: paid,
                 resource_value,
             });
@@ -801,8 +827,6 @@ impl AdvancedAi {
         // drain the entire beam, losing even the free center. The final
         // integration below pays the jobs we found through the horizon.
         for population in 1..=SETTLEMENT_FORECAST_POPULATION.min(candidates.len()) {
-            next_states.clear();
-            next_keys.clear();
             let growth_cost = if population < SETTLEMENT_FORECAST_POPULATION {
                 g.growth_cost(population as i32)
             } else {
@@ -810,33 +834,33 @@ impl AdvancedAi {
             };
             let housing_mult = Game::housing_growth_mult(housing - population as f64);
             let is_last_pop = population == SETTLEMENT_FORECAST_POPULATION;
-            for (selected_mask, mut state) in beam.drain(..) {
-                if state.elapsed >= horizon - 1e-9 {
-                    finish(&mut best, &mut best_acc, state);
-                    continue;
-                }
-                // In ring order the next job can only be in ring two once
-                // every first-ring job is taken. Accrue the output we have
-                // while the new citizen waits for the border to expand.
-                if state.elapsed + 1e-9 < ring_two_at && candidates[population - 1].ring == 2 {
-                    let output = Self::settlement_output_value(state.total, population);
-                    state.accumulated += (ring_two_at - state.elapsed) * output;
-                    state.elapsed = ring_two_at;
-                }
-                let active_candidates = if state.elapsed + 1e-9 < ring_two_at {
-                    &candidates[..ring_one_len]
-                } else {
-                    candidates.as_slice()
-                };
-                let remaining = (horizon - state.elapsed).max(0.0);
-                if use_mask {
+            if use_mask {
+                prev_beam.clear();
+                std::mem::swap(beam, prev_beam);
+                fast_keys.clear();
+                for (parent_i, (selected_mask, state)) in prev_beam.iter_mut().enumerate() {
+                    if state.elapsed >= horizon - 1e-9 {
+                        finish(&mut best, &mut best_acc, *state);
+                        continue;
+                    }
+                    if state.elapsed + 1e-9 < ring_two_at && candidates[population - 1].ring == 2 {
+                        let output = Self::settlement_output_value(state.total, population);
+                        state.accumulated += (ring_two_at - state.elapsed) * output;
+                        state.elapsed = ring_two_at;
+                    }
+                    let active_candidates = if state.elapsed + 1e-9 < ring_two_at {
+                        &candidates[..ring_one_len]
+                    } else {
+                        candidates.as_slice()
+                    };
+                    let remaining = (horizon - state.elapsed).max(0.0);
                     let active_len = active_candidates.len();
                     let all_mask = if active_len == 32 {
                         u32::MAX
                     } else {
                         (1u32 << active_len) - 1
                     };
-                    let mut avail = (!selected_mask) & all_mask;
+                    let mut avail = (!*selected_mask) & all_mask;
                     if is_last_pop {
                         while avail != 0 {
                             let index = avail.trailing_zeros() as usize;
@@ -847,7 +871,7 @@ impl AdvancedAi {
                             let output = Self::settlement_output_value(total, population);
                             let acc = state.accumulated + remaining * output;
                             if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
-                                let mut branch = state;
+                                let mut branch = *state;
                                 branch.selected[branch.selected_len] = index;
                                 branch.selected_len += 1;
                                 branch.total = total;
@@ -878,28 +902,20 @@ impl AdvancedAi {
                         let acc = state.accumulated + duration * output;
                         let elapsed = state.elapsed + duration;
                         if growth_turns <= remaining + 1e-9 {
-                            let mut branch = state;
-                            branch.selected[branch.selected_len] = index;
-                            branch.selected_len += 1;
-                            branch.total = total;
-                            branch.reached_population = population;
-                            branch.accumulated = acc;
-                            branch.elapsed = elapsed;
-                            let next_mask = selected_mask | (1u32 << index);
                             let rank = Self::settlement_forecast_rank_with_output(
                                 elapsed, acc, population, horizon, output,
                             );
+                            let mut sel = state.selected;
+                            sel[state.selected_len] = index;
                             let sel_pack = u32::from_be_bytes([
-                                branch.selected[0] as u8,
-                                branch.selected[1] as u8,
-                                branch.selected[2] as u8,
-                                branch.selected[3] as u8,
+                                sel[0] as u8,
+                                sel[1] as u8,
+                                sel[2] as u8,
+                                sel[3] as u8,
                             ]);
-                            let state_idx = next_states.len() as u16;
-                            next_states.push((next_mask, branch));
-                            next_keys.push((rank, sel_pack, state_idx));
+                            fast_keys.push((rank, sel_pack, parent_i as u16, index as u16));
                         } else if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
-                            let mut branch = state;
+                            let mut branch = *state;
                             branch.selected[branch.selected_len] = index;
                             branch.selected_len += 1;
                             branch.total = total;
@@ -909,8 +925,72 @@ impl AdvancedAi {
                             finish(&mut best, &mut best_acc, branch);
                         }
                     }
+                }
+                if fast_keys.is_empty() {
+                    break;
+                }
+                let mut key_order =
+                    |&(left_rank, left_pack, _, _): &(f64, u32, u16, u16),
+                     &(right_rank, right_pack, _, _): &(f64, u32, u16, u16)| {
+                        right_rank
+                            .total_cmp(&left_rank)
+                            .then_with(|| left_pack.cmp(&right_pack))
+                    };
+                if fast_keys.len() > SETTLEMENT_FORECAST_BEAM {
+                    fast_keys.select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM - 1, &mut key_order);
+                    fast_keys.truncate(SETTLEMENT_FORECAST_BEAM);
+                }
+                sort_small_by(fast_keys, &mut key_order);
+                for &(_, _, parent_i, tile_i) in fast_keys.iter() {
+                    let (selected_mask, state) = prev_beam[parent_i as usize];
+                    let index = tile_i as usize;
+                    let remaining = (horizon - state.elapsed).max(0.0);
+                    let tile = &candidates[index];
+                    let mut total = state.total;
+                    total.add(tile.yields);
+                    let output = Self::settlement_output_value(total, population);
+                    let surplus = total.food - 2.0 * population as f64;
+                    let growth_rate = surplus.max(0.0) * housing_mult;
+                    let growth_turns = if growth_rate > 1e-9 {
+                        growth_cost / growth_rate
+                    } else {
+                        f64::INFINITY
+                    };
+                    let duration = growth_turns.min(remaining);
+                    let acc = state.accumulated + duration * output;
+                    let elapsed = state.elapsed + duration;
+                    let mut branch = state;
+                    branch.selected[branch.selected_len] = index;
+                    branch.selected_len += 1;
+                    branch.total = total;
+                    branch.reached_population = population;
+                    branch.accumulated = acc;
+                    branch.elapsed = elapsed;
+                    beam.push((selected_mask | (1u32 << index), branch));
+                }
+                continue;
+            }
+            next_states.clear();
+            next_keys.clear();
+            for (_, mut state) in beam.drain(..) {
+                if state.elapsed >= horizon - 1e-9 {
+                    finish(&mut best, &mut best_acc, state);
                     continue;
                 }
+                // In ring order the next job can only be in ring two once
+                // every first-ring job is taken. Accrue the output we have
+                // while the new citizen waits for the border to expand.
+                if state.elapsed + 1e-9 < ring_two_at && candidates[population - 1].ring == 2 {
+                    let output = Self::settlement_output_value(state.total, population);
+                    state.accumulated += (ring_two_at - state.elapsed) * output;
+                    state.elapsed = ring_two_at;
+                }
+                let active_candidates = if state.elapsed + 1e-9 < ring_two_at {
+                    &candidates[..ring_one_len]
+                } else {
+                    candidates.as_slice()
+                };
+                let remaining = (horizon - state.elapsed).max(0.0);
                 for (index, tile) in active_candidates.iter().enumerate() {
                     if state.selected[..state.selected_len].contains(&index) {
                         continue;
@@ -1281,7 +1361,9 @@ impl AdvancedAi {
         forecast_scratch: &mut ForecastScratch,
     ) -> f64 {
         let mut indexed_stack = [(Pos::default(), 0usize); 19];
+        let mut rings_stack = [0i32; 19];
         let mut indexed_len = 0usize;
+        let mut has_rings = false;
         let mut indexed_overflow: Vec<(Pos, usize)> = Vec::new();
         let center_idx: Option<usize>;
         let map_tiles = g.map.tiles.values().as_slice();
@@ -1303,6 +1385,7 @@ impl AdvancedAi {
             let width = g.map.width;
             let slots = g.map.tiles.slot_slice();
             center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
+            has_rings = true;
             for dq in -2..=2 {
                 let lo = (-2i32).max(-dq - 2);
                 let hi = 2i32.min(-dq + 2);
@@ -1314,6 +1397,7 @@ impl AdvancedAi {
                         let col = q + (r >> 1);
                         let idx = slots[(r * width + col) as usize] as usize;
                         indexed_stack[indexed_len] = (p, idx);
+                        rings_stack[indexed_len] = dq.abs().max(dr.abs()).max((dq + dr).abs());
                         indexed_len += 1;
                     }
                 }
@@ -1328,6 +1412,7 @@ impl AdvancedAi {
             let width = g.map.width;
             let slots = g.map.tiles.slot_slice();
             center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
+            has_rings = true;
             for dq in -2..=2 {
                 let lo = (-2i32).max(-dq - 2);
                 let hi = 2i32.min(-dq + 2);
@@ -1343,6 +1428,7 @@ impl AdvancedAi {
                         }
                         let idx = slots[(r * width + col) as usize] as usize;
                         indexed_stack[indexed_len] = (map_tiles[idx].pos, idx);
+                        rings_stack[indexed_len] = dq.abs().max(dr.abs()).max((dq + dr).abs());
                         indexed_len += 1;
                     }
                 }
@@ -1374,6 +1460,8 @@ impl AdvancedAi {
         } else {
             indexed_overflow.as_slice()
         };
+        let precomputed_rings =
+            (has_rings && indexed_overflow.is_empty()).then_some(&rings_stack[..indexed_len]);
         let (fresh, coastal) = match center_idx {
             Some(idx) => g.city_site_water_indexed(pos, idx, mohenjo_daro),
             None => g.city_site_water(pid, pos),
@@ -1391,6 +1479,7 @@ impl AdvancedAi {
             pos,
             center_idx,
             positions_indexed,
+            precomputed_rings,
             housing,
             flat_dist,
             rules_tbl,
@@ -1933,6 +2022,14 @@ impl AdvancedAi {
             } else {
                 1
             };
+            let approach_range = attack_range + capture_reach;
+            let site_max_r = if !at_war && !is_sea {
+                capture_reach + 1
+            } else if is_sea {
+                approach_range
+            } else {
+                attack_range.max(approach_range)
+            };
             units.push(SiteThreatUnit {
                 unit,
                 pos: unit.pos,
@@ -1941,7 +2038,8 @@ impl AdvancedAi {
                 is_barb_recon,
                 capture_reach,
                 attack_range,
-                approach_range: attack_range + capture_reach,
+                approach_range,
+                site_max_r,
                 effective_strength: std::cell::Cell::new(None),
             });
         }
@@ -2021,9 +2119,53 @@ impl AdvancedAi {
             && !self.base.barb
             && self.contested_land_frame(g, pid).posture;
         let narrows_pass_tbl = self.prepare_narrows_for_scan(g, pid);
+        let posts: Vec<(Pos, f64)> = Self::settlement_posts(g, pid, visible).collect();
+        let flat_row_index = g.map.sphere().is_none()
+            && matches!(
+                g.map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            )
+            && g.map.height > 0
+            && g.map.height <= 128;
+        let unit_row_masks = if flat_row_index && !units.is_empty() && units.len() <= 64 {
+            let h = g.map.height as usize;
+            let mut masks = vec![0u64; h];
+            for (i, u) in units.iter().enumerate() {
+                let bit = 1u64 << i;
+                let lo = (u.pos.1 - u.site_max_r).max(0) as usize;
+                let hi = (u.pos.1 + u.site_max_r).min(g.map.height - 1);
+                if hi >= 0 {
+                    for m in &mut masks[lo..=(hi as usize)] {
+                        *m |= bit;
+                    }
+                }
+            }
+            masks
+        } else {
+            Vec::new()
+        };
+        let post_row_masks = if flat_row_index && !posts.is_empty() && posts.len() <= 64 {
+            let h = g.map.height as usize;
+            let mut masks = vec![0u64; h];
+            for (i, &(p, _)) in posts.iter().enumerate() {
+                let bit = 1u64 << i;
+                let lo = (p.1 - 3).max(0) as usize;
+                let hi = (p.1 + 3).min(g.map.height - 1);
+                if hi >= 0 {
+                    for m in &mut masks[lo..=(hi as usize)] {
+                        *m |= bit;
+                    }
+                }
+            }
+            masks
+        } else {
+            Vec::new()
+        };
         SiteThreats {
             units,
-            posts: Self::settlement_posts(g, pid, visible).collect(),
+            posts,
+            unit_row_masks,
+            post_row_masks,
             support,
             barb_posts,
             own_land_military,
@@ -2102,6 +2244,8 @@ impl AdvancedAi {
                 SettlementRiskRead::Sites {
                     threats,
                     discount_support: true,
+                    flat_dist: Some(flat_dist),
+                    pos_idx,
                 },
             )
         };
@@ -2332,6 +2476,8 @@ impl AdvancedAi {
             SettlementRiskRead::Sites {
                 threats,
                 discount_support,
+                flat_dist: None,
+                pos_idx: None,
             },
         )
     }
@@ -2540,20 +2686,29 @@ impl AdvancedAi {
         // and was gone on t131 — no land hostile in sight either time. A
         // naval melee unit reaches any coastal land tile its movement puts
         // it beside, so count sea units exactly there and nowhere inland.
+        let (flat_dist, known_pos_idx) = match read {
+            SettlementRiskRead::Sites {
+                flat_dist, pos_idx, ..
+            } => (flat_dist.unwrap_or_else(|| FlatDist::of(&g.map)), pos_idx),
+            _ => (FlatDist::of(&g.map), None),
+        };
         let mut coastal_cache: Option<bool> = None;
         let mut is_coastal = || -> bool {
             *coastal_cache.get_or_insert_with(|| {
-                g.map.tiles.index_of(pos).is_some_and(|index| {
-                    let tiles = g.map.tiles.values().as_slice();
-                    g.map
-                        .neighbor_indices(index)
-                        .as_slice()
-                        .iter()
-                        .any(|&neighbor_index| g.rules.is_water(&tiles[neighbor_index as usize]))
-                })
+                known_pos_idx
+                    .or_else(|| g.map.tiles.index_of(pos))
+                    .is_some_and(|index| {
+                        let tiles = g.map.tiles.values().as_slice();
+                        g.map
+                            .neighbor_indices(index)
+                            .as_slice()
+                            .iter()
+                            .any(|&neighbor_index| {
+                                g.rules.is_water(&tiles[neighbor_index as usize])
+                            })
+                    })
             })
         };
-        let flat_dist = FlatDist::of(&g.map);
         let mut risk = 0.0;
         let mut add_unit_info = |info: &SiteThreatUnit<'_>| {
             let unit = info.unit;
@@ -2643,8 +2798,21 @@ impl AdvancedAi {
         };
         match read {
             SettlementRiskRead::Sites { threats, .. } => {
-                for info in &threats.units {
-                    add_unit_info(info);
+                if !civilian_mover
+                    && !threats.unit_row_masks.is_empty()
+                    && pos.1 >= 0
+                    && (pos.1 as usize) < threats.unit_row_masks.len()
+                {
+                    let mut mask = threats.unit_row_masks[pos.1 as usize];
+                    while mask != 0 {
+                        let idx = mask.trailing_zeros() as usize;
+                        mask &= mask - 1;
+                        add_unit_info(&threats.units[idx]);
+                    }
+                } else {
+                    for info in &threats.units {
+                        add_unit_info(info);
+                    }
                 }
             }
             _ => {
@@ -2671,6 +2839,14 @@ impl AdvancedAi {
                     } else {
                         1
                     };
+                    let approach_range = attack_range + capture_reach;
+                    let site_max_r = if !at_war && !is_sea {
+                        capture_reach + 1
+                    } else if is_sea {
+                        approach_range
+                    } else {
+                        attack_range.max(approach_range)
+                    };
                     add_unit_info(&SiteThreatUnit {
                         unit,
                         pos: unit.pos,
@@ -2679,7 +2855,8 @@ impl AdvancedAi {
                         is_barb_recon,
                         capture_reach,
                         attack_range,
-                        approach_range: attack_range + capture_reach,
+                        approach_range,
+                        site_max_r,
                         effective_strength: std::cell::Cell::new(None),
                     });
                 }
@@ -2710,7 +2887,7 @@ impl AdvancedAi {
                 }
             }
         }
-        let add_post = |(post, price)| {
+        let mut add_post = |(post, price)| {
             let distance = flat_dist.dist(g, post, pos);
             if distance <= 3 {
                 risk += (4 - distance) as f64 * price;
@@ -2718,7 +2895,19 @@ impl AdvancedAi {
         };
         match read {
             SettlementRiskRead::Sites { threats, .. } => {
-                threats.posts.iter().copied().for_each(add_post)
+                if !threats.post_row_masks.is_empty()
+                    && pos.1 >= 0
+                    && (pos.1 as usize) < threats.post_row_masks.len()
+                {
+                    let mut mask = threats.post_row_masks[pos.1 as usize];
+                    while mask != 0 {
+                        let idx = mask.trailing_zeros() as usize;
+                        mask &= mask - 1;
+                        add_post(threats.posts[idx]);
+                    }
+                } else {
+                    threats.posts.iter().copied().for_each(add_post);
+                }
             }
             _ => Self::settlement_posts(g, pid, visible).for_each(add_post),
         }
@@ -2787,6 +2976,7 @@ impl AdvancedAi {
             has_sphere: bool,
             cities_loc_stamp: u64,
             foreign_major_mask: u64,
+            tiles_state_id: u64,
             write_chain: u64,
             grid: crate::world::TileGridWeak,
             owner_is_foreign: Vec<u8>,
@@ -2906,7 +3096,47 @@ impl AdvancedAi {
                 {
                     return None;
                 }
-                let unchanged = if let Some(written) = g.map.tiles.writes_since(entry.write_chain) {
+                let unchanged = if entry.tiles_state_id != 0 {
+                    if let Some(written) =
+                        g.map.tiles.single_writes_since_state(entry.tiles_state_id)
+                    {
+                        if written.iter().all(|&(_, _, p)| p.is_some()) {
+                            written.iter().all(|&(_, _, pos_opt)| {
+                                pos_opt
+                                    .and_then(|wpos| g.map.tiles.index_of(wpos))
+                                    .is_some_and(|widx| {
+                                        let is_fm = tiles_slice[widx]
+                                            .owner_city
+                                            .is_some_and(is_foreign_city);
+                                        entry.owner_is_foreign[widx] == u8::from(is_fm)
+                                    })
+                            })
+                        } else {
+                            tiles_slice.iter().zip(entry.owner_is_foreign.iter()).all(
+                                |(t, &was)| {
+                                    let is_fm = t.owner_city.is_some_and(is_foreign_city);
+                                    was == u8::from(is_fm)
+                                },
+                            )
+                        }
+                    } else if let Some(written) = g.map.tiles.writes_since(entry.write_chain) {
+                        written.into_iter().all(|wpos| {
+                            g.map.tiles.index_of(wpos).is_some_and(|widx| {
+                                let is_fm =
+                                    tiles_slice[widx].owner_city.is_some_and(is_foreign_city);
+                                entry.owner_is_foreign[widx] == u8::from(is_fm)
+                            })
+                        })
+                    } else {
+                        tiles_slice
+                            .iter()
+                            .zip(entry.owner_is_foreign.iter())
+                            .all(|(t, &was)| {
+                                let is_fm = t.owner_city.is_some_and(is_foreign_city);
+                                was == u8::from(is_fm)
+                            })
+                    }
+                } else if let Some(written) = g.map.tiles.writes_since(entry.write_chain) {
                     written.into_iter().all(|wpos| {
                         g.map.tiles.index_of(wpos).is_some_and(|widx| {
                             let is_fm = tiles_slice[widx].owner_city.is_some_and(is_foreign_city);
@@ -2924,6 +3154,7 @@ impl AdvancedAi {
                 };
                 if unchanged {
                     entry.grid = g.map.tiles.weak_token();
+                    entry.tiles_state_id = g.map.tiles.state_id();
                     entry.write_chain = g.map.tiles.write_chain();
                     Some(Arc::clone(&entry.counts))
                 } else {
@@ -3033,6 +3264,7 @@ impl AdvancedAi {
                     has_sphere,
                     cities_loc_stamp,
                     foreign_major_mask,
+                    tiles_state_id: g.map.tiles.state_id(),
                     write_chain: g.map.tiles.write_chain(),
                     grid: g.map.tiles.weak_token(),
                     owner_is_foreign,
