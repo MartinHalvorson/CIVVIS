@@ -2967,7 +2967,7 @@ impl Clone for QueryCache {
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
 type YieldsWorldSigCache = (u64, u64, u32, usize, u64, u64);
-type YieldsOwnerSigCache = (usize, u64, u64, u32, bool, u64, u64);
+type YieldsOwnerSigCache = (usize, u64, u64, u32, u64, u64);
 /// `true` at `Name::id` for improvements that grant passage — see
 /// `Game::passage_improvements`.
 type PassageTable = Arc<Vec<bool>>;

@@ -5332,16 +5332,16 @@ impl Game {
 
         let players_epoch = self.players.epoch_beyond_sight();
         let seat_epoch = self.players.seat_epoch(owner).unwrap_or(0);
-        let (has_garrison_policy, owner_sig, owner_envoys_sig) =
+        let (owner_base_sig, owner_envoys_sig) =
             match self.query_memo.yields_owner_sig.get().filter(
-                |&(c_owner, c_se, c_pe, c_turn, _, _, _)| {
+                |&(c_owner, c_se, c_pe, c_turn, _, _)| {
                     c_owner == owner
                         && c_se == seat_epoch
                         && c_pe == players_epoch
                         && c_turn == self.turn
                 },
             ) {
-                Some((_, _, _, _, c_garr, c_osig, c_esig)) => (c_garr, c_osig, c_esig),
+                Some((_, _, _, _, c_osig, c_esig)) => (c_osig, c_esig),
                 None => {
                     let (tech_bits, civic_bits) = self.player_tech_civic_bits(owner)?;
                     let mut owner_sig = (tech_bits as u64)
@@ -5377,21 +5377,6 @@ impl Game {
                         self.war_weariness_amenity_loss(owner) as u64,
                     );
                     mix(&mut owner_sig, player.citizen_food_bias.to_bits());
-                    let mut has_garrison_policy = false;
-                    mix(&mut owner_sig, player.policies.len() as u64);
-                    for &p in &player.policies {
-                        let pid_u = p.id() as usize;
-                        mix(&mut owner_sig, pid_u as u64);
-                        if player.anarchy_turns == 0
-                            && tables
-                                .policy_garrison_amenity
-                                .get(pid_u)
-                                .copied()
-                                .unwrap_or(false)
-                        {
-                            has_garrison_policy = true;
-                        }
-                    }
                     mix(&mut owner_sig, player.dedications.len() as u64);
                     for d in &player.dedications {
                         mix_str(&mut owner_sig, d.as_str());
@@ -5450,7 +5435,6 @@ impl Game {
                         mix_str(&mut owner_sig, piece.creator.as_str());
                     }
                     mix(&mut owner_sig, player.city_power.state_id());
-                    owner_sig ^= owner_sig >> 29;
 
                     let mut owner_envoys_sig = 0u64;
                     for m in &self.players {
@@ -5466,17 +5450,36 @@ impl Game {
                         seat_epoch,
                         players_epoch,
                         self.turn,
-                        has_garrison_policy,
                         owner_sig,
                         owner_envoys_sig,
                     )));
-                    (has_garrison_policy, owner_sig, owner_envoys_sig)
+                    (owner_sig, owner_envoys_sig)
                 }
             };
+        // Always fold `player.policies` outside the epoch-cached owner base so
+        // scoped counterfactuals (`Players::mutate_policies_only`, which leaves
+        // `seat_epoch` and `players_epoch` untouched) never observe a stale key.
+        let mut owner_sig = owner_base_sig;
+        let mut has_garrison_policy = false;
+        mix(&mut owner_sig, player.policies.len() as u64);
+        for &p in &player.policies {
+            let pid_u = p.id() as usize;
+            mix(&mut owner_sig, pid_u as u64);
+            if player.anarchy_turns == 0
+                && tables
+                    .policy_garrison_amenity
+                    .get(pid_u)
+                    .copied()
+                    .unwrap_or(false)
+            {
+                has_garrison_policy = true;
+            }
+        }
+        owner_sig ^= owner_sig >> 29;
 
         let cities_gen = self.cities.generation();
         let garrison_units_epoch = if has_garrison_policy {
-            self.units.sight_epoch()
+            self.units.sight_epoch().wrapping_add(1).max(1)
         } else {
             0
         };
