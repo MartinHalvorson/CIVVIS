@@ -70,6 +70,12 @@ function mobiusSync(st) {
     // A new world starts the right way up.
     MOBIUS_WORLD = world;
     mobiusStripRoll = mobiusRollTarget = mobiusRollSpeed = 0;
+    if (!strip) {
+      mobiusStripHits.mini = mobiusStripHits.main = null;
+      mobiusStripPools.mini.length = mobiusStripPools.main.length = 0;
+      mobiusStripGeometry = {tiles:null, w:0, h:0, s:0, cells:null};
+      mobiusGhostCache = {tiles:null, sheet:null};
+    }
     mobiusSyncFlipControl();
   }
 }
@@ -376,8 +382,11 @@ const MOBIUS_ROLL_DRAG_PX = 260;
 let mobiusStripPitch = MOBIUS_STRIP_ELEVATION;
 let mobiusStripRoll = 0, mobiusRollTarget = 0, mobiusRollSpeed = 0;
 let mobiusRollFrame = 0, mobiusRollLast = null, mobiusRollHeld = false;
+const MOBIUS_HEX_COS = Float64Array.from({length: 6}, (_, i) => Math.cos(Math.PI / 180 * (60 * i - 30)));
+const MOBIUS_HEX_SIN = Float64Array.from({length: 6}, (_, i) => Math.sin(Math.PI / 180 * (60 * i - 30)));
 let mobiusStripHits = {mini:null, main:null};
-let mobiusStripGeometry = {tiles:null, cells:null};
+const mobiusStripPools = {mini:[], main:[]};
+let mobiusStripGeometry = {tiles:null, w:0, h:0, s:0, cells:null};
 let mobiusShadeCache = new Map();
 let mobiusExtentCache = new Map();
 let mobiusMiniFrame = 0, mobiusMiniLastTick = null, mobiusMiniElapsed = 0;
@@ -398,21 +407,35 @@ function mobiusShade(color, light) {
   }
   return shaded;
 }
-// Each tile's centre and corners in map space, kept until the tiles change.
+// Each tile's centre and corners in map space, kept across turns while the
+// strip's tile layout stays the same (refreshes tile references in place).
 function mobiusStripCells(tiles) {
-  if (mobiusStripGeometry.tiles === tiles) return mobiusStripGeometry.cells;
-  const cells = [];
-  for (const tile of tiles) {
-    const x = S * SQ3 * (tile.pos[0] + tile.pos[1] / 2), y = S * 1.5 * tile.pos[1];
+  const g = mobiusStripGeometry;
+  if (g.tiles === tiles && g.w === MOBIUS_W && g.h === MOBIUS_H && g.s === S) return g.cells;
+  if (g.cells && g.cells.length === tiles.length && g.w === MOBIUS_W && g.h === MOBIUS_H && g.s === S) {
+    let same = true;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i], c = g.cells[i];
+      if (!t || t.pos[0] !== c.p0 || t.pos[1] !== c.p1) { same = false; break; }
+    }
+    if (same) {
+      for (let i = 0; i < tiles.length; i++) g.cells[i].tile = tiles[i];
+      g.tiles = tiles;
+      return g.cells;
+    }
+  }
+  const cells = new Array(tiles.length), rad = S * 1.04;
+  for (let idx = 0; idx < tiles.length; idx++) {
+    const tile = tiles[idx], p0 = tile.pos[0], p1 = tile.pos[1];
+    const x = S * SQ3 * (p0 + p1 / 2), y = S * 1.5 * p1;
     const corners = new Float64Array(12);
     for (let i = 0; i < 6; i++) {
-      const angle = Math.PI / 180 * (60 * i - 30);
-      corners[i * 2] = x + S * 1.04 * Math.cos(angle);
-      corners[i * 2 + 1] = y + S * 1.04 * Math.sin(angle);
+      corners[i * 2] = x + rad * MOBIUS_HEX_COS[i];
+      corners[i * 2 + 1] = y + rad * MOBIUS_HEX_SIN[i];
     }
-    cells.push({tile, x, y, corners});
+    cells[idx] = {tile, p0, p1, k:key(tile.pos), x, y, corners};
   }
-  mobiusStripGeometry = {tiles, cells};
+  mobiusStripGeometry = {tiles, w:MOBIUS_W, h:MOBIUS_H, s:S, cells};
   return cells;
 }
 // How far the band is turned about its own middle line, `round` radians on
@@ -482,14 +505,18 @@ function mobiusStripFrame(width, height, zoom, pitch) {
     const front = cy + scale * sin - height / 2;
     cy -= front * Math.min(1, (1 - 1 / zoom) * 1.15);
   }
-  return {cx:width / 2, cy, scale, pitch, sin, cos};
+  return {cx:width / 2, cy, scale, pitch, sin, cos,
+          period:mobiusPeriod(), mirrorHalf:mobiusMirrorY() / 2, halfSpan:mobiusStripHalfSpan()};
 }
 // A map-space point on the band. `turns` is how many times round the point's
 // own tile was brought to get it into the half-lap either side of the front.
 function mobiusStripPoint(frame, phase, x, y, turns, out) {
-  let across = (mobiusMirrorY() / 2 - y) / mobiusStripHalfSpan();
+  const period = frame.period || mobiusPeriod();
+  const mirrorHalf = frame.mirrorHalf !== undefined ? frame.mirrorHalf : mobiusMirrorY() / 2;
+  const halfSpan = frame.halfSpan || mobiusStripHalfSpan();
+  let across = (mirrorHalf - y) / halfSpan;
   if (turns & 1) across = -across;
-  const round = 2 * Math.PI * x / mobiusPeriod() - phase - 2 * Math.PI * turns;
+  const round = 2 * Math.PI * x / period - phase - 2 * Math.PI * turns;
   mobiusStripModel(round, across, mobiusStripRoll, out);
   const px = out[0], py = out[1], pz = out[2];
   out[0] = frame.cx + frame.scale * px;
@@ -549,23 +576,28 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   if (typeof mapLens === "undefined" || mapLens !== "empire")
     for (const unit of state.units || []) units.set(key(unit.pos), unit);
   for (const city of state.cities || []) cities.set(key(city.pos), city);
-  const drawn = [];
-  for (const cell of mobiusStripCells(state.map.tiles)) {
-    const turns = mobiusStripTurns(phase, cell.x);
-    const points = new Float64Array(12);
+  const cells = mobiusStripCells(state.map.tiles), count = cells.length;
+  const drawn = mobiusStripPools[into] || [];
+  while (drawn.length < count)
+    drawn.push({cell:null, points:new Float64Array(12), x:0, y:0, depth:0, round:0});
+  if (drawn.length > count) drawn.length = count;
+  const invPeriod = 2 * Math.PI / period;
+  for (let idx = 0; idx < count; idx++) {
+    const cell = cells[idx], entry = drawn[idx], points = entry.points;
+    const turns = Math.round((cell.x * invPeriod - phase) / (2 * Math.PI));
     for (let i = 0; i < 6; i++) {
       mobiusStripPoint(frame, phase, cell.corners[i * 2], cell.corners[i * 2 + 1], turns, point);
       points[i * 2] = point[0]; points[i * 2 + 1] = point[1];
     }
     mobiusStripPoint(frame, phase, cell.x, cell.y, turns, point);
-    const round = 2 * Math.PI * cell.x / period - phase - 2 * Math.PI * turns;
-    drawn.push({cell, points, x:point[0], y:point[1], depth:point[2], round});
+    entry.cell = cell; entry.x = point[0]; entry.y = point[1]; entry.depth = point[2];
+    entry.round = cell.x * invPeriod - phase - 2 * Math.PI * turns;
   }
   drawn.sort((a, b) => b.depth - a.depth);
   const tint = TERRITORY_TINT_SCALE;
   const dot = Math.max(1.1, frame.scale * MOBIUS_STRIP_HALF_WIDTH / Math.max(1, MOBIUS_H) * 0.9);
   for (const entry of drawn) {
-    const tile = entry.cell.tile, k = key(tile.pos);
+    const tile = entry.cell.tile, k = entry.cell.k;
     const light = mobiusStripLight(frame, entry.round) * (visible.has(k) ? 1 : 0.5);
     context.beginPath();
     context.moveTo(entry.points[0], entry.points[1]);
@@ -664,7 +696,9 @@ function mobiusMiniTick(now) {
   // or clicking a tile then moves just the footprint, not the strip itself.
   if (mobiusMiniAnchor === null) mobiusMiniAnchor = mobiusStripPhase();
   mobiusMiniElapsed = (mobiusMiniElapsed + elapsed) % MOBIUS_MINI_LOOP_MS;
-  const wait = Math.max(MOBIUS_MINI_PAINT_MS, mobiusMiniPaintCost / MOBIUS_MINI_PAINT_SHARE);
+  const lean = typeof leanEffects === "function" && leanEffects();
+  const wait = Math.max(lean ? 250 : MOBIUS_MINI_PAINT_MS,
+                        mobiusMiniPaintCost / (lean ? 0.04 : MOBIUS_MINI_PAINT_SHARE));
   if (now - mobiusMiniLastPaint >= wait) mobiusDrawMini();
 }
 function mobiusDrawMini() {

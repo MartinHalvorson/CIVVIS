@@ -203,6 +203,27 @@ pub(in crate::game) struct PublicCityRatesCache {
     view_tiles: Vec<Option<CachedViewTiles>>,
     view_loyalty: Vec<Option<CachedObservedLoyalty>>,
     view_modeled: Vec<Option<CachedViewModeled>>,
+    view_rivals: Vec<Vec<Option<CachedRedactedRival>>>,
+}
+
+struct CachedRedactedRival {
+    rules_ptr: usize,
+    known: bool,
+    seat_epoch: u64,
+    met_minors_hash: u64,
+    cities_gen: u64,
+    player: Arc<Player>,
+}
+
+impl Players {
+    /// Replace seat `index` with a pre-allocated redacted `Arc<Player>`,
+    /// advancing the roster epochs identically to [`Players::replace`] without
+    /// allocating or dropping a fresh `Player` on cache hits.
+    #[inline]
+    fn replace_arc(&mut self, index: usize, player: Arc<Player>) {
+        self.mark_written();
+        self.0[index] = (player, self.2);
+    }
 }
 
 struct CachedViewTiles {
@@ -694,6 +715,176 @@ impl Game {
         view
     }
 
+    /// Build a disposable decision-view shell from `self` without cloning
+    /// collections that [`Self::player_decision_view_inner`] immediately
+    /// replaces, clears, or filters (`units`, `cities`, `occ`, `city_by_pos`,
+    /// `wars`, `barb_*`, `storms`, `droughts`, `fires`, `log`, `chronicle`
+    /// records, `spies`, `routes`, deals, `at_war`, `peace_treaties`).
+    fn clone_for_decision_view(&self, pid: usize, visible: &impl SightSet) -> Self {
+        let seed = (self.turn as u64).wrapping_mul(0x9e3779b9) ^ pid as u64;
+        let pending_deals: Vec<DiplomaticDeal> = self
+            .pending_deals
+            .iter()
+            .filter(|deal| deal.from == pid || deal.to == pid)
+            .cloned()
+            .collect();
+        let next_deal_id = pending_deals
+            .iter()
+            .map(|d| d.id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        let mut congress = self.congress.clone();
+        if let Some(session) = congress.as_mut() {
+            for resolution in &mut session.resolutions {
+                resolution.ballots.retain(|seat, _| *seat == pid);
+            }
+        }
+        Self {
+            rules: self.rules_with_unknown_terrain(),
+            vision: self.vision.clone(),
+            vision_frames: self.vision_frames.clone(),
+            routing: self.routing.clone(),
+            route_scratch: self.route_scratch.clone(),
+            query_memo: self.query_memo.clone(),
+            view_rules: self.view_rules.clone(),
+            attack_reach_cache: self.attack_reach_cache.clone(),
+            remembered_under: self.remembered_under.clone(),
+            track_fog_memory: self.track_fog_memory,
+            track_war_ledger: self.track_war_ledger,
+            planning_role: self.planning_role,
+            visibility_batch: self.visibility_batch.clone(),
+            visibility_suppressed: self.visibility_suppressed,
+            rng: Rng::new(seed),
+            seed,
+            difficulty: self.difficulty.clone(),
+            barbarian_difficulty: self.barbarian_difficulty.clone(),
+            speed: self.speed.clone(),
+            mods: self.mods.clone(),
+            human_seats: self.human_seats.clone(),
+            handicap_exempt: self.handicap_exempt.clone(),
+            seat_cheat_levels: self.seat_cheat_levels.clone(),
+            ai_yield_rung: self.ai_yield_rung.clone(),
+            ai_space_project_cost_pct: self.ai_space_project_cost_pct,
+            ai_late_science_pct: self.ai_late_science_pct,
+            ai_space_tech_floor: self.ai_space_tech_floor,
+            base_ruleset: self.base_ruleset,
+            start_era: self.start_era,
+            future_era: self.future_era,
+            turn_structure: self.turn_structure,
+            moon_deposits: self.moon_deposits.clone(),
+            map_script: self.map_script,
+            leader_pool: self.leader_pool,
+            map_poles: self.map_poles,
+            game_speed: self.game_speed,
+            max_turns: self.max_turns,
+            turn: self.turn,
+            current: self.current,
+            winner: self.winner,
+            victory_type: self.victory_type.clone(),
+            decided: self.decided.clone(),
+            victory_conditions: self.victory_conditions,
+            mercy_rule: self.mercy_rule,
+            mercy_lanes: self.mercy_lanes.clone(),
+            required_victory_types: self.required_victory_types,
+            tactics: self.tactics,
+            arena_flags: self.arena_flags.clone(),
+            victories_won: self.victories_won.clone(),
+            next_id: self.next_id,
+            map: self.map.clone(),
+            players: self.players.clone(),
+            units: Units::default(),
+            spies: self
+                .spies
+                .iter()
+                .filter(|(_, spy)| spy.owner == pid)
+                .map(|(k, v)| (*k, v.clone()))
+                .collect(),
+            cities: Cities::default(),
+            at_war: self
+                .at_war
+                .iter()
+                .copied()
+                .filter(|(a, b)| {
+                    *a == pid || *b == pid || (self.has_met(pid, *a) && self.has_met(pid, *b))
+                })
+                .collect(),
+            peace_treaties: self
+                .peace_treaties
+                .iter()
+                .filter(|((a, b), _)| *a == pid || *b == pid)
+                .map(|(k, v)| (*k, *v))
+                .collect(),
+            wars: BTreeMap::new(),
+            chronicle: Chronicle {
+                turn_stats: Arc::clone(&self.chronicle.turn_stats),
+                disasters: self.chronicle.disasters.clone(),
+                ..Chronicle::default()
+            },
+            barb_pid: self.barb_pid,
+            barb_camps: self
+                .barb_camps
+                .keys()
+                .copied()
+                .filter(|pos| visible.sees_tile(*pos))
+                .map(|pos| (pos, 0))
+                .collect(),
+            barb_naval_camps: self
+                .barb_naval_camps
+                .iter()
+                .copied()
+                .filter(|pos| visible.sees_tile(*pos))
+                .collect(),
+            barb_camp_guards: BTreeMap::new(),
+            barb_scout_homes: BTreeMap::new(),
+            barb_raider_homes: BTreeMap::new(),
+            barb_scout_targets: BTreeMap::new(),
+            barb_camp_targets: BTreeMap::new(),
+            barb_alerted_until: BTreeMap::new(),
+            routes: self
+                .routes
+                .iter()
+                .filter(|route| route.owner == pid)
+                .cloned()
+                .collect(),
+            world_era: self.world_era,
+            world_era_since: self.world_era_since,
+            world_era_countdown_end: self.world_era_countdown_end,
+            climate_phase: self.climate_phase,
+            meteor_strikes: self.meteor_strikes,
+            disaster_intensity: self.disaster_intensity,
+            disaster_frequency: self.disaster_frequency,
+            game_modes: self.game_modes.clone(),
+            storms: Vec::new(),
+            droughts: Vec::new(),
+            fires: Vec::new(),
+            black_swans: self.black_swans.clone(),
+            retired_great_people: self.retired_great_people.clone(),
+            great_person_offer_costs: self.great_person_offer_costs.clone(),
+            pending_deals,
+            active_trade_deals: self
+                .active_trade_deals
+                .iter()
+                .filter(|deal| deal.from == pid || deal.to == pid)
+                .cloned()
+                .collect(),
+            next_deal_id,
+            congress,
+            next_regular_congress: self.next_regular_congress,
+            active_congress_effects: self.active_congress_effects.clone(),
+            competition: self.competition.clone(),
+            competition_lockout_until: self.competition_lockout_until.clone(),
+            native_competitions: self.native_competitions,
+            last_special_session: self.last_special_session,
+            pending_emergencies: self.pending_emergencies.clone(),
+            active_emergencies: self.active_emergencies.clone(),
+            occ: pos_map::UnitIndex::default(),
+            city_by_pos: pos_map::CityIndex::default(),
+            log: Default::default(),
+            host: Arc::clone(&self.host),
+        }
+    }
+
     fn player_decision_view_inner(
         &self,
         pid: usize,
@@ -787,13 +978,13 @@ impl Game {
         for memory in remembered.values_mut() {
             self.refresh_defending_district_memory(memory, visible);
         }
-        let mut view = self.clone();
+        let mut view = self.clone_for_decision_view(pid, visible);
+        view.occ.clear();
         view.observed_settlement_loyalty = self
             .observed_settlement_loyalty
             .as_ref()
             .filter(|reading| reading.player == pid)
             .cloned();
-        view.rules = self.rules_with_unknown_terrain();
         // The chooser exposes which pantheons remain available, including
         // those taken by unmet civilizations, without exposing their owners.
         if self
@@ -865,7 +1056,6 @@ impl Game {
             own_resolved_stamps.map(|s| s.stamp),
             use_rates_cache,
         );
-        view.cities.clear();
         for id in &own_cities {
             view.cities.insert(*id, self.cities[id].clone());
         }
@@ -979,70 +1169,130 @@ impl Game {
         let obs_military = Arc::make_mut(&mut host.observed_military_power);
         let obs_score = Arc::make_mut(&mut host.observed_score);
         let obs_public = Arc::make_mut(&mut host.observed_public_empire_stats);
+        let rules_ptr = Arc::as_ptr(&self.rules) as usize;
+        let cities_gen = self.cities.generation();
+        let met_minors_hash = {
+            let mut h: u64 = 0xcbf29ce484222325;
+            for &minor in &met_minors {
+                h ^= minor as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+            h ^ ((met_minors.len() as u64) << 48)
+        };
         for (other, &city_count) in city_counts.iter().enumerate() {
             if other == pid {
                 continue;
             }
             let source = &self.players[other];
             let known = self.has_met(pid, other) || source.is_barbarian;
-            let mut player = Player::new(
-                other,
-                if known { &source.civ } else { CIV_NAMES[0] },
-                source.is_minor,
-            );
-            player.is_barbarian = source.is_barbarian;
-            player.is_free_city = source.is_free_city;
-            // The religion overview is global. Preserve its public founding
-            // and belief pool while an unmet founder's civilization stays
-            // anonymous, as LiveMirror::apply_player_religion does.
-            player.religion = source.religion.clone();
-            player.religion_beliefs = source.religion_beliefs.clone();
-            if known {
-                player.alive = source.alive;
-                player.team = source.team;
-                player.government = source.government.clone();
-                player.borders_enforced = Some(self.enforces_borders(other));
-                player.gold = source.gold;
-                player.gold_per_turn = source.gold_per_turn;
-                player.age = source.age.clone();
-                player.pantheon = source.pantheon.clone();
-                // The city-state panel exposes effective delegations (shipped
-                // CityStates.lua:1458, GetTokensReceived), including Amani.
-                // Rival governors stay private; copying raw placements would
-                // erase their public bonus, invent ties and lose derived wars.
-                // Enumerate minors: Puppeteer can contribute without a raw row.
-                if !met_minors.is_empty()
-                    && (!source.envoys.is_empty() || !source.governor_roster.is_empty())
-                {
-                    player.envoys = met_minors
-                        .iter()
-                        .filter_map(|&minor| {
-                            let count = self.envoys_at(other, minor);
-                            (count > 0).then_some((minor, count))
-                        })
-                        .collect();
+            let seat_epoch = self.players.seat_epoch(other).unwrap_or(0);
+            let key_met_minors =
+                if known && (!source.envoys.is_empty() || !source.governor_roster.is_empty()) {
+                    met_minors_hash
+                } else {
+                    0
+                };
+            let key_cities_gen = if known && !source.governor_roster.is_empty() {
+                cities_gen
+            } else {
+                0
+            };
+            let cached_rival = {
+                let cache = self.query_memo.public_city_rates.borrow();
+                cache
+                    .view_rivals
+                    .get(pid)
+                    .and_then(|row| row.get(other))
+                    .and_then(|slot| slot.as_ref())
+                    .filter(|entry| {
+                        entry.rules_ptr == rules_ptr
+                            && entry.known == known
+                            && entry.seat_epoch == seat_epoch
+                            && entry.met_minors_hash == key_met_minors
+                            && entry.cities_gen == key_cities_gen
+                    })
+                    .map(|entry| Arc::clone(&entry.player))
+            };
+            let player_arc = if let Some(hit) = cached_rival {
+                hit
+            } else {
+                let mut player = Player::new(
+                    other,
+                    if known { &source.civ } else { CIV_NAMES[0] },
+                    source.is_minor,
+                );
+                player.is_barbarian = source.is_barbarian;
+                player.is_free_city = source.is_free_city;
+                // The religion overview is global. Preserve its public founding
+                // and belief pool while an unmet founder's civilization stays
+                // anonymous, as LiveMirror::apply_player_religion does.
+                player.religion = source.religion.clone();
+                player.religion_beliefs = source.religion_beliefs.clone();
+                if known {
+                    player.alive = source.alive;
+                    player.team = source.team;
+                    player.government = source.government.clone();
+                    player.borders_enforced = Some(self.enforces_borders(other));
+                    player.gold = source.gold;
+                    player.gold_per_turn = source.gold_per_turn;
+                    player.age = source.age.clone();
+                    player.pantheon = source.pantheon.clone();
+                    // The city-state panel exposes effective delegations (shipped
+                    // CityStates.lua:1458, GetTokensReceived), including Amani.
+                    // Rival governors stay private; copying raw placements would
+                    // erase their public bonus, invent ties and lose derived wars.
+                    // Enumerate minors: Puppeteer can contribute without a raw row.
+                    if !met_minors.is_empty()
+                        && (!source.envoys.is_empty() || !source.governor_roster.is_empty())
+                    {
+                        player.envoys = met_minors
+                            .iter()
+                            .filter_map(|&minor| {
+                                let count = self.envoys_at(other, minor);
+                                (count > 0).then_some((minor, count))
+                            })
+                            .collect();
+                    }
+                    player.dvp = source.dvp;
+                    player.diplomatic_favor = source.diplomatic_favor;
+                    // The victory panel exposes tourist counts, not the exact
+                    // hidden accumulators behind their next threshold. Counts
+                    // are provided through observed_public_empire_stats below.
+                    player.science_projects = source.science_projects.clone();
+                    player.exoplanet_distance = source.exoplanet_distance;
+                    // These are bilateral facts known by the observing party.
+                    if let Some(&until) = source.friends_until.get(&pid) {
+                        player.friends_until.insert(pid, until);
+                    }
+                    if let Some(&until) = source.open_borders_until.get(&pid) {
+                        player.open_borders_until.insert(pid, until);
+                    }
+                    if let Some(alliance) = source.alliances.get(&pid) {
+                        player.alliances.insert(pid, alliance.clone());
+                    }
                 }
-                player.dvp = source.dvp;
-                player.diplomatic_favor = source.diplomatic_favor;
-                // The victory panel exposes tourist counts, not the exact
-                // hidden accumulators behind their next threshold. Counts
-                // are provided through observed_public_empire_stats below.
-                player.science_projects = source.science_projects.clone();
-                player.exoplanet_distance = source.exoplanet_distance;
-                // These are bilateral facts known by the observing party.
-                if let Some(&until) = source.friends_until.get(&pid) {
-                    player.friends_until.insert(pid, until);
+                let arc = Arc::new(player);
+                let mut cache = self.query_memo.public_city_rates.borrow_mut();
+                if cache.view_rivals.len() <= pid {
+                    cache.view_rivals.resize_with(pid + 1, Vec::new);
                 }
-                if let Some(&until) = source.open_borders_until.get(&pid) {
-                    player.open_borders_until.insert(pid, until);
+                let row = &mut cache.view_rivals[pid];
+                if row.len() <= other {
+                    row.resize_with(other + 1, || None);
                 }
-                if let Some(alliance) = source.alliances.get(&pid) {
-                    player.alliances.insert(pid, alliance.clone());
-                }
-            }
+                row[other] = Some(CachedRedactedRival {
+                    rules_ptr,
+                    known,
+                    seat_epoch,
+                    met_minors_hash: key_met_minors,
+                    cities_gen: key_cities_gen,
+                    player: Arc::clone(&arc),
+                });
+                arc
+            };
             // Not `view.players[other] = player`, which copies the seat it
             // is about to overwrite. See `Players::replace`.
-            view.players.replace(other, player);
+            view.players.replace_arc(other, player_arc);
             if known {
                 obs_military.insert(other, self.military_power(other));
                 obs_score.insert(other, self.score(other));
@@ -1069,61 +1319,11 @@ impl Game {
                 );
             }
         }
-        view.spies.retain(|_, spy| spy.owner == pid);
-        view.routes.retain(|route| route.owner == pid);
-        view.pending_deals
-            .retain(|deal| deal.from == pid || deal.to == pid);
-        view.active_trade_deals
-            .retain(|deal| deal.from == pid || deal.to == pid);
-        view.at_war.retain(|(a, b)| {
-            *a == pid || *b == pid || (self.has_met(pid, *a) && self.has_met(pid, *b))
-        });
-        view.wars.clear();
-        view.chronicle.concluded_wars = Default::default();
-        view.chronicle.siege = Default::default();
-        view.chronicle.unit_move_trails = Default::default();
-        view.chronicle.nuclear_strikes = Default::default();
-        view.barb_camps.retain(|pos, _| visible.sees_tile(*pos));
-        for cooldown in view.barb_camps.values_mut() {
-            // A visible camp does not disclose its next spawn countdown.
-            *cooldown = 0;
-        }
-        view.barb_naval_camps.retain(|pos| visible.sees_tile(*pos));
-        view.barb_camp_guards.clear();
-        view.barb_scout_homes.clear();
-        view.barb_raider_homes.clear();
-        view.barb_scout_targets.clear();
-        view.barb_camp_targets.clear();
-        view.barb_alerted_until.clear();
-        view.peace_treaties
-            .retain(|(a, b), _| *a == pid || *b == pid);
-        if let Some(congress) = view.congress.as_mut() {
-            for resolution in &mut congress.resolutions {
-                resolution.ballots.retain(|seat, _| *seat == pid);
-            }
-        }
-        view.next_deal_id = view
-            .pending_deals
-            .iter()
-            .map(|d| d.id)
-            .max()
-            .unwrap_or(0)
-            .saturating_add(1);
-        view.storms.clear();
-        view.droughts.clear();
-        view.fires.clear();
-        view.log = Default::default();
-        view.chronicle.events = Vec::new().into();
-        // A simulator's future random stream is not observable in the game.
-        view.seed = (self.turn as u64).wrapping_mul(0x9e3779b9) ^ pid as u64;
-        view.rng = Rng::new(view.seed);
         // IDs are opaque execution handles. Preserve the allocator so actions
         // referring to a city founded earlier in this plan remain replayable.
-        view.occ.clear();
         for unit in view.units.values() {
             view.occ.push(&view.map.tiles, unit.pos, unit.id);
         }
-        view.city_by_pos.clear();
         for city in view.cities.values() {
             view.city_by_pos.insert(&view.map.tiles, city.pos, city.id);
         }

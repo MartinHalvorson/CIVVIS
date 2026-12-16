@@ -54,6 +54,17 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
+        self.run_idle_queue_claims_with_repairs(g, pid, plan).0
+    }
+
+    /// The turn keeps the affordable repairs until both governors have
+    /// filled the queues. A next-production preview has no final head yet.
+    pub(super) fn run_idle_queue_claims_with_repairs(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> (bool, Vec<(u32, Item)>) {
         // `forward-airfield-project`: a project already in flight takes
         // its producer's idle queue for the next stage before the routine
         // claims below refill it. Exact no-op while the gene is off or no
@@ -432,8 +443,9 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/endgame_army_takes_the_queue.rs`.
         self.claim_endgame_army_queues(g, pid, plan);
+        let repairs = self.idle_rear_repairs(g, pid);
         self.close_rear_cities_under_the_war_hold();
-        war_holds
+        (war_holds, repairs)
     }
 
     /// Keep the capital's assault body or breaker through the peacetime

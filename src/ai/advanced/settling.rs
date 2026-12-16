@@ -241,6 +241,7 @@ pub(super) struct BoardWonderProximity {
     pub(super) within_2_bits: TileBits,
     pub(super) has_any_water_science_within_4: bool,
     pub(super) water_science_within_4_bits: TileBits,
+    pub(super) wonder_indices: Vec<usize>,
 }
 
 const BOARD_SETTLING_CACHE_CAP: usize = 24;
@@ -337,6 +338,7 @@ pub(super) fn board_wonder_proximity(g: &Game) -> Arc<BoardWonderProximity> {
         let mut within_2_bits = TileBits::with_capacity(0);
         let mut has_any_water_science_within_4 = false;
         let mut water_science_within_4_bits = TileBits::with_capacity(0);
+        let mut wonder_indices = Vec::new();
         super::settlement_value::SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
             for (index, tile) in tiles.iter().enumerate() {
                 let Some(feature) = tile.feature else {
@@ -346,6 +348,9 @@ pub(super) fn board_wonder_proximity(g: &Game) -> Arc<BoardWonderProximity> {
                 let adj_opt = rules_tbl.adjacent_yields(feature);
                 if !is_nw && adj_opt.is_none() {
                     continue;
+                }
+                if is_nw {
+                    wonder_indices.push(index);
                 }
                 if adj_opt.is_some() {
                     if !has_any_adj_yield {
@@ -391,6 +396,7 @@ pub(super) fn board_wonder_proximity(g: &Game) -> Arc<BoardWonderProximity> {
             within_2_bits,
             has_any_water_science_within_4,
             water_science_within_4_bits,
+            wonder_indices,
         });
         entry.wonder_proximity = Some(Arc::clone(&built));
         built
