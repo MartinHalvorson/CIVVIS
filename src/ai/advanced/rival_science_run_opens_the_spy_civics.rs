@@ -85,6 +85,10 @@ impl AdvancedAi {
         if !self.rival_science_run_opens_the_spy_civics
             || plan.strategy == GrandStrategy::Science
             || self.active_victory_target(g) == Some(VictoryTarget::Science)
+            // `statue-civic-before-the-spy-civics`: a Diplomatic seat keeps
+            // the Statue's civic road first. See
+            // `advanced/statue_civic_before_the_spy_civics.rs`.
+            || self.spy_civics_wait_for_the_statue(g, pid)
         {
             return None;
         }

@@ -8057,6 +8057,13 @@ pub const GENES: &[Gene] = &[
     // Settler for Colonization and Expropriation. See
     // `advanced/settler_card_needs_a_settler.rs`.
     Gene { tag: "settler-card-needs-a-settler", field: "settler_card_needs_a_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_card_needs_a_settler, disable: AdvancedAi::disable_settler_card_needs_a_settler },
+    // Calibrated Deity proxy 2026-12-16 (seeds 2026121599000..029 and
+    // 98000..029, same civs): the Diplomatic lane won 30 of 60 where the
+    // Science lane won 44. Its civic slot took Diplomatic Service and
+    // Nationalism for the Spy slots before the tier-two government that
+    // opens the Statue's civic goal. See
+    // `advanced/statue_civic_before_the_spy_civics.rs`.
+    Gene { tag: "statue-civic-before-the-spy-civics", field: "statue_civic_before_the_spy_civics", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_before_the_spy_civics, disable: AdvancedAi::disable_statue_civic_before_the_spy_civics },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
