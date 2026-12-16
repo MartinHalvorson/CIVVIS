@@ -772,6 +772,20 @@ impl AdvancedAi {
                 {
                     Some("horseback_riding")
                 }
+                // Sweden t85 had Cartography available, three rivals
+                // unmet and two charged spreaders. A remote raider and
+                // then a tile improvement put the crossing off until t104.
+                // Only move the final, available step up. Direct threats
+                // and earlier defense priorities still have first call.
+                _ if religious_crossing
+                    && pid == crate::game::MIRRORED_SEAT
+                    && !g.host_observed.is_empty()
+                    && g.available_techs(pid)
+                        .contains(&crate::name!("cartography"))
+                    && !Self::barbarian_field_attack_is_imminent(g, pid) =>
+                {
+                    Some("cartography")
+                }
                 // A nearby barbarian with a materially stronger unit is an
                 // immediate modernization problem, even when the empire is
                 // pursuing Science or another peaceful victory. The goal is

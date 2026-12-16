@@ -315,7 +315,76 @@ fn with_gp_kind_index<R>(
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GpMarketCacheKey {
+    rules_ptr: usize,
+    rules_gp_len: usize,
+    retired_state_id: u64,
+    offer_costs_state_id: u64,
+    world_era: usize,
+    speed_scale_bits: u64,
+}
+
+struct GpMarketCacheEntry {
+    key: GpMarketCacheKey,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    /// Per GP kind slot (`0..9`): `None` = not computed yet, `Some(None)` = class exhausted,
+    /// `Some(Some(id))` = current unretired Great Person id.
+    current: [Option<Option<Name>>; 9],
+    /// Per GP kind slot (`0..9`): `None` = not computed yet, `Some(None)` = class exhausted,
+    /// `Some(Some(cost))` = exact point cost (from `great_person_offer_costs` or market formula).
+    offer_cost: [Option<Option<f64>>; 9],
+    /// Per GP kind slot (`0..9`): cached `great_person_class_earnable` roster availability.
+    has_unretired: [Option<bool>; 9],
+}
+
+thread_local! {
+    static GP_MARKET_CACHE: std::cell::RefCell<[Option<GpMarketCacheEntry>; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
+}
+
 impl Game {
+    #[inline]
+    fn gp_market_cache_key(&self) -> GpMarketCacheKey {
+        GpMarketCacheKey {
+            rules_ptr: std::sync::Arc::as_ptr(&self.rules) as usize,
+            rules_gp_len: self.rules.great_people.len(),
+            retired_state_id: self.retired_great_people.state_id(),
+            offer_costs_state_id: self.great_person_offer_costs.state_id(),
+            world_era: self.world_era,
+            speed_scale_bits: self.game_speed.scale(100.0).to_bits(),
+        }
+    }
+
+    #[inline]
+    fn with_gp_market_cache_mut<R>(&self, f: impl FnOnce(&mut GpMarketCacheEntry) -> R) -> R {
+        let key = self.gp_market_cache_key();
+        GP_MARKET_CACHE.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|e| {
+                    e.key == key
+                        && e.rules_weak.strong_count() > 0
+                        && std::ptr::eq(e.rules_weak.as_ptr(), std::sync::Arc::as_ptr(&self.rules))
+                })
+            }) {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return f(slots[0].as_mut().unwrap());
+            }
+            slots.rotate_right(1);
+            slots[0] = Some(GpMarketCacheEntry {
+                key,
+                rules_weak: std::sync::Arc::downgrade(&self.rules),
+                current: [None; 9],
+                offer_cost: [None; 9],
+                has_unretired: [None; 9],
+            });
+            f(slots[0].as_mut().unwrap())
+        })
+    }
+
     pub fn current_great_person(
         &self,
         kind: &str,
@@ -328,22 +397,33 @@ impl Game {
         // differ, or a listed person is gone — and is walked as before.
         let rules = &self.rules;
         if let Some(slot) = gp_kind_slot(kind) {
-            let fast = with_gp_kind_index(rules, |idx_opt| {
-                let idx = idx_opt?;
-                if idx.listed_total != rules.great_people.len() {
-                    return None;
+            let cached = self.with_gp_market_cache_mut(|entry| {
+                if let Some(found) = entry.current[slot] {
+                    return Some(found);
                 }
-                let people: &[Name] = &idx.by_slot[slot];
-                let has_retired = !self.retired_great_people.is_empty();
-                for &id in people {
-                    if has_retired && self.retired_great_people.contains(id.as_str()) {
-                        continue;
+                let fast = with_gp_kind_index(rules, |idx_opt| {
+                    let idx = idx_opt?;
+                    if idx.listed_total != rules.great_people.len() {
+                        return None;
                     }
-                    return Some(Some(id));
+                    let people: &[Name] = &idx.by_slot[slot];
+                    let has_retired = !self.retired_great_people.is_empty();
+                    for &id in people {
+                        if has_retired && self.retired_great_people.contains(id.as_str()) {
+                            continue;
+                        }
+                        return Some(Some(id));
+                    }
+                    Some(None)
+                });
+                if let Some(found) = fast {
+                    entry.current[slot] = Some(found);
+                    entry.has_unretired[slot] = Some(found.is_some());
+                    return Some(found);
                 }
-                Some(None)
+                None
             });
-            if let Some(found) = fast {
+            if let Some(found) = cached {
                 let id = found?;
                 if let Some(spec) = rules.great_people.get_interned(id) {
                     return Some((id.as_str(), spec));
@@ -465,6 +545,37 @@ impl Game {
     /// market. The legacy fallback keeps old/modded saves playable when a
     /// ruleset has no named entry for a point type.
     pub fn gp_cost(&self, pid: usize, kind: &str) -> f64 {
+        if let Some(slot) = gp_kind_slot(kind) {
+            let cached_cost = self.with_gp_market_cache_mut(|entry| entry.offer_cost[slot]);
+            if let Some(opt_cost) = cached_cost {
+                if let Some(cost) = opt_cost {
+                    return cost;
+                }
+                let n = self.players[pid].gp_claimed.get(kind).copied().unwrap_or(0);
+                return 60.0 * (1u64 << n.min(6) as u64) as f64;
+            }
+            let resolved = self.current_great_person(kind).map(|(id, person)| {
+                if !self.great_person_offer_costs.is_empty() {
+                    if let Some(&cost) = self.great_person_offer_costs.get(id) {
+                        return cost;
+                    }
+                }
+                self.great_person_market_cost(person)
+            });
+            let can_cache = with_gp_kind_index(&self.rules, |idx_opt| {
+                idx_opt.is_some_and(|idx| idx.listed_total == self.rules.great_people.len())
+            });
+            if can_cache {
+                self.with_gp_market_cache_mut(|entry| {
+                    entry.offer_cost[slot] = Some(resolved);
+                });
+            }
+            if let Some(cost) = resolved {
+                return cost;
+            }
+            let n = self.players[pid].gp_claimed.get(kind).copied().unwrap_or(0);
+            return 60.0 * (1u64 << n.min(6) as u64) as f64;
+        }
         if let Some((id, person)) = self.current_great_person(kind) {
             if !self.great_person_offer_costs.is_empty() {
                 if let Some(&cost) = self.great_person_offer_costs.get(id) {
@@ -488,14 +599,40 @@ impl Game {
         if !self.great_person_class_offered_now(pid, kind) {
             return None;
         }
-        let (id, person) = self.current_great_person(kind)?;
-        let cost = if !self.great_person_offer_costs.is_empty() {
-            self.great_person_offer_costs
-                .get(id)
-                .copied()
-                .unwrap_or_else(|| self.great_person_market_cost(person))
+        let cost = if let Some(slot) = gp_kind_slot(kind) {
+            let cached_cost = self.with_gp_market_cache_mut(|entry| entry.offer_cost[slot]);
+            if let Some(opt_cost) = cached_cost {
+                opt_cost?
+            } else {
+                let (id, person) = self.current_great_person(kind)?;
+                let c = if !self.great_person_offer_costs.is_empty() {
+                    self.great_person_offer_costs
+                        .get(id)
+                        .copied()
+                        .unwrap_or_else(|| self.great_person_market_cost(person))
+                } else {
+                    self.great_person_market_cost(person)
+                };
+                let can_cache = with_gp_kind_index(&self.rules, |idx_opt| {
+                    idx_opt.is_some_and(|idx| idx.listed_total == self.rules.great_people.len())
+                });
+                if can_cache {
+                    self.with_gp_market_cache_mut(|entry| {
+                        entry.offer_cost[slot] = Some(Some(c));
+                    });
+                }
+                c
+            }
         } else {
-            self.great_person_market_cost(person)
+            let (id, person) = self.current_great_person(kind)?;
+            if !self.great_person_offer_costs.is_empty() {
+                self.great_person_offer_costs
+                    .get(id)
+                    .copied()
+                    .unwrap_or_else(|| self.great_person_market_cost(person))
+            } else {
+                self.great_person_market_cost(person)
+            }
         };
         let points = self.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
         let missing = (cost - points).max(0.0);
@@ -554,30 +691,39 @@ impl Game {
             return !exhausted.contains(kind);
         }
         if let Some(slot) = gp_kind_slot(kind) {
-            let fast = with_gp_kind_index(&self.rules, |idx_opt| {
-                let idx = idx_opt?;
-                if idx.listed_total != self.rules.great_people.len() {
-                    return None;
+            let cached = self.with_gp_market_cache_mut(|entry| {
+                if let Some(earnable) = entry.has_unretired[slot] {
+                    return Some(earnable);
                 }
-                let people: &[Name] = &idx.by_slot[slot];
-                if people.is_empty() {
-                    return Some(false);
+                let fast = with_gp_kind_index(&self.rules, |idx_opt| {
+                    let idx = idx_opt?;
+                    if idx.listed_total != self.rules.great_people.len() {
+                        return None;
+                    }
+                    let people: &[Name] = &idx.by_slot[slot];
+                    if people.is_empty() {
+                        return Some(false);
+                    }
+                    // Every entry in `people` is distinct; if fewer people in total
+                    // have been retired across all classes, at least one remains.
+                    if self.retired_great_people.len() < people.len() {
+                        return Some(true);
+                    }
+                    // Check late-era candidates first: until the class is fully
+                    // exhausted, the last entry is almost always still available.
+                    Some(
+                        people
+                            .iter()
+                            .rev()
+                            .any(|id| !self.retired_great_people.contains(id.as_str())),
+                    )
+                });
+                if let Some(earnable) = fast {
+                    entry.has_unretired[slot] = Some(earnable);
                 }
-                // Every entry in `people` is distinct; if fewer people in total
-                // have been retired across all classes, at least one remains.
-                if self.retired_great_people.len() < people.len() {
-                    return Some(true);
-                }
-                // Check late-era candidates first: until the class is fully
-                // exhausted, the last entry is almost always still available.
-                Some(
-                    people
-                        .iter()
-                        .rev()
-                        .any(|id| !self.retired_great_people.contains(id.as_str())),
-                )
+                fast
             });
-            if let Some(earnable) = fast {
+            if let Some(earnable) = cached {
                 return earnable;
             }
         }
