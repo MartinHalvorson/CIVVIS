@@ -5355,26 +5355,27 @@ mod city_roster {
         }
 
         /// Borrow the cached ascending city ids owned by `pid` without copying
-        /// into a fresh `Vec`. Releases the internal borrow before invoking `f`.
+        /// into a fresh `Vec` or bumping the `Arc` refcount on hits. Nested
+        /// shared calls inside `f` remain safe because `ids_by_owner` is
+        /// populated before taking the shared `RefCell` borrow.
         #[inline]
         pub(super) fn with_ids_for_owner<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
-            let cached = self.ids_by_owner.borrow().as_ref().map(Arc::clone);
-            let arc = match cached {
-                Some(arc) => arc,
-                None => {
-                    let mut by_owner: Vec<Vec<u32>> = Vec::new();
-                    for city in self.map.values() {
-                        if city.owner >= by_owner.len() {
-                            by_owner.resize_with(city.owner + 1, Vec::new);
-                        }
-                        by_owner[city.owner].push(city.id);
+            if self.ids_by_owner.borrow().is_none() {
+                let mut by_owner: Vec<Vec<u32>> = Vec::new();
+                for city in self.map.values() {
+                    if city.owner >= by_owner.len() {
+                        by_owner.resize_with(city.owner + 1, Vec::new);
                     }
-                    let built = Arc::new(by_owner);
-                    *self.ids_by_owner.borrow_mut() = Some(Arc::clone(&built));
-                    built
+                    by_owner[city.owner].push(city.id);
                 }
-            };
-            let slice = arc.get(pid).map(Vec::as_slice).unwrap_or(&[]);
+                *self.ids_by_owner.borrow_mut() = Some(Arc::new(by_owner));
+            }
+            let borrow = self.ids_by_owner.borrow();
+            let slice = borrow
+                .as_ref()
+                .and_then(|v| v.get(pid))
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             f(slice)
         }
 
