@@ -22,8 +22,9 @@ mod diplomacy;
 /// Legal actions: every action a seat may take, and the deal and payment
 /// quotes enumeration needs. See `game/actions/legal.rs`.
 mod legal;
+pub(crate) use legal::PurchaseRuleTables;
 
-struct BuildingDistrictLookup {
+pub(crate) struct BuildingDistrictLookup {
     /// `building.id()` -> `Some(Some(district))` for non-`city_center` hosts,
     /// `Some(None)` for city-center or districtless buildings, `None` if unknown.
     building_district: Vec<Option<Option<Name>>>,
@@ -104,58 +105,15 @@ impl BuildingDistrictLookup {
     }
 }
 
-struct CachedBuildingDistrictSlot {
-    rules: std::sync::Weak<crate::rules::Rules>,
-    table: BuildingDistrictLookup,
-}
-
-thread_local! {
-    static BUILDING_DISTRICT_LOOKUPS: std::cell::RefCell<[Option<CachedBuildingDistrictSlot>; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
-}
-
 #[inline]
 fn with_building_district_lookup<R>(
-    rules: &std::sync::Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(Option<&BuildingDistrictLookup>) -> R,
 ) -> R {
-    if std::sync::Arc::strong_count(rules) <= 1 {
-        return f(None);
-    }
-    let ptr = std::sync::Arc::as_ptr(rules);
-    BUILDING_DISTRICT_LOOKUPS.with(|cell| {
-        if let Ok(slots) = cell.try_borrow() {
-            for slot in slots.iter() {
-                if let Some(entry) = slot.as_ref() {
-                    if std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0 {
-                        return f(Some(&entry.table));
-                    }
-                }
-            }
-        }
-        if let Ok(mut slots) = cell.try_borrow_mut() {
-            for slot in slots.iter() {
-                if let Some(entry) = slot.as_ref() {
-                    if std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0 {
-                        return f(Some(&entry.table));
-                    }
-                }
-            }
-            let target = slots
-                .iter()
-                .position(|slot| {
-                    slot.as_ref()
-                        .is_none_or(|entry| entry.rules.strong_count() == 0)
-                })
-                .unwrap_or(slots.len() - 1);
-            slots[target] = Some(CachedBuildingDistrictSlot {
-                rules: std::sync::Arc::downgrade(rules),
-                table: BuildingDistrictLookup::build(rules),
-            });
-            return f(slots[target].as_ref().map(|entry| &entry.table));
-        }
-        f(None)
-    })
+    let table = rules
+        .building_district_lookup
+        .get_or_init(|| BuildingDistrictLookup::build(rules));
+    f(Some(table))
 }
 
 /// One band's concert at one venue, as a plan reads it before performing.
