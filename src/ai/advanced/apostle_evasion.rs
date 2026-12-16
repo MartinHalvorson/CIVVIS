@@ -184,6 +184,14 @@ impl AdvancedAi {
         ours: u32,
         at: Pos,
     ) -> Option<(f64, f64, i32)> {
+        // A theological attack must enter its target (Game::theological_target_open).
+        // Check city ownership here for both single and combined blows. The
+        // rival's movement allowance today says nothing about its next turn.
+        if let Some(city) = g.city_at(at) {
+            if g.cities[&city].owner != g.units.get(&threat.rival)?.owner {
+                return None;
+            }
+        }
         if threat.against == ours {
             let attack = *threat
                 .attack
@@ -271,7 +279,7 @@ impl AdvancedAi {
     }
 
     /// `spreader-steps-out-of-the-apostle`, the flee. `None` when the gene is
-    /// off or no threat reaches the unit's tile, so the caller goes on with
+    /// off or no threat reaches the unit's tile outside a home recovery, so the caller goes on with
     /// its turn; `Some(false)` when nothing legal helps, which holds it. One
     /// step per call; the unit loop composes the rest of the turn.
     pub(super) fn religious_unit_evades_apostles(
@@ -287,6 +295,28 @@ impl AdvancedAi {
         let current = g.units.get(&uid)?.pos;
         let current_reaching = Self::theological_threats_reaching(g, uid, current, &threats);
         if current_reaching == 0 {
+            // In shelter the Apostle would otherwise hunt a rival it cannot
+            // reach. If the last home majority has fallen, keep spending
+            // charges to recover the city we are defending (Groningen, t133).
+            let unit = &g.units[&uid];
+            if unit.kind == "apostle"
+                && unit.moves_left > 0.0
+                && unit.charges > 0
+                && unit.religion == g.players[pid].religion
+                && g.city_at(current).is_some_and(|id| {
+                    let city = &g.cities[&id];
+                    unit.religion.as_deref().is_some_and(|faith| {
+                        Self::city_needs_religious_support(g, pid, city, faith)
+                            && g.city_religion(city).is_some()
+                            && !g
+                                .player_city_ids(pid)
+                                .into_iter()
+                                .any(|id| g.city_religion(&g.cities[&id]) == Some(faith))
+                    })
+                })
+            {
+                return Some(g.apply(pid, &Action::Spread { unit: uid }).is_ok());
+            }
             return None;
         }
         let kind = g.units[&uid].kind.as_str().to_string();

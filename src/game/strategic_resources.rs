@@ -64,6 +64,40 @@ impl StrategicNames {
     }
 
     #[inline]
+    fn standard_resources(&self) -> [Name; 7] {
+        [
+            self.horses,
+            self.iron,
+            self.niter,
+            self.coal,
+            self.oil,
+            self.aluminum,
+            self.uranium,
+        ]
+    }
+
+    #[inline]
+    fn standard_slot(&self, res: Name) -> Option<usize> {
+        if res == self.horses {
+            Some(0)
+        } else if res == self.iron {
+            Some(1)
+        } else if res == self.niter {
+            Some(2)
+        } else if res == self.coal {
+            Some(3)
+        } else if res == self.oil {
+            Some(4)
+        } else if res == self.aluminum {
+            Some(5)
+        } else if res == self.uranium {
+            Some(6)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
     fn resource_name(&self, res: &str) -> Name {
         match res {
             "horses" => self.horses,
@@ -76,6 +110,40 @@ impl StrategicNames {
             _ => Name::new(res),
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct StrategicRateTlsKey {
+    rules_ptr: usize,
+    pid: u16,
+    turn: u32,
+    tiles_state_id: u64,
+    tiles_len: u32,
+    tech_bits: u128,
+    civic_bits: u128,
+    player_sig: u64,
+    cities_sig: u64,
+}
+
+struct StrategicRateTlsEntry {
+    key: StrategicRateTlsKey,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    rates: [f64; 7],
+}
+
+thread_local! {
+    static STRATEGIC_RATE_TLS: std::cell::RefCell<[Option<StrategicRateTlsEntry>; 16]> =
+        const { std::cell::RefCell::new([const { None }; 16]) };
+}
+
+#[inline]
+fn strategic_rate_audit_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("CIVVIS_STRATEGIC_RATE_AUDIT")
+            .ok()
+            .is_some_and(|v| !v.is_empty() && v != "0")
+    })
 }
 
 impl Game {
@@ -131,7 +199,235 @@ impl Game {
         adjustment.map_or(modeled, |delta| (modeled + delta).max(0.0))
     }
 
+    #[inline]
+    fn strategic_rate_tls_key(&self, pid: usize) -> Option<StrategicRateTlsKey> {
+        if self.query_memo.policy_reads_on.get() || !self.active_congress_effects.is_empty() {
+            return None;
+        }
+        let tiles_state_id = self.map.tiles.state_id();
+        if tiles_state_id == 0 {
+            return None;
+        }
+        let player = self.players.get(pid)?;
+        if !player.attached_modifiers.is_empty() {
+            return None;
+        }
+        let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
+
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mix = |h: &mut u64, v: u64| {
+            *h = (*h ^ v).wrapping_mul(MUL);
+        };
+        let mix_str = |h: &mut u64, s: &str| {
+            let mut sh = 0xcbf2_9ce4_8422_2325u64 ^ (s.len() as u64);
+            for &b in s.as_bytes() {
+                sh = (sh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+            }
+            mix(h, sh);
+        };
+
+        let mut player_sig = u64::from(player.alive)
+            | (u64::from(player.is_minor) << 1)
+            | (u64::from(player.is_barbarian) << 2)
+            | (u64::from(player.anarchy_turns) << 8)
+            | ((player.techs.len() as u64) << 24)
+            | ((player.civics.len() as u64) << 44);
+        if let Some(gov) = player.government.as_deref() {
+            mix_str(&mut player_sig, gov);
+        }
+        mix(&mut player_sig, player.policies.len() as u64);
+        for &p in &player.policies {
+            mix(&mut player_sig, u64::from(p.id()));
+        }
+        mix(&mut player_sig, player.governor_roster.len() as u64);
+        for (gname, gstate) in &player.governor_roster {
+            mix(&mut player_sig, u64::from(gname.id()));
+            mix(
+                &mut player_sig,
+                (u64::from(gstate.city.unwrap_or(u32::MAX)) << 32)
+                    | u64::from(gstate.assigned_turn)
+                    | (u64::from(gstate.disabled_until) << 16),
+            );
+            for promo in &gstate.promotions {
+                mix_str(&mut player_sig, promo.as_str());
+            }
+        }
+        mix(&mut player_sig, player.alliances.len() as u64);
+        for (&partner, a) in &player.alliances {
+            mix(
+                &mut player_sig,
+                (partner as u64) ^ (u64::from(a.ends) << 24) ^ ((a.level as u64) << 16),
+            );
+            mix_str(&mut player_sig, a.kind.as_str());
+        }
+        mix(&mut player_sig, player.envoys.len() as u64);
+        for &(cs, cnt) in &player.envoys {
+            mix(&mut player_sig, ((cs as u64) << 24) | (cnt as u64));
+        }
+        if !player.counters.rules().is_empty() {
+            if let Some(&oil) = player.counters.rules().get("great_person:oil_per_turn") {
+                mix(&mut player_sig, (oil as u64) ^ 0x55AA_55AA);
+            }
+        }
+        player_sig ^= player_sig >> 29;
+
+        let mut cities_sig = 0u64;
+        self.cities.with_ids_for_owner(pid, |cids| {
+            mix(&mut cities_sig, cids.len() as u64);
+            for &cid in cids {
+                let Some(c) = self.cities.get(&cid) else {
+                    continue;
+                };
+                mix(&mut cities_sig, u64::from(c.id));
+                mix(
+                    &mut cities_sig,
+                    ((c.pos.0 as i64 as u64) << 32) | (c.pos.1 as u32 as u64),
+                );
+                mix(&mut cities_sig, c.owned_tiles.len() as u64);
+                for &pos in &c.owned_tiles {
+                    mix(
+                        &mut cities_sig,
+                        ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64),
+                    );
+                }
+                mix(&mut cities_sig, c.districts.len() as u64);
+                for (d, _) in c.districts.iter() {
+                    mix(&mut cities_sig, u64::from(d.id()));
+                }
+                mix(&mut cities_sig, c.buildings.len() as u64);
+                for &b in &c.buildings {
+                    mix(&mut cities_sig, u64::from(b.id()));
+                }
+                mix(&mut cities_sig, c.pillaged_buildings.len() as u64);
+                for &b in &c.pillaged_buildings {
+                    mix(&mut cities_sig, u64::from(b.id()));
+                }
+                mix(&mut cities_sig, c.wonders.len() as u64);
+                for &w in c.wonders.keys() {
+                    mix(&mut cities_sig, u64::from(w.id()));
+                }
+            }
+        });
+        let names = StrategicNames::get();
+        let amani_minor = if !player.governor_roster.is_empty() {
+            self.established_governor_city(pid, names.amani)
+                .and_then(|cid| self.cities.get(&cid).map(|city| city.owner))
+        } else {
+            None
+        };
+        if let Some(m) = amani_minor {
+            mix(&mut cities_sig, (m as u64) ^ 0xA11A_11A1);
+        }
+        for minor in &self.players {
+            if minor.is_minor && !minor.is_barbarian {
+                let suz = self.suzerain_of(minor.id);
+                let env = self.raw_envoys_at(pid, minor.id);
+                mix(
+                    &mut cities_sig,
+                    ((minor.id as u64) << 48)
+                        ^ (u64::from(minor.alive) << 40)
+                        ^ ((suz.unwrap_or(usize::MAX) as u64) << 16)
+                        ^ (env as u64),
+                );
+                mix_str(&mut cities_sig, minor.civ.as_str());
+                if minor.alive && (suz == Some(pid) || amani_minor == Some(minor.id)) {
+                    self.cities.with_ids_for_owner(minor.id, |cids| {
+                        mix(&mut cities_sig, cids.len() as u64);
+                        for &cid in cids {
+                            if let Some(mc) = self.cities.get(&cid) {
+                                mix(&mut cities_sig, u64::from(mc.id));
+                                mix(
+                                    &mut cities_sig,
+                                    ((mc.pos.0 as i64 as u64) << 32) | (mc.pos.1 as u32 as u64),
+                                );
+                                for &pos in &mc.owned_tiles {
+                                    mix(
+                                        &mut cities_sig,
+                                        ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64),
+                                    );
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        cities_sig ^= cities_sig >> 29;
+
+        Some(StrategicRateTlsKey {
+            rules_ptr: std::sync::Arc::as_ptr(&self.rules) as usize,
+            pid: pid as u16,
+            turn: self.turn,
+            tiles_state_id,
+            tiles_len: self.map.tiles.len() as u32,
+            tech_bits,
+            civic_bits,
+            player_sig,
+            cities_sig,
+        })
+    }
+
+    fn modeled_standard_strategic_rates_cached(&self, pid: usize) -> Option<[f64; 7]> {
+        let key = self.strategic_rate_tls_key(pid)?;
+        let hit = STRATEGIC_RATE_TLS.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|e| e.key == key && e.rules_weak.strong_count() > 0)
+            }) {
+                let val = slots[pos].as_ref().unwrap().rates;
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                Some(val)
+            } else {
+                None
+            }
+        });
+        if let Some(rates) = hit {
+            return Some(rates);
+        }
+        let std_res = StrategicNames::get().standard_resources();
+        let batch = self.modeled_strategic_resource_rates_batch_uncached(pid, &std_res);
+        let mut rates = [0.0f64; 7];
+        for (i, &(_, v)) in batch.iter().enumerate().take(7) {
+            rates[i] = v;
+        }
+        let rules_weak = std::sync::Arc::downgrade(&self.rules);
+        STRATEGIC_RATE_TLS.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            slots.rotate_right(1);
+            slots[0] = Some(StrategicRateTlsEntry {
+                key,
+                rules_weak,
+                rates,
+            });
+        });
+        Some(rates)
+    }
+
     pub(super) fn modeled_strategic_resource_rate(&self, pid: usize, res: &str) -> f64 {
+        let names = StrategicNames::get();
+        let resource = names.resource_name(res);
+        if let Some(slot) = names.standard_slot(resource) {
+            if let Some(rates) = self.modeled_standard_strategic_rates_cached(pid) {
+                let cached = rates[slot];
+                if strategic_rate_audit_enabled() {
+                    let fresh = self.modeled_strategic_resource_rate_uncached(pid, res);
+                    assert_eq!(
+                        cached.to_bits(),
+                        fresh.to_bits(),
+                        "strategic_resource_rate TLS mismatch pid={pid} res={res} turn={}",
+                        self.turn
+                    );
+                }
+                return cached;
+            }
+        }
+        self.modeled_strategic_resource_rate_uncached(pid, res)
+    }
+
+    fn modeled_strategic_resource_rate_uncached(&self, pid: usize, res: &str) -> f64 {
         let names = StrategicNames::get();
         let resource = names.resource_name(res);
         let Some(resource_spec) = self.rules.resources.get_interned(resource) else {
@@ -352,6 +648,40 @@ impl Game {
     /// Compute [`Self::modeled_strategic_resource_rate`] for several unlocked
     /// strategic resources in a single pass over `pid`'s cities and owned tiles.
     pub(super) fn modeled_strategic_resource_rates_batch(
+        &self,
+        pid: usize,
+        resources: &[Name],
+    ) -> Vec<(Name, f64)> {
+        if resources.is_empty() {
+            return Vec::new();
+        }
+        let names = StrategicNames::get();
+        if resources.iter().all(|&r| names.standard_slot(r).is_some()) {
+            if let Some(rates) = self.modeled_standard_strategic_rates_cached(pid) {
+                let out: Vec<(Name, f64)> = resources
+                    .iter()
+                    .map(|&r| (r, rates[names.standard_slot(r).unwrap()]))
+                    .collect();
+                if strategic_rate_audit_enabled() {
+                    let fresh =
+                        self.modeled_strategic_resource_rates_batch_uncached(pid, resources);
+                    for ((n1, v1), (n2, v2)) in out.iter().zip(fresh.iter()) {
+                        assert_eq!(n1, n2);
+                        assert_eq!(
+                            v1.to_bits(),
+                            v2.to_bits(),
+                            "strategic_resource_rates_batch TLS mismatch pid={pid} res={n1} turn={}",
+                            self.turn
+                        );
+                    }
+                }
+                return out;
+            }
+        }
+        self.modeled_strategic_resource_rates_batch_uncached(pid, resources)
+    }
+
+    fn modeled_strategic_resource_rates_batch_uncached(
         &self,
         pid: usize,
         resources: &[Name],
