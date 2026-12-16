@@ -12323,6 +12323,11 @@ pub struct AdvancedAi {
     /// Statue of Liberty's civic road is open. See
     /// `advanced/statue_civic_before_the_spy_civics.rs`. Off by default.
     statue_civic_before_the_spy_civics: bool,
+    /// `statue-claims-run-behind-the-front`: under the threatened war's
+    /// claim hold, the Statue of Liberty's Harbor and the Statue itself are
+    /// still claimed in the rear cities. See
+    /// `advanced/statue_claims_run_behind_the_front.rs`. Off by default.
+    statue_claims_run_behind_the_front: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13655,6 +13660,9 @@ mod statue_civic_before_the_match_point;
 /// `statue-civic-before-the-spy-civics`; see
 /// `advanced/statue_civic_before_the_spy_civics.rs`.
 mod statue_civic_before_the_spy_civics;
+/// `statue-claims-run-behind-the-front`; see
+/// `advanced/statue_claims_run_behind_the_front.rs`.
+mod statue_claims_run_behind_the_front;
 
 #[cfg(test)]
 mod artifact_activation_tests;

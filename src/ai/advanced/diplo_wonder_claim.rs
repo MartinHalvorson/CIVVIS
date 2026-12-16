@@ -759,7 +759,12 @@ impl AdvancedAi {
         // future Congress vote. The Harbor and other wonders stay held.
         let rear_only = self.rear_cities_open_under_the_hold.is_some();
         let need = crate::game::DIPLOMATIC_VICTORY_POINTS - g.players[pid].dvp;
+        // `statue-claims-run-behind-the-front`: a rear city takes the Statue
+        // under the hold whatever the points in hand. See
+        // `advanced/statue_claims_run_behind_the_front.rs`.
+        let any_points = rear_only && self.statue_runs_behind_the_front(g);
         if rear_only
+            && !any_points
             && !(self.statue_claim_outlasts_the_army_hold
                 && self.statue_claim_counts_to_twenty
                 && g.victory_conditions.diplomatic
@@ -795,7 +800,7 @@ impl AdvancedAi {
                 continue;
             };
             if rear_only
-                && (points < need as f64
+                && ((points < need as f64 && !any_points)
                     || !matches!(&item, Item::Wonder { wonder, .. } if *wonder == STATUE_OF_LIBERTY)
                     || g.turn_limit()
                         .is_some_and(|limit| turns > limit.saturating_sub(g.turn) as f64))
