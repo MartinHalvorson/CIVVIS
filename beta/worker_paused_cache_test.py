@@ -193,6 +193,31 @@ function streamOf(chunks) {{
         self.assertIn("sent = null;\n  const bytes = applyEngineDelta(old, delta);\n  old = delta = null;", worker_src)
         self.assertIn("const bytes = mem.slice(ptr + 4, ptr + 4 + length);", worker_src)
 
+    def test_shim_query_value_and_url_fast_paths(self):
+        src = read("shim.js")
+        q_start = src.index("  function queryValue(")
+        q_end = src.index("\n  }", q_start) + 4
+        q_fn = src[q_start:q_end]
+        out = node(
+            q_fn + "\n"
+            "let regexNews = 0;\n"
+            "const RealRE = RegExp;\n"
+            "globalThis.RegExp = function(...a) { regexNews++; return new RealRE(...a); };\n"
+            "const a = queryValue('/state?have=1:2:0:3&think=42&sight=tiles', 'have');\n"
+            "const b = queryValue('/state?have=1:2:0:3&think=42&sight=tiles', 'think');\n"
+            "const c = queryValue('/state?have=1:2:0:3&think=42&sight=tiles', 'sight');\n"
+            "const d = queryValue('/state?xhave=9&have=&other=1', 'have');\n"
+            "const e = queryValue('/state?xhave=9', 'have');\n"
+            "const f = queryValue('/state', 'have');\n"
+            "console.log(JSON.stringify({ regexNews, a, b, c, d, e, f }));\n"
+        )
+        self.assertEqual(out, {
+            "regexNews": 0, "a": "1:2:0:3", "b": "42", "c": "tiles", "d": "", "e": None, "f": None,
+        })
+        self.assertIn('if (!target.includes("fork")) return null;', src)
+        self.assertIn('if (!HOMES || !target.includes("scout")) return null;', src)
+        self.assertIn("if (target.charCodeAt(0) === 47 && target.charCodeAt(1) !== 47 &&", src)
+
 
 if __name__ == "__main__":
     unittest.main()

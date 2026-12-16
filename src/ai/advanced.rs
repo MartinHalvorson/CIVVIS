@@ -10509,6 +10509,9 @@ pub struct AdvancedAi {
     /// 103 and 139 after it closed at 40. See `advanced/prophet_site.rs`.
     /// Off by default.
     prophet_builds_its_site: bool,
+    /// A replan on the turn of an offer can see the last Prophet disappear
+    /// before the host shows that we recruited it.
+    prophet_offer_turn: Option<u32>,
     /// `religious-match-point-defence`: the religious interception (a war
     /// that condemns a match-point faith's spreader at home, its cities
     /// located or not) may open beside a war already being fought, at
@@ -12310,6 +12313,11 @@ pub struct AdvancedAi {
     /// training a Settler. See `advanced/settler_card_needs_a_settler.rs`.
     /// Opt-in.
     settler_card_needs_a_settler: bool,
+    /// `statue-civic-before-the-match-point`: the match point's Global
+    /// Warming Mitigation goal waits while the Statue of Liberty's Civil
+    /// Engineering goal stands. See
+    /// `advanced/statue_civic_before_the_match_point.rs`. Off by default.
+    statue_civic_before_the_match_point: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13636,6 +13644,9 @@ mod diplo_wonder_leans_on_production;
 /// `diplo-wonder-takes-skyscrapers`: see
 /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
 mod diplo_wonder_takes_skyscrapers;
+/// `statue-civic-before-the-match-point`; see
+/// `advanced/statue_civic_before_the_match_point.rs`.
+mod statue_civic_before_the_match_point;
 
 #[cfg(test)]
 mod artifact_activation_tests;
@@ -30217,6 +30228,7 @@ impl AdvancedAi {
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
         self.observe_fresh_wars(g, pid);
+        self.observe_prophet_offer(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.

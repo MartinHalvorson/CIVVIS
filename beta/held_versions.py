@@ -69,7 +69,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, Iterator, List, Sequence, Tuple
 
 #: The list's name, at the root of a lane.
 NAME = "versions.json"
@@ -102,14 +102,18 @@ def held(lane: Path) -> Dict[str, str]:
     return listed
 
 
-def strangers(lane: Path, listed: Dict[str, str]) -> List[str]:
-    """Each `?v=` a page or script of the lane writes that is not the version
-    of a file the lane holds, as a line to print. A reference is read from
-    where its file is, from the lane's root, and from `home/`: a script names
-    its files as the page that loads it does."""
-    found = []
+def references(lane: Path, apart: Sequence[str] = ()) -> Iterator[Tuple[str, str, str, List[str]]]:
+    """Each `?v=` a page or script of the lane writes, once a file: the file
+    it is written in, the name as written, the version, and the addresses
+    inside the lane the name can mean. A page's is read from where the page
+    is, as a browser reads it. A script's is read from where the script is,
+    from the lane's root, and from `home/`: a script names its files as the
+    page that loads it does. `apart` are folders at the lane's
+    root that are no part of it: in the tree a publish uploads, the head
+    lane is a folder of the stable one."""
     for path in sorted(lane.rglob("*")):
-        if not path.is_file() or path.suffix not in (".html", ".js"):
+        relative = path.relative_to(lane).as_posix()
+        if relative.split("/")[0] in apart or not path.is_file() or path.suffix not in (".html", ".js"):
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         seen = set()
@@ -118,15 +122,35 @@ def strangers(lane: Path, listed: Dict[str, str]) -> List[str]:
                 continue
             seen.add((named, version))
             places = []
-            for base in (path.parent, lane, lane / "home"):
+            for base in ((path.parent,) if path.suffix == ".html" else (path.parent, lane, lane / "home")):
                 try:
                     places.append((base / named).resolve().relative_to(lane.resolve()).as_posix())
                 except ValueError:  # it points out of the lane
                     continue
-            if not any(listed.get(place, "").startswith(version) for place in places):
-                found.append(f"{path.relative_to(lane).as_posix()} asks for {named} by {version[:16]}, "
-                             "which is not the version of a file the lane holds")
-    return found
+            yield relative, named, version, places
+
+
+def strangers(lane: Path, listed: Dict[str, str]) -> List[str]:
+    """Each `?v=` a page or script of the lane writes that is not the version
+    of a file the lane holds, as a line to print."""
+    return [f"{written_in} asks for {named} by {version[:16]}, which is not the version of a file the lane holds"
+            for written_in, named, version, places in references(lane)
+            if not any(listed.get(place, "").startswith(version) for place in places)]
+
+
+def asked_for(lane: Path, listed: Dict[str, str], apart: Sequence[str] = ()) -> List[Tuple[str, str]]:
+    """Every address of the lane that a page or script of it asks for by the
+    version the lane holds, with the version as it is written (an address is
+    its `?v=` too, to a cache): what a visit asks the site for and is told to
+    keep. In order, each once. `beta/live_check.py` asks the live site for
+    them."""
+    asked = set()
+    for _, _, version, places in references(lane, apart):
+        for place in places:
+            if place.split("/")[0] not in apart and listed.get(place, "").startswith(version):
+                asked.add((place, version))
+                break
+    return sorted(asked)
 
 
 def main(argv=None) -> int:

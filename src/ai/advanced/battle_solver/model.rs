@@ -906,16 +906,9 @@ impl<'b> Sim<'b> {
                 continue;
             }
             let max_cost = have.min(IMPASSABLE - 1);
-            let nbrs = nbrs_all[tile_idx];
+            let nbrs = &nbrs_all[tile_idx];
             let edge_off = tile_idx * 6;
-            let costs: [u16; 6] = [
-                edge_all[edge_off],
-                edge_all[edge_off + 1],
-                edge_all[edge_off + 2],
-                edge_all[edge_off + 3],
-                edge_all[edge_off + 4],
-                edge_all[edge_off + 5],
-            ];
+            let costs = &edge_all[edge_off..edge_off + 6];
             for dir in 0..6 {
                 let cost = costs[dir];
                 if cost > max_cost {
@@ -1283,11 +1276,16 @@ impl<'b> Sim<'b> {
                         let me_row = &self.b.dist[me_dist_base..];
                         let me_range = me.range;
                         let mut best_stand: Option<(u16, u8)> = None;
+                        let mut best_d = u8::MAX;
                         for &(t, kept) in &self.reach {
-                            if kept > 0 && other_row[t as usize] <= me_range {
+                            if kept > 0 {
                                 let d = me_row[t as usize];
-                                if best_stand.is_none_or(|(_, bd)| d < bd) {
+                                if d < best_d && other_row[t as usize] <= me_range {
+                                    best_d = d;
                                     best_stand = Some((t, d));
+                                    if d <= 1 {
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -1484,17 +1482,25 @@ impl<'b> Sim<'b> {
             }
             let tiles = self.b.tiles;
             for &(t, _) in &self.reach {
-                let row = &self.b.dist[t as usize * tiles..];
+                let ti = t as usize;
+                let bonus = self.b.heal[ti][side as usize] as f32 * 0.1 + self.b.defense[ti] * 0.1;
+                let row = &self.b.dist[ti * tiles..];
                 let mut enemy_gap = u8::MAX;
+                let mut pruned = false;
                 for &et in &self.enemy_tiles {
                     let d = row[et as usize];
                     if d < enemy_gap {
                         enemy_gap = d;
+                        if enemy_gap as f32 * 3.0 + bonus <= pick_score {
+                            pruned = true;
+                            break;
+                        }
                     }
                 }
-                let score = enemy_gap as f32 * 3.0
-                    + self.b.heal[t as usize][side as usize] as f32 * 0.1
-                    + self.b.defense[t as usize] * 0.1;
+                if pruned {
+                    continue;
+                }
+                let score = enemy_gap as f32 * 3.0 + bonus;
                 if score > pick_score {
                     pick_score = score;
                     pick = t;
