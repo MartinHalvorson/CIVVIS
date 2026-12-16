@@ -1351,8 +1351,16 @@ gene_screen --players 4 --width 60 --height 38 --city-states 6 --map pangaea \
   `tools/fit_host_enemy.py rates` prints for the live host
   (`"strike | in reach without moving": [hits, rows]`, …). With the switch on
   the rows carry it too, plus `gate: …` counts of what the switch did.
-- **Not made host-like:** production and army size, target cities, war
-  timing (`--rival-war-pace` is the knob for that), strikes on cities and
+- **The siege (2026-12-16):** a governed unit with a measured seat's city in
+  reach strikes it first, at the live host's rate
+  (`host_tactics::LIVE_CITY_STRIKE`: melee 19% beside the city, 7% after a
+  move; ranged and siege 31% and 6%; 178 live 6-player Deity games). A melee
+  blow on a city at no hit points takes it. The rows' `chair_tactics` gain
+  `gate: city strikes drawn`, `… landed`, `… failed` and `gate: cities
+  taken`. Before it, the Deity proxy lost 0.27 cities a game against the
+  live ladder's 1.54.
+- **Not made host-like:** production and army size, war timing
+  (`--rival-war-pace` is the knob for that), other strikes on cities and
   districts (allowed, from where a governed unit stands) and the cities' own
   strikes, units more than 8 tiles away, other players, and fog (the switch
   governs every unit in range, seen or not).

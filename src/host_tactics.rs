@@ -34,9 +34,15 @@
 //!   the measured seat with `host_enemy::advance_probability` (a shooter stops
 //!   at its range), steps away at the live majors' rate ([`LIVE_AWAY`]), and
 //!   otherwise holds. There is no other retreat.
-//! - **Untouched.** Strikes on cities and districts (from where the unit
-//!   stands), city strikes, units beyond [`MAX_GAP`], every other player, and
-//!   the measured seat itself.
+//! - **The siege (2026-12-16).** With a city of a measured seat in reach, it
+//!   first strikes the city at the live host's rate ([`LIVE_CITY_STRIKE`]).
+//!   A melee blow on a city at no hit points takes it. The 11-12 fit had no
+//!   city model, and the chairs' own AI took almost nothing: the Deity proxy
+//!   lost 0.27 cities a game, against 1.54 in the live 6-player Deity
+//!   ladder, with the chairs at 3.0x our military at turn 50 (live 2.8x).
+//! - **Untouched.** Other strikes on cities and districts (the chair's AI
+//!   may still make them from where the unit stands), the cities' own strikes,
+//!   units beyond [`MAX_GAP`], every other player, and the measured seat itself.
 //!
 //! The refusals are made by the engine (`Game::host_gate`, read in
 //! `Game::apply`) only while a governed chair plays its turn; with no seat
@@ -66,6 +72,16 @@ pub const MAX_GAP: i32 = 8;
 pub const LIVE_AWAY: [f64; 2] = [0.239, 0.128];
 /// Refusals of one unit in one turn before its moves and attacks are spent.
 pub const VALVE: u32 = 12;
+/// ⭐ THE SIEGE: how often the live host's land fighter struck a city of
+/// ours that stood in its open-ground reach, as
+/// `[melee, shooter][must move first, without moving]`. Read on the 178
+/// live 6-player Continents Deity games of 2026-12-08..15 with
+/// `tools/fit_host_enemy.py`'s extractor, the majors' rows at war: melee
+/// 359 of 5,050 rows that had to move and 548 of 2,897 that did not; ranged
+/// and siege 38 of 626 and 434 of 1,380. The same rows struck one of our
+/// units 13% and 14% (melee) and 18% and 8% (ranged) of the time; a
+/// governed unit draws the city first and the unit blow on what is left.
+pub const LIVE_CITY_STRIKE: [[f64; 2]; 2] = [[0.0711, 0.1892], [0.0607, 0.3145]];
 /// A siege gun's bombard strength against a land unit (`Game::ranged_pair_bases`).
 const SIEGE_VS_UNITS: f64 = 17.0;
 
@@ -150,6 +166,12 @@ pub struct GateCounts {
     pub held: u32,
     pub closed: u32,
     pub stepped_away: u32,
+    /// Strikes on a measured seat's city drawn at [`LIVE_CITY_STRIKE`], those
+    /// the engine played, those it refused, and the cities they took.
+    pub city_strikes_drawn: u32,
+    pub city_strikes_landed: u32,
+    pub city_strikes_failed: u32,
+    pub cities_taken: u32,
     /// Orders the gate refused, and units whose moves it spent at [`VALVE`].
     pub refusals: u32,
     pub valves: u32,
@@ -220,6 +242,10 @@ impl TacticsCensus {
                 ("strikes landed", g.strikes_landed),
                 ("strikes failed", g.strikes_failed),
                 ("held", g.held),
+                ("city strikes drawn", g.city_strikes_drawn),
+                ("city strikes landed", g.city_strikes_landed),
+                ("city strikes failed", g.city_strikes_failed),
+                ("cities taken", g.cities_taken),
                 ("closed", g.closed),
                 ("stepped away", g.stepped_away),
                 ("refusals", g.refusals),
@@ -547,32 +573,103 @@ fn exact_targets(g: &Game, uid: u32, victims: &[u32]) -> Vec<Target> {
 
 /// Play one drawn strike: walk to the stand if it must, then strike.
 fn strike(g: &mut Game, pid: usize, uid: u32, target: &Target, shoots: bool) -> bool {
-    if g.units.get(&uid).map(|u| u.pos) != Some(target.stand) {
+    strike_from(g, pid, uid, target.stand, target.pos, shoots)
+}
+
+/// Walk to `stand` if the unit must, then strike `at`: a unit or a city.
+fn strike_from(g: &mut Game, pid: usize, uid: u32, stand: Pos, at: Pos, shoots: bool) -> bool {
+    if g.units.get(&uid).map(|u| u.pos) != Some(stand) {
         let moved = g
             .apply(
                 pid,
                 &Action::MoveTo {
                     unit: uid,
-                    to: target.stand,
+                    to: stand,
                 },
             )
             .is_ok();
-        if !moved || g.units.get(&uid).map(|u| u.pos) != Some(target.stand) {
+        if !moved || g.units.get(&uid).map(|u| u.pos) != Some(stand) {
             return false;
         }
     }
     let action = if shoots {
         Action::Ranged {
             unit: uid,
-            target: target.pos,
+            target: at,
         }
     } else {
         Action::Attack {
             unit: uid,
-            target: target.pos,
+            target: at,
         }
     };
     g.apply(pid, &action).is_ok()
+}
+
+/// A city of `foes` this unit can strike this turn: `(stand, city, still)`,
+/// by the reach rules of [`exact_targets`]: a shooter within its range in
+/// line of sight, a melee unit beside the city, from its own tile (`still`)
+/// or a tile of the movement flood with movement left, free of units and
+/// not a city. The nearest city wins, then one struck without moving.
+fn city_in_reach(g: &Game, uid: u32, foes: &[usize]) -> Option<(Pos, Pos, bool)> {
+    let unit = g.units.get(&uid)?;
+    let shoots = shooter(g, unit);
+    let range = if shoots { g.unit_attack_range(uid) } else { 1 };
+    let fires_after_moving =
+        !g.rules.units[unit.kind].siege || g.siege_may_attack_after_moving(unit);
+    let mut cities: Vec<Pos> = g
+        .cities
+        .values()
+        .filter(|city| foes.contains(&city.owner) && g.wdist(unit.pos, city.pos) <= MAX_GAP)
+        .map(|city| city.pos)
+        .collect();
+    if cities.is_empty() {
+        return None;
+    }
+    cities.sort_by_key(|pos| (g.wdist(unit.pos, *pos), *pos));
+    let arrivals: Vec<Pos> = if unit.moves_left > 0.0 {
+        g.approach_arrivals(uid)
+            .into_iter()
+            .filter(|(pos, kept)| {
+                *kept > 0.0 && g.unit_ids_at(*pos).is_empty() && g.city_at(*pos).is_none()
+            })
+            .map(|(pos, _)| pos)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for city in cities {
+        let distance = g.wdist(unit.pos, city);
+        if shoots {
+            if distance <= range && g.unit_has_line_of_sight(uid, city) {
+                return Some((unit.pos, city, true));
+            }
+            if fires_after_moving {
+                if let Some(stand) = arrivals
+                    .iter()
+                    .filter(|pos| {
+                        g.wdist(**pos, city) <= range && g.battle_line_of_sight(**pos, city)
+                    })
+                    .min_by_key(|pos| (g.wdist(**pos, unit.pos), **pos))
+                {
+                    return Some((*stand, city, false));
+                }
+            }
+        } else if distance == 1 {
+            return Some((unit.pos, city, true));
+        } else if let Some(stand) = arrivals
+            .iter()
+            .filter(|pos| g.wdist(**pos, city) == 1)
+            .max_by(|a, b| {
+                g.tile_defense_bonus(**a)
+                    .total_cmp(&g.tile_defense_bonus(**b))
+                    .then(b.cmp(a))
+            })
+        {
+            return Some((*stand, city, false));
+        }
+    }
+    None
 }
 
 /// The measured seats `pid` is at war with.
@@ -791,6 +888,27 @@ fn govern(
         counts.units += 1;
         gate.no_unit_strike.insert(uid);
         gate.hold.insert(uid);
+        // ⭐ The siege: a city of ours in reach is struck first, at the live
+        // host's rate. See [`LIVE_CITY_STRIKE`].
+        if let Some((stand, city, still)) = city_in_reach(g, uid, &foes) {
+            let shoots = shooter(g, &unit);
+            let rate = LIVE_CITY_STRIKE[usize::from(shoots)][usize::from(still)];
+            if draw(host.seed, turn, uid, 5) < rate {
+                counts.city_strikes_drawn += 1;
+                if strike_from(g, pid, uid, stand, city, shoots) {
+                    counts.city_strikes_landed += 1;
+                    if g.city_at(city)
+                        .and_then(|cid| g.cities.get(&cid))
+                        .is_some_and(|c| c.owner == pid)
+                    {
+                        counts.cities_taken += 1;
+                    }
+                } else {
+                    counts.city_strikes_failed += 1;
+                }
+                continue;
+            }
+        }
         let victim_units: Vec<Unit> = g
             .units
             .values()

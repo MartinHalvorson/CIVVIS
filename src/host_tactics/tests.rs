@@ -236,6 +236,84 @@ fn a_governed_turn_strikes_or_holds_by_the_draw_and_sets_the_gate() {
 }
 
 #[test]
+fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
+    let mut g = field();
+    let city = at(9, 6);
+    g.found_city_for(0, city, None);
+    let theirs = g.spawn_unit("warrior", 1, at(10, 6));
+    let mut drawn = 0;
+    for seed in 0..400u64 {
+        let mut world = g.clone();
+        let host = HostTactics {
+            seed,
+            victims: vec![0],
+            gate: true,
+        };
+        let mut counts = GateCounts::default();
+        let mut share = ReachShare::default();
+        govern(&mut world, 1, &host, &mut counts, &mut share);
+        assert_eq!(counts.units, 1);
+        assert_eq!(
+            counts.city_strikes_landed + counts.city_strikes_failed,
+            counts.city_strikes_drawn
+        );
+        if counts.city_strikes_drawn == 1 {
+            assert_eq!(
+                counts.city_strikes_landed, 1,
+                "beside the city, the blow lands"
+            );
+            assert!(world.units.get(&theirs).is_none_or(|u| u.attacks_left == 0));
+            drawn += 1;
+        }
+    }
+    // Melee, beside the city without moving: the live 18.9%.
+    let expected = LIVE_CITY_STRIKE[0][1] * 400.0;
+    assert!(
+        (drawn as f64 - expected).abs() < 25.0,
+        "{drawn} of 400 against {expected}"
+    );
+}
+
+#[test]
+fn a_melee_blow_on_a_city_at_no_hit_points_takes_it() {
+    let mut g = field();
+    let city = at(9, 6);
+    let cid = g.found_city_for(0, city, None);
+    g.spawn_unit("warrior", 1, at(10, 6));
+    g.cities.get_mut(&cid).expect("the city").hp = 0;
+    let taken = (0..400u64).any(|seed| {
+        let mut world = g.clone();
+        let host = HostTactics {
+            seed,
+            victims: vec![0],
+            gate: true,
+        };
+        let mut counts = GateCounts::default();
+        let mut share = ReachShare::default();
+        govern(&mut world, 1, &host, &mut counts, &mut share);
+        counts.cities_taken == 1 && world.cities[&cid].owner == 1
+    });
+    assert!(taken, "some draw strikes, and the blow takes the city");
+}
+
+#[test]
+fn the_live_city_strike_rates_are_the_census() {
+    // `[melee, shooter][must move, without moving]`, hits over rows.
+    let census = [
+        [(359.0, 5050.0), (548.0, 2897.0)],
+        [(38.0, 626.0), (434.0, 1380.0)],
+    ];
+    for (row, counts) in LIVE_CITY_STRIKE.iter().zip(census) {
+        for (rate, (hits, rows)) in row.iter().zip(counts) {
+            assert!(
+                (rate - hits / rows).abs() < 0.0005,
+                "{rate} against {hits}/{rows}"
+            );
+        }
+    }
+}
+
+#[test]
 fn draws_are_fixed_by_seed_turn_unit_and_purpose() {
     let a = draw(1, 2, 3, 4);
     assert_eq!(a, draw(1, 2, 3, 4));

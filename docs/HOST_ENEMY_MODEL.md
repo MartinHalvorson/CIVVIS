@@ -227,7 +227,12 @@ Off, the stock enemy plays exactly as before.
 - Terrain-blind reach and base strengths (above). The solver applies the
   bands to its own, richer strengths, which read lower edges against units
   on hills, in woods or fortified.
-- City strikes, wounded retreat and any unit we cannot see are not fitted.
+- Wounded retreat and any unit we cannot see are not fitted. City strikes
+  are counted, not fitted: `host_tactics::LIVE_CITY_STRIKE` (2026-12-16) is
+  the raw rate at which a major's land fighter struck a city of ours in its
+  open-ground reach, over the 178 live 6-player Deity games of 12-08..15
+  (melee 18.9% without moving and 7.1% after a move; ranged and siege 31.5%
+  and 6.1%).
 - The fit is Deity and these two days' lanes (Gran Colombia domination,
   culture and religion seats); 47% of in-reach rows are barbarian.
 - Whether the solver plays better live with it. The bench below is against
@@ -332,10 +337,13 @@ nor move it that turn; the harness plays the host's turn for it:
   had a tile to close to (one already beside us cannot, and the fit's rate
   counts those too); else it steps away at the live majors' rate (24% at
   25 hp or less, 13% above); else it holds. There is no other retreat.
+- **The siege (2026-12-16):** a governed unit with a measured seat's city in
+  reach strikes it first at `LIVE_CITY_STRIKE`; a melee blow on a city at no
+  hit points takes it.
 - **Not made host-like:** what the chairs build and how many soldiers they
-  field, which cities they target, when they declare war, their units more
-  than 8 tiles from the measured seat, their strikes on cities and districts
-  (allowed, from where the unit stands) and their cities' own strikes, other
+  field, when they declare war, their units more than 8 tiles from the
+  measured seat, their other strikes on cities and districts (allowed, from
+  where the unit stands) and their cities' own strikes, other
   players, and fog: the switch governs every unit in range, seen or not, and
   the census reads only what the measured seat sees. The measured seat's own
   agent is untouched.
