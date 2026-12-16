@@ -353,9 +353,24 @@ struct UnitBucketSlot {
     sight: Option<SharedSight>,
 }
 
+/// Sparse `(word_index, nonzero_word_bits)` bucket entry for per-bucket unit
+/// vision caching. Each 1/16 bucket typically covers only 1–3 units (~8–15
+/// nonzero words instead of an entire 640-byte map `TileBits`), slashing L1
+/// cache footprint and merge bandwidth while avoiding per-bucket `Arc<TileBits>`
+/// allocation and zero-fill churn.
+#[derive(Default)]
+struct UnitBucketSparseSlot {
+    stamp: u64,
+    tiles_len: usize,
+    sig_hash: u64,
+    sigs: Vec<UnitVisionSig>,
+    words: Vec<(u16, u64)>,
+    valid: bool,
+}
+
 #[derive(Default)]
 struct UnitBucketPair {
-    ways: [UnitBucketSlot; UNIT_VISION_BUCKET_WAYS],
+    ways: [UnitBucketSparseSlot; UNIT_VISION_BUCKET_WAYS],
     next_way: u8,
 }
 
@@ -384,6 +399,8 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
     static UNIT_VISION_BUCKET_SCRATCH: std::cell::RefCell<[Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT]> =
         const { std::cell::RefCell::new([const { Vec::new() }; UNIT_VISION_BUCKET_COUNT]) };
+    static UNIT_VISION_SPARSE_SCRATCH: std::cell::RefCell<TileBits> =
+        std::cell::RefCell::new(TileBits::with_capacity(0));
 }
 
 /// Format `"discovered_continent:{continent}"` into a stack buffer so checking
@@ -2197,18 +2214,18 @@ impl Game {
                         }
                     }
                 }
-                // Check `whole` first and, on miss, probe all 16 buckets inside
-                // a single `UNIT_VISION_BUCKETS` borrow without `Arc::clone`
-                // refcount churn on bucket misses. Reuse evicted `TileBits`
-                // buffers in place, build `whole_bits` ONCE from hit + missed
-                // buckets, and OR the finished `whole` into `into` once.
+                // Check `whole` first and, on miss, probe all 16 sparse buckets
+                // inside a single `UNIT_VISION_BUCKETS` borrow. Each hit bucket
+                // ORs only its ~8–15 nonzero words directly into `whole_bits`
+                // with zero per-bucket `Arc<TileBits>` allocation or full-map
+                // zero-fill churn.
                 let mut bucket_sigs_opt: Option<[Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT]> =
                     None;
                 let mut whole_bits_opt: Option<TileBits> = None;
                 let mut whole_way = 0usize;
                 let mut bucket_ways = [0u8; UNIT_VISION_BUCKET_COUNT];
-                let mut reused_bucket_bits: [Option<TileBits>; UNIT_VISION_BUCKET_COUNT] =
-                    std::array::from_fn(|_| None);
+                let mut sparse_bufs: [Vec<(u16, u64)>; UNIT_VISION_BUCKET_COUNT] =
+                    std::array::from_fn(|_| Vec::new());
                 let mut bucket_hashes = [0x517c_c1b7_2722_0a95u64; UNIT_VISION_BUCKET_COUNT];
                 let mut missed_mask = 0u16;
                 let resolved: Option<SharedSight> = UNIT_VISION_BUCKETS.with(|cell| {
@@ -2268,6 +2285,7 @@ impl Game {
                         .take()
                         .and_then(|s| s.into_reusable_bits(tiles_len))
                         .unwrap_or_else(|| TileBits::with_capacity(tiles_len));
+                    let whole_words = whole_bits.words_mut().as_mut_slice();
                     for b in 0..UNIT_VISION_BUCKET_COUNT {
                         let sigs = &bucket_sigs[b];
                         if sigs.is_empty() {
@@ -2276,14 +2294,14 @@ impl Game {
                         let pair = &mut seat_cache.buckets[b];
                         let bhash = bucket_hashes[b];
                         if let Some(w) = pair.ways.iter().position(|slot| {
-                            slot.stamp == stamp
+                            slot.valid
+                                && slot.stamp == stamp
                                 && slot.tiles_len == tiles_len
                                 && slot.sig_hash == bhash
                                 && slot.sigs.as_slice() == sigs.as_slice()
-                                && slot.sight.is_some()
                         }) {
-                            if let Some(sight) = pair.ways[w].sight.as_ref() {
-                                sight.add_to(&mut whole_bits);
+                            for &(wi, mask) in &pair.ways[w].words {
+                                whole_words[wi as usize] |= mask;
                             }
                         } else {
                             missed_mask |= 1u16 << b;
@@ -2291,11 +2309,11 @@ impl Game {
                             pair.next_way = pair.next_way.wrapping_add(1);
                             bucket_ways[b] = bway as u8;
                             let bslot = &mut pair.ways[bway];
+                            bslot.valid = false;
                             bslot.stamp = 0;
-                            reused_bucket_bits[b] = bslot
-                                .sight
-                                .take()
-                                .and_then(|s| s.into_reusable_bits(tiles_len));
+                            let mut buf = std::mem::take(&mut bslot.words);
+                            buf.clear();
+                            sparse_bufs[b] = buf;
                         }
                     }
                     if missed_mask == 0 {
@@ -2332,19 +2350,24 @@ impl Game {
                 let dense_slot = dense_slot();
                 let mut bucket_sigs = bucket_sigs_opt.expect("populated on miss");
                 let mut whole_bits = whole_bits_opt.expect("populated on miss");
-                let mut built: [Option<SharedSight>; UNIT_VISION_BUCKET_COUNT] =
-                    std::array::from_fn(|_| None);
+                let words_len = whole_bits.words().len();
+                let mut scratch_bits = UNIT_VISION_SPARSE_SCRATCH.with(|cell| {
+                    std::mem::replace(&mut *cell.borrow_mut(), TileBits::with_capacity(0))
+                });
+                if scratch_bits.words().len() != words_len {
+                    let sw = scratch_bits.words_mut();
+                    sw.clear();
+                    sw.resize(words_len, 0);
+                }
                 let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
                 let mut mask = missed_mask;
+                let whole_words = whole_bits.words_mut().as_mut_slice();
                 while mask != 0 {
                     let b = mask.trailing_zeros() as usize;
                     mask &= mask - 1;
-                    let mut b_bits = reused_bucket_bits[b]
-                        .take()
-                        .unwrap_or_else(|| TileBits::with_capacity(tiles_len));
                     for &sig in &bucket_sigs[b] {
                         self.union_unit_sig_with_cache(
-                            &mut b_bits,
+                            &mut scratch_bits,
                             heights,
                             stamp,
                             sig,
@@ -2356,10 +2379,20 @@ impl Game {
                             &mut cache,
                         );
                     }
-                    let shared = SharedSight::new(Arc::new(b_bits));
-                    shared.add_to(&mut whole_bits);
-                    built[b] = Some(shared);
+                    let sparse_out = &mut sparse_bufs[b];
+                    sparse_out.clear();
+                    for (wi, word) in scratch_bits.words_mut().iter_mut().enumerate() {
+                        let bits = *word;
+                        if bits != 0 {
+                            *word = 0;
+                            whole_words[wi] |= bits;
+                            sparse_out.push((wi as u16, bits));
+                        }
+                    }
                 }
+                UNIT_VISION_SPARSE_SCRATCH.with(|cell| {
+                    *cell.borrow_mut() = scratch_bits;
+                });
                 let shared_whole = SharedSight::new(Arc::new(whole_bits));
                 shared_whole.add_to(into);
                 cache
@@ -2377,15 +2410,14 @@ impl Game {
                             while mask != 0 {
                                 let b = mask.trailing_zeros() as usize;
                                 mask &= mask - 1;
-                                if let Some(shared) = built[b].take() {
-                                    let slot = &mut seat_cache.buckets[b].ways
-                                        [usize::from(bucket_ways[b])];
-                                    slot.stamp = stamp;
-                                    slot.tiles_len = tiles_len;
-                                    slot.sig_hash = bucket_hashes[b];
-                                    std::mem::swap(&mut slot.sigs, &mut bucket_sigs[b]);
-                                    slot.sight = Some(shared);
-                                }
+                                let slot =
+                                    &mut seat_cache.buckets[b].ways[usize::from(bucket_ways[b])];
+                                slot.stamp = stamp;
+                                slot.tiles_len = tiles_len;
+                                slot.sig_hash = bucket_hashes[b];
+                                std::mem::swap(&mut slot.sigs, &mut bucket_sigs[b]);
+                                std::mem::swap(&mut slot.words, &mut sparse_bufs[b]);
+                                slot.valid = true;
                             }
                             let slot = &mut seat_cache.whole[whole_way];
                             slot.stamp = stamp;
@@ -4887,6 +4919,9 @@ impl Game {
 
     /// Fold these tiles into the seat's covered-longitude accumulation.
     fn note_lap_bands(&mut self, pid: usize, bands: usize, positions: &[Pos]) {
+        if positions.is_empty() {
+            return;
+        }
         for position in positions {
             let band = match self.map.sphere() {
                 Some(sphere) => {
@@ -4905,7 +4940,17 @@ impl Game {
                     .0
                     .rem_euclid(self.map.width) as usize,
             };
-            self.players[pid].lap_bands.insert(band as u32);
+            // Check membership via shared access first so exploring ground in
+            // an already-visited longitude band never bumps `Players` epochs or
+            // detaches shared `Arc<Player>` seats.
+            let band_u32 = band as u32;
+            if !self
+                .players
+                .get(pid)
+                .is_some_and(|p| p.lap_bands.contains(&band_u32))
+            {
+                self.players[pid].lap_bands.insert(band_u32);
+            }
         }
     }
 

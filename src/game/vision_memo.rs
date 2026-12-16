@@ -543,8 +543,7 @@ impl Game {
             key ^ (key >> 29)
         }
         let mut sum = 0u64;
-        let roster = by_owner.get_or_insert_with(|| self.units.by_owner_arc());
-        if let Some(uids) = roster.get(viewer) {
+        let mut fold_uids = |uids: &[u32]| {
             for &uid in uids {
                 let Some(unit) = self.units.get(&uid) else {
                     continue;
@@ -567,6 +566,13 @@ impl Game {
                 }
                 sum = sum.wrapping_add(key);
             }
+        };
+        if let Some(roster) = by_owner.as_ref() {
+            if let Some(uids) = roster.get(viewer) {
+                fold_uids(uids);
+            }
+        } else {
+            self.units.with_owner_ids(viewer, fold_uids);
         }
         let stamp = mix2(viewer as u64, sum);
         if stamp == 0 {
@@ -1027,8 +1033,13 @@ impl Game {
                 }
             }
             thread_local! {
-                static VISION_FRAME_TLS: std::cell::RefCell<[TlsVisionFrameSet; 64]> =
-                    const { std::cell::RefCell::new([TlsVisionFrameSet::EMPTY; 64]) };
+                static VISION_FRAME_TLS: std::cell::RefCell<Box<[TlsVisionFrameSet]>> =
+                    std::cell::RefCell::new(
+                        (0..64)
+                            .map(|_| TlsVisionFrameSet::EMPTY)
+                            .collect::<Vec<_>>()
+                            .into_boxed_slice(),
+                    );
             }
             let rules_ptr = Arc::as_ptr(&self.rules) as usize;
             let grid = &self.map.tiles;
