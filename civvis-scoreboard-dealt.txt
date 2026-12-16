@@ -376,3 +376,14 @@ civvis-t12-20261216T125623Z -> culture c6ndr DIFFICULTY_PRINCE real-strategy
 civvis-t12-20261216T130152Z -> culture c6ndr DIFFICULTY_KING ai-plus
 civvis-t12-20261216T131035Z -> domination duel DIFFICULTY_EMPEROR rhai
 civvis-t12-20261216T132351Z -> civvis duel DIFFICULTY_KING ai-plus
+civvis-t12-20261216T133341Z -> domination duel DIFFICULTY_DEITY rhai
+civvis-t12-20261216T133902Z -> civvis duel DIFFICULTY_PRINCE real-strategy
+civvis-t12-20261216T134423Z -> civvis duel DIFFICULTY_PRINCE ai-plus
+civvis-t12-20261216T135315Z -> domination duel DIFFICULTY_DEITY real-strategy
+civvis-t12-20261216T140208Z -> domination duel DIFFICULTY_EMPEROR rhai
+civvis-t12-20261216T140551Z -> civvis duel DIFFICULTY_PRINCE real-strategy
+civvis-t12-20261216T140909Z -> civvis duel DIFFICULTY_PRINCE ai-plus
+civvis-t12-20261216T141435Z -> civvis duel DIFFICULTY_PRINCE real-strategy
+civvis-t12-20261216T142508Z -> culture duel DIFFICULTY_PRINCE rhai
+civvis-t12-20261216T143030Z -> religious c6ndr DIFFICULTY_DEITY real-strategy
+civvis-t12-20261216T143753Z -> civvis c6nd DIFFICULTY_IMMORTAL rhai
