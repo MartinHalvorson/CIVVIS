@@ -1341,7 +1341,7 @@ impl Game {
         &self,
         uid: u32,
         unit: &Unit,
-        _start: Pos,
+        start: Pos,
         start_index: usize,
         to: Pos,
         to_index: Option<usize>,
@@ -1377,19 +1377,26 @@ impl Game {
             let index = neighbor_index as usize;
             let dest_tile = &map_tiles[index];
             let n = dest_tile.pos;
-            let can_enter = start_passer(start_index, index, start_tile, dest_tile)
-                && self.can_stop_indexed_with_tables(
-                    unit,
-                    None,
-                    tables,
-                    uflags,
-                    war_mask,
-                    has_gp_plots,
-                    index,
-                    n,
-                );
+            let occ = self.occ.get_index(index);
+            let can_enter = if !has_gp_plots && occ.is_empty() {
+                start_passer(start_index, index, start_tile, dest_tile)
+            } else if occ.contains(&uid) {
+                self.can_enter_neighbor(uid, start, n)
+            } else {
+                start_passer(start_index, index, start_tile, dest_tile)
+                    && self.can_stop_indexed_with_tables(
+                        unit,
+                        None,
+                        tables,
+                        uflags,
+                        war_mask,
+                        has_gp_plots,
+                        index,
+                        n,
+                    )
+            };
             #[cfg(debug_assertions)]
-            debug_assert_eq!(can_enter, self.can_enter_neighbor(uid, _start, n));
+            debug_assert_eq!(can_enter, self.can_enter_neighbor(uid, start, n));
             if !can_enter {
                 if !start_blocked_dynamic
                     && zones[index] != 0
