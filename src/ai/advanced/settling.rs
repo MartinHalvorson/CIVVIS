@@ -261,6 +261,8 @@ struct SettlingRuleTables {
     rules_weak: std::sync::Weak<crate::rules::Rules>,
     terrain_passable_known: Vec<bool>,
     feature_impassable: Vec<bool>,
+    feature_blocks_settle: Vec<bool>,
+    feature_is_wonder_or_adj: Vec<bool>,
 }
 
 impl SettlingRuleTables {
@@ -278,15 +280,49 @@ impl SettlingRuleTables {
             max_f = max_f.max(name.id() as usize);
         }
         let mut feature_impassable = vec![false; max_f + 1];
+        let mut feature_blocks_settle = vec![false; max_f + 1];
+        let mut feature_is_wonder_or_adj = vec![false; max_f + 1];
         for (&name, spec) in &rules.features {
-            feature_impassable[name.id() as usize] = spec.impassable;
+            let id = name.id() as usize;
+            feature_impassable[id] = spec.impassable;
+            feature_blocks_settle[id] = spec.impassable || spec.natural_wonder;
+            let adj = spec.adjacent_yields;
+            let has_adj = adj.food != 0.0
+                || adj.production != 0.0
+                || adj.gold != 0.0
+                || adj.science != 0.0
+                || adj.culture != 0.0
+                || adj.faith != 0.0;
+            feature_is_wonder_or_adj[id] = spec.natural_wonder || has_adj;
         }
         Self {
             rules_ptr: Arc::as_ptr(rules) as usize,
             rules_weak: Arc::downgrade(rules),
             terrain_passable_known,
             feature_impassable,
+            feature_blocks_settle,
+            feature_is_wonder_or_adj,
         }
+    }
+
+    #[inline]
+    fn blocks_settle(&self, fid: usize) -> bool {
+        fid != 0xFFFF
+            && self
+                .feature_blocks_settle
+                .get(fid)
+                .copied()
+                .unwrap_or(false)
+    }
+
+    #[inline]
+    fn is_wonder_or_adj(&self, fid: usize) -> bool {
+        fid != 0xFFFF
+            && self
+                .feature_is_wonder_or_adj
+                .get(fid)
+                .copied()
+                .unwrap_or(false)
     }
 
     #[inline]
@@ -475,7 +511,9 @@ impl BoardSettlingCache {
             return false;
         }
         let tiles = g.map.tiles.values().as_slice();
-        let mut geo_changed = false;
+        let mut river_changed = false;
+        let mut wonder_changed = false;
+        let mut settleable_changed = false;
         let mut walk_changed = false;
         let ok = SettlingRuleTables::with_rules(&g.rules, |rtbl| {
             for &(_, _, pos_opt) in writes {
@@ -485,7 +523,28 @@ impl BoardSettlingCache {
                 let (new_geo, new_walk) = rtbl.tile_sigs(&tiles[idx]);
                 let (old_geo, old_walk) = self.tile_sigs[idx];
                 if new_geo != old_geo {
-                    geo_changed = true;
+                    let geo_diff = new_geo ^ old_geo;
+                    let terrain_changed = (geo_diff & 0xFFFFF) != 0;
+                    let old_fid = ((old_geo >> 20) & 0xFFFFF) as usize;
+                    let new_fid = ((new_geo >> 20) & 0xFFFFF) as usize;
+                    let river_bits_changed = (geo_diff >> 43) != 0;
+                    let assumed_changed = ((geo_diff >> 41) & 3) != 0;
+                    if terrain_changed || river_bits_changed {
+                        river_changed = true;
+                    }
+                    if terrain_changed
+                        || (old_fid != new_fid
+                            && (rtbl.is_wonder_or_adj(old_fid) || rtbl.is_wonder_or_adj(new_fid)))
+                    {
+                        wonder_changed = true;
+                    }
+                    if terrain_changed
+                        || assumed_changed
+                        || (old_fid != new_fid
+                            && (rtbl.blocks_settle(old_fid) || rtbl.blocks_settle(new_fid)))
+                    {
+                        settleable_changed = true;
+                    }
                     walk_changed = true;
                     self.tile_sigs[idx] = (new_geo, new_walk);
                 } else if new_walk != old_walk {
@@ -500,9 +559,13 @@ impl BoardSettlingCache {
         }
         self.grid = g.map.tiles.weak_token();
         self.state_id = cur_state_id;
-        if geo_changed {
+        if settleable_changed {
             self.settleable_base = None;
+        }
+        if wonder_changed {
             self.wonder_proximity = None;
+        }
+        if river_changed {
             self.river_neighbor_mask = None;
         }
         if walk_changed {
@@ -524,13 +587,37 @@ impl BoardSettlingCache {
         self.topology = g.map.topology;
         self.has_sphere = g.map.sphere().is_some();
         if keep_shape {
-            let mut geo_changed = false;
+            let mut river_changed = false;
+            let mut wonder_changed = false;
+            let mut settleable_changed = false;
             let mut walk_changed = false;
             SettlingRuleTables::with_rules(&g.rules, |rtbl| {
                 for (slot, tile) in self.tile_sigs.iter_mut().zip(tiles.iter()) {
                     let (new_geo, new_walk) = rtbl.tile_sigs(tile);
                     if new_geo != slot.0 {
-                        geo_changed = true;
+                        let geo_diff = new_geo ^ slot.0;
+                        let terrain_changed = (geo_diff & 0xFFFFF) != 0;
+                        let old_fid = ((slot.0 >> 20) & 0xFFFFF) as usize;
+                        let new_fid = ((new_geo >> 20) & 0xFFFFF) as usize;
+                        let river_bits_changed = (geo_diff >> 43) != 0;
+                        let assumed_changed = ((geo_diff >> 41) & 3) != 0;
+                        if terrain_changed || river_bits_changed {
+                            river_changed = true;
+                        }
+                        if terrain_changed
+                            || (old_fid != new_fid
+                                && (rtbl.is_wonder_or_adj(old_fid)
+                                    || rtbl.is_wonder_or_adj(new_fid)))
+                        {
+                            wonder_changed = true;
+                        }
+                        if terrain_changed
+                            || assumed_changed
+                            || (old_fid != new_fid
+                                && (rtbl.blocks_settle(old_fid) || rtbl.blocks_settle(new_fid)))
+                        {
+                            settleable_changed = true;
+                        }
                         walk_changed = true;
                         *slot = (new_geo, new_walk);
                     } else if new_walk != slot.1 {
@@ -539,9 +626,13 @@ impl BoardSettlingCache {
                     }
                 }
             });
-            if geo_changed {
+            if settleable_changed {
                 self.settleable_base = None;
+            }
+            if wonder_changed {
                 self.wonder_proximity = None;
+            }
+            if river_changed {
                 self.river_neighbor_mask = None;
             }
             if walk_changed {
@@ -2817,7 +2908,7 @@ impl AdvancedAi {
                                 Some(Arc::from(steps))
                             });
                         if let Some(ref tbl) = built {
-                            if entry.walk_step_tables.len() >= 8 {
+                            if entry.walk_step_tables.len() >= 16 {
                                 entry.walk_step_tables.remove(0);
                             }
                             entry
@@ -2928,7 +3019,7 @@ impl AdvancedAi {
                 });
                 if let Some(slots) = result {
                     BoardSettlingCache::with_board(g, |entry| {
-                        if entry.walk_floods.len() >= 16 {
+                        if entry.walk_floods.len() >= 32 {
                             entry.walk_floods.remove(0);
                         }
                         entry.walk_floods.push(CachedWalkFlood {
