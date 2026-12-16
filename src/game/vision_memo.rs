@@ -576,48 +576,72 @@ impl Game {
         }
     }
 
-    /// Ensure `vision_frames.unit_stamps` is synchronized with `units`'s
-    /// `sight_epoch`, clearing per-viewer entries to `0` (uncomputed) when
-    /// sight inputs moved rather than eagerly hashing every seat's army.
-    fn prepare_unit_vision_input_stamps(&self) {
-        let sight_epoch = self.units.sight_epoch();
-        let n_players = self.players.len();
-        if self.vision_frames.unit_sight_epoch.get() == Some(sight_epoch) {
-            if let Some((_, stamps)) = self.vision_frames.unit_stamps.borrow().as_ref() {
-                if stamps.len() == n_players {
-                    return;
-                }
-            }
-        }
-        let mut slot = self.vision_frames.unit_stamps.borrow_mut();
-        let mut stamps = slot.take().map(|(_, stamps)| stamps).unwrap_or_default();
-        stamps.clear();
-        stamps.resize(n_players, 0u64);
-        *slot = Some((sight_epoch, stamps));
-        self.vision_frames.unit_sight_epoch.set(Some(sight_epoch));
-    }
-
-    /// Read or lazily populate one viewer's unit-source stamp for the current
-    /// `sight_epoch`.
+    /// Read or lazily populate one viewer's unit-source stamp for its current
+    /// `owner_sight_epoch`. Moving another seat's unit leaves this viewer's
+    /// cached stamp untouched.
     fn unit_vision_stamp_for_viewer(
         &self,
         viewer: usize,
         by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
     ) -> u64 {
-        if let Some((_, stamps)) = self.vision_frames.unit_stamps.borrow().as_ref() {
-            if let Some(&cached) = stamps.get(viewer) {
-                if cached != 0 {
-                    return cached;
+        let epoch = self.units.owner_sight_epoch(viewer);
+        if self
+            .vision_frames
+            .unit_stamp_epochs
+            .borrow()
+            .get(viewer)
+            .copied()
+            == Some(epoch)
+        {
+            if let Some((_, stamps)) = self.vision_frames.unit_stamps.borrow().as_ref() {
+                if let Some(&cached_stamp) = stamps.get(viewer) {
+                    if cached_stamp != 0 {
+                        return cached_stamp;
+                    }
                 }
             }
         }
         let computed = self.compute_viewer_unit_vision_stamp(viewer, by_owner);
-        if let Some((_, stamps)) = self.vision_frames.unit_stamps.borrow_mut().as_mut() {
-            if let Some(slot) = stamps.get_mut(viewer) {
-                *slot = computed;
+        {
+            let mut slot = self.vision_frames.unit_stamps.borrow_mut();
+            let vision_epoch = self.units.vision_epoch();
+            let stamps = match slot.as_mut() {
+                Some((cached_vision_epoch, stamps)) => {
+                    *cached_vision_epoch = vision_epoch;
+                    stamps
+                }
+                None => {
+                    let stamps = vec![0u64; self.players.len().max(viewer + 1)];
+                    *slot = Some((vision_epoch, stamps));
+                    &mut slot.as_mut().expect("just installed").1
+                }
+            };
+            if stamps.len() <= viewer {
+                stamps.resize(viewer + 1, 0u64);
             }
+            stamps[viewer] = computed;
+        }
+        {
+            let mut epochs = self.vision_frames.unit_stamp_epochs.borrow_mut();
+            if epochs.len() <= viewer {
+                epochs.resize(viewer + 1, 0u64);
+            }
+            epochs[viewer] = epoch;
         }
         computed
+    }
+
+    #[inline]
+    fn viewers_units_sight_epoch(&self, viewers: &BTreeSet<usize>) -> u64 {
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut acc = 0x517c_c1b7_2722_0a95u64 ^ (viewers.len() as u64);
+        for &viewer in viewers {
+            let mut h = (acc ^ (viewer as u64)).wrapping_mul(MUL);
+            h ^= h >> 29;
+            h = (h ^ self.units.owner_sight_epoch(viewer)).wrapping_mul(MUL);
+            acc = h ^ (h >> 29);
+        }
+        acc
     }
 
     /// Stamp every input to one player's current sight.  The result is small
@@ -723,9 +747,9 @@ impl Game {
         if self.is_arena() && !self.tactics.fog {
             return VisionInputMemoKey {
                 geometry: self.vision_geometry_stamp(),
-                units: 0,
                 diplomacy: 0,
                 spies: 0,
+                arena_no_fog: true,
             };
         }
         let stamps = city_stamps.get_or_insert_with(|| self.cities.vision_stamps());
@@ -736,23 +760,48 @@ impl Game {
         );
         VisionInputMemoKey {
             geometry,
-            units: self.units.sight_epoch(),
             diplomacy: self.diplomacy_epoch_with_city_stamps(stamps),
             spies: self.spies_vision_input_stamp(),
+            arena_no_fog: false,
         }
     }
 
     fn matching_vision_input_stamp(&self, pid: usize, key: VisionInputMemoKey) -> Option<u64> {
-        self.vision_frames
+        let stamp = self
+            .vision_frames
             .input_stamps
             .borrow()
             .as_ref()
             .filter(|(cached_key, _)| *cached_key == key)
-            .and_then(|(_, stamps)| stamps.get(pid).copied().flatten())
+            .and_then(|(_, stamps)| stamps.get(pid).copied().flatten())?;
+        if key.arena_no_fog {
+            return Some(stamp);
+        }
+        let (units_epoch, solo_viewer) = self
+            .vision_frames
+            .input_stamp_unit_epochs
+            .borrow()
+            .get(pid)
+            .copied()?;
+        if solo_viewer {
+            return (units_epoch == self.units.owner_sight_epoch(pid)).then_some(stamp);
+        }
+        let current_epoch = self.with_visibility_viewers_at(pid, key.diplomacy, |viewers| {
+            self.viewers_units_sight_epoch(viewers)
+        });
+        (units_epoch == current_epoch).then_some(stamp)
     }
 
-    fn store_vision_input_stamp(&self, pid: usize, key: VisionInputMemoKey, stamp: u64) {
+    fn store_vision_input_stamp(
+        &self,
+        pid: usize,
+        key: VisionInputMemoKey,
+        stamp: u64,
+        units_epoch: u64,
+        solo_viewer: bool,
+    ) {
         let mut cache = self.vision_frames.input_stamps.borrow_mut();
+        let mut unit_epochs = self.vision_frames.input_stamp_unit_epochs.borrow_mut();
         match cache.as_mut() {
             Some((cached_key, stamps)) if *cached_key == key => {
                 if stamps.len() <= pid {
@@ -766,13 +815,19 @@ impl Game {
                 stamps.resize(need, None);
                 stamps[pid] = Some(stamp);
                 *cached_key = key;
+                unit_epochs.clear();
             }
             None => {
                 let mut stamps = vec![None; self.players.len().max(pid + 1)];
                 stamps[pid] = Some(stamp);
                 *cache = Some((key, stamps));
+                unit_epochs.clear();
             }
         }
+        if unit_epochs.len() <= pid {
+            unit_epochs.resize(pid + 1, (0, false));
+        }
+        unit_epochs[pid] = (units_epoch, solo_viewer);
     }
 
     /// Read one pid's exact frame signature, rebuilding it only after a
@@ -800,7 +855,7 @@ impl Game {
         if self.is_arena() && !self.tactics.fog {
             let stamp = vision_key(&[geometry, pid as u64, 1, 0]);
             if let Some(key) = key {
-                self.store_vision_input_stamp(pid, key, stamp);
+                self.store_vision_input_stamp(pid, key, stamp, 0, true);
             }
             return read(stamp, geometry);
         }
@@ -809,10 +864,10 @@ impl Game {
             || self.diplomacy_epoch_with_city_stamps(&city_stamps),
             |k| k.diplomacy,
         );
-        self.prepare_unit_vision_input_stamps();
-        let stamp = self.vision_input_stamp_with_geometry(pid, geometry, diplomacy, &city_stamps);
+        let (stamp, units_epoch, solo_viewer) =
+            self.vision_input_stamp_with_geometry(pid, geometry, diplomacy, &city_stamps);
         if let Some(key) = key {
-            self.store_vision_input_stamp(pid, key, stamp);
+            self.store_vision_input_stamp(pid, key, stamp, units_epoch, solo_viewer);
         }
         read(stamp, geometry)
     }
@@ -861,7 +916,7 @@ impl Game {
         geometry: u64,
         diplomacy: u64,
         city_stamps: &CityVisionStamps,
-    ) -> u64 {
+    ) -> (u64, u64, bool) {
         let stamp = vision_key(&[
             geometry,
             pid as u64,
@@ -869,27 +924,34 @@ impl Game {
             self.tactics.fog as u64,
         ]);
         if self.is_arena() && !self.tactics.fog {
-            return stamp;
+            return (stamp, 0, true);
         }
         let mut by_owner: Option<Arc<Vec<Vec<u32>>>> = None;
-        let mut stamp = self.with_visibility_viewers_at(pid, diplomacy, |viewers| {
-            let mut stamp = vision_key(&[stamp, viewers.len() as u64]);
-            for &viewer in viewers {
-                let unit_stamp = self.unit_vision_stamp_for_viewer(viewer, &mut by_owner);
-                stamp = vision_key(&[
-                    stamp,
-                    viewer as u64,
-                    self.base_vision_input_stamp(viewer, unit_stamp, city_stamps),
-                ]);
-            }
-            stamp
-        });
+        let (mut stamp, units_epoch, solo_viewer) =
+            self.with_visibility_viewers_at(pid, diplomacy, |viewers| {
+                let solo_viewer = viewers.len() == 1 && viewers.contains(&pid);
+                let units_epoch = if solo_viewer {
+                    self.units.owner_sight_epoch(pid)
+                } else {
+                    self.viewers_units_sight_epoch(viewers)
+                };
+                let mut stamp = vision_key(&[stamp, viewers.len() as u64]);
+                for &viewer in viewers {
+                    let unit_stamp = self.unit_vision_stamp_for_viewer(viewer, &mut by_owner);
+                    stamp = vision_key(&[
+                        stamp,
+                        viewer as u64,
+                        self.base_vision_input_stamp(viewer, unit_stamp, city_stamps),
+                    ]);
+                }
+                (stamp, units_epoch, solo_viewer)
+            });
         if pid == MIRRORED_SEAT {
             for position in self.host_observed.iter() {
                 stamp = vision_key(&[stamp, position.0 as i64 as u64, position.1 as i64 as u64]);
             }
         }
-        stamp
+        (stamp, units_epoch, solo_viewer)
     }
 
     #[cfg(test)]
@@ -1170,5 +1232,79 @@ fn changed_city_spots(was: &[CitySightSpots], now: &[CitySightSpots], changed: &
             }
             _ => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod owner_sight_epoch_tests {
+    use super::*;
+
+    #[test]
+    fn owner_sight_epoch_isolates_moves_and_invalidates_transfers_and_replacements() {
+        let mut game = Game::new_full(3, 20, 14, 91_612, 40, 0, false);
+        let uid0 = *game
+            .units
+            .iter()
+            .find(|(_, u)| u.owner == 0)
+            .expect("seat 0 unit")
+            .0;
+        let _s0 = game.vision_input_stamp(0);
+        let s1_before = game.vision_input_stamp(1);
+        let s2_before = game.vision_input_stamp(2);
+        let ep0 = game.units.owner_sight_epoch(0);
+        let ep1 = game.units.owner_sight_epoch(1);
+        let ep2 = game.units.owner_sight_epoch(2);
+
+        // Non-sight mutation leaves every owner's sight epoch intact.
+        game.units.update_in_place(&uid0, |u| {
+            u.moves_left = 0.0;
+        });
+        assert_eq!(game.units.owner_sight_epoch(0), ep0);
+        assert_eq!(game.units.owner_sight_epoch(1), ep1);
+        assert_eq!(game.units.owner_sight_epoch(2), ep2);
+
+        // Moving seat 0's unit bumps only seat 0's sight epoch and stamp.
+        let new_pos = (game.units[&uid0].pos.0 + 1, game.units[&uid0].pos.1);
+        game.units.update_in_place(&uid0, |u| {
+            u.pos = new_pos;
+        });
+        let ep0_moved = game.units.owner_sight_epoch(0);
+        assert_ne!(ep0_moved, ep0);
+        assert_eq!(game.units.owner_sight_epoch(1), ep1);
+        assert_eq!(game.units.owner_sight_epoch(2), ep2);
+        assert_ne!(game.vision_input_stamp(0), _s0);
+        assert_eq!(game.vision_input_stamp(1), s1_before);
+        assert_eq!(game.vision_input_stamp(2), s2_before);
+
+        // Transferring seat 0's unit to seat 1 bumps both 0 and 1, leaving seat 2 untouched.
+        game.units.update_in_place(&uid0, |u| {
+            u.owner = 1;
+        });
+        assert_ne!(game.units.owner_sight_epoch(0), ep0_moved);
+        assert_ne!(game.units.owner_sight_epoch(1), ep1);
+        assert_eq!(game.units.owner_sight_epoch(2), ep2);
+        assert_ne!(game.vision_input_stamp(1), s1_before);
+
+        // Removing the unit bumps only its current owner (seat 1).
+        let ep0_pre_rm = game.units.owner_sight_epoch(0);
+        let ep1_pre_rm = game.units.owner_sight_epoch(1);
+        let removed = game.units.remove(&uid0).expect("removed unit");
+        assert_eq!(game.units.owner_sight_epoch(0), ep0_pre_rm);
+        assert_ne!(game.units.owner_sight_epoch(1), ep1_pre_rm);
+        assert_eq!(game.units.owner_sight_epoch(2), ep2);
+
+        // Re-inserting bumps only the inserted unit's owner.
+        let ep1_pre_ins = game.units.owner_sight_epoch(1);
+        game.units.insert(uid0, removed);
+        assert_eq!(game.units.owner_sight_epoch(0), ep0_pre_rm);
+        assert_ne!(game.units.owner_sight_epoch(1), ep1_pre_ins);
+        assert_eq!(game.units.owner_sight_epoch(2), ep2);
+
+        // Replacing `game.units` wholesale mints a fresh generation so cached
+        // input/unit stamps never collide with the prior roster.
+        let ep2_before_replace = game.units.owner_sight_epoch(2);
+        game.units = Units::from_shared_map(crate::idmap::IdMap::default());
+        assert_ne!(game.units.owner_sight_epoch(2), ep2_before_replace);
+        assert_ne!(game.vision_input_stamp(2), s2_before);
     }
 }
