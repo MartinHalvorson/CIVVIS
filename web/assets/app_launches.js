@@ -212,12 +212,19 @@ function skyLaserOrigins(prev, next, pid, count) {
   const ran = owned(prev).filter(running);
   const pads = [...ran.filter(finished), ...ran.filter(city => !finished(city))]
     .map(city => citySpaceportPos(after.get(city.id) || city)).filter(Boolean);
-  const standing = [...owned(next).map(citySpaceportPos).filter(Boolean),
-    ...(next.map?.tiles || []).filter(tile => tile.owner === pid && tile.district &&
-      (tile.district === "spaceport" ||
-       RULES?.districts?.[tile.district]?.replaces === "spaceport")).map(tile => tile.pos)];
-  for (const pos of standing)
-    if (!pads.some(pad => pad[0] === pos[0] && pad[1] === pos[1])) pads.push(pos);
+  const addPad = pos => {
+    if (pos && !pads.some(pad => pad[0] === pos[0] && pad[1] === pos[1])) pads.push(pos);
+  };
+  for (const city of owned(next)) addPad(citySpaceportPos(city));
+  if (pads.length < count) {
+    for (const tile of next.map?.tiles || []) {
+      if (tile.owner !== pid || !tile.district) continue;
+      if (tile.district === "spaceport" || RULES?.districts?.[tile.district]?.replaces === "spaceport") {
+        addPad(tile.pos);
+        if (pads.length >= count) break;
+      }
+    }
+  }
   return Array.from({length:count}, (_, index) => pads.length ? pads[index % pads.length] : null);
 }
 // A rocket for every laser station the count went up by, each from its own
@@ -247,8 +254,9 @@ function queueSkyLaserLaunches(prev, next, player, old, now) {
 // How much of one station is out of its rocket, as `skyCraftDeployed` says it
 // for a satellite. A civilization may have several in flight at once, so the
 // station is named as well as its owner.
-function skyLaserDeployed(playerId, station, now) {
-  const launch = activeSkyLaunches(now).find(candidate => candidate.playerId === playerId &&
+function skyLaserDeployed(playerId, station, now, launches = activeSkyLaunches(now)) {
+  if (!launches.length) return 1;
+  const launch = launches.find(candidate => candidate.playerId === playerId &&
     candidate.mission === "laser" && candidate.station === station);
   return launch ? skyLaunchHandover(launch, now) : 1;
 }
@@ -274,10 +282,11 @@ function drawSkyLaserStation(x, y, size, player, station, alpha, now, outline = 
 // Every laser station on the globe, on the orbit its own launch flew. They get
 // no track: a ring apiece would bury the ones that say whose satellite is whose.
 function drawSkyLaserStations(crew, view, radius, centerX, centerY, size, shown, now) {
+  const launches = activeSkyLaunches(now);
   for (const player of crew) {
     const ring = skyOrbitSlot(crew, player) + SKY_LASER_RING;
     for (let station = 1, count = skyLaserStations(player); station <= count; station++) {
-      const deployed = skyLaserDeployed(player.id, station, now);
+      const deployed = skyLaserDeployed(player.id, station, now, launches);
       if (!deployed) continue;
       const basis = skySatelliteOrbit(skyLaserOrbiter(player.id, station), ring, radius);
       const at = planetProject(skySatelliteSite(basis, skySatelliteAngle(basis, now)),
@@ -291,10 +300,11 @@ function drawSkyLaserStations(crew, view, radius, centerX, centerY, size, shown,
 // on a drop line like the satellite's, without the wake and the horizon that
 // mark the satellite out.
 function drawFlatLaserStations(crew, shown, pixel, lift, halfW, halfH, now) {
+  const launches = activeSkyLaunches(now);
   for (const player of crew) {
     const colour = pcol(player.id);
     for (let station = 1, count = skyLaserStations(player); station <= count; station++) {
-      const deployed = skyLaserDeployed(player.id, station, now);
+      const deployed = skyLaserDeployed(player.id, station, now, launches);
       if (!deployed) continue;
       const orbit = skyOrbit(skyLaserOrbiter(player.id, station));
       const here = flatSkyProject(...flatSatelliteGround(orbit, flatSatelliteTheta(orbit, now)));
