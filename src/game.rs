@@ -2639,11 +2639,14 @@ pub struct QueryCache {
     /// Per-owner epoch-validated folds for `city_yields_board_key`, indexed by
     /// `owner` so interleaved `self.cities.values()` walks do not thrash a
     /// single-owner slot.
-    /// `(seat_epoch, players_epoch_beyond_sight, turn, owner_base_sig, owner_envoys_sig)`.
+    /// `(seat_epoch, cities_location_stamp, turn, owner_base_sig, owner_envoys_sig)`.
     yields_owner_sigs: std::cell::RefCell<Vec<Option<YieldsOwnerSigEntry>>>,
     /// Per-owner epoch-validated empire-cities folds for `city_yields_board_key`,
-    /// indexed by `owner`: `(cities_gen, garrison_units_epoch, empire_cities_sig)`.
+    /// indexed by `owner`: `(cities_gen, garrison_units_epoch, mode_flags, empire_cities_sig)`.
     yields_empire_cities_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireSigEntry>>>,
+    /// Cached `(tiles_state_id, max_fallout_until)` for `map_max_fallout_until`
+    /// so repeated `city_yields_board_key` probes avoid TLS lock traffic.
+    yields_max_fallout: std::cell::Cell<(u64, u32)>,
     /// Epoch-validated minor city-state suzerain fold for `envelope_belligerence_fingerprint`:
     /// `(players_epoch_beyond_sight, cities_location_stamp, turn, fold)`.
     minor_suzerain_fold: std::cell::Cell<Option<(u64, u64, u32, u64)>>,
@@ -2970,7 +2973,7 @@ impl Clone for QueryCache {
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
 type YieldsWorldSigCache = (u64, u64, u32, usize, u64, u64);
 type YieldsOwnerSigEntry = (u64, u64, u32, u64, u64);
-type YieldsEmpireSigEntry = (u64, u64, u64);
+type YieldsEmpireSigEntry = (u64, u64, u8, u64);
 /// `true` at `Name::id` for improvements that grant passage — see
 /// `Game::passage_improvements`.
 type PassageTable = Arc<Vec<bool>>;
