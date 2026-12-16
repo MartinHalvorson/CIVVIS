@@ -13743,7 +13743,8 @@ function drawCityNameplate(c, x, y, S) {
     cx.textAlign = "center";
   }
   if (governor) {
-    const posting = `⚑ ${governor.name.toUpperCase()}${governor.status === "established" ? "" : ` · ${governor.turns_remaining}T`}`;
+    const waiting = governor.status === "established" ? "" : ` · ${governor.turns_remaining}T`;
+    const posting = `⚑ ${governor.name.toUpperCase()}${waiting}`;
     const govInk = governor.status === "disabled" ? "#f08b82" : governor.status === "establishing" ? "#8ed9ec" : "#f5d27a";
     if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, posting, x, by - 5, 800, minorPlate ? 9 : 10, govInk, "#10151d", 2.8, "middle");
     else { cx.font = `800 ${minorPlate ? 9 : 10}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.strokeStyle = "#10151d"; cx.lineWidth = 2.8; cx.strokeText(posting, x, by - 5); cx.fillStyle = govInk; cx.fillText(posting, x, by - 5); }
