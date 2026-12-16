@@ -566,9 +566,18 @@ impl AdvancedAi {
             // Execute once directly on `(self, g)` while keeping a backup only
             // in case a crossing forces a retry. On the common no-crossing path
             // this avoids running the entire pass a second time and preserves
-            // warm kept-yield and settlement caches.
+            // warm kept-yield and settlement caches. Temporarily move the three
+            // large non-semantic atlases out of `self` across `self.clone()` so
+            // `backup_ai` never deep-clones and drops them only to be discarded
+            // or swapped back on rollback.
             let kept_flags = g.kept_yield_flags();
+            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
+            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
+            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
             let mut backup_ai = self.clone();
+            self.settlement_atlas = saved_settlement_atlas;
+            self.settlement_prefilter = saved_settlement_prefilter;
+            self.narrows_atlas = saved_narrows_atlas;
             let mut backup_g = g.clone();
             self.watch_crossings();
             let out = pass(self, g);
@@ -589,7 +598,13 @@ impl AdvancedAi {
             *g = backup_g;
             crossings
         } else {
+            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
+            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
+            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
             let mut rehearsal = self.clone();
+            self.settlement_atlas = saved_settlement_atlas;
+            self.settlement_prefilter = saved_settlement_prefilter;
+            self.narrows_atlas = saved_narrows_atlas;
             let mut board = g.clone();
             rehearsal.watch_crossings();
             pass(&mut rehearsal, &mut board);
@@ -646,7 +661,13 @@ impl AdvancedAi {
         }
         let crossing = if !self.journal().is_recording() {
             let kept_flags = g.kept_yield_flags();
+            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
+            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
+            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
             let mut backup_ai = self.clone();
+            self.settlement_atlas = saved_settlement_atlas;
+            self.settlement_prefilter = saved_settlement_prefilter;
+            self.narrows_atlas = saved_narrows_atlas;
             let mut backup_g = g.clone();
             self.watch_crossings();
             self.unit_orders_ladder(Some((uid, Some(owner))));
@@ -673,7 +694,13 @@ impl AdvancedAi {
             *g = backup_g;
             crossing
         } else {
+            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
+            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
+            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
             let mut rehearsal = self.clone();
+            self.settlement_atlas = saved_settlement_atlas;
+            self.settlement_prefilter = saved_settlement_prefilter;
+            self.narrows_atlas = saved_narrows_atlas;
             let mut board = g.clone();
             rehearsal.watch_crossings();
             rehearsal.unit_orders_ladder(Some((uid, Some(owner))));

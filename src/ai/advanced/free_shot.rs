@@ -226,6 +226,7 @@ impl AdvancedAi {
             || spec.domain.as_deref() == Some("air")
             || unit.attacks_left <= 0
             || unit.moves_left <= 0.0
+            || g.war_mask_cached(pid) == Some(0)
         {
             return None;
         }
@@ -247,7 +248,13 @@ impl AdvancedAi {
             }
             precomputed_shot = Some(shot);
             // Re-collect is unnecessary because we hold `precomputed_shot`.
+            // A ranged unit's tactical rehearsal never settles, so omit the
+            // settlement atlases from the clone.
+            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
+            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
             let mut rehearsal = self.clone();
+            self.settlement_atlas = saved_settlement_atlas;
+            self.settlement_prefilter = saved_settlement_prefilter;
             rehearsal.free_shot_is_taken = false;
             let mut board = g.speculative_clone();
             let intent =
@@ -296,7 +303,11 @@ impl AdvancedAi {
         // The ladder's own turn for this unit, with the gene off so the
         // rehearsal does not ask this question again. A clone's journal is
         // silent (`reasoning::Journal::clone`).
+        let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
+        let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
         let mut rehearsal = self.clone();
+        self.settlement_atlas = saved_settlement_atlas;
+        self.settlement_prefilter = saved_settlement_prefilter;
         rehearsal.free_shot_is_taken = false;
         let mut board = g.speculative_clone();
         let intent = rehearsal.plan_general_unit_turn(&mut board, pid, uid, plan, decline_settlers);

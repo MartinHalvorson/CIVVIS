@@ -1917,26 +1917,44 @@ impl DangerField {
             self.probe.city_at(tile).is_some() || self.probe.defending_district_at(tile).is_some();
         if !garrisoned {
             let saved_pos = saved.0;
-            let mut hitting_enemies: Vec<u32> = Vec::new();
+            let mut hitting_stack = [0u32; 16];
+            let mut hitting_len = 0usize;
+            let mut hitting_overflow: Vec<u32> = Vec::new();
             for (enemy, entry) in &self.reaches {
                 if (entry.contains(&tile)
                     || self.steps_into_the_tile_left(*enemy, entry, saved_pos, tile))
                     && self.probe.units.contains_key(enemy)
                 {
-                    hitting_enemies.push(*enemy);
+                    if hitting_overflow.is_empty() && hitting_len < hitting_stack.len() {
+                        hitting_stack[hitting_len] = *enemy;
+                        hitting_len += 1;
+                    } else {
+                        if hitting_overflow.is_empty() {
+                            hitting_overflow.reserve(self.reaches.len());
+                            hitting_overflow.extend_from_slice(&hitting_stack[..hitting_len]);
+                        }
+                        hitting_overflow.push(*enemy);
+                    }
                 }
             }
-            Self::price_ungarrisoned_blow_pairs(
-                &mut self.probe,
-                self.pid,
-                &self.hostile_structures,
-                tile,
-                uid,
-                hp,
-                saved,
-                &hitting_enemies,
-                &mut out,
-            );
+            let hitting_enemies = if hitting_overflow.is_empty() {
+                &hitting_stack[..hitting_len]
+            } else {
+                hitting_overflow.as_slice()
+            };
+            if !hitting_enemies.is_empty() || !self.hostile_structures.is_empty() {
+                Self::price_ungarrisoned_blow_pairs(
+                    &mut self.probe,
+                    self.pid,
+                    &self.hostile_structures,
+                    tile,
+                    uid,
+                    hp,
+                    saved,
+                    hitting_enemies,
+                    &mut out,
+                );
+            }
         }
         out
     }
@@ -2114,6 +2132,41 @@ impl DangerField {
 
     /// Whether any visible hostile's strike reach holds `tile` — the only
     /// tiles where a unit blow can land at all.
+    #[inline]
+    pub(super) fn has_unit_reaches(&self) -> bool {
+        !self.reaches.is_empty()
+    }
+
+    #[inline]
+    pub(super) fn has_any_combat_threat(&self) -> bool {
+        !self.reaches.is_empty() || !self.hostile_structures.is_empty()
+    }
+
+    /// Sound distance filter: returns `false` only when no hostile unit reach
+    /// (including `steps_into_the_tile_left`) and no hostile firing structure
+    /// can possibly touch any tile within `max_steps` hexes of `origin`.
+    pub(super) fn may_threaten_within(&self, g: &Game, origin: Pos, max_steps: i32) -> bool {
+        let structure_limit = max_steps.saturating_add(2);
+        let structure_cap = structure_limit.saturating_add(1);
+        for structure in &self.hostile_structures {
+            if g.wdist_capped(origin, structure.pos, structure_cap) <= structure_limit {
+                return true;
+            }
+        }
+        let tile_cap = max_steps.saturating_add(1);
+        for (_, entry) in &self.reaches {
+            if self.reads_the_tile_it_leaves && entry.contains(&origin) {
+                return true;
+            }
+            for &tile in entry.tiles() {
+                if g.wdist_capped(origin, tile, tile_cap) <= max_steps {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn reaches_tile(&self, tile: Pos) -> bool {
         self.reaches.iter().any(|(_, entry)| entry.contains(&tile))
     }
