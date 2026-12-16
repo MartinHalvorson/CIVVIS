@@ -30178,11 +30178,19 @@ impl AdvancedAi {
                 .filter(|(seat, _)| *seat == pid)
                 .map(|(_, action)| action.clone())
                 .collect();
+            let planned_posts = self.snapshot_planned_post_positions(&proposed);
+            let proposed_food_bias = proposed.players[pid].citizen_food_bias;
+            let proposed_directives = std::mem::take(&mut proposed.players[pid].city_directives);
+            let proposed_heist_menu = proposed.heist_reads_the_host_menu;
+            // Release `proposed` before preservation checks and replay so `g`
+            // regains unique `Arc` ownership of tiles/players/units/cities/memory
+            // instead of deep-cloning them on every replayed action.
+            drop(proposed);
             let actions = self.preserve_unit_actions(g, pid, &actions);
             // These preferences are decisions rather than simulated turn yields.
-            g.players[pid].citizen_food_bias = proposed.players[pid].citizen_food_bias;
-            g.players[pid].city_directives = proposed.players[pid].city_directives.clone();
-            g.heist_reads_the_host_menu = proposed.heist_reads_the_host_menu;
+            g.players[pid].citizen_food_bias = proposed_food_bias;
+            g.players[pid].city_directives = proposed_directives;
+            g.heist_reads_the_host_menu = proposed_heist_menu;
             g.board_written();
             g.with_deferred_visibility_pool(pool.as_deref(), |g| {
                 for action in actions {
@@ -30191,7 +30199,7 @@ impl AdvancedAi {
             });
             // `defend-force-holds-the-city`: the hold drew its posts on the
             // proposal; a soldier whose orders were held back never took its post.
-            self.drop_unheld_posts(&proposed, g);
+            self.drop_unheld_posts_from_snapshot(&planned_posts, g);
         } else {
             g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
         }
