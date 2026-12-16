@@ -1369,7 +1369,18 @@ gene_screen --players 4 --width 60 --height 38 --city-states 6 --map pangaea \
   `chair_tactics` gain `gate: assault turns`, `gate: sieges held`, `gate:
   city strikes drawn`, `… landed`, `… failed` and `gate: cities taken`. Before it, the
   Deity proxy lost 0.27 cities a game against the live ladder's 1.54.
-- **Not made host-like:** production and army size, war timing
+- **The siege train (2026-12-16):** a chair at war with a measured seat whose
+  siege units (catapult to rocket artillery) are fewer than 11.2% of its land
+  fighters puts its strongest siege unit at the front of the queue of its
+  city nearest the measured seat, one at a time
+  (`host_tactics::LIVE_SIEGE_SHARE`). Live, siege units were 11.2% of the
+  host's at-war land fighters in reach of us (1,987 of 17,771 rows) and
+  struck 24% of the blows on our cities before turn 110; the chairs' own AI
+  trains siege guns only for a conquest plan, so fifteen Deity proxy games
+  drew 32 blows on our cities and none from a siege unit, and a melee swing
+  at a wall lands 15% on it. `chair_tactics` gains `gate: siege units`
+  (governed unit-turns) and `gate: siege queued`.
+- **Not made host-like:** other production and army size, war timing
   (`--rival-war-pace` is the knob for that), other strikes on cities and
   districts (allowed, from where a governed unit stands) and the cities' own
   strikes, units more than 8 tiles away, other players, and fog (the switch

@@ -149,7 +149,9 @@ impl AdvancedAi {
         // bought yet keeps its price too. Zero with that gene off.
         let budget = g.players[pid].gold
             - self.purchase_upkeep_floor(g, pid, 0.0)
-            - self.watched_capital_defender_reserve(g, pid)
+            - self
+                .watched_capital_defender_reserve(g, pid)
+                .max(self.outgunned_archer_tile_reserve(g, pid))
             - self.opening_builder_reserve(g, pid, plan);
         if budget <= 0.0 {
             return None;

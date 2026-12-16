@@ -4660,6 +4660,58 @@ fn army_declines_a_captured_settler_when_no_city_site_remains() {
 }
 
 #[test]
+fn advanced_major_captures_enemy_major_settler_despite_existing_settler_when_site_exists() {
+    let mut game = Game::new_full(2, 24, 16, 91_776, 120, 0, false);
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| game.units[u].kind == "settler")
+            .unwrap();
+        game.found_city_for(pid, game.units[&settler].pos, None);
+    }
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.keys().copied());
+    game.at_war.insert((0, 1));
+    let home = game.cities[&game.player_city_ids(0)[0]].pos;
+    let target = game
+        .nbrs(home)
+        .into_iter()
+        .find(|pos| {
+            game.city_at(*pos).is_none()
+                && game
+                    .map
+                    .get(*pos)
+                    .is_some_and(|t| game.rules.is_passable(t) && !game.rules.is_water(t))
+        })
+        .unwrap();
+    // We already own a Settler (making `decline_settlers == true`), yet usable settle sites exist.
+    game.spawn_test_unit("settler", 0, home);
+    let warrior = game.spawn_test_unit("warrior", 0, home);
+    let rival_settler = game.spawn_test_unit("settler", 1, target);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: game.player_city_ids(1).first().copied(),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+        rush: false,
+    };
+    let mut ai = AdvancedAi::new();
+    assert!(ai.base.has_practical_settle_site(&game, 0));
+    assert!(ai.advanced_military_step(&mut game, 0, warrior, &plan));
+    assert_eq!(
+        game.units[&rival_settler].owner, 0,
+        "AdvancedAi major should capture an adjacent enemy major Settler despite owning a Settler when settle sites exist"
+    );
+}
+
+#[test]
 fn project_search_maintains_aged_reactors_and_marginal_conversion_avoids_churn() {
     let mut game = Game::new(2, 24, 16, 7_101, 200, 0);
     let settler = game

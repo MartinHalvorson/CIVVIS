@@ -235,6 +235,9 @@ impl AdvancedAi {
             if turns > window {
                 continue;
             }
+            if tech == "construction" && self.writing_before_mills(g, pid, science, cost) {
+                continue;
+            }
             let mut branch = g.speculative_clone();
             branch.players[pid].techs.insert(tech);
             let gain: f64 = worked
@@ -866,6 +869,8 @@ mod queued_yield_tests;
 
 #[cfg(test)]
 mod campus_foundation_tests;
+
+mod writing;
 
 #[cfg(test)]
 mod production_unlock_tests;

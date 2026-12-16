@@ -3140,6 +3140,20 @@ struct QueryMemoSpares {
     suzerain: crate::fast_map::FastMap<usize, Option<usize>>,
     regional: crate::fast_map::FastMap<u32, (Yields, f64)>,
     tree_effects: crate::fast_map::FastMap<(usize, u32), f64>,
+    builder_candidates: BuilderCandidatesByPlayer,
+    purchase_price: PurchasePriceMemo,
+    worked_backlog: crate::fast_map::FastMap<usize, usize>,
+    production_backlog: crate::fast_map::FastMap<usize, (usize, usize)>,
+    housed_works: HousedWorksByPlayer,
+    housed_pieces: HousedPiecesByPlayer,
+    gw_slots: GreatWorkSlotsByPlayer,
+    gw_housing: GreatWorkHousing,
+    powered: crate::fast_map::FastMap<u32, bool>,
+    national_parks: NationalParksByPlayer,
+    regional_slots: RegionalSlotsByPlayer,
+    wonder_effects: WonderEffectsByPlayer,
+    tourism: crate::fast_map::FastMap<usize, (f64, f64)>,
+    domestic_tourists: crate::fast_map::FastMap<usize, i64>,
 }
 
 thread_local! {
@@ -3206,26 +3220,50 @@ impl Drop for QueryMemo<'_> {
                 recycle_query_map(&mut q.suzerain.borrow_mut(), &mut spares.suzerain);
                 recycle_query_map(&mut q.regional.borrow_mut(), &mut spares.regional);
                 recycle_query_map(&mut q.tree_effects.borrow_mut(), &mut spares.tree_effects);
+                recycle_query_map(
+                    &mut q.builder_candidates.borrow_mut(),
+                    &mut spares.builder_candidates,
+                );
+                recycle_query_map(
+                    &mut q.purchase_price.borrow_mut(),
+                    &mut spares.purchase_price,
+                );
+                recycle_query_map(
+                    &mut q.worked_backlog.borrow_mut(),
+                    &mut spares.worked_backlog,
+                );
+                recycle_query_map(
+                    &mut q.production_backlog.borrow_mut(),
+                    &mut spares.production_backlog,
+                );
+                recycle_query_map(&mut q.housed_works.borrow_mut(), &mut spares.housed_works);
+                recycle_query_map(&mut q.housed_pieces.borrow_mut(), &mut spares.housed_pieces);
+                recycle_query_map(&mut q.gw_slots.borrow_mut(), &mut spares.gw_slots);
+                recycle_query_map(&mut q.gw_housing.borrow_mut(), &mut spares.gw_housing);
+                recycle_query_map(&mut q.powered.borrow_mut(), &mut spares.powered);
+                recycle_query_map(
+                    &mut q.national_parks.borrow_mut(),
+                    &mut spares.national_parks,
+                );
+                recycle_query_map(
+                    &mut q.regional_slots.borrow_mut(),
+                    &mut spares.regional_slots,
+                );
+                recycle_query_map(
+                    &mut q.wonder_effects.borrow_mut(),
+                    &mut spares.wonder_effects,
+                );
+                recycle_query_map(&mut q.tourism.borrow_mut(), &mut spares.tourism);
+                recycle_query_map(
+                    &mut q.domestic_tourists.borrow_mut(),
+                    &mut spares.domestic_tourists,
+                );
             });
             q.alternate_production.set(None);
             *q.air_patrols.borrow_mut() = None;
             *q.passage_improvements.borrow_mut() = None;
-            *q.builder_candidates.borrow_mut() = None;
-            *q.purchase_price.borrow_mut() = None;
-            *q.worked_backlog.borrow_mut() = None;
-            *q.production_backlog.borrow_mut() = None;
-            *q.housed_works.borrow_mut() = None;
-            *q.housed_pieces.borrow_mut() = None;
             q.city_state_names.set(None);
             q.war_mask_last.set(None);
-            *q.gw_slots.borrow_mut() = None;
-            *q.gw_housing.borrow_mut() = None;
-            *q.powered.borrow_mut() = None;
-            *q.national_parks.borrow_mut() = None;
-            *q.regional_slots.borrow_mut() = None;
-            *q.wonder_effects.borrow_mut() = None;
-            *q.tourism.borrow_mut() = None;
-            *q.domestic_tourists.borrow_mut() = None;
         }
     }
 }
@@ -7525,6 +7563,65 @@ pub struct WmdPlatform {
     pub distance: i32,
 }
 
+/// Bounded ring of recent unit movement trails (`O(1)` front eviction on
+/// `pop_front` instead of shifting the full `TRAILS_KEPT` buffer on every step).
+#[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct UnitMoveTrails(std::collections::VecDeque<UnitMoveTrail>);
+
+impl UnitMoveTrails {
+    #[inline]
+    pub fn push(&mut self, trail: UnitMoveTrail) {
+        self.0.push_back(trail);
+    }
+
+    #[inline]
+    pub fn first(&self) -> Option<&UnitMoveTrail> {
+        self.0.front()
+    }
+
+    #[inline]
+    pub fn last(&self) -> Option<&UnitMoveTrail> {
+        self.0.back()
+    }
+
+    #[inline]
+    pub fn last_mut(&mut self) -> Option<&mut UnitMoveTrail> {
+        self.0.back_mut()
+    }
+
+    #[inline]
+    pub fn pop_front(&mut self) -> Option<UnitMoveTrail> {
+        self.0.pop_front()
+    }
+
+    #[inline]
+    pub fn from_vec(v: Vec<UnitMoveTrail>) -> Self {
+        Self(v.into())
+    }
+
+    #[inline]
+    pub fn into_vec(self) -> Vec<UnitMoveTrail> {
+        self.0.into()
+    }
+}
+
+impl std::ops::Deref for UnitMoveTrails {
+    type Target = std::collections::VecDeque<UnitMoveTrail>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for UnitMoveTrails {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
 /// The game's record of itself: what the rules write and never read back.
 ///
 /// `docs/CORE_STATE.md` measured it: blank any of these in a save and the
@@ -7545,7 +7642,7 @@ pub struct Chronicle {
     pub turn_stats: Arc<Vec<TurnStats>>,
     /// Where each unit has walked lately, oldest first and bounded like the
     /// strike ledger: a client draws the recent tail.
-    pub unit_move_trails: Arc<Vec<UnitMoveTrail>>,
+    pub unit_move_trails: Arc<UnitMoveTrails>,
     /// Per-civilization event stream; see [`Event`]. Shared until written.
     pub events: EventLog,
     /// What has actually landed on cities this game, for evaluators.
@@ -7567,7 +7664,7 @@ impl Chronicle {
         Arc::make_mut(&mut self.turn_stats)
     }
 
-    pub fn unit_move_trails_mut(&mut self) -> &mut Vec<UnitMoveTrail> {
+    pub fn unit_move_trails_mut(&mut self) -> &mut UnitMoveTrails {
         Arc::make_mut(&mut self.unit_move_trails)
     }
 }
@@ -11509,7 +11606,7 @@ impl From<GameSer> for Game {
                 concluded_wars: Arc::new(s.concluded_wars),
                 nuclear_strikes: Arc::new(s.nuclear_strikes),
                 turn_stats: Arc::new(s.turn_stats),
-                unit_move_trails: Arc::new(s.unit_move_trails),
+                unit_move_trails: Arc::new(UnitMoveTrails::from_vec(s.unit_move_trails)),
             },
             barb_pid: s.barb_pid,
             barb_camps: s.barb_camps.into_iter().collect(),
@@ -11879,7 +11976,7 @@ impl From<Game> for GameSer {
             concluded_wars: Arc::unwrap_or_clone(g.chronicle.concluded_wars),
             nuclear_strikes: Arc::unwrap_or_clone(g.chronicle.nuclear_strikes),
             turn_stats: Arc::unwrap_or_clone(g.chronicle.turn_stats),
-            unit_move_trails: Arc::unwrap_or_clone(g.chronicle.unit_move_trails),
+            unit_move_trails: Arc::unwrap_or_clone(g.chronicle.unit_move_trails).into_vec(),
             barb_pid: g.barb_pid,
             barb_camps: g.barb_camps.into_iter().collect(),
             barb_naval_camps: g.barb_naval_camps.into_iter().collect(),

@@ -711,7 +711,7 @@ impl CommitmentLedger {
     /// carries it. Keys are `commit:<kind>:<field>` per kind and
     /// `commit:<field>` summed. Overwrites, so the value is the seat's total.
     fn export(&self, g: &mut Game, pid: usize) {
-        const SETTLE_KEYS: [&str; 11] = [
+        const ALL_KEYS: [&str; 44] = [
             "commit:settle:made",
             "commit:settle:completed",
             "commit:settle:retargeted",
@@ -723,8 +723,6 @@ impl CommitmentLedger {
             "commit:settle:late_turns",
             "commit:settle:completion_turns",
             "commit:settle:eta_turns",
-        ];
-        const IMPROVE_KEYS: [&str; 11] = [
             "commit:improve:made",
             "commit:improve:completed",
             "commit:improve:retargeted",
@@ -736,8 +734,6 @@ impl CommitmentLedger {
             "commit:improve:late_turns",
             "commit:improve:completion_turns",
             "commit:improve:eta_turns",
-        ];
-        const CAPTURE_KEYS: [&str; 11] = [
             "commit:capture:made",
             "commit:capture:completed",
             "commit:capture:retargeted",
@@ -749,8 +745,6 @@ impl CommitmentLedger {
             "commit:capture:late_turns",
             "commit:capture:completion_turns",
             "commit:capture:eta_turns",
-        ];
-        const TOTAL_KEYS: [&str; 11] = [
             "commit:made",
             "commit:completed",
             "commit:retargeted",
@@ -763,6 +757,34 @@ impl CommitmentLedger {
             "commit:completion_turns",
             "commit:eta_turns",
         ];
+        #[inline]
+        fn export_key_index(key: &str) -> Option<usize> {
+            let rest = key.strip_prefix("commit:")?;
+            let (base, field) = if let Some(f) = rest.strip_prefix("settle:") {
+                (0usize, f)
+            } else if let Some(f) = rest.strip_prefix("improve:") {
+                (11usize, f)
+            } else if let Some(f) = rest.strip_prefix("capture:") {
+                (22usize, f)
+            } else {
+                (33usize, rest)
+            };
+            let off = match field {
+                "made" => 0,
+                "completed" => 1,
+                "retargeted" => 2,
+                "abandoned" => 3,
+                "lost" => 4,
+                "open_turns" => 5,
+                "forgotten_turns" => 6,
+                "stalled_turns" => 7,
+                "late_turns" => 8,
+                "completion_turns" => 9,
+                "eta_turns" => 10,
+                _ => return None,
+            };
+            Some(base + off)
+        }
         let values = |c: KindCensus| -> [i64; 11] {
             debug_assert_eq!(EXPORTED_FIELDS.len(), 11);
             [
@@ -779,35 +801,40 @@ impl CommitmentLedger {
                 i64::from(c.eta_turns),
             ]
         };
-        let groups: [(&[&str; 11], [i64; 11]); 4] = [
-            (&SETTLE_KEYS, values(self.census.settle)),
-            (&IMPROVE_KEYS, values(self.census.improve)),
-            (&CAPTURE_KEYS, values(self.census.capture)),
-            (&TOTAL_KEYS, values(self.census.total())),
-        ];
-        // Check read-only first so unchanged turns do not trigger
-        // `Arc<Player>::make_mut` to clone the player and its maps.
-        let existing = &g.players[pid].counters;
-        let unchanged = groups.iter().all(|(keys, vals)| {
-            keys.iter()
-                .zip(vals.iter())
-                .all(|(&key, &val)| existing.get(key) == Some(&val))
-        });
-        if unchanged {
+        let mut desired = [0i64; 44];
+        desired[0..11].copy_from_slice(&values(self.census.settle));
+        desired[11..22].copy_from_slice(&values(self.census.improve));
+        desired[22..33].copy_from_slice(&values(self.census.capture));
+        desired[33..44].copy_from_slice(&values(self.census.total()));
+        // Check read-only in a single B-tree range scan so unchanged turns do
+        // not trigger `Arc<Player>::make_mut`, and changed turns only update
+        // the handful of keys whose value actually moved.
+        let mut seen = [None; 44];
+        for (key, &val) in g.players[pid].counters.rules().range::<str, _>((
+            std::ops::Bound::Included("commit:"),
+            std::ops::Bound::Excluded("commit;"),
+        )) {
+            if let Some(idx) = export_key_index(key.as_str()) {
+                seen[idx] = Some(val);
+            }
+        }
+        let mut diffs = [("", 0i64); 44];
+        let mut diff_len = 0usize;
+        for idx in 0..44 {
+            if seen[idx] != Some(desired[idx]) {
+                diffs[diff_len] = (ALL_KEYS[idx], desired[idx]);
+                diff_len += 1;
+            }
+        }
+        if diff_len == 0 {
             return;
         }
         let counters = &mut g.players[pid].counters;
-        for (keys, vals) in &groups {
-            for (&key, &val) in keys.iter().zip(vals.iter()) {
-                match counters.get_mut(key) {
-                    Some(slot) => {
-                        if *slot != val {
-                            *slot = val;
-                        }
-                    }
-                    None => {
-                        counters.insert(key.to_string(), val);
-                    }
+        for &(key, val) in &diffs[..diff_len] {
+            match counters.get_mut(key) {
+                Some(slot) => *slot = val,
+                None => {
+                    counters.insert(key.to_string(), val);
                 }
             }
         }
@@ -992,10 +1019,13 @@ impl AdvancedAi {
             .map(|city| city.pos)
             .collect();
         let presence = |g: &Game, at: Pos| {
-            g.units.values().any(|unit| {
-                unit.owner == pid
-                    && g.rules.units[unit.kind].class == "military"
-                    && g.wdist(unit.pos, at) <= CAPTURE_PRESENCE_RADIUS
+            g.units.with_owner_ids(pid, |uids| {
+                uids.iter().any(|uid| {
+                    let unit = &g.units[uid];
+                    g.rules.units[unit.kind].class == "military"
+                        && g.wdist_capped(unit.pos, at, CAPTURE_PRESENCE_RADIUS)
+                            <= CAPTURE_PRESENCE_RADIUS
+                })
             })
         };
         // `capture-waits-on-the-march`: see `advanced/capture_march.rs`.
@@ -1101,13 +1131,40 @@ impl AdvancedAi {
         // Why a committed unit with movement to spend did not act, from what
         // the controller's own maps and the board say. Only the first hold
         // that applies is named, in this order.
+        let war_mask = g.war_mask_cached(pid);
         let hostile_near = |g: &Game, at: Pos| {
-            g.units.values().any(|unit| {
-                unit.owner != pid
-                    && g.is_at_war(pid, unit.owner)
-                    && g.rules.units[unit.kind].class == "military"
-                    && g.wdist(unit.pos, at) <= 2
-            })
+            if war_mask == Some(0) {
+                return false;
+            }
+            match war_mask {
+                Some(mut mask) => {
+                    let by_owner = g.units.by_owner_arc();
+                    while mask != 0 {
+                        let enemy = mask.trailing_zeros() as usize;
+                        mask &= mask - 1;
+                        if enemy == pid {
+                            continue;
+                        }
+                        if let Some(uids) = by_owner.get(enemy) {
+                            for uid in uids {
+                                let unit = &g.units[uid];
+                                if g.rules.units[unit.kind].class == "military"
+                                    && g.wdist_capped(unit.pos, at, 2) <= 2
+                                {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                    false
+                }
+                None => g.units.values().any(|unit| {
+                    unit.owner != pid
+                        && g.is_at_war(pid, unit.owner)
+                        && g.rules.units[unit.kind].class == "military"
+                        && g.wdist_capped(unit.pos, at, 2) <= 2
+                }),
+            }
         };
         let in_own_city = |g: &Game, at: Pos| {
             g.city_at(at)
@@ -1228,10 +1285,17 @@ impl AdvancedAi {
                     Kind::Capture => continue,
                 }
                 self.commitments.retire((kind, Owner::Unit(uid)), g.turn);
-                *g.players[pid]
-                    .counters
-                    .entry(format!("commit:{}:retired", kind.as_str()))
-                    .or_insert(0) += 1;
+                let retired_key = match kind {
+                    Kind::Settle => "commit:settle:retired",
+                    Kind::Improve => "commit:improve:retired",
+                    Kind::Capture => "commit:capture:retired",
+                };
+                let counters = &mut g.players[pid].counters;
+                if let Some(slot) = counters.get_mut(retired_key) {
+                    *slot += 1;
+                } else {
+                    counters.insert(retired_key.to_string(), 1);
+                }
                 think!(self.journal(), Expansion, Detail, "Giving up a target nobody is walking to";
                        "{} {uid} held {site:?} for {COMMITMENT_PATIENCE} turns without acting on it; the site is set aside until turn {until}",
                        kind.as_str(); site);
@@ -1264,10 +1328,12 @@ impl AdvancedAi {
                     } else {
                         "commit:capture:stall_stand_downs"
                     };
-                    *g.players[pid]
-                        .counters
-                        .entry(counter.to_string())
-                        .or_insert(0) += 1;
+                    let counters = &mut g.players[pid].counters;
+                    if let Some(slot) = counters.get_mut(counter) {
+                        *slot += 1;
+                    } else {
+                        counters.insert(counter.to_string(), 1);
+                    }
                     if let Some(city) = g.cities.get(&cid) {
                         let (name, pos) = (city.name.clone(), city.pos);
                         if nobody_went {

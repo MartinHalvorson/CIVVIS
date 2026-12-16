@@ -204,6 +204,27 @@ pub(in crate::game) struct PublicCityRatesCache {
     view_loyalty: Vec<Option<CachedObservedLoyalty>>,
     view_modeled: Vec<Option<CachedViewModeled>>,
     view_rivals: Vec<Vec<Option<CachedRedactedRival>>>,
+    rival_public_stats: Vec<Option<CachedRivalPublicStats>>,
+}
+
+struct CachedRivalPublicStats {
+    rules_ptr: usize,
+    turn: u32,
+    start_era: usize,
+    seat_epoch: u64,
+    players_epoch: u64,
+    cities_gen: u64,
+    score: i64,
+    tech_era: usize,
+    foreign_tourists: usize,
+    domestic_tourists: usize,
+    majority_religion: Option<String>,
+    mil_rules_ptr: usize,
+    mil_vision_epoch: u64,
+    mil_observer: usize,
+    mil_foreign_epoch: u64,
+    mil_seat_epoch: u64,
+    military_power: f64,
 }
 
 struct CachedRedactedRival {
@@ -1172,6 +1193,14 @@ impl Game {
         let obs_public = Arc::make_mut(&mut host.observed_public_empire_stats);
         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
         let cities_gen = self.cities.generation();
+        let players_epoch = self.players.epoch_beyond_sight();
+        let units_vision_epoch = self.units.vision_epoch();
+        let units_foreign_epoch = self.units.foreign_epoch_for(pid);
+        let can_cache_rival_stats = !self.is_arena()
+            && self.observed_military_power.is_empty()
+            && self.observed_score.is_empty()
+            && self.observed_public_empire_stats.is_empty()
+            && self.observed_majority_religion.is_empty();
         let met_minors_hash = {
             let mut h: u64 = 0xcbf29ce484222325;
             for &minor in &met_minors {
@@ -1295,8 +1324,104 @@ impl Game {
             // is about to overwrite. See `Players::replace`.
             view.players.replace_arc(other, player_arc);
             if known {
-                obs_military.insert(other, self.military_power(other));
-                obs_score.insert(other, self.score(other));
+                let (mil_power, score, tech_era, foreign_t, domestic_t) = if can_cache_rival_stats {
+                    let (cached_stats, cached_mil) = {
+                        let cache = self.query_memo.public_city_rates.borrow();
+                        let entry = cache.rival_public_stats.get(other).and_then(Option::as_ref);
+                        let stats_hit = entry.and_then(|e| {
+                            (e.rules_ptr == rules_ptr
+                                && e.turn == self.turn
+                                && e.start_era == self.start_era
+                                && e.seat_epoch == seat_epoch
+                                && e.players_epoch == players_epoch
+                                && e.cities_gen == cities_gen)
+                                .then_some((
+                                    e.score,
+                                    e.tech_era,
+                                    e.foreign_tourists,
+                                    e.domestic_tourists,
+                                ))
+                        });
+                        let mil_hit = entry.and_then(|e| {
+                            (e.mil_rules_ptr == rules_ptr
+                                && e.mil_seat_epoch == seat_epoch
+                                && (e.mil_vision_epoch == units_vision_epoch
+                                    || (e.mil_observer == pid
+                                        && e.mil_foreign_epoch == units_foreign_epoch)))
+                                .then_some(e.military_power)
+                        });
+                        (stats_hit, mil_hit)
+                    };
+                    let mil_power = if let Some(hit) = cached_mil {
+                        if public_rate_audit_enabled() {
+                            assert_eq!(hit.to_bits(), self.military_power(other).to_bits());
+                        }
+                        hit
+                    } else {
+                        self.military_power(other)
+                    };
+                    let (score, tech_era, foreign_t, domestic_t) = if let Some(hit) = cached_stats {
+                        if public_rate_audit_enabled() {
+                            assert_eq!(hit.0, self.score(other));
+                            assert_eq!(hit.1, self.player_tech_era(other));
+                            assert_eq!(hit.2, self.foreign_tourists(other).max(0) as usize);
+                            assert_eq!(hit.3, self.domestic_tourists(other).max(0) as usize);
+                        }
+                        hit
+                    } else {
+                        let score = self.score(other);
+                        let tech_era = self.player_tech_era(other);
+                        let foreign_t = self.foreign_tourists(other).max(0) as usize;
+                        let domestic_t = self.domestic_tourists(other).max(0) as usize;
+                        let maj_rel = self.majority_religion_of(other).map(str::to_string);
+                        let mut cache = self.query_memo.public_city_rates.borrow_mut();
+                        if cache.rival_public_stats.len() <= other {
+                            cache.rival_public_stats.resize_with(other + 1, || None);
+                        }
+                        cache.rival_public_stats[other] = Some(CachedRivalPublicStats {
+                            rules_ptr,
+                            turn: self.turn,
+                            start_era: self.start_era,
+                            seat_epoch,
+                            players_epoch,
+                            cities_gen,
+                            score,
+                            tech_era,
+                            foreign_tourists: foreign_t,
+                            domestic_tourists: domestic_t,
+                            majority_religion: maj_rel,
+                            mil_rules_ptr: rules_ptr,
+                            mil_vision_epoch: units_vision_epoch,
+                            mil_observer: pid,
+                            mil_foreign_epoch: units_foreign_epoch,
+                            mil_seat_epoch: seat_epoch,
+                            military_power: mil_power,
+                        });
+                        (score, tech_era, foreign_t, domestic_t)
+                    };
+                    if cached_stats.is_some() && cached_mil.is_none() {
+                        let mut cache = self.query_memo.public_city_rates.borrow_mut();
+                        if let Some(Some(entry)) = cache.rival_public_stats.get_mut(other) {
+                            entry.mil_rules_ptr = rules_ptr;
+                            entry.mil_vision_epoch = units_vision_epoch;
+                            entry.mil_observer = pid;
+                            entry.mil_foreign_epoch = units_foreign_epoch;
+                            entry.mil_seat_epoch = seat_epoch;
+                            entry.military_power = mil_power;
+                        }
+                    }
+                    (mil_power, score, tech_era, foreign_t, domestic_t)
+                } else {
+                    (
+                        self.military_power(other),
+                        self.score(other),
+                        self.player_tech_era(other),
+                        self.foreign_tourists(other).max(0) as usize,
+                        self.domestic_tourists(other).max(0) as usize,
+                    )
+                };
+                obs_military.insert(other, mil_power);
+                obs_score.insert(other, score);
                 obs_public.insert(
                     other,
                     ObservedPublicEmpireStats {
@@ -1306,10 +1431,10 @@ impl Game {
                             .and_then(|stats| stats.city_count)
                             .or(Some(city_count)),
                         techs: Some(source.techs.len()),
-                        tech_era: Some(self.player_tech_era(other)),
+                        tech_era: Some(tech_era),
                         civics: Some(source.civics.len()),
-                        foreign_tourists: Some(self.foreign_tourists(other).max(0) as usize),
-                        domestic_tourists: Some(self.domestic_tourists(other).max(0) as usize),
+                        foreign_tourists: Some(foreign_t),
+                        domestic_tourists: Some(domestic_t),
                         science_victory_points: Some(self.science_victory_points(other)),
                         science_victory_points_needed: Some(
                             self.science_victory_points_needed(other),
@@ -1464,10 +1589,43 @@ impl Game {
             } else {
                 Vec::new()
             };
-            let religions: Vec<Option<String>> = met_others
-                .iter()
-                .map(|&other| self.majority_religion_of(other).map(str::to_string))
-                .collect();
+            let religions: Vec<Option<String>> = if can_cache_rival_stats {
+                let cache = self.query_memo.public_city_rates.borrow();
+                met_others
+                    .iter()
+                    .map(|&other| {
+                        let seat_epoch = self.players.seat_epoch(other).unwrap_or(0);
+                        if let Some(entry) = cache
+                            .rival_public_stats
+                            .get(other)
+                            .and_then(Option::as_ref)
+                            .filter(|e| {
+                                e.rules_ptr == rules_ptr
+                                    && e.turn == self.turn
+                                    && e.start_era == self.start_era
+                                    && e.seat_epoch == seat_epoch
+                                    && e.players_epoch == players_epoch
+                                    && e.cities_gen == cities_gen
+                            })
+                        {
+                            if public_rate_audit_enabled() {
+                                assert_eq!(
+                                    entry.majority_religion.as_deref(),
+                                    self.majority_religion_of(other)
+                                );
+                            }
+                            entry.majority_religion.clone()
+                        } else {
+                            self.majority_religion_of(other).map(str::to_string)
+                        }
+                    })
+                    .collect()
+            } else {
+                met_others
+                    .iter()
+                    .map(|&other| self.majority_religion_of(other).map(str::to_string))
+                    .collect()
+            };
             (own, others, religions)
         };
         if let Some(ctx) = rates_ctx {
@@ -1575,6 +1733,7 @@ impl Game {
             cache.view_tiles.clear();
             cache.view_loyalty.clear();
             cache.view_modeled.clear();
+            cache.rival_public_stats.clear();
             cache.global_tile_epoch = cache.global_tile_epoch.wrapping_add(1);
             cache.rules_ptr = rules_ptr;
             cache.last_write_chain = cur_chain;
@@ -2891,12 +3050,12 @@ impl Game {
         unknown_terrain: Name,
     ) -> Option<RedactedViewTilesResult> {
         let src_written = self.map.tiles.writes_since(cached.src_write_chain)?;
-        if src_written.len() > 64 {
+        if src_written.len() > 256 {
             return None;
         }
         let mem = &self.players[pid].remembered_tiles;
         let mem_written = mem.writes_since(cached.mem_epoch)?;
-        if mem_written.len() > 64 {
+        if mem_written.len() > 256 {
             return None;
         }
         let src_tiles = self.map.tiles.values().as_slice();
@@ -2923,7 +3082,7 @@ impl Game {
                     let idx = w * 64 + bit;
                     if idx < src_tiles.len() {
                         dirty_indices.push(idx);
-                        if dirty_indices.len() > 64 {
+                        if dirty_indices.len() > 512 {
                             return false;
                         }
                     }
@@ -2952,7 +3111,7 @@ impl Game {
             }
             dirty_indices.sort_unstable();
             dirty_indices.dedup();
-            if dirty_indices.len() > 64 {
+            if dirty_indices.len() > 512 {
                 return false;
             }
 
@@ -2966,18 +3125,18 @@ impl Game {
                     let pos = src.pos;
                     let prev = &prev_tiles[idx];
                     let prev_unknown = prev.terrain == unknown_terrain;
-                    let new_tile = if cur_bits.contains(idx) {
+                    let (mut new_tile, is_seen, remembered_owner) = if cur_bits.contains(idx) {
                         let mut tile = *src;
                         if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
                             tile.resource = None;
                         }
-                        tile
+                        (tile, true, None)
                     } else if let Some(known_tile) = mem.get(&pos) {
                         let mut tile = known_tile.tile;
                         if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
                             tile.resource = None;
                         }
-                        tile
+                        (tile, false, known_tile.owner)
                     } else {
                         if !prev_unknown {
                             return false;
@@ -2986,16 +3145,39 @@ impl Game {
                         // existing `assumed_traversable` / `assumed_navigable` frontier flags.
                         continue;
                     };
-                    // Unseen city borders redact `owner_city` to `None` and update
+                    // Unseen city borders redact `owner_city` to `None` and track
                     // `unseen_border_cids` / `unseen_major_borders` / `closed_borders`.
-                    if new_tile
-                        .owner_city
-                        .is_some_and(|cid| view.cities.owner_of(cid).is_none())
-                    {
-                        return false;
+                    // When a visibility edge crosses an already-recorded unseen border
+                    // whose border-set membership is unchanged, redact `owner_city`
+                    // in place instead of forcing a full 540 KB tile rebuild.
+                    let mut want_major_border = false;
+                    let mut want_closed_border = false;
+                    if let Some(cid) = new_tile.owner_city {
+                        if view.cities.owner_of(cid).is_none() {
+                            let border_owner = if is_seen {
+                                if !cached.unseen_border_cids.iter().any(|&(id, _)| id == cid) {
+                                    return false;
+                                }
+                                self.cities.owner_of(cid)
+                            } else {
+                                remembered_owner
+                            };
+                            new_tile.owner_city = None;
+                            if let Some(owner) = border_owner.filter(|owner| *owner != pid) {
+                                if !self.players[owner].is_minor
+                                    && !self.players[owner].is_barbarian
+                                {
+                                    want_major_border = true;
+                                }
+                                if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner)
+                                {
+                                    want_closed_border = true;
+                                }
+                            }
+                        }
                     }
-                    if cached.unseen_major_borders.contains(&pos)
-                        || cached.closed_borders.contains(&pos)
+                    if want_major_border != cached.unseen_major_borders.contains(&pos)
+                        || want_closed_border != cached.closed_borders.contains(&pos)
                     {
                         return false;
                     }
@@ -3038,7 +3220,7 @@ impl Game {
                     {
                         return false;
                     }
-                    if patches.len() >= 64 || cached.view_tiles.index_of(pos) != Some(idx) {
+                    if patches.len() >= 256 || cached.view_tiles.index_of(pos) != Some(idx) {
                         return false;
                     }
                     let flipped_from_unknown = prev_unknown && !now_unknown;

@@ -3325,6 +3325,32 @@ impl AdvancedAi {
                 } else {
                     0.0
                 };
+                let hostage = self.taken_civilian_value_at(g, pid, pos);
+                // Killing an enemy escort stacked on a rival Settler or Builder
+                // exposes that civilian for immediate capture. Keep the bonus
+                // kill-only (inside `kill_value`, not `hostage`) so we focus-fire
+                // to finish escorts without taking losing non-killing pokes.
+                let escort_kill_prize = if hostage == 0.0 && !self.base.minor {
+                    g.unit_ids_at(pos)
+                        .iter()
+                        .filter_map(|&oid| {
+                            let stacked = g.units.get(&oid)?;
+                            if stacked.owner == pid
+                                || !war.at_war_with(stacked.owner)
+                                || !g.unit_detected_by(stacked, pid)
+                            {
+                                return None;
+                            }
+                            match stacked.kind.as_str() {
+                                "settler" => Some(220.0),
+                                "builder" => Some(75.0),
+                                _ => None,
+                            }
+                        })
+                        .fold(0.0_f64, f64::max)
+                } else {
+                    0.0
+                };
                 Target {
                     uid,
                     pos,
@@ -3337,14 +3363,15 @@ impl AdvancedAi {
                         spec.is_melee_capable(),
                         spec.has_ranged_attack(),
                     ) + super::siege_at_the_walls_dies_first::WALL_THREAT_KILL_PREMIUM
-                        * wall_threat,
+                        * wall_threat
+                        + escort_kill_prize,
                     siege: spec.siege,
                     captures: spec.is_melee_capable(),
                     ranged: spec.has_ranged_attack(),
                     wall_threat,
                     // `taken-settler-is-retaken`: see
                     // `advanced/taken_settler_is_retaken.rs`.
-                    hostage: self.taken_civilian_value_at(g, pid, pos),
+                    hostage,
                 }
             })
             .collect();
@@ -4230,6 +4257,13 @@ impl AdvancedAi {
             if doomed.contains(&uid) && !(wounded || exposed) {
                 let advanced = self.advance_vetoed_siege_unit(g, pid, uid, field);
                 let escaped = !advanced && self.escape_vetoed_recon(g, pid, uid, field);
+                let pillaged = !advanced
+                    && !escaped
+                    && here <= NO_DANGER
+                    && g.units
+                        .get(&uid)
+                        .is_some_and(|current| g.can_unit_pillage(pid, current))
+                    && g.apply(pid, &Action::Pillage { unit: uid }).is_ok();
                 self.base.fortify_or_stop(g, pid, uid);
                 self.claim_recovery_formation(g, uid);
                 if let Some(now) = g.units.get(&uid) {
@@ -4241,6 +4275,11 @@ impl AdvancedAi {
                         think!(self.journal(), Military, Decision,
                             "Battle plan: the {} escapes from {:?} to {:?}", now.kind, unit.pos, now.pos;
                             "every attack was vetoed; this recon move has no predicted reply damage, and the unit's turn ends here");
+                    } else if pillaged {
+                        think!(self.journal(), Military, Decision,
+                            "Battle plan: the {} at {:?} pillages while holding", now.kind, now.pos;
+                            "{} hp, no predicted incoming damage; every attack was vetoed, so it raids the tile before fortifying",
+                            now.hp);
                     } else {
                         think!(self.journal(), Military, Decision,
                         "Battle plan: the {} at {:?} holds rather than strike", now.kind, now.pos;
@@ -4358,6 +4397,41 @@ impl AdvancedAi {
                             now.hp, home.here_rate, home.city, home.home_rate, home.walk_turns);
                     }
                     continue;
+                }
+            }
+            if !moved && safe.is_empty() && heals && unit.hp < RETURN_HP {
+                let heal_amount = g
+                    .pillageable_at(pid, unit.pos)
+                    .then(|| {
+                        g.map
+                            .get(unit.pos)
+                            .and_then(|tile| tile.improvement.as_ref())
+                            .and_then(|improvement| g.rules.improvements.get(improvement))
+                            .filter(|improvement| {
+                                improvement.plunder_type.as_deref() == Some("heal")
+                                    && improvement.plunder_amount > 0.0
+                            })
+                            .map(|improvement| improvement.plunder_amount.round() as i32)
+                    })
+                    .flatten();
+                if let Some(amount) = heal_amount {
+                    let healed_hp = (unit.hp + amount).min(100);
+                    if here <= f64::from(healed_hp - margin).max(0.0)
+                        && g.apply(pid, &Action::Pillage { unit: uid }).is_ok()
+                    {
+                        self.base.fortify_or_stop(g, pid, uid);
+                        self.claim_recovery_formation(g, uid);
+                        if g.units.get(&uid).is_some_and(|now| now.hp < RETURN_HP) {
+                            self.battle_planner_recovering.insert(uid);
+                        }
+                        if let Some(now) = g.units.get(&uid) {
+                            think!(self.journal(), Military, Decision,
+                                "Battle plan: the {} at {:?} pillages under fire to survive", now.kind, now.pos;
+                                "no safe escape tile in reach; {} hp becomes {} hp against {here:.0} predicted incoming damage",
+                                unit.hp, now.hp);
+                        }
+                        continue;
+                    }
                 }
             }
             if !moved {

@@ -386,3 +386,111 @@ fn a_scout_can_cross_its_own_column_to_block_the_pass_this_turn() {
     assert_eq!(ai.recon_disruption_step(&mut game, 0, scout), Some(true));
     assert_eq!(game.units[&scout].pos, post);
 }
+
+#[test]
+fn surplus_idle_warrior_pickets_uncovered_pass_under_version_two() {
+    let (mut game, walk, home, _) = corridor_board();
+    let garrison = game.spawn_test_unit("warrior", 0, home);
+    let field_pos = walk
+        .iter()
+        .copied()
+        .find(|pos| game.wdist(*pos, home) == 2 && game.city_at(*pos).is_none())
+        .expect("open field tile near home");
+    let field_warrior = game.spawn_test_unit("warrior", 0, field_pos);
+    fresh(&mut game, garrison);
+    fresh(&mut game, field_warrior);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&game, 0);
+    let post = *ai.recon_disruption.post(1).expect("pass post");
+    assert!(post.pass);
+    assert_eq!(
+        ai.recon_disruption.picket(garrison),
+        None,
+        "home city garrison must stay in the city"
+    );
+    assert_eq!(
+        ai.recon_disruption.picket(field_warrior),
+        Some(post.at),
+        "surplus field warrior seals the uncovered mountain pass"
+    );
+}
+
+#[test]
+fn idle_unit_body_blocks_planned_settle_site_from_approaching_rival_settler() {
+    let (mut game, field) = peace_field(39);
+    let site = field;
+    let settler_pos = game
+        .wring(site, 2)
+        .into_iter()
+        .find(|pos| AdvancedAi::post_stands(&game, 0, *pos))
+        .expect("settler approach tile");
+    let blocker_start = game
+        .nbrs(site)
+        .into_iter()
+        .find(|pos| *pos != settler_pos && AdvancedAi::post_stands(&game, 0, *pos))
+        .expect("blocker start tile");
+    let rival_settler = game.spawn_test_unit("settler", 1, settler_pos);
+    let blocker = game.spawn_test_unit("warrior", 0, blocker_start);
+    fresh(&mut game, rival_settler);
+    fresh(&mut game, blocker);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.settler_targets.insert(999, site);
+    ai.recon_disruption_plan(&game, 0);
+    assert_eq!(
+        ai.recon_disruption.block(blocker),
+        Some(site),
+        "blocker should target our contested planned settle site"
+    );
+    assert_eq!(ai.recon_disruption_step(&mut game, 0, blocker), Some(true));
+    assert_eq!(game.units[&blocker].pos, site);
+    assert!(
+        !game.can_move(rival_settler, site),
+        "rival Settler is physically blocked from our planned site at peace"
+    );
+    assert!(!game.is_at_war(0, 1));
+}
+
+#[test]
+fn idle_unit_interposes_in_front_of_frontier_rival_settler() {
+    let (mut game, _) = peace_field(41);
+    let home = game.cities[&game.player_city_ids(0)[0]].pos;
+    let settler_pos = game
+        .wring(home, 5)
+        .into_iter()
+        .find(|pos| AdvancedAi::post_stands(&game, 0, *pos))
+        .expect("frontier settler tile");
+    let blocker_start = game
+        .nbrs(settler_pos)
+        .into_iter()
+        .find(|pos| game.wdist(*pos, home) < 5 && AdvancedAi::post_stands(&game, 0, *pos))
+        .expect("tile between settler and capital");
+    let one_back = game
+        .nbrs(blocker_start)
+        .into_iter()
+        .find(|pos| {
+            *pos != settler_pos
+                && game.wdist(*pos, home) < game.wdist(blocker_start, home)
+                && AdvancedAi::post_stands(&game, 0, *pos)
+        })
+        .expect("start tile 1 step behind block");
+    let rival_settler = game.spawn_test_unit("settler", 1, settler_pos);
+    let scout = game.spawn_test_unit("scout", 0, one_back);
+    fresh(&mut game, rival_settler);
+    fresh(&mut game, scout);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&game, 0);
+    let block = ai
+        .recon_disruption
+        .block(scout)
+        .expect("scout should intercept approaching frontier settler");
+    assert_eq!(game.wdist(block, settler_pos), 1);
+    assert!(
+        game.wdist(block, home) < game.wdist(settler_pos, home),
+        "block tile lies strictly between rival settler and our city"
+    );
+    assert_eq!(ai.recon_disruption_step(&mut game, 0, scout), Some(true));
+    assert_eq!(game.units[&scout].pos, block);
+}
