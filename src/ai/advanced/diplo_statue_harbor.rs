@@ -271,7 +271,7 @@ impl AdvancedAi {
     }
 
     /// [`Self::statue_harbor_item`] among the cities in `only` when given
-    /// (`statue-harbor-claim-behind-the-front`: the rear cities under the
+    /// (`statue-claims-run-behind-the-front`: the rear cities under the
     /// war hold). Every city of ours with `None`.
     pub(super) fn statue_harbor_item_in(
         &self,
@@ -301,9 +301,11 @@ impl AdvancedAi {
             })
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(production, cid, item, turns)| (production, cid, (item, turns)))?;
+        // Among `only` too: a Statue Harbor at the front serves no rear claim.
         let served = ours.iter().any(|other| {
             let city = &g.cities[other];
-            Self::has_statue_harbor(g, city)
+            only.is_none_or(|rear| rear.contains(other))
+                && Self::has_statue_harbor(g, city)
                 && g.city_yields(*other).production
                     >= STATUE_HARBOR_PRODUCTION_SHARE * best_production
         });

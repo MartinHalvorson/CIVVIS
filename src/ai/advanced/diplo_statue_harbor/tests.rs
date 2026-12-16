@@ -622,7 +622,7 @@ fn the_spy_civics_wait_for_the_statues_civic_on_a_diplomatic_seat() {
     );
 }
 
-/// `statue-harbor-claim-behind-the-front`: under the threatened war's hold
+/// `statue-claims-run-behind-the-front`: under the threatened war's hold
 /// the Harbor claim runs, among the rear cities only; off, or without the
 /// hold, it claims nothing.
 #[test]
@@ -641,7 +641,7 @@ fn the_statues_harbor_is_claimed_behind_the_front_under_the_war_hold() {
         assert!(off.cities[cid].queue.is_empty(), "off: no claim");
     }
 
-    ai.enable_statue_harbor_claim_behind_the_front();
+    ai.enable_statue_claims_run_behind_the_front();
     let mut calm = game.clone();
     ai.claim_statue_harbor_behind_the_front(&mut calm, 0, &plan, false);
     for cid in &ranked {
@@ -680,4 +680,18 @@ fn the_statues_harbor_is_claimed_behind_the_front_under_the_war_hold() {
             .map(|(cid, _, _)| cid),
         Some(harbor_city)
     );
+
+    // A Statue Harbor at the front serves the Statue, but not the rear.
+    assert!(ai.statue_harbor_item_in(&held, 0, &plan, None).is_none());
+    assert_eq!(
+        ai.statue_harbor_item_in(&held, 0, &plan, Some(&without)),
+        ai.statue_harbor_item_in(&game, 0, &plan, Some(&without))
+    );
+
+    // The Statue's own claim under the hold.
+    assert!(ai.statue_runs_behind_the_front(&game));
+    let mut diplo_off = game.clone();
+    diplo_off.victory_conditions.diplomatic = false;
+    assert!(!ai.statue_runs_behind_the_front(&diplo_off));
+    assert!(!seat(VictoryTarget::Diplomacy, true).statue_runs_behind_the_front(&game));
 }

@@ -249,7 +249,7 @@ impl AdvancedAi {
         if statue_claims_early == Some(true) {
             self.claim_statue_harbor(g, pid, plan);
         } else if statue_claims_early == Some(false) {
-            // `statue-harbor-claim-behind-the-front`: under the threatened
+            // `statue-claims-run-behind-the-front`: under the threatened
             // war's hold, the rear cities. Exact no-op with the gene off.
             self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds && !outgrown);
         }
@@ -399,7 +399,7 @@ impl AdvancedAi {
         if statue_claims {
             self.claim_statue_harbor(g, pid, plan);
         } else {
-            // `statue-harbor-claim-behind-the-front`: see above.
+            // `statue-claims-run-behind-the-front`: see above.
             self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds && !outgrown);
         }
         // `diplo-seat-wonder-claim`: one Diplomatic-point wonder in the
