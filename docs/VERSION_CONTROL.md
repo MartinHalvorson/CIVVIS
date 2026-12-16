@@ -429,6 +429,26 @@ times; in 39 of them a failing test was in a file the pull request itself
 had changed, a test nobody had run. `--changed` would have built it, and a
 median of 68 tests with it. `--only` is for the files you name.
 
+For a change to a Python script (`tools/`, `beta/`), a passing test says the
+code does what the test asks, and not that the test asks much:
+
+```bash
+python3 tools/mutate.py --changed
+python3 tools/mutate.py beta/live_check.py:300-360
+```
+
+It makes one small edit at a time to the lines your branch changed (a `<`
+for a `<=`, an `and` for an `or`, a condition turned round, a statement left
+out), runs the file's tests after each, and prints the edits no test
+noticed. Each is a check the tests are missing, or an edit no caller could
+tell from the code as it is; read them as that, and expect some of each. On
+12-15 two reviews that did this by hand tried 385 edits to two changes
+whose tests all passed, and 47 showed a place the tests held the code to
+nothing. It works in a copy of the tree in the temporary folder, never in
+your worktree, and the tests it runs there are signed out of everything: an
+edit can turn round the condition that keeps a script from merging or
+deploying. It is not part of the gate and fails nothing.
+
 `cargo test` builds all eleven thousand unit tests into one binary before it
 runs the one you asked for, and a test harness is compiled like a program:
 what its tests do not reach is not built. `--only` switches every other test
