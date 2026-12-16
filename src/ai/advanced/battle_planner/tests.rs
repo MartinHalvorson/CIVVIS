@@ -1239,6 +1239,7 @@ fn previewed_finisher(
             kill_value: 250.0,
             siege: false,
             captures: true,
+            ranged: false,
             wall_threat: 0.0,
             hostage: 0.0,
         }],
@@ -1809,6 +1810,7 @@ fn kill_only_shots_join_a_sequence_that_kills_and_nothing_less() {
         kill_value: 250.0,
         siege: false,
         captures: true,
+        ranged: false,
         wall_threat: 0.0,
         hostage: 0.0,
     }];
@@ -2031,4 +2033,180 @@ fn the_seats_danger_field_is_the_fresh_field_and_keeps_what_did_not_change() {
     check(&g, "a hostile left");
     g.remove_unit(other);
     check(&g, "one of ours left");
+}
+
+#[test]
+fn ranged_glass_cannon_target_is_valued_by_ranged_threat_not_melee_defence() {
+    let mut g = open_field();
+    let shooter = g.spawn_unit("crossbowman", 0, at(10, 6));
+    let warrior = g.spawn_unit("warrior", 1, at(12, 6));
+    let archer = g.spawn_unit("archer", 1, at(10, 8));
+    wound(&mut g, warrior, 20);
+    wound(&mut g, archer, 20);
+
+    let ai = version_three();
+    let mut field = DangerField::new(&g, 0);
+    let (blows, _, _, _) = ai.kill_sequence_in(&g, 0, &mut field);
+    assert_eq!(blows.len(), 1);
+    assert_eq!(blows[0].unit, shooter);
+    assert_eq!(
+        blows[0].defender, archer,
+        "a killable ranged attacker should outrank an equally killable warrior"
+    );
+}
+
+#[test]
+fn focus_fire_kill_refunds_eliminated_enemy_reply_for_earlier_striker() {
+    let mut g = open_field();
+    // Striker A stands in lethal reach of an enemy tank. A softens the tank and
+    // B kills it in the same sequence; once the tank dies, A's death_value reply
+    // penalty is refunded so the 2-unit kill sequence is chosen.
+    let a = g.spawn_unit("crossbowman", 0, at(9, 6));
+    let b = g.spawn_unit("crossbowman", 0, at(8, 6));
+    let tank = g.spawn_unit("tank", 1, at(11, 6));
+    wound(&mut g, a, 60);
+    wound(&mut g, tank, 26);
+
+    let shooters = vec![
+        Shooter {
+            uid: a,
+            pos: g.units[&a].pos,
+            hp: 60,
+            cost: 180.0,
+            value: 340.0,
+            holds_walls: false,
+        },
+        Shooter {
+            uid: b,
+            pos: g.units[&b].pos,
+            hp: 100,
+            cost: 180.0,
+            value: 340.0,
+            holds_walls: false,
+        },
+    ];
+    let targets = vec![Target {
+        uid: tank,
+        pos: g.units[&tank].pos,
+        hp: 26,
+        strength: 85.0,
+        kill_value: 450.0,
+        siege: false,
+        captures: true,
+        ranged: false,
+        wall_threat: 0.0,
+        hostage: 0.0,
+    }];
+    let candidates = vec![
+        Candidate {
+            shooter: 0,
+            target: 0,
+            from: g.units[&a].pos,
+            ranged: true,
+            att: 40.0,
+            def_base: 85.0,
+            host: Some((16.0, 0.0)),
+            kill_only: false,
+        },
+        Candidate {
+            shooter: 1,
+            target: 0,
+            from: g.units[&b].pos,
+            ranged: true,
+            att: 40.0,
+            def_base: 85.0,
+            host: Some((16.0, 0.0)),
+            kill_only: false,
+        },
+    ];
+    let mut field = DangerField::new(&g, 0);
+    assert!(
+        field.danger(g.units[&a].pos, a) >= 60.0,
+        "tank alone must be lethal to A while alive"
+    );
+    let (seq, score) = search_kill_sequence(&shooters, &targets, &candidates, &mut field, false);
+    assert_eq!(
+        seq.len(),
+        2,
+        "joint 2-unit kill should execute once dead tank's reply on A is refunded: seq={seq:?}, score={score:.1}"
+    );
+    assert!(
+        score > 400.0,
+        "refunded score should reflect full kill value without phantom death penalty: {score:.1}"
+    );
+}
+
+#[test]
+fn strike_candidates_breaks_equal_danger_ties_by_terrain_cover() {
+    let mut g = open_field();
+    let archer = g.spawn_unit("archer", 0, at(10, 6));
+    let target_pos = at(12, 6);
+    g.spawn_unit("warrior", 1, target_pos);
+    // Separate the warrior with coast tiles so it cannot cross to threaten the
+    // archer's firing stands (both stands have 0 danger and clear LoS).
+    for tile in g.nbrs(target_pos) {
+        if g.wdist(tile, g.units[&archer].pos) <= 1 {
+            g.map.tiles.get_mut(&tile).expect("coast").terrain = crate::name!("coast");
+        }
+    }
+    let stands: Vec<Pos> = g
+        .reachable(archer)
+        .into_iter()
+        .filter(|pos| g.wdist(*pos, target_pos) == 2 && g.wdist(*pos, g.units[&archer].pos) == 1)
+        .collect();
+    assert!(
+        stands.len() >= 2,
+        "at least two adjacent firing stands: {stands:?}"
+    );
+    let cover = *stands.iter().max().expect("max coord stand");
+    for pos in g.reachable(archer) {
+        if !stands.contains(&pos) {
+            g.map.tiles.get_mut(&pos).expect("tile").terrain = crate::name!("mountain");
+        }
+    }
+    // A fort gives +4 defence at 1 MP move cost so the 2-MP archer can step on and shoot.
+    g.map.tiles.get_mut(&cover).expect("cover tile").improvement = Some(crate::name!("fort"));
+    let ai = version_three();
+    let mut field = DangerField::new(&g, 0);
+    let (_, _, candidates, _) = ai.strike_candidates(&g, 0, &mut field);
+    let first = candidates
+        .iter()
+        .find(|c| c.from != g.units[&archer].pos)
+        .expect("a moving firing candidate");
+    assert_eq!(
+        first.from, cover,
+        "equal-danger firing stand should prefer fortified cover"
+    );
+}
+
+#[test]
+fn battle_planner_prioritizes_killing_escort_stacked_with_enemy_settler() {
+    let mut g = open_field();
+    let origin = at(10, 6);
+    let _archer = g.spawn_unit("archer", 0, origin);
+    let mut ring2: Vec<Pos> = g
+        .wring(origin, 2)
+        .into_iter()
+        .filter(|pos| g.line_of_sight_from(origin, *pos))
+        .collect();
+    ring2.sort();
+    assert!(ring2.len() >= 2);
+    // Put the plain warrior at the earlier tie-breaking coordinate and the
+    // settler escort at the later one so only the escort bonus can pick it.
+    let plain_warrior = g.spawn_unit("warrior", 1, ring2[0]);
+    let escort_warrior = g.spawn_unit("warrior", 1, ring2[1]);
+    g.spawn_unit("settler", 1, ring2[1]);
+    wound(&mut g, plain_warrior, 15);
+    wound(&mut g, escort_warrior, 15);
+    let ai = version_three();
+    let seq = ai.kill_sequence(&g, 0);
+    assert_eq!(
+        seq.len(),
+        1,
+        "archer should kill one wounded target: {seq:?}"
+    );
+    assert_eq!(
+        seq[0].target, g.units[&escort_warrior].pos,
+        "killing the escort stacked on an enemy Settler should outrank an identical bare Warrior"
+    );
 }

@@ -285,7 +285,7 @@ impl AdvancedAi {
         if domination && (self.reinforce_before_stall || self.siege_positive_damage_budget) {
             bonus += self.conversion_reinforcement_bonus(g, pid, cid, item, plan, quote);
         }
-        if self.capture_hold_chain && domination && g.cities[&cid].occupied_from.is_some() {
+        if self.capture_hold_chain && g.cities[&cid].occupied_from.is_some() {
             let city = &g.cities[&cid];
             let rate = g.city_loyalty_per_turn(city);
             if matches!(item, Item::Repair { .. }) && (city.hp < CITY_MAX_HP || rate < 0.0) {
@@ -1478,7 +1478,7 @@ impl AdvancedAi {
         cid: u32,
         governor: &str,
     ) -> f64 {
-        if !self.capture_hold_chain || !self.conversion_domination(g) || governor != "victor" {
+        if !self.capture_hold_chain || governor != "victor" {
             return 0.0;
         }
         let city = &g.cities[&cid];

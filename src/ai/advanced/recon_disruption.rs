@@ -75,6 +75,15 @@ const PICKET_REFRESH: u32 = 10;
 const PICKET_WINDOW_SLACK: i32 = 6;
 /// A post stands at least this far from the rival's city.
 const PICKET_MIN_FROM_CITY: i32 = 2;
+/// Maximum distance a surplus idle land soldier walks to picket an uncovered
+/// pass under `pass-picket-2`.
+const SURPLUS_PICKET_RANGE: i32 = 10;
+/// Maximum distance an idle unit steps to body-block a visible rival Settler
+/// approaching our frontier or planned city site.
+const SETTLER_BLOCK_REACH: i32 = 4;
+/// Rival Settlers within this distance of our cities trigger peacetime
+/// frontier body-blocking.
+const FRONTIER_SETTLER_RANGE: i32 = 7;
 
 /// The orders the gene drew for this turn.
 #[derive(Clone, Debug, Default)]
@@ -84,8 +93,10 @@ pub(super) struct ReconPlan {
     turn: Option<u32>,
     /// One post per neighbour.
     posts: BTreeMap<usize, PicketPost>,
-    /// Post assignments by recon unit.
+    /// Post assignments by unit.
     pickets: BTreeMap<u32, Pos>,
+    /// Peacetime Settler/frontier body-block assignments by unit (`pass-picket-2`).
+    blocks: BTreeMap<u32, Pos>,
 }
 
 impl ReconPlan {
@@ -95,10 +106,16 @@ impl ReconPlan {
         self.posts.get(&rival)
     }
 
-    /// The post a recon unit was sent to, for explainers and tests.
+    /// The post a unit was sent to, for explainers and tests.
     #[cfg(test)]
     pub(super) fn picket(&self, uid: u32) -> Option<Pos> {
         self.pickets.get(&uid).copied()
+    }
+
+    /// The Settler body-block tile a unit was sent to, for explainers and tests.
+    #[cfg(test)]
+    pub(super) fn block(&self, uid: u32) -> Option<Pos> {
+        self.blocks.get(&uid).copied()
     }
 }
 
@@ -130,6 +147,9 @@ impl AdvancedAi {
             ..ReconPlan::default()
         };
         self.plan_pickets(g, pid, &mut plan);
+        if self.pass_picket_2 {
+            self.plan_settler_blocks(g, pid, &mut plan);
+        }
         self.recon_disruption = plan;
     }
 
@@ -225,6 +245,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|uid| self.disruption_unit(g, pid, *uid) == Some(true))
             .collect();
+        let mut covered: BTreeSet<Pos> = BTreeSet::new();
         for post in plan.posts.values() {
             let Some(index) = recon
                 .iter()
@@ -236,6 +257,181 @@ impl AdvancedAi {
             };
             let uid = recon.swap_remove(index);
             plan.pickets.insert(uid, post.at);
+            covered.insert(post.at);
+        }
+        // Under `pass-picket-2`, when we are at peace with all majors/minors
+        // and hold surplus non-garrison land soldiers, assign the nearest one
+        // within range to seal any uncovered 1-tile mountain pass.
+        if self.pass_picket_2 && !Self::at_non_barbarian_war(g, pid) {
+            let land_military_count = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .filter(|uid| {
+                    let spec = &g.rules.units[g.units[uid].kind];
+                    spec.class == "military"
+                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                })
+                .count();
+            if land_military_count >= 2 {
+                let mut surplus: Vec<u32> = g
+                    .player_unit_ids(pid)
+                    .into_iter()
+                    .filter(|uid| self.disruption_unit(g, pid, *uid) == Some(false))
+                    .collect();
+                for post in plan.posts.values() {
+                    if !post.pass || covered.contains(&post.at) {
+                        continue;
+                    }
+                    let Some(index) = surplus
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, uid)| {
+                            g.wdist(g.units[uid].pos, post.at) <= SURPLUS_PICKET_RANGE
+                        })
+                        .min_by_key(|(_, uid)| (g.wdist(g.units[uid].pos, post.at), **uid))
+                        .map(|(index, _)| index)
+                    else {
+                        continue;
+                    };
+                    let uid = surplus.swap_remove(index);
+                    plan.pickets.insert(uid, post.at);
+                    covered.insert(post.at);
+                }
+            }
+        }
+    }
+
+    /// Whether `pid` is currently at war with any living major or city-state.
+    fn at_non_barbarian_war(g: &Game, pid: usize) -> bool {
+        (0..g.players.len()).any(|other| {
+            other != pid
+                && g.players[other].alive
+                && !g.players[other].is_barbarian
+                && g.is_at_war(pid, other)
+        })
+    }
+
+    /// Under `pass-picket-2`, use at most one nearby idle unit per visible
+    /// peaceful rival Settler to physically block our planned city site or
+    /// step onto the choke tile directly between the Settler and our frontier.
+    fn plan_settler_blocks(&self, g: &Game, pid: usize, plan: &mut ReconPlan) {
+        if Self::at_non_barbarian_war(g, pid) {
+            return;
+        }
+        let ours: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .collect();
+        if ours.is_empty() {
+            return;
+        }
+        let visible = self.battlefront_visibility(g, pid);
+        let planned_sites: Vec<Pos> = self.settler_targets.values().copied().collect();
+        let mut rival_settlers: Vec<(i32, Pos, u32, Pos)> = Vec::new();
+        for rival in 0..g.players.len() {
+            if !Self::disruption_rival(g, pid, rival) {
+                continue;
+            }
+            for uid in g.player_unit_ids(rival) {
+                let unit = &g.units[&uid];
+                if unit.kind != "settler"
+                    || !g.sees(&visible, unit.pos)
+                    || !self.battlefront_unit_visible(g, pid, uid)
+                {
+                    continue;
+                }
+                let Some(home) = ours
+                    .iter()
+                    .copied()
+                    .min_by_key(|h| (g.wdist(*h, unit.pos), *h))
+                else {
+                    continue;
+                };
+                rival_settlers.push((g.wdist(unit.pos, home), unit.pos, uid, home));
+            }
+        }
+        rival_settlers.sort_unstable();
+        if rival_settlers.is_empty() {
+            return;
+        }
+        let mut available: Vec<u32> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| self.disruption_unit(g, pid, *uid).is_some())
+            .collect();
+        let mut reserved_tiles: BTreeSet<Pos> = BTreeSet::new();
+        for (home_dist, settler_pos, _, home) in rival_settlers {
+            let can_hold_tile = |pos: Pos| -> bool {
+                Self::post_stands(g, pid, pos)
+                    && !reserved_tiles.contains(&pos)
+                    && g.unit_ids_at(pos).iter().all(|id| g.units[id].owner == pid)
+            };
+            // Priority 1: step onto a planned city site of ours that the rival
+            // Settler is closing on, physically denying the founding spot.
+            let site_block = planned_sites
+                .iter()
+                .copied()
+                .filter(|site| {
+                    g.wdist(settler_pos, *site) <= SETTLER_BLOCK_REACH && can_hold_tile(*site)
+                })
+                .min_by_key(|site| (g.wdist(settler_pos, *site), *site));
+            // Priority 2: step directly between a frontier-approaching rival
+            // Settler and our nearest city, preferring narrow choke tiles.
+            let frontier_block = if site_block.is_none() && home_dist <= FRONTIER_SETTLER_RANGE {
+                g.nbrs(settler_pos)
+                    .into_iter()
+                    .filter(|nbr| g.wdist(*nbr, home) < home_dist && can_hold_tile(*nbr))
+                    .min_by_key(|nbr| {
+                        let open_nbrs = g
+                            .nbrs(*nbr)
+                            .into_iter()
+                            .filter(|n| {
+                                g.map
+                                    .get(*n)
+                                    .is_some_and(|t| !g.rules.is_water(t) && g.rules.is_passable(t))
+                            })
+                            .count();
+                        (open_nbrs, g.wdist(*nbr, home), *nbr)
+                    })
+            } else {
+                None
+            };
+            let Some(block_tile) = site_block.or(frontier_block) else {
+                continue;
+            };
+            // Find the nearest available unit within SETTLER_BLOCK_REACH that is
+            // not already sealing a live pass against a rival Settler.
+            let Some(index) = available
+                .iter()
+                .enumerate()
+                .filter(|(_, uid)| {
+                    let pos = g.units[uid].pos;
+                    let dist = g.wdist(pos, block_tile);
+                    if dist > SETTLER_BLOCK_REACH {
+                        return false;
+                    }
+                    // Never pull a unit off an active pass that is itself blocking a Settler.
+                    let holding_live_pass = plan.pickets.get(uid).is_some_and(|post_pos| {
+                        plan.posts.values().any(|p| p.at == *post_pos && p.pass) && pos == *post_pos
+                    });
+                    if holding_live_pass {
+                        return false;
+                    }
+                    // Avoid stacking onto a tile already held by another of our military units.
+                    pos == block_tile
+                        || g.unit_ids_at(block_tile)
+                            .iter()
+                            .all(|other| g.rules.units[g.units[other].kind].class != "military")
+                })
+                .min_by_key(|(_, uid)| (g.wdist(g.units[uid].pos, block_tile), **uid))
+                .map(|(index, _)| index)
+            else {
+                continue;
+            };
+            let uid = available.swap_remove(index);
+            plan.blocks.insert(uid, block_tile);
+            reserved_tiles.insert(block_tile);
         }
     }
 
@@ -388,6 +584,32 @@ impl AdvancedAi {
             return None;
         }
         let here = g.units.get(&uid)?.pos;
+        if self.pass_picket_2 {
+            if let Some(block) = self.recon_disruption.blocks.get(&uid).copied() {
+                if here == block {
+                    return Some(false);
+                }
+                if g.path_to(uid, block).is_some() && self.base.path_walk_to(g, pid, uid, block) {
+                    think!(self.journal(), Military, Decision,
+                           "{} {uid} body-blocks rival Settler at {block:?}", g.units[&uid].kind;
+                           "a visible peaceful rival Settler is approaching our frontier or planned city site";
+                           block);
+                    return Some(true);
+                }
+                if let Some(next) = g
+                    .route_step(uid, block, 0)
+                    .filter(|next| g.can_move(uid, *next))
+                {
+                    if self.base.path_move(g, pid, uid, next) {
+                        think!(self.journal(), Military, Detail,
+                               "{} {uid} moves to block rival Settler toward {block:?}", g.units[&uid].kind;
+                               "closing on the peacetime blocking tile ahead of a visible rival Settler";
+                               block);
+                        return Some(true);
+                    }
+                }
+            }
+        }
         if self.pass_picket || self.pass_picket_2 {
             if let Some(post) = self.recon_disruption.pickets.get(&uid).copied() {
                 if self.pass_picket_2 && self.settler_at_picket(g, pid, post) {

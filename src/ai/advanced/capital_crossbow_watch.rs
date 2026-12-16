@@ -195,6 +195,56 @@ impl AdvancedAi {
                 return None;
             }
         }
+        Self::capital_archer_upgrade_price(g, pid, cid, from, to, unlocked)
+    }
+
+    /// Athens spent 60 Gold on a production tile while learning the last
+    /// prerequisite for Machinery. The first upgrade then missed the siege
+    /// by 11 Gold. Protect one bill from tile purchases while the existing
+    /// peacetime upgrade plan is within twelve Online turns of the unlock.
+    pub(super) fn outgunned_archer_tile_reserve(&self, g: &Game, pid: usize) -> f64 {
+        let v = &g.victory_conditions;
+        let tech = crate::name!("machinery");
+        if !self.watched_capital_keeps_its_defender_gold
+            || pid != crate::game::MIRRORED_SEAT
+            || !v.science
+            || v.diplomatic
+            || v.religious
+            || g.players[pid].techs.contains(&tech)
+            || g.host_remaining_research_cost(pid, tech).is_none()
+            || self.outgunned_peace_rival(g, pid).is_none()
+            || self.outgunned_peace_writes_first(g, pid).is_some()
+            || self.standing_army_upgrade_tech(g, pid) != Some(tech)
+        {
+            return 0.0;
+        }
+        let Some(cid) = Self::capital_watch_city(g, pid) else {
+            return 0.0;
+        };
+        let from = Self::native_duel_archer_kind(g, pid);
+        let to = g.player_unit_replacement(pid, crate::name!("crossbowman"));
+        let Some(price) = Self::capital_archer_upgrade_price(g, pid, cid, from, to, false) else {
+            return 0.0;
+        };
+        let turns = (Self::war_remaining_research_cost(g, pid, tech)
+            / Self::war_science_per_turn(g, pid))
+        .ceil();
+        if turns > f64::from(g.standard_duration(24)) {
+            return 0.0;
+        }
+        // Income earned before the unlock can still pay for part of the
+        // upgrade. Do not count the last turn, which can arrive early on a boost.
+        (price - g.players[pid].gold_per_turn.max(0.0) * (turns - 1.0).max(0.0)).max(0.0)
+    }
+
+    fn capital_archer_upgrade_price(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        from: Name,
+        to: Name,
+        unlocked: bool,
+    ) -> Option<f64> {
         let center = g.cities[&cid].pos;
         let near = |u: &crate::game::Unit| {
             g.wdist_capped(center, u.pos, CAPITAL_ARCHER_RESERVE_RANGE)

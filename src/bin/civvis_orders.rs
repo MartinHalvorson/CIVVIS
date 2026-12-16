@@ -5725,7 +5725,7 @@ fn decide(
         if let Action::MoveTo { unit, .. } | Action::Move { unit, .. } = action {
             let unit = *unit;
             let steps = walk_reader.steps_before(
-                &planned_game.chronicle.unit_move_trails,
+                planned_game.chronicle.unit_move_trails.iter(),
                 planned_game.turn,
                 action,
             );
