@@ -2547,10 +2547,11 @@ impl BasicAi {
         let explored = &g.players[pid].explored;
         let map = &g.map;
         let wraps = map.topology.wraps_east_west();
-        // Cache `row_explored` per `(ExploredSet, width, height, wraps)` in TLS
-        // so repeated calls with an unchanged explored bitset hit in O(1)
-        // (`Arc::ptr_eq`) instead of walking ~2,000 explored tiles each time.
-        let row_explored: Option<std::sync::Arc<[u128]>> = (map.sphere().is_none()
+        // Direct inline offset-bit check against `ExploredSet`'s 2D bitset
+        // (`0 <= col < 128 && 0 <= row < 256`): avoids pinning strong
+        // `ExploredSet` clones in TLS (which would force CoW deep-clones on
+        // every reveal) and avoids scanning ~2,000 explored tiles per miss.
+        let explored_bits: Option<&[u64]> = (map.sphere().is_none()
             && map.tiles.is_complete_dense()
             && matches!(
                 map.topology,
@@ -2558,68 +2559,9 @@ impl BasicAi {
             )
             && map.width > 0
             && map.width <= 128
-            && map.height > 0)
-            .then(|| {
-                struct RowExploredEntry {
-                    explored: crate::explored_set::ExploredSet,
-                    width: i32,
-                    height: i32,
-                    wraps: bool,
-                    rows: std::sync::Arc<[u128]>,
-                }
-                thread_local! {
-                    static ROW_EXPLORED_TLS: std::cell::RefCell<[Option<RowExploredEntry>; 8]> =
-                        const { std::cell::RefCell::new([const { None }; 8]) };
-                }
-                let width = map.width;
-                let height = map.height;
-                ROW_EXPLORED_TLS.with(|cell| {
-                    let mut slots = cell.borrow_mut();
-                    if let Some(pos) = slots.iter().position(|slot| {
-                        slot.as_ref().is_some_and(|e| {
-                            e.width == width
-                                && e.height == height
-                                && e.wraps == wraps
-                                && e.explored == *explored
-                        })
-                    }) {
-                        if pos != 0 {
-                            slots[..=pos].rotate_right(1);
-                        }
-                        return std::sync::Arc::clone(
-                            &slots[0].as_ref().expect("matched row_explored slot").rows,
-                        );
-                    }
-                    let mut rows = vec![0u128; height as usize];
-                    for &(q, r) in explored.iter() {
-                        if (0..height).contains(&r) {
-                            let raw_col = q + (r >> 1);
-                            let col = if wraps {
-                                if (0..width).contains(&raw_col) {
-                                    raw_col
-                                } else {
-                                    raw_col.rem_euclid(width)
-                                }
-                            } else if (0..width).contains(&raw_col) {
-                                raw_col
-                            } else {
-                                continue;
-                            };
-                            rows[r as usize] |= 1u128 << (col as u32);
-                        }
-                    }
-                    let arc: std::sync::Arc<[u128]> = rows.into();
-                    slots.rotate_right(1);
-                    slots[0] = Some(RowExploredEntry {
-                        explored: explored.clone(),
-                        width,
-                        height,
-                        wraps,
-                        rows: std::sync::Arc::clone(&arc),
-                    });
-                    arc
-                })
-            });
+            && map.height > 0
+            && map.height <= 256)
+            .then(|| explored.inline_offset_bits());
         let has_reserved = !reserved.is_empty();
         let open_unexplored_tile_at = |index: usize, pos: &Pos, tile: &crate::world::Tile| {
             (dead.is_empty() || !dead.contains(pos))
@@ -2715,7 +2657,6 @@ impl BasicAi {
                     let need_dedup = wraps && radius * 2 >= map_width;
                     if !need_dedup {
                         let mut count = 0usize;
-                        let row_explored_slice = row_explored.as_deref();
                         let mut visit_cell = |pos: Pos| {
                             if pos.1 < 0 || pos.1 >= map.height {
                                 return;
@@ -2735,8 +2676,12 @@ impl BasicAi {
                                     raw_col
                                 };
                                 count += 1;
-                                if let Some(rows) = row_explored_slice {
-                                    if (rows[pos.1 as usize] & (1u128 << (col as u32))) != 0 {
+                                if let Some(ebits) = explored_bits {
+                                    let word = ((pos.1 as usize) << 1) | ((col as usize) >> 6);
+                                    if ebits
+                                        .get(word)
+                                        .is_some_and(|&w| (w & (1u64 << (col & 63))) != 0)
+                                    {
                                         return;
                                     }
                                     let index = slots[(pos.1 * map_width + col) as usize] as usize;
@@ -2798,7 +2743,6 @@ impl BasicAi {
                             }
                             let cur_gen = *seen_gen;
                             let mut count = 0usize;
-                            let row_explored_slice = row_explored.as_deref();
                             let mut visit_cell = |pos: Pos| {
                                 if pos.1 < 0 || pos.1 >= map.height {
                                     return;
@@ -2816,8 +2760,12 @@ impl BasicAi {
                                     }
                                     seen[index] = cur_gen;
                                     count += 1;
-                                    if let Some(rows) = row_explored_slice {
-                                        if (rows[pos.1 as usize] & (1u128 << (col as u32))) != 0 {
+                                    if let Some(ebits) = explored_bits {
+                                        let word = ((pos.1 as usize) << 1) | ((col as usize) >> 6);
+                                        if ebits
+                                            .get(word)
+                                            .is_some_and(|&w| (w & (1u64 << (col & 63))) != 0)
+                                        {
                                             return;
                                         }
                                         let tile = &tiles_slice[index];
@@ -2900,7 +2848,7 @@ impl BasicAi {
             0
         };
         let frontier_reveal_fast = |target: Pos| -> usize {
-            if let Some(rows) = row_explored.as_deref() {
+            if let Some(bits) = explored_bits {
                 if unit_sight >= 0 && (!wraps || map.width > unit_sight * 2) {
                     let width = map.width;
                     let height = map.height;
@@ -2913,7 +2861,10 @@ impl BasicAi {
                         let dq_hi = unit_sight.min(unit_sight - dr);
                         let len = dq_hi - dq_lo + 1;
                         let c0 = target.0 + dq_lo + (r >> 1);
-                        let row_bits = rows[r as usize];
+                        let w = (r as usize) << 1;
+                        let lo = bits.get(w).copied().unwrap_or(0);
+                        let hi = bits.get(w + 1).copied().unwrap_or(0);
+                        let row_bits = u128::from(lo) | (u128::from(hi) << 64);
                         let mask = if wraps {
                             let start = if (0..width).contains(&c0) {
                                 c0
