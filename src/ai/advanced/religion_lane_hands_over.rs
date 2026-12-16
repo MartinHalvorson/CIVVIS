@@ -1,5 +1,5 @@
 //! `religion-lane-hands-over`: a Religion-target seat that has lost the
-//! Prophet race plays Science.
+//! Prophet race takes another enabled victory.
 //!
 //! The Religion target maps to `GrandStrategy::Religion` while the seat has
 //! no religion ("the religion lane still needs a religion"). If the last
@@ -17,8 +17,8 @@
 //! and every slot is claimed (founded religions plus pending Prophets), the
 //! seat retargets to Science, the lane that came nearest at Immortal (census
 //! of 965 seats, 10-31). If Science is off it takes Culture, then
-//! Domination. The retarget is permanent: no slot reopens. Off, nothing
-//! changes.
+//! Domination. A table offering only Religion and Score can still win
+//! at the turn limit. The retarget is permanent. Off, nothing changes.
 //!
 //! The native host can report the Prophet class exhausted before every
 //! rival founds. In `civvis-20261102T203602Z` that public signal arrived at
@@ -53,8 +53,9 @@ impl AdvancedAi {
         claimed >= g.max_religions() || Self::prophet_class_exhausted(g, pid)
     }
 
-    /// The lane a lost Religion seat takes: the first of Science, Culture and
-    /// Domination the game enables.
+    /// The opening planner also asks this before entering the Prophet race.
+    /// When only Religion and Score are enabled, a plan for the turn limit
+    /// lets the seat compete for the Prophet without getting stuck there.
     pub(super) fn religion_handover_lane(g: &Game) -> Option<VictoryTarget> {
         [
             VictoryTarget::Science,
@@ -63,6 +64,14 @@ impl AdvancedAi {
         ]
         .into_iter()
         .find(|lane| g.victory_conditions.is_enabled(lane.as_str()))
+        .or_else(|| {
+            let rules = &g.victory_conditions;
+            (rules.religious
+                && rules.score
+                && !rules.diplomatic
+                && g.turn_limit().is_some_and(|end| end > g.turn))
+            .then_some(VictoryTarget::Score)
+        })
     }
 
     /// See the module. Runs once a turn, before the turn reads its target.
