@@ -349,7 +349,11 @@ nor move it that turn; the harness plays the host's turn for it:
   `LIVE_ASSAULT_STRIKE` (at least one), and at least at `LIVE_SIEGE_HOLDS`
   when the chair struck a city in reach last turn; a melee blow on a city at
   no hit points takes it.
-- **Not made host-like:** what the chairs build and how many soldiers they
+- **The siege train (2026-12-16):** a chair at war with a measured seat
+  keeps siege units at `LIVE_SIEGE_SHARE` (11.2%) of its land fighters by
+  putting its strongest siege unit at the front of one city's queue at a
+  time, the city nearest the measured seat's cities.
+- **Not made host-like:** what else the chairs build and how many soldiers they
   field, when they declare war, their units more than 8 tiles from the
   measured seat, their other strikes on cities and districts (allowed, from
   where the unit stands) and their cities' own strikes, other

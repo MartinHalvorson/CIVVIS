@@ -895,29 +895,42 @@ impl Game {
                 input_stamp: u64,
                 visible: Arc<TileBits>,
             }
+            struct TlsVisionFrameSet {
+                ways: [Option<TlsVisionFrameEntry>; 2],
+                mru: u8,
+            }
+            impl TlsVisionFrameSet {
+                const EMPTY: Self = Self {
+                    ways: [None, None],
+                    mru: 0,
+                };
+            }
             thread_local! {
-                static VISION_FRAME_TLS: std::cell::RefCell<[Option<TlsVisionFrameEntry>; 32]> =
-                    const { std::cell::RefCell::new([const { None }; 32]) };
+                static VISION_FRAME_TLS: std::cell::RefCell<[TlsVisionFrameSet; 16]> =
+                    const { std::cell::RefCell::new([TlsVisionFrameSet::EMPTY; 16]) };
             }
             let rules_ptr = Arc::as_ptr(&self.rules) as usize;
             let grid = &self.map.tiles;
             let tiles_len = grid.len();
+            let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 15;
             let tls_hit = VISION_FRAME_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let pos = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|e| {
-                        e.input_stamp == input_stamp
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(e) = slot {
+                        if e.input_stamp == input_stamp
                             && e.pid == pid
                             && e.tiles_len == tiles_len
                             && e.rules_ptr == rules_ptr
                             && e.rules_weak.strong_count() > 0
                             && e.grid_weak.matches(grid)
-                    })
-                })?;
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
+                        {
+                            set.mru = w as u8;
+                            return Some(Arc::clone(&e.visible));
+                        }
+                    }
                 }
-                slots[0].as_ref().map(|e| Arc::clone(&e.visible))
+                None
             });
             if let Some(visible) = tls_hit {
                 if Self::vision_frame_tls_audit_enabled() {
@@ -940,9 +953,10 @@ impl Game {
                     Arc::new(self.player_vision(heights, pid))
                 });
                 VISION_FRAME_TLS.with(|cell| {
-                    let mut slots = cell.borrow_mut();
-                    slots.rotate_right(1);
-                    slots[0] = Some(TlsVisionFrameEntry {
+                    let mut sets = cell.borrow_mut();
+                    let set = &mut sets[set_idx];
+                    let victim = usize::from(set.mru ^ 1);
+                    set.ways[victim] = Some(TlsVisionFrameEntry {
                         rules_ptr,
                         rules_weak: Arc::downgrade(&self.rules),
                         grid_weak: grid.weak_token(),
@@ -951,6 +965,7 @@ impl Game {
                         input_stamp,
                         visible: Arc::clone(&visible),
                     });
+                    set.mru = victim as u8;
                 });
                 self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
                 visible
