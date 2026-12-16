@@ -1324,15 +1324,13 @@ impl Game {
                 if pos == city.pos {
                     continue;
                 }
-                let (tile_idx, tile) = if dense_flat && pos.1 >= 0 && pos.1 < height {
+                let (tile_idx, tile) = if dense_flat && (pos.1 as u32) < (height as u32) {
                     let mut col = pos.0 + (pos.1 >> 1);
-                    if wraps {
-                        if col < 0 || col >= width {
-                            col = col.rem_euclid(width);
-                        }
+                    if (col as u32) < (width as u32) {
                         let idx = slot_slice[(pos.1 * width + col) as usize] as usize;
                         (Some(idx), &map_tiles[idx])
-                    } else if col >= 0 && col < width {
+                    } else if wraps {
+                        col = col.rem_euclid(width);
                         let idx = slot_slice[(pos.1 * width + col) as usize] as usize;
                         (Some(idx), &map_tiles[idx])
                     } else {
@@ -1516,25 +1514,30 @@ impl Game {
                     tier: u8,
                     idx: u8,
                 }
+                let idx_ordered = tiles_already_sorted && !has_specialists;
                 #[inline(always)]
-                fn cand_key_lt(a: CandKey, b: CandKey, cands: &[CitizenJob]) -> bool {
+                fn cand_key_lt(
+                    a: CandKey,
+                    b: CandKey,
+                    cands: &[CitizenJob],
+                    idx_ordered: bool,
+                ) -> bool {
                     if a.tier != b.tier {
                         a.tier < b.tier
                     } else if a.desc_val != b.desc_val {
                         a.desc_val < b.desc_val
+                    } else if idx_ordered {
+                        a.idx < b.idx
                     } else {
                         cands[a.idx as usize].key < cands[b.idx as usize].key
                     }
                 }
                 let n = cands.len();
+                let all_mask = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
                 let mask = if workers == 0 {
                     0u64
                 } else if workers == n {
-                    if n == 64 {
-                        u64::MAX
-                    } else {
-                        (1u64 << n) - 1
-                    }
+                    all_mask
                 } else if workers == 1 {
                     let mut best = CandKey {
                         desc_val: f64_desc_key(cands[0].value),
@@ -1547,7 +1550,7 @@ impl Game {
                             tier: cands[i].fallback_tier,
                             idx: i as u8,
                         };
-                        if cand_key_lt(k, best, &cands) {
+                        if cand_key_lt(k, best, &cands, idx_ordered) {
                             best = k;
                         }
                     }
@@ -1563,7 +1566,7 @@ impl Game {
                         tier: cands[1].fallback_tier,
                         idx: 1,
                     };
-                    let (mut b0, mut b1) = if cand_key_lt(k1, k0, &cands) {
+                    let (mut b0, mut b1) = if cand_key_lt(k1, k0, &cands, idx_ordered) {
                         (k1, k0)
                     } else {
                         (k0, k1)
@@ -1574,8 +1577,8 @@ impl Game {
                             tier: cands[i].fallback_tier,
                             idx: i as u8,
                         };
-                        if cand_key_lt(k, b1, &cands) {
-                            if cand_key_lt(k, b0, &cands) {
+                        if cand_key_lt(k, b1, &cands, idx_ordered) {
+                            if cand_key_lt(k, b0, &cands, idx_ordered) {
                                 b1 = b0;
                                 b0 = k;
                             } else {
@@ -1602,12 +1605,12 @@ impl Game {
                             idx: 2,
                         },
                     ];
-                    if cand_key_lt(top[1], top[0], &cands) {
+                    if cand_key_lt(top[1], top[0], &cands, idx_ordered) {
                         top.swap(0, 1);
                     }
-                    if cand_key_lt(top[2], top[1], &cands) {
+                    if cand_key_lt(top[2], top[1], &cands, idx_ordered) {
                         top.swap(1, 2);
-                        if cand_key_lt(top[1], top[0], &cands) {
+                        if cand_key_lt(top[1], top[0], &cands, idx_ordered) {
                             top.swap(0, 1);
                         }
                     }
@@ -1617,9 +1620,9 @@ impl Game {
                             tier: cands[i].fallback_tier,
                             idx: i as u8,
                         };
-                        if cand_key_lt(k, top[2], &cands) {
-                            if cand_key_lt(k, top[1], &cands) {
-                                if cand_key_lt(k, top[0], &cands) {
+                        if cand_key_lt(k, top[2], &cands, idx_ordered) {
+                            if cand_key_lt(k, top[1], &cands, idx_ordered) {
+                                if cand_key_lt(k, top[0], &cands, idx_ordered) {
                                     top[2] = top[1];
                                     top[1] = top[0];
                                     top[0] = k;
@@ -1633,6 +1636,55 @@ impl Game {
                         }
                     }
                     (1u64 << top[0].idx) | (1u64 << top[1].idx) | (1u64 << top[2].idx)
+                } else if workers + 1 == n {
+                    let mut worst = CandKey {
+                        desc_val: f64_desc_key(cands[0].value),
+                        tier: cands[0].fallback_tier,
+                        idx: 0,
+                    };
+                    for i in 1..n {
+                        let k = CandKey {
+                            desc_val: f64_desc_key(cands[i].value),
+                            tier: cands[i].fallback_tier,
+                            idx: i as u8,
+                        };
+                        if cand_key_lt(worst, k, &cands, idx_ordered) {
+                            worst = k;
+                        }
+                    }
+                    all_mask & !(1u64 << worst.idx)
+                } else if workers + 2 == n {
+                    let k0 = CandKey {
+                        desc_val: f64_desc_key(cands[0].value),
+                        tier: cands[0].fallback_tier,
+                        idx: 0,
+                    };
+                    let k1 = CandKey {
+                        desc_val: f64_desc_key(cands[1].value),
+                        tier: cands[1].fallback_tier,
+                        idx: 1,
+                    };
+                    let (mut w0, mut w1) = if cand_key_lt(k0, k1, &cands, idx_ordered) {
+                        (k1, k0)
+                    } else {
+                        (k0, k1)
+                    };
+                    for i in 2..n {
+                        let k = CandKey {
+                            desc_val: f64_desc_key(cands[i].value),
+                            tier: cands[i].fallback_tier,
+                            idx: i as u8,
+                        };
+                        if cand_key_lt(w1, k, &cands, idx_ordered) {
+                            if cand_key_lt(w0, k, &cands, idx_ordered) {
+                                w1 = w0;
+                                w0 = k;
+                            } else {
+                                w1 = k;
+                            }
+                        }
+                    }
+                    all_mask & !((1u64 << w0.idx) | (1u64 << w1.idx))
                 } else {
                     // Pack `(desc_val, tier, idx)` into a 16-byte struct so
                     // `select_nth_unstable_by` fits 4 entries per cache line and
@@ -1650,12 +1702,23 @@ impl Game {
                             idx: idx as u8,
                         };
                     }
-                    keys[..n].select_nth_unstable_by(workers - 1, |a, b| {
-                        a.tier
-                            .cmp(&b.tier)
-                            .then_with(|| a.desc_val.cmp(&b.desc_val))
-                            .then_with(|| cands[a.idx as usize].key.cmp(&cands[b.idx as usize].key))
-                    });
+                    if idx_ordered {
+                        keys[..n].select_nth_unstable_by(workers - 1, |a, b| {
+                            a.tier
+                                .cmp(&b.tier)
+                                .then_with(|| a.desc_val.cmp(&b.desc_val))
+                                .then_with(|| a.idx.cmp(&b.idx))
+                        });
+                    } else {
+                        keys[..n].select_nth_unstable_by(workers - 1, |a, b| {
+                            a.tier
+                                .cmp(&b.tier)
+                                .then_with(|| a.desc_val.cmp(&b.desc_val))
+                                .then_with(|| {
+                                    cands[a.idx as usize].key.cmp(&cands[b.idx as usize].key)
+                                })
+                        });
+                    }
                     let mut m = 0u64;
                     for k in &keys[..workers] {
                         m |= 1u64 << k.idx;

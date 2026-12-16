@@ -24,8 +24,9 @@
 //! two successive turns:
 //!
 //! - Diplomatic Victory is enabled;
-//! - our points are at least [`DIPLOMATIC_LEAD_FLOOR`] (half the twenty) and
-//!   strictly above every living rival major's;
+//! - we lead every living rival major with at least [`DIPLOMATIC_LEAD_FLOOR`]
+//!   points. In a field of four or more, Science and Culture may switch
+//!   from six points if at least two points clear.
 //! - the lane trails: on Science a met rival makes at least
 //!   [`RIVAL_SCIENCE_RUN_RATIO`](super::rival_science_run_opens_the_spy_civics::RIVAL_SCIENCE_RUN_RATIO)
 //!   times our Science a turn
@@ -40,9 +41,7 @@
 
 use super::*;
 
-/// The fewest Diplomatic Victory Points that make the lead worth the lane:
-/// half of the twenty that win. The reviewed games crossed it between t112
-/// and t153 and stayed above it to the end.
+/// The usual threshold for taking and protecting a Congress lead.
 pub(crate) const DIPLOMATIC_LEAD_FLOOR: i64 = 10;
 
 /// A Culture or Religion race under this percentage is not close enough to
@@ -54,6 +53,10 @@ impl AdvancedAi {
     /// [`DIPLOMATIC_LEAD_FLOOR`] and strictly above every rival's. `None`
     /// otherwise, or with Diplomatic Victory off.
     pub(super) fn diplomatic_points_lead(g: &Game, pid: usize) -> Option<(i64, i64)> {
+        Self::congress_lead(g, pid).filter(|(ours, _)| *ours >= DIPLOMATIC_LEAD_FLOOR)
+    }
+
+    fn congress_lead(g: &Game, pid: usize) -> Option<(i64, i64)> {
         if !g.victory_conditions.diplomatic {
             return None;
         }
@@ -71,7 +74,29 @@ impl AdvancedAi {
             .map(|rival| rival.dvp)
             .max()
             .unwrap_or(0);
-        (ours >= DIPLOMATIC_LEAD_FLOOR && ours > best_rival).then_some((ours, best_rival))
+        (ours > best_rival).then_some((ours, best_rival))
+    }
+
+    // In 055216Z and 172554Z the Science seat led 6 to 2 on
+    // turn 92 but did not reach ten points for forty more turns.
+    // Both lost to Science, on eighteen and sixteen points respectively.
+    // Keep the existing threshold for abandoning a conversion campaign
+    // and for reconsidering a Diplomatic plan already in progress.
+    fn congress_lead_for_switch(g: &Game, pid: usize, target: VictoryTarget) -> Option<(i64, i64)> {
+        let (ours, next) = Self::congress_lead(g, pid)?;
+        if ours >= DIPLOMATIC_LEAD_FLOOR {
+            return Some((ours, next));
+        }
+        (ours >= 6
+            && ours - next >= 2
+            && matches!(target, VictoryTarget::Science | VictoryTarget::Culture)
+            && g.players
+                .iter()
+                .filter(|p| p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city)
+                .take(4)
+                .count()
+                == 4)
+            .then_some((ours, next))
     }
 
     /// Whether `target` trails the field. See the module.
@@ -110,7 +135,7 @@ impl AdvancedAi {
         }) else {
             return;
         };
-        let Some((ours, best_rival)) = Self::diplomatic_points_lead(g, pid)
+        let Some((ours, best_rival)) = Self::congress_lead_for_switch(g, pid, target)
             .filter(|_| Self::lane_trails_the_field(g, pid, target))
         else {
             self.diplomatic_lead_since = None;
@@ -134,3 +159,6 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod early_tests;
