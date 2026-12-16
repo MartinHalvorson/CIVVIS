@@ -2928,6 +2928,90 @@ impl BasicAi {
             std::sync::Arc::new(out)
         }
     }
+
+    /// Read-only speculative lookup of cached live attack reaches for a list
+    /// of hostile unit IDs on a disposable speculative clone `g`. Returns one
+    /// `Option<Arc<EnvelopeReach>>` per hostile ID without mutating
+    /// `attack_envelope_cache`, `envelope_board`, or `enemy_envelope_cache`.
+    pub(crate) fn peek_speculative_hostile_envelopes(
+        &self,
+        g: &Game,
+        pid: usize,
+        hostile_ids: &[u32],
+    ) -> Vec<Option<std::sync::Arc<EnvelopeReach>>> {
+        if hostile_ids.is_empty() || self.envelope_cache_across_own_moves {
+            return vec![None; hostile_ids.len()];
+        }
+        let belligerence = Self::envelope_belligerence_fingerprint(g);
+        let city_fp = Self::envelope_city_fingerprint(g);
+        let EnvelopeChange {
+            touched: delta,
+            written,
+            removed,
+        } = self.peek_envelope_board_change(g, Some(pid), belligerence, city_fp);
+        if delta.is_none() {
+            return vec![None; hostile_ids.len()];
+        }
+        let flat_cylinder_width = (g.map.sphere().is_none()
+            && g.map.topology == crate::world::Topology::Cylinder
+            && !g.map.turns_over())
+        .then_some(g.map.width);
+        let touched_pair = delta.as_deref().and_then(|d| match d {
+            [t0] => Some((*t0, *t0, true)),
+            [t0, t1] => Some((*t0, *t1, false)),
+            _ => None,
+        });
+        let mut resolved = Vec::with_capacity(hostile_ids.len());
+        with_envelope_unit_flags(&g.rules, |table| {
+            let uflags = table.flags.as_slice();
+            let store = self
+                .enemy_envelope_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for &uid in hostile_ids {
+                let hit = g.units.get(&uid).and_then(|unit| {
+                    let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                    let air = ((f & ENV_U_AIR) != 0).then(|| {
+                        (
+                            unit.kind.id(),
+                            g.air_operation_origin(unit.id),
+                            g.unit_attack_range(unit.id),
+                        )
+                    });
+                    store
+                        .get(&uid)
+                        .filter(|entry| {
+                            entry.air == air
+                                && Self::envelope_entry_valid(
+                                    g,
+                                    &uid,
+                                    entry,
+                                    delta.as_deref(),
+                                    touched_pair,
+                                    &written,
+                                    removed,
+                                    flat_cylinder_width,
+                                )
+                        })
+                        .map(|entry| std::sync::Arc::clone(&entry.reach))
+                });
+                resolved.push(hit);
+            }
+        });
+        if Self::envelope_audit_enabled() {
+            for (&uid, cached) in hostile_ids.iter().zip(resolved.iter()) {
+                if let Some(reach) = cached {
+                    let fresh = EnvelopeReach::from_tiles(g.attack_reach(uid));
+                    if fresh != **reach {
+                        if let Some(unit) = g.units.get(&uid) {
+                            Self::report_stale_envelope(g, unit, reach, &fresh);
+                        }
+                    }
+                }
+            }
+        }
+        resolved
+    }
 }
 
 #[cfg(test)]
