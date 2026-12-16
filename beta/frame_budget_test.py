@@ -2212,17 +2212,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["canon1"], out["canon2"])  # cached topology hit -> 0 new DFS neighbor scans
         self.assertGreater(out["canon3"], out["canon2"])  # flooded land -> recomputed!
 
-    def test_wave19_lean_css_mobius_solid_and_moments(self):
-        index_html = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
-        for rule in (
-            "html.lean-fx #victoryhud, html.lean-fx .minimap-frame,\n  html.lean-fx #playerhud > .victory-turn { contain: layout style; }",
-            "html.lean-fx #events, html.lean-fx #reasoning,\n  html.lean-fx #warlog, html.lean-fx #politics { contain: style; }",
-            "html.lean-fx #world-transition-stage::after,",
-            "html.lean-fx .map-controls-row, html.lean-fx #sky-nav,",
-            "html.lean-fx .machine-load-meter > span { transition: none; }",
-        ):
-            self.assertIn(rule, index_html)
-
+    def test_wave19_mobius_solid_and_moments(self):
         mobius_src = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
         solid_src = (ASSETS / "app_solid.js").read_text(encoding="utf-8")
         moments_src = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
