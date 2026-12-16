@@ -10509,6 +10509,9 @@ pub struct AdvancedAi {
     /// 103 and 139 after it closed at 40. See `advanced/prophet_site.rs`.
     /// Off by default.
     prophet_builds_its_site: bool,
+    /// A replan on the turn of an offer can see the last Prophet disappear
+    /// before the host shows that we recruited it.
+    prophet_offer_turn: Option<u32>,
     /// `religious-match-point-defence`: the religious interception (a war
     /// that condemns a match-point faith's spreader at home, its cities
     /// located or not) may open beside a war already being fought, at
@@ -30217,6 +30220,7 @@ impl AdvancedAi {
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
         self.observe_fresh_wars(g, pid);
+        self.observe_prophet_offer(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
