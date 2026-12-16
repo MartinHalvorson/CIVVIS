@@ -13,7 +13,7 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use std::cell::RefCell;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, Weak};
 
 use super::*;
 use crate::game::player_view::{TerrainFlagsTable, VIEW_T_PASSABLE, VIEW_T_UNKNOWN, VIEW_T_WATER};
@@ -129,6 +129,123 @@ pub(in crate::game) struct CitySiteScan {
     pub(in crate::game) any_floodplains: bool,
     pub(in crate::game) any_forest_jungle: bool,
     pub(in crate::game) any_vietnam_feature: bool,
+}
+
+const FEAT_NATURAL_WONDER: u8 = 1;
+const FEAT_BLOCKS_DISTRICT: u8 = 2;
+const FEAT_IMPASSABLE: u8 = 4;
+
+#[derive(Clone, Copy)]
+struct SiteResourceMeta {
+    tech: Option<Name>,
+    civic: Option<Name>,
+    is_bonus_or_artifact: bool,
+    imp_tech: Option<Name>,
+}
+
+struct SiteRuleTables {
+    rules: Weak<Rules>,
+    feature_flags: Vec<u8>,
+    resource_meta: Vec<Option<SiteResourceMeta>>,
+    district_family: Vec<Option<Name>>,
+    district_specialty: Vec<bool>,
+}
+
+impl SiteRuleTables {
+    fn build(rules: &Arc<Rules>) -> Self {
+        let mut feature_flags = Vec::new();
+        for (&f, spec) in &rules.features {
+            let mut flags = 0u8;
+            if spec.natural_wonder {
+                flags |= FEAT_NATURAL_WONDER;
+            }
+            if spec.blocks_district {
+                flags |= FEAT_BLOCKS_DISTRICT;
+            }
+            if spec.impassable {
+                flags |= FEAT_IMPASSABLE;
+            }
+            if flags != 0 {
+                let id = f.id() as usize;
+                if id >= feature_flags.len() {
+                    feature_flags.resize(id + 1, 0);
+                }
+                feature_flags[id] = flags;
+            }
+        }
+        let mut resource_meta = Vec::new();
+        for (&r, spec) in &rules.resources {
+            let id = r.id() as usize;
+            if id >= resource_meta.len() {
+                resource_meta.resize(id + 1, None);
+            }
+            let is_bonus_or_artifact = matches!(spec.class.as_str(), "bonus" | "artifact");
+            let imp_tech = if is_bonus_or_artifact {
+                rules
+                    .improvements
+                    .get(&spec.improvement)
+                    .and_then(|i| i.tech)
+            } else {
+                None
+            };
+            resource_meta[id] = Some(SiteResourceMeta {
+                tech: spec.tech,
+                civic: spec.civic,
+                is_bonus_or_artifact,
+                imp_tech,
+            });
+        }
+        let mut district_family = Vec::new();
+        let mut district_specialty = Vec::new();
+        for (&d, spec) in &rules.districts {
+            let id = d.id() as usize;
+            if id >= district_family.len() {
+                district_family.resize(id + 1, None);
+                district_specialty.resize(id + 1, false);
+            }
+            district_family[id] = Some(spec.replaces.unwrap_or(d));
+            district_specialty[id] = spec.specialty;
+        }
+        Self {
+            rules: Arc::downgrade(rules),
+            feature_flags,
+            resource_meta,
+            district_family,
+            district_specialty,
+        }
+    }
+}
+
+type SiteRuleTableSlot = Option<SiteRuleTables>;
+
+thread_local! {
+    static SITE_RULE_TABLES: RefCell<[SiteRuleTableSlot; 2]> =
+        const { RefCell::new([None, None]) };
+}
+
+#[inline]
+fn with_site_rule_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&SiteRuleTables) -> R) -> R {
+    if Arc::strong_count(rules) > 1 {
+        let rules_ptr = Arc::as_ptr(rules);
+        return SITE_RULE_TABLES.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(idx) = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|t| std::ptr::eq(t.rules.as_ptr(), rules_ptr))
+            }) {
+                if idx > 0 {
+                    slots.swap(0, idx);
+                }
+                return f(slots[0].as_ref().expect("site rule tables hit"));
+            }
+            let built = SiteRuleTables::build(rules);
+            slots.rotate_right(1);
+            slots[0] = Some(built);
+            f(slots[0].as_ref().expect("site rule tables initialized"))
+        });
+    }
+    let built = SiteRuleTables::build(rules);
+    f(&built)
 }
 
 #[derive(Default)]
@@ -396,211 +513,276 @@ impl Game {
         let flat_cylinder_width = (self.map.sphere().is_none()
             && self.map.topology == crate::world::Topology::Cylinder)
             .then_some(self.map.width);
+        let flat_rectangle =
+            self.map.sphere().is_none() && self.map.topology == crate::world::Topology::Rectangle;
+        let dense_flat =
+            (flat_cylinder_width.is_some() || flat_rectangle) && self.map.tiles.is_complete_dense();
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let slot_slice = self.map.tiles.slot_slice();
+        let city_slots = self.city_by_pos.slots().as_slice();
+        let city_is_capital = self.city_capital_flag(city);
 
-        for &pos in &city.owned_tiles {
-            let Some(pos_idx) = self.map.tiles.index_of(pos) else {
-                scan.has_offgrid = true;
-                if let Some(foundation) = self.map.tiles[&pos].district_foundation.as_ref() {
+        with_site_rule_tables(&self.rules, |stables| {
+            for &pos in &city.owned_tiles {
+                let pos_idx_opt = if dense_flat && pos.1 >= 0 && pos.1 < map_height {
+                    let mut col = pos.0 + (pos.1 >> 1);
+                    if flat_cylinder_width.is_some() {
+                        if col < 0 || col >= map_width {
+                            col = col.rem_euclid(map_width);
+                        }
+                        Some(slot_slice[(pos.1 * map_width + col) as usize] as usize)
+                    } else if col >= 0 && col < map_width {
+                        Some(slot_slice[(pos.1 * map_width + col) as usize] as usize)
+                    } else {
+                        None
+                    }
+                } else {
+                    self.map.tiles.index_of(pos)
+                };
+                let Some(pos_idx) = pos_idx_opt else {
+                    scan.has_offgrid = true;
+                    if let Some(foundation) = self.map.tiles[&pos].district_foundation.as_ref() {
+                        let d = foundation.district;
+                        let fam = stables
+                            .district_family
+                            .get(d.id() as usize)
+                            .copied()
+                            .flatten()
+                            .unwrap_or_else(|| self.district_family(d));
+                        scan.foundations.push((pos, d, fam));
+                        if stables
+                            .district_specialty
+                            .get(d.id() as usize)
+                            .copied()
+                            .unwrap_or_else(|| self.rules.districts[d].specialty)
+                        {
+                            scan.foundation_specialty_count += 1;
+                        }
+                    }
+                    continue;
+                };
+                let tile = &tiles_slice[pos_idx];
+                if let Some(foundation) = tile.district_foundation.as_ref() {
                     let d = foundation.district;
-                    let fam = self.district_family(d);
+                    let fam = stables
+                        .district_family
+                        .get(d.id() as usize)
+                        .copied()
+                        .flatten()
+                        .unwrap_or_else(|| self.district_family(d));
                     scan.foundations.push((pos, d, fam));
-                    if self.rules.districts[d].specialty {
+                    if stables
+                        .district_specialty
+                        .get(d.id() as usize)
+                        .copied()
+                        .unwrap_or_else(|| self.rules.districts[d].specialty)
+                    {
                         scan.foundation_specialty_count += 1;
                     }
+                    continue;
                 }
-                continue;
-            };
-            let tile = &tiles_slice[pos_idx];
-            if let Some(foundation) = tile.district_foundation.as_ref() {
-                let d = foundation.district;
-                let fam = self.district_family(d);
-                scan.foundations.push((pos, d, fam));
-                if self.rules.districts[d].specialty {
-                    scan.foundation_specialty_count += 1;
+                if pos == city.pos {
+                    continue;
                 }
-                continue;
-            }
-            if pos == city.pos {
-                continue;
-            }
-            let dist = match flat_cylinder_width {
-                Some(width) => crate::hex::wdistance(pos, city.pos, width),
-                None => self.wdist(pos, city.pos),
-            };
-            if dist > 3 {
-                continue;
-            }
-            if tile.flooded
-                || tile.district.is_some()
-                || tile.wonder.is_some()
-                || tile.improvement == Some(names.national_park)
-            {
-                continue;
-            }
-            let (feat_natural_wonder, feat_blocks_district, feat_impassable) = tile
-                .feature
-                .and_then(|f| self.rules.features.get_interned(f))
-                .map(|fs| (fs.natural_wonder, fs.blocks_district, fs.impassable))
-                .unwrap_or((false, false, false));
-            if feat_natural_wonder {
-                continue;
-            }
-            let tf = terrain_flags
-                .get(tile.terrain.id() as usize)
-                .copied()
-                .unwrap_or(0);
-            let is_passable = !feat_impassable
-                && if (tf & VIEW_T_UNKNOWN) != 0 {
-                    tile.assumed_traversable
-                } else {
-                    (tf & VIEW_T_PASSABLE) != 0
+                let dist = match flat_cylinder_width {
+                    Some(width) => crate::hex::wdistance(pos, city.pos, width),
+                    None => self.wdist(pos, city.pos),
                 };
-            let wonder_base_ok = !feat_impassable && tile.feature != Some(names.reef);
-            let mut res_blocks_district = false;
-            let mut res_non_bonus_unlocked = false;
-            if let Some(res_spec) = tile
-                .resource
-                .and_then(|r| self.rules.resources.get_interned(r))
-            {
-                if self.unlocked_with_bits(city.owner, bits, &res_spec.tech, &res_spec.civic) {
-                    if !matches!(res_spec.class.as_str(), "bonus" | "artifact") {
-                        res_blocks_district = true;
-                        res_non_bonus_unlocked = true;
-                    } else if self.rules.improvements[&res_spec.improvement]
-                        .tech
-                        .is_some_and(|tech| !self.has_tech_with_bits(city.owner, bits, tech))
-                    {
-                        res_blocks_district = true;
-                    }
+                if dist > 3 {
+                    continue;
                 }
-            }
-            let district_base_ok = is_passable && !feat_blocks_district && !res_blocks_district;
-            if !wonder_base_ok && !district_base_ok {
-                continue;
-            }
-            let is_water = (tf & VIEW_T_WATER) != 0;
-            let has_river = tile.has_river();
-            let dist_feat_removable = match tile.feature {
-                Some(f) if f == names.forest => has_mining,
-                Some(f) if f == names.jungle => has_bronze_working,
-                Some(f) if f == names.marsh => has_irrigation,
-                _ => true,
-            };
-
-            let mut flags = 0u16;
-            if is_water {
-                flags |= SITE_IS_WATER;
-                scan.any_water = true;
-            } else {
-                scan.any_land = true;
-            }
-            if is_passable {
-                flags |= SITE_IS_PASSABLE;
-            } else {
-                scan.any_impassable = true;
-            }
-            if tile.hills {
-                flags |= SITE_HILLS;
-                scan.any_hills = true;
-            } else {
-                scan.any_flat = true;
-            }
-            if has_river {
-                flags |= SITE_RIVER;
-                scan.any_river = true;
-            }
-            if district_base_ok {
-                flags |= SITE_DIST_BASE_OK;
-            }
-            if dist_feat_removable {
-                flags |= SITE_DIST_FEAT_REMOVABLE;
-            }
-            if wonder_base_ok {
-                flags |= SITE_WONDER_BASE_OK;
-            }
-            if res_non_bonus_unlocked {
-                flags |= SITE_RES_NON_BONUS_UNLOCKED;
-            }
-            if let Some(f) = tile.feature {
-                if f == names.forest || f == names.jungle {
-                    scan.any_forest_jungle = true;
-                    scan.any_vietnam_feature = true;
-                } else if f == names.marsh {
-                    scan.any_vietnam_feature = true;
-                } else if f == names.floodplains
-                    || f == names.grassland_floodplains
-                    || f == names.plains_floodplains
+                if tile.flooded
+                    || tile.district.is_some()
+                    || tile.wonder.is_some()
+                    || tile.improvement == Some(names.national_park)
                 {
-                    scan.any_floodplains = true;
+                    continue;
                 }
-            }
-
-            let adj_dist_start = scan.adj_districts.len() as u16;
-            let nbr_idxs = self.map.neighbor_indices(pos_idx);
-            for &ni in nbr_idxs.as_slice() {
-                let ni = ni as usize;
-                let nt = &tiles_slice[ni];
-                let ntf = terrain_flags
-                    .get(nt.terrain.id() as usize)
+                let ff = tile.feature.map_or(0, |f| {
+                    stables
+                        .feature_flags
+                        .get(f.id() as usize)
+                        .copied()
+                        .unwrap_or(0)
+                });
+                if (ff & FEAT_NATURAL_WONDER) != 0 {
+                    continue;
+                }
+                let feat_blocks_district = (ff & FEAT_BLOCKS_DISTRICT) != 0;
+                let feat_impassable = (ff & FEAT_IMPASSABLE) != 0;
+                let tf = terrain_flags
+                    .get(tile.terrain.id() as usize)
                     .copied()
                     .unwrap_or(0);
-                if (ntf & VIEW_T_WATER) == 0 {
-                    flags |= SITE_ADJ_LAND;
-                }
-                if nt.terrain == names.coast {
-                    flags |= SITE_ADJ_COAST;
-                }
-                if nt.terrain == names.mountain {
-                    flags |= SITE_ADJ_MOUNTAIN | SITE_ADJ_AQUEDUCT_FRESH;
-                } else if nt.terrain == names.lake || nt.feature == Some(names.oasis) {
-                    flags |= SITE_ADJ_AQUEDUCT_FRESH;
-                }
-                if let Some(adj_cid) = self.city_by_pos.get_index(ni) {
-                    flags |= SITE_ADJ_CITY;
-                    let adj_city = &self.cities[&adj_cid];
-                    if adj_city.owner == city.owner && self.city_capital_flag(adj_city) {
-                        flags |= SITE_ADJ_OWN_CAPITAL;
+                let is_passable = !feat_impassable
+                    && if (tf & VIEW_T_UNKNOWN) != 0 {
+                        tile.assumed_traversable
+                    } else {
+                        (tf & VIEW_T_PASSABLE) != 0
+                    };
+                let wonder_base_ok = !feat_impassable && tile.feature != Some(names.reef);
+                let mut res_blocks_district = false;
+                let mut res_non_bonus_unlocked = false;
+                if let Some(rm) = tile.resource.and_then(|r| {
+                    stables
+                        .resource_meta
+                        .get(r.id() as usize)
+                        .copied()
+                        .flatten()
+                }) {
+                    if self.unlocked_with_bits(city.owner, bits, &rm.tech, &rm.civic) {
+                        if !rm.is_bonus_or_artifact {
+                            res_blocks_district = true;
+                            res_non_bonus_unlocked = true;
+                        } else if rm
+                            .imp_tech
+                            .is_some_and(|tech| !self.has_tech_with_bits(city.owner, bits, tech))
+                        {
+                            res_blocks_district = true;
+                        }
                     }
                 }
-                if let Some(d) = nt.district {
-                    let fam = self.district_family(d);
-                    scan.adj_districts.push(fam);
-                    if !scan.city_adj_districts.contains(&fam) {
-                        scan.city_adj_districts.push(fam);
-                    }
+                let district_base_ok = is_passable && !feat_blocks_district && !res_blocks_district;
+                if !wonder_base_ok && !district_base_ok {
+                    continue;
                 }
-                if nt.resource.is_some() {
-                    flags |= SITE_ADJ_RESOURCE;
-                }
-                if nt.improvement.is_some() {
-                    flags |= SITE_ADJ_IMPROVEMENT;
-                }
-            }
-            let adj_dist_len = (scan.adj_districts.len() - adj_dist_start as usize) as u8;
-            if (flags & SITE_ADJ_COAST) != 0 {
-                scan.any_adj_coast = true;
-            }
-            if (flags & SITE_ADJ_MOUNTAIN) != 0 {
-                scan.any_adj_mountain = true;
-            }
-            if (flags & SITE_ADJ_CITY) != 0 {
-                scan.any_adj_city = true;
-            }
-            if (flags & SITE_ADJ_OWN_CAPITAL) != 0 {
-                scan.any_adj_own_capital = true;
-            }
+                let is_water = (tf & VIEW_T_WATER) != 0;
+                let has_river = tile.has_river();
+                let dist_feat_removable = match tile.feature {
+                    Some(f) if f == names.forest => has_mining,
+                    Some(f) if f == names.jungle => has_bronze_working,
+                    Some(f) if f == names.marsh => has_irrigation,
+                    _ => true,
+                };
 
-            scan.tiles.push(CitySiteTile {
-                pos,
-                idx: pos_idx as u32,
-                dist: dist as u8,
-                flags,
-                terrain: tile.terrain,
-                feature: tile.feature,
-                adj_dist_start,
-                adj_dist_len,
-            });
-        }
+                let mut flags = 0u16;
+                if is_water {
+                    flags |= SITE_IS_WATER;
+                    scan.any_water = true;
+                } else {
+                    scan.any_land = true;
+                }
+                if is_passable {
+                    flags |= SITE_IS_PASSABLE;
+                } else {
+                    scan.any_impassable = true;
+                }
+                if tile.hills {
+                    flags |= SITE_HILLS;
+                    scan.any_hills = true;
+                } else {
+                    scan.any_flat = true;
+                }
+                if has_river {
+                    flags |= SITE_RIVER;
+                    scan.any_river = true;
+                }
+                if district_base_ok {
+                    flags |= SITE_DIST_BASE_OK;
+                }
+                if dist_feat_removable {
+                    flags |= SITE_DIST_FEAT_REMOVABLE;
+                }
+                if wonder_base_ok {
+                    flags |= SITE_WONDER_BASE_OK;
+                }
+                if res_non_bonus_unlocked {
+                    flags |= SITE_RES_NON_BONUS_UNLOCKED;
+                }
+                if let Some(f) = tile.feature {
+                    if f == names.forest || f == names.jungle {
+                        scan.any_forest_jungle = true;
+                        scan.any_vietnam_feature = true;
+                    } else if f == names.marsh {
+                        scan.any_vietnam_feature = true;
+                    } else if f == names.floodplains
+                        || f == names.grassland_floodplains
+                        || f == names.plains_floodplains
+                    {
+                        scan.any_floodplains = true;
+                    }
+                }
+
+                let adj_dist_start = scan.adj_districts.len() as u16;
+                let nbr_idxs = self.map.neighbor_indices(pos_idx);
+                for &ni in nbr_idxs.as_slice() {
+                    let ni = ni as usize;
+                    let nt = &tiles_slice[ni];
+                    let ntf = terrain_flags
+                        .get(nt.terrain.id() as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    if (ntf & VIEW_T_WATER) == 0 {
+                        flags |= SITE_ADJ_LAND;
+                    }
+                    if nt.terrain == names.coast {
+                        flags |= SITE_ADJ_COAST;
+                    }
+                    if nt.terrain == names.mountain {
+                        flags |= SITE_ADJ_MOUNTAIN | SITE_ADJ_AQUEDUCT_FRESH;
+                    } else if nt.terrain == names.lake || nt.feature == Some(names.oasis) {
+                        flags |= SITE_ADJ_AQUEDUCT_FRESH;
+                    }
+                    let cslot = city_slots.get(ni);
+                    if pos_map::CityIndex::names_a_city(cslot) {
+                        flags |= SITE_ADJ_CITY;
+                        let adj_cid = *cslot.unwrap();
+                        if adj_cid == city.id {
+                            if city_is_capital {
+                                flags |= SITE_ADJ_OWN_CAPITAL;
+                            }
+                        } else if self.cities.owner_of(adj_cid) == Some(city.owner)
+                            && self.city_capital_flag(&self.cities[&adj_cid])
+                        {
+                            flags |= SITE_ADJ_OWN_CAPITAL;
+                        }
+                    }
+                    if let Some(d) = nt.district {
+                        let fam = stables
+                            .district_family
+                            .get(d.id() as usize)
+                            .copied()
+                            .flatten()
+                            .unwrap_or_else(|| self.district_family(d));
+                        scan.adj_districts.push(fam);
+                        if !scan.city_adj_districts.contains(&fam) {
+                            scan.city_adj_districts.push(fam);
+                        }
+                    }
+                    if nt.resource.is_some() {
+                        flags |= SITE_ADJ_RESOURCE;
+                    }
+                    if nt.improvement.is_some() {
+                        flags |= SITE_ADJ_IMPROVEMENT;
+                    }
+                }
+                let adj_dist_len = (scan.adj_districts.len() - adj_dist_start as usize) as u8;
+                if (flags & SITE_ADJ_COAST) != 0 {
+                    scan.any_adj_coast = true;
+                }
+                if (flags & SITE_ADJ_MOUNTAIN) != 0 {
+                    scan.any_adj_mountain = true;
+                }
+                if (flags & SITE_ADJ_CITY) != 0 {
+                    scan.any_adj_city = true;
+                }
+                if (flags & SITE_ADJ_OWN_CAPITAL) != 0 {
+                    scan.any_adj_own_capital = true;
+                }
+
+                scan.tiles.push(CitySiteTile {
+                    pos,
+                    idx: pos_idx as u32,
+                    dist: dist as u8,
+                    flags,
+                    terrain: tile.terrain,
+                    feature: tile.feature,
+                    adj_dist_start,
+                    adj_dist_len,
+                });
+            }
+        });
         // `city.owned_tiles` is a `Vec<Pos>` in border-growth order, not
         // sorted by `Pos`. Sort once here so early-exit wonder scans
         // (`.take(2)`) and foundation tie-breaks match `sort_unstable()`.
@@ -889,12 +1071,15 @@ impl Game {
                     .effects
                     .get("foreign_continent_gold")
                     .is_none_or(|&gold| gold == 0.0))
-            && !self.grants_city_state_unique_bonus(city.owner, "Nan Madol");
+            && !(self.player_can_have_cs_bonus(city.owner)
+                && self.grants_city_state_unique_bonus(city.owner, "Nan Madol"));
 
         let mut foundations: Vec<Pos> = Vec::new();
-        for &(pos, fd, _) in &scan.foundations {
-            if fd == dname {
-                foundations.push(pos);
+        if !scan.foundations.is_empty() {
+            for &(pos, fd, _) in &scan.foundations {
+                if fd == dname {
+                    foundations.push(pos);
+                }
             }
         }
         if !accepts_new {
