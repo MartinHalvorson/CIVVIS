@@ -13,9 +13,61 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
-use std::sync::{Arc, OnceLock};
+use std::cell::RefCell;
+use std::sync::{Arc, OnceLock, Weak};
 
 use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct EnvoyTierKey {
+    rules_ptr: usize,
+    pid: usize,
+    player_ptr: usize,
+    players_len: usize,
+    pid_seat_epoch: u64,
+    war_mask: u64,
+    minor_alive_mask: u64,
+    minors_seat_hash: u64,
+    amani_turn: u32,
+    amani_cities_gen: u64,
+}
+
+struct EnvoyTierEntry {
+    key: EnvoyTierKey,
+    rules_weak: Weak<crate::rules::Rules>,
+    grid: crate::world::TileGridWeak,
+    /// `[kind_idx][tier]` where `kind_idx` is:
+    /// 0=scientific, 1=cultural, 2=religious, 3=militaristic, 4=industrial, 5=trade,
+    /// and `tier` is `[envoys >= 1, envoys >= 3, envoys >= 6]`.
+    tiers: [[u16; 3]; 6],
+}
+
+thread_local! {
+    static ENVOY_TIER_TLS: RefCell<[Option<EnvoyTierEntry>; 16]> =
+        const { RefCell::new([const { None }; 16]) };
+}
+
+#[inline]
+fn envoy_yields_audit_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("CIVVIS_ENVOY_YIELDS_AUDIT")
+            .ok()
+            .is_some_and(|v| !v.is_empty() && v != "0")
+    })
+}
+
+#[inline]
+fn cs_kind_index(kind: &str) -> usize {
+    match kind {
+        "scientific" => 0,
+        "cultural" => 1,
+        "religious" => 2,
+        "militaristic" => 3,
+        "industrial" => 4,
+        _ => 5,
+    }
+}
 
 pub(crate) struct CachedCityStateTypes {
     by_name: crate::fast_map::FastMap<String, usize>,
@@ -1163,16 +1215,260 @@ impl Game {
         self.envoy_yields_with_palace(pid, city, self.city_has_palace(city))
     }
 
+    fn envoy_yields_from_tiers(
+        tiers: &[[u16; 3]; 6],
+        has_palace: bool,
+        mask: u32,
+        worship: usize,
+        mil_applies: bool,
+        ind_applies: bool,
+    ) -> Yields {
+        const CONSULATE_BIT: u32 = 1 << 24;
+        const CHANCERY_BIT: u32 = 1 << 25;
+        let has_consulate = usize::from((mask & CONSULATE_BIT) != 0);
+        let has_chancery = usize::from((mask & CHANCERY_BIT) != 0);
+        let palace = usize::from(has_palace);
+        let kind_total = |k: usize, t1_bits: u32, t2_bits: u32, t3_count: usize| -> f64 {
+            let [c1, c3, c6] = tiers[k];
+            if c1 == 0 {
+                return 0.0;
+            }
+            let w1 = palace + (mask & t1_bits).count_ones() as usize;
+            let w2 = 2 * ((mask & t2_bits).count_ones() as usize + has_consulate);
+            let w3 = 3 * (t3_count + has_chancery);
+            (c1 as usize * w1 + c3 as usize * w2 + c6 as usize * w3) as f64
+        };
+        let mut prod = 0.0;
+        if mil_applies {
+            prod += kind_total(
+                3,
+                (1 << 9) | (1 << 10),
+                1 << 11,
+                (mask & (1 << 12)).count_ones() as usize,
+            );
+        }
+        if ind_applies {
+            prod += kind_total(
+                4,
+                1 << 13,
+                1 << 14,
+                (mask & ((1 << 15) | (1 << 16) | (1 << 17))).count_ones() as usize,
+            );
+        }
+        Yields {
+            food: 0.0,
+            production: prod,
+            gold: 2.0
+                * kind_total(
+                    5,
+                    (1 << 18) | (1 << 19),
+                    (1 << 20) | (1 << 21),
+                    (mask & ((1 << 22) | (1 << 23))).count_ones() as usize,
+                ),
+            science: kind_total(0, 1 << 0, 1 << 1, (mask & (1 << 2)).count_ones() as usize),
+            culture: kind_total(
+                1,
+                1 << 3,
+                (1 << 4) | (1 << 5),
+                (mask & (1 << 6)).count_ones() as usize,
+            ),
+            faith: kind_total(2, 1 << 7, 1 << 8, worship),
+        }
+    }
+
+    fn compute_envoy_tier_counts(&self, pid: usize, war_mask: u64) -> [[u16; 3]; 6] {
+        let player = &self.players[pid];
+        let represented = if player.governor_roster.is_empty() {
+            None
+        } else {
+            self.established_governor_city(pid, crate::name!("amani"))
+                .and_then(|post| self.cities.get(&post))
+                .map(|post| post.owner)
+        };
+        let mut tiers = [[0u16; 3]; 6];
+        let mut record_minor = |minor: usize, envoys: i64| {
+            if envoys <= 0 {
+                return;
+            }
+            let Some(state) = self.players.get(minor) else {
+                return;
+            };
+            if !state.is_minor
+                || state.is_barbarian
+                || !state.alive
+                || (minor < 64 && (war_mask & (1u64 << minor)) != 0)
+            {
+                return;
+            }
+            let k = cs_kind_index(self.cs_type(&state.civ));
+            tiers[k][0] += 1;
+            if envoys >= 3 {
+                tiers[k][1] += 1;
+            }
+            if envoys >= 6 {
+                tiers[k][2] += 1;
+            }
+        };
+        let mut handled_represented = false;
+        for (idx, &(minor, raw)) in player.envoys.iter().enumerate() {
+            if player.envoys[..idx].iter().any(|&(prev, _)| prev == minor) {
+                continue;
+            }
+            let envoys = if represented == Some(minor) {
+                handled_represented = true;
+                self.envoys_at(pid, minor)
+            } else {
+                raw
+            };
+            record_minor(minor, envoys);
+        }
+        if !handled_represented {
+            if let Some(minor) = represented {
+                record_minor(minor, self.envoys_at(pid, minor));
+            }
+        }
+        tiers
+    }
+
     pub(super) fn envoy_yields_with_palace(
         &self,
         pid: usize,
         city: &City,
         has_palace: bool,
     ) -> Yields {
-        let mut yields = Yields::default();
+        let yields = Yields::default();
         if !has_palace && city.buildings.is_empty() {
             return yields;
         }
+        let player = &self.players[pid];
+        let has_gov = !player.governor_roster.is_empty();
+        if !has_gov && player.envoys.is_empty() {
+            return yields;
+        }
+        let (mask, worship) = self.envoy_city_building_profile(city);
+        if !has_palace && mask == 0 && worship == 0 {
+            return yields;
+        }
+        let queue_head = city.queue.first();
+        let mil_applies = Self::envoy_production_applies("militaristic", queue_head);
+        let ind_applies = Self::envoy_production_applies("industrial", queue_head);
+
+        if let (Some(war_mask), Some(pid_seat_epoch)) =
+            (self.war_mask_cached(pid), self.players.seat_epoch(pid))
+        {
+            if self.players.len() <= 64 {
+                let mut minor_alive_mask = 0u64;
+                let mut minors_seat_hash: u64 = 0x517c_c1b7_2722_0a95;
+                for p in self.players.iter() {
+                    if p.is_minor && !p.is_barbarian && p.alive {
+                        minor_alive_mask |= 1u64 << p.id;
+                        let ep = self.players.seat_epoch(p.id).unwrap_or(0);
+                        minors_seat_hash = minors_seat_hash.rotate_left(7)
+                            ^ (ep.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+                            ^ (p.civ.len() as u64);
+                    }
+                }
+                let key = EnvoyTierKey {
+                    rules_ptr: Arc::as_ptr(&self.rules) as usize,
+                    pid,
+                    player_ptr: std::ptr::from_ref(player) as usize,
+                    players_len: self.players.len(),
+                    pid_seat_epoch,
+                    war_mask,
+                    minor_alive_mask,
+                    minors_seat_hash,
+                    amani_turn: if has_gov { self.turn } else { 0 },
+                    amani_cities_gen: if has_gov { self.cities.generation() } else { 0 },
+                };
+                let tiers = ENVOY_TIER_TLS.with(|cell| {
+                    let mut slots = cell.borrow_mut();
+                    if let Some(pos) = slots.iter().position(|slot| {
+                        slot.as_ref().is_some_and(|e| {
+                            e.key == key
+                                && e.rules_weak.strong_count() > 0
+                                && std::ptr::eq(e.rules_weak.as_ptr(), Arc::as_ptr(&self.rules))
+                                && e.grid.matches(&self.map.tiles)
+                        })
+                    }) {
+                        if pos != 0 {
+                            slots[..=pos].rotate_right(1);
+                        }
+                        return slots[0].as_ref().unwrap().tiers;
+                    }
+                    let built = self.compute_envoy_tier_counts(pid, war_mask);
+                    slots.rotate_right(1);
+                    slots[0] = Some(EnvoyTierEntry {
+                        key,
+                        rules_weak: Arc::downgrade(&self.rules),
+                        grid: self.map.tiles.weak_token(),
+                        tiers: built,
+                    });
+                    built
+                });
+                let cached = Self::envoy_yields_from_tiers(
+                    &tiers,
+                    has_palace,
+                    mask,
+                    worship,
+                    mil_applies,
+                    ind_applies,
+                );
+                if envoy_yields_audit_enabled() {
+                    let fresh = self.envoy_yields_with_palace_uncached(
+                        pid,
+                        has_palace,
+                        mask,
+                        worship,
+                        mil_applies,
+                        ind_applies,
+                    );
+                    assert_eq!(
+                        (
+                            cached.food.to_bits(),
+                            cached.production.to_bits(),
+                            cached.gold.to_bits(),
+                            cached.science.to_bits(),
+                            cached.culture.to_bits(),
+                            cached.faith.to_bits(),
+                        ),
+                        (
+                            fresh.food.to_bits(),
+                            fresh.production.to_bits(),
+                            fresh.gold.to_bits(),
+                            fresh.science.to_bits(),
+                            fresh.culture.to_bits(),
+                            fresh.faith.to_bits(),
+                        ),
+                        "CIVVIS_ENVOY_YIELDS_AUDIT mismatch on turn {} pid {} city {}",
+                        self.turn,
+                        pid,
+                        city.id,
+                    );
+                }
+                return cached;
+            }
+        }
+
+        self.envoy_yields_with_palace_uncached(
+            pid,
+            has_palace,
+            mask,
+            worship,
+            mil_applies,
+            ind_applies,
+        )
+    }
+
+    fn envoy_yields_with_palace_uncached(
+        &self,
+        pid: usize,
+        has_palace: bool,
+        mask: u32,
+        worship: usize,
+        mil_applies: bool,
+        ind_applies: bool,
+    ) -> Yields {
+        let mut yields = Yields::default();
         let player = &self.players[pid];
         // Amani can represent a seat even without a single stored Envoy.
         // Only the owner of her post can have an adjusted delegation.
@@ -1186,17 +1482,10 @@ impl Game {
         if represented.is_none() && player.envoys.is_empty() {
             return yields;
         }
-        let (mask, worship) = self.envoy_city_building_profile(city);
-        if !has_palace && mask == 0 && worship == 0 {
-            return yields;
-        }
         const CONSULATE_BIT: u32 = 1 << 24;
         const CHANCERY_BIT: u32 = 1 << 25;
         let has_consulate = (mask & CONSULATE_BIT) != 0;
         let has_chancery = (mask & CHANCERY_BIT) != 0;
-        let queue_head = city.queue.first();
-        let mil_applies = Self::envoy_production_applies("militaristic", queue_head);
-        let ind_applies = Self::envoy_production_applies("industrial", queue_head);
         let add_minor = |yields: &mut Yields, minor: usize, envoys: i64| {
             if envoys <= 0 {
                 return;

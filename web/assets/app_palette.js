@@ -994,16 +994,17 @@ function drawFlatIceSheets(tiles) {
   paintIceSheets(sheets);
 }
 
-// Frame-stamped shared corner projection cache for `planetCellGeometry`.
-// Every corner on the globe is shared by three cells; caching projected (x, y, z)
-// per corner ID in flat typed arrays cuts `planetProject` calls ~3x and avoids
-// per-corner 3-element temporary array allocations.
+// Frame-stamped shared corner projection cache for `planetCellGeometry` and
+// `planetCellInradiusFromCache`. Every corner on the globe is shared by three
+// cells; caching projected (x, y, z) per corner ID in flat typed arrays cuts
+// `planetProject` calls ~3x, avoids per-corner temporary allocations, and lets
+// unit/city loops compute exact inradii without allocating corner point arrays.
 const PLANET_CORNER_CACHE = {
   planet:null, lat:NaN, lon:NaN, roll:NaN, rad:NaN, chart:false,
   scale:NaN, cx:NaN, cy:NaN, stamp:0, x:null, y:null, z:null, s:null,
 };
 const PLANET_CORNER_PT = [0, 0, 0];
-function planetCellCornerPoints(cell, camera, scale, centerX, centerY, radius) {
+function ensurePlanetCornerCache(camera, scale, centerX, centerY) {
   "use strict";
   const c = PLANET_CORNER_CACHE, corners = PLANET.corners, chart = !!camera.chart;
   if (c.planet !== PLANET || c.lat !== camera.latitude || c.lon !== camera.longitude ||
@@ -1022,11 +1023,47 @@ function planetCellCornerPoints(cell, camera, scale, centerX, centerY, radius) {
       c.s.fill(0); c.stamp = 1;
     }
   }
+  return c;
+}
+function projectPlanetCornerCached(corners, id, trig, chart, radius, centerX, centerY, cxA, cyA, czA, csA, stamp) {
+  "use strict";
+  const base = 3 * id, px = corners[base], py = corners[base + 1], pz = corners[base + 2];
+  const along = trig.cosLon * px + trig.sinLon * py;
+  const east = -trig.sinLon * px + trig.cosLon * py;
+  const north = -trig.sinLat * along + trig.cosLat * pz;
+  const toward = trig.cosLat * along + trig.sinLat * pz;
+  let spread = radius;
+  if (chart) {
+    const away = Math.hypot(east, north);
+    if (away > 1e-9) spread = radius * Math.atan2(away, toward) / away;
+  }
+  let sx = centerX + (east * trig.cosRoll + north * trig.sinRoll) * spread;
+  let sy = centerY - (north * trig.cosRoll - east * trig.sinRoll) * spread;
+  if (!chart && toward < 0) {
+    const dx = sx - centerX, dy = sy - centerY;
+    const length = Math.hypot(dx, dy) || 1;
+    sx = centerX + dx * radius / length;
+    sy = centerY + dy * radius / length;
+  }
+  cxA[id] = sx; cyA[id] = sy; czA[id] = toward; csA[id] = stamp;
+}
+function planetCellCornerPoints(cell, camera, scale, centerX, centerY, radius) {
+  "use strict";
+  const c = ensurePlanetCornerCache(camera, scale, centerX, centerY);
   const stamp = c.stamp, cxA = c.x, cyA = c.y, czA = c.z, csA = c.s;
+  const corners = PLANET.corners, chart = !!camera.chart;
   const ids = cell.ids, n = ids.length, points = new Array(n), pt = PLANET_CORNER_PT;
+  const useInline = typeof planetProjectTrig === "function" && !camera.solid;
+  let trig = null;
   for (let i = 0; i < n; i++) {
     const id = ids[i];
     if (csA[id] === stamp) {
+      points[i] = {x:cxA[id], y:cyA[id], z:czA[id]};
+      continue;
+    }
+    if (useInline) {
+      if (!trig) trig = planetProjectTrig(camera);
+      projectPlanetCornerCached(corners, id, trig, chart, radius, centerX, centerY, cxA, cyA, czA, csA, stamp);
       points[i] = {x:cxA[id], y:cyA[id], z:czA[id]};
       continue;
     }
@@ -1042,4 +1079,42 @@ function planetCellCornerPoints(cell, camera, scale, centerX, centerY, radius) {
     points[i] = point;
   }
   return points;
+}
+function planetCellInradiusFromCache(cell, center, camera, scale, centerX, centerY, radius) {
+  "use strict";
+  const c = ensurePlanetCornerCache(camera, scale, centerX, centerY);
+  const stamp = c.stamp, cxA = c.x, cyA = c.y, czA = c.z, csA = c.s;
+  const corners = PLANET.corners, chart = !!camera.chart;
+  const ids = cell.ids, n = ids.length, pt = PLANET_CORNER_PT;
+  const useInline = typeof planetProjectTrig === "function" && !camera.solid;
+  let trig = null;
+  for (let i = 0; i < n; i++) {
+    const id = ids[i];
+    if (csA[id] === stamp) continue;
+    if (useInline) {
+      if (!trig) trig = planetProjectTrig(camera);
+      projectPlanetCornerCached(corners, id, trig, chart, radius, centerX, centerY, cxA, cyA, czA, csA, stamp);
+      continue;
+    }
+    pt[0] = corners[3 * id]; pt[1] = corners[3 * id + 1]; pt[2] = corners[3 * id + 2];
+    const point = planetProject(pt, camera, scale, centerX, centerY);
+    if (!chart && point.z < 0) {
+      const dx = point.x - centerX, dy = point.y - centerY;
+      const length = Math.hypot(dx, dy) || 1;
+      point.x = centerX + dx * radius / length;
+      point.y = centerY + dy * radius / length;
+    }
+    cxA[id] = point.x; cyA[id] = point.y; czA[id] = point.z; csA[id] = stamp;
+  }
+  const mx = center.x, my = center.y;
+  let inradius = Infinity;
+  for (let i = 0; i < n; i++) {
+    const idA = ids[i], idB = ids[(i + 1) % n];
+    const ax = cxA[idA], ay = cyA[idA];
+    const ex = cxA[idB] - ax, ey = cyA[idB] - ay;
+    const length = Math.hypot(ex, ey);
+    if (length < 1e-6) continue;
+    inradius = Math.min(inradius, Math.abs((ax - mx) * ey - (ay - my) * ex) / length);
+  }
+  return Number.isFinite(inradius) ? inradius : 0;
 }

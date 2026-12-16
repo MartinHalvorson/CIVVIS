@@ -225,9 +225,50 @@ fn can_reach(g: &Game, uid: u32, pos: Pos) -> bool {
     g.units.get(&uid).is_some_and(|unit| unit.pos == pos) || g.reachable(uid).contains(&pos)
 }
 
-/// How a blow from a post ranks: beside the city, kills, damage, then the
-/// tile.
-type BlowKey = (bool, bool, i64, std::cmp::Reverse<Pos>);
+/// How a blow from a post ranks: killing an enemy beside the city,
+/// killing or striking a siege engine threatening standing walls, killing any
+/// enemy in range, enemies beside the city, damage, then the tile.
+type BlowKey = (bool, bool, bool, bool, bool, i64, std::cmp::Reverse<Pos>);
+
+/// Effective combat strength of `unit` defending on `tile`: drops current
+/// fortification when stepping off `unit.pos` and adds `tile`'s terrain
+/// defence modifier.
+fn defence_at_tile(g: &Game, unit: &crate::game::Unit, tile: Pos, unfortified: bool) -> f64 {
+    let mut defence = g.unit_strength(unit, true);
+    if unfortified || tile != unit.pos {
+        defence -= 3.0 * unit.fortify_turns.clamp(0, 2) as f64;
+    }
+    defence + g.tile_defense_bonus(tile)
+}
+
+/// River-crossing defence bonus (+5) when a melee `threat` can only strike
+/// `tile` across a river edge.
+fn river_defence_against(g: &Game, threat: &Threat, tile: Pos) -> f64 {
+    if !threat.melee {
+        return 0.0;
+    }
+    if g.wdist(threat.pos, tile) == 1 {
+        return if g.map.has_river_edge(threat.pos, tile) {
+            super::napoleon_maxims::RIVER_CROSSING_DEFENCE
+        } else {
+            0.0
+        };
+    }
+    let mut has_adjacent_reach = false;
+    for reached in &threat.reach {
+        if g.wdist(*reached, tile) == 1 {
+            has_adjacent_reach = true;
+            if !g.map.has_river_edge(*reached, tile) {
+                return 0.0;
+            }
+        }
+    }
+    if has_adjacent_reach {
+        super::napoleon_maxims::RIVER_CROSSING_DEFENCE
+    } else {
+        0.0
+    }
+}
 
 /// A visible enemy soldier near a held city, and its reach next turn.
 struct Threat {
@@ -344,8 +385,7 @@ impl AdvancedAi {
         let Some(unit) = g.units.get(&uid) else {
             return f64::INFINITY;
         };
-        let defence = g.unit_strength(unit, true);
-        let held = crate::game::effective_strength(defence, unit.hp);
+        let base_defence = defence_at_tile(g, unit, tile, false);
         threats
             .iter()
             .filter(|threat| threat.melee)
@@ -359,6 +399,8 @@ impl AdvancedAi {
                 {
                     return None;
                 }
+                let defence = base_defence + river_defence_against(g, threat, tile);
+                let held = crate::game::effective_strength(defence, unit.hp);
                 let edge = crate::game::effective_strength(threat.strength, threat.hp) - held;
                 let odds = f64::from(strike_probability(&StrikeFeatures {
                     class: threat.class,
@@ -1011,7 +1053,13 @@ impl AdvancedAi {
                     reading(a).total_cmp(&reading(b))
                 })
         };
-        // (beside the city, kills, damage, tile) -> the order.
+        let city_has_walls = g
+            .cities
+            .get(&post.city)
+            .is_some_and(|city| city.wall_hp > 0);
+        // Lazily compute local threats only when v2 needs to verify post-strike
+        // survival for a Ring melee attack.
+        let mut ring_threats: Option<Vec<Threat>> = None;
         let mut best: Option<(BlowKey, Action, bool)> = None;
         let mut consider = |key: BlowKey, action: Action, advances: bool| {
             if best.as_ref().is_none_or(|(k, _, _)| key > *k) {
@@ -1035,10 +1083,15 @@ impl AdvancedAi {
                 };
                 let dealt = expected_damage(att, def);
                 let kills = dealt >= f64::from(g.units[&did].hp);
+                let beside = g.wdist(tile, centre) <= 1;
+                let wall_siege = city_has_walls && g.rules.units[g.units[&did].kind].siege;
                 consider(
                     (
-                        g.wdist(tile, centre) <= 1,
+                        beside && kills,
+                        wall_siege && kills,
+                        wall_siege,
                         kills,
+                        beside,
                         (dealt * 100.0) as i64,
                         std::cmp::Reverse(tile),
                     ),
@@ -1061,25 +1114,48 @@ impl AdvancedAi {
                     continue;
                 };
                 let target_hp = f64::from(g.units[&did].hp);
+                let target_spec = &g.rules.units[g.units[&did].kind];
                 let dealt = expected_damage(att, def);
                 let taken = expected_damage(def, att);
                 let survives = taken * roll < hp;
                 let kills = dealt >= target_hp;
                 let may_kill = dealt * roll >= target_hp;
-                let allowed = match role {
+                let mut allowed = match role {
                     // The centre's melee: a blow that cannot carry it out,
                     // or a kill with the centre refilled (checked below).
                     HoldRole::Centre => survives,
                     HoldRole::Ring => survives,
                     HoldRole::Shooter | HoldRole::March => survives && kills,
                 };
+                // Under v2, keep Ring defenders from advancing off the ring
+                // (`wdist > 1`) into lethal crossfire on a killing blow.
+                if allowed
+                    && self.defend_force_holds_the_city_2
+                    && role == HoldRole::Ring
+                    && may_kill
+                    && g.wdist(tile, centre) > 1
+                {
+                    let hp_after = (unit.hp - taken.ceil() as i32).max(1);
+                    let threats =
+                        ring_threats.get_or_insert_with(|| self.hold_threats(g, pid, centre, true));
+                    if post_death_chance_at_hp(g, uid, tile, hp_after, Some(did), threats, true)
+                        >= 0.25
+                    {
+                        allowed = false;
+                    }
+                }
                 if !allowed {
                     continue;
                 }
+                let beside = g.wdist(tile, centre) <= 1;
+                let wall_siege = city_has_walls && target_spec.siege;
                 consider(
                     (
-                        g.wdist(tile, centre) <= 1,
+                        beside && kills,
+                        wall_siege && kills,
+                        wall_siege,
                         kills,
+                        beside,
                         (dealt * 100.0) as i64,
                         std::cmp::Reverse(tile),
                     ),
@@ -1158,17 +1234,36 @@ fn threat_strikes(g: &Game, threat: &Threat, tile: Pos) -> Option<bool> {
 
 /// Version two: the chance `uid` standing on `tile` is dead before our next
 /// turn, each visible enemy that can strike it landing its blow at the fitted
-/// host's odds (`priced_risk::death_chance`).
+/// host's odds (`priced_risk::death_chance`), incorporating `tile`'s terrain
+/// defence, fortification loss on moving, and river-crossing defence against
+/// melee threats.
 fn post_death_chance(g: &Game, uid: u32, tile: Pos, threats: &[Threat]) -> f64 {
     let Some(unit) = g.units.get(&uid) else {
         return 1.0;
     };
-    let defence = g.unit_strength(unit, true);
-    let held = crate::game::effective_strength(defence, unit.hp);
+    post_death_chance_at_hp(g, uid, tile, unit.hp, None, threats, false)
+}
+
+fn post_death_chance_at_hp(
+    g: &Game,
+    uid: u32,
+    tile: Pos,
+    hp: i32,
+    ignore_threat: Option<u32>,
+    threats: &[Threat],
+    unfortified: bool,
+) -> f64 {
+    let Some(unit) = g.units.get(&uid) else {
+        return 1.0;
+    };
+    let base_defence = defence_at_tile(g, unit, tile, unfortified);
     let blows: Vec<(f32, f32, f64)> = threats
         .iter()
+        .filter(|threat| Some(threat.uid) != ignore_threat)
         .filter_map(|threat| {
             let still = threat_strikes(g, threat, tile)?;
+            let defence = base_defence + river_defence_against(g, threat, tile);
+            let held = crate::game::effective_strength(defence, hp);
             let edge = crate::game::effective_strength(threat.attack, threat.hp) - held;
             let p = f64::from(strike_probability(&StrikeFeatures {
                 class: threat.class,
@@ -1182,7 +1277,7 @@ fn post_death_chance(g: &Game, uid: u32, tile: Pos, threats: &[Threat]) -> f64 {
             Some((threat.attack as f32, defence as f32, p))
         })
         .collect();
-    super::priced_risk::death_chance(unit.hp, 0.0, &blows)
+    super::priced_risk::death_chance(hp, 0.0, &blows)
 }
 
 impl AdvancedAi {
@@ -1445,7 +1540,7 @@ impl AdvancedAi {
         let mut threatened = 0usize;
         let mut blocked = 0usize;
         if soon {
-            let mut ring: Vec<(i32, Pos)> = ring_tiles
+            let mut ring: Vec<(i32, std::cmp::Reverse<i64>, Pos)> = ring_tiles
                 .iter()
                 .copied()
                 .filter(|tile| {
@@ -1467,7 +1562,8 @@ impl AdvancedAi {
                         })
                         .map(|threat| g.wdist(threat.pos, tile))
                         .min()?;
-                    Some((nearest, tile))
+                    let terrain = (g.tile_defense_bonus(tile) * 10.0).round() as i64;
+                    Some((nearest, std::cmp::Reverse(terrain), tile))
                 })
                 .collect();
             ring.sort();
@@ -1488,14 +1584,14 @@ impl AdvancedAi {
                     let here = g.units[*uid].pos;
                     let reach = g.reachable(**uid);
                     ring.iter()
-                        .any(|(_, tile)| *tile == here || reach.contains(tile))
+                        .any(|(_, _, tile)| *tile == here || reach.contains(tile))
                 })
                 .count();
             full_ring = threatened > 0 && fillers >= threatened;
             if full_ring {
                 limit = f64::INFINITY;
             }
-            for (_, tile) in ring {
+            for (_, _, tile) in ring {
                 if let Some(holder) = g.unit_ids_at(tile).iter().copied().find(|id| {
                     let unit = &g.units[id];
                     unit.owner == pid && g.rules.units[unit.kind].class == "military"
@@ -1527,7 +1623,7 @@ impl AdvancedAi {
                             *rank,
                             std::cmp::Reverse(
                                 (crate::game::effective_strength(
-                                    g.unit_strength(unit, true),
+                                    defence_at_tile(g, unit, tile, false),
                                     unit.hp,
                                 ) * 100.0) as i64,
                             ),
@@ -1590,15 +1686,22 @@ impl AdvancedAi {
                 .into_iter()
                 .filter(|tile| *tile != at && open_for(g, pid, uid, *tile))
                 .filter(|tile| *tile == here || reach.contains(tile))
-                .map(|tile| (tile, post_death_chance(g, uid, tile, &threats)))
-                .min_by(|(a, da), (b, db)| {
+                .map(|tile| {
+                    (
+                        tile,
+                        post_death_chance(g, uid, tile, &threats),
+                        (g.tile_defense_bonus(tile) * 10.0).round() as i64,
+                    )
+                })
+                .min_by(|(a, da, defa), (b, db, defb)| {
                     da.total_cmp(db)
                         .then((!covers(*a)).cmp(&!covers(*b)))
+                        .then(defb.cmp(defa))
                         .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
                         .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
                         .then(a.cmp(b))
                 })
-                .map(|(tile, _)| tile);
+                .map(|(tile, _, _)| tile);
             match best {
                 Some(tile) => {
                     if tile != here {

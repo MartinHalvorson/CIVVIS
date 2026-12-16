@@ -236,6 +236,214 @@ fn a_governed_turn_strikes_or_holds_by_the_draw_and_sets_the_gate() {
 }
 
 #[test]
+fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
+    let mut g = field();
+    let city = at(9, 6);
+    g.found_city_for(0, city, None);
+    // A garrison: the harness governs a chair's unit near one of ours, and a
+    // unit in its own city is no unit target (the blow lands on the city).
+    g.spawn_unit("warrior", 0, city);
+    let theirs = g.spawn_unit("warrior", 1, at(10, 6));
+    let mut drawn = 0;
+    for seed in 0..400u64 {
+        let mut world = g.clone();
+        let host = HostTactics {
+            seed,
+            victims: vec![0],
+            gate: true,
+        };
+        let mut counts = GateCounts::default();
+        let mut share = ReachShare::default();
+        govern(&mut world, 1, &host, &mut counts, &mut share);
+        assert_eq!(counts.units, 1);
+        assert_eq!(counts.assault_chances, 1);
+        assert_eq!(
+            counts.city_strikes_drawn, counts.assaults,
+            "alone, it is the assault"
+        );
+        assert_eq!(
+            counts.city_strikes_landed + counts.city_strikes_failed,
+            counts.city_strikes_drawn
+        );
+        if counts.city_strikes_drawn == 1 {
+            assert_eq!(
+                counts.city_strikes_landed, 1,
+                "beside the city, the blow lands"
+            );
+            assert!(world.units.get(&theirs).is_none_or(|u| u.attacks_left == 0));
+            drawn += 1;
+        }
+    }
+    // One unit in reach: the live host's assault rate for one, 5.9%.
+    let expected = LIVE_ASSAULT[0] * 400.0;
+    assert!(
+        (drawn as f64 - expected).abs() < 12.0,
+        "{drawn} of 400 against {expected}"
+    );
+}
+
+#[test]
+fn four_units_beside_a_city_of_ours_strike_it_together() {
+    let mut g = field();
+    let city = at(9, 6);
+    g.found_city_for(0, city, None);
+    g.spawn_unit("warrior", 0, city);
+    for pos in hex::neighbors(city).into_iter().take(4) {
+        g.spawn_unit("warrior", 1, pos);
+    }
+    let (mut assaults, mut strikes) = (0, 0);
+    for seed in 0..400u64 {
+        let mut world = g.clone();
+        let host = HostTactics {
+            seed,
+            victims: vec![0],
+            gate: true,
+        };
+        let mut counts = GateCounts::default();
+        let mut share = ReachShare::default();
+        govern(&mut world, 1, &host, &mut counts, &mut share);
+        assert_eq!(counts.assault_chances, 1, "one chance a chair-turn");
+        if counts.assaults == 0 {
+            assert_eq!(counts.city_strikes_drawn, 0, "no assault, no city strike");
+        } else {
+            assert!(counts.city_strikes_drawn >= 1, "an assault strikes");
+        }
+        assaults += counts.assaults;
+        strikes += counts.city_strikes_drawn;
+    }
+    // Four in reach: the live 36.6% of turns, and the blows come together
+    // (four still melee at 42.1%: 1.79 an assault; one at a time would be 1).
+    let expected = LIVE_ASSAULT[3] * 400.0;
+    assert!(
+        (assaults as f64 - expected).abs() < 30.0,
+        "{assaults} of 400 against {expected}"
+    );
+    let together = strikes as f64 / assaults as f64;
+    assert!(together > 1.4, "{together} strikes an assault");
+}
+
+#[test]
+fn a_chair_that_struck_a_city_last_turn_holds_the_siege() {
+    let mut g = field();
+    g.turn = 10;
+    let city = at(9, 6);
+    g.found_city_for(0, city, None);
+    g.spawn_unit("warrior", 0, city);
+    g.spawn_unit("warrior", 1, at(10, 6));
+    let (mut held, mut alone) = (0, 0);
+    for seed in 0..400u64 {
+        let host = HostTactics {
+            seed,
+            victims: vec![0],
+            gate: true,
+        };
+        for (struck_last_turn, tally) in [(true, &mut held), (false, &mut alone)] {
+            let mut world = g.clone();
+            let mut counts = GateCounts::default();
+            let mut share = ReachShare {
+                siege: struck_last_turn.then_some((9, city)),
+                ..ReachShare::default()
+            };
+            govern(&mut world, 1, &host, &mut counts, &mut share);
+            assert_eq!(counts.siege_chances, u32::from(struck_last_turn));
+            assert_eq!(
+                counts.sieges_held,
+                if struck_last_turn { counts.assaults } else { 0 }
+            );
+            *tally += counts.assaults;
+            if counts.city_strikes_landed == 1 && counts.cities_taken == 0 {
+                assert_eq!(
+                    share.siege,
+                    Some((10, city)),
+                    "the struck city is remembered"
+                );
+            }
+        }
+    }
+    // One unit in reach: 5.9% fresh, the live 53.5% when the siege holds.
+    let expected = LIVE_SIEGE_HOLDS * 400.0;
+    assert!(
+        (held as f64 - expected).abs() < 35.0,
+        "{held} of 400 against {expected}"
+    );
+    assert!(
+        (alone as f64 - LIVE_ASSAULT[0] * 400.0).abs() < 12.0,
+        "{alone} of 400 fresh"
+    );
+}
+
+#[test]
+fn a_melee_blow_on_a_city_at_no_hit_points_takes_it() {
+    let mut g = field();
+    let city = at(9, 6);
+    let cid = g.found_city_for(0, city, None);
+    g.spawn_unit("warrior", 0, city);
+    g.spawn_unit("warrior", 1, at(10, 6));
+    g.cities.get_mut(&cid).expect("the city").hp = 0;
+    let taken = (0..400u64).any(|seed| {
+        let mut world = g.clone();
+        let host = HostTactics {
+            seed,
+            victims: vec![0],
+            gate: true,
+        };
+        let mut counts = GateCounts::default();
+        let mut share = ReachShare::default();
+        govern(&mut world, 1, &host, &mut counts, &mut share);
+        counts.cities_taken == 1 && world.cities[&cid].owner == 1
+    });
+    assert!(taken, "some draw strikes, and the blow takes the city");
+}
+
+#[test]
+fn the_live_assault_rates_are_the_census() {
+    let turns = [
+        (60.0, 1025.0),
+        (135.0, 724.0),
+        (151.0, 538.0),
+        (145.0, 396.0),
+        (121.0, 241.0),
+        (228.0, 401.0),
+    ];
+    assert!((LIVE_SIEGE_HOLDS - 551.0 / 1030.0).abs() < 0.0005);
+    for (rate, (hits, rows)) in LIVE_ASSAULT.iter().zip(turns) {
+        assert!(
+            (rate - hits / rows).abs() < 0.0005,
+            "{rate} against {hits}/{rows}"
+        );
+    }
+    let census = [
+        [(359.0, 1622.0), (548.0, 1303.0)],
+        [(38.0, 156.0), (434.0, 699.0)],
+    ];
+    for (row, counts) in LIVE_ASSAULT_STRIKE.iter().zip(census) {
+        for (rate, (hits, rows)) in row.iter().zip(counts) {
+            assert!(
+                (rate - hits / rows).abs() < 0.0005,
+                "{rate} against {hits}/{rows}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_live_city_strike_rates_are_the_census() {
+    // `[melee, shooter][must move, without moving]`, hits over rows.
+    let census = [
+        [(359.0, 5050.0), (548.0, 2897.0)],
+        [(38.0, 626.0), (434.0, 1380.0)],
+    ];
+    for (row, counts) in LIVE_CITY_STRIKE.iter().zip(census) {
+        for (rate, (hits, rows)) in row.iter().zip(counts) {
+            assert!(
+                (rate - hits / rows).abs() < 0.0005,
+                "{rate} against {hits}/{rows}"
+            );
+        }
+    }
+}
+
+#[test]
 fn draws_are_fixed_by_seed_turn_unit_and_purpose() {
     let a = draw(1, 2, 3, 4);
     assert_eq!(a, draw(1, 2, 3, 4));
@@ -258,4 +466,59 @@ fn the_live_table_is_the_fit_tools_rates() {
     assert!((rate("strike | in reach without moving") - 0.430).abs() < 0.001);
     assert!((rate("strike | must move first") - 0.110).abs() < 0.001);
     assert!((rate("target: nearest") - 0.879).abs() < 0.001);
+}
+
+#[test]
+fn a_merged_census_sums_every_gate_counter() {
+    // Every field by name: a counter added later fails to compile here until
+    // it is summed. The siege's four city counters were once left out, so a
+    // 30-game report read 0 city strikes while the games were full of them.
+    let one = GateCounts {
+        units: 1,
+        strikes_drawn: 2,
+        strikes_landed: 3,
+        strikes_failed: 4,
+        held: 5,
+        closed: 6,
+        stepped_away: 7,
+        city_strikes_drawn: 8,
+        city_strikes_landed: 9,
+        city_strikes_failed: 10,
+        cities_taken: 11,
+        assault_chances: 12,
+        assaults: 13,
+        siege_chances: 14,
+        sieges_held: 15,
+        refusals: 16,
+        valves: 17,
+    };
+    let game = TacticsCensus {
+        gate: one,
+        ..TacticsCensus::default()
+    };
+    let mut all = TacticsCensus::default();
+    all.absorb(&game);
+    all.absorb(&game);
+    assert_eq!(
+        all.gate,
+        GateCounts {
+            units: 2,
+            strikes_drawn: 4,
+            strikes_landed: 6,
+            strikes_failed: 8,
+            held: 10,
+            closed: 12,
+            stepped_away: 14,
+            city_strikes_drawn: 16,
+            city_strikes_landed: 18,
+            city_strikes_failed: 20,
+            cities_taken: 22,
+            assault_chances: 24,
+            assaults: 26,
+            siege_chances: 28,
+            sieges_held: 30,
+            refusals: 32,
+            valves: 34,
+        }
+    );
 }
