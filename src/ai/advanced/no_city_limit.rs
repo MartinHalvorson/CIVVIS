@@ -265,6 +265,35 @@ impl AdvancedAi {
         }
     }
 
+    /// How long a new city can earn. In 61 live Domination and Score
+    /// duels, 28 of 40 seats at peace on turn 125 made the tally. Their
+    /// games lasted 227 turns on average. Only 4 of 17 seats at war
+    /// reached it. Split the gap to the tally at peace and keep the
+    /// ordinary horizon at war. Without Domination the clock is fixed.
+    fn settler_payoff_turn(&self, g: &Game, pid: usize) -> f64 {
+        let rules = &g.victory_conditions;
+        let limit = f64::from(g.max_turns);
+        let usual = limit * NO_CITY_LIMIT_EXPECTED_END_SHARE;
+        if self.victory_target != Some(VictoryTarget::Score)
+            || !rules.score
+            || rules.science
+            || rules.culture
+            || rules.diplomatic
+            || rules.religious
+            || g.is_arena()
+            || g.turn_limit().is_none()
+        {
+            return usual;
+        }
+        if !rules.domination {
+            limit
+        } else if Self::at_war_with_a_major(g, pid) {
+            usual
+        } else {
+            usual.midpoint(limit)
+        }
+    }
+
     /// [`Self::settler_pay_floor`] on this board for the next Settler `pid`
     /// trains: its cost, after the city's Settler modifiers, where it is
     /// cheapest. Zero with the gene off.
@@ -286,7 +315,7 @@ impl AdvancedAi {
         else {
             return f64::INFINITY;
         };
-        let end = f64::from(g.max_turns) * NO_CITY_LIMIT_EXPECTED_END_SHARE;
+        let end = self.settler_payoff_turn(g, pid);
         let standard_per_turn = 90.0 / f64::from(g.standard_duration(90).max(1));
         Self::settler_pay_floor(end - f64::from(g.turn), standard_per_turn, cost)
     }

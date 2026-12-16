@@ -193,6 +193,52 @@ fn the_settlement_target_is_every_seat_that_pays_and_the_plan_keeps_its_own() {
     );
 }
 
+#[test]
+fn a_score_city_gets_the_countdown_only_when_other_races_are_closed() {
+    let (mut g, _, _) = two_idle_cities();
+    g.max_turns = 250;
+    g.turn = 168;
+    let mut ai = armed();
+    ai.retarget(VictoryTarget::Score);
+    for rules in [
+        "score,science",
+        "score,culture",
+        "score,religious",
+        "score,diplomatic",
+        "domination",
+    ] {
+        g.victory_conditions = crate::game::VictoryConditions::parse(rules).unwrap();
+        assert!(ai.no_city_limit_pay_floor(&g, 0).is_infinite(), "{rules}");
+    }
+    g.victory_conditions = crate::game::VictoryConditions::parse("score").unwrap();
+    assert_eq!(ai.settler_payoff_turn(&g, 0), 250.0);
+    assert_eq!(ai.no_city_limit_pay_floor(&g, 0), 0.0);
+    g.victory_conditions.domination = true;
+    assert_eq!(ai.settler_payoff_turn(&g, 0), 222.5);
+    assert!(ai.no_city_limit_pay_floor(&g, 0).is_finite());
+    let mut conquest = armed();
+    conquest.retarget(VictoryTarget::Domination);
+    assert!(conquest.no_city_limit_pay_floor(&g, 0).is_infinite());
+    g.turn = 210;
+    assert!(ai.no_city_limit_pay_floor(&g, 0).is_infinite());
+    ai.disable_no_city_limit();
+    assert_eq!(ai.no_city_limit_pay_floor(&g, 0), 0.0);
+}
+
+#[test]
+fn a_war_with_a_major_keeps_the_shorter_horizon() {
+    let mut g = Game::new_full(2, 48, 24, 4063, 250, 0, false);
+    g.turn = 125;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.current = 0;
+    g.record_contact(0, 1);
+    let mut ai = armed();
+    ai.retarget(VictoryTarget::Score);
+    assert_eq!(ai.settler_payoff_turn(&g, 0), 222.5);
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    assert_eq!(ai.settler_payoff_turn(&g, 0), 195.0);
+}
+
 /// Past the horizon no seat pays, and the target is the plan's again.
 #[test]
 fn no_seat_pays_once_the_game_is_nearly_over() {
