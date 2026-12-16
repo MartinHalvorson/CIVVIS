@@ -23,6 +23,12 @@ struct BeliefSlot {
 
 pub(crate) struct BeliefEffectTable {
     by_id: Vec<BeliefSlot>,
+    /// Pre-extracted 12 founder-belief yield coefficients per belief `Name::id()`:
+    /// `[gold_per_city, gold_per_followers, gold_per_commercial_hub,
+    ///   culture_per_followers, culture_per_foreign_followers, culture_per_theater_square,
+    ///   science_per_foreign_followers, science_per_campus,
+    ///   faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city]`.
+    founder_rows: Vec<Option<[f64; 12]>>,
 }
 
 impl BeliefEffectTable {
@@ -34,6 +40,7 @@ impl BeliefEffectTable {
 
     fn build(rules: &crate::rules::Rules) -> Self {
         let mut by_id: Vec<BeliefSlot> = Vec::new();
+        let mut founder_rows: Vec<Option<[f64; 12]>> = Vec::new();
         let empty = BeliefSlot {
             cat: Self::NONE_CAT,
             idx: 0,
@@ -44,6 +51,7 @@ impl BeliefEffectTable {
                 let id = name.id() as usize;
                 if id >= by_id.len() {
                     by_id.resize(id + 1, empty);
+                    founder_rows.resize(id + 1, None);
                 }
                 if by_id[id].cat == Self::NONE_CAT && idx <= usize::from(u16::MAX) {
                     let mut mask = 0u64;
@@ -55,6 +63,55 @@ impl BeliefEffectTable {
                         idx: idx as u16,
                         effect_mask: mask,
                     };
+                    if !spec.effects.is_empty() {
+                        let row = [
+                            spec.effects.get("gold_per_city").copied().unwrap_or(0.0),
+                            spec.effects
+                                .get("gold_per_followers")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("gold_per_commercial_hub")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("culture_per_followers")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("culture_per_foreign_followers")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("culture_per_theater_square")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("science_per_foreign_followers")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("science_per_campus")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects.get("faith_per_city").copied().unwrap_or(0.0),
+                            spec.effects
+                                .get("faith_per_foreign_city")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("faith_per_holy_site")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("yield_per_wonder_city")
+                                .copied()
+                                .unwrap_or(0.0),
+                        ];
+                        if row.iter().any(|&v| v != 0.0) {
+                            founder_rows[id] = Some(row);
+                        }
+                    }
                 }
             }
         };
@@ -62,7 +119,10 @@ impl BeliefEffectTable {
         insert_map(Self::FOLLOWER_CAT, &rules.beliefs.follower);
         insert_map(Self::ENHANCER_CAT, &rules.beliefs.enhancer);
         insert_map(Self::WORSHIP_CAT, &rules.beliefs.worship);
-        Self { by_id }
+        Self {
+            by_id,
+            founder_rows,
+        }
     }
 
     #[inline]
@@ -631,57 +691,25 @@ impl Game {
         if beliefs.is_empty() {
             return Yields::default();
         }
-        // Resolve the 1-4 active belief specs once instead of 12 times.
-        let mut maps_buf: [Option<&crate::effect_map::EffectMap>; 8] = [None; 8];
-        let mut map_count = 0usize;
-        let mut overflow: Vec<&crate::effect_map::EffectMap> = Vec::new();
+        let table = self
+            .rules
+            .belief_effect_table
+            .get_or_init(|| BeliefEffectTable::build(&self.rules));
+        let mut coeffs = [0.0f64; 12];
+        let mut any_coeff = false;
         for &belief in beliefs {
-            if let Some(spec) = self.belief_spec_for(belief) {
-                if !spec.effects.is_empty() {
-                    if map_count < maps_buf.len() {
-                        maps_buf[map_count] = Some(&spec.effects);
-                    } else {
-                        if overflow.is_empty() {
-                            overflow.extend(maps_buf.iter().flatten().copied());
-                        }
-                        overflow.push(&spec.effects);
-                    }
-                    map_count += 1;
+            if let Some(Some(row)) = table.founder_rows.get(belief.id() as usize) {
+                any_coeff = true;
+                for (acc, &v) in coeffs.iter_mut().zip(row.iter()) {
+                    *acc += v;
                 }
             }
         }
-        if map_count == 0 {
+        if !any_coeff {
             return Yields::default();
         }
-        let effect = |name: &str| {
-            let mut total = 0.0;
-            if overflow.is_empty() {
-                for map in maps_buf[..map_count].iter().flatten() {
-                    if let Some(&v) = map.get(name) {
-                        total += v;
-                    }
-                }
-            } else {
-                for map in &overflow {
-                    if let Some(&v) = map.get(name) {
-                        total += v;
-                    }
-                }
-            }
-            total
-        };
-        let gold_per_city = effect("gold_per_city");
-        let gold_per_followers = effect("gold_per_followers");
-        let gold_per_commercial_hub = effect("gold_per_commercial_hub");
-        let culture_per_followers = effect("culture_per_followers");
-        let culture_per_foreign_followers = effect("culture_per_foreign_followers");
-        let culture_per_theater_square = effect("culture_per_theater_square");
-        let science_per_foreign_followers = effect("science_per_foreign_followers");
-        let science_per_campus = effect("science_per_campus");
-        let faith_per_city = effect("faith_per_city");
-        let faith_per_foreign_city = effect("faith_per_foreign_city");
-        let faith_per_holy_site = effect("faith_per_holy_site");
-        let yield_per_wonder_city = effect("yield_per_wonder_city");
+        let [gold_per_city, gold_per_followers, gold_per_commercial_hub, culture_per_followers, culture_per_foreign_followers, culture_per_theater_square, science_per_foreign_followers, science_per_campus, faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city] =
+            coeffs;
 
         let need_following = gold_per_city != 0.0 || faith_per_city != 0.0;
         let need_foreign_following = faith_per_foreign_city != 0.0;
@@ -721,6 +749,9 @@ impl Game {
         let mut commercial_hubs = 0.0;
 
         for city in self.cities.values() {
+            if city.pressure.is_empty() {
+                continue;
+            }
             let foreign = city.owner != pid;
             if need_all_followers || (need_foreign_followers && foreign) {
                 let count = self.religious_followers_in_city(city, religion);
