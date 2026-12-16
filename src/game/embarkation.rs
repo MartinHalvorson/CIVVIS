@@ -25,6 +25,8 @@ pub(crate) struct EmbarkUnitTables {
     promo_no_wounded_penalty: Vec<f64>,
     policy_friendly_combat: Vec<f64>,
     policy_wounded_reduction: Vec<f64>,
+    friendly_combat_cards: Box<[(Name, f64)]>,
+    wounded_reduction_cards: Box<[(Name, f64)]>,
     any_policy_friendly_combat: bool,
     any_policy_wounded_reduction: bool,
     pub(super) belief_combat_bonuses: Vec<(f64, f64)>,
@@ -150,6 +152,8 @@ impl EmbarkUnitTables {
         }
         let mut policy_friendly_combat = Vec::new();
         let mut policy_wounded_reduction = Vec::new();
+        let mut friendly_combat_cards = Vec::new();
+        let mut wounded_reduction_cards = Vec::new();
         let mut any_policy_friendly_combat = false;
         let mut any_policy_wounded_reduction = false;
         for (&name, spec) in &rules.policies {
@@ -167,6 +171,7 @@ impl EmbarkUnitTables {
                     policy_friendly_combat.resize(id + 1, 0.0);
                 }
                 policy_friendly_combat[id] = fc;
+                friendly_combat_cards.push((name, fc));
                 any_policy_friendly_combat = true;
             }
             if wr != 0.0 {
@@ -175,7 +180,14 @@ impl EmbarkUnitTables {
                     policy_wounded_reduction.resize(id + 1, 0.0);
                 }
                 policy_wounded_reduction[id] = wr;
+                wounded_reduction_cards.push((name, wr));
                 any_policy_wounded_reduction = true;
+            }
+        }
+        let mut gov_combat = Vec::new();
+        for (gov_name, spec) in &rules.governments {
+            if spec.effects.combat_strength != 0.0 {
+                gov_combat.push((gov_name.as_str().into(), spec.effects.combat_strength));
             }
         }
         let mut civ_combat_special = Vec::new();
@@ -198,12 +210,6 @@ impl EmbarkUnitTables {
             civ_combat_by_idx.push((flags, cs));
             if flags != 0 || cs != 0.0 {
                 civ_combat_special.push((civ_name.as_str().into(), flags, cs));
-            }
-        }
-        let mut gov_combat = Vec::new();
-        for (gov_name, spec) in &rules.governments {
-            if spec.effects.combat_strength != 0.0 {
-                gov_combat.push((gov_name.as_str().into(), spec.effects.combat_strength));
             }
         }
         let friendly_city_cs = crate::name!("friendly_city_combat_strength");
@@ -284,6 +290,8 @@ impl EmbarkUnitTables {
             promo_no_wounded_penalty,
             policy_friendly_combat,
             policy_wounded_reduction,
+            friendly_combat_cards: friendly_combat_cards.into_boxed_slice(),
+            wounded_reduction_cards: wounded_reduction_cards.into_boxed_slice(),
             any_policy_friendly_combat,
             any_policy_wounded_reduction,
             belief_combat_bonuses,
@@ -314,7 +322,16 @@ impl EmbarkUnitTables {
     }
 
     #[inline]
-    fn policy_sum(table: &[f64], policies: &BTreeSet<Name>) -> f64 {
+    fn policy_sum(table: &[f64], cards: &[(Name, f64)], policies: &BTreeSet<Name>) -> f64 {
+        if cards.len() <= 2 && policies.len() > cards.len() * 4 {
+            let mut total = 0.0;
+            for &(card, val) in cards {
+                if policies.contains(&card) {
+                    total += val;
+                }
+            }
+            return total;
+        }
         let mut total = 0.0;
         for &card in policies {
             if let Some(&val) = table.get(card.id() as usize) {
@@ -515,14 +532,11 @@ impl Game {
                     .iter()
                     .find(|(name, _)| name.as_ref() == gov)
                     .map_or(0.0, |&(_, v)| v);
-                if bonus != 0.0 {
-                    if gov == "oligarchy"
-                        && !tables.oligarchy_applies.get(id).copied().unwrap_or(false)
-                    {
-                        0.0
-                    } else {
-                        bonus
-                    }
+                if bonus != 0.0
+                    && (gov != "oligarchy"
+                        || tables.oligarchy_applies.get(id).copied().unwrap_or(false))
+                {
+                    bonus
                 } else {
                     0.0
                 }
@@ -591,7 +605,11 @@ impl Game {
         let friendly_bonus = if !tracing_policies && has_policies {
             if no_attached {
                 if owner.anarchy_turns == 0 && tables.any_policy_friendly_combat {
-                    EmbarkUnitTables::policy_sum(&tables.policy_friendly_combat, &owner.policies)
+                    EmbarkUnitTables::policy_sum(
+                        &tables.policy_friendly_combat,
+                        &tables.friendly_combat_cards,
+                        &owner.policies,
+                    )
                 } else {
                     0.0
                 }
@@ -616,10 +634,15 @@ impl Game {
             let adj_combat = &tables.adj_combat;
             if let Some(center) = self.map.tiles.index_of(u.pos) {
                 let tiles = self.map.tiles.values().as_slice();
-                let nbrs = self.map.neighbor_indices(center);
-                for index in
-                    std::iter::once(center).chain(nbrs.as_slice().iter().map(|&n| n as usize))
-                {
+                let fallback_nbrs;
+                let nbr_slice = match self.map.cached_neighbor_indices() {
+                    Some(adj) => adj[center].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(center);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                for index in std::iter::once(center).chain(nbr_slice.iter().map(|&n| n as usize)) {
                     if need_adj_scan {
                         let occupants = self.occ.get_index(index);
                         if !(index == center && occupants.len() <= 1) {
@@ -836,6 +859,7 @@ impl Game {
                     if owner.anarchy_turns == 0 && tables.any_policy_wounded_reduction {
                         EmbarkUnitTables::policy_sum(
                             &tables.policy_wounded_reduction,
+                            &tables.wounded_reduction_cards,
                             &owner.policies,
                         )
                     } else {
@@ -868,17 +892,20 @@ impl Game {
         let tiles = self.map.tiles.values().as_slice();
         if self.city_by_pos.get_index(index).is_some() {
             let terrain_water = &embark_unit_tables(&self.rules).terrain_water;
-            return self
-                .map
-                .neighbor_indices(index)
-                .as_slice()
-                .iter()
-                .any(|&neighbor| {
-                    terrain_water
-                        .get(tiles[neighbor as usize].terrain.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                });
+            let fallback_nbrs;
+            let nbr_slice = match self.map.cached_neighbor_indices() {
+                Some(adj) => adj[index].as_slice(),
+                None => {
+                    fallback_nbrs = self.map.neighbor_indices(index);
+                    fallback_nbrs.as_slice()
+                }
+            };
+            return nbr_slice.iter().any(|&neighbor| {
+                terrain_water
+                    .get(tiles[neighbor as usize].terrain.id() as usize)
+                    .copied()
+                    .unwrap_or(false)
+            });
         }
         let tile = &tiles[index];
         !tile.pillaged

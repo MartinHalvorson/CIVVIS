@@ -1428,19 +1428,42 @@ impl AdvancedAi {
         }
         // A barbarian-held settler is not an unwanted one under the
         // `barbarian-settler-capture` gene: it is the capture below.
+        // An enemy major's settler is never declined merely because we already
+        // own a settler, provided at least one practical settle site exists.
         let barb_rescue: Option<usize> = if self.base.barbarian_settler_capture {
             g.barb_pid
         } else {
             None
         };
-        let unwanted_settler_adjacent = decline_settlers
+        let mut practical_site_cache: Option<bool> = None;
+        let adjacent_rival_major_settler = decline_settlers
             && g.nbrs(unit.pos).into_iter().any(|position| {
                 g.unit_ids_at(position).iter().any(|other| {
                     let other = &g.units[other];
                     other.owner != pid
                         && g.is_at_war(pid, other.owner)
                         && other.kind == "settler"
+                        && !self.base.minor
+                        && !g.players[other.owner].is_minor
+                        && !g.players[other.owner].is_barbarian
+                        && *practical_site_cache
+                            .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid))
+                })
+            });
+        let unwanted_settler_adjacent = decline_settlers
+            && g.nbrs(unit.pos).into_iter().any(|position| {
+                g.unit_ids_at(position).iter().any(|other| {
+                    let other = &g.units[other];
+                    let wants_major = !self.base.minor
+                        && !g.players[other.owner].is_minor
+                        && !g.players[other.owner].is_barbarian
+                        && *practical_site_cache
+                            .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid));
+                    other.owner != pid
+                        && g.is_at_war(pid, other.owner)
+                        && other.kind == "settler"
                         && barb_rescue != Some(other.owner)
+                        && !wants_major
                 })
             });
         if !unwanted_settler_adjacent
@@ -1568,9 +1591,10 @@ impl AdvancedAi {
                 return acted;
             }
         }
+        let capture_decline = decline_settlers && !adjacent_rival_major_settler;
         if self
             .base
-            .capture_adjacent_civilian(g, pid, uid, decline_settlers)
+            .capture_adjacent_civilian(g, pid, uid, capture_decline)
         {
             self.ordering(OrderStep::CivilianCapture);
             return true;
@@ -1588,12 +1612,27 @@ impl AdvancedAi {
         // counts on (see `siege_train::siege_needs_the_unit`); live Emperor
         // game 219's Knight 49 marched off after a civilian the turn its
         // train closed on the Maori capital.
+        let reach = g.units[&uid].moves_left.floor() as i32;
+        let reachable_rival_major_settler = decline_settlers
+            && reach >= 2
+            && g.units.values().any(|other| {
+                other.owner != pid
+                    && other.kind == "settler"
+                    && g.is_at_war(pid, other.owner)
+                    && (2..=reach).contains(&g.wdist(unit.pos, other.pos))
+                    && !self.base.minor
+                    && !g.players[other.owner].is_minor
+                    && !g.players[other.owner].is_barbarian
+                    && *practical_site_cache
+                        .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid))
+            });
+        let pursue_decline = decline_settlers && !reachable_rival_major_settler;
         if self.base.barbarian_settler_capture
             && !holding_threatened_city
             && !(self.invest_keeps_its_cavalry && self.siege_needs_the_unit(g, pid, uid))
             && self
                 .base
-                .pursue_capturable_civilian(g, pid, uid, decline_settlers)
+                .pursue_capturable_civilian(g, pid, uid, pursue_decline)
         {
             self.ordering(OrderStep::CivilianCapture);
             return true;
@@ -1978,10 +2017,15 @@ impl AdvancedAi {
             if pos == unit.pos || !self.base.is_enemy_tile(g, pos, &enemies) {
                 continue;
             }
-            let unusable_settler = g
-                .unit_ids_at(pos)
-                .iter()
-                .any(|oid| g.units[oid].kind == "settler" && decline_settlers);
+            let unusable_settler = g.unit_ids_at(pos).iter().any(|oid| {
+                let other = &g.units[oid];
+                let wants_major = !self.base.minor
+                    && !g.players[other.owner].is_minor
+                    && !g.players[other.owner].is_barbarian
+                    && *practical_site_cache
+                        .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid));
+                other.kind == "settler" && decline_settlers && !wants_major
+            });
             if unusable_settler && g.city_at(pos).is_none() {
                 continue;
             }

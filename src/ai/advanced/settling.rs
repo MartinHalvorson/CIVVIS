@@ -246,14 +246,75 @@ pub(super) struct BoardWonderProximity {
 
 const BOARD_SETTLING_CACHE_CAP: usize = 24;
 
+#[inline]
+fn settling_board_cache_audit() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("CIVVIS_SETTLING_BOARD_CACHE_AUDIT")
+            .ok()
+            .is_some_and(|v| !v.is_empty() && v != "0")
+    })
+}
+
+/// Compact per-tile signatures covering every `Tile` field read by
+/// `BoardSettlingCache`:
+/// - `geo`: terrain, hills, feature, river edges, and unknown-tile assumptions
+///   (controls `settleable_base`, `wonder_proximity`, `river_neighbor_mask`).
+/// - `walk`: district, wonder, and (only when district/wonder or impassable)
+///   pillaged/improvement (controls `walk_step_tables` and `walk_floods`).
+#[inline]
+fn tile_settling_sigs(tile: &crate::world::Tile, rules: &crate::rules::Rules) -> (u64, u64) {
+    let tid = u64::from(tile.terrain.id());
+    let fid = tile.feature.map_or(0xFFFFu64, |f| u64::from(f.id()));
+    let mut rbits = 0u64;
+    for (i, &edge) in tile.river_edges.iter().enumerate() {
+        if edge {
+            rbits |= 1u64 << i;
+        }
+    }
+    let flags = u64::from(tile.hills)
+        | (u64::from(tile.assumed_traversable) << 1)
+        | (u64::from(tile.assumed_navigable) << 2)
+        | (rbits << 3);
+    let geo = tid | (fid << 20) | (flags << 40);
+
+    let passable_surface = rules
+        .terrains
+        .get_interned(tile.terrain)
+        .is_some_and(|t| t.passable && !t.unknown)
+        && tile.feature.is_none_or(|f| {
+            rules
+                .features
+                .get_interned(f)
+                .is_none_or(|spec| !spec.impassable)
+        });
+    let did = tile.district.map_or(0xFFFFu64, |d| u64::from(d.id()));
+    let wid = tile.wonder.map_or(0xFFFFu64, |w| u64::from(w.id()));
+    let (imp_id, pil) = if !passable_surface {
+        (
+            tile.improvement.map_or(0xFFFFu64, |i| u64::from(i.id())),
+            u64::from(tile.pillaged),
+        )
+    } else if tile.district.is_some() {
+        (0xFFFFu64, u64::from(tile.pillaged))
+    } else {
+        (0xFFFFu64, 0)
+    };
+    let walk = did | (wid << 16) | (imp_id << 32) | (pil << 48);
+    (geo, walk)
+}
+
 struct BoardSettlingCache {
     rules_ptr: usize,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
     grid: crate::world::TileGridWeak,
+    state_id: u64,
     width: i32,
     height: i32,
     topology: crate::world::Topology,
     has_sphere: bool,
+    tile_sigs: Vec<(u64, u64)>,
+    tile_coords: Option<Arc<[(i16, i16)]>>,
     settleable_base: Option<Arc<TileBits>>,
     wonder_proximity: Option<Arc<BoardWonderProximity>>,
     river_neighbor_mask: Option<Arc<[u8]>>,
@@ -273,14 +334,83 @@ impl BoardSettlingCache {
             && self.has_sphere == g.map.sphere().is_some()
     }
 
+    #[inline]
+    fn same_rules_and_shape(&self, g: &Game) -> bool {
+        self.rules_ptr == Arc::as_ptr(&g.rules) as usize
+            && self.rules_weak.strong_count() > 0
+            && self.state_id != 0
+            && self.grid.same_shape(&g.map.tiles)
+            && self.width == g.map.width
+            && self.height == g.map.height
+            && self.topology == g.map.topology
+            && self.has_sphere == g.map.sphere().is_some()
+            && self.tile_sigs.len() == g.map.tiles.values().as_slice().len()
+    }
+
+    fn build_tile_sigs(g: &Game) -> Vec<(u64, u64)> {
+        g.map
+            .tiles
+            .values()
+            .as_slice()
+            .iter()
+            .map(|t| tile_settling_sigs(t, &g.rules))
+            .collect()
+    }
+
+    fn try_reconcile_delta(&mut self, g: &Game) -> bool {
+        let cur_state_id = g.map.tiles.state_id();
+        if cur_state_id == 0 || !self.same_rules_and_shape(g) {
+            return false;
+        }
+        let Some(writes) = g.map.tiles.single_writes_since_state(self.state_id) else {
+            return false;
+        };
+        if writes.len() > 64 {
+            return false;
+        }
+        let tiles = g.map.tiles.values().as_slice();
+        let mut geo_changed = false;
+        let mut walk_changed = false;
+        for &(_, _, pos_opt) in writes {
+            let Some(idx) = pos_opt.and_then(|p| g.map.tiles.index_of(p)) else {
+                return false;
+            };
+            let (new_geo, new_walk) = tile_settling_sigs(&tiles[idx], &g.rules);
+            let (old_geo, old_walk) = self.tile_sigs[idx];
+            if new_geo != old_geo {
+                geo_changed = true;
+                walk_changed = true;
+                self.tile_sigs[idx] = (new_geo, new_walk);
+            } else if new_walk != old_walk {
+                walk_changed = true;
+                self.tile_sigs[idx] = (new_geo, new_walk);
+            }
+        }
+        self.grid = g.map.tiles.weak_token();
+        self.state_id = cur_state_id;
+        if geo_changed {
+            self.settleable_base = None;
+            self.wonder_proximity = None;
+            self.river_neighbor_mask = None;
+        }
+        if walk_changed {
+            self.walk_step_tables.clear();
+            self.walk_floods.clear();
+        }
+        true
+    }
+
     fn reset(&mut self, g: &Game) {
         self.rules_ptr = Arc::as_ptr(&g.rules) as usize;
         self.rules_weak = Arc::downgrade(&g.rules);
         self.grid = g.map.tiles.weak_token();
+        self.state_id = g.map.tiles.state_id();
         self.width = g.map.width;
         self.height = g.map.height;
         self.topology = g.map.topology;
         self.has_sphere = g.map.sphere().is_some();
+        self.tile_sigs = Self::build_tile_sigs(g);
+        self.tile_coords = None;
         self.settleable_base = None;
         self.wonder_proximity = None;
         self.river_neighbor_mask = None;
@@ -293,16 +423,39 @@ impl BoardSettlingCache {
             rules_ptr: Arc::as_ptr(&g.rules) as usize,
             rules_weak: Arc::downgrade(&g.rules),
             grid: g.map.tiles.weak_token(),
+            state_id: g.map.tiles.state_id(),
             width: g.map.width,
             height: g.map.height,
             topology: g.map.topology,
             has_sphere: g.map.sphere().is_some(),
+            tile_sigs: Self::build_tile_sigs(g),
+            tile_coords: None,
             settleable_base: None,
             wonder_proximity: None,
             river_neighbor_mask: None,
             walk_step_tables: Vec::new(),
             walk_floods: Vec::new(),
         }
+    }
+
+    fn coords(&mut self, g: &Game) -> Option<Arc<[(i16, i16)]>> {
+        if let Some(c) = self.tile_coords.as_ref() {
+            return Some(Arc::clone(c));
+        }
+        let tiles = g.map.tiles.values().as_slice();
+        let mut coords = Vec::with_capacity(tiles.len());
+        for t in tiles {
+            let Ok(q) = i16::try_from(t.pos.0) else {
+                return None;
+            };
+            let Ok(r) = i16::try_from(t.pos.1) else {
+                return None;
+            };
+            coords.push((q, r));
+        }
+        let arc: Arc<[(i16, i16)]> = Arc::from(coords);
+        self.tile_coords = Some(Arc::clone(&arc));
+        Some(arc)
     }
 
     fn with_board<R>(g: &Game, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -312,11 +465,30 @@ impl BoardSettlingCache {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
                 }
+            } else if let Some(pos) = slots
+                .iter_mut()
+                .position(|cached| cached.try_reconcile_delta(g))
+            {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
             } else if slots.len() < BOARD_SETTLING_CACHE_CAP {
                 slots.insert(0, Self::new(g));
             } else {
                 slots.rotate_right(1);
                 slots[0].reset(g);
+            }
+            if settling_board_cache_audit() {
+                let tiles = g.map.tiles.values().as_slice();
+                assert_eq!(slots[0].tile_sigs.len(), tiles.len());
+                for (idx, t) in tiles.iter().enumerate() {
+                    let expected = tile_settling_sigs(t, &g.rules);
+                    assert_eq!(
+                        slots[0].tile_sigs[idx], expected,
+                        "CIVVIS_SETTLING_BOARD_CACHE_AUDIT stale sig at tile {idx} on turn {}",
+                        g.turn
+                    );
+                }
             }
             f(&mut slots[0])
         })
@@ -2413,8 +2585,14 @@ impl AdvancedAi {
                 let n = tiles.len();
                 let tables = g.movement_tables();
                 let flat_dist = super::settlement_value::FlatDist::of(&g.map);
-                let (river_mask, step_table_opt): (Arc<[u8]>, Option<Arc<[u8]>>) =
+                let adj = g.map.cached_neighbor_indices();
+                let (river_mask, step_table_opt, coords_opt) =
                     BoardSettlingCache::with_board(g, |entry| {
+                        let coords_opt = if unbounded_radius {
+                            None
+                        } else {
+                            entry.coords(g)
+                        };
                         let river_mask = if let Some(m) = entry.river_neighbor_mask.as_ref() {
                             Arc::clone(m)
                         } else {
@@ -2424,9 +2602,15 @@ impl AdvancedAi {
                                     continue;
                                 }
                                 let mut mask = 0u8;
-                                for (slot_k, &next_idx) in
-                                    g.map.neighbor_indices(idx).as_slice().iter().enumerate()
-                                {
+                                let fallback_nbs;
+                                let nb_slice = match adj {
+                                    Some(a) => a[idx].as_slice(),
+                                    None => {
+                                        fallback_nbs = g.map.neighbor_indices(idx);
+                                        fallback_nbs.as_slice()
+                                    }
+                                };
+                                for (slot_k, &next_idx) in nb_slice.iter().enumerate() {
                                     if slot_k >= 8 {
                                         break;
                                     }
@@ -2449,7 +2633,7 @@ impl AdvancedAi {
                             (*c == class && *cs == city_stamp).then(|| Arc::clone(tbl))
                         });
                         if let Some(tbl) = existing {
-                            return (river_mask, Some(tbl));
+                            return (river_mask, Some(tbl), coords_opt);
                         }
                         let built: Option<Arc<[u8]>> =
                             WalkMoveTable::with_rules(&g.rules, |move_table| {
@@ -2492,11 +2676,12 @@ impl AdvancedAi {
                                 .walk_step_tables
                                 .push((class, city_stamp, Arc::clone(tbl)));
                         }
-                        (river_mask, built)
+                        (river_mask, built, coords_opt)
                     });
                 let result: Option<Arc<[u16]>> = step_table_opt.and_then(|step_table| {
                     let step_slice = step_table.as_ref();
                     let river_slice = river_mask.as_ref();
+                    let coords_slice = coords_opt.as_deref();
                     DIAL_FLOOD_SCRATCH.with(|scell| {
                         let mut scratch = scell.borrow_mut();
                         if scratch.dist.len() != n {
@@ -2532,8 +2717,15 @@ impl AdvancedAi {
                                     continue;
                                 }
                                 let cur_river = river_slice[cur_idx];
-                                let nbs = g.map.neighbor_indices(cur_idx);
-                                for (slot_k, &next_idx) in nbs.as_slice().iter().enumerate() {
+                                let fallback_nbs;
+                                let nb_slice = match adj {
+                                    Some(a) => a[cur_idx].as_slice(),
+                                    None => {
+                                        fallback_nbs = g.map.neighbor_indices(cur_idx);
+                                        fallback_nbs.as_slice()
+                                    }
+                                };
+                                for (slot_k, &next_idx) in nb_slice.iter().enumerate() {
                                     let next_idx_u = next_idx as usize;
                                     let known = scratch.dist[next_idx_u];
                                     if known <= cur_d {
@@ -2547,8 +2739,14 @@ impl AdvancedAi {
                                         if scratch.rejected[next_idx_u] == gen {
                                             continue;
                                         }
-                                        if flat_dist.dist(g, start, tiles[next_idx_u].pos) > radius
-                                        {
+                                        let next_pos = match coords_slice {
+                                            Some(c) => {
+                                                let (q, r) = c[next_idx_u];
+                                                (i32::from(q), i32::from(r))
+                                            }
+                                            None => tiles[next_idx_u].pos,
+                                        };
+                                        if flat_dist.dist(g, start, next_pos) > radius {
                                             scratch.rejected[next_idx_u] = gen;
                                             continue;
                                         }

@@ -424,6 +424,7 @@ mod barbarians;
 /// See `ai/builders.rs`.
 mod builders;
 mod campus_buildings;
+mod campus_sites;
 mod capital_keeps_its_governor;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
@@ -5108,7 +5109,7 @@ impl BasicAi {
         )
     }
 
-    fn incoming_damage_from(
+    pub(crate) fn incoming_damage_from(
         g: &Game,
         pid: usize,
         uid: u32,
@@ -5150,8 +5151,16 @@ impl BasicAi {
                     } else {
                         g.unit_strength(enemy, false)
                     } + Self::class_matchup_strength(g, enemy_id, uid);
+                    let river_defense = if !spec.has_ranged_attack()
+                        && g.wdist(enemy.pos, position) == 1
+                        && g.map.has_river_edge(enemy.pos, position)
+                    {
+                        5.0
+                    } else {
+                        0.0
+                    };
                     let defender_strength =
-                        *defense + Self::class_matchup_strength(g, uid, enemy_id);
+                        *defense + river_defense + Self::class_matchup_strength(g, uid, enemy_id);
                     (30.0
                         * ((effective_strength(attack, enemy.hp) - defender_strength) / 25.0).exp())
                     .clamp(1.0, 100.0)
@@ -8747,16 +8756,19 @@ impl BasicAi {
         if !unlocked {
             return None;
         }
-        let best = g
-            .district_sites(cid, Name::new(dname.as_str()))
-            .into_iter()
-            .max_by(|a, b| {
-                g.district_site_yields(dname, *a)
-                    .total()
-                    .partial_cmp(&g.district_site_yields(dname, *b).total())
-                    .unwrap()
-                    .then(a.cmp(b))
-            })?;
+        let sites = g.district_sites(cid, Name::new(dname.as_str()));
+        let best = sites.iter().copied().max_by(|a, b| {
+            g.district_site_yields(dname, *a)
+                .total()
+                .partial_cmp(&g.district_site_yields(dname, *b).total())
+                .unwrap()
+                .then(a.cmp(b))
+        })?;
+        let best = if family == "campus" {
+            Self::sheltered_campus_site(g, pid, cid, dname, best, Some(&sites))
+        } else {
+            best
+        };
         let item = Item::District {
             district: dname,
             pos: best,

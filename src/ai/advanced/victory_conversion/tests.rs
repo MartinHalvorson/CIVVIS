@@ -811,6 +811,39 @@ fn capture_hold_uses_time_to_revolt_and_prioritizes_victor_and_repairs() {
 }
 
 #[test]
+fn capture_hold_stabilizes_occupied_cities_for_non_domination_lanes() {
+    let (mut g, mut ai, _, enemy) = board(VictoryTarget::Science);
+    g.cities.get_mut(&enemy).unwrap().owner = 0;
+    g.cities.get_mut(&enemy).unwrap().occupied_from = Some(1);
+    g.cities.get_mut(&enemy).unwrap().loyalty = 55.0;
+    g.cities.get_mut(&enemy).unwrap().hp = 120;
+    Arc::make_mut(&mut g.observed_city_loyalty_per_turn).insert(enemy, -18.0);
+    ai.enable_capture_hold_chain();
+    assert!(
+        ai.conversion_hold_governor_bonus(&g, 0, enemy, "victor") > 800.0,
+        "Science seat should send Victor to stabilize a loyalty-bleeding occupied city"
+    );
+    let repair = Item::Repair {
+        repair: crate::name!("monument"),
+        pos: g.cities[&enemy].pos,
+    };
+    assert!(
+        ai.conversion_production_adjustment(
+            &g,
+            0,
+            enemy,
+            &repair,
+            &plan(&g, enemy, GrandStrategy::Science),
+            ProductionQuote {
+                turns: 3.0,
+                raw: 1000.0
+            }
+        ) > 0.0,
+        "Science seat should prioritize repairing occupied cities"
+    );
+}
+
+#[test]
 fn all_genes_respect_recovery_and_other_victory_targets() {
     let (g, mut ai, home, enemy) = board(VictoryTarget::Science);
     for tag in TAGS {

@@ -10,9 +10,32 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
-use std::sync::OnceLock;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use super::*;
+
+static NEXT_ZOC_TABLES_ID: AtomicU64 = AtomicU64::new(1);
+
+struct ZocDistrictBoardSlot {
+    tables_id: u64,
+    slot_ptr: usize,
+    tile_len: usize,
+    tiles_state_id: u64,
+    bloom: u64,
+    indices: Vec<usize>,
+}
+
+thread_local! {
+    /// 3-instruction last-hit fast path: `(tiles_state_id, tables_id, bloom)`.
+    /// Both `tiles_state_id` (`next_tile_state_nonce`) and `tables_id`
+    /// (`NEXT_ZOC_TABLES_ID`) are process-wide monotonic non-zero u64s, so a
+    /// match is ABA-free without touching `RefCell` or `Arc`/`Weak` atomics.
+    static ZOC_BLOOM_LAST: Cell<(u64, u64, u64)> = const { Cell::new((0, 0, 0)) };
+    static ZOC_DISTRICT_BOARD_CACHE: RefCell<[Option<ZocDistrictBoardSlot>; 8]> =
+        const { RefCell::new([const { None }; 8]) };
+}
 
 const ZOC_U_SEA: u8 = 1;
 const ZOC_U_RELIGIOUS: u8 = 2;
@@ -22,6 +45,7 @@ const ZOC_U_PASSENGER: u8 = 16;
 const ZOC_U_ESCORT_MOBILITY: u8 = 32;
 
 pub(crate) struct ZocTables {
+    id: u64,
     terrain_water: Vec<bool>,
     unit_flags: Vec<u8>,
     district_zoc: Vec<bool>,
@@ -120,6 +144,7 @@ impl ZocTables {
             }
         }
         Self {
+            id: NEXT_ZOC_TABLES_ID.fetch_add(1, Ordering::Relaxed),
             terrain_water,
             unit_flags,
             district_zoc,
@@ -585,6 +610,132 @@ impl Game {
         self.in_enemy_zoc_at_with(mover, index, zoc_tables(&self.rules), ZocNames::get())
     }
 
+    /// 64-bit bloom mask over `tile_idx & 63` of every tile on this board whose
+    /// `tile.district` grants zone of control (`tables.district_zoc`). Returns
+    /// `0` when no such district exists anywhere on the map, letting
+    /// `in_enemy_zoc_at_with` skip loading 160-byte neighbor tiles for
+    /// non-matching indices.
+    #[inline(always)]
+    fn zoc_district_bloom(&self, tables: &ZocTables) -> u64 {
+        let cur_state_id = self.map.tiles.state_id();
+        if cur_state_id == 0 {
+            return u64::MAX;
+        }
+        let (last_state, last_tables, last_bloom) = ZOC_BLOOM_LAST.get();
+        if last_state == cur_state_id && last_tables == tables.id {
+            return last_bloom;
+        }
+        self.zoc_district_bloom_slow(cur_state_id, tables)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn zoc_district_bloom_slow(&self, cur_state_id: u64, tables: &ZocTables) -> u64 {
+        let tables_id = tables.id;
+        let slot_ptr = Arc::as_ptr(self.map.tiles.slot_arc()) as usize;
+        let tiles = self.map.tiles.values().as_slice();
+        let tile_len = tiles.len();
+        let bloom = ZOC_DISTRICT_BOARD_CACHE.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|s| {
+                    s.tables_id == tables_id && s.slot_ptr == slot_ptr && s.tile_len == tile_len
+                })
+            }) {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                let slot = slots[0].as_mut().unwrap();
+                if slot.tiles_state_id == cur_state_id {
+                    return slot.bloom;
+                }
+                if let Some(written) = self
+                    .map
+                    .tiles
+                    .single_writes_since_state(slot.tiles_state_id)
+                {
+                    if written.len() <= 32 {
+                        let mut changed = false;
+                        for &(_, _, pos_opt) in written {
+                            let Some(wi) = pos_opt.and_then(|p| self.map.tiles.index_of(p)) else {
+                                continue;
+                            };
+                            let has_zoc = tiles[wi].district.is_some_and(|d| {
+                                tables
+                                    .district_zoc
+                                    .get(d.id() as usize)
+                                    .copied()
+                                    .unwrap_or(false)
+                            });
+                            if has_zoc {
+                                if !slot.indices.contains(&wi) {
+                                    slot.indices.push(wi);
+                                    slot.bloom |= 1u64 << (wi & 63);
+                                }
+                            } else if let Some(at) = slot.indices.iter().position(|&idx| idx == wi)
+                            {
+                                slot.indices.swap_remove(at);
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            let mut bloom = 0u64;
+                            for &idx in &slot.indices {
+                                bloom |= 1u64 << (idx & 63);
+                            }
+                            slot.bloom = bloom;
+                        }
+                        slot.tiles_state_id = cur_state_id;
+                        return slot.bloom;
+                    }
+                }
+                slot.indices.clear();
+                let mut bloom = 0u64;
+                for (i, t) in tiles.iter().enumerate() {
+                    if t.district.is_some_and(|d| {
+                        tables
+                            .district_zoc
+                            .get(d.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    }) {
+                        slot.indices.push(i);
+                        bloom |= 1u64 << (i & 63);
+                    }
+                }
+                slot.bloom = bloom;
+                slot.tiles_state_id = cur_state_id;
+                return bloom;
+            }
+            let mut indices = Vec::new();
+            let mut bloom = 0u64;
+            for (i, t) in tiles.iter().enumerate() {
+                if t.district.is_some_and(|d| {
+                    tables
+                        .district_zoc
+                        .get(d.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                }) {
+                    indices.push(i);
+                    bloom |= 1u64 << (i & 63);
+                }
+            }
+            slots.rotate_right(1);
+            slots[0] = Some(ZocDistrictBoardSlot {
+                tables_id,
+                slot_ptr,
+                tile_len,
+                tiles_state_id: cur_state_id,
+                bloom,
+                indices,
+            });
+            bloom
+        });
+        ZOC_BLOOM_LAST.set((cur_state_id, tables_id, bloom));
+        bloom
+    }
+
     fn in_enemy_zoc_at_with(
         &self,
         mover: ZocMover<'_>,
@@ -598,10 +749,22 @@ impl Game {
         let tiles = self.map.tiles.values().as_slice();
         let gdr = names.giant_death_robot;
         let city_slots = self.city_by_pos.slots().as_slice();
+        let zoc_dist_bloom = if mover.enemy_has_cities {
+            self.zoc_district_bloom(tables)
+        } else {
+            0
+        };
         let mut target_water: Option<bool> = None;
-        let neighbors = self.map.neighbor_indices(index);
+        let fallback_nbrs;
+        let neighbors = match self.map.cached_neighbor_indices() {
+            Some(adj) => adj[index].as_slice(),
+            None => {
+                fallback_nbrs = self.map.neighbor_indices(index);
+                fallback_nbrs.as_slice()
+            }
+        };
         if let Some(religion) = mover.religion {
-            for &n in neighbors.as_slice() {
+            for &n in neighbors {
                 let n = n as usize;
                 let occupants = self.occ.get_index(n);
                 if !occupants.is_empty() {
@@ -665,7 +828,7 @@ impl Game {
                         }) {
                             return true;
                         }
-                    } else {
+                    } else if (zoc_dist_bloom & (1u64 << (n & 63))) != 0 {
                         let tile = &tiles[n];
                         if let Some(district) = tile.district {
                             if tables
@@ -682,7 +845,7 @@ impl Game {
                 }
             }
         } else {
-            for &n in neighbors.as_slice() {
+            for &n in neighbors {
                 let n = n as usize;
                 let occupants = self.occ.get_index(n);
                 if !occupants.is_empty() {
@@ -743,7 +906,7 @@ impl Game {
                         }) {
                             return true;
                         }
-                    } else {
+                    } else if (zoc_dist_bloom & (1u64 << (n & 63))) != 0 {
                         let tile = &tiles[n];
                         if let Some(district) = tile.district {
                             if tables

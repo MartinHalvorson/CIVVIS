@@ -603,3 +603,55 @@ fn a_whole_turn_leaves_the_called_shooters_at_the_capital() {
     assert_eq!(a_turn(true), a_turn(true));
     assert_eq!(a_turn(false), a_turn(false));
 }
+
+fn exposed_second_city() -> (Game, Pos, Pos, u32, u32) {
+    let (mut g, home) = watch_board();
+    let town = east(home, &g, 5);
+    g.found_city_for(0, town, None);
+    war(&mut g, 0, 1);
+    // The capital sees a party on one side, another soldier is pressing
+    // our town from just outside the ordinary watch radius.
+    spawn_west(&mut g, "warrior", 1, home, 4);
+    spawn_east(&mut g, "warrior", 1, home, 7);
+    let guard = spawn(&mut g, "archer", 0, home);
+    let spare = spawn_east(&mut g, "archer", 0, home, 3);
+    (g, home, town, guard, spare)
+}
+
+#[test]
+fn only_the_spare_goes_to_the_city_under_attack() {
+    let (mut g, home, town, guard, spare) = exposed_second_city();
+    let mut ai = gene_on();
+    let called = ai.plan_shooters_man_the_capital(&mut g, 0);
+    assert_eq!(called, [guard, spare].into_iter().collect());
+    assert_eq!(g.units[&guard].pos, home);
+    assert_eq!(g.units[&spare].pos, town);
+}
+
+#[test]
+fn an_exposed_capital_keeps_the_whole_watch() {
+    let (g, home, _, guard, spare) = exposed_second_city();
+    let ai = gene_on();
+    let post = |g: &Game| {
+        let reading = ai.shooters_man_reading(g, 0).unwrap();
+        let units = ai.shooters_man_called(g, 0, &reading);
+        ai.man_relief_post(g, 0, &reading, &units)
+    };
+    assert_eq!(post(&g).unwrap().0, spare);
+    let mut alone = g.clone();
+    alone.remove_unit(guard);
+    assert_eq!(post(&alone), None);
+    let mut close = g.clone();
+    spawn_west(&mut close, "warrior", 1, home, 3);
+    assert_eq!(post(&close), None);
+    let mut siege = g.clone();
+    spawn_west(&mut siege, "catapult", 1, home, 5);
+    assert_eq!(post(&siege), None);
+    let mut damaged = g.clone();
+    damaged
+        .cities
+        .get_mut(&g.city_at(home).unwrap())
+        .unwrap()
+        .hp -= 1;
+    assert_eq!(post(&damaged), None);
+}

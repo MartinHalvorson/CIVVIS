@@ -17,6 +17,16 @@ use std::sync::OnceLock;
 /// The melee units a city that revolts over its Loyalty stands up at once.
 const FREE_CITY_DEFENDERS: usize = 2;
 
+#[inline]
+fn speculative_loyalty_audit_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("CIVVIS_SPECULATIVE_LOYALTY_AUDIT")
+            .ok()
+            .is_some_and(|v| !v.is_empty() && v != "0")
+    })
+}
+
 struct LoyaltyNames {
     governor_loyalty: Name,
     no_governor_loyalty: Name,
@@ -448,7 +458,7 @@ impl Game {
                 }
             });
         }
-        let preslav = (!player.is_minor || !player.alliances.is_empty())
+        let preslav = self.player_can_have_cs_bonus(pid)
             && self.grants_city_state_unique_bonus(pid, "Preslav");
         let congress_delta = if !self.active_congress_effects.is_empty() {
             let pid_str = pid.to_string();
@@ -1269,6 +1279,23 @@ impl Game {
             }
         };
         if let Some(exact) = self.speculative_settlement_loyalty_clone_free(pid, site, ctx_ref) {
+            if speculative_loyalty_audit_enabled() {
+                let mut forecast = self.speculative_clone();
+                let cid = forecast.found_city_for_loyalty_forecast(pid, site);
+                let _memo = forecast.query_memo();
+                let fresh = forecast
+                    .settlement_loyalty_per_turn_with_ctx(&forecast.cities[&cid], Some(ctx_ref));
+                assert_eq!(
+                    exact.to_bits(),
+                    fresh.to_bits(),
+                    "CIVVIS_SPECULATIVE_LOYALTY_AUDIT mismatch on turn {} pid {} site {:?}: fast={} fresh={}",
+                    self.turn,
+                    pid,
+                    site,
+                    exact,
+                    fresh,
+                );
+            }
             return exact;
         }
         let mut forecast = self.speculative_clone();
@@ -1283,18 +1310,21 @@ impl Game {
         site: Pos,
         ctx: &LoyaltyEmpireCtx,
     ) -> Option<f64> {
+        let next_id = self.next_id;
         if ctx.trace_policy_reads
             || self.is_arena()
-            || !self.observed_city_loyalty_per_turn.is_empty()
-            || !self.observed_city_yield_adjustments.is_empty()
+            || (!self.observed_city_loyalty_per_turn.is_empty()
+                && self.observed_city_loyalty_per_turn.contains_key(&next_id))
+            || (!self.observed_city_yield_adjustments.is_empty()
+                && self.observed_city_yield_adjustments.contains_key(&next_id))
             || !self.observed_tile_yield_adjustments.is_empty()
-            || !self.observed_incoming_route_deltas.is_empty()
+            || (!self.observed_incoming_route_deltas.is_empty()
+                && self.observed_incoming_route_deltas.contains_key(&next_id))
             || (!self.game_modes.is_empty() && self.game_mode("monopolies"))
         {
             return None;
         }
         let player = &self.players[pid];
-        let next_id = self.next_id;
         if !player.governor_roster.is_empty() && self.city_governor_active(pid, next_id) {
             return None;
         }
