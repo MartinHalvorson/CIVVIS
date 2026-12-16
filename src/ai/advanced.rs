@@ -13636,9 +13636,6 @@ mod culture_unique_first;
 /// `diplo-match-point-beelines-the-points`; see
 /// `advanced/diplo_match_point_research.rs`.
 mod diplo_match_point_research;
-/// `statue-civic-before-the-match-point`; see
-/// `advanced/statue_civic_before_the_match_point.rs`.
-mod statue_civic_before_the_match_point;
 /// `diplo-seat-wonder-claim`; see `advanced/diplo_wonder_claim.rs`.
 mod diplo_wonder_claim;
 /// `diplo-wonder-leans-on-production`: see
@@ -13647,6 +13644,9 @@ mod diplo_wonder_leans_on_production;
 /// `diplo-wonder-takes-skyscrapers`: see
 /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
 mod diplo_wonder_takes_skyscrapers;
+/// `statue-civic-before-the-match-point`; see
+/// `advanced/statue_civic_before_the_match_point.rs`.
+mod statue_civic_before_the_match_point;
 
 #[cfg(test)]
 mod artifact_activation_tests;
