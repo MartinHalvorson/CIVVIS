@@ -217,3 +217,36 @@ fn a_campus_head_is_never_displaced() {
     ai.claim_science_road_builds(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[0]].queue.first(), Some(&library));
 }
+
+#[test]
+fn worked_hills_start_the_mines_before_the_last_builder_is_out() {
+    let (mut g, site) = mine_board(1, 1);
+    let city = g.map.get(site).unwrap().owner_city.unwrap();
+    let ai = science_ai(true);
+    let price = |board: &Game| ai.science_road_builder_premium(board, site, "mine");
+    assert_eq!(price(&g), 0.0);
+    Arc::make_mut(&mut g.observed_city_worked_tiles).insert(city, vec![site]);
+    assert_eq!(price(&g), 8.0);
+    g.players[0].techs.remove(&name!("currency"));
+    g.players[0].research = None;
+    assert!(!ai.science_road_tech_near(&g, 0, "apprenticeship"));
+    assert_eq!(price(&g), 8.0);
+    assert_eq!(ai.science_road_builder_premium(&g, site, "farm"), 0.0);
+    assert_eq!(
+        science_ai(false).science_road_builder_premium(&g, site, "mine"),
+        0.0
+    );
+    g.map.tiles.get_mut(&site).unwrap().resource = Some(name!("iron"));
+    assert_eq!(price(&g), 0.0);
+    g.map.tiles.get_mut(&site).unwrap().resource = None;
+    g.players[0].boosted_techs.insert(name!("apprenticeship"));
+    assert_eq!(price(&g), 0.0);
+
+    let (mut ready, site) = mine_board(1, 3);
+    let city = ready.map.get(site).unwrap().owner_city.unwrap();
+    Arc::make_mut(&mut ready.observed_city_worked_tiles).insert(city, vec![site]);
+    assert_eq!(
+        ai.science_road_builder_premium(&ready, site, "mine"),
+        SCIENCE_ROAD_IMPROVEMENT_PREMIUM
+    );
+}

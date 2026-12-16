@@ -275,20 +275,46 @@ impl AdvancedAi {
             }
             max_short
         });
-        let Some(short) = short else {
-            return 0.0;
-        };
-        let charges: i64 = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && unit.kind == "builder")
-            .map(|unit| i64::from(unit.charges.max(0)))
-            .sum();
-        if charges >= short {
-            SCIENCE_ROAD_IMPROVEMENT_PREMIUM
-        } else {
-            0.0
+        if let Some(short) = short {
+            let charges: i64 = g
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid && unit.kind == "builder")
+                .map(|unit| i64::from(unit.charges.max(0)))
+                .sum();
+            if charges >= short {
+                return SCIENCE_ROAD_IMPROVEMENT_PREMIUM;
+            }
         }
+
+        // Greece finished its third Mine the turn Apprenticeship completed.
+        // Start earlier on an observed worked hill. Its production pays at
+        // once even when this Builder alone cannot finish the set. Price it
+        // below a luxury (14) and never stack it on a resource or a full bid.
+        if improvement == "mine"
+            && tile.hills
+            && tile.resource.is_none()
+            && tile.improvement.is_none()
+            && tile
+                .owner_city
+                .and_then(|cid| g.observed_city_worked_tiles.get(&cid))
+                .is_some_and(|worked| worked.contains(&pos))
+            && !g.players[pid]
+                .techs
+                .contains(&crate::name!("apprenticeship"))
+            && !Self::boost_in_hand(g, pid, "apprenticeship", true)
+            && g.rules
+                .techs
+                .get("apprenticeship")
+                .and_then(|tech| tech.boost.as_ref())
+                .is_some_and(|boost| {
+                    let (have, need) = g.boost_progress(pid, boost);
+                    have < need
+                })
+        {
+            return 8.0;
+        }
+        0.0
     }
 
     /// A queue head part 2 never displaces: what the Theater claim would keep,
