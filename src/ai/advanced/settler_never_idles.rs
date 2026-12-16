@@ -64,6 +64,7 @@
 //! Off, every touched path is byte-identical to before.
 
 use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
+use super::settler_fallback_takes_seen_ground::Ground;
 use super::settling::SettlerDecisionCache;
 use super::{
     AdvancedAi, SettlerWalkCosts, SiteForecast, VictoryTarget, EARLY_SETTLER_HOME_RADIUS,
@@ -492,19 +493,34 @@ impl AdvancedAi {
             return Some(site);
         }
         if self.exhaustion_prefers_seen_ground(g, pid) {
-            if let Some(site) =
-                self.exhaustion_legal_site_with_cache(g, pid, uid, radius, avoided, true, cache)
-            {
+            if let Some(site) = self.exhaustion_legal_site_with_cache(
+                g,
+                pid,
+                uid,
+                radius,
+                avoided,
+                Ground::Seen,
+                cache,
+            ) {
                 self.journal_fog_passed_over(g, pid, uid, site, None, &fog);
                 return Some(site);
             }
             if let Some((site, _)) =
                 self.exhaustion_ranked_site_with_cache(g, pid, uid, &mut fog, cache)
             {
-                return Some(site);
+                return Some(self.reconsider_ocean_site(g, pid, uid, site, avoided, cache));
             }
         }
-        self.exhaustion_legal_site_with_cache(g, pid, uid, radius, avoided, false, cache)
+        let site = self.exhaustion_legal_site_with_cache(
+            g,
+            pid,
+            uid,
+            radius,
+            avoided,
+            Ground::Any,
+            cache,
+        )?;
+        Some(self.reconsider_ocean_site(g, pid, uid, site, avoided, cache))
     }
 
     /// Tier 2 of [`Self::settler_exhaustion_target`]: the first reachable
@@ -577,7 +593,7 @@ impl AdvancedAi {
             uid,
             radius,
             avoided,
-            seen_only,
+            if seen_only { Ground::Seen } else { Ground::Any },
             &mut SettlerDecisionCache::default(),
         )
     }
@@ -590,7 +606,7 @@ impl AdvancedAi {
         uid: u32,
         radius: i32,
         avoided: Option<Pos>,
-        seen_only: bool,
+        ground: Ground,
         cache: &mut SettlerDecisionCache,
     ) -> Option<Pos> {
         let from = g.units[&uid].pos;
@@ -692,7 +708,7 @@ impl AdvancedAi {
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     // `settler-keeps-its-named-site`: not beside a sibling's site.
                     && !self.named_site_spaced_out(g, pid, uid, *pos)
-                    && !(seen_only && Self::plot_is_unseen(g, *pos))
+                    && ground.accepts(g, *pos)
             })
             .collect();
         if candidates.is_empty() {

@@ -1691,6 +1691,19 @@ impl AdvancedAi {
     ) -> bool {
         let current = g.units[&uid].pos;
         let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        self.settler_step_with_reach(g, pid, uid, target, reach)
+    }
+
+    /// The early founding walk can already have projected the same reach.
+    pub(super) fn settler_step_with_reach(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        reach: BarbarianReach,
+    ) -> bool {
+        let current = g.units[&uid].pos;
         self.release_guard_if_quiet(g, pid, uid, &reach);
         if reach.is_empty() && !self.live_settler_capture_lessons {
             return self.settler_step_toward_safe_with_guards(g, pid, uid, target);

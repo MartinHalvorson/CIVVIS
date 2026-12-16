@@ -473,10 +473,8 @@ const CIV6_UNIT_ICON_FULL_CELL = Object.freeze(
   {x:0, y:0, w:CIV6_UNIT_ICON_CELL, h:CIV6_UNIT_ICON_CELL});
 let CIV6_UNIT_ICON_ATLAS_READY = false;
 CIV6_UNIT_ICON_ATLAS.onload = () => {
-  CIV6_UNIT_ICON_ATLAS_READY = true;
-  CIV6_UNIT_ICON_CACHE.clear();
-  measureCiv6UnitIconBoxes();
-  if (state) { draw(); drawMini(); }
+  CIV6_UNIT_ICON_ATLAS_READY = true; CIV6_UNIT_ICON_CACHE.clear(); CIV6_UNIT_ICON_BOXES.clear();
+  if (typeof scheduleAssetRepaint === "function") scheduleAssetRepaint(true); else if (state) { draw(); drawMini(); }
 };
 // The first frame draws from four sheets: this one, the yield signs, the flag
 // plates and the wall shields, 137 KB between them. A browser asks for a
@@ -532,7 +530,8 @@ function measureCiv6UnitIconBoxes() {
 // to the whole cell keeps a never-measured atlas drawing at its authored size
 // instead of vanishing.
 function civ6UnitIconBox(type) {
-  return CIV6_UNIT_ICON_BOXES.get(type) || CIV6_UNIT_ICON_FULL_CELL;
+  return CIV6_UNIT_ICON_BOXES.get(type) ||
+    (typeof measureCiv6UnitIconCell === "function" ? measureCiv6UnitIconCell(type) : CIV6_UNIT_ICON_FULL_CELL);
 }
 
 function lruCanvasGet(cache, key) {
@@ -3678,6 +3677,7 @@ function responsiveTypeBand(root, width) {
 }
 
 function syncResponsiveTypeBox(root, width, height) {
+  if (typeof bumpResponsiveTypeEpoch === "function") bumpResponsiveTypeEpoch(root);
   const band = responsiveTypeBand(root, width);
   const rebanded = root.dataset.typeSize !== band;
   root.dataset.typeSize = band;
@@ -3696,8 +3696,8 @@ function syncResponsiveTypeBox(root, width, height) {
 
 function scheduleResponsiveType(root) {
   if (!root?.isConnected) return;
-  responsiveTypeRoots.add(root);
-  responsiveTypeWholeRoots.add(root);
+  if (typeof bumpResponsiveTypeEpoch === "function") { bumpResponsiveTypeEpoch(root); clearResponsiveTextTargetsCache(root); }
+  responsiveTypeRoots.add(root); responsiveTypeWholeRoots.add(root);
   if (!responsiveTypeFrame) responsiveTypeFrame = requestAnimationFrame(fitResponsiveType);
 }
 
@@ -3738,13 +3738,14 @@ function responsiveFitBox(element) {
     `${element.scrollHeight},${parent?.clientWidth},${parent?.clientHeight}`;
 }
 
-function responsiveFitHolds(element, rule) {
+function responsiveFitHolds(element, rule, skipBox = false) {
   const fit = responsiveTypeFits.get(element);
   if (!fit || fit.rule !== rule || fit.look !== element.className ||
       fit.css !== element.style.fontSize || fit.clipped !== (element.dataset.fitClipped === "true")) return false;
   const text = element.textContent;
   if (fit.text !== text && !(typeof TABULAR_HUD_SELECTOR === "string" && typeof hudTextSameTabularShape === "function" &&
       element.matches?.(TABULAR_HUD_SELECTOR) && hudTextSameTabularShape(fit.text, text))) return false;
+  if (skipBox && fit.box !== null) return true;
   return fit.box === responsiveFitBox(element);
 }
 
@@ -3863,11 +3864,13 @@ function fitResponsiveType() {
     }
   }
   responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear();
+  const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
   let stale = [];
   for (const [element, rule] of targets) {
-    if (whole.has(element) || !responsiveFitHolds(element, rule)) {
+    const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
+    if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
       stale.push(element);
-      if (!whole.has(element)) { const r = rootOf.get(element); if (r) responsiveTypeSettling.add(r); }
+      if (!whole.has(element) && r) responsiveTypeSettling.add(r);
     }
   }
   for (let round = 0; stale.length && round < 3; round++) {
@@ -3878,7 +3881,7 @@ function fitResponsiveType() {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
       const box = responsiveFitBox(element);
-      if (fresh.has(element)) fit.box = box;
+      if (fresh.has(element)) { fit.box = box; if (hasEpoch) { const r = rootOf.get(element); fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0; } }
       else if (fit.box !== box) stale.push(element);
     }
   }
@@ -3931,7 +3934,7 @@ const responsiveTypeMutationObserver = new MutationObserver(records => {
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
       : record.target.parentElement?.closest(RESPONSIVE_TYPE_ROOT_SELECTOR);
-    if (owner) changedRoots.add(owner);
+    if (owner) { changedRoots.add(owner); if (record.type === "childList" && typeof clearResponsiveTextTargetsCache === "function") clearResponsiveTextTargetsCache(owner); }
     for (const node of record.addedNodes) {
       if (node.nodeType !== Node.ELEMENT_NODE) continue;
       if (node.matches(RESPONSIVE_TYPE_ROOT_SELECTOR)) registerResponsiveTypeRoot(node);
@@ -5367,6 +5370,10 @@ function framedHexBounds(margin = 2) {
 }
 function elev() { return 0; }
 function corner(x, y, s, i) {
+  if (i >= 0 && i < 6) {
+    if (hexUnitRot !== cam.rot || hexUnitYS !== YS) syncHexUnit();
+    return [x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]];
+  }
   const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
   return [x + s * Math.cos(a), y + s * Math.sin(a) * YS];
 }
@@ -8558,7 +8565,7 @@ const SERVER_EVENT_VALUES = {
   Nuclear: 6, General: 4, War: 3, Cities: 3, Faith: 3, People: 2, Diplomacy: 2,
   Science: 1, Culture: 1,
 };
-let seenServerEvents = new Set();
+let seenServerEvents = new Set(), seenServerEventsPrev = new Set();
 function civilizationEventText(text, next) {
   const viewer = eventViewPlayer(next);
   const civilization = viewer === null || viewer === undefined
@@ -8587,12 +8594,12 @@ function chronicleServer(next, foundingsFromDiff = false) {
   const events = Array.isArray(next.events) ? next.events : [];
   const viewKey = eventViewKey(next);
   for (const event of events) {
+    const rawKey = `${viewKey}|${event.turn}|${event.category}|${event.text}`;
+    if (seenServerEvents.has(rawKey) || seenServerEventsPrev.has(rawKey)) continue;
+    seenServerEvents.add(rawKey);
     const text = civilizationEventText(event.text, next);
     if (foundingsFromDiff && event.category === "Cities" && SERVER_FOUNDING.test(text))
       continue;
-    const key = `${viewKey}|${event.turn}|${event.category}|${text}`;
-    if (seenServerEvents.has(key)) continue;
-    seenServerEvents.add(key);
     if (!includeServerEventInGameLog(event, text)) continue;
     // The engine marks the handful of events that must not scroll past, which
     // category alone cannot say: a detonation and a unit upgrade were both War.
@@ -8606,7 +8613,10 @@ function chronicleServer(next, foundingsFromDiff = false) {
       event.category === "Nuclear" ? "nuclear" : "",
       event.category, [event.player ?? eventViewPlayer(next)]);
   }
-  if (seenServerEvents.size > 1200) seenServerEvents = new Set();
+  if (seenServerEvents.size > 1200) {
+    seenServerEventsPrev = seenServerEvents;
+    seenServerEvents = new Set();
+  }
 }
 
 // [icon, text, value, category, subjects] — value ranks what survives when the
@@ -8698,7 +8708,7 @@ function chronicle(prev, next) {
   if (!prev || prev.seed !== next.seed) {
     eventLogs = new Map();
     lastLeaderByView = new Map();
-    seenServerEvents = new Set();
+    seenServerEvents = new Set(); seenServerEventsPrev = new Set();
     // A world begins on turn 1, whatever turn the viewer arrived on. Stamping
     // this with the turn of the first frame dated the founding of the world to
     // the moment the browser connected, which put it below entries from turns
@@ -9284,14 +9294,15 @@ function drawCaptureChoice() {
 // ---------------------------------------------------------------- renderer
 const HEX_UNIT_X = new Float64Array(6), HEX_UNIT_Y = new Float64Array(6);
 let hexUnitRot = NaN, hexUnitYS = NaN;
-function appendHexPath(x, y, s) {
-  if (hexUnitRot !== cam.rot || hexUnitYS !== YS) {
-    hexUnitRot = cam.rot; hexUnitYS = YS;
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
-      HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
-    }
+function syncHexUnit() {
+  hexUnitRot = cam.rot; hexUnitYS = YS;
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
+    HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
   }
+}
+function appendHexPath(x, y, s) {
+  if (hexUnitRot !== cam.rot || hexUnitYS !== YS) syncHexUnit();
   cx.moveTo(x + s * HEX_UNIT_X[0], y + s * HEX_UNIT_Y[0]);
   for (let i = 1; i < 6; i++) cx.lineTo(x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]);
   cx.closePath();
@@ -9345,6 +9356,9 @@ function hiddenMapViewport(halfWidth, top, bottom) {
   // A veiled sheet is covered out to the frame on every side, not out to a
   // fixed margin: a margin has an end and the end can be zoomed out to.
   const veiled = !open && mapEdgeVeiled();
+  if (!open && !veiled && state.map.width > 0 && state.map.height > 0 &&
+      TMAP.size >= state.map.width * state.map.height)
+    return {open:false, solid:false, cells:[], monsterCells:[], test:hiddenMapCellAt};
   const span = open || veiled ? framedHexBounds(12)
     : {left:0, right:state.map.width - 1, top:0, bottom:state.map.height - 1};
   const test = veiled ? (q, r) => !veilDrawsGroundAt(q, r)
@@ -10804,7 +10818,7 @@ const CIV6_YIELD_ICON_ATLAS = new Image();
 let CIV6_YIELD_ICON_ATLAS_READY = false;
 CIV6_YIELD_ICON_ATLAS.onload = () => {
   CIV6_YIELD_ICON_ATLAS_READY = true;
-  if (state) { draw(); drawMini(); }
+  if (typeof scheduleAssetRepaint === "function") scheduleAssetRepaint(true); else if (state) { draw(); drawMini(); }
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_YIELD_ICON_ATLAS.fetchPriority = "high";
@@ -13848,7 +13862,7 @@ const CIV6_CITY_BANNER_WALL_SHIELDS = new Image();
 let CIV6_CITY_BANNER_WALL_SHIELDS_READY = false;
 CIV6_CITY_BANNER_WALL_SHIELDS.onload = () => {
   CIV6_CITY_BANNER_WALL_SHIELDS_READY = true;
-  if (state) draw();
+  if (typeof scheduleAssetRepaint === "function") scheduleAssetRepaint(false); else if (state) draw();
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_CITY_BANNER_WALL_SHIELDS.fetchPriority = "high";
@@ -14412,7 +14426,7 @@ let CIV6_FLAG_PLATE_REACH = 1;
 CIV6_FLAG_PLATE_ATLAS.onload = () => {
   CIV6_FLAG_PLATE_TINTS.clear();
   measureCiv6FlagPlates();
-  if (state) { draw(); drawMini(); }
+  if (typeof scheduleAssetRepaint === "function") scheduleAssetRepaint(true); else if (state) { draw(); drawMini(); }
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_FLAG_PLATE_ATLAS.fetchPriority = "high";
@@ -16131,18 +16145,17 @@ function planetGpuMapGeometry(gl, map) {
 function planetGpuMapFaceGeometry(map, bake, face) {
   bake.faces ||= [];
   if (bake.faces[face]) return bake.faces[face];
-  const radius = bake.radius;
-  const corners = PLANET.corners;
+  const radius = bake.radius, corners = PLANET.corners, projected = [];
   const project = (x, y, z) => {
     const [major, s, t] = planetGpuMapFaceCoords(face, x, y, z);
     return {x:radius * Math.atan2(s, major), y:radius * Math.atan2(t, major), z:1};
   };
+  const cornerOf = id => projected[id] || (projected[id] = project(corners[3 * id], corners[3 * id + 1], corners[3 * id + 2]));
   const entries = [], byIndex = new Map();
   let reach = 0;
   for (const index of map.faceCells[face]) {
     const cell = map.cells[index];
-    const points = cell.ids.map(id =>
-      project(corners[3 * id], corners[3 * id + 1], corners[3 * id + 2]));
+    const points = cell.ids.map(cornerOf);
     const center = project(cell.center[0], cell.center[1], cell.center[2]);
     let area = 0;
     const box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -16667,42 +16680,41 @@ function planetGpuMapStageHolds(stage, frame) {
 // and where its mark sits in the atlas.
 const PLANET_GPU_RGB_HEX = new Map();
 function planetGpuMapInstances(gl, map, frame) {
-  const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null;
-  const current = map.instances;
+  const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null, current = map.instances, serial = marks?.serial ?? 0;
   if (current && current.state === state && current.visible === frame.visible &&
-      current.spectator === frame.spectator && current.marks === marks &&
-      current.serial === (marks?.serial ?? 0)) return;
+      current.spectator === frame.spectator && current.marks === marks && current.serial === serial) return;
   const count = map.cells.length, reused = current?.data?.length === count * 8;
   const data = reused ? current.data : new Float32Array(count * 8);
+  const prevTiles = reused && current.tiles?.length === count ? current.tiles : new Array(count);
+  const sameCtx = reused && current.marks === marks && current.serial === serial &&
+    current.spectator === frame.spectator && (frame.spectator || current.visible === frame.visible);
   const columns = marks ? marks.atlas / marks.slot : 1;
-  let dirty = !reused;
+  let dirtyMin = reused ? count : 0, dirtyMax = reused ? -1 : count - 1;
   for (let index = 0; index < count; index++) {
     const at = index * 8, tileKey = map.cellKeys[index], tile = TMAP.get(tileKey);
+    if (sameCtx && prevTiles[index] === tile) continue;
+    prevTiles[index] = tile;
     if (!tile) {
-      if (data[at + 3] !== -1 || data[at + 4] !== -1) { data[at + 3] = -1; data[at + 4] = -1; dirty = true; }
+      if (data[at + 3] !== -1 || data[at + 4] !== -1) { data[at + 3] = -1; data[at + 4] = -1; if (index < dirtyMin) dirtyMin = index; if (index > dirtyMax) dirtyMax = index; }
       continue;
     }
     const hex = tileGroundColor(tile, "#4b5960");
     let rgb = PLANET_GPU_RGB_HEX.get(hex);
     if (!rgb) { const c = rgbOf(hex); rgb = new Float32Array([c[0] / 255, c[1] / 255, c[2] / 255]); PLANET_GPU_RGB_HEX.set(hex, rgb); }
-    const vis = frame.spectator || frame.visible.has(tileKey) ? 1 : 0;
-    const slot = marks?.slotOf.get(tileKey);
-    const sx = slot === undefined ? -1 : (slot % columns) * marks.slot;
-    const sy = slot === undefined ? -1 : Math.floor(slot / columns) * marks.slot;
+    const vis = frame.spectator || frame.visible.has(tileKey) ? 1 : 0, slot = marks?.slotOf.get(tileKey);
+    const sx = slot === undefined ? -1 : (slot % columns) * marks.slot, sy = slot === undefined ? -1 : Math.floor(slot / columns) * marks.slot;
     if (data[at] !== rgb[0] || data[at + 1] !== rgb[1] || data[at + 2] !== rgb[2] ||
         data[at + 3] !== vis || data[at + 4] !== sx || data[at + 5] !== sy) {
-      data[at] = rgb[0]; data[at + 1] = rgb[1]; data[at + 2] = rgb[2];
-      data[at + 3] = vis; data[at + 4] = sx; data[at + 5] = sy;
-      dirty = true;
+      data[at] = rgb[0]; data[at + 1] = rgb[1]; data[at + 2] = rgb[2]; data[at + 3] = vis; data[at + 4] = sx; data[at + 5] = sy;
+      if (index < dirtyMin) dirtyMin = index; if (index > dirtyMax) dirtyMax = index;
     }
   }
-  if (dirty) {
+  if (dirtyMax >= dirtyMin) {
     gl.bindBuffer(gl.ARRAY_BUFFER, map.dynamicBuffer);
-    if (reused && typeof gl.bufferSubData === "function") gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+    if (reused && typeof gl.bufferSubData === "function") gl.bufferSubData(gl.ARRAY_BUFFER, dirtyMin * 32, data.subarray(dirtyMin * 8, (dirtyMax + 1) * 8));
     else gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
   }
-  map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks,
-                   serial:marks?.serial ?? 0, data};
+  map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks, serial, data, tiles:prevTiles};
 }
 
 // Why the whole-globe path cannot draw this frame, or "" when it can.
@@ -17470,20 +17482,7 @@ function planetCellGeometry(tile, camera, scale, centerX, centerY, behind = -Inf
   if (camera.chart && center.z < planetChartAntipodeFloor()) return null;
   // The far side of the world is half of every frame; it never needed corners.
   if (center.z <= behind) return null;
-  const points = cell.ids.map(id => planetProject(
-    [PLANET.corners[3 * id], PLANET.corners[3 * id + 1], PLANET.corners[3 * id + 2]],
-    camera, scale, centerX, centerY));
-  // A tile straddling the limb has corners behind the horizon. Pushing those
-  // out to the limb itself keeps the silhouette a clean circle instead of
-  // letting the last ring of tiles fold back over the globe. A chart has no
-  // limb to fold over: every corner is somewhere on the sheet already.
-  if (!camera.chart) for (const point of points) {
-    if (point.z >= 0) continue;
-    const dx = point.x - centerX, dy = point.y - centerY;
-    const length = Math.hypot(dx, dy) || 1;
-    point.x = centerX + dx * radius / length;
-    point.y = centerY + dy * radius / length;
-  }
+  const points = planetCellCornerPoints(cell, camera, scale, centerX, centerY, radius);
   return {cell, points, center};
 }
 // How far round the world a chart of this scale still reaches, given as the
@@ -17577,8 +17576,7 @@ function pointInsidePlanetCell(x, y, points) {
 // tile size gets about the same border.
 const PLANET_LANE_TILE = 15.6;
 function drawPlanetCoastlines(cells, visible, spectator) {
-  const done = new Set();
-  const groups = new Map();
+  const done = new Set(), groups = new Map();
   for (const entry of cells) {
     const {tile, cell, points} = entry;
     if (!cell || isWater(tile)) continue;
@@ -17588,31 +17586,26 @@ function drawPlanetCoastlines(cells, visible, spectator) {
     const alpha = planetStrategicAlpha(entry, visible, spectator);
     const groupKey = `${weight}:${alpha}`;
     let group = groups.get(groupKey);
-    if (!group) {
-      group = {weight, alpha, segments:[]};
-      groups.set(groupKey, group);
-    }
+    if (!group) { group = {weight, alpha, segments:[]}; groups.set(groupKey, group); }
     for (let side = 0; side < points.length; side++) {
       const across = TMAP.get(cell.nbrs[side]);
       if (!across || !isWater(across) || isLandCliffEdge(tile, side)) continue;
       const first = cell.ids[side], second = cell.ids[(side + 1) % cell.ids.length];
-      const edgeKey = first < second ? `${first}_${second}` : `${second}_${first}`;
+      const edgeKey = first < second ? first * 1048576 + second : second * 1048576 + first;
       if (done.has(edgeKey)) continue;
       done.add(edgeKey);
       const a = points[side], b = points[(side + 1) % points.length];
-      group.segments.push([a.x, a.y, b.x, b.y]);
+      group.segments.push(a.x, a.y, b.x, b.y);
     }
   }
   if (!groups.size) return;
   cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
   for (const group of groups.values()) {
-    cx.strokeStyle = COASTLINE_INK;
-    cx.lineWidth = Math.max(.45, 1.35 * group.weight);
+    cx.strokeStyle = COASTLINE_INK; cx.lineWidth = Math.max(.45, 1.35 * group.weight);
     cx.globalAlpha = .92 * group.alpha;
     cx.beginPath();
-    for (const [ax, ay, bx, by] of group.segments) {
-      cx.moveTo(ax, ay); cx.lineTo(bx, by);
-    }
+    const segs = group.segments;
+    for (let i = 0; i < segs.length; i += 4) { cx.moveTo(segs[i], segs[i + 1]); cx.lineTo(segs[i + 2], segs[i + 3]); }
     cx.stroke();
   }
   cx.restore();
@@ -23339,7 +23332,7 @@ function drawPlanetStrategicCliffs(cells, visible, spectator) {
       // edge bits before they become visible on the planet map.
       if (!isCoastalCliffEdge(tile, neighbor) || isWater(tile)) continue;
       const first = cell.ids[side], second = cell.ids[(side + 1) % cell.ids.length];
-      const edgeKey = first < second ? `${first}_${second}` : `${second}_${first}`;
+      const edgeKey = first < second ? first * 1048576 + second : second * 1048576 + first;
       if (done.has(edgeKey)) continue;
       done.add(edgeKey);
       const a = points[side], b = points[(side + 1) % points.length];
@@ -23356,8 +23349,7 @@ function drawPlanetStrategicCliffs(cells, visible, spectator) {
 }
 
 function drawPlanetStrategicRivers(cells, visible, spectator) {
-  const done = new Set();
-  const groups = {byWeight:new Map(), visible, spectator};
+  const done = new Set(), groups = {byWeight:new Map(), visible, spectator};
   for (const entry of cells) {
     const {tile, cell, points, center} = entry;
     if (planetCellInradius(entry) < 3 || !tile.river_edges?.some(Boolean)) continue;
@@ -23366,7 +23358,7 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
       const neighbor = TMAP.get(cell.nbrs[side]);
       if (!neighbor || isWater(tile) || isWater(neighbor)) continue;
       const first = cell.ids[side], second = cell.ids[(side + 1) % cell.ids.length];
-      const edgeKey = first < second ? `${first}_${second}` : `${second}_${first}`;
+      const edgeKey = first < second ? first * 1048576 + second : second * 1048576 + first;
       if (done.has(edgeKey)) continue;
       done.add(edgeKey);
       const a = points[side], b = points[(side + 1) % points.length];
@@ -23375,9 +23367,7 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       if ((center.x - mx) * nx + (center.y - my) * ny < 0) { nx = -nx; ny = -ny; }
       const bend = (hash2(first * 41 + second * 7, first * 47 + second * 11) - .5) * length * .45;
-      planetStrategicGroup(groups, entry).segments.push([
-        a.x, a.y, mx + nx * bend, my + ny * bend, b.x, b.y,
-      ]);
+      planetStrategicGroup(groups, entry).segments.push(a.x, a.y, mx + nx * bend, my + ny * bend, b.x, b.y);
     }
   }
   if (!groups.byWeight.size) return;
@@ -23389,8 +23379,9 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
       cx.strokeStyle = color; cx.lineWidth = width * group.weight;
       cx.globalAlpha = alpha * group.alpha;
       cx.beginPath();
-      for (const [ax, ay, qx, qy, bx, by] of group.segments) {
-        cx.moveTo(ax, ay); cx.quadraticCurveTo(qx, qy, bx, by);
+      const segs = group.segments;
+      for (let i = 0; i < segs.length; i += 6) {
+        cx.moveTo(segs[i], segs[i + 1]); cx.quadraticCurveTo(segs[i + 2], segs[i + 3], segs[i + 4], segs[i + 5]);
       }
       cx.stroke();
     }
@@ -25547,6 +25538,8 @@ function drawPlanetMap() {
         inkOnly || gpuMap ? cell => planetCellCenter(cell, camera, scale, centerX, centerY, cellBehind) : null)
     : new Map();
   const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
+  const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
+    planetGpuOverlayBegin(PLANET_GPU, spectator);
   for (const city of state.cities) {
     const cityState = ownerIsCityState(city.owner);
     const needsPlate = scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE);
@@ -25641,6 +25634,8 @@ function drawPlanetMap() {
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
+    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || commandTokenClip || isNaturalWonder(cell.tile.feature));
+    if (pauseOverlay) planetGpuOverlayPause(true);
     if (unitAlpha !== 1 || commandTokenClip) {
       cx.save();
       if (unitAlpha !== 1) cx.globalAlpha = unitAlpha;
@@ -25650,6 +25645,7 @@ function drawPlanetMap() {
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
     if (unitAlpha !== 1 || commandTokenClip) cx.restore();
+    if (pauseOverlay) planetGpuOverlayPause(false);
   }
   drawPlanetCombatEffects(cellByKey, onSheet, now);
   for (const tack of empireLens ? [] : tacks) {
@@ -25669,7 +25665,7 @@ function drawPlanetMap() {
   if (!camera.chart && !camera.solid) {
     const rimInner = radius * .91;
     const rimOff = cullScreen && Math.hypot(Math.max(centerX, MAPW - centerX), Math.max(centerY, MAPH - centerY)) < rimInner - 2;
-    if (!rimOff) {
+    if (!rimOff && !(gpuOverlay && planetGpuOverlayQueueRim(centerX, centerY, radius))) {
       const rim = cx.createRadialGradient(centerX, centerY, rimInner, centerX, centerY, radius * 1.04);
       rim.addColorStop(0, "rgba(110,201,255,0)"); rim.addColorStop(.7, "rgba(110,201,255,.06)");
       rim.addColorStop(.92, "rgba(133,216,255,.42)"); rim.addColorStop(1, "rgba(133,216,255,0)");
@@ -25679,6 +25675,7 @@ function drawPlanetMap() {
       cx.beginPath(); cx.arc(centerX, centerY, radius, 0, 7); cx.stroke();
     }
   }
+  if (gpuOverlay) planetGpuOverlayFlush();
   // At the same scale where major-city names leave the globe, cartographic
   // empire names replace them. They are the top of the map, over every city,
   // army and marker on the ground, and only what is flying goes over them,
@@ -25884,12 +25881,13 @@ function drawScene() {
   drawHiddenMapParchment(hiddenMap);
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
-  const onscreen = [];
-  for (const t of mobiusSheetTiles(state.map.tiles)) {
-    const [x, y] = hexXY(t.pos[0], t.pos[1]);
-    if (x < -halfW || x > halfW || y < topY || y > botY) continue;
-    onscreen.push([y, x, t]);
-  }
+  const onscreen = typeof collectFlatOnscreenTiles === "function"
+    ? collectFlatOnscreenTiles(halfW, topY, botY, () => mobiusSheetTiles(state.map.tiles))
+    : mobiusSheetTiles(state.map.tiles).reduce((acc, t) => {
+        const [x, y] = hexXY(t.pos[0], t.pos[1]);
+        if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
+        return acc;
+      }, []);
   onscreen.sort((a, b) => a[0] - b[0]);
   const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
@@ -25909,11 +25907,11 @@ function drawScene() {
         hl[key(a.target)] = 2;
   }
   // --- strategic terrain, painted back-to-front
-  for (const [y0, x, t] of onscreen) {
+  if (typeof drawFlatTerrainBatch === "function") drawFlatTerrainBatch(onscreen);
+  else for (const [y0, x, t] of onscreen) {
     const base = tileGroundColor(t);
     hexPath(x, y0 - elev(t), S + 0.6);
-    cx.fillStyle = base;
-    cx.fill();
+    cx.fillStyle = base; cx.fill();
   }
   // Volcanic Soil is part of the ground: it sits over the terrain color but
   // under outlines, borders, roads, landforms, features, improvements,
@@ -25977,9 +25975,8 @@ function drawScene() {
   // nbrTile builds a string key, so asking it again per corner would be the
   // most expensive thing in this layer by a wide margin.
   const ourSide = [false, false, false, false, false, false];
-  for (const t of tiles) {
+  for (const [yy, x, t] of onscreen) {
     if (t.owner === null || t.owner === undefined) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     const y = yy - elev(t);
     for (let i = 0; i < 6; i++) {
       const n = nbrTile(t.pos, DIRS[i]);
@@ -26055,9 +26052,8 @@ function drawScene() {
   // falls into water even if an old state snapshot carried a stale edge bit.
   const cliffDone = new Set();
   const cliffEscarpments = [];
-  for (const t of tiles) {
+  for (const [yy, x, t] of onscreen) {
     if (!t.cliff_edges || !t.cliff_edges.some(Boolean)) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     const y = yy - elev(t);
     for (let i = 0; i < 6; i++) {
       if (!t.cliff_edges[i]) continue;
@@ -26082,9 +26078,8 @@ function drawScene() {
   const riverDrawn = new Set();
   const riverSegments = [];
   cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const t of tiles) {
+  for (const [yy, x, t] of onscreen) {
     if (!t.river_edges || !t.river_edges.some(Boolean)) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     for (let i = 0; i < 6; i++) {
       if (!t.river_edges[i]) continue;
       const n = nbrTile(t.pos, DIRS[i]);
@@ -26136,8 +26131,7 @@ function drawScene() {
   const drawnUnits = mapLens === "empire" ? [] : state.units;
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
-  for (const t of tiles) {
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
+  for (const [yy, x, t] of onscreen) {
     const y = yy - elev(t);
     const k = key(t.pos);
     if (isNaturalWonder(t.feature)) {
@@ -26266,15 +26260,10 @@ function drawScene() {
     else { cx.strokeStyle = "#ff5050c4"; cx.lineWidth = 3; cx.stroke(); }
   }
   // --- fog: parchment wash over explored tiles not seen this player turn
-  for (const t of tiles) {
+  if (typeof drawFlatFogBatch === "function") drawFlatFogBatch(onscreen, visSet);
+  else if (visSet !== TMAP) for (const [yy, x, t] of onscreen) {
     if (visSet.has(key(t.pos))) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     const y = yy - elev(t);
-    // A fogged tile that still touches this turn's seen region gets a lighter
-    // wash, so knowledge
-    // falls off over two steps rather than one hard hex cut. The penumbra is
-    // put on the fogged side only — bleeding haze onto a visible tile would
-    // make it ambiguous which tiles the player can actually see.
     let edge = false;
     for (let i = 0; i < 6 && !edge; i++) {
       const n = nbrTile(t.pos, DIRS[i]);
@@ -27425,9 +27414,12 @@ function drawPlanetMini() {
   const coloured = index.coloured;
   if (!coloured || coloured.state !== state || coloured.tiles !== TMAP ||
       coloured.visible !== visible || coloured.spectator !== spectator) {
+    const canReuse = Boolean(coloured && coloured.spectator === spectator && (spectator || coloured.visible === visible));
     let changed = !coloured;
     for (const entry of index.entries) {
-      entry.tile = TMAP.get(entry.key);
+      const nextTile = TMAP.get(entry.key);
+      if (canReuse && entry.tile === nextTile && entry.color) continue;
+      entry.tile = nextTile;
       const prev = entry.color, p0 = prev?.[0], p1 = prev?.[1], p2 = prev?.[2];
       const next = planetMiniCellColor(entry.tile, visible, spectator, prev);
       entry.color = next;
@@ -27477,7 +27469,7 @@ function drawPlanetMini() {
       planetMiniClipPath(projection); mx2.clip();
       mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
       for (const [packed, cells] of batches) {
-        const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
+        const style = typeof planetMiniRgbStyle === "function" ? planetMiniRgbStyle(packed) : `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
         mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
         for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
           const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
@@ -33544,10 +33536,11 @@ function drawReasoning() {
     if (more.hidden !== !hasMore) more.hidden = !hasMore;
     if (more.textContent !== "Show earlier factors") more.textContent = "Show earlier factors";
   }
-  const signature = `${reasoningLog.cursor}|${player}|${reasonFilters.level}|${reasonFilters.topic}|` +
-    `${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}`;
-  if (el.dataset.signature === signature) return;
-  el.dataset.signature = signature;
+  const last = thoughts.length ? thoughts[thoughts.length - 1] : null;
+  const signature = `${newest ? newest.id : 0}|${last ? last.id : 0}|${player}|${civ ? civ.civ : (state?.spectate ? 1 : 0)}|` +
+    `${reasonFilters.level}|${reasonFilters.topic}|${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}|${reasoningLog.truncatedTurns}`;
+  if (el._sig === signature) return;
+  el._sig = signature;
   if (!thoughts.length) {
     el.innerHTML = `<div class="empty-state">${civ
       ? `No decision factors recorded for ${reasonEscape(civ.civ)} yet.`
@@ -33590,13 +33583,13 @@ function applyLogFilter(filters, storageKey, field, value, listId, redraw) {
   try { localStorage.setItem(storageKey, JSON.stringify(filters)); }
   catch (e) { /* a browser refusing storage still gets a working filter */ }
   const el = document.getElementById(listId);
-  if (el) delete el.dataset.signature;
+  if (el) { delete el.dataset.signature; el._sig = null; }
   if (state) redraw();
 }
 function resetReasoningWindow() {
   reasonRenderLimit = REASON_RENDER_PAGE;
   const el = document.getElementById("reasoning");
-  if (el) delete el.dataset.signature;
+  if (el) { delete el.dataset.signature; el._sig = null; }
 }
 function setReasonFilter(field, value) {
   resetReasoningWindow();
@@ -33605,7 +33598,7 @@ function setReasonFilter(field, value) {
 function showMoreReasoning() {
   reasonRenderLimit = Math.min(REASON_KEEP, reasonRenderLimit + REASON_RENDER_PAGE);
   const el = document.getElementById("reasoning");
-  if (el) delete el.dataset.signature;
+  if (el) { delete el.dataset.signature; el._sig = null; }
   if (state) drawReasoning();
 }
 function setEventFilter(field, value) {
@@ -33657,8 +33650,8 @@ function drawEvents() {
   if (scope.title !== nextTitle) scope.title = nextTitle;
   if (inClosedSidebarSection(el)) return;
   const signature = `${eventViewKey(state)}|${eventFilters.player}|${eventFilters.kind}|` +
-    events.map(e => `${e.turn}:${e.icon}:${e.text}`).join("|");
-  if (el.dataset.signature === signature) return;
+    (events.length ? events.map(e => e.id).join(",") : `0:${held.length ? 1 : 0}`);
+  if (el._sig === signature) return;
   const keepViewport = el.scrollTop > 1;
   let oldScrollHeight = 0, anchors = [];
   if (keepViewport) {
@@ -33668,7 +33661,7 @@ function drawEvents() {
       .filter(item => item.getBoundingClientRect().bottom > elTop)
       .map(item => ({id: item.dataset.eventId, offset: item.getBoundingClientRect().top - elTop}));
   }
-  el.dataset.signature = signature;
+  el._sig = signature;
   if (!events.length) {
     el.innerHTML = `<div class="empty-state">${held.length
       ? "Nothing in this log matches that filter."
@@ -34378,9 +34371,9 @@ function drawWorldPolitics() {
   const civs = state.players
     .filter(p => !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p))
     .sort((a, b) => a.civ.localeCompare(b.civ) || a.id - b.id);
-  const signature = `${state.seed}|${state.turn}|${civs.map(p => p.id)}|${JSON.stringify(politics)}`;
-  if (list.dataset.signature === signature) return;
-  list.dataset.signature = signature;
+  const signature = `${state.seed}|${civs.map(p => p.id)}|${JSON.stringify(politics)}`;
+  if (list._sig === signature) return;
+  list._sig = signature;
   // Patched rather than replaced, so a turn arriving mid-scroll keeps the
   // reader's place in a table wider than the deck.
   const met = civs.length >= 2;
@@ -34389,9 +34382,11 @@ function drawWorldPolitics() {
     : `<div class="politics-none">No other civilizations met yet.</div>`);
   markPoliticsColumn(politicsColumn);
   const key = document.getElementById("politicskey");
-  key.hidden = !met;
-  key.innerHTML = met ? worldPoliticsKey(bonds) : "";
-  document.getElementById("politicscaveat").hidden = !politics.partial;
+  if (key.hidden !== !met) key.hidden = !met;
+  const nextKey = met ? worldPoliticsKey(bonds) : "";
+  if (key._html !== nextKey) { key._html = nextKey; key.innerHTML = nextKey; }
+  const caveat = document.getElementById("politicscaveat");
+  if (caveat.hidden !== !politics.partial) caveat.hidden = !politics.partial;
 }
 
 function drawWarLog() {
@@ -34414,13 +34409,13 @@ function drawWarLog() {
   // Conflict numbering restarts with the world, so a watch cannot outlive the
   // game it was placed in — it would hold a stranger's card.
   if (watchedWar && watchedWar.seed !== state.seed) watchedWar = null;
-  const signature = JSON.stringify(wars) + `|${state.turn}|${watchedWar ? watchedWar.key : ""}`;
-  if (el.dataset.signature === signature) return;
+  const signature = JSON.stringify(wars) + `|${ongoing.length ? state.turn : ""}|${watchedWar ? watchedWar.key : ""}`;
+  if (el._sig === signature) return;
   // Read where the held card is sitting right now — including wherever the
   // viewer has scrolled it to since the last repaint — before the list is
   // rebuilt underneath it.
   measureWatchedWar(el);
-  el.dataset.signature = signature;
+  el._sig = signature;
   if (!wars.length) {
     el.innerHTML = `<div class="empty-state">${rawWars.length
       ? "No conflict matches that filter."

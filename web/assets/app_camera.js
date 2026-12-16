@@ -183,8 +183,8 @@ function activeAreaCenter(st, player, now = performance.now()) {
   let track = activeAreaTrack;
   if (!track || track.seed !== st.seed || track.player !== player || st.turn < track.turn)
     track = activeAreaTrack = {seed:st.seed, player, turn:st.turn, center:null,
-                               aimedAt:-Infinity, memory:new Map(), tally:null, seen:null};
-  if (track.seen !== st) { activeAreaRemember(track, st, player); track.seen = st; }
+                               aimedAt:-Infinity, memory:new Map(), tally:null, seen:new WeakSet()};
+  if (!track.seen.has(st)) { activeAreaRemember(track, st, player); track.seen.add(st); }
   track.turn = st.turn;
   if (track.center && now - track.aimedAt < ACTIVE_AREA.holdMs) return track.center;
   const {best, bestHeat, areaHeat} = hottestCameraArea(activeAreaSpots(track, st, player));
@@ -272,22 +272,20 @@ function watchedEmpireSubjects(player) {
     ...state.cities.filter(city => enemies.has(city.owner)),
     ...state.units.filter(unit => enemies.has(unit.owner) && militaryUnit(unit)),
   ];
-  const nearEmpire = unit => owned.some(pos => whexDist(pos, unit.pos) <= 2) ||
-    cities.some(city => whexDist(city.pos, unit.pos) <= 5);
+  const nearEmpire = unit =>
+    (typeof TMAP !== "undefined" && TMAP.get(key(unit.pos))?.owner === player) ||
+    cities.some(city => whexDist(city.pos, unit.pos) <= 5) ||
+    owned.some(pos => whexDist(pos, unit.pos) <= 2);
   const grouped = unit => units.some(other => other.id !== unit.id &&
     whexDist(other.pos, unit.pos) <= 3);
   const atWarFront = unit => enemies.size > 0 &&
     hostileSubjects.some(enemy => whexDist(enemy.pos, unit.pos) <= 6);
   const turn = Number(state.turn) || 0;
   const importantUnits = units.filter(unit => {
-    const near = nearEmpire(unit), group = grouped(unit), front = atWarFront(unit);
     const importantByRole = EMPIRE_STRATEGIC_UNITS.has(unit.type) ||
       Number(unit.formation) > 0 || Number(unit.level) >= 3 ||
       unit.linked_to !== null && unit.linked_to !== undefined;
-    const isolatedRecon = EMPIRE_RECON_UNITS.has(unit.type) &&
-      !near && !group && !front && !importantByRole;
-    const important = !isolatedRecon &&
-      (near || group || front || importantByRole);
+    const important = importantByRole || nearEmpire(unit) || grouped(unit) || atWarFront(unit);
     if (important) watchedEmpireUnitUntil.set(unit.id, turn + 3);
     return important || (watchedEmpireUnitUntil.get(unit.id) || -1) >= turn;
   });
@@ -348,23 +346,18 @@ function fitFullWorldView(preservePresentation = false) {
     return;
   }
 
-  const centers = state.map.tiles.map(tile => ({
-    x:wrapX(S * SQ3 * (tile.pos[0] + tile.pos[1] / 2)),
-    y:wrapY(S * 1.5 * tile.pos[1]),
-  }));
-  // Fit in the frame the map is actually seen in. A world at any bearing then
-  // lands inside the stage instead of having its corners cut off, and a hex
-  // turns with the board, so hex extents in that frame are the same at every
-  // bearing — at north-up this is the axis-aligned fit it has always been.
-  const rotated = centers.map(point => ({
-    x:COSR * point.x - SINR * point.y,
-    y:SINR * point.x + COSR * point.y,
-  }));
+  // Fit in the frame the map is actually seen in (single pass, zero temp arrays).
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const tile of state.map.tiles) {
+    const cx = wrapX(S * SQ3 * (tile.pos[0] + tile.pos[1] / 2));
+    const cy = wrapY(S * 1.5 * tile.pos[1]);
+    const rx = COSR * cx - SINR * cy, ry = SINR * cx + COSR * cy;
+    if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
+    if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
+  }
   const halfWidth = S * SQ3 / 2, halfHeight = S;
-  const minX = Math.min(...rotated.map(point => point.x)) - halfWidth;
-  const maxX = Math.max(...rotated.map(point => point.x)) + halfWidth;
-  const minY = Math.min(...rotated.map(point => point.y)) - halfHeight;
-  const maxY = Math.max(...rotated.map(point => point.y)) + halfHeight;
+  minX -= halfWidth; maxX += halfWidth;
+  minY -= halfHeight; maxY += halfHeight;
   const frame = observedFrameRect();
   const padding = Math.min(32, (frame.right - frame.left) * .06,
                            (frame.bottom - frame.top) * .08);
@@ -617,32 +610,63 @@ function setObservedPlayersView(smooth = false) {
   cameraFlight = null;
   cam.x = goal.x; cam.y = goal.y; cam.scale = goal.scale;
 }
+let mainLandmassCache = null;
 function mainLandmassTiles() {
   if (!state) return [];
   const globe = planetMap();
   if (globe && !planetReady()) return [];
-  const land = new Map(state.map.tiles
-    .filter(t => t.terrain && t.terrain !== "unknown" && !isWater(t))
-    .map(t => [key(t.pos), t]));
-  const seen = new Set();
-  let main = [];
-  for (const tile of land.values()) {
-    const start = key(tile.pos);
-    if (seen.has(start)) continue;
-    const stack = [tile], component = [];
-    seen.add(start);
-    while (stack.length) {
-      const cur = stack.pop();
-      component.push(cur);
-      const neighborKeys = globe ? PLANET.cells.get(key(cur.pos))?.nbrs || [] :
-        DIRS.map(d => key(worldCanonPos([cur.pos[0] + d[0], cur.pos[1] + d[1]])));
-      for (const k of neighborKeys) {
-        const next = land.get(k);
-        if (next && !seen.has(k)) { seen.add(k); stack.push(next); }
+  const tiles = state.map.tiles, planet = globe ? PLANET : null;
+  const width = state.map.width || 0, height = state.map.height || 0;
+  const isLand = t => !!(t && t.terrain && t.terrain !== "unknown" && !isWater(t));
+  const cached = mainLandmassCache;
+  if (cached && cached.planet === planet && cached.globe === globe &&
+      cached.width === width && cached.height === height && cached.len === tiles.length) {
+    let topologySame = true;
+    const {pos, landMask} = cached;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      if (!t || t.pos[0] !== pos[i * 2] || t.pos[1] !== pos[i * 2 + 1] ||
+          (isLand(t) ? 1 : 0) !== landMask[i]) {
+        topologySame = false; break;
       }
     }
-    if (component.length > main.length) main = component;
+    if (topologySame) {
+      const out = new Array(cached.mainIdx.length);
+      for (let k = 0; k < cached.mainIdx.length; k++) out[k] = tiles[cached.mainIdx[k]];
+      return out;
+    }
   }
+  const land = new Map(), idxByKey = new Map();
+  const pos = new Int32Array(tiles.length * 2), landMask = new Uint8Array(tiles.length);
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    if (!t) continue;
+    pos[i * 2] = t.pos[0]; pos[i * 2 + 1] = t.pos[1];
+    if (!isLand(t)) continue;
+    landMask[i] = 1;
+    const k = key(t.pos);
+    land.set(k, t);
+    idxByKey.set(k, i);
+  }
+  const seen = new Set();
+  let main = [], mainIdx = [];
+  for (const [start] of land) {
+    if (seen.has(start)) continue;
+    const stack = [start], component = [], compIdx = [];
+    seen.add(start);
+    while (stack.length) {
+      const ck = stack.pop(), cur = land.get(ck);
+      component.push(cur);
+      compIdx.push(idxByKey.get(ck));
+      const neighborKeys = globe ? PLANET.cells.get(ck)?.nbrs || [] :
+        DIRS.map(d => key(worldCanonPos([cur.pos[0] + d[0], cur.pos[1] + d[1]])));
+      for (const k of neighborKeys) {
+        if (land.has(k) && !seen.has(k)) { seen.add(k); stack.push(k); }
+      }
+    }
+    if (component.length > main.length) { main = component; mainIdx = compIdx; }
+  }
+  mainLandmassCache = {planet, globe, width, height, len: tiles.length, pos, landMask, mainIdx: Int32Array.from(mainIdx)};
   return main;
 }
 function mainLandmassAnchor() {

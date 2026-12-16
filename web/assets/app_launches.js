@@ -212,12 +212,19 @@ function skyLaserOrigins(prev, next, pid, count) {
   const ran = owned(prev).filter(running);
   const pads = [...ran.filter(finished), ...ran.filter(city => !finished(city))]
     .map(city => citySpaceportPos(after.get(city.id) || city)).filter(Boolean);
-  const standing = [...owned(next).map(citySpaceportPos).filter(Boolean),
-    ...(next.map?.tiles || []).filter(tile => tile.owner === pid && tile.district &&
-      (tile.district === "spaceport" ||
-       RULES?.districts?.[tile.district]?.replaces === "spaceport")).map(tile => tile.pos)];
-  for (const pos of standing)
-    if (!pads.some(pad => pad[0] === pos[0] && pad[1] === pos[1])) pads.push(pos);
+  const addPad = pos => {
+    if (pos && !pads.some(pad => pad[0] === pos[0] && pad[1] === pos[1])) pads.push(pos);
+  };
+  for (const city of owned(next)) addPad(citySpaceportPos(city));
+  if (pads.length < count) {
+    for (const tile of next.map?.tiles || []) {
+      if (tile.owner !== pid || !tile.district) continue;
+      if (tile.district === "spaceport" || RULES?.districts?.[tile.district]?.replaces === "spaceport") {
+        addPad(tile.pos);
+        if (pads.length >= count) break;
+      }
+    }
+  }
   return Array.from({length:count}, (_, index) => pads.length ? pads[index % pads.length] : null);
 }
 // A rocket for every laser station the count went up by, each from its own
@@ -247,8 +254,11 @@ function queueSkyLaserLaunches(prev, next, player, old, now) {
 // How much of one station is out of its rocket, as `skyCraftDeployed` says it
 // for a satellite. A civilization may have several in flight at once, so the
 // station is named as well as its owner.
+let skyLaserFrameLaunches = null;
 function skyLaserDeployed(playerId, station, now) {
-  const launch = activeSkyLaunches(now).find(candidate => candidate.playerId === playerId &&
+  const launches = skyLaserFrameLaunches || activeSkyLaunches(now);
+  if (!launches.length) return 1;
+  const launch = launches.find(candidate => candidate.playerId === playerId &&
     candidate.mission === "laser" && candidate.station === station);
   return launch ? skyLaunchHandover(launch, now) : 1;
 }
@@ -274,40 +284,50 @@ function drawSkyLaserStation(x, y, size, player, station, alpha, now, outline = 
 // Every laser station on the globe, on the orbit its own launch flew. They get
 // no track: a ring apiece would bury the ones that say whose satellite is whose.
 function drawSkyLaserStations(crew, view, radius, centerX, centerY, size, shown, now) {
-  for (const player of crew) {
-    const ring = skyOrbitSlot(crew, player) + SKY_LASER_RING;
-    for (let station = 1, count = skyLaserStations(player); station <= count; station++) {
-      const deployed = skyLaserDeployed(player.id, station, now);
-      if (!deployed) continue;
-      const basis = skySatelliteOrbit(skyLaserOrbiter(player.id, station), ring, radius);
-      const at = planetProject(skySatelliteSite(basis, skySatelliteAngle(basis, now)),
-                               view, radius, centerX, centerY);
-      if (at.z < 0 && Math.hypot(at.x - centerX, at.y - centerY) < radius) continue;
-      drawSkyLaserStation(at.x, at.y, size, player, station, shown * deployed, now);
+  skyLaserFrameLaunches = activeSkyLaunches(now);
+  try {
+    for (const player of crew) {
+      const ring = skyOrbitSlot(crew, player) + SKY_LASER_RING;
+      for (let station = 1, count = skyLaserStations(player); station <= count; station++) {
+        const deployed = skyLaserDeployed(player.id, station, now);
+        if (!deployed) continue;
+        const basis = skySatelliteOrbit(skyLaserOrbiter(player.id, station), ring, radius);
+        const at = planetProject(skySatelliteSite(basis, skySatelliteAngle(basis, now)),
+                                 view, radius, centerX, centerY);
+        if (at.z < 0 && Math.hypot(at.x - centerX, at.y - centerY) < radius) continue;
+        drawSkyLaserStation(at.x, at.y, size, player, station, shown * deployed, now);
+      }
     }
+  } finally {
+    skyLaserFrameLaunches = null;
   }
 }
 // The same stations over a flat board: each above its own point on the ground,
 // on a drop line like the satellite's, without the wake and the horizon that
 // mark the satellite out.
 function drawFlatLaserStations(crew, shown, pixel, lift, halfW, halfH, now) {
-  for (const player of crew) {
-    const colour = pcol(player.id);
-    for (let station = 1, count = skyLaserStations(player); station <= count; station++) {
-      const deployed = skyLaserDeployed(player.id, station, now);
-      if (!deployed) continue;
-      const orbit = skyOrbit(skyLaserOrbiter(player.id, station));
-      const here = flatSkyProject(...flatSatelliteGround(orbit, flatSatelliteTheta(orbit, now)));
-      if (Math.abs(here.x) > halfW || Math.abs(here.y) > halfH) continue;
-      cx.setLineDash([]);
-      cx.beginPath(); cx.moveTo(here.x, here.y); cx.lineTo(here.x, here.y - lift);
-      cx.globalAlpha = shown * deployed * .2;
-      cx.strokeStyle = "#07100f"; cx.lineWidth = 2.4 * pixel; cx.stroke();
-      cx.globalAlpha = shown * deployed * .4;
-      cx.strokeStyle = colour; cx.lineWidth = .9 * pixel; cx.stroke();
-      drawSkyLaserStation(here.x, here.y - lift, 3.4 * pixel, player, station,
-                          shown * deployed, now, .9 * pixel);
+  skyLaserFrameLaunches = activeSkyLaunches(now);
+  try {
+    for (const player of crew) {
+      const colour = pcol(player.id);
+      for (let station = 1, count = skyLaserStations(player); station <= count; station++) {
+        const deployed = skyLaserDeployed(player.id, station, now);
+        if (!deployed) continue;
+        const orbit = skyOrbit(skyLaserOrbiter(player.id, station));
+        const here = flatSkyProject(...flatSatelliteGround(orbit, flatSatelliteTheta(orbit, now)));
+        if (Math.abs(here.x) > halfW || Math.abs(here.y) > halfH) continue;
+        cx.setLineDash([]);
+        cx.beginPath(); cx.moveTo(here.x, here.y); cx.lineTo(here.x, here.y - lift);
+        cx.globalAlpha = shown * deployed * .2;
+        cx.strokeStyle = "#07100f"; cx.lineWidth = 2.4 * pixel; cx.stroke();
+        cx.globalAlpha = shown * deployed * .4;
+        cx.strokeStyle = colour; cx.lineWidth = .9 * pixel; cx.stroke();
+        drawSkyLaserStation(here.x, here.y - lift, 3.4 * pixel, player, station,
+                            shown * deployed, now, .9 * pixel);
+      }
     }
+  } finally {
+    skyLaserFrameLaunches = null;
   }
 }
 

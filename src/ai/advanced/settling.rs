@@ -241,6 +241,7 @@ pub(super) struct BoardWonderProximity {
     pub(super) within_2_bits: TileBits,
     pub(super) has_any_water_science_within_4: bool,
     pub(super) water_science_within_4_bits: TileBits,
+    pub(super) wonder_indices: Vec<usize>,
 }
 
 const BOARD_SETTLING_CACHE_CAP: usize = 24;
@@ -255,6 +256,8 @@ struct BoardSettlingCache {
     has_sphere: bool,
     settleable_base: Option<Arc<TileBits>>,
     wonder_proximity: Option<Arc<BoardWonderProximity>>,
+    river_neighbor_mask: Option<Arc<[u8]>>,
+    walk_step_tables: Vec<(crate::game::TraversalClass, u64, Arc<[u8]>)>,
     walk_floods: Vec<CachedWalkFlood>,
 }
 
@@ -280,6 +283,8 @@ impl BoardSettlingCache {
         self.has_sphere = g.map.sphere().is_some();
         self.settleable_base = None;
         self.wonder_proximity = None;
+        self.river_neighbor_mask = None;
+        self.walk_step_tables.clear();
         self.walk_floods.clear();
     }
 
@@ -294,6 +299,8 @@ impl BoardSettlingCache {
             has_sphere: g.map.sphere().is_some(),
             settleable_base: None,
             wonder_proximity: None,
+            river_neighbor_mask: None,
+            walk_step_tables: Vec::new(),
             walk_floods: Vec::new(),
         }
     }
@@ -337,6 +344,7 @@ pub(super) fn board_wonder_proximity(g: &Game) -> Arc<BoardWonderProximity> {
         let mut within_2_bits = TileBits::with_capacity(0);
         let mut has_any_water_science_within_4 = false;
         let mut water_science_within_4_bits = TileBits::with_capacity(0);
+        let mut wonder_indices = Vec::new();
         super::settlement_value::SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
             for (index, tile) in tiles.iter().enumerate() {
                 let Some(feature) = tile.feature else {
@@ -346,6 +354,9 @@ pub(super) fn board_wonder_proximity(g: &Game) -> Arc<BoardWonderProximity> {
                 let adj_opt = rules_tbl.adjacent_yields(feature);
                 if !is_nw && adj_opt.is_none() {
                     continue;
+                }
+                if is_nw {
+                    wonder_indices.push(index);
                 }
                 if adj_opt.is_some() {
                     if !has_any_adj_yield {
@@ -391,6 +402,7 @@ pub(super) fn board_wonder_proximity(g: &Game) -> Arc<BoardWonderProximity> {
             within_2_bits,
             has_any_water_science_within_4,
             water_science_within_4_bits,
+            wonder_indices,
         });
         entry.wonder_proximity = Some(Arc::clone(&built));
         built
@@ -1317,8 +1329,8 @@ impl AdvancedAi {
         let tables = g.movement_tables();
         let settleable_base = settleable_base_bits_for(g, tables);
         let has_blocked_sites = !g.blocked_city_sites.is_empty();
-        // Stack-collect `pid`'s own city ids for fast register-level checks
-        // instead of a BTreeMap `g.cities.get(&cid)` per owned plot.
+        // Stack-collect `pid`'s own city ids once so every plot check avoids a
+        // BTreeMap `g.cities.get(&cid)` lookup.
         let mut own_cids_stack = [0u32; 32];
         let mut own_cids_len = 0usize;
         let mut own_cids_overflow = false;
@@ -1334,6 +1346,7 @@ impl AdvancedAi {
             }
         }
         let own_cids = &own_cids_stack[..own_cids_len];
+        let has_own_city = own_cids_overflow || own_cids_len > 0;
         let is_own_city = |cid: u32| -> bool {
             if !own_cids_overflow {
                 own_cids.contains(&cid)
@@ -1371,13 +1384,13 @@ impl AdvancedAi {
         // An existence check without a prefilter reads eligible plots
         // directly in disk order until one qualifies.
         let is_menelik = prefilter_limit.is_some()
+            && has_own_city
             && g.players
                 .get(pid)
                 .is_some_and(|seat| seat.civ == "Ethiopia")
             && g.observed_leader_types
                 .get(&pid)
-                .is_some_and(|leader| leader == "LEADER_MENELIK")
-            && g.cities.values().any(|city| city.owner == pid);
+                .is_some_and(|leader| leader == "LEADER_MENELIK");
         let check_contested = prefilter_limit.is_some()
             && self.contested_land_first()
             && !self.base.minor
@@ -1504,10 +1517,21 @@ impl AdvancedAi {
                                     mark_eligible(index);
                                 }
                             } else if wraps {
+                                let simple_wrap = radius < width;
                                 for dq in dq_lo..=dq_hi {
                                     let mut col = col_base + dq;
-                                    if col < 0 || col >= width {
-                                        col = col.rem_euclid(width);
+                                    if col < 0 {
+                                        col = if simple_wrap && col + width >= 0 {
+                                            col + width
+                                        } else {
+                                            col.rem_euclid(width)
+                                        };
+                                    } else if col >= width {
+                                        col = if simple_wrap && col - width < width {
+                                            col - width
+                                        } else {
+                                            col.rem_euclid(width)
+                                        };
                                     }
                                     let index = slot[row_base + col as usize] as usize;
                                     mark_eligible(index);
@@ -2389,116 +2413,173 @@ impl AdvancedAi {
                 let n = tiles.len();
                 let tables = g.movement_tables();
                 let flat_dist = super::settlement_value::FlatDist::of(&g.map);
-                let result: Option<Arc<[u16]>> =
-                    WalkMoveTable::with_rules(&g.rules, |move_table| {
-                        let terrain_step = move_table.terrain_step.as_slice();
-                        let feature_step = move_table.feature_step.as_slice();
-                        DIAL_FLOOD_SCRATCH.with(|scell| {
-                            let mut scratch = scell.borrow_mut();
-                            if scratch.dist.len() != n {
-                                scratch.dist.resize(n, u16::MAX);
-                            }
-                            scratch.dist.fill(u16::MAX);
-                            for b in &mut scratch.buckets {
-                                b.clear();
-                            }
-                            scratch.gen = scratch.gen.wrapping_add(1);
-                            if scratch.gen == 0 {
-                                scratch.rejected.fill(0);
-                                scratch.gen = 1;
-                            }
-                            if scratch.rejected.len() < n {
-                                scratch.rejected.resize(n, 0);
-                            }
-                            let gen = scratch.gen;
-                            scratch.dist[start_idx] = 0;
-                            scratch.buckets[0].push(start_idx as u32);
-                            let mut queued = 1usize;
-                            let mut cur_d: u16 = 0;
-                            let mut overflow = false;
-                            'dial: while queued > 0 {
-                                while scratch.buckets[(cur_d & 15) as usize].is_empty() {
-                                    cur_d = cur_d.wrapping_add(1);
+                let (river_mask, step_table_opt): (Arc<[u8]>, Option<Arc<[u8]>>) =
+                    BoardSettlingCache::with_board(g, |entry| {
+                        let river_mask = if let Some(m) = entry.river_neighbor_mask.as_ref() {
+                            Arc::clone(m)
+                        } else {
+                            let mut masks = vec![0u8; n];
+                            for (idx, tile) in tiles.iter().enumerate() {
+                                if tile.river_edges == [false; 6] || tables.is_water(tile) {
+                                    continue;
                                 }
-                                let slot = (cur_d & 15) as usize;
-                                while let Some(cur_idx_u32) = scratch.buckets[slot].pop() {
-                                    queued -= 1;
-                                    let cur_idx = cur_idx_u32 as usize;
-                                    if scratch.dist[cur_idx] < cur_d {
+                                let mut mask = 0u8;
+                                for (slot_k, &next_idx) in
+                                    g.map.neighbor_indices(idx).as_slice().iter().enumerate()
+                                {
+                                    if slot_k >= 8 {
+                                        break;
+                                    }
+                                    let next_tile = &tiles[next_idx as usize];
+                                    if !tables.is_water(next_tile)
+                                        && g.map
+                                            .direction_to(tile.pos, next_tile.pos)
+                                            .is_some_and(|d| tile.river_edges[d])
+                                    {
+                                        mask |= 1u8 << slot_k;
+                                    }
+                                }
+                                masks[idx] = mask;
+                            }
+                            let arc: Arc<[u8]> = Arc::from(masks);
+                            entry.river_neighbor_mask = Some(Arc::clone(&arc));
+                            arc
+                        };
+                        let existing = entry.walk_step_tables.iter().find_map(|(c, cs, tbl)| {
+                            (*c == class && *cs == city_stamp).then(|| Arc::clone(tbl))
+                        });
+                        if let Some(tbl) = existing {
+                            return (river_mask, Some(tbl));
+                        }
+                        let built: Option<Arc<[u8]>> =
+                            WalkMoveTable::with_rules(&g.rules, |move_table| {
+                                let terrain_step = move_table.terrain_step.as_slice();
+                                let feature_step = move_table.feature_step.as_slice();
+                                let mut steps = vec![u8::MAX; n];
+                                for (idx, tile) in tiles.iter().enumerate() {
+                                    if !g.class_can_enter_index(tables, class, idx, tile) {
                                         continue;
                                     }
-                                    let cur_tile = &tiles[cur_idx];
-                                    let cur = cur_tile.pos;
-                                    let cur_is_river_land = cur_tile.river_edges != [false; 6]
-                                        && !tables.is_water(cur_tile);
-                                    for &next_idx in g.map.neighbor_indices(cur_idx).as_slice() {
-                                        let next_idx_u = next_idx as usize;
-                                        let known = scratch.dist[next_idx_u];
-                                        if known <= cur_d {
+                                    let tid = tile.terrain.id() as usize;
+                                    let mut step = if tid < terrain_step.len() {
+                                        terrain_step[tid]
+                                    } else {
+                                        return None;
+                                    };
+                                    if tile.hills {
+                                        step += 1;
+                                    }
+                                    if let Some(f) = tile.feature {
+                                        let fid = f.id() as usize;
+                                        if fid < feature_step.len() {
+                                            step += feature_step[fid];
+                                        } else {
+                                            return None;
+                                        }
+                                    }
+                                    if step >= u16::from(u8::MAX) {
+                                        return None;
+                                    }
+                                    steps[idx] = step as u8;
+                                }
+                                Some(Arc::from(steps))
+                            });
+                        if let Some(ref tbl) = built {
+                            if entry.walk_step_tables.len() >= 8 {
+                                entry.walk_step_tables.remove(0);
+                            }
+                            entry
+                                .walk_step_tables
+                                .push((class, city_stamp, Arc::clone(tbl)));
+                        }
+                        (river_mask, built)
+                    });
+                let result: Option<Arc<[u16]>> = step_table_opt.and_then(|step_table| {
+                    let step_slice = step_table.as_ref();
+                    let river_slice = river_mask.as_ref();
+                    DIAL_FLOOD_SCRATCH.with(|scell| {
+                        let mut scratch = scell.borrow_mut();
+                        if scratch.dist.len() != n {
+                            scratch.dist.resize(n, u16::MAX);
+                        }
+                        scratch.dist.fill(u16::MAX);
+                        for b in &mut scratch.buckets {
+                            b.clear();
+                        }
+                        scratch.gen = scratch.gen.wrapping_add(1);
+                        if scratch.gen == 0 {
+                            scratch.rejected.fill(0);
+                            scratch.gen = 1;
+                        }
+                        if scratch.rejected.len() < n {
+                            scratch.rejected.resize(n, 0);
+                        }
+                        let gen = scratch.gen;
+                        scratch.dist[start_idx] = 0;
+                        scratch.buckets[0].push(start_idx as u32);
+                        let mut queued = 1usize;
+                        let mut cur_d: u16 = 0;
+                        let mut overflow = false;
+                        'dial: while queued > 0 {
+                            while scratch.buckets[(cur_d & 15) as usize].is_empty() {
+                                cur_d = cur_d.wrapping_add(1);
+                            }
+                            let slot = (cur_d & 15) as usize;
+                            while let Some(cur_idx_u32) = scratch.buckets[slot].pop() {
+                                queued -= 1;
+                                let cur_idx = cur_idx_u32 as usize;
+                                if scratch.dist[cur_idx] < cur_d {
+                                    continue;
+                                }
+                                let cur_river = river_slice[cur_idx];
+                                let nbs = g.map.neighbor_indices(cur_idx);
+                                for (slot_k, &next_idx) in nbs.as_slice().iter().enumerate() {
+                                    let next_idx_u = next_idx as usize;
+                                    let known = scratch.dist[next_idx_u];
+                                    if known <= cur_d {
+                                        continue;
+                                    }
+                                    let base_step = step_slice[next_idx_u];
+                                    if base_step == u8::MAX {
+                                        continue;
+                                    }
+                                    if !unbounded_radius && known == u16::MAX {
+                                        if scratch.rejected[next_idx_u] == gen {
                                             continue;
                                         }
-                                        let next_tile = &tiles[next_idx_u];
-                                        if known == u16::MAX {
-                                            if scratch.rejected[next_idx_u] == gen {
-                                                continue;
-                                            }
-                                            if (!unbounded_radius
-                                                && flat_dist.dist(g, start, next_tile.pos) > radius)
-                                                || !g.class_can_enter_index(
-                                                    tables, class, next_idx_u, next_tile,
-                                                )
-                                            {
-                                                scratch.rejected[next_idx_u] = gen;
-                                                continue;
-                                            }
-                                        }
-                                        let tid = next_tile.terrain.id() as usize;
-                                        let mut step = if tid < terrain_step.len() {
-                                            terrain_step[tid]
-                                        } else {
-                                            overflow = true;
-                                            break 'dial;
-                                        };
-                                        if next_tile.hills {
-                                            step += 1;
-                                        }
-                                        if let Some(f) = next_tile.feature {
-                                            let fid = f.id() as usize;
-                                            if fid < feature_step.len() {
-                                                step += feature_step[fid];
-                                            } else {
-                                                overflow = true;
-                                                break 'dial;
-                                            }
-                                        }
-                                        if cur_is_river_land
-                                            && !tables.is_water(next_tile)
-                                            && g.map
-                                                .direction_to(cur, next_tile.pos)
-                                                .is_some_and(|d| cur_tile.river_edges[d])
+                                        if flat_dist.dist(g, start, tiles[next_idx_u].pos) > radius
                                         {
-                                            step += 2;
+                                            scratch.rejected[next_idx_u] = gen;
+                                            continue;
                                         }
-                                        let total = cur_d.saturating_add(step);
-                                        if total >= u16::MAX - 16 {
-                                            overflow = true;
-                                            break 'dial;
-                                        }
-                                        if total < known {
-                                            scratch.dist[next_idx_u] = total;
-                                            scratch.buckets[(total & 15) as usize].push(next_idx);
-                                            queued += 1;
-                                        }
+                                    }
+                                    let mut step = u16::from(base_step);
+                                    if cur_river != 0
+                                        && slot_k < 8
+                                        && (cur_river & (1u8 << slot_k)) != 0
+                                    {
+                                        step += 2;
+                                    }
+                                    let total = cur_d.saturating_add(step);
+                                    if total >= u16::MAX - 16 {
+                                        overflow = true;
+                                        break 'dial;
+                                    }
+                                    if total < known {
+                                        scratch.dist[next_idx_u] = total;
+                                        scratch.buckets[(total & 15) as usize].push(next_idx);
+                                        queued += 1;
                                     }
                                 }
                             }
-                            if overflow {
-                                None
-                            } else {
-                                Some(Arc::<[u16]>::from(scratch.dist.as_slice()))
-                            }
-                        })
-                    });
+                        }
+                        if overflow {
+                            None
+                        } else {
+                            Some(Arc::<[u16]>::from(scratch.dist.as_slice()))
+                        }
+                    })
+                });
                 if let Some(slots) = result {
                     BoardSettlingCache::with_board(g, |entry| {
                         if entry.walk_floods.len() >= 16 {

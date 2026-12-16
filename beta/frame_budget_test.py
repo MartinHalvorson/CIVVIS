@@ -1284,13 +1284,17 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "appendHexPath(200, 80, 24); appendHexPath(300, 90, 18);\n"
             "const trig3 = {cosCalls, sinCalls};\n"
             "const expected = Array.from({length: 6}, (_, i) => corner(100, 50, 24, i));\n"
-            "const maxDiff = Math.max(...expected.map((e, i) => Math.hypot(e[0] - pts[i][0], e[1] - pts[i][1])));\n"
+            "const exact = Array.from({length: 6}, (_, i) => { const a = Math.PI / 180 * (60 * i - 30) + cam.rot; return [100 + 24 * realCos(a), 50 + 24 * realSin(a) * YS]; });\n"
+            "const maxDiff = Math.max(...expected.map((e, i) => Math.hypot(e[0] - pts[i][0], e[1] - pts[i][1])),\n"
+            "  ...exact.map((e, i) => Math.hypot(e[0] - pts[i][0], e[1] - pts[i][1])));\n"
+            "const trigAfterCorner = {cosCalls, sinCalls};\n"
             "cam.rot = 1.1; appendHexPath(10, 20, 24);\n"
-            "console.log(JSON.stringify({trig1, trig3, afterRot: cosCalls, maxDiff}));\n"
+            "console.log(JSON.stringify({trig1, trig3, trigAfterCorner, afterRot: cosCalls, maxDiff}));\n"
         )
         self.assertEqual(out["trig1"], {"cosCalls": 6, "sinCalls": 6})
         self.assertEqual(out["trig3"], {"cosCalls": 6, "sinCalls": 6})
-        self.assertGreater(out["afterRot"], 12)  # corner() + rot invalidation
+        self.assertEqual(out["trigAfterCorner"], {"cosCalls": 6, "sinCalls": 6})  # corner() reuses cached HEX_UNIT
+        self.assertEqual(out["afterRot"], 12)  # recomputed once on rot change
         self.assertLess(out["maxDiff"], 1e-12)
 
     def test_flat_map_and_minimap_batching_and_flat_tails(self):
@@ -2073,6 +2077,620 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         planet = function("app.js", "drawPlanetMap")
         self.assertIn('cx.fill("evenodd");', planet)
         self.assertIn("const rimOff = cullScreen &&", planet)
+
+    def test_wave18_clock_throttling_and_camera_caches(self):
+        clock_src = (ASSETS / "app_clock.js").read_text(encoding="utf-8")
+        save_block = clock_src[
+            clock_src.index("const LIVE_CLOCK_SAVE_MS ="):
+            clock_src.index("function restoreLiveClock(")
+        ]
+        frame_block = clock_src[
+            clock_src.index("let liveClockFramePaintedAt ="):
+        ]
+        cam_src = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        land_block = cam_src[
+            cam_src.index("let mainLandmassCache ="):
+            cam_src.index("function mainLandmassAnchor(")
+        ]
+        out = node(
+            # 1. app_clock.js: throttled sessionStorage writes + lean ~10Hz sub-second clock paints
+            "let nowWall = 10000, clockMs = 5000, storeWrites = 0, clockPaints = 0, lean = true;\n"
+            "Date.now = () => nowWall;\n"
+            "const LIVE_CLOCK_STORE = 'test-clock';\n"
+            "const liveClock = { runningSince: 1 };\n"
+            "const liveClockMs = () => clockMs;\n"
+            "const sessionStorage = { setItem() { storeWrites++; } };\n"
+            "const leanEffects = () => lean;\n"
+            "const liveClockValue = { isConnected: true };\n"
+            "const paintLiveClock = () => { clockPaints++; };\n"
+            + save_block + "\n"
+            + frame_block + "\n"
+            "saveLiveClock({seed: 1, turn: 1});\n"
+            "nowWall += 500; saveLiveClock({seed: 1, turn: 2});\n"
+            "const writesThrottled = storeWrites;\n"
+            "saveLiveClock({seed: 1, turn: 2}, true);\n"
+            "const writesForced = storeWrites;\n"
+            "nowWall += 100; liveClock.runningSince = null; saveLiveClock({seed: 1, turn: 2});\n"
+            "const writesOnPause = storeWrites;\n"
+            "nowWall += 2100; saveLiveClock({seed: 1, turn: 3});\n"
+            "const writesAfterWindow = storeWrites;\n"
+            "liveClock.runningSince = 1;\n"
+            "clockMs = 1000; paintLiveClockWithFrame();\n"
+            "clockMs = 1030; paintLiveClockWithFrame();\n"
+            "clockMs = 1080; paintLiveClockWithFrame();\n"
+            "const leanSubSecond = clockPaints;\n"
+            "clockMs = 1120; paintLiveClockWithFrame();\n"
+            "const leanAfter100ms = clockPaints;\n"
+            "clockMs = 2005; paintLiveClockWithFrame();\n"
+            "const leanOnSecondCross = clockPaints;\n"
+            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2020; paintLiveClockWithFrame();\n"
+            "const fullUnthrottled = clockPaints;\n"
+            # 2. app_camera.js: activeAreaCenter WeakSet per track
+            "const ACTIVE_AREA = {radius:3, frame:8, reaimTiles:4, reaimMargin:1.25, holdMs:4000, memoryTurns:4};\n"
+            "let activeAreaTrack = null, remembers = 0;\n"
+            "const activeAreaRemember = () => { remembers++; };\n"
+            "const activeAreaSpots = () => [], statePlayerAnchor = () => null;\n"
+            "const hottestCameraArea = () => ({best: null, bestHeat: 0, areaHeat: 0});\n"
+            "const performance = { now: () => 5000 };\n"
+            + function("app_camera.js", "activeAreaCenter") + "\n}\n"
+            "const stA = {seed: 1, turn: 10};\n"
+            "activeAreaCenter(stA, 0, 5000);\n"
+            "activeAreaCenter(stA, 0, 5100);\n"
+            "const remSamePlayer = remembers, trackHasWeakSet = activeAreaTrack.seen instanceof WeakSet;\n"
+            "activeAreaCenter(stA, 1, 5200);\n"
+            "const remSwitchPlayer = remembers;\n"
+            # 3. app_camera.js: watchedEmpireSubjects short-circuit & O(1) TMAP owner fast path
+            "let distCalls = 0;\n"
+            "const whexDist = (a, b) => { distCalls++; return Math.abs(a[0]-b[0]) + Math.abs(a[1]-b[1]); };\n"
+            "const key = p => p[0] + ',' + p[1];\n"
+            "const EMPIRE_STRATEGIC_UNITS = new Set(['settler']);\n"
+            "const EMPIRE_RECON_UNITS = new Set(['scout']);\n"
+            "const DEDICATED_DISPLAY = false, militaryUnit = () => true, warCameraSubjects = () => [], playerAnchor = () => null;\n"
+            "const watchedEmpireUnitUntil = new Map();\n"
+            "let watchedEmpireSubjectsCache = {state: null, player: null, anchors: [], focus: null};\n"
+            "const TMAP = new Map([['0,0', {owner: 0}], ['1,0', {owner: 0}], ['20,20', {owner: null}]]);\n"
+            "let state = { turn: 5, map: { tiles: [{pos:[0,0], owner:0}, {pos:[1,0], owner:0}, {pos:[20,20], owner:null}] },\n"
+            "  cities: [{pos:[0,0], owner:0}],\n"
+            "  units: [{id:1, type:'settler', owner:0, pos:[20,20]}, {id:2, type:'warrior', owner:0, pos:[1,0]}, {id:3, type:'scout', owner:0, pos:[40,40]}],\n"
+            "  diplomacy: { wars: [] } };\n"
+            + function("app_camera.js", "watchedEmpireSubjects").replace("activeAreaCenter(", "(() => null)(") + "\n}\n"
+            "const subj = watchedEmpireSubjects(0);\n"
+            "const subjIds = subj.filter(s => s.id).map(s => s.id);\n"
+            "const subjDistCalls = distCalls;\n"
+            # 4. app_camera.js: fitFullWorldView single-pass rotated bounds
+            "const S = 10, SQ3 = Math.sqrt(3), COSR = 1, SINR = 0, MAPW = 800, MAPH = 600;\n"
+            "const wrapX = x => x, wrapY = y => y, mapProjectionY = () => 1;\n"
+            "const mapFocusPoint = () => ({x: 400, y: 300}), clampCameraY = y => y;\n"
+            "const planetMap = () => false, planetReady = () => false, observedFrameRect = () => ({left:0, right:800, top:0, bottom:600});\n"
+            "const clearCameraInertia = () => {};\n"
+            "let cameraFlight = null, cameraZoom = null, cam = {x: 0, y: 0, scale: 1};\n"
+            "state = { map: { width: 4, height: 4, tiles: [{pos:[0,0]}, {pos:[2,0]}, {pos:[0,2]}, {pos:[2,2]}] } };\n"
+            + function("app_camera.js", "fitFullWorldView") + "\n}\n"
+            "fitFullWorldView();\n"
+            "const fitOk = Number.isFinite(cam.x) && Number.isFinite(cam.y) && cam.scale > 0;\n"
+            # 5. app_camera.js: mainLandmassTiles cached topology + flooding invalidation
+            "let canonCalls = 0;\n"
+            "const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];\n"
+            "const worldCanonPos = p => { canonCalls++; return p; };\n"
+            "const isWater = t => t.terrain === 'ocean';\n"
+            "const PLANET = { cells: new Map() };\n"
+            + land_block + "\n"
+            "const makeTiles = (flood) => [\n"
+            "  {pos:[0,0], terrain:'grass', v:1}, {pos:[1,0], terrain: flood ? 'ocean' : 'grass', v:1},\n"
+            "  {pos:[2,0], terrain:'grass', v:1}, {pos:[10,10], terrain:'grass', v:1}, {pos:[11,10], terrain:'grass', v:1}\n"
+            "];\n"
+            "state = { map: { width: 20, height: 20, tiles: makeTiles(false) } };\n"
+            "const m1 = mainLandmassTiles();\n"
+            "const canon1 = canonCalls;\n"
+            "const t2 = makeTiles(false); t2[0].v = 2;\n"
+            "state = { map: { width: 20, height: 20, tiles: t2 } };\n"
+            "const m2 = mainLandmassTiles();\n"
+            "const canon2 = canonCalls;\n"
+            "const m2FreshRefs = m2.includes(t2[0]);\n"
+            "state = { map: { width: 20, height: 20, tiles: makeTiles(true) } };\n"
+            "const m3 = mainLandmassTiles();\n"
+            "const canon3 = canonCalls;\n"
+            "console.log(JSON.stringify({writesThrottled, writesForced, writesOnPause, writesAfterWindow,\n"
+            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullUnthrottled,\n"
+            "  remSamePlayer, trackHasWeakSet, remSwitchPlayer, subjIds, subjDistCalls, fitOk,\n"
+            "  m1Len: m1.length, m2Len: m2.length, m2FreshRefs, m3Len: m3.length, canon1, canon2, canon3}));\n"
+        )
+        self.assertEqual(out["writesThrottled"], 1)
+        self.assertEqual(out["writesForced"], 2)
+        self.assertEqual(out["writesOnPause"], 3)
+        self.assertEqual(out["writesAfterWindow"], 4)
+        self.assertEqual(out["leanSubSecond"], 1)
+        self.assertEqual(out["leanAfter100ms"], 2)
+        self.assertEqual(out["leanOnSecondCross"], 3)
+        self.assertEqual(out["fullUnthrottled"], 5)
+        self.assertIn('window.addEventListener("pagehide"', clock_src)
+        self.assertEqual(out["remSamePlayer"], 1)
+        self.assertTrue(out["trackHasWeakSet"])
+        self.assertEqual(out["remSwitchPlayer"], 2)
+        self.assertEqual(out["subjIds"], [1, 2])
+        # Settler (role short-circuit) and warrior (O(1) TMAP owner) do 0 whexDist; only far scout checks!
+        self.assertLessEqual(out["subjDistCalls"], 6)
+        self.assertTrue(out["fitOk"])
+        self.assertEqual((out["m1Len"], out["m2Len"], out["m3Len"]), (3, 3, 2))
+        self.assertTrue(out["m2FreshRefs"])
+        self.assertEqual(out["canon1"], out["canon2"])  # cached topology hit -> 0 new DFS neighbor scans
+        self.assertGreater(out["canon3"], out["canon2"])  # flooded land -> recomputed!
+
+    def test_wave19_mobius_solid_and_moments(self):
+        mobius_src = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
+        solid_src = (ASSETS / "app_solid.js").read_text(encoding="utf-8")
+        moments_src = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+        def run_stdin(script: str):
+            out = subprocess.run(["node", "-"], input=script, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+            return json.loads(out)
+
+        # 1. Mobius: cross-turn geometry reuse, zero-alloc frame pool, lean mini cadence, non-mobius cleanup.
+        mobius_out = run_stdin(
+            "const S = 10, SQ3 = Math.sqrt(3), TERRITORY_TINT_SCALE = 0.5;\n"
+            "const MAP_CIV_HIERARCHY = {minimapCityState: 0.2, minimapMajor: 0.4};\n"
+            "let keyCalls = 0, lean = true, miniDraws = 0, rafCbs = [];\n"
+            "const key = p => { keyCalls++; return p[0] + ',' + p[1]; };\n"
+            "const shade = c => c, tileGroundColor = () => '#336633', ownerIsCityState = () => false;\n"
+            "const tileSight = () => ({turnVisible: new Set(['0,0'])});\n"
+            "const cityBannerColor = () => '#ff0', pcol = () => '#f00', leanEffects = () => lean;\n"
+            "const REDUCED_MOTION_QUERY = {matches: false}, OVERLAY_VISIBILITY = {minimap: true};\n"
+            "const document = {hidden: false, getElementById: () => null};\n"
+            "const requestAnimationFrame = cb => { rafCbs.push(cb); return rafCbs.length; };\n"
+            "const performance = {now: () => 1000};\n"
+            "let state = {seed: 1, map: {shape: 'mobius', width: 10, height: 6, tiles: [{pos:[0,0]}, {pos:[1,0]}, {pos:[2,0]}]},\n"
+            "  cities: [], units: [], turn_visible: [[0,0]]};\n"
+            "const cam = {x: 0, y: 0, scale: 1};\n"
+            "const mx2 = {save(){}, restore(){}, beginPath(){}, moveTo(){}, lineTo(){}, closePath(){}, fill(){}, stroke(){}, fillRect(){}, setTransform(){}, rect(){}, arc(){}};\n"
+            "const syncMiniCanvas = () => ({width: 120, height: 80}), miniViewportScreenCorners = () => [[0,0],[10,0],[10,10],[0,10]];\n"
+            "const screenToWorld = (x, y) => [x, y], paintMiniViewportFootprint = () => {};\n"
+            + mobius_src + "\n"
+            "mobiusSync(state);\n"
+            "const c1 = mobiusStripCells(state.map.tiles);\n"
+            "const keysAfter1 = keyCalls;\n"
+            "const nextTiles = [{pos:[0,0], v:2}, {pos:[1,0], v:2}, {pos:[2,0], v:2}];\n"
+            "state.map.tiles = nextTiles;\n"
+            "const c2 = mobiusStripCells(nextTiles);\n"
+            "const cellsReused = c1 === c2 && c2[0].tile === nextTiles[0] && keyCalls === keysAfter1;\n"
+            "const OrigF64 = globalThis.Float64Array;\n"
+            "let f64Allocs = 0;\n"
+            "globalThis.Float64Array = class extends OrigF64 { constructor(...a) { f64Allocs++; super(...a); } };\n"
+            "mobiusStripPaint(mx2, 120, 80, 'mini', 1, 0, 0.5);\n"
+            "const allocs1 = f64Allocs;\n"
+            "f64Allocs = 0; keyCalls = 0;\n"
+            "mobiusStripPaint(mx2, 120, 80, 'mini', 1, 0.1, 0.5);\n"
+            "const allocs2 = f64Allocs, keysFrame2 = keyCalls;\n"
+            "mobiusStripPaint(mx2, 400, 300, 'main', 1, 0.1, 0.5);\n"
+            "const poolsDistinct = mobiusStripHits.mini.drawn !== mobiusStripHits.main.drawn;\n"
+            "globalThis.Float64Array = OrigF64;\n"
+            "const origDrawMini = mobiusDrawMini;\n"
+            "mobiusDrawMini = () => { miniDraws++; mobiusMiniLastPaint = 1000; };\n"
+            "mobiusMiniLastPaint = 1000; mobiusMiniPaintCost = 0; mobiusMiniLastTick = 1000;\n"
+            "mobiusMiniTick(1100); const leanAt100ms = miniDraws;\n"
+            "mobiusMiniTick(1260); const leanAt260ms = miniDraws;\n"
+            "lean = false; mobiusMiniLastPaint = 1000; miniDraws = 0;\n"
+            "mobiusMiniTick(1050); const fullAt50ms = miniDraws;\n"
+            "mobiusSync({seed: 2, map: {shape: 'planet', width: 10, height: 6}});\n"
+            "const clearedOnLeave = mobiusStripHits.mini === null && mobiusStripPools.mini.length === 0 && mobiusStripGeometry.cells === null;\n"
+            "console.log(JSON.stringify({cellsReused, allocs1, allocs2, keysFrame2, poolsDistinct, leanAt100ms, leanAt260ms, fullAt50ms, clearedOnLeave}));\n"
+        )
+        self.assertTrue(mobius_out["cellsReused"])
+        self.assertEqual(mobius_out["allocs1"], 3)
+        self.assertEqual(mobius_out["allocs2"], 0)
+        self.assertEqual(mobius_out["keysFrame2"], 0)
+        self.assertTrue(mobius_out["poolsDistinct"])
+        self.assertEqual((mobius_out["leanAt100ms"], mobius_out["leanAt260ms"], mobius_out["fullAt50ms"]), (0, 1, 1))
+        self.assertTrue(mobius_out["clearedOnLeave"])
+
+        # 2. Solid: shared vertex projection cache in solidCellGeometry + color-batched drawTetraNet.
+        solid_out = run_stdin(
+            "let projectCalls = 0, fills = 0, strokes = 0;\n"
+            "const dot3 = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];\n"
+            "const cross3 = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];\n"
+            "const planetViewBasis = () => ({out: [0, 0, 1]});\n"
+            "const planetProject = (p, cam, s, cx0, cy0) => { projectCalls++; return {x: cx0 + p[0]*s, y: cy0 + p[1]*s, z: p[2]}; };\n"
+            "const key = p => p[0] + ',' + p[1];\n"
+            "const cx = { save(){}, restore(){}, clip(){}, beginPath(){}, moveTo(){}, lineTo(){}, closePath(){},\n"
+            "  setTransform(){}, fillRect(){}, fill(){ fills++; }, stroke(){ strokes++; }, strokeText(){}, fillText(){} };\n"
+            "const planetPath = () => {};\n"
+            "const planetGpuHide = () => {}, retirePlanetEffects = () => {}, drawCityIcon = () => {}, drawPlanetUnitFlag = () => {};\n"
+            "const tileSight = () => ({turnVisible: new Set()}), mapFocusBounds = () => ({left:0, top:0, right:400, bottom:300});\n"
+            "const planetMiniCellColor = t => t.c, ownerIsCityState = () => false, cityBannerColor = () => '#f00', pcol2 = () => '#fff';\n"
+            "const strategicUnitStackSlots = () => new Map(), strategicUnitStackPlacement = () => ({x:0, y:0, r:3});\n"
+            "const eventViewPlayer = () => 0, observedPlayerIds = () => [0], playerAnchor = () => null, planetCamera = () => ({});\n"
+            "const performance = { now: () => 0 };\n"
+            "const MAPW = 400, MAPH = 300, DPR = 1, mapLens = 'empire', sel = null;\n"
+            + solid_src + "\n"
+            "const solid = { normals: [[0,0,1], [0,0.6,0.8]], vertices: [], inradius: 1 };\n"
+            "const camera = { latitude: 0, longitude: 0, roll: 0, radius: 100, solid };\n"
+            # Two cells sharing vertex ids 1 and 2, on different faces (different `toward` z values!)
+            "const cellA = { ids: [0, 1, 2], flat: [[0,0,1],[1,0,1],[0,1,1]], face: 0, faces: [0,0,0], at: [0.3,0.3,1], fold: null };\n"
+            "const cellB = { ids: [1, 2, 3], flat: [[1,0,1],[0,1,1],[1,1,1]], face: 1, faces: [1,1,1], at: [0.7,0.7,1], fold: null };\n"
+            "const gA = solidCellGeometry(cellA, camera, 10, 100, 100, -1);\n"
+            "const callsAfterA = projectCalls;\n"
+            "const gB = solidCellGeometry(cellB, camera, 10, 100, 100, -1);\n"
+            "const callsAfterB = projectCalls;\n"
+            "const zDistinct = gA.points[1].z !== gB.points[0].z && gA.points[1].x === gB.points[0].x;\n"
+            # drawTetraNet: 4 tiles on face 0 sharing 2 colors -> 2 batched ground fills (plus 1 face bg fill = 3 total fills)!
+            "const PLANET = { frequency: 20, solid, cells: new Map() };\n"
+            "const state = { seed: 1, view_player: null, cities: [], units: [], map: { shape: 'tetrahedron', tiles: [\n"
+            "  {pos:[0,0], c:[10,20,30]}, {pos:[1,0], c:[10,20,30]}, {pos:[2,0], c:[10,20,30]}, {pos:[3,0], c:[40,50,60]}\n"
+            "] } };\n"
+            "const pt = (x, y) => [x, y];\n"
+            "const fakeLayout = { home: 0, faces: [{points:[pt(0,0),pt(.5,0),pt(0,.5)]}], tiles: new Map([\n"
+            "  ['0,0', {marker:pt(0.1,0.1), markerFace:0, pieces:[{face:0, points:[pt(0,0),pt(.1,0),pt(0,.1)]}]}],\n"
+            "  ['1,0', {marker:pt(0.2,0.1), markerFace:0, pieces:[{face:0, points:[pt(.1,0),pt(.2,0),pt(.1,.1)]}]}],\n"
+            "  ['2,0', {marker:pt(0.3,0.1), markerFace:0, pieces:[{face:0, points:[pt(.2,0),pt(.3,0),pt(.2,.1)]}]}],\n"
+            "  ['3,0', {marker:pt(0.4,0.1), markerFace:0, pieces:[{face:0, points:[pt(.3,0),pt(.4,0),pt(.3,.1)]}]}],\n"
+            "]) };\n"
+            "TETRA_NET_CACHE.set(PLANET, fakeLayout); TETRA_NET.world = 1; TETRA_NET.seat = null; TETRA_NET.planet = PLANET; TETRA_NET.face = 0;\n"
+            "drawTetraNet();\n"
+            "console.log(JSON.stringify({callsAfterA, callsAfterB, zDistinct, fills, hitsLen: TETRA_NET.hits.length}));\n"
+        )
+        # cellA: 1 center + 3 corners = 4; cellB: 1 center + 1 uncached corner (id 3) = 2 -> total 6 (not 8)!
+        self.assertEqual((solid_out["callsAfterA"], solid_out["callsAfterB"]), (4, 6))
+        self.assertTrue(solid_out["zDistinct"])
+        # 1 face bg fill + 2 batched color-group fills (3 green + 1 blue) = 3 total fills (not 1 + 4 = 5)!
+        self.assertEqual(solid_out["fills"], 3)
+        self.assertEqual(solid_out["hitsLen"], 4)
+
+        # 3. Moments: memoized momentUnlocks, gameStatsView cleanup, early-exit & deduped gameStatsHover.
+        moments_out = run_stdin(
+            "let titleCalls = 0, qsCalls = 0, tipWrites = 0, disconnected = 0;\n"
+            "const titleCase = s => { titleCalls++; return s.replace(/_/g, ' '); };\n"
+            "const escapeAttr = s => String(s), compactStat = v => String(v), pcol = () => '#f00';\n"
+            "const isBattlefieldMapScript = () => false, SPEC = false, autoplaying = false, debuggerView = () => false;\n"
+            "const RULES = { techs: { pottery: { unlocks: [{id: 'granary'}] }, writing: { unlocks: [{id: 'campus'}] } } };\n"
+            "const tipEl = { hidden: true, style: {}, offsetWidth: 100, offsetHeight: 40,\n"
+            "  set innerHTML(v) { tipWrites++; } };\n"
+            "const cursorEl = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };\n"
+            "const sectionEl = { querySelector: () => tipEl, getBoundingClientRect: () => ({left:0, top:0, width:400, height:300}) };\n"
+            "const document = {\n"
+            "  addEventListener() {},\n"
+            "  getElementById: () => ({ addEventListener() {} }),\n"
+            "  querySelector: s => { qsCalls++; return s === '#winner .game-stats' ? sectionEl : null; },\n"
+            "  querySelectorAll: () => [cursorEl],\n"
+            "};\n"
+            "const localStorage = { getItem: () => null, setItem() {} };\n"
+            + moments_src + "\n"
+            "const u1 = momentUnlocks('techs', 'Pottery');\n"
+            "const tAfter1 = titleCalls;\n"
+            "const u2 = momentUnlocks('techs', 'Writing');\n"
+            "const tAfter2 = titleCalls;\n"
+            # Hover when charts are closed -> 0 querySelector calls!
+            "gameStatsHover({ target: { closest: () => null } });\n"
+            "const qsWhenClosed = qsCalls;\n"
+            # Hover when charts are open -> binary search + dedupes identical (row.id, index) writes!
+            "gameStatsView = { turns: [1, 10, 20, 30, 40], rows: [{ id: 0, civ: 'Rome', science: [1,2,3,4,5], production: [1,2,3,4,5], culture: [1,2,3,4,5], gold: [1,2,3,4,5], faith: [1,2,3,4,5], cities: [1,1,2,2,3] }] };\n"
+            "gameStatsFrame = { left: 0, right: 100 };\n"
+            "const chartEl = { closest: () => ({ dataset: { player: '0' } }), getBoundingClientRect: () => ({ left: 0, top: 0 }) };\n"
+            "gameStatsHover({ clientX: 50, clientY: 50, target: { closest: () => chartEl } });\n"
+            "gameStatsHover({ clientX: 51, clientY: 55, target: { closest: () => chartEl } });\n"
+            "const writesSameTurn = tipWrites;\n"
+            "gameStatsHover({ clientX: 98, clientY: 55, target: { closest: () => chartEl } });\n"
+            "const writesNextTurn = tipWrites;\n"
+            # gameStatsButton clears leaked view & disconnects observer!
+            "gameStatsObserver = { disconnect() { disconnected++; } };\n"
+            "gameStatsButton({ map: {} });\n"
+            "const clearedAfterButton = gameStatsView === null && gameStatsFrame === null && disconnected === 1;\n"
+            "console.log(JSON.stringify({u1, u2, tAfter1, tAfter2, qsWhenClosed, writesSameTurn, writesNextTurn, clearedAfterButton}));\n"
+        )
+        self.assertEqual(moments_out["u1"], "Unlocks granary")
+        self.assertEqual(moments_out["u2"], "Unlocks campus")
+        # 2 table entries indexed once + 1 unlock entry on u1 = 3; u2 only calls titleCase on its 1 unlock = 4 (no rescan)!
+        self.assertEqual((moments_out["tAfter1"], moments_out["tAfter2"]), (3, 4))
+        self.assertEqual(moments_out["qsWhenClosed"], 0)
+        self.assertEqual((moments_out["writesSameTurn"], moments_out["writesNextTurn"]), (1, 2))
+        self.assertTrue(moments_out["clearedAfterButton"])
+
+    def test_wave20_arena_palette_and_launches_fast_paths(self):
+        arena_src = (ASSETS / "app_arena.js").read_text(encoding="utf-8")
+        palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        launches_src = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+        def run_stdin(script: str):
+            out = subprocess.run(["node", "-"], input=script, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+            return json.loads(out)
+
+        # 1. app_arena.js: simulationStatsSection memoizes across turns and invalidates on record/view/fold changes.
+        arena_out = run_stdin(
+            "let escapeCalls = 0, folded = false;\n"
+            "const localStorage = { getItem: () => null, setItem() {} };\n"
+            "const RULES = { strategies: [{username: 'Alpha', elo: 1650}] };\n"
+            "const isBattlefieldMapScript = s => s === 'battlefield';\n"
+            "const reportedTurn = st => st.turn, victoryVerdict = t => t;\n"
+            "const escapeAttr = s => { escapeCalls++; return String(s); };\n"
+            "const hudFoldButton = () => folded ? '<f1>' : '<f0>';\n"
+            "const drawPlayerHud = () => {};\n"
+            "let state = { server_instance: 's', turn: 80, victory_type: 'Science', map: { script: 'continents' },\n"
+            "  players: [{id: 0, civ: 'Rome', ai_username: 'Alpha'}, {id: 1, civ: 'Greece'}] };\n"
+            + arena_src + "\n"
+            "recordSimulationResult(state, 'g1', [0]);\n"
+            "const h1 = simulationStatsSection(), e1 = escapeCalls;\n"
+            "const h2 = simulationStatsSection(), e2 = escapeCalls;\n"
+            "rememberSimStatsView('strategies');\n"
+            "const h3 = simulationStatsSection(), e3 = escapeCalls;\n"
+            "const h4 = simulationStatsSection(), e4 = escapeCalls;\n"
+            "folded = true;\n"
+            "const h5 = simulationStatsSection(), e5 = escapeCalls;\n"
+            "console.log(JSON.stringify({ same12: h1 === h2, e1, e2, diff23: h2 !== h3, same34: h3 === h4, e3, e4, diff45: h4 !== h5, e5 }));\n"
+        )
+        self.assertTrue(arena_out["same12"])
+        self.assertGreater(arena_out["e1"], 0)
+        self.assertEqual(arena_out["e1"], arena_out["e2"])
+        self.assertTrue(arena_out["diff23"])
+        self.assertTrue(arena_out["same34"])
+        self.assertEqual(arena_out["e3"], arena_out["e4"])
+        self.assertTrue(arena_out["diff45"])
+        self.assertGreater(arena_out["e5"], arena_out["e4"])
+
+        # 2. app_palette.js: zero-string edge comparison, memoized color helpers, WeakMap flat-ice cache.
+        pal_out = run_stdin(
+            "const document = { readyState: 'complete' };\n"
+            "class Image { getAttribute() { return ''; } }\n"
+            "const RULES = { features: {} };\n"
+            "let hashCalls = 0, painted = 0;\n"
+            "const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];\n"
+            "const canonPos = p => p, key = p => p[0] + ',' + p[1];\n"
+            "const hexXY = (q, r) => [q * 10, r * 10], elev = () => 0;\n"
+            "const corner = (x, y, s, side) => [x + Math.cos(side), y + Math.sin(side)];\n"
+            "const hash2 = (a, b) => { hashCalls++; return ((a * 31 + b * 17) & 255) / 256; };\n"
+            "const cam = { scale: 1 };\n"
+            "const cx = { globalAlpha: 1, save(){}, restore(){}, beginPath(){}, moveTo(){}, lineTo(){}, closePath(){},\n"
+            "  fill(){ painted++; }, stroke(){} };\n"
+            + palette_src + "\n"
+            "const t1 = { terrain: 'grassland', feature: null, river_edges: [true, false], cliff_edges: null, fallout_until: 0 };\n"
+            "const t2 = { terrain: 'grassland', feature: null, river_edges: [true, false], cliff_edges: [], fallout_until: 0 };\n"
+            "const t3 = { terrain: 'grassland', feature: null, river_edges: [false, false], cliff_edges: null, fallout_until: 0 };\n"
+            "const tcSame = planetGpuMapTerrainChanged(t1, t2);\n"
+            "const tcDiff = planetGpuMapTerrainChanged(t1, t3);\n"
+            "const dsSame = districtShade('#3a7', -0.25) === districtShade('#33aa77', -0.25) && districtShade._c.size === 2;\n"
+            "const saSame = skyAlpha('#112233', 0.5) === 'rgba(17,34,51,0.5)' && skyAlpha('rgb(17,34,51)', 0.5) === 'rgba(17,34,51,0.5)';\n"
+            "const rimSame = skyRim('#224466') === skyRim('#224466') && skyRim._c.size === 1;\n"
+            "const iceA = { pos: [0, 0], terrain: 'ocean', feature: 'ice' };\n"
+            "const iceB = { pos: [1, 0], terrain: 'ocean', feature: 'ice' };\n"
+            "let TMAP = new Map([['0,0', iceA], ['1,0', iceB]]);\n"
+            "drawFlatIceSheets([iceA, iceB]);\n"
+            "const hash1 = hashCalls;\n"
+            "drawFlatIceSheets([iceA, iceB]);\n"
+            "const hash2Same = hashCalls;\n"
+            # Melt neighbor iceB -> iceA's neighbor mask changes -> recomputes iceA!
+            "const waterB = { pos: [1, 0], terrain: 'ocean', feature: null };\n"
+            "TMAP = new Map([['0,0', iceA], ['1,0', waterB]]);\n"
+            "drawFlatIceSheets([iceA, waterB]);\n"
+            "const hash3Melted = hashCalls;\n"
+            "console.log(JSON.stringify({ tcSame, tcDiff, dsSame, saSame, rimSame, hash1, hash2Same, hash3Melted, painted }));\n"
+        )
+        self.assertFalse(pal_out["tcSame"])
+        self.assertTrue(pal_out["tcDiff"])
+        self.assertTrue(pal_out["dsSame"])
+        self.assertTrue(pal_out["saSame"])
+        self.assertTrue(pal_out["rimSame"])
+        self.assertGreater(pal_out["hash1"], 0)
+        self.assertEqual(pal_out["hash1"], pal_out["hash2Same"])  # 0 recomputed ice hashes on steady frame!
+        self.assertGreater(pal_out["hash3Melted"], pal_out["hash2Same"])  # neighbor melt invalidates mask!
+
+        # 3. app_launches.js: hoisted activeSkyLaunches in laser station draws + skip tile scan when city pads suffice.
+        launch_out = run_stdin(
+            "let activeCalls = 0, tileIterated = 0;\n"
+            "const SKY_LAUNCH_FLIGHTS = { laser: { project: 'lagrange' } };\n"
+            "const RULES = { districts: {} };\n"
+            "const citySpaceportPos = c => c.sp || null;\n"
+            "const activeSkyLaunches = () => { activeCalls++; return []; };\n"
+            "const skyOrbitSlot = () => 0, skySatelliteOrbit = () => ({}), skySatelliteSite = () => [0,0,1];\n"
+            "const skySatelliteAngle = () => 0, planetProject = () => ({x: 10, y: 10, z: 1});\n"
+            "const pcol = () => '#f00';\n"
+            "const cx = { globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1, beginPath(){}, moveTo(){}, lineTo(){}, closePath(){}, fill(){}, stroke(){}, arc(){}, setLineDash(){} };\n"
+            + launches_src + "\n"
+            "const crew = [{id: 0, laser_stations: 10}, {id: 1, laser_stations: 10}];\n"
+            "drawSkyLaserStations(crew, {}, 100, 100, 100, 2, 1, 500);\n"
+            "const tilesProxy = new Proxy([{owner: 0, district: 'spaceport', pos: [9,9]}], { get(t, k) { if (k === Symbol.iterator) tileIterated++; return Reflect.get(t, k); } });\n"
+            "const pads = skyLaserOrigins({cities:[]}, {cities:[{id:1, owner:0, sp:[1,1]}, {id:2, owner:0, sp:[2,2]}], map:{tiles: tilesProxy}}, 0, 2);\n"
+            "console.log(JSON.stringify({ activeCalls, tileIterated, pads }));\n"
+        )
+        # 20 laser stations across 2 players -> exactly 1 activeSkyLaunches() call (not 20!)
+        self.assertEqual(launch_out["activeCalls"], 1)
+        # 2 city spaceports already cover count=2 -> 0 full-map tile scans!
+        self.assertEqual(launch_out["tileIterated"], 0)
+        self.assertEqual(launch_out["pads"], [[1, 1], [2, 2]])
+
+    def test_wave21_planet_corner_cache_chronicle_and_log_panels(self):
+        palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        corner_block = palette_src[palette_src.index("const PLANET_CORNER_CACHE ="):]
+        out = node(
+            # 1. planetCellGeometry + planetCellCornerPoints shared corner cache
+            "let projCalls = 0;\n"
+            "const key = p => p[0] + ',' + p[1];\n"
+            "const planetChartAntipodeFloor = () => -0.9;\n"
+            "const planetProject = (p, cam, s, cx0, cy0) => { projCalls++; return {x: cx0 + p[0]*s + cam.longitude, y: cy0 + p[1]*s, z: p[2]}; };\n"
+            "const PLANET = {\n"
+            "  corners: new Float64Array([0,0,0.8,  1,0,0.8,  0,1,-0.2,  1,1,0.8]),\n"
+            "  cells: new Map([\n"
+            "    ['0,0', {center:[0.3,0.3,0.9], ids:[0,1,2]}],\n"
+            "    ['1,0', {center:[0.7,0.7,0.9], ids:[1,2,3]}],\n"
+            "  ]),\n"
+            "};\n"
+            + corner_block + "\n"
+            + function("app.js", "planetCellGeometry") + "\n}\n"
+            "const cam0 = {latitude:0, longitude:0, roll:0, radius:10, chart:false, solid:null};\n"
+            "const gA = planetCellGeometry({pos:[0,0]}, cam0, 10, 100, 100);\n"
+            "const callsA = projCalls;\n"
+            "const gB = planetCellGeometry({pos:[1,0]}, cam0, 10, 100, 100);\n"
+            "const callsB = projCalls;\n"
+            "const limbClamped = Math.abs(Math.hypot(gA.points[2].x - 100, gA.points[2].y - 100) - 100) < 1e-6;\n"
+            "const sharedMatch = gA.points[1].x === gB.points[0].x && gA.points[2].y === gB.points[1].y;\n"
+            "gA.points[1].x = -999;\n"
+            "const isolated = gB.points[0].x !== -999;\n"
+            "cam0.longitude = 0.5;\n"
+            "const gB2 = planetCellGeometry({pos:[1,0]}, cam0, 10, 100, 100);\n"
+            "const invalidatedOnTurn = gB2.points[0].x !== gB.points[0].x;\n"
+            # 2. chronicleServer raw-key-first & two-generation rotation
+            "let civTextCalls = 0, addedEvents = [];\n"
+            "let seenServerEvents = new Set(), seenServerEventsPrev = new Set();\n"
+            "const SERVER_FOUNDING = /^.+ founded .+$/;\n"
+            "const SERVER_EVENT_ICONS = {General:'*', Cities:'C'}, SERVER_EVENT_VALUES = {General:4, Cities:3};\n"
+            "const eventViewKey = () => 'spec', eventViewPlayer = () => null;\n"
+            "const civilizationEventText = t => { civTextCalls++; return t; };\n"
+            "const includeServerEventInGameLog = () => true;\n"
+            "const addEvent = (icon, text, turn) => { addedEvents.push(`${turn}:${text}`); };\n"
+            + function("app.js", "chronicleServer") + "\n}\n"
+            "const liveBatch = { events: [{turn:1, category:'General', text:'Era started'}, {turn:2, category:'Cities', text:'Rome grew'}] };\n"
+            "chronicleServer(liveBatch, true);\n"
+            "const txt1 = civTextCalls, ev1 = addedEvents.length;\n"
+            "chronicleServer(liveBatch, true);\n"
+            "const txt2 = civTextCalls, ev2 = addedEvents.length;\n"
+            # Fill past 1200 to trigger two-generation rotation, then replay liveBatch -> must NOT duplicate!
+            "for (let i = 0; i < 1205; i++) seenServerEvents.add('pad|' + i);\n"
+            "chronicleServer({ events: [{turn:3, category:'General', text:'Trigger rotate'}] }, true);\n"
+            "chronicleServer(liveBatch, true);\n"
+            "const noDupAfterRotate = addedEvents.length === 3 && seenServerEvents.size < 10 && seenServerEventsPrev.size > 1200;\n"
+            # 3. Open log panels: WorldPolitics, WarLog, Reasoning, Events
+            "let politicsPatches = 0, politicsKeyWrites = 0, warWrites = 0, reasonWrites = 0, eventWrites = 0, dsWrites = 0;\n"
+            "const makeDs = () => new Proxy({}, { set(t, k, v) { dsWrites++; t[k] = v; return true; }, deleteProperty(t, k) { delete t[k]; return true; } });\n"
+            "const makeBox = (onWrite) => ({ dataset: makeDs(), scrollTop: 0, hidden: false, textContent: '', title: '',\n"
+            "  set innerHTML(v) { onWrite(v); }, querySelector: () => null, querySelectorAll: () => [] });\n"
+            "const polList = makeBox(() => {}), polScope = makeBox(() => {}), polKey = makeBox(() => { politicsKeyWrites++; }), polCav = makeBox(() => {});\n"
+            "const warEl = makeBox(() => { warWrites++; }), warScope = makeBox(() => {});\n"
+            "const reasonEl = makeBox(() => { reasonWrites++; }), reasonScope = makeBox(() => {}), reasonCtx = makeBox(() => {}), reasonMore = makeBox(() => {});\n"
+            "const evEl = makeBox(() => { eventWrites++; }), evScope = makeBox(() => {});\n"
+            "const els = { worldpolitics: polList, politicsscope: polScope, politicskey: polKey, politicscaveat: polCav,\n"
+            "  wars: warEl, warscope: warScope, reasoning: reasonEl, reasoningscope: reasonScope, reasoningcontext: reasonCtx,\n"
+            "  reasonmore: reasonMore, events: evEl, eventscope: evScope };\n"
+            "const document = { getElementById: id => els[id] || null };\n"
+            "const inClosedSidebarSection = () => false, metPlayer = () => true, markPoliticsColumn = () => {};\n"
+            "const politicsColumn = 0, patchHudMarkup = () => { politicsPatches++; };\n"
+            "const worldPoliticsMatrix = () => '<table></table>', worldPoliticsKey = () => '<span>k</span>';\n"
+            "const syncWarOptions = () => {}, warsForLog = w => w, warIsOngoing = w => w.ended == null;\n"
+            "const measureWatchedWar = () => {}, holdWatchedWar = () => {}, warCardFor = () => null;\n"
+            "const warLogKey = w => String(w.id), warParties = () => [], warSawAction = () => 0, warMomentText = () => '';\n"
+            "const warBelligerentRows = () => '', warLossLedger = () => '', warEntityLink = () => '', WAR_MOMENT_TONE = {}, escapeAttr = s => String(s);\n"
+            "let watchedWar = null;\n"
+            "let state = { seed: 7, turn: 10, spectate: true, players: [{id:0, civ:'Rome', alive:true}, {id:1, civ:'Greece', alive:true}],\n"
+            "  world_politics: { bonds: [], wars: [], attitudes: {}, partial: false },\n"
+            "  wars: [{id: 1, started: 5, ended: 8, outcome: 'peace', highlights: [], peace_terms: []}] };\n"
+            + function("app.js", "drawWorldPolitics") + "\n}\n"
+            + function("app.js", "drawWarLog") + "\n}\n"
+            "drawWorldPolitics(); state.turn = 11; drawWorldPolitics();\n"
+            "drawWarLog(); state.turn = 12; drawWarLog();\n"
+            "const warSteadyAtPeace = warWrites;\n"
+            "state.wars = [{id: 2, started: 10, ended: null, highlights: [], peace_terms: []}];\n"
+            "drawWarLog(); state.turn = 13; drawWarLog();\n"
+            "const warUpdatesWhenOngoing = warWrites;\n"
+            # Reasoning + Events
+            "const absorbReasoning = () => {}, syncReasonOptions = () => {}, syncEventOptions = () => {};\n"
+            "const livePause = { available: false };\n"
+            "const reasoningLog = { cursor: 1, thoughts: [{id: 10, turn: 1, headline: 'A'}], dropped: 0, truncatedTurns: 0 };\n"
+            "const reasonFilters = { level: 'all', topic: 'all' }, eventFilters = { player: 'all', kind: 'all' };\n"
+            "let reasonRenderLimit = 50;\n"
+            "const reasonFilteredThoughts = () => ({ thoughts: reasoningLog.thoughts, hasMore: false, player: 0 });\n"
+            "const reasonEscape = s => s, strategyMetaHtml = (a) => a, reasonItemHtml = t => `<div data-thought-id='${t.id}'></div>`;\n"
+            "const heldEv = [{id: 1, turn: 1, icon: '*', text: 'Hi', important: false, tone: ''}];\n"
+            "const eventsFor = () => heldEv, eventMatchesFilters = () => true;\n"
+            + function("app.js", "drawReasoning") + "\n}\n"
+            + function("app.js", "drawEvents") + "\n}\n"
+            + function("app.js", "applyLogFilter") + "\n}\n"
+            "drawReasoning();\n"
+            "reasoningLog.cursor = 99;\n"  # another civ's thoughts bumped global cursor, filtered list unchanged!
+            "drawReasoning();\n"
+            "drawEvents(); drawEvents();\n"
+            "const localStorage = { setItem() {} };\n"
+            "applyLogFilter(eventFilters, 'k', 'kind', 'War', 'events', drawEvents);\n"
+            "console.log(JSON.stringify({callsA, callsB, limbClamped, sharedMatch, isolated, invalidatedOnTurn,\n"
+            "  txt1, txt2, ev1, ev2, noDupAfterRotate, politicsPatches, politicsKeyWrites,\n"
+            "  warSteadyAtPeace, warUpdatesWhenOngoing, reasonWrites, eventWrites, dsWrites}));\n"
+        )
+        # 1. Corner cache: 4 calls for cellA (center + 3 corners) + 2 calls for cellB (center + 1 uncached corner) = 6 (not 8)
+        self.assertEqual((out["callsA"], out["callsB"]), (4, 6))
+        self.assertTrue(out["limbClamped"])
+        self.assertTrue(out["sharedMatch"])
+        self.assertTrue(out["isolated"])
+        self.assertTrue(out["invalidatedOnTurn"])
+        # 2. chronicleServer: 0 extra regex runs on already-seen events + 0 duplicates after 1200-event rotation
+        self.assertEqual((out["txt1"], out["txt2"], out["ev1"], out["ev2"]), (2, 2, 2, 2))
+        self.assertTrue(out["noDupAfterRotate"])
+        # 3. Log panels: no rebuilds on steady turns, 0 dataset.signature writes, filter clears _sig
+        self.assertEqual((out["politicsPatches"], out["politicsKeyWrites"]), (1, 1))
+        self.assertEqual((out["warSteadyAtPeace"], out["warUpdatesWhenOngoing"]), (1, 3))
+        self.assertEqual(out["reasonWrites"], 1)
+        self.assertEqual(out["eventWrites"], 2)  # 1 initial + 1 after applyLogFilter cleared _sig
+        self.assertEqual(out["dsWrites"], 0)
+
+    def test_wave22_flat_map_spatial_culling_batching_and_hidden_skip(self):
+        out = node(
+            "const S = 36, SQ3 = Math.sqrt(3), YS = 0.7;\n"
+            "const rot = 0.45, COSR = Math.cos(rot), SINR = Math.sin(rot);\n"
+            "const W = 40, H = 24, WW = () => W * S * SQ3, WH = () => H * S * 1.5;\n"
+            "const mapWrapsX = () => true, mapWrapsY = () => false;\n"
+            "const cam = { x: 2 * S * SQ3, y: 12 * S * 1.5 };\n"
+            "const wrapNear = (v, about, p) => v + Math.round((about - v) / p) * p;\n"
+            "const wrapX = x => wrapNear(x, cam.x, WW()), wrapY = y => y;\n"
+            "const hexXY = (q, r) => { const wx = wrapX(S * SQ3 * (q + r / 2)) - cam.x, wy = wrapY(S * 1.5 * r) - cam.y; return [COSR*wx - SINR*wy, (SINR*wx + COSR*wy)*YS]; };\n"
+            "const key = p => p[0] + ',' + p[1], elev = () => 0;\n"
+            "const tileGroundColor = t => t.c;\n"
+            "const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];\n"
+            "const tiles = [], rawMap = new Map();\n"
+            "for (let row = 0; row < H; row++) {\n"
+            "  const shift = (row - (row & 1)) >> 1;\n"
+            "  for (let col = 0; col < W; col++) {\n"
+            "    const q = col - shift;\n"
+            "    const t = { pos: [q, row], c: (col + row) % 3 === 0 ? '#111' : (col + row) % 3 === 1 ? '#222' : '#333' };\n"
+            "    tiles.push(t); rawMap.set(q + ',' + row, t);\n"
+            "  }\n"
+            "}\n"
+            "let tmapGets = 0, tmapHas = 0, nbrCalls = 0;\n"
+            "const TMAP = { get size() { return rawMap.size; },\n"
+            "  get(k) { tmapGets++; return rawMap.get(k); },\n"
+            "  has(k) { tmapHas++; return rawMap.has(k); } };\n"
+            "const nbrTile = (p, d) => { nbrCalls++; return rawMap.get((p[0]+d[0]) + ',' + (p[1]+d[1])); };\n"
+            "let MOBIUS_H = 0, fallbackCalls = 0;\n"
+            "const mobiusSheetTiles = t => { fallbackCalls++; return t; };\n"
+            "let state = { map: { width: W, height: H, tiles } };\n"
+            "let fillColors = [], appends = 0;\n"
+            "const appendHexPath = () => { appends++; };\n"
+            "const cx = { fillStyle: '', beginPath(){}, fill() { fillColors.push(this.fillStyle); } };\n"
+            + cut("app_setup.js", FLAT_BATCHING, "function strokeFlatHexBatch(") + "\n"
+            # 1. Spatial culling vs brute force on rotated wrapping seam viewport
+            "const halfW = 280, topY = -200, botY = 200;\n"
+            "const spatial = collectFlatOnscreenTiles(halfW, topY, botY);\n"
+            "const brute = [];\n"
+            "for (const t of tiles) { const [x, y] = hexXY(t.pos[0], t.pos[1]); if (x >= -halfW && x <= halfW && y >= topY && y <= botY) brute.push([y, x, t]); }\n"
+            "const sKeys = spatial.map(e => key(e[2].pos)).sort();\n"
+            "const bKeys = brute.map(e => key(e[2].pos)).sort();\n"
+            "const exactMatch = sKeys.length === bKeys.length && sKeys.every((k, i) => k === bKeys[i]);\n"
+            "const probes = tmapGets;\n"
+            # 2. Batched terrain fills: all spatial tiles across 3 colors -> <= 6 fills (not spatial.length fills!)
+            "drawFlatTerrainBatch(spatial);\n"
+            "const terrainFills = fillColors.length;\n"
+            # 3. Batched fog: visSet === TMAP -> 0 fills, 0 nbrTile; partial visSet -> 2 fills (edge + deep)!
+            "fillColors.length = 0; nbrCalls = 0;\n"
+            "drawFlatFogBatch(spatial, TMAP);\n"
+            "const specFogFills = fillColors.length, specNbrs = nbrCalls;\n"
+            "const partialVis = new Set([key(spatial[0][2].pos)]);\n"
+            "drawFlatFogBatch(spatial, partialVis);\n"
+            "const partialFogColors = [...new Set(fillColors)].sort();\n"
+            "const partialFogFills = fillColors.length;\n"
+            # 4. hiddenMapViewport O(1) full-map early exit
+            "let cellAtCalls = 0;\n"
+            "const chartIsOpen = () => false, mapEdgeVeiled = () => false, framedHexBounds = () => ({left:0,right:1,top:0,bottom:1});\n"
+            "const hiddenMapCellAt = () => { cellAtCalls++; return false; };\n"
+            "const HIDDEN_MAP_TALE_REACH = 100;\n"
+            + function("app.js", "hiddenMapViewport") + "\n}\n"
+            "const hvFull = hiddenMapViewport(halfW, topY, botY);\n"
+            "const fullSkipOk = hvFull.cells.length === 0 && hvFull.monsterCells.length === 0 && cellAtCalls === 0;\n"
+            "console.log(JSON.stringify({exactMatch, count: sKeys.length, probes, fallbackCalls,\n"
+            "  terrainFills, specFogFills, specNbrs, partialFogColors, partialFogFills, fullSkipOk}));\n"
+        )
+        self.assertTrue(out["exactMatch"])
+        self.assertGreater(out["count"], 20)
+        self.assertLess(out["probes"], 450)  # << 960 total tiles even rotated & tilted!
+        self.assertEqual(out["fallbackCalls"], 0)
+        self.assertLessEqual(out["terrainFills"], 6)
+        self.assertEqual((out["specFogFills"], out["specNbrs"]), (0, 0))
+        self.assertEqual(out["partialFogColors"], ["rgba(6,9,15,0.26)", "rgba(6,9,15,0.45)"])
+        self.assertLessEqual(out["partialFogFills"], 4)
+        self.assertTrue(out["fullSkipOk"])
+        scene = function("app.js", "drawScene")
+        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY,", scene)
+        self.assertIn("drawFlatTerrainBatch(onscreen)", scene)
+        self.assertIn("drawFlatFogBatch(onscreen, visSet)", scene)
 
 
 if __name__ == "__main__":

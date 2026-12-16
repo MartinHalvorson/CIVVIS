@@ -351,8 +351,107 @@ pub(super) fn mirrored_board(g: &Game, pid: usize) -> bool {
 /// (`Game::approach_arrivals_on_a_fresh_turn`, where the argument that the
 /// two are the same flood is written down). `strike_reach_tests` keeps the
 /// old route as its reference.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct StrikeBoardStamp {
+    rules_ptr: usize,
+    grid: crate::world::TileGridWeak,
+    is_mirrored: bool,
+    turn: u32,
+    board_fp: u64,
+}
+
+struct StrikeReachBoardSlot {
+    stamp: Option<StrikeBoardStamp>,
+    rules: std::sync::Weak<crate::rules::Rules>,
+    entries: crate::fast_map::FastMap<u32, Arc<[Pos]>>,
+}
+
+impl StrikeReachBoardSlot {
+    fn new() -> Self {
+        Self {
+            stamp: None,
+            rules: std::sync::Weak::new(),
+            entries: crate::fast_map::FastMap::default(),
+        }
+    }
+}
+
+struct StrikeReachBoardCache {
+    slots: [StrikeReachBoardSlot; 2],
+}
+
+impl StrikeReachBoardCache {
+    fn new() -> Self {
+        Self {
+            slots: [StrikeReachBoardSlot::new(), StrikeReachBoardSlot::new()],
+        }
+    }
+}
+
+#[inline]
+fn strike_board_stamp(g: &Game, pid: usize) -> Option<StrikeBoardStamp> {
+    if !g.host_unit_facts.is_empty() || !g.great_person_plots.is_empty() {
+        return None;
+    }
+    Some(StrikeBoardStamp {
+        rules_ptr: Arc::as_ptr(&g.rules) as usize,
+        grid: g.map.tiles.weak_token(),
+        is_mirrored: mirrored_board(g, pid),
+        turn: g.turn,
+        board_fp: crate::ai::BasicAi::attack_envelope_fingerprint(g, None),
+    })
+}
+
+#[inline]
+fn empty_pos_arc() -> Arc<[Pos]> {
+    static EMPTY: std::sync::OnceLock<Arc<[Pos]>> = std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::from(Vec::<Pos>::new())))
+}
+
+/// Shared-slice variant of [`strike_reach_of`] backed by an exact 2-slot MRU
+/// per-board TLS cache so `MovementReachCache`, `DangerField::with_reach`,
+/// `AdvancedAi::danger_field`, and `TrialReach` share identical board queries
+/// without re-flooding or evicting the main board on speculative probes.
+pub(crate) fn strike_reach_of_shared(g: &Game, pid: usize, uid: u32) -> Arc<[Pos]> {
+    let Some(stamp) = strike_board_stamp(g, pid) else {
+        return Arc::from(strike_reach_reading(g, pid, uid, None));
+    };
+    let hit = STRIKE_REACH_BOARD_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if cache.slots[0].stamp == Some(stamp) && cache.slots[0].rules.strong_count() > 0 {
+            return cache.slots[0].entries.get(&uid).map(Arc::clone);
+        }
+        if cache.slots[1].stamp == Some(stamp) && cache.slots[1].rules.strong_count() > 0 {
+            cache.slots.swap(0, 1);
+            return cache.slots[0].entries.get(&uid).map(Arc::clone);
+        }
+        None
+    });
+    if let Some(cached) = hit {
+        return cached;
+    }
+    let built: Arc<[Pos]> = Arc::from(strike_reach_reading(g, pid, uid, None));
+    STRIKE_REACH_BOARD_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if cache.slots[0].stamp == Some(stamp) && cache.slots[0].rules.strong_count() > 0 {
+            cache.slots[0].entries.insert(uid, Arc::clone(&built));
+        } else if cache.slots[1].stamp == Some(stamp) && cache.slots[1].rules.strong_count() > 0 {
+            cache.slots.swap(0, 1);
+            cache.slots[0].entries.insert(uid, Arc::clone(&built));
+        } else {
+            cache.slots.swap(0, 1);
+            let slot = &mut cache.slots[0];
+            slot.entries.clear();
+            slot.stamp = Some(stamp);
+            slot.rules = Arc::downgrade(&g.rules);
+            slot.entries.insert(uid, Arc::clone(&built));
+        }
+    });
+    built
+}
+
 pub(crate) fn strike_reach_of(g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
-    strike_reach_reading(g, pid, uid, None)
+    strike_reach_of_shared(g, pid, uid).to_vec()
 }
 
 /// Word-tracked TLS bitset for accumulating tile-index sets across one or more
@@ -433,6 +532,8 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
     static STRIKE_BITS_SCRATCH: std::cell::RefCell<StrikeBitAccumulator> =
         const { std::cell::RefCell::new(StrikeBitAccumulator::new()) };
+    static STRIKE_REACH_BOARD_CACHE: std::cell::RefCell<StrikeReachBoardCache> =
+        std::cell::RefCell::new(StrikeReachBoardCache::new());
 }
 
 pub(super) fn with_strike_bits<R>(
@@ -556,18 +657,22 @@ pub(super) fn widen_to_the_second_turn(
 ) {
     let saved = stand_on_a_fresh_turn(probe, uid);
     let stands = probe.reachable(uid);
-    let (can_fast, is_air, max_moves) = match probe.units.get(&uid) {
+    let (can_fast, is_air, max_moves, only_from_origin) = match probe.units.get(&uid) {
         Some(unit) => {
             let spec = &probe.rules.units[unit.kind];
             if spec.class != "military" || !(spec.is_melee_capable() || spec.has_ranged_attack()) {
-                (false, false, 0.0)
+                (false, false, 0.0, false)
             } else if spec.domain.as_deref() == Some("air") {
-                (false, true, 0.0)
+                (false, true, 0.0, false)
             } else {
-                (true, false, probe.unit_max_moves(uid))
+                let siege_origin_only = !spec.is_melee_capable()
+                    && spec.has_ranged_attack()
+                    && spec.siege
+                    && probe.promotion_effect(unit, crate::name!("attack_after_move")) <= 0.0;
+                (true, false, probe.unit_max_moves(uid), siege_origin_only)
             }
         }
-        None => (false, false, 0.0),
+        None => (false, false, 0.0, false),
     };
     if can_fast && max_moves > 0.0 {
         let n_tiles = probe.map.tiles.values().len();
@@ -579,11 +684,26 @@ pub(super) fn widen_to_the_second_turn(
                         acc.mark(idx);
                     }
                 }
-                for stand in stands {
-                    probe.relocate(uid, stand);
-                    strike_reach_reading_into(probe, pid, uid, max_moves, None, acc);
+                if only_from_origin {
+                    // Siege units without `attack_after_move` fire only from
+                    // the stand they begin the second turn on, so no per-stand
+                    // relocation or movement flood is needed.
+                    let origin_stands: Vec<(Pos, f64)> =
+                        stands.iter().map(|&s| (s, max_moves)).collect();
+                    mark_strikes_from_stands_allowing_siege_stands(
+                        probe,
+                        pid,
+                        uid,
+                        &origin_stands,
+                        acc,
+                    );
+                } else {
+                    for stand in stands {
+                        probe.relocate(uid, stand);
+                        strike_reach_reading_into(probe, pid, uid, max_moves, None, acc);
+                    }
+                    probe.relocate(uid, saved.pos);
                 }
-                probe.relocate(uid, saved.pos);
                 *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
                 reach.clear();
                 acc.drain_positions(probe.map.tiles.values().as_slice(), reach);
@@ -747,6 +867,27 @@ fn mark_strikes_from_stands(
     stands: &[(Pos, f64)],
     shot: &mut StrikeBitAccumulator,
 ) {
+    mark_strikes_from_stands_inner(g, pid, uid, stands, false, shot);
+}
+
+fn mark_strikes_from_stands_allowing_siege_stands(
+    g: &Game,
+    pid: usize,
+    uid: u32,
+    stands: &[(Pos, f64)],
+    shot: &mut StrikeBitAccumulator,
+) {
+    mark_strikes_from_stands_inner(g, pid, uid, stands, true, shot);
+}
+
+fn mark_strikes_from_stands_inner(
+    g: &Game,
+    pid: usize,
+    uid: u32,
+    stands: &[(Pos, f64)],
+    allow_all_siege_stands: bool,
+    shot: &mut StrikeBitAccumulator,
+) {
     let unit = &g.units[&uid];
     let spec = &g.rules.units[unit.kind];
     let melee = spec.is_melee_capable();
@@ -846,7 +987,7 @@ fn mark_strikes_from_stands(
                 }
             }
         }
-        if ranged && (!siege || from == unit.pos || after_move) {
+        if ranged && (!siege || allow_all_siege_stands || from == unit.pos || after_move) {
             if range == 1 {
                 if let Some(fi) = from_idx {
                     for &ni in g.map.neighbor_indices(fi).as_slice() {
@@ -1271,27 +1412,74 @@ impl DangerField {
         Self::with_reach(g, pid, false)
     }
 
+    /// Collect visible hostile combat unit IDs for `pid` in ascending unit ID
+    /// order using `war_mask_cached` and `units.by_owner_arc()` when available.
+    fn collect_hostile_unit_ids(g: &Game, pid: usize) -> Vec<u32> {
+        if let Some(mut mask) = g.war_mask_cached(pid) {
+            if mask == 0 {
+                return Vec::new();
+            }
+            let single_owner = mask.is_power_of_two();
+            let by_owner = g.units.by_owner_arc();
+            let mut ids = Vec::new();
+            while mask != 0 {
+                let owner = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                if let Some(uids) = by_owner.get(owner) {
+                    for &uid in uids {
+                        let Some(unit) = g.units.get(&uid) else {
+                            continue;
+                        };
+                        let spec = &g.rules.units[unit.kind];
+                        if spec.class == "military"
+                            && (spec.is_melee_capable() || spec.has_ranged_attack())
+                            && g.unit_detected_by(unit, pid)
+                        {
+                            ids.push(uid);
+                        }
+                    }
+                }
+            }
+            if !single_owner && ids.len() > 1 {
+                ids.sort_unstable();
+            }
+            ids
+        } else {
+            g.units
+                .values()
+                .filter(|unit| hostile_in_field(g, pid, unit))
+                .map(|unit| unit.id)
+                .collect()
+        }
+    }
+
     /// The field on the flood's reach, or with `strike_reach` on the reach
     /// the engine resolves a blow over (`strike_reach_of`).
     pub(super) fn with_reach(g: &Game, pid: usize, strike_reach: bool) -> Self {
-        let hostiles = g
-            .units
-            .values()
-            .filter(|unit| hostile_in_field(g, pid, unit))
-            .map(|unit| {
-                let flood: Arc<[Pos]> = Arc::from(g.attack_reach(unit.id));
-                let strike = strike_reach.then(|| Arc::from(strike_reach_of(g, pid, unit.id)));
-                (unit.id, flood, strike)
+        let hostiles = Self::collect_hostile_unit_ids(g, pid)
+            .into_iter()
+            .map(|uid| {
+                let flood: Arc<[Pos]> = Arc::from(g.attack_reach(uid));
+                let strike = strike_reach.then(|| strike_reach_of_shared(g, pid, uid));
+                (uid, flood, strike)
             })
             .collect();
         Self::from_shared_hostiles(g, pid, hostiles)
     }
 
     pub(super) fn collect_hostile_structures(g: &Game, pid: usize) -> Vec<HostileStructure> {
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            return Vec::new();
+        }
         let mut structures = Vec::new();
-        let mut war = crate::ai::WarMemo::new(g, pid);
+        let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
         for city in g.cities.values() {
-            if city.owner == pid || !war.at_war_with(city.owner) {
+            let at_war = match war_mask {
+                Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                None => city.owner != pid && war.as_mut().unwrap().at_war_with(city.owner),
+            };
+            if !at_war {
                 continue;
             }
             let mut att: Option<f64> = None;
@@ -2461,18 +2649,20 @@ impl AdvancedAi {
             if kept.len() > 4096 {
                 kept.clear();
             }
-            let hostiles = g
-                .units
-                .values()
-                .filter(|unit| hostile_in_field(g, pid, unit))
-                .map(|unit| {
-                    let id = unit.id;
+            let hostiles = DangerField::collect_hostile_unit_ids(g, pid)
+                .into_iter()
+                .map(|id| {
                     let Ok(at) = envelopes.binary_search_by_key(&id, |(hostile, _)| *hostile)
                     else {
+                        let flood = if g.host_observed.is_empty() {
+                            empty_pos_arc()
+                        } else {
+                            Arc::from(g.attack_reach(id))
+                        };
                         return (
                             id,
-                            Arc::from(g.attack_reach(id)),
-                            strike_reach.then(|| Arc::from(strike_reach_of(g, pid, id))),
+                            flood,
+                            strike_reach.then(|| strike_reach_of_shared(g, pid, id)),
                         );
                     };
                     let envelope = &envelopes[at].1;
@@ -2481,7 +2671,7 @@ impl AdvancedAi {
                         _ => {
                             #[cfg(test)]
                             STRIKE_REACH_READS.with(|reads| reads.set(reads.get() + 1));
-                            let strike: Arc<[Pos]> = Arc::from(strike_reach_of(g, pid, id));
+                            let strike = strike_reach_of_shared(g, pid, id);
                             kept.insert((pid, id), (Arc::clone(envelope), Arc::clone(&strike)));
                             strike
                         }

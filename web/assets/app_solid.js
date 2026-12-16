@@ -138,12 +138,13 @@ function solidView(camera) {
     solid:camera.solid, out,
     facing:camera.solid.normals.map(n => n[0] * out[0] + n[1] * out[1] + n[2] * out[2]),
     bare:{...camera, solid:null, solidView:null},
+    projScale:NaN, projX0:NaN, projY0:NaN, projStamp:0, px:null, py:null, ps:null,
   };
 }
 
 // A cell of the main view, as `planetCellGeometry` hands one back.
 function solidCellGeometry(cell, camera, scale, centerX, centerY, behind) {
-  const {facing, bare, out} = solidView(camera);
+  const view = solidView(camera), {facing, bare, out} = view;
   let toward = -Infinity;
   if (cell.fold) for (const face of cell.faces) toward = Math.max(toward, facing[face]);
   else if (cell.face >= 0) toward = facing[cell.face];
@@ -156,14 +157,39 @@ function solidCellGeometry(cell, camera, scale, centerX, centerY, behind) {
   // because some of it is still this side; a face turned away has nothing
   // this side.
   if (!(toward > Math.max(behind, .004))) return null;
+  if (view.projScale !== scale || view.projX0 !== centerX || view.projY0 !== centerY) {
+    view.projScale = scale; view.projX0 = centerX; view.projY0 = centerY;
+    view.projStamp = (view.projStamp + 1) | 0;
+    if (view.projStamp <= 0) { view.projStamp = 1; if (view.ps) view.ps.fill(0); }
+  }
+  const stamp = view.projStamp, ids = cell.ids;
   const center = planetProject(cell.at, bare, scale, centerX, centerY);
   center.z = toward;
-  const points = cell.flat.map((p, i) => {
+  const points = new Array(cell.flat.length);
+  for (let i = 0; i < cell.flat.length; i++) {
     const hidden = cell.fold && facing[cell.faces[i]] <= 0;
-    const point = planetProject(hidden ? cell.fold[i] : p, bare, scale, centerX, centerY);
-    point.z = toward;
-    return point;
-  });
+    if (!hidden && ids && ids[i] >= 0) {
+      const id = ids[i];
+      if (!view.ps || id >= view.ps.length) {
+        const cap = Math.max(id + 1, view.ps ? view.ps.length * 2 : 256);
+        const npx = new Float64Array(cap), npy = new Float64Array(cap), nps = new Uint32Array(cap);
+        if (view.ps) { npx.set(view.px); npy.set(view.py); nps.set(view.ps); }
+        view.px = npx; view.py = npy; view.ps = nps;
+      }
+      if (view.ps[id] === stamp) {
+        points[i] = {x:view.px[id], y:view.py[id], z:toward};
+      } else {
+        const point = planetProject(cell.flat[i], bare, scale, centerX, centerY);
+        view.px[id] = point.x; view.py[id] = point.y; view.ps[id] = stamp;
+        point.z = toward;
+        points[i] = point;
+      }
+    } else {
+      const point = planetProject(hidden ? cell.fold[i] : cell.flat[i], bare, scale, centerX, centerY);
+      point.z = toward;
+      points[i] = point;
+    }
+  }
   return {cell, points, center};
 }
 
@@ -440,14 +466,31 @@ function drawTetraNet() {
   for (const [face, polygons] of entries.entries()) {
     cx.save(); planetPath(cx, faces[face]); cx.clip();
     cx.lineJoin = "round";
+    // Group disjoint cells by colour so each face issues ~15-40 batched paths
+    // instead of thousands of per-tile fill/stroke pairs.
+    const byColor = new Map(), targeted = [];
     for (const polygon of polygons) {
-      planetPath(cx, polygon.points);
-      cx.fillStyle = cx.strokeStyle = polygon.color; cx.lineWidth = 1;
-      cx.fill(); cx.stroke();
-      if (polygon.target) {
-        cx.strokeStyle = polygon.target; cx.lineWidth = 1.4; cx.stroke();
-      }
+      let group = byColor.get(polygon.color);
+      if (!group) { group = []; byColor.set(polygon.color, group); }
+      group.push(polygon.points);
+      if (polygon.target) targeted.push(polygon);
       hits.push(polygon);
+    }
+    cx.lineWidth = 1;
+    for (const [color, group] of byColor) {
+      cx.beginPath();
+      for (const pts of group) {
+        if (!pts.length) continue;
+        cx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) cx.lineTo(pts[i].x, pts[i].y);
+        cx.closePath();
+      }
+      cx.fillStyle = cx.strokeStyle = color;
+      cx.fill(); cx.stroke();
+    }
+    for (const polygon of targeted) {
+      planetPath(cx, polygon.points);
+      cx.strokeStyle = polygon.target; cx.lineWidth = 1.4; cx.stroke();
     }
     cx.restore();
   }

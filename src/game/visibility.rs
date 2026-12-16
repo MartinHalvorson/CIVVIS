@@ -296,6 +296,8 @@ struct CachedHeightField {
 }
 
 const UNIT_VISION_BUCKET_COUNT: usize = 8;
+const UNIT_VISION_BUCKET_WAYS: usize = 4;
+const UNIT_VISION_WHOLE_WAYS: usize = 2;
 const VIS_TLS_CACHE_SLOTS: usize = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -306,23 +308,44 @@ struct UnitVisionSig {
     promo_packed: u32,
 }
 
+#[inline]
+fn hash_unit_vision_sig(acc: u64, sig: UnitVisionSig) -> u64 {
+    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+    let a = (u64::from(sig.uid) << 32) | u64::from(sig.kind_id);
+    let b = (u64::from(sig.origin.0 as u32) << 32) | u64::from(sig.origin.1 as u32);
+    let mut h = (acc ^ a).wrapping_mul(MUL);
+    h ^= h >> 29;
+    h = (h ^ b).wrapping_mul(MUL);
+    h ^= h >> 29;
+    h = (h ^ u64::from(sig.promo_packed)).wrapping_mul(MUL);
+    h ^ (h >> 29)
+}
+
 #[derive(Default)]
 struct UnitBucketSlot {
     stamp: u64,
     tiles_len: usize,
+    sig_hash: u64,
     sigs: Vec<UnitVisionSig>,
     sight: Option<SharedSight>,
 }
 
 #[derive(Default)]
 struct UnitBucketPair {
-    ways: [UnitBucketSlot; 2],
+    ways: [UnitBucketSlot; UNIT_VISION_BUCKET_WAYS],
     next_way: u8,
+}
+
+#[derive(Default)]
+struct SeatUnitVisionCache {
+    whole: [UnitBucketSlot; UNIT_VISION_WHOLE_WAYS],
+    whole_next: u8,
+    buckets: [UnitBucketPair; UNIT_VISION_BUCKET_COUNT],
 }
 
 struct UnitVisionBucketCache {
     rules: std::sync::Weak<Rules>,
-    seats: Vec<[UnitBucketPair; UNIT_VISION_BUCKET_COUNT]>,
+    seats: Vec<SeatUnitVisionCache>,
 }
 
 thread_local! {
@@ -334,6 +357,8 @@ thread_local! {
         const { std::cell::RefCell::new([None, None, None, None]) };
     static UNIT_VISION_BUCKETS: std::cell::RefCell<[Option<UnitVisionBucketCache>; VIS_TLS_CACHE_SLOTS]> =
         const { std::cell::RefCell::new([None, None, None, None]) };
+    static UNIT_VISION_WHOLE_SCRATCH: std::cell::RefCell<Vec<UnitVisionSig>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     static UNIT_VISION_BUCKET_SCRATCH: std::cell::RefCell<[Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT]> =
         const {
             std::cell::RefCell::new([
@@ -1833,6 +1858,69 @@ impl Game {
             .put_shared(stamp, uid, key, seen);
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn union_unit_sig_with_cache<'a>(
+        &'a self,
+        into: &mut TileBits,
+        heights: &mut HeightField,
+        stamp: u64,
+        sig: UnitVisionSig,
+        unit_vis: &UnitVisionTable,
+        names: &VisibilityNames,
+        grid: &crate::world::TileGrid,
+        tiles: &[Tile],
+        cache: &mut Option<std::cell::RefMut<'a, super::VisionCache>>,
+    ) {
+        let entry = unit_vis
+            .entries
+            .get(sig.kind_id as usize)
+            .copied()
+            .unwrap_or_default();
+        if entry.flags & UV_PRESENT == 0 {
+            if let Some(unit) = self.units.get(&sig.uid) {
+                self.union_unit_with_cache(
+                    into, heights, stamp, sig.uid, unit, unit_vis, names, grid, tiles, false, cache,
+                );
+            }
+            return;
+        }
+        let origin = sig.origin;
+        let sight_delta = ((sig.promo_packed >> 1) as u16 as i16) as i32;
+        let sight = entry.sight + sight_delta;
+        let see_through_woods =
+            (entry.flags & UV_SEE_THROUGH_WOODS != 0) || (sig.promo_packed & 1 != 0);
+        let flying = entry.flags & UV_FLYING != 0;
+        let viewer_height = grid
+            .index_of(origin)
+            .map_or(0, |idx| self.see_from_level_at(idx, &tiles[idx]));
+        let key = vision_key(&[
+            (u64::from(origin.0 as u32) << 32) | u64::from(origin.1 as u32),
+            (u64::from(sight as u32) << 32)
+                | (u64::from(viewer_height as u16) << 2)
+                | (u64::from(see_through_woods) << 1)
+                | u64::from(flying),
+        ]);
+        let cache_ref = cache.get_or_insert_with(|| self.vision.borrow_mut());
+        if let Some(seen) = cache_ref.lookup(stamp, sig.uid, key) {
+            seen.add_to(into);
+            return;
+        }
+        *cache = None;
+        let seen = self.rays_from(
+            heights,
+            origin,
+            sight,
+            viewer_height,
+            see_through_woods,
+            flying,
+        );
+        let seen = SharedSight::new(seen);
+        seen.add_to(into);
+        cache
+            .get_or_insert_with(|| self.vision.borrow_mut())
+            .put_shared(stamp, sig.uid, key, seen);
+    }
+
     fn union_player_units_vision(
         &self,
         into: &mut TileBits,
@@ -1846,165 +1934,277 @@ impl Game {
         let grid = &self.map.tiles;
         let tiles = grid.values().as_slice();
         let unit_vis = UnitVisionTable::get(&self.rules);
-        let by_owner = self.units.by_owner_arc();
-        let Some(owner_uids) = by_owner.get(pid) else {
-            return;
-        };
-        if owner_uids.is_empty() {
-            return;
-        }
-        if owner_uids.len() >= 6 && !audit {
-            // Partition units into 8 buckets by `uid & 7`. When one unit moves
-            // between frames, 7 of 8 buckets match their exact `(stamp, tiles_len,
-            // sigs)` tuple in a 2-way TLS cache and union in one sparse OR loop
-            // without repeating `index_of`, `see_from_level_at`, or per-unit
-            // `super::VisionCache` lookups for every unmoved unit.
-            let mut bucket_sigs =
-                UNIT_VISION_BUCKET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-            for b in &mut bucket_sigs {
-                b.clear();
+        self.units.with_owner_ids(pid, |owner_uids| {
+            if owner_uids.is_empty() {
+                return;
             }
-            for &uid in owner_uids {
-                let Some(unit) = self.units.get(&uid) else {
-                    continue;
-                };
-                let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                let promo_packed = if unit.promotions.is_empty() {
-                    0
-                } else {
-                    let sight_delta = unit_vis.promo_sight(unit);
-                    let stw_promo = unit_vis.promo_see_through_woods(unit);
-                    ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
-                };
-                bucket_sigs[(uid as usize) & (UNIT_VISION_BUCKET_COUNT - 1)].push(UnitVisionSig {
-                    uid,
-                    origin,
-                    kind_id: unit.kind.id(),
-                    promo_packed,
-                });
-            }
-            let tiles_len = tiles.len();
-            let rules_ptr = Arc::as_ptr(&self.rules);
-            let mut missed_mask = 0u8;
-            UNIT_VISION_BUCKETS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let bcache = if let Some(idx) = slots.iter().position(|s| {
-                    s.as_ref()
-                        .is_some_and(|c| std::ptr::eq(c.rules.as_ptr(), rules_ptr))
-                }) {
-                    if idx != 0 {
-                        slots[..=idx].rotate_right(1);
-                    }
-                    slots[0].as_mut().unwrap()
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(UnitVisionBucketCache {
-                        rules: Arc::downgrade(&self.rules),
-                        seats: Vec::new(),
-                    });
-                    slots[0].as_mut().unwrap()
-                };
-                if bcache.seats.len() <= pid {
-                    bcache.seats.resize_with(pid + 1, || {
-                        std::array::from_fn(|_| UnitBucketPair::default())
-                    });
-                }
-                let seat_buckets = &bcache.seats[pid];
-                for b in 0..UNIT_VISION_BUCKET_COUNT {
-                    let sigs = &bucket_sigs[b];
-                    if sigs.is_empty() {
+            if !audit {
+                let mut whole_sigs =
+                    UNIT_VISION_WHOLE_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+                whole_sigs.clear();
+                let mut whole_hash = 0x517c_c1b7_2722_0a95u64;
+                for &uid in owner_uids {
+                    let Some(unit) = self.units.get(&uid) else {
                         continue;
-                    }
-                    let pair = &seat_buckets[b];
-                    let hit = pair.ways.iter().find(|slot| {
-                        slot.stamp == stamp
-                            && slot.tiles_len == tiles_len
-                            && slot.sigs.as_slice() == sigs.as_slice()
-                            && slot.sight.is_some()
-                    });
-                    if let Some(slot) = hit {
-                        if let Some(sight) = slot.sight.as_ref() {
-                            sight.add_to(into);
-                        }
+                    };
+                    let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+                    let promo_packed = if unit.promotions.is_empty() {
+                        0
                     } else {
-                        missed_mask |= 1u8 << b;
-                    }
+                        let sight_delta = unit_vis.promo_sight(unit);
+                        let stw_promo = unit_vis.promo_see_through_woods(unit);
+                        ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
+                    };
+                    let sig = UnitVisionSig {
+                        uid,
+                        origin,
+                        kind_id: unit.kind.id(),
+                        promo_packed,
+                    };
+                    whole_hash = hash_unit_vision_sig(whole_hash, sig);
+                    whole_sigs.push(sig);
                 }
-            });
-            if missed_mask != 0 {
-                let mut built: [Option<SharedSight>; UNIT_VISION_BUCKET_COUNT] =
-                    std::array::from_fn(|_| None);
-                let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
-                for b in 0..UNIT_VISION_BUCKET_COUNT {
-                    if missed_mask & (1u8 << b) == 0 {
-                        continue;
-                    }
-                    let mut b_bits = TileBits::with_capacity(tiles_len);
-                    for sig in &bucket_sigs[b] {
-                        if let Some(unit) = self.units.get(&sig.uid) {
-                            self.union_unit_with_cache(
-                                &mut b_bits,
-                                heights,
-                                stamp,
-                                sig.uid,
-                                unit,
-                                unit_vis,
-                                names,
-                                grid,
-                                tiles,
-                                false,
-                                &mut cache,
-                            );
-                        }
-                    }
-                    let shared = SharedSight::new(Arc::new(b_bits));
-                    shared.add_to(into);
-                    built[b] = Some(shared);
-                }
-                drop(cache);
-                UNIT_VISION_BUCKETS.with(|cell| {
+                let tiles_len = tiles.len();
+                let rules_ptr = Arc::as_ptr(&self.rules);
+                let whole_hit = UNIT_VISION_BUCKETS.with(|cell| {
                     let mut slots = cell.borrow_mut();
-                    if let Some(idx) = slots.iter().position(|s| {
+                    let bcache = if let Some(idx) = slots.iter().position(|s| {
                         s.as_ref()
                             .is_some_and(|c| std::ptr::eq(c.rules.as_ptr(), rules_ptr))
                     }) {
                         if idx != 0 {
                             slots[..=idx].rotate_right(1);
                         }
-                        let bcache = slots[0].as_mut().unwrap();
-                        if pid < bcache.seats.len() {
-                            let seat_buckets = &mut bcache.seats[pid];
+                        slots[0].as_mut().unwrap()
+                    } else {
+                        slots.rotate_right(1);
+                        slots[0] = Some(UnitVisionBucketCache {
+                            rules: Arc::downgrade(&self.rules),
+                            seats: Vec::new(),
+                        });
+                        slots[0].as_mut().unwrap()
+                    };
+                    if bcache.seats.len() <= pid {
+                        bcache
+                            .seats
+                            .resize_with(pid + 1, SeatUnitVisionCache::default);
+                    }
+                    let seat_cache = &bcache.seats[pid];
+                    if let Some(slot) = seat_cache.whole.iter().find(|slot| {
+                        slot.stamp == stamp
+                            && slot.tiles_len == tiles_len
+                            && slot.sig_hash == whole_hash
+                            && slot.sigs.as_slice() == whole_sigs.as_slice()
+                            && slot.sight.is_some()
+                    }) {
+                        if let Some(sight) = slot.sight.as_ref() {
+                            sight.add_to(into);
+                        }
+                        return true;
+                    }
+                    false
+                });
+                if whole_hit {
+                    UNIT_VISION_WHOLE_SCRATCH.with(|cell| {
+                        *cell.borrow_mut() = whole_sigs;
+                    });
+                    return;
+                }
+                if whole_sigs.len() < 6 {
+                    let mut whole_bits = TileBits::with_capacity(tiles_len);
+                    let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
+                    for &sig in &whole_sigs {
+                        self.union_unit_sig_with_cache(
+                            &mut whole_bits,
+                            heights,
+                            stamp,
+                            sig,
+                            unit_vis,
+                            names,
+                            grid,
+                            tiles,
+                            &mut cache,
+                        );
+                    }
+                    drop(cache);
+                    let shared = SharedSight::new(Arc::new(whole_bits));
+                    shared.add_to(into);
+                    UNIT_VISION_BUCKETS.with(|cell| {
+                        let mut slots = cell.borrow_mut();
+                        if let Some(bcache) = slots[0]
+                            .as_mut()
+                            .filter(|c| std::ptr::eq(c.rules.as_ptr(), rules_ptr))
+                        {
+                            if let Some(seat_cache) = bcache.seats.get_mut(pid) {
+                                let way =
+                                    usize::from(seat_cache.whole_next) % UNIT_VISION_WHOLE_WAYS;
+                                seat_cache.whole_next = seat_cache.whole_next.wrapping_add(1);
+                                let slot = &mut seat_cache.whole[way];
+                                slot.stamp = stamp;
+                                slot.tiles_len = tiles_len;
+                                slot.sig_hash = whole_hash;
+                                slot.sigs.clear();
+                                slot.sigs.extend_from_slice(&whole_sigs);
+                                slot.sight = Some(shared);
+                            }
+                        }
+                    });
+                    UNIT_VISION_WHOLE_SCRATCH.with(|cell| {
+                        *cell.borrow_mut() = whole_sigs;
+                    });
+                    return;
+                }
+                let mut bucket_sigs =
+                    UNIT_VISION_BUCKET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+                let mut bucket_hashes = [0x517c_c1b7_2722_0a95u64; UNIT_VISION_BUCKET_COUNT];
+                for b in &mut bucket_sigs {
+                    b.clear();
+                }
+                for &sig in &whole_sigs {
+                    let b = (sig.uid as usize) & (UNIT_VISION_BUCKET_COUNT - 1);
+                    bucket_hashes[b] = hash_unit_vision_sig(bucket_hashes[b], sig);
+                    bucket_sigs[b].push(sig);
+                }
+                let mut missed_mask = 0u8;
+                let mut hit_buckets: [Option<SharedSight>; UNIT_VISION_BUCKET_COUNT] =
+                    std::array::from_fn(|_| None);
+                UNIT_VISION_BUCKETS.with(|cell| {
+                    let slots = cell.borrow();
+                    if let Some(bcache) = slots[0]
+                        .as_ref()
+                        .filter(|c| std::ptr::eq(c.rules.as_ptr(), rules_ptr))
+                    {
+                        if let Some(seat_cache) = bcache.seats.get(pid) {
                             for b in 0..UNIT_VISION_BUCKET_COUNT {
-                                if let Some(shared) = built[b].take() {
-                                    let pair = &mut seat_buckets[b];
-                                    let way = usize::from(pair.next_way & 1);
-                                    pair.next_way ^= 1;
-                                    let slot = &mut pair.ways[way];
-                                    slot.stamp = stamp;
-                                    slot.tiles_len = tiles_len;
-                                    slot.sigs.clear();
-                                    slot.sigs.extend_from_slice(&bucket_sigs[b]);
-                                    slot.sight = Some(shared);
+                                let sigs = &bucket_sigs[b];
+                                if sigs.is_empty() {
+                                    continue;
+                                }
+                                let pair = &seat_cache.buckets[b];
+                                let bhash = bucket_hashes[b];
+                                let hit = pair.ways.iter().find(|slot| {
+                                    slot.stamp == stamp
+                                        && slot.tiles_len == tiles_len
+                                        && slot.sig_hash == bhash
+                                        && slot.sigs.as_slice() == sigs.as_slice()
+                                        && slot.sight.is_some()
+                                });
+                                if let Some(slot) = hit {
+                                    if let Some(sight) = slot.sight.as_ref() {
+                                        sight.add_to(into);
+                                        hit_buckets[b] = Some(sight.clone());
+                                    }
+                                } else {
+                                    missed_mask |= 1u8 << b;
                                 }
                             }
+                            return;
+                        }
+                    }
+                    for (b, sigs) in bucket_sigs.iter().enumerate() {
+                        if !sigs.is_empty() {
+                            missed_mask |= 1u8 << b;
                         }
                     }
                 });
+                if missed_mask == 0 {
+                    let mut whole_bits = TileBits::with_capacity(tiles_len);
+                    for sight in hit_buckets.iter().flatten() {
+                        sight.add_to(&mut whole_bits);
+                    }
+                    let shared = SharedSight::new(Arc::new(whole_bits));
+                    UNIT_VISION_BUCKETS.with(|cell| {
+                        let mut slots = cell.borrow_mut();
+                        if let Some(bcache) = slots[0]
+                            .as_mut()
+                            .filter(|c| std::ptr::eq(c.rules.as_ptr(), rules_ptr))
+                        {
+                            if let Some(seat_cache) = bcache.seats.get_mut(pid) {
+                                let way =
+                                    usize::from(seat_cache.whole_next) % UNIT_VISION_WHOLE_WAYS;
+                                seat_cache.whole_next = seat_cache.whole_next.wrapping_add(1);
+                                let slot = &mut seat_cache.whole[way];
+                                slot.stamp = stamp;
+                                slot.tiles_len = tiles_len;
+                                slot.sig_hash = whole_hash;
+                                slot.sigs.clear();
+                                slot.sigs.extend_from_slice(&whole_sigs);
+                                slot.sight = Some(shared);
+                            }
+                        }
+                    });
+                } else {
+                    let mut built: [Option<SharedSight>; UNIT_VISION_BUCKET_COUNT] =
+                        std::array::from_fn(|_| None);
+                    let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
+                    for b in 0..UNIT_VISION_BUCKET_COUNT {
+                        if missed_mask & (1u8 << b) == 0 {
+                            continue;
+                        }
+                        let mut b_bits = TileBits::with_capacity(tiles_len);
+                        for &sig in &bucket_sigs[b] {
+                            self.union_unit_sig_with_cache(
+                                &mut b_bits,
+                                heights,
+                                stamp,
+                                sig,
+                                unit_vis,
+                                names,
+                                grid,
+                                tiles,
+                                &mut cache,
+                            );
+                        }
+                        let shared = SharedSight::new(Arc::new(b_bits));
+                        shared.add_to(into);
+                        built[b] = Some(shared);
+                    }
+                    drop(cache);
+                    UNIT_VISION_BUCKETS.with(|cell| {
+                        let mut slots = cell.borrow_mut();
+                        if let Some(bcache) = slots[0]
+                            .as_mut()
+                            .filter(|c| std::ptr::eq(c.rules.as_ptr(), rules_ptr))
+                        {
+                            if let Some(seat_cache) = bcache.seats.get_mut(pid) {
+                                for b in 0..UNIT_VISION_BUCKET_COUNT {
+                                    if let Some(shared) = built[b].take() {
+                                        let pair = &mut seat_cache.buckets[b];
+                                        let way =
+                                            usize::from(pair.next_way) % UNIT_VISION_BUCKET_WAYS;
+                                        pair.next_way = pair.next_way.wrapping_add(1);
+                                        let slot = &mut pair.ways[way];
+                                        slot.stamp = stamp;
+                                        slot.tiles_len = tiles_len;
+                                        slot.sig_hash = bucket_hashes[b];
+                                        slot.sigs.clear();
+                                        slot.sigs.extend_from_slice(&bucket_sigs[b]);
+                                        slot.sight = Some(shared);
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+                UNIT_VISION_BUCKET_SCRATCH.with(|cell| {
+                    *cell.borrow_mut() = bucket_sigs;
+                });
+                UNIT_VISION_WHOLE_SCRATCH.with(|cell| {
+                    *cell.borrow_mut() = whole_sigs;
+                });
+                return;
             }
-            UNIT_VISION_BUCKET_SCRATCH.with(|cell| {
-                *cell.borrow_mut() = bucket_sigs;
-            });
-            return;
-        }
-        let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
-        for &uid in owner_uids {
-            let Some(unit) = self.units.get(&uid) else {
-                continue;
-            };
-            self.union_unit_with_cache(
-                into, heights, stamp, uid, unit, unit_vis, names, grid, tiles, audit, &mut cache,
-            );
-        }
+            let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
+            for &uid in owner_uids {
+                let Some(unit) = self.units.get(&uid) else {
+                    continue;
+                };
+                self.union_unit_with_cache(
+                    into, heights, stamp, uid, unit, unit_vis, names, grid, tiles, audit,
+                    &mut cache,
+                );
+            }
+        });
     }
 
     pub(super) fn base_player_visibility(&self, heights: &mut HeightField, pid: usize) -> TileBits {
@@ -2442,7 +2642,7 @@ impl Game {
     /// last changes no answer.
     pub(super) fn memory_world_stamp(&self) -> u64 {
         let mut key = vision_key(&[
-            self.map.tiles.epoch(),
+            self.map.tiles.len() as u64,
             self.turn as u64,
             self.world_era as u64,
             self.track_fog_memory as u64,
@@ -2512,7 +2712,7 @@ impl Game {
             // determined by the map, not by every city's population,
             // religion, defenses or every civilization's tree lengths.
             vision_key(&[
-                self.map.tiles.epoch(),
+                self.map.tiles.len() as u64,
                 self.turn as u64,
                 self.world_era as u64,
                 self.track_fog_memory as u64,
@@ -2678,31 +2878,62 @@ impl Game {
         // border or chop anywhere sent every seat back over all of its sight.
         // A chain the log cannot follow (another branch, a whole-map write)
         // still walks everything.
+        let keeps_memory =
+            self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let tracks_tile_memory = keeps_memory && self.planning_role != PlanningRole::Seat;
+        let tile_stamp = self.tile_memory_stamp(pid);
+        let cur_chain = self.map.tiles.write_chain();
         if let Some(under) = self.remembered_under.get(pid) {
             // ⚠ The last pass's *sight*, not everything it covered: cities are
             // remembered only while in sight, so a hex seen earlier this turn
             // but not at the last pass may hold a city that changed since.
-            if under.stamp == stamp && visible.is_subset_of(&under.sight) {
-                if let Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags)) = turn_vis_memo {
-                    if under.turn == self.turn
-                        && under.sight.is_subset_of(visible)
-                        && (under.turn_vis_flags != flags
-                            || under.turn_vis_unit_epoch != unit_epoch
-                            || under.turn_vis_seat_epoch != seat_epoch
-                            || under.turn_vis_extra_stamp != extra_stamp
-                            || under.turn_vis_map_len != map_len)
+            // Map tile writes outside `visible` (e.g. a distant builder's
+            // improvement or border expansion) do not invalidate any tile or
+            // city currently in `visible`.
+            if under.stamp == stamp && under.turn == self.turn && visible.is_subset_of(&under.sight)
+            {
+                let no_visible_tile_writes = if !tracks_tile_memory {
+                    true
+                } else if under.tiles != tile_stamp {
+                    false
+                } else if under.chain == cur_chain {
+                    true
+                } else {
+                    self.map
+                        .tiles
+                        .writes_since(under.chain)
+                        .is_some_and(|written| {
+                            written.into_iter().all(|pos| {
+                                self.map
+                                    .tiles
+                                    .index_of(pos)
+                                    .is_none_or(|idx| !visible.contains(idx))
+                            })
+                        })
+                };
+                if no_visible_tile_writes {
+                    if let Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags)) =
+                        turn_vis_memo
                     {
-                        if let Some(slot) = self.remembered_under.get_mut(pid) {
-                            let slot = Arc::make_mut(slot);
-                            slot.turn_vis_unit_epoch = unit_epoch;
-                            slot.turn_vis_seat_epoch = seat_epoch;
-                            slot.turn_vis_extra_stamp = extra_stamp;
-                            slot.turn_vis_map_len = map_len;
-                            slot.turn_vis_flags = flags;
+                        if under.sight.is_subset_of(visible)
+                            && (under.turn_vis_flags != flags
+                                || under.turn_vis_unit_epoch != unit_epoch
+                                || under.turn_vis_seat_epoch != seat_epoch
+                                || under.turn_vis_extra_stamp != extra_stamp
+                                || under.turn_vis_map_len != map_len)
+                        {
+                            if let Some(slot) = self.remembered_under.get_mut(pid) {
+                                let slot = Arc::make_mut(slot);
+                                slot.turn_vis_unit_epoch = unit_epoch;
+                                slot.turn_vis_seat_epoch = seat_epoch;
+                                slot.turn_vis_extra_stamp = extra_stamp;
+                                slot.turn_vis_map_len = map_len;
+                                slot.turn_vis_flags = flags;
+                            }
                         }
                     }
+                    return;
                 }
-                return;
             }
         }
         // Take the slot out before mutating so `covered` and `sight` reuse
@@ -2717,21 +2948,22 @@ impl Game {
         // Whether every tile `under.covered` keeps was already marked seen this
         // turn. When it was not, the pass marks all of `visible`.
         let mut marked_this_turn = true;
-        let tile_stamp = self.tile_memory_stamp(pid);
         if under.tiles == tile_stamp {
-            if let Some(written) = self.map.tiles.writes_since(under.chain) {
+            if !tracks_tile_memory || under.chain == cur_chain {
+                has_reconciled = true;
+                marked_this_turn = under.turn == self.turn;
+            } else if let Some(written) = self.map.tiles.writes_since(under.chain) {
                 for position in written {
                     if let Some(index) = self.map.tiles.index_of(position) {
                         under.covered.remove(index);
+                        under.sight.remove(index);
                     }
                 }
                 has_reconciled = true;
                 marked_this_turn = under.turn == self.turn;
             }
         }
-        let keeps_memory =
-            self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
-        if keeps_memory && Self::memory_audit_enabled() && has_reconciled {
+        if tracks_tile_memory && Self::memory_audit_enabled() && has_reconciled {
             let grid = &self.map.tiles;
             for index in visible
                 .iter()
@@ -2781,7 +3013,7 @@ impl Game {
                 pid,
                 visible,
                 &fresh,
-                !marked_this_turn,
+                tracks_tile_memory && !marked_this_turn,
                 can_skip_cities.then_some(&under.sight),
             )
         };
@@ -2820,6 +3052,7 @@ impl Game {
         // `turn_vis_flags` whenever `under.sight` stays strictly wider than
         // `visible` at a new unit epoch.
         let preserved_wider_sight = same_world_turn
+            && (!tracks_tile_memory || has_reconciled)
             && self.cities.generation() == cities_gen_before
             && self.map.tiles.epoch() == tiles_epoch_before
             && !under.sight.is_subset_of(visible);
@@ -2881,12 +3114,40 @@ impl Game {
     ) -> Option<(u64, u64, u64, u32, u8)> {
         const TV_VALID: u8 = 1;
         const TV_STEALTH: u8 = 2;
+        const TV_HAS_AIR_PATROL: u8 = 4;
         if !self.track_fog_memory
             || pid != self.current
             || pid >= self.players.len()
             || self.players[pid].is_minor
             || self.players[pid].is_barbarian
         {
+            return None;
+        }
+        // On a disposable seat planning view (`PlanningRole::Seat`), no AI
+        // pass or game rule ever reads `turn_units` (only spectator
+        // observations read it). Keep `turn_visible` exact because opening
+        // rules (`scout_first`, `monument_opens_the_city`) do consult it.
+        if self.planning_role == PlanningRole::Seat {
+            let seat = &self.players[pid];
+            let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
+                || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+            if needs_visible_update {
+                let tiles = &self.map.tiles;
+                let player = self.players.sight_mut(pid).memory();
+                let (union, known) = (player.turn_visible, player.turn_visible_bits);
+                if known.len != union.len() {
+                    known.bits = TileBits::with_capacity(tiles.len());
+                    for index in union
+                        .iter()
+                        .filter_map(|position| tiles.index_of(*position))
+                    {
+                        known.bits.insert(index);
+                    }
+                }
+                union.extend(tiles.positions_except(visible, Some(&known.bits)));
+                known.bits.union_with(visible);
+                known.len = union.len();
+            }
             return None;
         }
         let unit_epoch = self.units.foreign_epoch_for(pid);
@@ -2920,6 +3181,140 @@ impl Game {
         if can_skip && !audit {
             return None;
         }
+        // Incremental fast path when sight strictly expanded on the same turn
+        // with no foreign unit changes and no foreign air patrols: only check
+        // units standing on the newly visible hexes (`visible \ under.sight`)
+        // instead of scanning every unit in the world.
+        let incremental_res = if !audit {
+            self.remembered_under.get(pid).and_then(|prev_under| {
+                let eligible = (prev_under.turn_vis_flags & TV_VALID) != 0
+                    && (prev_under.turn_vis_flags & TV_HAS_AIR_PATROL) == 0
+                    && prev_under.turn == self.turn
+                    && prev_under.turn_vis_unit_epoch == unit_epoch
+                    && prev_under.turn_vis_seat_epoch == seat_epoch
+                    && prev_under.turn_vis_map_len == map_len
+                    && ((prev_under.turn_vis_flags & TV_STEALTH) == 0
+                        || prev_under.turn_vis_extra_stamp == extra_stamp_of(self))
+                    && prev_under.sight.is_subset_of(visible);
+                if !eligible {
+                    return None;
+                }
+                let tiles = &self.map.tiles;
+                let width = self.map.width;
+                let height = self.map.height;
+                let slot_slice = tiles.slot_slice();
+                let dense_flat = tiles.is_complete_dense()
+                    && width > 0
+                    && height > 0
+                    && slot_slice.len() == (width * height) as usize;
+                let vis_words = visible.words();
+                let prev_words = prev_under.sight.words();
+                let pos_in_diff = |pos: Pos| -> bool {
+                    let idx = if dense_flat {
+                        let col = pos.0 + (pos.1 >> 1);
+                        if (col as u32) < (width as u32) && (pos.1 as u32) < (height as u32) {
+                            slot_slice[(pos.1 * width + col) as usize] as usize
+                        } else {
+                            return false;
+                        }
+                    } else {
+                        match tiles.index_of(pos) {
+                            Some(i) => i,
+                            None => return false,
+                        }
+                    };
+                    let word = idx >> 6;
+                    let mask = 1u64 << (idx & 63);
+                    let in_vis = word < vis_words.len() && (vis_words[word] & mask) != 0;
+                    let in_prev = word < prev_words.len() && (prev_words[word] & mask) != 0;
+                    in_vis && !in_prev
+                };
+                let recorded = &self.players[pid].turn_units;
+                let ghost_reentered = recorded.values().any(|rec_unit| {
+                    let rpos = rec_unit.air_patrol_pos.unwrap_or(rec_unit.pos);
+                    pos_in_diff(rpos)
+                });
+                if ghost_reentered {
+                    return None;
+                }
+                let tile_count = tiles.len();
+                let unit_vis = UnitVisionTable::get(&self.rules);
+                let mut extra_viewers: Option<BTreeSet<usize>> = None;
+                let mut checked_stealth = (prev_under.turn_vis_flags & TV_STEALTH) != 0;
+                let mut changed: Vec<Unit> = Vec::new();
+                for idx in visible.iter_except(Some(&prev_under.sight)) {
+                    if idx >= tile_count {
+                        continue;
+                    }
+                    for &uid in self.occ.get_index(idx) {
+                        let Some(unit) = self.units.get(&uid) else {
+                            continue;
+                        };
+                        if unit.owner == pid {
+                            continue;
+                        }
+                        let stealth_check = unit_vis.is_naval_raider(unit.kind)
+                            || unit_vis.promo_has_camouflage(unit);
+                        if stealth_check {
+                            checked_stealth = true;
+                        }
+                        let detected = !stealth_check
+                            || self.unit_detected_by(unit, pid)
+                            || extra_viewers
+                                .get_or_insert_with(|| self.visibility_viewers(pid))
+                                .iter()
+                                .any(|&viewer| {
+                                    viewer != pid && self.unit_detected_by(unit, viewer)
+                                });
+                        if !detected {
+                            continue;
+                        }
+                        if recorded.get(&unit.id) != Some(unit) {
+                            changed.push(unit.clone());
+                        }
+                    }
+                }
+                let seat = &self.players[pid];
+                let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
+                    || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+                let extra_stamp = if checked_stealth {
+                    extra_stamp_of(self)
+                } else {
+                    0
+                };
+                let flags = TV_VALID | if checked_stealth { TV_STEALTH } else { 0 };
+                Some((changed, needs_visible_update, extra_stamp, flags))
+            })
+        } else {
+            None
+        };
+        if let Some((changed, needs_visible_update, extra_stamp, flags)) = incremental_res {
+            if !changed.is_empty() || needs_visible_update {
+                let tiles = &self.map.tiles;
+                let player = self.players.sight_mut(pid).memory();
+                if !changed.is_empty() {
+                    player
+                        .turn_units
+                        .extend(changed.into_iter().map(|unit| (unit.id, unit)));
+                }
+                if needs_visible_update {
+                    let (union, known) = (player.turn_visible, player.turn_visible_bits);
+                    if known.len != union.len() {
+                        known.bits = TileBits::with_capacity(tiles.len());
+                        for index in union
+                            .iter()
+                            .filter_map(|position| tiles.index_of(*position))
+                        {
+                            known.bits.insert(index);
+                        }
+                    }
+                    union.extend(tiles.positions_except(visible, Some(&known.bits)));
+                    known.bits.union_with(visible);
+                    known.len = union.len();
+                }
+            }
+            return Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags));
+        }
         // This runs behind every action the seat takes. A foreign unit that
         // stood in sight at the last action and has not changed is already
         // recorded exactly as a fresh clone would record it, so only the new
@@ -2928,6 +3323,7 @@ impl Game {
         // is not already directly detected by `pid` (e.g. a stealthed raider).
         let mut extra_viewers: Option<BTreeSet<usize>> = None;
         let mut checked_stealth = false;
+        let mut has_air_patrol = false;
         let recorded = &self.players[pid].turn_units;
         let track_in_sight = !recorded.is_empty();
         let mut rec_iter = recorded.iter().peekable();
@@ -2965,6 +3361,9 @@ impl Game {
         for unit in self.units.values() {
             if unit.owner == pid {
                 continue;
+            }
+            if unit.air_patrol_pos.is_some() {
+                has_air_patrol = true;
             }
             let position = unit.air_patrol_pos.unwrap_or(unit.pos);
             if !pos_visible(position) {
@@ -3035,7 +3434,9 @@ impl Game {
         } else {
             0
         };
-        let flags = TV_VALID | if checked_stealth { TV_STEALTH } else { 0 };
+        let flags = TV_VALID
+            | if checked_stealth { TV_STEALTH } else { 0 }
+            | if has_air_patrol { TV_HAS_AIR_PATROL } else { 0 };
         if !needs_retain && changed.is_empty() && !needs_visible_update {
             in_sight.clear();
             IN_SIGHT_SCRATCH.with(|cell| {
@@ -3419,18 +3820,16 @@ impl Game {
                                 }
                             }
                             if unmet_mask != 0 {
-                                let by_owner = self.units.by_owner_arc();
                                 let mut remaining = unmet_mask;
                                 while remaining != 0 {
                                     let other = remaining.trailing_zeros() as usize;
                                     remaining &= remaining - 1;
-                                    let Some(uids) = by_owner.get(other) else {
-                                        continue;
-                                    };
-                                    let seen_unit = uids.iter().any(|uid| {
-                                        self.units
-                                            .get(uid)
-                                            .is_some_and(|unit| pos_visible(unit.pos))
+                                    let seen_unit = self.units.with_owner_ids(other, |uids| {
+                                        uids.iter().any(|uid| {
+                                            self.units
+                                                .get(uid)
+                                                .is_some_and(|unit| pos_visible(unit.pos))
+                                        })
                                     });
                                     if seen_unit {
                                         found_mask |= 1u64 << other;
@@ -3695,12 +4094,13 @@ impl Game {
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
         let observed_seat = !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
         let mut mutated = false;
         if self.track_fog_memory && observed_seat {
             let turn = self.turn;
             let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
-            let mut needs_mark_seen = mark_all_seen;
-            if !fresh.is_empty() {
+            let mut needs_mark_seen = tracks_tile_memory && mark_all_seen;
+            if tracks_tile_memory && !fresh.is_empty() {
                 let remembered_tiles = &self.players[pid].remembered_tiles;
                 let grid_tiles = self.map.tiles.values().as_slice();
                 let mut last_cid = u32::MAX;
@@ -3712,7 +4112,7 @@ impl Game {
                         Some(cid) => {
                             if cid != last_cid {
                                 last_cid = cid;
-                                last_owner = self.cities.get(&cid).map(|city| city.owner);
+                                last_owner = self.cities.owner_of(cid);
                             }
                             last_owner
                         }
@@ -3836,21 +4236,25 @@ impl Game {
                 let live_cities = &self.cities;
                 let grid = &self.map.tiles;
                 let player = self.players.sight_mut(pid).memory();
-                if mark_all_seen {
-                    player
-                        .remembered_tiles
-                        .mark_seen_many(grid.positions_except(visible.bits, None), turn);
-                } else if needs_mark_seen {
-                    player
-                        .remembered_tiles
-                        .mark_seen_many(fresh.iter().map(|&(_, position)| position), turn);
+                if tracks_tile_memory {
+                    if mark_all_seen {
+                        player
+                            .remembered_tiles
+                            .mark_seen_many(grid.positions_except(visible.bits, None), turn);
+                    } else if needs_mark_seen {
+                        player
+                            .remembered_tiles
+                            .mark_seen_many(fresh.iter().map(|&(_, position)| position), turn);
+                    }
                 }
                 if !newly_explored.is_empty() {
                     player
                         .explored
                         .extend(newly_explored.iter().map(|&(_, pos)| pos));
                 }
-                player.remembered_tiles.remember_many(tiles, turn);
+                if tracks_tile_memory {
+                    player.remembered_tiles.remember_many(tiles, turn);
+                }
                 if has_removed_city {
                     player.remembered_cities.retain(|city, memory| {
                         !visible.sees_tile(memory.pos) || live_cities.contains_key(city)

@@ -44,6 +44,7 @@ const ENV_U_SEA: u8 = 128;
 struct EnvelopeUnitFlags {
     rules: std::sync::Weak<crate::rules::Rules>,
     flags: Vec<u8>,
+    base_range: Vec<i32>,
     promo_camouflage: Vec<bool>,
     strictly_positive_moves_and_costs: bool,
     min_non_road_step_cost: f64,
@@ -86,6 +87,7 @@ impl EnvelopeUnitFlags {
             max_id = max_id.max(name.id() as usize);
         }
         let mut flags = vec![0u8; max_id + 1];
+        let mut base_range = vec![1i32; max_id + 1];
         for (name, spec) in &rules.units {
             let mut f = 0u8;
             let is_melee = spec.is_melee_capable();
@@ -114,6 +116,7 @@ impl EnvelopeUnitFlags {
                 f |= ENV_U_RAIDER;
             }
             flags[name.id() as usize] = f;
+            base_range[name.id() as usize] = spec.range.max(1);
             if strictly_positive_moves_and_costs
                 && (spec.clear_terrain_start_movement < 0.0
                     || (!spec.effects.is_empty()
@@ -185,6 +188,7 @@ impl EnvelopeUnitFlags {
         Self {
             rules: std::sync::Arc::downgrade(rules),
             flags,
+            base_range,
             promo_camouflage,
             strictly_positive_moves_and_costs,
             min_non_road_step_cost,
@@ -204,6 +208,14 @@ impl EnvelopeUnitFlags {
     }
 
     #[inline]
+    fn unit_base_range(&self, kind: Name) -> i32 {
+        self.base_range
+            .get(kind.id() as usize)
+            .copied()
+            .unwrap_or(1)
+    }
+
+    #[inline]
     fn has_camouflage(&self, unit: &crate::game::Unit) -> bool {
         !unit.promotions.is_empty()
             && unit.promotions.iter().any(|p| {
@@ -220,11 +232,73 @@ impl EnvelopeUnitFlags {
     }
 }
 
+struct BoardMinRoadCostEntry {
+    grid: crate::world::TileGridWeak,
+    min_road_cost: f64,
+}
+
 thread_local! {
     static ENVELOPE_SENSITIVE_SCRATCH: RefCell<SensitiveScratch> =
         const { RefCell::new(SensitiveScratch::new()) };
     static ENVELOPE_UNIT_FLAGS: RefCell<[Option<EnvelopeUnitFlags>; 4]> =
         const { RefCell::new([None, None, None, None]) };
+    static BOARD_MIN_ROAD_COST: RefCell<[Option<BoardMinRoadCostEntry>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
+    static HOSTILE_ENVELOPE_UNITS_SCRATCH: RefCell<Vec<(u32, u8)>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+/// Exact lower bound on a single road step cost on `g`'s current tile grid:
+/// Ancient/Medieval roads (`road <= 2`) cost 1.0 MP, Industrial (`3`) 0.75,
+/// Modern (`4`) 0.5, Railroad (`5`) or Golden Gate Bridge 0.25. Cached per
+/// `TileGridWeak` in TLS so Ancient-Renaissance eras tighten single-tile
+/// envelope candidate radii by 4x without scanning tiles per call.
+#[inline]
+fn board_min_road_step_cost(g: &Game, table: &EnvelopeUnitFlags) -> f64 {
+    let raw = BOARD_MIN_ROAD_COST.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if let Some(idx) = slots
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(|e| e.grid.matches(&g.map.tiles)))
+        {
+            if idx != 0 {
+                slots[..=idx].rotate_right(1);
+            }
+            return slots[0].as_ref().unwrap().min_road_cost;
+        }
+        let ggb = crate::name!("golden_gate_bridge");
+        let mut max_road = 0u8;
+        let mut has_ggb = false;
+        for tile in g.map.tiles.values().as_slice() {
+            if tile.road > max_road {
+                max_road = tile.road;
+                if max_road >= 5 {
+                    break;
+                }
+            }
+            if tile.wonder == Some(ggb) {
+                has_ggb = true;
+                break;
+            }
+        }
+        let cost = if has_ggb || max_road >= 5 {
+            0.25
+        } else if max_road == 4 {
+            0.5
+        } else if max_road == 3 {
+            0.75
+        } else {
+            1.0
+        };
+        slots.rotate_right(1);
+        slots[0] = Some(BoardMinRoadCostEntry {
+            grid: g.map.tiles.weak_token(),
+            min_road_cost: cost,
+        });
+        cost
+    });
+    raw.min(table.min_non_road_step_cost)
+        .max(table.min_road_step_cost)
 }
 
 #[inline]
@@ -442,8 +516,7 @@ impl BasicAi {
     /// that different boards keep giving different values. The units and
     /// cities each supply a roster fold. Moving a unit leaves the cities'
     /// answer intact, including on speculative boards.
-    #[cfg(test)]
-    pub(super) fn attack_envelope_fingerprint(g: &Game, skip_owner: Option<usize>) -> u64 {
+    pub(crate) fn attack_envelope_fingerprint(g: &Game, skip_owner: Option<usize>) -> u64 {
         Self::attack_envelope_fingerprint_with_belligerence_and_city(
             g,
             skip_owner,
@@ -1183,6 +1256,36 @@ impl BasicAi {
         if war_mask == Some(0) {
             return empty_attack_envelopes();
         }
+        let any_stealth_hostile = |table: &EnvelopeUnitFlags| -> bool {
+            let uflags = table.flags.as_slice();
+            if let Some(mut mask) = war_mask {
+                let by_owner = g.units.by_owner_arc();
+                while mask != 0 {
+                    let owner = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    if let Some(uids) = by_owner.get(owner) {
+                        for &uid in uids {
+                            let Some(u) = g.units.get(&uid) else {
+                                continue;
+                            };
+                            let f = uflags.get(u.kind.id() as usize).copied().unwrap_or(0);
+                            if (f & ENV_U_COMBAT) != 0 && table.is_stealthy_with_flags(f, u) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                false
+            } else {
+                g.units.values().any(|u| {
+                    if u.owner == pid || !g.is_at_war(pid, u.owner) {
+                        return false;
+                    }
+                    let f = uflags.get(u.kind.id() as usize).copied().unwrap_or(0);
+                    (f & ENV_U_COMBAT) != 0 && table.is_stealthy_with_flags(f, u)
+                })
+            }
+        };
         // Zero-invalidation reuse: when only `pid`'s own units moved (or only
         // distant tiles were written), no cached enemy envelope was evicted,
         // and no stealthy combat enemy at war with `pid` exists whose
@@ -1195,20 +1298,7 @@ impl BasicAi {
             && g.host_observed.is_empty()
         {
             if let Some(prior_out) = prior_envelopes {
-                let any_stealth_enemy = with_envelope_unit_flags(&g.rules, |table| {
-                    let uflags = table.flags.as_slice();
-                    g.units.values().any(|u| {
-                        let hostile = match war_mask {
-                            Some(mask) => (mask & (1u64 << u.owner)) != 0,
-                            None => u.owner != pid && g.is_at_war(pid, u.owner),
-                        };
-                        if !hostile {
-                            return false;
-                        }
-                        let f = uflags.get(u.kind.id() as usize).copied().unwrap_or(0);
-                        (f & ENV_U_COMBAT) != 0 && table.is_stealthy_with_flags(f, u)
-                    })
-                });
+                let any_stealth_enemy = with_envelope_unit_flags(&g.rules, any_stealth_hostile);
                 if !any_stealth_enemy {
                     return prior_out;
                 }
@@ -1220,33 +1310,114 @@ impl BasicAi {
         let has_delta = delta.is_some();
         with_envelope_unit_flags(&g.rules, |table| {
             let uflags = table.flags.as_slice();
-            for unit in g.units.values() {
-                let at_war = match war_mask {
-                    Some(mask) => (mask & (1u64 << unit.owner)) != 0,
-                    None => unit.owner != pid && war.as_mut().unwrap().at_war_with(unit.owner),
-                };
-                if !at_war {
-                    continue;
+            if let Some(mask) = war_mask {
+                let by_owner = g.units.by_owner_arc();
+                if mask.is_power_of_two() {
+                    let owner = mask.trailing_zeros() as usize;
+                    if let Some(uids) = by_owner.get(owner) {
+                        for &uid in uids {
+                            let Some(unit) = g.units.get(&uid) else {
+                                continue;
+                            };
+                            let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                            if (f & ENV_U_COMBAT) == 0 {
+                                continue;
+                            }
+                            if table.is_stealthy_with_flags(f, unit)
+                                && !g.unit_detected_by(unit, pid)
+                            {
+                                continue;
+                            }
+                            let reach = Self::resolve_enemy_envelope(
+                                g,
+                                unit,
+                                f,
+                                reach_key,
+                                has_delta,
+                                flat_cylinder_width,
+                                &mut store,
+                                &mut memo,
+                            );
+                            if !reach.is_empty() {
+                                out.push((unit.id, reach));
+                            }
+                        }
+                    }
+                } else {
+                    let mut hostile_units = HOSTILE_ENVELOPE_UNITS_SCRATCH
+                        .with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+                    hostile_units.clear();
+                    let mut m = mask;
+                    while m != 0 {
+                        let owner = m.trailing_zeros() as usize;
+                        m &= m - 1;
+                        if let Some(uids) = by_owner.get(owner) {
+                            for &uid in uids {
+                                let Some(unit) = g.units.get(&uid) else {
+                                    continue;
+                                };
+                                let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                                if (f & ENV_U_COMBAT) != 0 {
+                                    hostile_units.push((uid, f));
+                                }
+                            }
+                        }
+                    }
+                    hostile_units.sort_unstable();
+                    for &(uid, f) in &hostile_units {
+                        let Some(unit) = g.units.get(&uid) else {
+                            continue;
+                        };
+                        if table.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
+                            continue;
+                        }
+                        let reach = Self::resolve_enemy_envelope(
+                            g,
+                            unit,
+                            f,
+                            reach_key,
+                            has_delta,
+                            flat_cylinder_width,
+                            &mut store,
+                            &mut memo,
+                        );
+                        if !reach.is_empty() {
+                            out.push((unit.id, reach));
+                        }
+                    }
+                    hostile_units.clear();
+                    HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if hostile_units.capacity() > slot.capacity() {
+                            *slot = hostile_units;
+                        }
+                    });
                 }
-                let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
-                if (f & ENV_U_COMBAT) == 0 {
-                    continue;
-                }
-                if table.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
-                    continue;
-                }
-                let reach = Self::resolve_enemy_envelope(
-                    g,
-                    unit,
-                    f,
-                    reach_key,
-                    has_delta,
-                    flat_cylinder_width,
-                    &mut store,
-                    &mut memo,
-                );
-                if !reach.is_empty() {
-                    out.push((unit.id, reach));
+            } else {
+                for unit in g.units.values() {
+                    if unit.owner == pid || !war.as_mut().unwrap().at_war_with(unit.owner) {
+                        continue;
+                    }
+                    let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                    if (f & ENV_U_COMBAT) == 0 {
+                        continue;
+                    }
+                    if table.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
+                        continue;
+                    }
+                    let reach = Self::resolve_enemy_envelope(
+                        g,
+                        unit,
+                        f,
+                        reach_key,
+                        has_delta,
+                        flat_cylinder_width,
+                        &mut store,
+                        &mut memo,
+                    );
+                    if !reach.is_empty() {
+                        out.push((unit.id, reach));
+                    }
                 }
             }
         });
@@ -1255,17 +1426,7 @@ impl BasicAi {
 
     #[inline]
     fn envelope_war_mask(g: &Game, pid: usize) -> Option<u64> {
-        if g.players.len() <= 64 {
-            let mut mask = 0u64;
-            for other in 0..g.players.len() {
-                if other != pid && g.is_at_war(pid, other) {
-                    mask |= 1u64 << other;
-                }
-            }
-            Some(mask)
-        } else {
-            None
-        }
+        g.war_mask_cached(pid)
     }
 
     fn retain_valid_envelopes(
@@ -1431,6 +1592,7 @@ impl BasicAi {
         unit: &crate::game::Unit,
         f: u8,
         table: &EnvelopeUnitFlags,
+        board_min_road: f64,
         target_pos: Pos,
         width: i32,
     ) -> bool {
@@ -1439,7 +1601,11 @@ impl BasicAi {
             if origin == target_pos {
                 return false;
             }
-            let range = g.unit_attack_range(unit.id);
+            let range = if unit.promotions.is_empty() {
+                table.unit_base_range(unit.kind)
+            } else {
+                g.unit_attack_range(unit.id)
+            };
             return range > 0
                 && (origin.1 - target_pos.1).abs() <= range
                 && crate::hex::wdistance(origin, target_pos, width) <= range;
@@ -1452,7 +1618,11 @@ impl BasicAi {
             return true;
         }
         let strike_range = if (f & ENV_U_RANGED) != 0 {
-            let r = g.unit_attack_range(unit.id);
+            let r = if unit.promotions.is_empty() && (f & ENV_U_SIEGE) == 0 {
+                table.unit_base_range(unit.kind)
+            } else {
+                g.unit_attack_range(unit.id)
+            };
             if (f & ENV_U_MELEE) != 0 {
                 r.max(1)
             } else {
@@ -1474,17 +1644,21 @@ impl BasicAi {
             let min_step = if (f & ENV_U_SEA) != 0 {
                 min_non_road
             } else {
-                table.min_road_step_cost
+                board_min_road
             };
-            let start_road = g.map.get(unit.pos).map_or(1, |t| t.road);
-            if start_road == 0 {
-                if max_moves <= min_non_road {
-                    0
-                } else {
-                    1 + (((max_moves - min_non_road) / min_step) + 1e-9).floor() as i32
-                }
-            } else {
+            if min_step >= min_non_road {
                 ((max_moves / min_step) + 1e-9).floor() as i32
+            } else {
+                let start_road = g.map.get(unit.pos).map_or(1, |t| t.road);
+                if start_road == 0 {
+                    if max_moves <= min_non_road {
+                        0
+                    } else {
+                        1 + (((max_moves - min_non_road) / min_step) + 1e-9).floor() as i32
+                    }
+                } else {
+                    ((max_moves / min_step) + 1e-9).floor() as i32
+                }
             }
         };
         let bound = max_steps.saturating_add(strike_range);
@@ -1523,8 +1697,49 @@ impl BasicAi {
         if war_mask == Some(0) {
             return empty_attack_envelopes();
         }
+        // Fast path: if the full-table outer cache already holds a snapshot for
+        // `(g.turn, pid)` and its board fingerprint matches, return it in O(1)
+        // without scanning every hostile unit on the map or calling `unit_max_moves`.
+        let mut precomputed_fp: Option<(u64, u64, u64, u64)> = None;
+        {
+            let slot = self
+                .attack_envelope_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(cache) = slot.as_ref() {
+                if cache.key.0 == g.turn && cache.key.1 == pid {
+                    let belligerence = Self::envelope_belligerence_fingerprint(g);
+                    let city_fp = Self::envelope_city_fingerprint(g);
+                    let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
+                    let full_fingerprint =
+                        Self::attack_envelope_fingerprint_with_units_fold_and_city(
+                            g,
+                            belligerence,
+                            city_fp,
+                            units_fold,
+                        );
+                    if cache.key.2 == full_fingerprint {
+                        if Self::envelope_audit_enabled() {
+                            for (uid, reach) in cache.envelopes.iter() {
+                                let fresh = EnvelopeReach::from_tiles(g.attack_reach(*uid));
+                                if fresh != **reach {
+                                    if let Some(unit) = g.units.get(uid) {
+                                        Self::report_stale_envelope(g, unit, reach, &fresh);
+                                    }
+                                }
+                            }
+                        }
+                        return std::sync::Arc::clone(&cache.envelopes);
+                    }
+                    precomputed_fp = Some((belligerence, city_fp, units_fold, full_fingerprint));
+                }
+            }
+        }
         let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
-        let mut candidates: Vec<(u32, u8)> = Vec::new();
+        let mut candidates: Vec<(u32, u8)> =
+            HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        candidates.clear();
+        let mut any_stealth_enemy = false;
         let supported = with_envelope_unit_flags(&g.rules, |table| {
             if !table.strictly_positive_moves_and_costs
                 || table.min_non_road_step_cost <= 0.0
@@ -1532,29 +1747,87 @@ impl BasicAi {
             {
                 return false;
             }
+            let board_min_road = board_min_road_step_cost(g, table);
             let uflags = table.flags.as_slice();
-            for unit in g.units.values() {
-                let at_war = match war_mask {
-                    Some(mask) => (mask & (1u64 << unit.owner)) != 0,
-                    None => unit.owner != pid && war.as_mut().unwrap().at_war_with(unit.owner),
-                };
-                if !at_war {
-                    continue;
+            if let Some(mut mask) = war_mask {
+                let single_owner = mask.is_power_of_two();
+                let by_owner = g.units.by_owner_arc();
+                while mask != 0 {
+                    let owner = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    if let Some(uids) = by_owner.get(owner) {
+                        for &uid in uids {
+                            let Some(unit) = g.units.get(&uid) else {
+                                continue;
+                            };
+                            let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                            if (f & ENV_U_COMBAT) == 0 {
+                                continue;
+                            }
+                            if !any_stealth_enemy && table.is_stealthy_with_flags(f, unit) {
+                                any_stealth_enemy = true;
+                            }
+                            if Self::enemy_can_possibly_attack_tile(
+                                g,
+                                unit,
+                                f,
+                                table,
+                                board_min_road,
+                                target_pos,
+                                width,
+                            ) {
+                                candidates.push((unit.id, f));
+                            }
+                        }
+                    }
                 }
-                let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
-                if (f & ENV_U_COMBAT) == 0 {
-                    continue;
+                if !single_owner && candidates.len() > 1 {
+                    candidates.sort_unstable();
                 }
-                if Self::enemy_can_possibly_attack_tile(g, unit, f, table, target_pos, width) {
-                    candidates.push((unit.id, f));
+            } else {
+                for unit in g.units.values() {
+                    if unit.owner == pid || !war.as_mut().unwrap().at_war_with(unit.owner) {
+                        continue;
+                    }
+                    let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                    if (f & ENV_U_COMBAT) == 0 {
+                        continue;
+                    }
+                    if !any_stealth_enemy && table.is_stealthy_with_flags(f, unit) {
+                        any_stealth_enemy = true;
+                    }
+                    if Self::enemy_can_possibly_attack_tile(
+                        g,
+                        unit,
+                        f,
+                        table,
+                        board_min_road,
+                        target_pos,
+                        width,
+                    ) {
+                        candidates.push((unit.id, f));
+                    }
                 }
             }
             true
         });
         if !supported {
+            candidates.clear();
+            HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if candidates.capacity() > slot.capacity() {
+                    *slot = candidates;
+                }
+            });
             return self.enemy_attack_envelopes(g, pid);
         }
         if candidates.is_empty() {
+            HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if candidates.capacity() > slot.capacity() {
+                    *slot = candidates;
+                }
+            });
             if Self::envelope_audit_enabled() {
                 let full = self.enemy_attack_envelopes(g, pid);
                 for (uid, reach) in full.iter() {
@@ -1573,15 +1846,19 @@ impl BasicAi {
             return empty_attack_envelopes();
         }
 
-        let belligerence = Self::envelope_belligerence_fingerprint(g);
-        let city_fp = Self::envelope_city_fingerprint(g);
-        let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
-        let full_fingerprint = Self::attack_envelope_fingerprint_with_units_fold_and_city(
-            g,
-            belligerence,
-            city_fp,
-            units_fold,
-        );
+        let (belligerence, city_fp, units_fold, full_fingerprint) =
+            precomputed_fp.unwrap_or_else(|| {
+                let belligerence = Self::envelope_belligerence_fingerprint(g);
+                let city_fp = Self::envelope_city_fingerprint(g);
+                let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
+                let full_fingerprint = Self::attack_envelope_fingerprint_with_units_fold_and_city(
+                    g,
+                    belligerence,
+                    city_fp,
+                    units_fold,
+                );
+                (belligerence, city_fp, units_fold, full_fingerprint)
+            });
         let key = (g.turn, pid, full_fingerprint);
         let reach_key = (g.turn, full_fingerprint);
 
@@ -1589,6 +1866,7 @@ impl BasicAi {
             .attack_envelope_cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut prior_envelopes: Option<std::sync::Arc<AttackEnvelopes>> = None;
         if let Some(cache) = slot.as_ref() {
             if cache.key == key {
                 if Self::envelope_audit_enabled() {
@@ -1602,6 +1880,9 @@ impl BasicAi {
                     }
                 }
                 return std::sync::Arc::clone(&cache.envelopes);
+            }
+            if cache.key.1 == pid {
+                prior_envelopes = Some(std::sync::Arc::clone(&cache.envelopes));
             }
         }
         // Clear any stale outer table while holding the outer lock before
@@ -1619,7 +1900,7 @@ impl BasicAi {
                 written,
                 removed,
             },
-            _,
+            reuse_ok,
         ) = self.envelope_board_change_with_belligerence(
             g,
             Some(pid),
@@ -1635,6 +1916,7 @@ impl BasicAi {
                 touched.dedup();
             }
         }
+        let store_len_before = store.len();
         Self::retain_valid_envelopes(
             g,
             &mut store,
@@ -1643,6 +1925,23 @@ impl BasicAi {
             removed,
             flat_cylinder_width,
         );
+        if reuse_ok
+            && !removed
+            && store.len() == store_len_before
+            && !any_stealth_enemy
+            && !Self::envelope_audit_enabled()
+            && g.host_observed.is_empty()
+        {
+            if let Some(prior_out) = prior_envelopes {
+                *slot = Some(std::sync::Arc::new(AttackEnvelopeCache {
+                    key,
+                    envelopes: std::sync::Arc::clone(&prior_out),
+                }));
+                drop(store);
+                drop(slot);
+                return prior_out;
+            }
+        }
 
         let mut out = AttackEnvelopes::new();
         let mut memo = None;
@@ -1668,6 +1967,13 @@ impl BasicAi {
                 if reach.contains(&target_pos) {
                     out.push((uid, reach));
                 }
+            }
+        });
+        candidates.clear();
+        HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if candidates.capacity() > scratch.capacity() {
+                *scratch = candidates;
             }
         });
         drop(store);

@@ -812,7 +812,7 @@ impl BasicAi {
         // A route to a city settles the choice. Only the other two
         // priorities need a map scan and the coverage of hostile sources.
         // Keep the movement check after choosing the first route.
-        let _memo = g.query_memo();
+        let _memo = g.scoped_movement_query_memo();
         let cached_targets = {
             let stamp = g.healing_target_stamp();
             let slot = self.safe_healing_targets_cache.lock();
@@ -2344,12 +2344,27 @@ impl BasicAi {
         };
         let origin = g.units[&uid].pos;
         let explore_dist = ExploreDist::of(&g.map);
-        let own_city_count = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .take(3)
-            .count();
+        let mut own_city_count = 0usize;
+        let mut home: Option<(bool, u32, Pos)> = None;
+        for city in g.cities.values() {
+            if city.owner == pid {
+                own_city_count += 1;
+                if self.explore_commit {
+                    let has_palace = g.city_has_palace(city);
+                    let replace = match home {
+                        None => true,
+                        Some((best_palace, best_id, _)) => {
+                            (has_palace && !best_palace)
+                                || (has_palace == best_palace && city.id < best_id)
+                        }
+                    };
+                    if replace {
+                        home = Some((has_palace, city.id, city.pos));
+                    }
+                }
+            }
+        }
+        let home = home.map(|(_, _, pos)| pos);
         let opening_wonder_recon = self.garrison_under_fire
             && own_city_count <= 2
             && advanced::AdvancedAi::early_archers_window_open(g, pid);
@@ -2362,19 +2377,38 @@ impl BasicAi {
                     Vec::new()
                 } else {
                     let visible = g.player_vision_frame(pid);
-                    g.units
-                        .values()
-                        .filter(|unit| {
-                            let hostile = match war_mask {
-                                Some(mask) => unit.owner < 64 && (mask & (1u64 << unit.owner)) != 0,
-                                None => unit.owner != pid && g.is_at_war(pid, unit.owner),
-                            };
-                            hostile
-                                && g.sees(&visible, unit.pos)
-                                && g.rules.units[unit.kind].class == "military"
-                        })
-                        .map(|unit| unit.pos)
-                        .collect()
+                    match war_mask {
+                        Some(mut mask) => {
+                            let by_owner = g.units.by_owner_arc();
+                            let mut out = Vec::new();
+                            while mask != 0 {
+                                let enemy = mask.trailing_zeros() as usize;
+                                mask &= mask - 1;
+                                if let Some(uids) = by_owner.get(enemy) {
+                                    for &euid in uids {
+                                        let unit = &g.units[&euid];
+                                        if g.sees(&visible, unit.pos)
+                                            && g.rules.units[unit.kind].class == "military"
+                                        {
+                                            out.push(unit.pos);
+                                        }
+                                    }
+                                }
+                            }
+                            out
+                        }
+                        None => g
+                            .units
+                            .values()
+                            .filter(|unit| {
+                                unit.owner != pid
+                                    && g.is_at_war(pid, unit.owner)
+                                    && g.sees(&visible, unit.pos)
+                                    && g.rules.units[unit.kind].class == "military"
+                            })
+                            .map(|unit| unit.pos)
+                            .collect(),
+                    }
                 }
             } else {
                 Vec::new()
@@ -2387,16 +2421,18 @@ impl BasicAi {
                         <= EXPLORE_COMMIT_THREAT_RADIUS
                 })
         };
+        let mut reserved_cache: Option<Vec<Pos>> = None;
         // See `wonder_ring_recon`: a natural-wonder pocket beside home is
         // walked before any frontier, held goal or not. V1 clears every nearby
         // wonder's unseen pocket nearest-tile first; V2 preserves every trigger
         // and allows at most one extra tile to reveal more of that pocket.
         if self.wonder_ring_recon || self.wonder_ring_recon_2 || opening_wonder_recon {
-            let reserved = self.reserved_explore_goals(g, pid, uid);
+            let reserved =
+                reserved_cache.get_or_insert_with(|| self.reserved_explore_goals(g, pid, uid));
             let wonder_goal = if self.wonder_ring_recon_2 || opening_wonder_recon {
-                self.wonder_ring_goal_2(g, pid, uid, dry_only, &dead, &threats, &reserved)
+                self.wonder_ring_goal_2(g, pid, uid, dry_only, &dead, &threats, reserved)
             } else {
-                self.wonder_ring_goal(g, pid, uid, dry_only, &dead, &threats, &reserved)
+                self.wonder_ring_goal(g, pid, uid, dry_only, &dead, &threats, reserved)
             };
             if let Some(goal) = wonder_goal {
                 if self.explore_commit {
@@ -2427,7 +2463,7 @@ impl BasicAi {
         // A wonder or a held goal can send a ship on its way without a
         // flood of the capital's continent.
         let island_home = self.explorer_home_landmass(g, pid, uid, dry_only);
-        let reserved = self.reserved_explore_goals(g, pid, uid);
+        let reserved = reserved_cache.unwrap_or_else(|| self.reserved_explore_goals(g, pid, uid));
         // See `EXPLORE_FAILED_BEARING_PENALTY`. Cylinder and arena only: a
         // globe's storage coordinates carry no bearing.
         let unit_vector = |to: Pos| -> Option<(f64, f64)> {
@@ -2488,18 +2524,7 @@ impl BasicAi {
         } else {
             EXPLORATION_FRONTIER_LOOKAHEAD
         };
-        // Home is the capital (the palace), or the oldest city, or — before
-        // the first city — where the unit stands, so the first goal is simply
-        // the deepest fog.
-        let home = if self.explore_commit && own_city_count > 0 {
-            g.cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .min_by_key(|city| (std::cmp::Reverse(g.city_has_palace(city)), city.id))
-                .map(|city| city.pos)
-        } else {
-            None
-        };
+        // Home was derived in the single pass above alongside `own_city_count`.
         // Inside `settle-sooner`: only fog beside ground a charted walk
         // reaches is a candidate, nearer and outward first. `None` leaves
         // every line below as it was. See `charted_fog_goal.rs`.
@@ -2530,7 +2555,7 @@ impl BasicAi {
         };
         let mut candidates = Vec::new();
         let mut first_candidate_ring = None;
-        let _memo = g.query_memo();
+        let _memo = g.scoped_movement_query_memo();
         let mut charted = None;
         if island_home.is_none() {
             if let Some(frontier) = self.charted_fog_frontier(g, pid, uid) {
@@ -3172,7 +3197,7 @@ impl BasicAi {
         // to shore distance 1 and never landing, which is the defect wearing
         // a different hat.
         let (home, any): (crate::fast_map::FastSet<Pos>, crate::fast_map::FastSet<Pos>) = {
-            let _memo = g.query_memo();
+            let _memo = g.scoped_movement_query_memo();
             let landable: Vec<(Pos, bool)> = g
                 .map
                 .tiles
