@@ -1835,13 +1835,14 @@ impl Game {
         if self.planning_role == PlanningRole::Seat {
             return;
         }
-        if let Some(last) = self.chronicle.unit_move_trails_mut().last_mut() {
+        let trails = self.chronicle.unit_move_trails_mut();
+        if let Some(last) = trails.last_mut() {
             if last.unit == uid && last.turn == self.turn && last.path.last() == Some(&from) {
                 last.path.push(to);
                 return;
             }
         }
-        self.chronicle.unit_move_trails_mut().push(UnitMoveTrail {
+        trails.push(UnitMoveTrail {
             unit: uid,
             owner: pid,
             turn: self.turn,
@@ -1850,9 +1851,8 @@ impl Game {
         // A client draws the last few turns of this list; the whole walking
         // history of a long game is not worth carrying in every frame.
         const TRAILS_KEPT: usize = 512;
-        if self.chronicle.unit_move_trails.len() > TRAILS_KEPT {
-            let excess = self.chronicle.unit_move_trails.len() - TRAILS_KEPT;
-            self.chronicle.unit_move_trails_mut().drain(..excess);
+        while trails.len() > TRAILS_KEPT {
+            trails.pop_front();
         }
     }
 

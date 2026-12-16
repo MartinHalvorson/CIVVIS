@@ -201,7 +201,7 @@ impl Game {
 
     #[inline]
     fn strategic_rate_tls_key(&self, pid: usize) -> Option<StrategicRateTlsKey> {
-        if self.query_memo.policy_reads_on.get() || !self.active_congress_effects.is_empty() {
+        if self.query_memo.policy_reads_on.get() {
             return None;
         }
         let tiles_state_id = self.map.tiles.state_id();
@@ -349,6 +349,15 @@ impl Game {
                             }
                         }
                     });
+                }
+            }
+        }
+        if !self.active_congress_effects.is_empty() {
+            for eff in &self.active_congress_effects {
+                if eff.expires > self.turn {
+                    mix_str(&mut cities_sig, eff.resolution.as_str());
+                    mix_str(&mut cities_sig, eff.outcome.as_str());
+                    mix_str(&mut cities_sig, eff.target.as_str());
                 }
             }
         }
