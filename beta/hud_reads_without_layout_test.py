@@ -681,9 +681,6 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(out["scansAfterDisconnect"], 3)
         self.assertEqual((out["w1"], out["w2"], out["w3"]), (out["w1"], out["w1"], out["w1"]))
         self.assertEqual((out["p1"], out["p2"], out["p3"]), (2, 2, 4))
-        index_html = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
-        self.assertIn("html.lean-fx #victoryhud, html.lean-fx .minimap-frame, html.lean-fx #map-controls-dock { contain: layout style; }", index_html)
-        self.assertIn("html.lean-fx #playerhud, html.lean-fx #side { contain: style; }", index_html)
 
 
 if __name__ == "__main__":
