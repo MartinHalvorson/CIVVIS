@@ -243,16 +243,30 @@ fn cached_boost_rules(rules: &Arc<crate::rules::Rules>) -> Arc<CachedBoostRules>
     build()
 }
 
+#[derive(Clone, Copy)]
+struct ActiveBoostTile {
+    improvement: Option<Name>,
+    resource: Option<Name>,
+    district: Option<Name>,
+    continent: Option<usize>,
+}
+
 struct BoostTurnCache {
     owner_units: Option<Arc<Vec<Vec<u32>>>>,
-    active_owned_tiles: Option<Vec<usize>>,
+    owner_unit_kinds: Option<Vec<Name>>,
+    active_owned_tiles: Option<Vec<ActiveBoostTile>>,
+    owned_buildings: Option<Vec<Name>>,
+    owned_district_families: Option<Vec<Name>>,
 }
 
 impl BoostTurnCache {
     fn new() -> Self {
         Self {
             owner_units: None,
+            owner_unit_kinds: None,
             active_owned_tiles: None,
+            owned_buildings: None,
+            owned_district_families: None,
         }
     }
 
@@ -263,7 +277,19 @@ impl BoostTurnCache {
         by_owner.get(pid).map_or(&[], Vec::as_slice)
     }
 
-    fn active_owned_tiles(&mut self, g: &Game, pid: usize) -> &[usize] {
+    fn owner_unit_kinds(&mut self, g: &Game, pid: usize) -> &[Name] {
+        if self.owner_unit_kinds.is_none() {
+            let kinds: Vec<Name> = self
+                .owner_units(g, pid)
+                .iter()
+                .map(|uid| g.units[uid].kind)
+                .collect();
+            self.owner_unit_kinds = Some(kinds);
+        }
+        self.owner_unit_kinds.as_deref().unwrap_or(&[])
+    }
+
+    fn active_owned_tiles(&mut self, g: &Game, pid: usize) -> &[ActiveBoostTile] {
         self.active_owned_tiles.get_or_insert_with(|| {
             let tiles = g.map.tiles.values().as_slice();
             let mut out = Vec::new();
@@ -275,9 +301,40 @@ impl BoostTurnCache {
                             if !tile.pillaged
                                 && (tile.improvement.is_some() || tile.district.is_some())
                             {
-                                out.push(idx);
+                                out.push(ActiveBoostTile {
+                                    improvement: tile.improvement,
+                                    resource: tile.resource,
+                                    district: tile.district,
+                                    continent: tile.continent,
+                                });
                             }
                         }
+                    }
+                }
+            });
+            out
+        })
+    }
+
+    fn owned_buildings(&mut self, g: &Game, pid: usize) -> &[Name] {
+        self.owned_buildings.get_or_insert_with(|| {
+            let mut out = Vec::new();
+            g.cities.with_ids_for_owner(pid, |cids| {
+                for &cid in cids {
+                    out.extend(g.cities[&cid].buildings.iter().copied());
+                }
+            });
+            out
+        })
+    }
+
+    fn owned_district_families(&mut self, g: &Game, pid: usize) -> &[Name] {
+        self.owned_district_families.get_or_insert_with(|| {
+            let mut out = Vec::new();
+            g.cities.with_ids_for_owner(pid, |cids| {
+                for &cid in cids {
+                    for &d in g.cities[&cid].districts.keys() {
+                        out.push(g.district_family(d));
                     }
                 }
             });
@@ -628,9 +685,20 @@ impl Game {
         let p = &self.players[pid];
         let flag = |met: bool| (i64::from(met), 1);
         match trigger {
-            ParsedBoostTrigger::Counter(key) => (p.counters.get(key).copied().unwrap_or(0), n),
+            ParsedBoostTrigger::Counter(key) => (
+                if p.counters.is_empty() {
+                    0
+                } else {
+                    p.counters.get(key).copied().unwrap_or(0)
+                },
+                n,
+            ),
             ParsedBoostTrigger::Artifacts => (
-                p.counters.get("great_work:artifact").copied().unwrap_or(0),
+                if p.counters.is_empty() {
+                    0
+                } else {
+                    p.counters.get("great_work:artifact").copied().unwrap_or(0)
+                },
                 n,
             ),
             ParsedBoostTrigger::Cities => (
@@ -783,12 +851,10 @@ impl Game {
                 let home = self.home_continent(pid);
                 let airstrip = crate::name!("airstrip");
                 let have = if home.is_some() {
-                    let tiles = self.map.tiles.values().as_slice();
                     cache
                         .active_owned_tiles(self, pid)
                         .iter()
-                        .filter(|&&idx| {
-                            let tile = &tiles[idx];
+                        .filter(|tile| {
                             tile.continent.is_some()
                                 && tile.continent != home
                                 && (tile.improvement == Some(airstrip)
@@ -802,49 +868,43 @@ impl Game {
             }
             ParsedBoostTrigger::UnitsOf(kind) => (
                 cache
-                    .owner_units(self, pid)
+                    .owner_unit_kinds(self, pid)
                     .iter()
-                    .filter(|uid| self.units[uid].kind == *kind)
+                    .filter(|&&k| k == *kind)
                     .count() as i64,
                 n,
             ),
             ParsedBoostTrigger::District(fam) => (
-                self.cities.with_ids_for_owner(pid, |cids| {
-                    cids.iter()
-                        .flat_map(|cid| self.cities[cid].districts.keys())
-                        .filter(|have| self.district_family(**have) == *fam)
-                        .count() as i64
-                }),
+                cache
+                    .owned_district_families(self, pid)
+                    .iter()
+                    .filter(|&&have| have == *fam)
+                    .count() as i64,
                 n,
             ),
             ParsedBoostTrigger::Building(b_name) => (
-                self.cities.with_ids_for_owner(pid, |cids| {
-                    cids.iter()
-                        .filter(|cid| self.cities[cid].buildings.contains(b_name))
-                        .count() as i64
-                }),
+                cache
+                    .owned_buildings(self, pid)
+                    .iter()
+                    .filter(|&&b| b == *b_name)
+                    .count() as i64,
                 n,
             ),
             ParsedBoostTrigger::Tech(t) => flag(p.techs.contains(t)),
             ParsedBoostTrigger::Civic(c) => flag(p.civics.contains(c)),
             ParsedBoostTrigger::Improvement(imp_name) => {
-                let tiles = self.map.tiles.values().as_slice();
                 let count = cache
                     .active_owned_tiles(self, pid)
                     .iter()
-                    .filter(|&&idx| tiles[idx].improvement == Some(*imp_name))
+                    .filter(|tile| tile.improvement == Some(*imp_name))
                     .count() as i64;
                 (count, n)
             }
             ParsedBoostTrigger::ImprovementOnResource(imp_name) => {
-                let tiles = self.map.tiles.values().as_slice();
                 let count = cache
                     .active_owned_tiles(self, pid)
                     .iter()
-                    .filter(|&&idx| {
-                        let tile = &tiles[idx];
-                        tile.improvement == Some(*imp_name) && tile.resource.is_some()
-                    })
+                    .filter(|tile| tile.improvement == Some(*imp_name) && tile.resource.is_some())
                     .count() as i64;
                 (count, n)
             }
@@ -853,12 +913,10 @@ impl Game {
                 req_imp,
                 alt_imps,
             } => {
-                let tiles = self.map.tiles.values().as_slice();
                 let count = cache
                     .active_owned_tiles(self, pid)
                     .iter()
-                    .filter(|&&idx| {
-                        let tile = &tiles[idx];
+                    .filter(|tile| {
                         tile.resource == Some(*resource)
                             && tile
                                 .improvement
@@ -867,9 +925,14 @@ impl Game {
                     .count() as i64;
                 (count, 1)
             }
-            ParsedBoostTrigger::GreatPersonOf(kind) => {
-                (p.gp_claimed.get(kind.as_ref()).copied().unwrap_or(0), n)
-            }
+            ParsedBoostTrigger::GreatPersonOf(kind) => (
+                if p.gp_claimed.is_empty() {
+                    0
+                } else {
+                    p.gp_claimed.get(kind.as_ref()).copied().unwrap_or(0)
+                },
+                n,
+            ),
             ParsedBoostTrigger::ThemedBuildings => {
                 let housed = self.housed_great_work_pieces(pid);
                 if housed.is_empty() {
@@ -912,17 +975,10 @@ impl Game {
                 resource,
                 req_imp,
             } => flag(
-                cache
-                    .owner_units(self, pid)
-                    .iter()
-                    .any(|uid| self.units[uid].kind == *unit)
-                    && {
-                        let tiles = self.map.tiles.values().as_slice();
-                        cache.active_owned_tiles(self, pid).iter().any(|&idx| {
-                            let tile = &tiles[idx];
-                            tile.resource == Some(*resource) && tile.improvement == Some(*req_imp)
-                        })
-                    },
+                cache.owner_unit_kinds(self, pid).contains(unit)
+                    && cache.active_owned_tiles(self, pid).iter().any(|tile| {
+                        tile.resource == Some(*resource) && tile.improvement == Some(*req_imp)
+                    }),
             ),
             ParsedBoostTrigger::Unknown => (0, 1),
         }

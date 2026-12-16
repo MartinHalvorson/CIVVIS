@@ -237,3 +237,115 @@ fn every_shooter_is_priced_by_its_city_damage() {
         |ai| ai.every_shooter_at_the_walls,
     );
 }
+
+#[test]
+fn ram_and_tower_supported_melee_and_fast_cavalry_takers_threaten_walls() {
+    let (mut game, capital) = walls();
+    let cid = game.player_city_ids(0)[0];
+    game.cities.get_mut(&cid).unwrap().buildings = vec![crate::name!("walls")];
+    let melee_pos = free_at(&game, capital, 1);
+    let swordsman = game.spawn_test_unit("swordsman", 1, melee_pos);
+    assert!(
+        !threatens_our_walls(&game, 0, swordsman),
+        "unsupported melee beside Ancient Walls is not a wall threat"
+    );
+
+    let ram_pos = free_at(&game, capital, 1);
+    let ram = game.spawn_test_unit("battering_ram", 1, ram_pos);
+    assert!(
+        threatens_our_walls(&game, 0, swordsman),
+        "Battering Ram turns adjacent melee into a wall threat against Ancient Walls"
+    );
+
+    game.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("medieval_walls"));
+    assert!(
+        !threatens_our_walls(&game, 0, swordsman),
+        "Medieval Walls neutralize a Battering Ram"
+    );
+    game.remove_unit(ram);
+    game.spawn_test_unit("siege_tower", 1, ram_pos);
+    assert!(
+        threatens_our_walls(&game, 0, swordsman),
+        "Siege Tower bypasses Medieval Walls for adjacent melee"
+    );
+
+    // Fast cavalry two tiles off an open dying city can capture next turn.
+    game.cities.get_mut(&cid).unwrap().wall_hp = 0;
+    game.cities.get_mut(&cid).unwrap().hp = OPEN_CITY_HP;
+    let horseman = game.spawn_test_unit("horseman", 1, free_at(&game, capital, 2));
+    let warrior = game.spawn_test_unit("warrior", 1, free_at(&game, capital, 2));
+    assert!(
+        threatens_our_walls(&game, 0, horseman),
+        "fast cavalry two tiles from an open dying city threatens capture"
+    );
+    assert!(
+        !threatens_our_walls(&game, 0, warrior),
+        "two-move infantry two tiles away cannot capture on its next turn"
+    );
+}
+
+#[test]
+fn city_strike_prefers_wounded_finish_setup_and_ranged_glass_cannons() {
+    let (mut game, capital) = walls();
+    let cid = game.player_city_ids(0)[0];
+    let full_pos = free_at(&game, capital, 2);
+    let full = game.spawn_test_unit("warrior", 1, full_pos);
+    let wounded_pos = free_at(&game, capital, 2);
+    let wounded = game.spawn_test_unit("warrior", 1, wounded_pos);
+    game.units.get_mut(&wounded).unwrap().hp = 55;
+    let ai = AdvancedAi::new();
+    let full_score = ai.defensive_strike_value(
+        &game,
+        0,
+        &Action::CityStrike {
+            city: cid,
+            target: full_pos,
+        },
+    );
+    let wounded_score = ai.defensive_strike_value(
+        &game,
+        0,
+        &Action::CityStrike {
+            city: cid,
+            target: wounded_pos,
+        },
+    );
+    assert!(
+        wounded_score > full_score,
+        "softening into finish range ({wounded_score}) must beat chipping full-HP ({full_score})"
+    );
+    game.remove_unit(full);
+    game.remove_unit(wounded);
+
+    // Equal-era ranged glass cannon (Archer: 15 def / 25 ranged) vs melee
+    // (Warrior: 20 def / 20 melee): Archer's threat strength and fragile
+    // defense make it the higher-value city strike target.
+    let archer_pos = free_at(&game, capital, 2);
+    game.spawn_test_unit("archer", 1, archer_pos);
+    let warrior_pos = free_at(&game, capital, 2);
+    game.spawn_test_unit("warrior", 1, warrior_pos);
+    let archer_score = ai.defensive_strike_value(
+        &game,
+        0,
+        &Action::CityStrike {
+            city: cid,
+            target: archer_pos,
+        },
+    );
+    let warrior_score = ai.defensive_strike_value(
+        &game,
+        0,
+        &Action::CityStrike {
+            city: cid,
+            target: warrior_pos,
+        },
+    );
+    assert!(
+        archer_score > warrior_score,
+        "higher-threat ranged shooter ({archer_score}) must outrank melee ({warrior_score})"
+    );
+}

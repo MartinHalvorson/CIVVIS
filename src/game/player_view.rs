@@ -5,7 +5,10 @@ use super::*;
 use std::cell::RefCell;
 
 type ViewIndexScratch = (Vec<usize>, Vec<usize>);
-type DeltaViewScratch = (Vec<usize>, Vec<(usize, Pos, Tile, bool)>);
+type DeltaViewScratch = (Vec<usize>, Vec<(usize, Pos, Tile, u8)>);
+
+const DELTA_PATCH_FLIPPED_UNKNOWN: u8 = 1;
+const DELTA_PATCH_FRONTIER_DIRTY: u8 = 2;
 
 thread_local! {
     static VIEW_INDEX_SCRATCH: RefCell<ViewIndexScratch> =
@@ -264,7 +267,9 @@ struct CachedViewTiles {
     foreign_spaceports: Vec<(u32, Pos)>,
     foreign_defending_districts: Vec<(u32, Name, Pos)>,
     unseen_major_borders: Vec<Pos>,
+    unseen_major_border_indices: Vec<usize>,
     closed_borders: Vec<Pos>,
+    closed_border_indices: Vec<usize>,
 }
 
 struct CachedObservedLoyalty {
@@ -314,6 +319,8 @@ type PosAndCity = (u32, Pos);
 struct FreshRedactedViewTiles {
     res: RedactedViewTilesResult,
     unseen_border_cids: Vec<(u32, Option<usize>)>,
+    unseen_major_border_indices: Vec<usize>,
+    closed_border_indices: Vec<usize>,
     tile_wonder_indices: Vec<usize>,
     unknown_indices: Vec<usize>,
     known_indices: Vec<usize>,
@@ -426,6 +433,9 @@ struct FrontierScratch {
     land_edge: Vec<usize>,
     sea_edge: Vec<usize>,
     next: Vec<usize>,
+    affected_unknown: Vec<usize>,
+    search_unknown: Vec<usize>,
+    bfs_cur: Vec<usize>,
 }
 
 thread_local! {
@@ -2987,6 +2997,8 @@ impl Game {
         let FreshRedactedViewTiles {
             res,
             unseen_border_cids,
+            unseen_major_border_indices,
+            closed_border_indices,
             tile_wonder_indices,
             unknown_indices,
             known_indices,
@@ -3026,7 +3038,9 @@ impl Game {
                 foreign_spaceports: res.foreign_spaceports.clone(),
                 foreign_defending_districts: res.foreign_defending_districts.clone(),
                 unseen_major_borders: res.unseen_major_borders.clone(),
+                unseen_major_border_indices,
                 closed_borders: res.closed_borders.clone(),
+                closed_border_indices,
             });
         } else {
             VIEW_INDEX_SCRATCH.with(|s| {
@@ -3067,6 +3081,9 @@ impl Game {
         let tf_table = TerrainFlagsTable::get(&self.rules);
         let prev_view_chain = cached.view_tiles.write_chain();
         let mut changed_positions: Vec<Pos> = Vec::new();
+        let mut pending_border_cids: Vec<(u32, Option<usize>)> = Vec::new();
+        let mut pending_major_borders: Vec<(usize, Pos, bool)> = Vec::new();
+        let mut pending_closed_borders: Vec<(usize, Pos, bool)> = Vec::new();
         let patched_ok = DELTA_VIEW_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             let (dirty_indices, patches) = &mut *scratch;
@@ -3145,20 +3162,22 @@ impl Game {
                         // existing `assumed_traversable` / `assumed_navigable` frontier flags.
                         continue;
                     };
-                    // Unseen city borders redact `owner_city` to `None` and track
-                    // `unseen_border_cids` / `unseen_major_borders` / `closed_borders`.
-                    // When a visibility edge crosses an already-recorded unseen border
-                    // whose border-set membership is unchanged, redact `owner_city`
-                    // in place instead of forcing a full 540 KB tile rebuild.
+                    // Unseen city borders redact `owner_city` to `None` and update
+                    // `unseen_border_cids` / `unseen_major_borders` / `closed_borders`
+                    // in place so discovering or re-observing rival borders stays on
+                    // the O(delta) patch path instead of rebuilding all tiles.
                     let mut want_major_border = false;
                     let mut want_closed_border = false;
                     if let Some(cid) = new_tile.owner_city {
                         if view.cities.owner_of(cid).is_none() {
                             let border_owner = if is_seen {
-                                if !cached.unseen_border_cids.iter().any(|&(id, _)| id == cid) {
-                                    return false;
+                                let o = self.cities.owner_of(cid);
+                                if !cached.unseen_border_cids.iter().any(|&(id, _)| id == cid)
+                                    && !pending_border_cids.iter().any(|&(id, _)| id == cid)
+                                {
+                                    pending_border_cids.push((cid, o));
                                 }
-                                self.cities.owner_of(cid)
+                                o
                             } else {
                                 remembered_owner
                             };
@@ -3176,10 +3195,16 @@ impl Game {
                             }
                         }
                     }
-                    if want_major_border != cached.unseen_major_borders.contains(&pos)
-                        || want_closed_border != cached.closed_borders.contains(&pos)
-                    {
-                        return false;
+                    let had_major = cached
+                        .unseen_major_border_indices
+                        .binary_search(&idx)
+                        .is_ok();
+                    if want_major_border != had_major {
+                        pending_major_borders.push((idx, pos, want_major_border));
+                    }
+                    let had_closed = cached.closed_border_indices.binary_search(&idx).is_ok();
+                    if want_closed_border != had_closed {
+                        pending_closed_borders.push((idx, pos, want_closed_border));
                     }
                     if new_tile.same_contents(prev) {
                         continue;
@@ -3224,16 +3249,19 @@ impl Game {
                         return false;
                     }
                     let flipped_from_unknown = prev_unknown && !now_unknown;
+                    let mut pflags = 0u8;
+                    if flipped_from_unknown {
+                        pflags |= DELTA_PATCH_FLIPPED_UNKNOWN;
+                        any_unknown_flip = true;
+                    }
                     if flipped_from_unknown
                         || prev.terrain != new_tile.terrain
                         || prev.feature != new_tile.feature
                     {
+                        pflags |= DELTA_PATCH_FRONTIER_DIRTY;
                         frontier_dirty = true;
                     }
-                    if flipped_from_unknown {
-                        any_unknown_flip = true;
-                    }
-                    patches.push((idx, pos, new_tile, flipped_from_unknown));
+                    patches.push((idx, pos, new_tile, pflags));
                 }
             }
 
@@ -3244,25 +3272,88 @@ impl Game {
                 }
                 if frontier_dirty {
                     // Swap `cached.view_tiles` into `view.map.tiles` so the in-place
-                    // patch + frontier BFS run directly on the unique `Arc<Vec<Tile>>`
+                    // patch + local frontier BFS run directly on the unique `Arc<Vec<Tile>>`
                     // without allocating or copying a fresh 540 KB tile buffer.
                     std::mem::swap(&mut view.map.tiles, &mut cached.view_tiles);
-                    let bulk_ok = if let Some((_, tiles)) = view.map.indexed_tiles_bulk_mut() {
-                        for &(idx, _, tile, flipped_from_unknown) in patches.iter() {
+                    let bulk_ok = if let Some((neighbors, tiles)) =
+                        view.map.indexed_tiles_bulk_mut()
+                    {
+                        let mut frontier_changed_stack = [0usize; 64];
+                        let mut frontier_changed_len = 0usize;
+                        let mut frontier_changed_overflow: Vec<usize> = Vec::new();
+                        let mut flipped_stack = [0usize; 64];
+                        let mut flipped_len = 0usize;
+                        let mut flipped_overflow: Vec<usize> = Vec::new();
+                        for &(idx, _, tile, pflags) in patches.iter() {
                             tiles[idx] = tile;
-                            if flipped_from_unknown {
+                            if (pflags & DELTA_PATCH_FLIPPED_UNKNOWN) != 0 {
                                 cached.known_indices.push(idx);
+                                if flipped_overflow.is_empty() && flipped_len < flipped_stack.len()
+                                {
+                                    flipped_stack[flipped_len] = idx;
+                                    flipped_len += 1;
+                                } else {
+                                    if flipped_overflow.is_empty() {
+                                        flipped_overflow
+                                            .extend_from_slice(&flipped_stack[..flipped_len]);
+                                    }
+                                    flipped_overflow.push(idx);
+                                }
+                            }
+                            if (pflags & DELTA_PATCH_FRONTIER_DIRTY) != 0 {
+                                if frontier_changed_overflow.is_empty()
+                                    && frontier_changed_len < frontier_changed_stack.len()
+                                {
+                                    frontier_changed_stack[frontier_changed_len] = idx;
+                                    frontier_changed_len += 1;
+                                } else {
+                                    if frontier_changed_overflow.is_empty() {
+                                        frontier_changed_overflow.extend_from_slice(
+                                            &frontier_changed_stack[..frontier_changed_len],
+                                        );
+                                    }
+                                    frontier_changed_overflow.push(idx);
+                                }
                             }
                         }
                         if any_unknown_flip {
-                            cached
-                                .unknown_indices
-                                .retain(|&u| tiles[u].terrain == unknown_terrain);
+                            // `cached.unknown_indices` and `flipped` are both sorted
+                            // ascending; remove flipped indices without touching `tiles`.
+                            let flipped: &[usize] = if flipped_overflow.is_empty() {
+                                &flipped_stack[..flipped_len]
+                            } else {
+                                &flipped_overflow
+                            };
+                            if flipped.len() == 1 {
+                                if let Ok(pos) = cached.unknown_indices.binary_search(&flipped[0]) {
+                                    cached.unknown_indices.remove(pos);
+                                }
+                            } else {
+                                let mut fi = 0usize;
+                                let flen = flipped.len();
+                                cached.unknown_indices.retain(|&u| {
+                                    while fi < flen && flipped[fi] < u {
+                                        fi += 1;
+                                    }
+                                    fi >= flen || flipped[fi] != u
+                                });
+                            }
                         }
-                        for &u in &cached.unknown_indices {
-                            tiles[u].assumed_traversable = false;
-                            tiles[u].assumed_navigable = false;
-                        }
+                        let frontier_changed: &[usize] = if frontier_changed_overflow.is_empty() {
+                            &frontier_changed_stack[..frontier_changed_len]
+                        } else {
+                            &frontier_changed_overflow
+                        };
+                        Self::update_decision_view_frontier_delta_in_place(
+                            neighbors,
+                            tiles,
+                            &view.rules,
+                            6,
+                            &cached.known_indices,
+                            &cached.unknown_indices,
+                            frontier_changed,
+                            unknown_terrain,
+                        );
                         true
                     } else {
                         false
@@ -3271,13 +3362,6 @@ impl Game {
                         std::mem::swap(&mut view.map.tiles, &mut cached.view_tiles);
                         return false;
                     }
-                    Self::grow_decision_view_frontier_on_map(
-                        &mut view.map,
-                        &view.rules,
-                        6,
-                        &cached.known_indices,
-                        &cached.unknown_indices,
-                    );
                     cached.view_tiles = view.map.tiles.clone();
                 } else {
                     // Mutate `cached.view_tiles` directly before cloning for `view`:
@@ -3297,6 +3381,31 @@ impl Game {
         });
         if !patched_ok {
             return None;
+        }
+        if !pending_border_cids.is_empty() {
+            cached.unseen_border_cids.extend(pending_border_cids);
+        }
+        for (idx, pos, add) in pending_major_borders {
+            if add {
+                if let Err(at) = cached.unseen_major_border_indices.binary_search(&idx) {
+                    cached.unseen_major_border_indices.insert(at, idx);
+                    cached.unseen_major_borders.insert(at, pos);
+                }
+            } else if let Ok(at) = cached.unseen_major_border_indices.binary_search(&idx) {
+                cached.unseen_major_border_indices.remove(at);
+                cached.unseen_major_borders.remove(at);
+            }
+        }
+        for (idx, pos, add) in pending_closed_borders {
+            if add {
+                if let Err(at) = cached.closed_border_indices.binary_search(&idx) {
+                    cached.closed_border_indices.insert(at, idx);
+                    cached.closed_borders.insert(at, pos);
+                }
+            } else if let Ok(at) = cached.closed_border_indices.binary_search(&idx) {
+                cached.closed_border_indices.remove(at);
+                cached.closed_borders.remove(at);
+            }
         }
         if wonders_dirty {
             cached.tile_wonders.clear();
@@ -3342,7 +3451,9 @@ impl Game {
         let mut foreign_spaceports: Vec<(u32, Pos)> = Vec::new();
         let mut foreign_defending_districts: Vec<(u32, Name, Pos)> = Vec::new();
         let mut unseen_major_borders: Vec<Pos> = Vec::new();
+        let mut unseen_major_border_indices: Vec<usize> = Vec::new();
         let mut closed_borders: Vec<Pos> = Vec::new();
+        let mut closed_border_indices: Vec<usize> = Vec::new();
         let mut unseen_border_cids: Vec<(u32, Option<usize>)> = Vec::new();
         let (mut unknown_indices, mut known_indices) =
             VIEW_INDEX_SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
@@ -3355,6 +3466,16 @@ impl Game {
         let encampment = crate::name!("encampment");
         let src_tiles = self.map.tiles.values().as_slice();
         let tile_count = src_tiles.len();
+        let dense_flat = self.map.sphere().is_none()
+            && self.map.tiles.is_complete_dense()
+            && matches!(
+                self.map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            );
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let wraps = self.map.topology == crate::world::Topology::Cylinder;
+        let slot_slice = self.map.tiles.slot_slice();
         // Map remembered unseen tiles directly onto dense tile indices in one
         // sequential cursor pass over `TileMemory` / `merged`, replacing
         // per-tile `BTreeMap::get(&pos)` walks across the whole map with O(1)
@@ -3370,7 +3491,22 @@ impl Game {
                 slot_of_index.resize(tile_count, u32::MAX);
             }
             let mut record = |pos: Pos, entry: &'a RememberedTile| {
-                if let Some(idx) = self.map.tiles.index_of(pos) {
+                let idx_opt = if dense_flat && pos.1 >= 0 && pos.1 < map_height {
+                    let mut col = pos.0 + (pos.1 >> 1);
+                    if wraps {
+                        if col < 0 || col >= map_width {
+                            col = col.rem_euclid(map_width);
+                        }
+                        Some(slot_slice[(pos.1 * map_width + col) as usize] as usize)
+                    } else if col >= 0 && col < map_width {
+                        Some(slot_slice[(pos.1 * map_width + col) as usize] as usize)
+                    } else {
+                        None
+                    }
+                } else {
+                    self.map.tiles.index_of(pos)
+                };
+                if let Some(idx) = idx_opt {
                     if !visible.sees_index(idx, pos) {
                         slot_of_index[idx] = mem_entries.len() as u32;
                         mem_entries.push((idx, entry));
@@ -3461,9 +3597,11 @@ impl Game {
                         if let Some(owner) = owner.filter(|owner| *owner != pid) {
                             if !self.players[owner].is_minor && !self.players[owner].is_barbarian {
                                 unseen_major_borders.push(pos);
+                                unseen_major_border_indices.push(index);
                             }
                             if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner) {
                                 closed_borders.push(pos);
+                                closed_border_indices.push(index);
                             }
                         }
                     }
@@ -3492,6 +3630,8 @@ impl Game {
                 view_tiles_delta: None,
             },
             unseen_border_cids,
+            unseen_major_border_indices,
+            closed_border_indices,
             tile_wonder_indices,
             unknown_indices,
             known_indices,
@@ -4232,6 +4372,27 @@ impl Game {
             Self::grow_frontier_by_position_on_map(map, rules, depth);
             return;
         };
+        Self::grow_decision_view_frontier_on_slices(
+            neighbors,
+            tiles,
+            rules,
+            depth,
+            known_indices,
+            unknown_indices,
+        );
+    }
+
+    fn grow_decision_view_frontier_on_slices(
+        neighbors: &[crate::world::NeighborIndices],
+        tiles: &mut [Tile],
+        rules: &Arc<Rules>,
+        depth: u32,
+        known_indices: &[usize],
+        unknown_indices: &[usize],
+    ) {
+        if depth == 0 || unknown_indices.is_empty() || known_indices.is_empty() {
+            return;
+        }
         let tile_count = tiles.len();
         const SEEN_UNKNOWN: u8 = 4;
         FRONTIER_SCRATCH.with(|cell| {
@@ -4247,6 +4408,7 @@ impl Game {
                 land_edge,
                 sea_edge,
                 next,
+                ..
             } = &mut *scratch;
             // Mark every unknown tile in the L1-resident byte array so
             // neighbor checks skip non-unknown / deep-fog tiles without
@@ -4395,6 +4557,211 @@ impl Game {
                 seen[u] = 0;
             }
         });
+    }
+
+    /// Exact local delta update of `assumed_traversable` / `assumed_navigable`
+    /// when a small set of tiles flipped from `unknown` to `known` or changed
+    /// `terrain`/`feature`. Only unknown tiles within `depth` unknown steps of
+    /// `changed_indices` can change value, and their exact distance-`<= depth`
+    /// reach depends only on unknown tiles within `depth - 1` unknown steps of
+    /// that affected set and their adjacent known tiles.
+    #[allow(clippy::too_many_arguments)]
+    fn update_decision_view_frontier_delta_in_place(
+        neighbors: &[crate::world::NeighborIndices],
+        tiles: &mut [Tile],
+        rules: &Arc<Rules>,
+        depth: u32,
+        known_indices: &[usize],
+        unknown_indices: &[usize],
+        changed_indices: &[usize],
+        unknown_terrain: Name,
+    ) {
+        if depth == 0
+            || unknown_indices.is_empty()
+            || known_indices.is_empty()
+            || changed_indices.is_empty()
+        {
+            return;
+        }
+        let tile_count = tiles.len();
+        const MARK_AFFECTED: u8 = 4;
+        const MARK_SEARCH: u8 = 8;
+        let need_full = FRONTIER_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.seen.len() < tile_count {
+                scratch.seen.resize(tile_count, 0);
+            }
+            let FrontierScratch {
+                seen,
+                land_edge,
+                sea_edge,
+                next,
+                affected_unknown,
+                search_unknown,
+                bfs_cur,
+            } = &mut *scratch;
+            affected_unknown.clear();
+            bfs_cur.clear();
+            bfs_cur.extend_from_slice(changed_indices);
+            for _ in 0..depth {
+                next.clear();
+                for &cur in bfs_cur.iter() {
+                    for &nb in neighbors[cur].as_slice() {
+                        let nb = nb as usize;
+                        if (seen[nb] & MARK_AFFECTED) == 0 && tiles[nb].terrain == unknown_terrain {
+                            seen[nb] = MARK_AFFECTED;
+                            affected_unknown.push(nb);
+                            next.push(nb);
+                        }
+                    }
+                }
+                if next.is_empty() {
+                    break;
+                }
+                std::mem::swap(bfs_cur, next);
+            }
+            if affected_unknown.is_empty() {
+                return false;
+            }
+            if affected_unknown.len().saturating_mul(3) >= unknown_indices.len() {
+                for &u in affected_unknown.iter() {
+                    seen[u] = 0;
+                }
+                return true;
+            }
+            search_unknown.clear();
+            bfs_cur.clear();
+            for &u in affected_unknown.iter() {
+                let t = &mut tiles[u];
+                t.assumed_traversable = false;
+                t.assumed_navigable = false;
+                seen[u] = MARK_AFFECTED | MARK_SEARCH;
+                search_unknown.push(u);
+                bfs_cur.push(u);
+            }
+            for _ in 1..depth {
+                next.clear();
+                for &cur in bfs_cur.iter() {
+                    for &nb in neighbors[cur].as_slice() {
+                        let nb = nb as usize;
+                        if (seen[nb] & MARK_SEARCH) == 0 && tiles[nb].terrain == unknown_terrain {
+                            seen[nb] |= MARK_SEARCH;
+                            search_unknown.push(nb);
+                            next.push(nb);
+                        }
+                    }
+                }
+                if next.is_empty() {
+                    break;
+                }
+                std::mem::swap(bfs_cur, next);
+            }
+            land_edge.clear();
+            sea_edge.clear();
+            with_rules_terrain_flags(rules, |terrain_flags, impassable_feature| {
+                for &u in search_unknown.iter() {
+                    let mut hit_land = false;
+                    let mut hit_sea = false;
+                    for &nb in neighbors[u].as_slice() {
+                        let nb = nb as usize;
+                        if (seen[nb] & MARK_SEARCH) != 0 {
+                            continue;
+                        }
+                        let nt = &tiles[nb];
+                        let tf = terrain_flags
+                            .get(nt.terrain.id() as usize)
+                            .copied()
+                            .unwrap_or(0);
+                        if tf & VIEW_T_UNKNOWN != 0 {
+                            continue;
+                        }
+                        if tf & VIEW_T_WATER == 0 {
+                            hit_land = true;
+                            if hit_sea {
+                                break;
+                            }
+                        } else if tf & VIEW_T_PASSABLE != 0
+                            && !nt.feature.is_some_and(|f| {
+                                impassable_feature
+                                    .get(f.id() as usize)
+                                    .copied()
+                                    .unwrap_or(false)
+                            })
+                        {
+                            hit_sea = true;
+                            if hit_land {
+                                break;
+                            }
+                        }
+                    }
+                    if hit_land {
+                        seen[u] |= 1;
+                        land_edge.push(u);
+                        if (seen[u] & MARK_AFFECTED) != 0 {
+                            tiles[u].assumed_traversable = true;
+                        }
+                    }
+                    if hit_sea {
+                        seen[u] |= 2;
+                        sea_edge.push(u);
+                        if (seen[u] & MARK_AFFECTED) != 0 {
+                            tiles[u].assumed_navigable = true;
+                        }
+                    }
+                }
+            });
+            if depth > 1 && (!land_edge.is_empty() || !sea_edge.is_empty()) {
+                for (domain, edge) in [(0usize, land_edge), (1usize, sea_edge)] {
+                    if edge.is_empty() {
+                        continue;
+                    }
+                    let bit = 1u8 << domain;
+                    let want_mask = MARK_SEARCH | bit;
+                    for _ in 1..depth {
+                        next.clear();
+                        for &index in edge.iter() {
+                            for &neighbor in neighbors[index].as_slice() {
+                                let neighbor = neighbor as usize;
+                                if (seen[neighbor] & want_mask) != MARK_SEARCH {
+                                    continue;
+                                }
+                                seen[neighbor] |= bit;
+                                if (seen[neighbor] & MARK_AFFECTED) != 0 {
+                                    if domain == 0 {
+                                        tiles[neighbor].assumed_traversable = true;
+                                    } else {
+                                        tiles[neighbor].assumed_navigable = true;
+                                    }
+                                }
+                                next.push(neighbor);
+                            }
+                        }
+                        if next.is_empty() {
+                            break;
+                        }
+                        std::mem::swap(edge, next);
+                    }
+                }
+            }
+            for &u in search_unknown.iter() {
+                seen[u] = 0;
+            }
+            false
+        });
+        if need_full {
+            for &u in unknown_indices {
+                tiles[u].assumed_traversable = false;
+                tiles[u].assumed_navigable = false;
+            }
+            Self::grow_decision_view_frontier_on_slices(
+                neighbors,
+                tiles,
+                rules,
+                depth,
+                known_indices,
+                unknown_indices,
+            );
+        }
     }
 
     fn grow_player_frontier_inner(&mut self, depth: u32, reset_unknowns: bool) {

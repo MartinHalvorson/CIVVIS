@@ -557,10 +557,10 @@ struct LuxuryAllocBoardKey {
     rules_ptr: usize,
     pid: usize,
     tiles_state_id: u64,
-    cities_gen: u64,
+    player_sig: u64,
     cities_loc_stamp: u64,
     cities_len: usize,
-    players_epoch: u64,
+    other_sig: u64,
     turn: u32,
     war_deals_pol_sig: u64,
     owner_cities_sig: u64,
@@ -575,9 +575,27 @@ struct LuxuryAllocBoardSlot {
     no_national_parks: bool,
 }
 
+struct LuxuryAllocBoardSet {
+    ways: [Option<LuxuryAllocBoardSlot>; 2],
+    mru: u8,
+}
+
+impl LuxuryAllocBoardSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+#[inline]
+fn luxury_alloc_set_index(key: &LuxuryAllocBoardKey) -> usize {
+    (key.pid.wrapping_mul(0x9E37_79B9) ^ (key.other_sig as usize) ^ (key.owner_cities_sig as usize))
+        & 31
+}
+
 thread_local! {
-    static LUXURY_ALLOC_BOARD_CACHE: RefCell<[Option<LuxuryAllocBoardSlot>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
+    static LUXURY_ALLOC_BOARD_CACHE: RefCell<[LuxuryAllocBoardSet; 32]> =
+        const { RefCell::new([LuxuryAllocBoardSet::EMPTY; 32]) };
 }
 
 #[inline]
@@ -1104,21 +1122,23 @@ impl Game {
             }
             return result;
         }
-        let computed = self.empire_luxury_names_uncached(pid);
-        let result = f(&computed);
+        let shared = self.empire_luxury_names_arc(pid);
+        let result = f(&shared);
         if self.kept_derivations_for(pid).is_some() {
-            let shared = Arc::new(computed);
             self.keep_luxury_names(pid, &shared);
-            if let Some(memo) = self.query_memo.lux_names.borrow_mut().as_mut() {
-                memo.insert(pid, (*shared).clone());
-            }
-        } else if let Some(memo) = self.query_memo.lux_names.borrow_mut().as_mut() {
-            memo.insert(pid, computed);
+        }
+        if let Some(memo) = self.query_memo.lux_names.borrow_mut().as_mut() {
+            memo.insert(pid, (*shared).clone());
         }
         result
     }
 
     pub(super) fn empire_luxury_names_uncached(&self, pid: usize) -> BTreeSet<Name> {
+        let shared = self.empire_luxury_names_arc(pid);
+        Arc::try_unwrap(shared).unwrap_or_else(|arc| (*arc).clone())
+    }
+
+    fn empire_luxury_names_arc(&self, pid: usize) -> Arc<BTreeSet<Name>> {
         // Which city-states this player is suzerain of, and whether an Amani
         // is sharing their luxuries, are the same for every luxury in the
         // ruleset; deciding them per resource meant re-deriving every
@@ -1152,19 +1172,29 @@ impl Game {
             tech_bits: u128,
             civic_bits: u128,
             owned_sig: u64,
+            trade_deals_sig: u64,
             flags: u8,
         }
         struct EmpireLuxSlot {
             key: EmpireLuxKey,
             rules_weak: Weak<crate::rules::Rules>,
-            luxuries: BTreeSet<Name>,
+            luxuries: Arc<BTreeSet<Name>>,
+        }
+        struct EmpireLuxSet {
+            ways: [Option<EmpireLuxSlot>; 2],
+            mru: u8,
+        }
+        impl EmpireLuxSet {
+            const EMPTY: Self = Self {
+                ways: [None, None],
+                mru: 0,
+            };
         }
         thread_local! {
-            static EMPIRE_LUXURY_NAMES_TLS: RefCell<[Option<EmpireLuxSlot>; 16]> =
-                const { RefCell::new([const { None }; 16]) };
+            static EMPIRE_LUXURY_NAMES_TLS: RefCell<[EmpireLuxSet; 16]> =
+                const { RefCell::new([EmpireLuxSet::EMPTY; 16]) };
         }
-        let cache_key = if !has_resource_trade
-            && tiles_state_id != 0
+        let cache_key = if tiles_state_id != 0
             && self.rules.techs.len() <= 128
             && self.rules.civics.len() <= 128
         {
@@ -1187,12 +1217,40 @@ impl Game {
                     }
                 }
                 owned_sig ^= owned_sig >> 29;
+                let trade_deals_sig = if has_resource_trade {
+                    let mut sig = 1u64;
+                    for deal in &self.active_trade_deals {
+                        if deal.ends > self.turn && (deal.from == pid || deal.to == pid) {
+                            let dir = u64::from(deal.from == pid) | 2;
+                            sig = (sig ^ dir).wrapping_mul(MUL);
+                            for (res, &amt) in &deal.offer.resources {
+                                let mut rh = 0xcbf2_9ce4_8422_2325u64 ^ (res.len() as u64);
+                                for &b in res.as_bytes() {
+                                    rh = (rh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                                }
+                                sig = (sig ^ rh ^ (amt as u64)).wrapping_mul(MUL);
+                            }
+                            sig = (sig ^ 0xA5A5_5A5A).wrapping_mul(MUL);
+                            for (res, &amt) in &deal.request.resources {
+                                let mut rh = 0xcbf2_9ce4_8422_2325u64 ^ (res.len() as u64);
+                                for &b in res.as_bytes() {
+                                    rh = (rh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                                }
+                                sig = (sig ^ rh ^ ((amt as u64).rotate_left(17))).wrapping_mul(MUL);
+                            }
+                        }
+                    }
+                    sig ^ (sig >> 29)
+                } else {
+                    0
+                };
                 EmpireLuxKey {
                     rules_ptr: Arc::as_ptr(&self.rules) as usize,
                     tiles_state_id,
                     tech_bits,
                     civic_bits,
                     owned_sig,
+                    trade_deals_sig,
                     flags: u8::from(bonuses) | (u8::from(zanzibar) << 1),
                 }
             })
@@ -1200,16 +1258,66 @@ impl Game {
             None
         };
         if let Some(key) = cache_key {
+            let set_idx = (pid.wrapping_mul(0x9E37_79B9)
+                ^ (key.owned_sig as usize)
+                ^ (key.trade_deals_sig as usize))
+                & 15;
             let hit = EMPIRE_LUXURY_NAMES_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let pos = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|s| s.key == key && s.rules_weak.strong_count() > 0)
-                })?;
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(s) = slot {
+                        if s.key == key && s.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some(Arc::clone(&s.luxuries));
+                        }
+                    }
                 }
-                slots[0].as_ref().map(|s| s.luxuries.clone())
+                for (w, slot) in set.ways.iter_mut().enumerate() {
+                    if let Some(s) = slot.as_mut() {
+                        if s.key.rules_ptr == key.rules_ptr
+                            && s.key.tech_bits == key.tech_bits
+                            && s.key.civic_bits == key.civic_bits
+                            && s.key.owned_sig == key.owned_sig
+                            && s.key.trade_deals_sig == key.trade_deals_sig
+                            && s.key.flags == key.flags
+                            && s.rules_weak.strong_count() > 0
+                        {
+                            if let Some(writes) = self
+                                .map
+                                .tiles
+                                .single_writes_since_state(s.key.tiles_state_id)
+                            {
+                                if writes.len() <= 32 {
+                                    let tiles_slice = self.map.tiles.values().as_slice();
+                                    let untouched = writes.iter().all(|&(_, _, pos_opt)| {
+                                        let Some(pos) = pos_opt else {
+                                            return false;
+                                        };
+                                        let Some(idx) = self.map.tiles.index_of(pos) else {
+                                            return false;
+                                        };
+                                        let Some(cid) = tiles_slice[idx].owner_city else {
+                                            return true;
+                                        };
+                                        let Some(owner) = self.cities.owner_of(cid) else {
+                                            return true;
+                                        };
+                                        owner != pid
+                                            && !clients.contains(&owner)
+                                            && amani_minor != Some(owner)
+                                    });
+                                    if untouched {
+                                        s.key.tiles_state_id = key.tiles_state_id;
+                                        set.mru = w as u8;
+                                        return Some(Arc::clone(&s.luxuries));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                None
             });
             if let Some(cached) = hit {
                 if !amenity_cache_audit_enabled() {
@@ -1225,14 +1333,14 @@ impl Game {
                     tech_civic_bits,
                 );
                 assert_eq!(
-                    cached, fresh,
+                    *cached, fresh,
                     "CIVVIS_AMENITY_CACHE_AUDIT: stale empire_luxury_names for seat {pid} on turn {}",
                     self.turn
                 );
                 return cached;
             }
         }
-        let luxuries = self.empire_luxury_names_compute(
+        let luxuries = Arc::new(self.empire_luxury_names_compute(
             pid,
             &clients,
             amani_minor,
@@ -1240,16 +1348,22 @@ impl Game {
             zanzibar,
             has_resource_trade,
             tech_civic_bits,
-        );
+        ));
         if let Some(key) = cache_key {
+            let set_idx = (pid.wrapping_mul(0x9E37_79B9)
+                ^ (key.owned_sig as usize)
+                ^ (key.trade_deals_sig as usize))
+                & 15;
             EMPIRE_LUXURY_NAMES_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                slots.rotate_right(1);
-                slots[0] = Some(EmpireLuxSlot {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(EmpireLuxSlot {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
-                    luxuries: luxuries.clone(),
+                    luxuries: Arc::clone(&luxuries),
                 });
+                set.mru = victim as u8;
             });
         }
         luxuries
@@ -2135,9 +2249,59 @@ impl Game {
         pid: usize,
         cities: &[&City],
         tables: &AmenityRuleTables,
-    ) -> LuxuryAllocBoardKey {
+    ) -> Option<LuxuryAllocBoardKey> {
         const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
         let player = &self.players[pid];
+        let mix_str = |acc: &mut u64, s: &str| {
+            let mut sh = 0xcbf2_9ce4_8422_2325u64 ^ (s.len() as u64);
+            for &b in s.as_bytes() {
+                sh = (sh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+            }
+            *acc = (*acc ^ sh).wrapping_mul(MUL);
+        };
+        let mut player_sig = (tech_bits as u64)
+            ^ ((tech_bits >> 64) as u64).rotate_left(13)
+            ^ (civic_bits as u64).rotate_left(29)
+            ^ ((civic_bits >> 64) as u64).rotate_left(43);
+        player_sig = (player_sig
+            ^ (((player.techs.len() as u64) << 32)
+                | (player.civics.len() as u64)
+                | (u64::from(player.is_minor) << 61)
+                | (u64::from(player.is_barbarian) << 62)
+                | (u64::from(player.is_free_city) << 63)))
+            .wrapping_mul(MUL);
+        mix_str(&mut player_sig, player.civ.as_str());
+        if let Some(gov) = player.government.as_deref() {
+            mix_str(&mut player_sig, gov);
+        }
+        if let Some(pan) = player.pantheon.as_deref() {
+            mix_str(&mut player_sig, pan);
+        }
+        if let Some(rel) = player.religion.as_deref() {
+            mix_str(&mut player_sig, rel);
+        }
+        player_sig = (player_sig ^ (player.governors.len() as u64)).wrapping_mul(MUL);
+        for &gcid in &player.governors {
+            player_sig = (player_sig ^ u64::from(gcid)).wrapping_mul(MUL);
+        }
+        player_sig = (player_sig ^ (player.governor_roster.len() as u64)).wrapping_mul(MUL);
+        for (gname, gstate) in &player.governor_roster {
+            player_sig = (player_sig ^ u64::from(gname.id())).wrapping_mul(MUL);
+            player_sig = (player_sig
+                ^ ((u64::from(gstate.city.unwrap_or(u32::MAX)) << 32)
+                    | u64::from(gstate.assigned_turn)
+                    | (u64::from(gstate.disabled_until) << 16)))
+                .wrapping_mul(MUL);
+            for promo in &gstate.promotions {
+                mix_str(&mut player_sig, promo.as_str());
+            }
+        }
+        player_sig = (player_sig ^ (player.city_power.len() as u64)).wrapping_mul(MUL);
+        for (&pcid, &pwr) in &player.city_power {
+            player_sig = (player_sig ^ ((u64::from(pcid) << 32) ^ pwr.to_bits())).wrapping_mul(MUL);
+        }
+        player_sig ^= player_sig >> 29;
         let mut wdp = (self.wars.len() as u64)
             .wrapping_mul(MUL)
             .wrapping_add(self.at_war.len() as u64);
@@ -2206,13 +2370,20 @@ impl Game {
             oc = (oc
                 ^ ((u64::from(c.id) << 32)
                     | (u64::from(c.pop as u32) << 16)
-                    | (c.owned_tiles.len() as u64)))
+                    | (c.owned_tiles.len() as u64)
+                    | (u64::from(c.is_capital) << 62)))
                 .wrapping_mul(MUL);
             oc = (oc
                 ^ (((c.pos.0 as i64 as u64) << 32)
                     | (c.pos.1 as u32 as u64)
                     | (u64::from(c.encampment_pillaged) << 63)))
                 .wrapping_mul(MUL);
+            oc = (oc ^ (c.original_owner as u64) ^ c.atheist_pressure.to_bits()).wrapping_mul(MUL);
+            let proj_id = match c.queue.first() {
+                Some(Item::Project { project }) => project.id(),
+                _ => u32::MAX,
+            };
+            oc = (oc ^ u64::from(proj_id)).wrapping_mul(MUL);
             oc = (oc ^ (c.districts.len() as u64)).wrapping_mul(MUL);
             for (d, p) in c.districts.iter() {
                 oc = (oc ^ (u64::from(d.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
@@ -2242,6 +2413,45 @@ impl Game {
         }
         oc ^= oc >> 29;
 
+        let city_stamps = self.cities.vision_stamps();
+        let has_roster = !player.governor_roster.is_empty();
+        let mut other_sig = self.game_speed.scale(100.0).to_bits().wrapping_mul(MUL)
+            ^ city_stamps.owned(pid).rotate_left(13);
+        for &b in self.base_ruleset.id().as_bytes() {
+            other_sig = (other_sig ^ u64::from(b)).wrapping_mul(MUL);
+        }
+        for p in &self.players {
+            if p.is_minor && !p.is_barbarian {
+                let suz = self.suzerain_of(p.id);
+                let suz_u = suz.unwrap_or(usize::MAX) as u64;
+                other_sig = (other_sig
+                    ^ ((p.id as u64) << 48)
+                    ^ (u64::from(p.alive) << 40)
+                    ^ (suz_u << 16))
+                    .wrapping_mul(MUL);
+                if suz == Some(pid) || (has_roster && p.alive) {
+                    other_sig = (other_sig ^ city_stamps.owned(p.id)).wrapping_mul(MUL);
+                    for &b in p.civ.as_bytes() {
+                        other_sig = (other_sig ^ u64::from(b)).wrapping_mul(MUL);
+                    }
+                }
+            }
+            if let Some(rel) = p.religion.as_deref() {
+                other_sig = (other_sig
+                    ^ ((p.id as u64) << 16)
+                    ^ (p.religion_beliefs.len() as u64)
+                    ^ 0x5555_0001)
+                    .wrapping_mul(MUL);
+                for &b in rel.as_bytes() {
+                    other_sig = (other_sig ^ u64::from(b)).wrapping_mul(MUL);
+                }
+                for &belief in &p.religion_beliefs {
+                    other_sig = (other_sig ^ u64::from(belief.id())).wrapping_mul(MUL);
+                }
+            }
+        }
+        other_sig ^= other_sig >> 29;
+
         let garrison_sig = if has_garrison_policy {
             let unit_is_military = &tables.unit_is_military;
             let mut gsig = 1u64;
@@ -2261,19 +2471,19 @@ impl Game {
             0
         };
 
-        LuxuryAllocBoardKey {
+        Some(LuxuryAllocBoardKey {
             rules_ptr: Arc::as_ptr(&self.rules) as usize,
             pid,
             tiles_state_id: self.map.tiles.state_id(),
-            cities_gen: self.cities.generation(),
+            player_sig,
             cities_loc_stamp: self.cities.location_stamp(),
             cities_len: self.cities.len(),
-            players_epoch: self.players.epoch_beyond_sight(),
+            other_sig,
             turn: self.turn,
             war_deals_pol_sig: wdp,
             owner_cities_sig: oc,
             garrison_sig,
-        }
+        })
     }
 
     pub(in crate::game) fn luxury_amenity_allocations_uncached(
@@ -2308,30 +2518,104 @@ impl Game {
         let can_board_cache = !self.query_memo.policy_reads_on.get()
             && self.players[pid].attached_modifiers.is_empty()
             && self.observed_city_palaces.is_empty()
-            && self.map.tiles.state_id() != 0;
-        let board_key = can_board_cache.then(|| {
+            && self.map.tiles.state_id() != 0
+            && self.rules.techs.len() <= 128
+            && self.rules.civics.len() <= 128;
+        let board_key = if can_board_cache {
             let tables = self
                 .rules
                 .amenity_rule_tables
                 .get_or_init(|| AmenityRuleTables::build(&self.rules));
             self.luxury_alloc_board_key(pid, &cities, tables)
-        });
+        } else {
+            None
+        };
         if let Some(key) = board_key {
+            let set_idx = luxury_alloc_set_index(&key);
             let cached = LUXURY_ALLOC_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let pos = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|s| s.key == key && s.rules_weak.strong_count() > 0)
-                })?;
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(s) = slot {
+                        if s.key == key && s.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some((
+                                s.alloc.clone(),
+                                s.local_amenities.clone(),
+                                s.no_national_parks,
+                            ));
+                        }
+                    }
                 }
-                let s = slots[0].as_ref().unwrap();
-                Some((
-                    s.alloc.clone(),
-                    s.local_amenities.clone(),
-                    s.no_national_parks,
-                ))
+                for (w, slot) in set.ways.iter_mut().enumerate() {
+                    if let Some(s) = slot.as_mut() {
+                        if s.key.rules_ptr == key.rules_ptr
+                            && s.key.pid == key.pid
+                            && s.key.player_sig == key.player_sig
+                            && s.key.cities_loc_stamp == key.cities_loc_stamp
+                            && s.key.cities_len == key.cities_len
+                            && s.key.other_sig == key.other_sig
+                            && s.key.turn == key.turn
+                            && s.key.war_deals_pol_sig == key.war_deals_pol_sig
+                            && s.key.owner_cities_sig == key.owner_cities_sig
+                            && s.key.garrison_sig == key.garrison_sig
+                            && s.rules_weak.strong_count() > 0
+                        {
+                            if let Some(writes) = self
+                                .map
+                                .tiles
+                                .single_writes_since_state(s.key.tiles_state_id)
+                            {
+                                if writes.len() <= 32 {
+                                    let tiles_slice = self.map.tiles.values().as_slice();
+                                    let has_roster = !self.players[pid].governor_roster.is_empty();
+                                    let max_dist = if self.cities.player_has_any_wonder(pid) {
+                                        9
+                                    } else {
+                                        6
+                                    };
+                                    let untouched = writes.iter().all(|&(_, _, pos_opt)| {
+                                        let Some(pos) = pos_opt else {
+                                            return false;
+                                        };
+                                        let Some(idx) = self.map.tiles.index_of(pos) else {
+                                            return false;
+                                        };
+                                        if let Some(owner) = tiles_slice[idx]
+                                            .owner_city
+                                            .and_then(|cid| self.cities.owner_of(cid))
+                                        {
+                                            if owner == pid {
+                                                return false;
+                                            }
+                                            let op = &self.players[owner];
+                                            if op.is_minor
+                                                && !op.is_barbarian
+                                                && (self.suzerain_of(owner) == Some(pid)
+                                                    || (has_roster && op.alive))
+                                            {
+                                                return false;
+                                            }
+                                        }
+                                        cities.iter().all(|c| {
+                                            self.wdist_capped(c.pos, pos, max_dist) > max_dist
+                                        })
+                                    });
+                                    if untouched {
+                                        s.key.tiles_state_id = key.tiles_state_id;
+                                        set.mru = w as u8;
+                                        return Some((
+                                            s.alloc.clone(),
+                                            s.local_amenities.clone(),
+                                            s.no_national_parks,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                None
             });
             if let Some((alloc, local_amenities, no_national_parks)) = cached {
                 if amenity_cache_audit_enabled() {
@@ -2362,16 +2646,19 @@ impl Game {
         let (alloc, local_amenities, no_national_parks) =
             self.luxury_amenity_allocations_compute(pid, &cities, has_luxury_congress);
         if let Some(key) = board_key {
+            let set_idx = luxury_alloc_set_index(&key);
             LUXURY_ALLOC_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                slots.rotate_right(1);
-                slots[0] = Some(LuxuryAllocBoardSlot {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(LuxuryAllocBoardSlot {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
                     alloc: alloc.clone(),
                     local_amenities,
                     no_national_parks,
                 });
+                set.mru = victim as u8;
             });
         }
         alloc

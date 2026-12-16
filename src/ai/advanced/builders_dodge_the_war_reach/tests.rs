@@ -49,8 +49,17 @@ fn fronts() -> (Game, AdvancedAi, u32, Pos, Pos) {
 
 #[test]
 fn builders_dodge_the_war_reach_is_opt_in() {
-    let (_, ai, _, _, _) = fronts();
-    assert!(!ai.builders_dodge_the_war_reach, "the gene ships off");
+    let bare = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(
+        !bare.builders_dodge_the_war_reach,
+        "the gene stays opt-in off the default genome"
+    );
+    let (_, mut ai, _, _, _) = fronts();
+    assert!(
+        ai.builders_dodge_the_war_reach,
+        "the gene graduated to the default genome"
+    );
+    ai.builders_dodge_the_war_reach = false;
     assert!(
         !ai.builder_reach_safety_on(),
         "off, the live Builder answers no reach (builders-work-through-raiders)"
