@@ -405,7 +405,13 @@ if NAME == "UnitFlagManager" then
 		pcall(function() include("UnitFlagManager_BarbarianClansMode"); end);
 	end
 elseif NAME == "CityBannerManager" then
-	pcall(function() include("CityBannerManager_Suk_UI"); end);
+	-- Sukritact's script under the name our copy exports it by
+	-- (player_mods.py SUKRITACT_BANNER_EXPORT). Not CityBannerManager_Suk_UI:
+	-- the shipped script ends with
+	--     include("CityBannerManager_", true);
+	-- (CityBannerManager.lua:3836), so that name loads twice and its
+	-- CityBanner.Initialize calls itself without end at the first city.
+	pcall(function() include("CivvisSuk_CityBannerManager"); end);
 elseif NAME == "MapPinManager" then
 	pcall(function() include("mappinmanager_dmt"); end);
 end

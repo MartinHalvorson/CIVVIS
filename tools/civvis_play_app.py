@@ -60,6 +60,7 @@ MANUAL_LOBBY = "--manual-lobby"
 #: (`tools/package_hotseat.py`); elsewhere the window's program is the harness.
 CONSOLE_PROGRAM = "civvis-hotseat.exe"
 STEAM_URL = "steam://rungameid/289070"
+SITE_URL = "https://civvis.ai/"
 HELP_URL = "https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
 DOWNLOAD_URL = "https://civvis.ai/battle-civvis-ai-in-civ-6/"
 RELEASE_CHECK_URL = "https://civvis.ai/github/releases/download/hotseat/SHA256SUMS.txt"
@@ -197,7 +198,7 @@ FORWARD_FOR_S = 45.0
 #: hand-over and a whole quick game started and played where nobody saw it.
 BEHIND_AFTER_S = 6.0
 BEHIND_NOTICE = ("Civilization VI is running behind your other windows. "
-                 "Click it in the Dock.")
+                 f"Click it in the {'Dock' if sys.platform == 'darwin' else 'taskbar'}.")
 
 
 # ------------------------------------------------------------------ options
@@ -2422,7 +2423,8 @@ class App:
         foot = tk.Frame(root, bg=INK)
         foot.pack(side="bottom", fill="x", padx=pad, pady=(6, 14))
         for label, action in (("Remove CIVVIS from Civ VI", "remove"), ("Game records", "records"),
-                              ("Details", "details"), ("Help", "help")):
+                              ("Details", "details"), ("Help", "help"),
+                              ("Open CIVVIS.ai", "site")):
             link = tk.Label(foot, text=label, bg=INK, fg=MUTED, font=self.fonts["small"],
                             cursor="hand2")
             link.pack(side="left", padx=(0, 16))
@@ -3355,6 +3357,11 @@ class App:
             open_url(APP_MANAGEMENT_URL)
         elif action == "help":
             open_url(HELP_URL)
+        elif action == "site":
+            # In the player's own default browser, and only when asked: the
+            # home page runs a live game, which costs a small computer dearly
+            # beside Civilization VI.
+            open_url(SITE_URL)
         elif action == "records":
             self.runs.mkdir(parents=True, exist_ok=True)
             open_url(str(self.runs))

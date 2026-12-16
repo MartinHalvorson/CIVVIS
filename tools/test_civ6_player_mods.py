@@ -110,11 +110,30 @@ class RegistryAndParsingTest(unittest.TestCase):
         prepared = player_mods.prepare_modinfo("sukritact-simple-ui", suk_raw)
         self.assertIn("<EnabledByDefault>1</EnabledByDefault>", prepared)
         self.assertIn('id="Civvis_Suk_ImportFiles"', prepared)
-        self.assertIn("<File>UI/Common/CityBannerManager_Suk_UI.lua</File>", prepared)
+        self.assertIn(f"<File>{player_mods.SUKRITACT_BANNER_EXPORT}</File>", prepared)
+        # The shipped CityBannerManager.lua loads every exported file whose name
+        # begins "CityBannerManager_" by itself: one we also load by name would
+        # load twice and recurse without end.
+        for path in player_mods.SUKRITACT_VFS_FILES:
+            self.assertFalse(path.rsplit("/", 1)[-1].lower().startswith("citybannermanager_"), path)
         self.assertIn("<File>UI/Common/Suk_WonderBuiltPopup.lua</File>", prepared)
         # Idempotent if applied twice, and untouched for other mods.
         self.assertEqual(prepared.count("Civvis_Suk_ImportFiles"), 1)
         self.assertNotIn("Civvis_Suk_ImportFiles", player_mods.prepare_modinfo("bbs", suk_raw))
+
+
+    def test_the_copy_holds_the_banner_script_under_both_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp)
+            script = copy / player_mods.SUKRITACT_BANNER
+            script.parent.mkdir(parents=True)
+            script.write_text('include("CityBannerManager.lua")\n', encoding="utf-8")
+            player_mods.add_exports("bbs", copy)
+            self.assertFalse((copy / player_mods.SUKRITACT_BANNER_EXPORT).exists())
+            player_mods.add_exports("sukritact-simple-ui", copy)
+            self.assertEqual((copy / player_mods.SUKRITACT_BANNER_EXPORT).read_bytes(),
+                             script.read_bytes(), "ours, for the wrapper")
+            self.assertTrue(script.is_file(), "the mod's own, for its own loader")
 
 
 class DiscoveryAndSubscriptionsTest(unittest.TestCase):
