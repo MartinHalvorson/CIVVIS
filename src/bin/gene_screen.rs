@@ -3779,6 +3779,8 @@ fn play_game_with_target(
                     walls_pct: profile.rival_walls,
                     seed,
                     targets: measured.clone(),
+                    // The Deity opening rush (see `rival_war_pace`).
+                    opening: difficulty == "deity",
                 });
                 rival_war_pace::PacedSeat::new(ai, pace)
             })

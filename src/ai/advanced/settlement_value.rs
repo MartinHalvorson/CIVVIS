@@ -64,8 +64,18 @@ impl FlatDist {
     #[inline]
     pub(super) fn dist_capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
         match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w).min(cap.saturating_add(1)),
-            Self::Rectangle => crate::hex::distance(a, b).min(cap.saturating_add(1)),
+            Self::Cylinder(w) => {
+                if (a.1 - b.1).abs() > cap {
+                    return cap.saturating_add(1);
+                }
+                crate::hex::wdistance(a, b, w).min(cap.saturating_add(1))
+            }
+            Self::Rectangle => {
+                if (a.1 - b.1).abs() > cap {
+                    return cap.saturating_add(1);
+                }
+                crate::hex::distance(a, b).min(cap.saturating_add(1))
+            }
             Self::General => g.wdist_capped(a, b, cap),
         }
     }
@@ -2190,7 +2200,14 @@ impl AdvancedAi {
                     threats
                         .early_rival_cities
                         .iter()
-                        .map(|&rival| flat_dist.dist(g, rival, pos))
+                        .map(|&rival| {
+                            flat_dist.dist_capped(
+                                g,
+                                rival,
+                                pos,
+                                super::early_city_distance::EARLY_CITY_RIVAL_BUFFER,
+                            )
+                        })
                         .min()
                         .map_or(0.0, |distance| {
                             f64::from(
@@ -2555,7 +2572,17 @@ impl AdvancedAi {
             if info.is_sea && !is_coastal() {
                 return;
             }
-            let distance = flat_dist.dist(g, info.pos, pos);
+            let max_r = if (civilian_mover || !at_war) && !info.is_sea {
+                info.capture_reach + 1
+            } else if info.is_sea {
+                info.approach_range
+            } else {
+                info.attack_range.max(info.approach_range)
+            };
+            let distance = flat_dist.dist_capped(g, info.pos, pos, max_r);
+            if distance > max_r {
+                return;
+            }
             // Combat strength contributes only inside one of the threat ranges below.
             // Compute it at most once per threat unit after a range test succeeds.
             let strength = || {

@@ -1,4 +1,4 @@
-//! Give a Builder the idle Colonization slot once the production plan is known.
+//! Review the Builder cards once the production plan is known.
 //!
 //! `colonization-earns-its-slot-2` prices the opening queues against Urban
 //! Planning. The strategic deck can retain Colonization even after the
@@ -75,8 +75,16 @@ impl AdvancedAi {
         pid: usize,
         review: BuilderReview,
     ) {
-        let old = crate::name!("colonization");
         let cards = &g.players[pid].policies;
+        let colonization = crate::name!("colonization");
+        let planning = crate::name!("urban_planning");
+        let old = if cards.contains(&colonization) {
+            colonization
+        } else if cards.contains(&planning) {
+            planning
+        } else {
+            return;
+        };
         let builder_cards = [
             crate::name!("public_works"),
             crate::name!("serfdom"),
@@ -85,7 +93,6 @@ impl AdvancedAi {
         if review.turn != g.turn
             || review.pid != pid
             || !self.colonization_earns_its_slot_2
-            || !cards.contains(&old)
             || builder_cards.iter().any(|card| cards.contains(card))
             || confirmed_government(g, pid) != Some(review.government.as_str())
             || settler_queued(g, pid)
@@ -107,7 +114,26 @@ impl AdvancedAi {
         let Some(card) = builder_cards.into_iter().find(|card| menu.contains(card)) else {
             return;
         };
-        let Some(turns) = g.player_city_ids(pid).into_iter().find_map(|cid| {
+        let cities = g.player_city_ids(pid);
+        // Argos started a two-turn Builder in two free windows (100 and
+        // 112). Both left with three charges. In a peaceful Science race
+        // a fresh Builder can justify giving up Urban Planning briefly.
+        // Keep all the usual protections for the other decks and queues.
+        if old == planning
+            && (card != "serfdom"
+                || g.game_speed != crate::setup::GameSpeed::Online
+                || g.victory_conditions.diplomatic
+                || g.victory_conditions.religious
+                || !g.victory_conditions.science
+                || self.active_victory_target(g) != Some(VictoryTarget::Science)
+                || g.players
+                    .iter()
+                    .enumerate()
+                    .any(|(i, p)| i != pid && !p.is_barbarian && g.is_at_war(pid, i)))
+        {
+            return;
+        }
+        let Some(turns) = cities.iter().copied().find_map(|cid| {
             let item @ Item::Unit { unit } = g.cities[&cid].queue.first()? else {
                 return None;
             };
@@ -120,11 +146,30 @@ impl AdvancedAi {
                 return None;
             }
             let turns = g.host_production_turns(cid, item)?;
-            (turns.is_finite()
-                && turns >= 1.0
-                && (card != "ilkum" || turns > 1.0)
-                && (card != "serfdom" || turns <= 2.0))
-                .then_some(turns)
+            if !turns.is_finite()
+                || turns < 1.0
+                || (card == "ilkum" && turns <= 1.0)
+                || (card == "serfdom" && turns > 2.0)
+            {
+                return None;
+            }
+            if old == planning {
+                // Price the two extra charges at the quoted replacement
+                // cost. Budget five turns of lost production empire-wide.
+                // The Builder must still finish on time without the +1.
+                let cost = g
+                    .host_buildable
+                    .get(&cid)?
+                    .get(&Game::production_block_key(item))?
+                    .cost?;
+                let value = 2.0 * cost / g.builder_charges(pid).max(1) as f64;
+                let output = g.city_yields(cid).production - 1.0;
+                if !cost.is_finite() || value <= 5.0 * cities.len() as f64 || output * turns < cost
+                {
+                    return None;
+                }
+            }
+            Some(turns)
         }) else {
             return;
         };
@@ -135,7 +180,7 @@ impl AdvancedAi {
             return;
         }
         if g.apply(pid, &remove).is_ok() && g.apply(pid, &slot).is_ok() {
-            think!(self.journal(), Policies, Decision, "Slotting {} for Colonization", plain(&card);
+            think!(self.journal(), Policies, Decision, "Slotting {} for {}", plain(&card), plain(&old);
                    "No Settler in either queue. The host quotes {turns:.0} turns for a Builder.");
         }
     }

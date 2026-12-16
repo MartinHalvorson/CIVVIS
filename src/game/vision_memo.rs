@@ -878,22 +878,105 @@ impl Game {
     }
 
     /// Like [`Self::vision_frame`], acquiring a warm TLS [`HeightField`] only
-    /// when the frame cache misses, and reusing the geometry stamp already
-    /// computed for the input stamp.
+    /// when both the per-board frame cache and cross-clone TLS frame cache
+    /// miss, and reusing the geometry stamp already computed for the input
+    /// stamp.
     pub(super) fn vision_frame_cached(&self, pid: usize) -> Arc<TileBits> {
         self.with_vision_input_stamp_and_geometry(pid, |input_stamp, geometry| {
             if let Some(visible) = self.matching_vision_frame(pid, input_stamp) {
-                visible
-            } else {
-                self.with_suzerain_read_memo(|| {
-                    let visible = self.with_tls_height_field(Some(geometry), |heights| {
-                        Arc::new(self.player_vision(heights, pid))
-                    });
-                    self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
-                    visible
-                })
+                return visible;
             }
+            struct TlsVisionFrameEntry {
+                rules_ptr: usize,
+                rules_weak: std::sync::Weak<crate::rules::Rules>,
+                grid_weak: crate::world::TileGridWeak,
+                tiles_len: usize,
+                pid: usize,
+                input_stamp: u64,
+                visible: Arc<TileBits>,
+            }
+            struct TlsVisionFrameSet {
+                ways: [Option<TlsVisionFrameEntry>; 2],
+                mru: u8,
+            }
+            impl TlsVisionFrameSet {
+                const EMPTY: Self = Self {
+                    ways: [None, None],
+                    mru: 0,
+                };
+            }
+            thread_local! {
+                static VISION_FRAME_TLS: std::cell::RefCell<[TlsVisionFrameSet; 16]> =
+                    const { std::cell::RefCell::new([TlsVisionFrameSet::EMPTY; 16]) };
+            }
+            let rules_ptr = Arc::as_ptr(&self.rules) as usize;
+            let grid = &self.map.tiles;
+            let tiles_len = grid.len();
+            let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 15;
+            let tls_hit = VISION_FRAME_TLS.with(|cell| {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(e) = slot {
+                        if e.input_stamp == input_stamp
+                            && e.pid == pid
+                            && e.tiles_len == tiles_len
+                            && e.rules_ptr == rules_ptr
+                            && e.rules_weak.strong_count() > 0
+                            && e.grid_weak.matches(grid)
+                        {
+                            set.mru = w as u8;
+                            return Some(Arc::clone(&e.visible));
+                        }
+                    }
+                }
+                None
+            });
+            if let Some(visible) = tls_hit {
+                if Self::vision_frame_tls_audit_enabled() {
+                    let fresh = self.with_suzerain_read_memo(|| {
+                        self.with_tls_height_field(Some(geometry), |heights| {
+                            self.player_vision(heights, pid)
+                        })
+                    });
+                    assert!(
+                        *visible == fresh,
+                        "CIVVIS_VISION_FRAME_TLS_AUDIT: stale TLS vision frame for seat {pid} on turn {}",
+                        self.turn
+                    );
+                }
+                self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
+                return visible;
+            }
+            self.with_suzerain_read_memo(|| {
+                let visible = self.with_tls_height_field(Some(geometry), |heights| {
+                    Arc::new(self.player_vision(heights, pid))
+                });
+                VISION_FRAME_TLS.with(|cell| {
+                    let mut sets = cell.borrow_mut();
+                    let set = &mut sets[set_idx];
+                    let victim = usize::from(set.mru ^ 1);
+                    set.ways[victim] = Some(TlsVisionFrameEntry {
+                        rules_ptr,
+                        rules_weak: Arc::downgrade(&self.rules),
+                        grid_weak: grid.weak_token(),
+                        tiles_len,
+                        pid,
+                        input_stamp,
+                        visible: Arc::clone(&visible),
+                    });
+                    set.mru = victim as u8;
+                });
+                self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
+                visible
+            })
         })
+    }
+
+    #[inline]
+    fn vision_frame_tls_audit_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_VISION_FRAME_TLS_AUDIT").is_some())
     }
 
     pub(super) fn store_vision_frame(&self, pid: usize, input_stamp: u64, visible: Arc<TileBits>) {
@@ -937,13 +1020,30 @@ impl Game {
     /// constructing an input stamp.  Keep that poll one-per-minor for the
     /// duration of the frame lookup, without requiring a mutable `Game`.
     fn with_suzerain_read_memo<R>(&self, pass: impl FnOnce() -> R) -> R {
+        thread_local! {
+            static SUZERAIN_READ_MEMO_SPARE: std::cell::RefCell<
+                Option<crate::fast_map::FastMap<usize, Option<usize>>>,
+            > = const { std::cell::RefCell::new(None) };
+        }
         let installed = self.query_memo.suzerain.borrow().is_none();
         if installed {
-            *self.query_memo.suzerain.borrow_mut() = Some(Default::default());
+            let mut map = SUZERAIN_READ_MEMO_SPARE
+                .with(|cell| cell.borrow_mut().take())
+                .unwrap_or_default();
+            map.clear();
+            *self.query_memo.suzerain.borrow_mut() = Some(map);
         }
         let result = pass();
         if installed {
-            *self.query_memo.suzerain.borrow_mut() = None;
+            if let Some(mut map) = self.query_memo.suzerain.borrow_mut().take() {
+                map.clear();
+                SUZERAIN_READ_MEMO_SPARE.with(|cell| {
+                    let mut slot = cell.borrow_mut();
+                    if slot.as_ref().is_none_or(|s| map.capacity() > s.capacity()) {
+                        *slot = Some(map);
+                    }
+                });
+            }
         }
         result
     }

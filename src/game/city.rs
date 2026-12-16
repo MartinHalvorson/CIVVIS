@@ -69,9 +69,29 @@ struct CityYieldsBoardEntry {
     yields: Yields,
 }
 
+struct CityYieldsBoardSet {
+    ways: [Option<CityYieldsBoardEntry>; 2],
+    mru: u8,
+}
+
+impl CityYieldsBoardSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+#[inline]
+fn city_yields_set_index(key: &CityYieldsBoardKey) -> usize {
+    ((key.cid as usize).wrapping_mul(0x9E37_79B9)
+        ^ (key.tiles_state_id as usize)
+        ^ (key.city_sig as usize))
+        & 31
+}
+
 thread_local! {
-    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<[Option<CityYieldsBoardEntry>; 64]> =
-        const { std::cell::RefCell::new([const { None }; 64]) };
+    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<[CityYieldsBoardSet; 32]> =
+        const { std::cell::RefCell::new([CityYieldsBoardSet::EMPTY; 32]) };
 }
 
 #[inline]
@@ -99,9 +119,147 @@ struct BuilderCandsTlsEntry {
     cands: std::sync::Arc<Vec<(Name, usize)>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PolicyDeckYieldKey {
+    rules_ptr: usize,
+    len: u8,
+    cards: [u32; 12],
+}
+
+struct PolicyDeckYieldEntry {
+    key: PolicyDeckYieldKey,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    effects: PolicyCityYieldEffects,
+}
+
+struct BuilderCandsTlsSet {
+    ways: [Option<BuilderCandsTlsEntry>; 2],
+    mru: u8,
+}
+
+impl BuilderCandsTlsSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+struct PolicyDeckYieldSet {
+    ways: [Option<PolicyDeckYieldEntry>; 2],
+    mru: u8,
+}
+
+impl PolicyDeckYieldSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+#[inline]
+fn builder_cands_set_index(key: &BuilderCandsTlsKey) -> usize {
+    ((key.civ_sig ^ key.cs_sig ^ (key.tech_bits as u64) ^ (key.civic_bits as u64)) as usize) & 7
+}
+
+#[inline]
+fn policy_deck_set_index(key: &PolicyDeckYieldKey) -> usize {
+    ((key.len as usize).wrapping_mul(31)
+        ^ (key.cards[0] as usize)
+        ^ (key.cards[1] as usize).wrapping_mul(17)
+        ^ (key.cards[2] as usize).wrapping_mul(37))
+        & 7
+}
+
 thread_local! {
-    static BUILDER_CANDS_TLS: std::cell::RefCell<[Option<BuilderCandsTlsEntry>; 16]> =
-        const { std::cell::RefCell::new([const { None }; 16]) };
+    static BUILDER_CANDS_TLS: std::cell::RefCell<[BuilderCandsTlsSet; 8]> =
+        const { std::cell::RefCell::new([BuilderCandsTlsSet::EMPTY; 8]) };
+    static POLICY_DECK_YIELD_TLS: std::cell::RefCell<[PolicyDeckYieldSet; 8]> =
+        const { std::cell::RefCell::new([PolicyDeckYieldSet::EMPTY; 8]) };
+}
+
+#[inline]
+fn cs_bonus_bit_for_civ(civ: &str) -> u16 {
+    let bytes = civ.as_bytes();
+    if bytes.is_empty() {
+        return 0;
+    }
+    match (bytes.len(), bytes[0]) {
+        (9, b'N') if civ == "Nan Madol" => CS_BONUS_NAN_MADOL,
+        (6, b'A') if civ == "Anshan" => CS_BONUS_ANSHAN,
+        (5, b'K') if civ == "Kandy" => CS_BONUS_KANDY,
+        (12, b'J') if civ == "Johannesburg" => CS_BONUS_JOHANNESBURG,
+        (9, b'S') if civ == "Singapore" => CS_BONUS_SINGAPORE,
+        (10, b'C') if civ == "Chinguetti" => CS_BONUS_CHINGUETTI,
+        (5, b'H') if civ == "Hunza" => CS_BONUS_HUNZA,
+        (6, b'K') if civ == "Kumasi" => CS_BONUS_KUMASI,
+        (6, b'V') if civ == "Venice" => CS_BONUS_VENICE,
+        (9, b'S') if civ == "Stockholm" => CS_BONUS_STOCKHOLM,
+        (7, b'B') if civ == "Bologna" => CS_BONUS_BOLOGNA,
+        (8, b'A') if civ == "Auckland" => CS_BONUS_AUCKLAND,
+        (6, b'G') if civ == "Geneva" => CS_BONUS_GENEVA,
+        (12, b'A') if civ == "Antananarivo" => CS_BONUS_ANTANANARIVO,
+        (6, b'T') if civ == "Taruga" => CS_BONUS_TARUGA,
+        _ => 0,
+    }
+}
+
+#[inline]
+fn cached_policy_city_yield_effects(
+    rules: &std::sync::Arc<crate::rules::Rules>,
+    tables: &WorkedYieldTables,
+    policies: &BTreeSet<Name>,
+) -> PolicyCityYieldEffects {
+    if policies.is_empty() {
+        return PolicyCityYieldEffects::default();
+    }
+    if policies.len() <= 12 {
+        let mut cards = [0u32; 12];
+        for (i, &c) in policies.iter().enumerate() {
+            cards[i] = c.id();
+        }
+        let key = PolicyDeckYieldKey {
+            rules_ptr: std::sync::Arc::as_ptr(rules) as usize,
+            len: policies.len() as u8,
+            cards,
+        };
+        let set_idx = policy_deck_set_index(&key);
+        return POLICY_DECK_YIELD_TLS.with(|cell| {
+            let mut sets = cell.borrow_mut();
+            let set = &mut sets[set_idx];
+            for (w, slot) in set.ways.iter().enumerate() {
+                if let Some(e) = slot {
+                    if e.key == key
+                        && e.rules_weak.strong_count() > 0
+                        && std::ptr::eq(e.rules_weak.as_ptr(), std::sync::Arc::as_ptr(rules))
+                    {
+                        set.mru = w as u8;
+                        return e.effects;
+                    }
+                }
+            }
+            let mut sum = PolicyCityYieldEffects::default();
+            for &card in policies {
+                if let Some(Some(entry)) = tables.policy_city_yields.get(card.id() as usize) {
+                    sum.add_assign(entry);
+                }
+            }
+            let victim = usize::from(set.mru ^ 1);
+            set.ways[victim] = Some(PolicyDeckYieldEntry {
+                key,
+                rules_weak: std::sync::Arc::downgrade(rules),
+                effects: sum,
+            });
+            set.mru = victim as u8;
+            sum
+        });
+    }
+    let mut sum = PolicyCityYieldEffects::default();
+    for &card in policies {
+        if let Some(Some(entry)) = tables.policy_city_yields.get(card.id() as usize) {
+            sum.add_assign(entry);
+        }
+    }
+    sum
 }
 
 #[inline]
@@ -4867,23 +5025,26 @@ impl Game {
                 *q.suzerain.borrow_mut() = Some(std::mem::take(&mut spares.suzerain));
                 *q.regional.borrow_mut() = Some(std::mem::take(&mut spares.regional));
                 *q.tree_effects.borrow_mut() = Some(std::mem::take(&mut spares.tree_effects));
+                *q.builder_candidates.borrow_mut() =
+                    Some(std::mem::take(&mut spares.builder_candidates));
+                *q.purchase_price.borrow_mut() = Some(std::mem::take(&mut spares.purchase_price));
+                *q.worked_backlog.borrow_mut() = Some(std::mem::take(&mut spares.worked_backlog));
+                *q.production_backlog.borrow_mut() =
+                    Some(std::mem::take(&mut spares.production_backlog));
+                *q.housed_works.borrow_mut() = Some(std::mem::take(&mut spares.housed_works));
+                *q.housed_pieces.borrow_mut() = Some(std::mem::take(&mut spares.housed_pieces));
+                *q.gw_slots.borrow_mut() = Some(std::mem::take(&mut spares.gw_slots));
+                *q.gw_housing.borrow_mut() = Some(std::mem::take(&mut spares.gw_housing));
+                *q.powered.borrow_mut() = Some(std::mem::take(&mut spares.powered));
+                *q.national_parks.borrow_mut() = Some(std::mem::take(&mut spares.national_parks));
+                *q.regional_slots.borrow_mut() = Some(std::mem::take(&mut spares.regional_slots));
+                *q.wonder_effects.borrow_mut() = Some(std::mem::take(&mut spares.wonder_effects));
+                *q.tourism.borrow_mut() = Some(std::mem::take(&mut spares.tourism));
+                *q.domestic_tourists.borrow_mut() =
+                    Some(std::mem::take(&mut spares.domestic_tourists));
             });
             *q.air_patrols.borrow_mut() = None;
             *q.passage_improvements.borrow_mut() = None;
-            *q.builder_candidates.borrow_mut() = Some(Default::default());
-            *q.purchase_price.borrow_mut() = Some(PurchasePriceMemo::default());
-            *q.worked_backlog.borrow_mut() = Some(Default::default());
-            *q.production_backlog.borrow_mut() = Some(Default::default());
-            *q.housed_works.borrow_mut() = Some(Default::default());
-            *q.housed_pieces.borrow_mut() = Some(Default::default());
-            *q.gw_slots.borrow_mut() = Some(Default::default());
-            *q.gw_housing.borrow_mut() = Some(Default::default());
-            *q.powered.borrow_mut() = Some(Default::default());
-            *q.national_parks.borrow_mut() = Some(Default::default());
-            *q.regional_slots.borrow_mut() = Some(Default::default());
-            *q.wonder_effects.borrow_mut() = Some(Default::default());
-            *q.tourism.borrow_mut() = Some(Default::default());
-            *q.domestic_tourists.borrow_mut() = Some(Default::default());
         }
         QueryMemo {
             game: self,
@@ -4936,18 +5097,16 @@ impl Game {
             || self.query_memo.auditing_rival_yields.get()
             || !self.observed_tile_yield_adjustments.is_empty()
             || !self.observed_city_worked_tiles.is_empty()
-            || !self.observed_city_yield_adjustments.is_empty()
+            || !self.observed_city_specialists.is_empty()
+            || !self.observed_city_amenity_adjustments.is_empty()
+            || !self.observed_city_housing_adjustments.is_empty()
             || !self.observed_route_yields.is_empty()
             || !self.observed_incoming_route_deltas.is_empty()
             || !self.observed_city_palaces.is_empty()
             || self.observed_great_work_housing.is_some()
-            || !self.game_modes.is_empty()
-            || !self.active_congress_effects.is_empty()
-            || !self.active_emergencies.is_empty()
-            || !self.droughts.is_empty()
-            || !self.fires.is_empty()
-            || !self.storms.is_empty()
-            || !self.black_swans.is_empty()
+            || !self.observed_appeal.is_empty()
+            || !self.observed_fresh_water.is_empty()
+            || (!self.game_modes.is_empty() && self.game_mode("monopolies"))
         {
             return None;
         }
@@ -5413,6 +5572,17 @@ impl Game {
                 }
             }
         }
+        // Hash active World Congress effects (covers `sovereignty`,
+        // `trade_policy`, and `luxury_policy`).
+        if !self.active_congress_effects.is_empty() {
+            for eff in &self.active_congress_effects {
+                if eff.expires > self.turn {
+                    mix_str(&mut world_sig, eff.resolution.as_str());
+                    mix_str(&mut world_sig, eff.outcome.as_str());
+                    mix_str(&mut world_sig, eff.target.as_str());
+                }
+            }
+        }
         world_sig ^= world_sig >> 29;
 
         Some(CityYieldsBoardKey {
@@ -5431,38 +5601,30 @@ impl Game {
         })
     }
 
-    pub fn city_yields(&self, cid: u32) -> Yields {
-        if let Some(memo) = self.query_memo.yields.borrow().as_ref() {
-            if let Some(yields) = memo.get(&cid) {
-                return *yields;
-            }
-        }
-        let kept = self.kept_yields_for(cid);
-        if let Some(kept) = kept {
-            if let Some(yields) = self.kept_city_yields(kept, cid) {
-                return yields;
-            }
-        }
-        let board_key = if kept.is_none() {
+    /// Modeled city yields (before any additive `observed_city_yield_adjustments`),
+    /// backed by the thread-local 64-slot `CITY_YIELDS_BOARD_CACHE` so both
+    /// `city_yields_model` and `city_yields` (including redacted decision views
+    /// that carry per-city observation corrections) share one cached derivation.
+    fn city_yields_modeled_cached(&self, cid: u32, use_board_cache: bool) -> Yields {
+        let board_key = if use_board_cache {
             self.city_yields_board_key(cid)
         } else {
             None
         };
         if let Some(key) = board_key {
+            let set_idx = city_yields_set_index(&key);
             let hit = CITY_YIELDS_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|e| e.key == key && e.rules_weak.strong_count() > 0)
-                }) {
-                    let val = slots[pos].as_ref().unwrap().yields;
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(e) = slot {
+                        if e.key == key && e.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some(e.yields);
+                        }
                     }
-                    Some(val)
-                } else {
-                    None
                 }
+                None
             });
             if let Some(cached) = hit {
                 if city_yields_cache_audit_enabled() {
@@ -5471,7 +5633,7 @@ impl Game {
                         if memo.outermost {
                             self.park_tile_yields_memo_to_spares();
                         }
-                        self.city_yields_uncached(cid)
+                        self.city_yields_inner(cid, None, false)
                     };
                     let bits = |y: Yields| {
                         [
@@ -5490,9 +5652,6 @@ impl Game {
                         self.turn
                     );
                 }
-                if let Some(memo) = self.query_memo.yields.borrow_mut().as_mut() {
-                    memo.insert(cid, cached);
-                }
                 return cached;
             }
         }
@@ -5506,18 +5665,42 @@ impl Game {
         if memo.outermost {
             self.park_tile_yields_memo_to_spares();
         }
-        let yields = self.city_yields_uncached(cid);
+        let yields = self.city_yields_inner(cid, None, false);
         if let Some(key) = board_key {
+            let set_idx = city_yields_set_index(&key);
             let rules_weak = std::sync::Arc::downgrade(&self.rules);
             CITY_YIELDS_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                slots.rotate_right(1);
-                slots[0] = Some(CityYieldsBoardEntry {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(CityYieldsBoardEntry {
                     key,
                     rules_weak,
                     yields,
                 });
+                set.mru = victim as u8;
             });
+        }
+        yields
+    }
+
+    pub fn city_yields(&self, cid: u32) -> Yields {
+        if let Some(memo) = self.query_memo.yields.borrow().as_ref() {
+            if let Some(yields) = memo.get(&cid) {
+                return *yields;
+            }
+        }
+        let kept = self.kept_yields_for(cid);
+        if let Some(kept) = kept {
+            if let Some(yields) = self.kept_city_yields(kept, cid) {
+                return yields;
+            }
+        }
+        let mut yields = self.city_yields_modeled_cached(cid, kept.is_none());
+        if !self.is_arena() && !self.observed_city_yield_adjustments.is_empty() {
+            if let Some(adjustment) = self.observed_city_yield_adjustments.get(&cid) {
+                yields.add(*adjustment);
+            }
         }
         if let Some(memo) = self.query_memo.yields.borrow_mut().as_mut() {
             memo.insert(cid, yields);
@@ -6134,7 +6317,7 @@ impl Game {
     /// The modeled yield before a live-host correction. Mirror reconciliation
     /// uses this to derive the additive correction without reading itself.
     pub fn city_yields_model(&self, cid: u32) -> Yields {
-        self.city_yields_inner(cid, None, false)
+        self.city_yields_modeled_cached(cid, true)
     }
 
     /// The tile-level ledger behind [`Self::city_yields_model`]: the centre as
@@ -6343,63 +6526,78 @@ impl Game {
         let has_congress = !self.active_congress_effects.is_empty();
         let mut economic_partner: Option<Option<usize>> = None;
         let mut found = 0u16;
-        for minor in &self.players {
-            if !minor.is_minor || !minor.alive || minor.is_barbarian {
-                continue;
-            }
-            let bit = match minor.civ.as_str() {
-                "Nan Madol" => CS_BONUS_NAN_MADOL,
-                "Anshan" => CS_BONUS_ANSHAN,
-                "Kandy" => CS_BONUS_KANDY,
-                "Johannesburg" => CS_BONUS_JOHANNESBURG,
-                "Singapore" => CS_BONUS_SINGAPORE,
-                "Chinguetti" => CS_BONUS_CHINGUETTI,
-                "Hunza" => CS_BONUS_HUNZA,
-                "Kumasi" => CS_BONUS_KUMASI,
-                "Venice" => CS_BONUS_VENICE,
-                "Stockholm" => CS_BONUS_STOCKHOLM,
-                "Bologna" => CS_BONUS_BOLOGNA,
-                "Auckland" => CS_BONUS_AUCKLAND,
-                "Geneva" => CS_BONUS_GENEVA,
-                "Antananarivo" => CS_BONUS_ANTANANARIVO,
-                "Taruga" => CS_BONUS_TARUGA,
-                _ => 0,
-            };
-            if (wanted_mask & bit) == 0 || (found & bit) != 0 {
-                continue;
-            }
-            if !has_alliances && self.envoys_at(pid, minor.id) < 3 {
-                continue;
-            }
-            let suzerain = self.suzerain_of(minor.id);
-            let matched = if suzerain == Some(pid) {
-                true
-            } else if has_alliances && suzerain.is_some() {
-                let partner = *economic_partner
-                    .get_or_insert_with(|| self.alliance_partner(pid, "economic", 3));
-                partner.is_some() && suzerain == partner
-            } else {
-                false
-            };
-            if !matched {
-                continue;
-            }
-            if has_congress {
-                let Some(seat) = self
-                    .rules
-                    .city_states
-                    .roster
-                    .iter()
-                    .find(|seat| seat.name == minor.civ.as_str())
-                    .filter(|seat| seat.implemented && seat.bonus.is_some())
-                else {
-                    continue;
+        let check_minor =
+            |minor: &Player, found: &mut u16, economic_partner: &mut Option<Option<usize>>| {
+                if !minor.is_minor || !minor.alive || minor.is_barbarian {
+                    return;
+                }
+                let bit = cs_bonus_bit_for_civ(&minor.civ);
+                if (wanted_mask & bit) == 0 || (*found & bit) != 0 {
+                    return;
+                }
+                if !has_alliances && self.envoys_at(pid, minor.id) < 3 {
+                    return;
+                }
+                let suzerain = self.suzerain_of(minor.id);
+                let matched = if suzerain == Some(pid) {
+                    true
+                } else if has_alliances && suzerain.is_some() {
+                    let partner = *economic_partner
+                        .get_or_insert_with(|| self.alliance_partner(pid, "economic", 3));
+                    partner.is_some() && suzerain == partner
+                } else {
+                    false
                 };
-                if self.congress_effect_active("sovereignty", "B", &seat.kind) {
+                if !matched {
+                    return;
+                }
+                if has_congress {
+                    let Some(seat) = self
+                        .rules
+                        .city_states
+                        .roster
+                        .iter()
+                        .find(|seat| seat.name == minor.civ.as_str())
+                        .filter(|seat| seat.implemented && seat.bonus.is_some())
+                    else {
+                        return;
+                    };
+                    if self.congress_effect_active("sovereignty", "B", &seat.kind) {
+                        return;
+                    }
+                }
+                *found |= bit;
+            };
+        if !has_alliances {
+            let amani_owner = if !player.governor_roster.is_empty() {
+                self.established_governor_city(pid, CityYieldNames::get().amani)
+                    .and_then(|cid| self.cities.get(&cid))
+                    .map(|c| c.owner)
+            } else {
+                None
+            };
+            for &(minor_id, raw) in &player.envoys {
+                if raw < 3 && amani_owner != Some(minor_id) {
                     continue;
                 }
+                if let Some(minor) = self.players.get(minor_id) {
+                    check_minor(minor, &mut found, &mut economic_partner);
+                    if found == wanted_mask {
+                        break;
+                    }
+                }
             }
-            found |= bit;
+            if found != wanted_mask {
+                if let Some(minor_id) = amani_owner {
+                    if let Some(minor) = self.players.get(minor_id) {
+                        check_minor(minor, &mut found, &mut economic_partner);
+                    }
+                }
+            }
+            return found;
+        }
+        for minor in &self.players {
+            check_minor(minor, &mut found, &mut economic_partner);
             if found == wanted_mask {
                 break;
             }
@@ -6675,15 +6873,11 @@ impl Game {
             || trace_policy_reads;
         let fast_policies =
             if has_policy_effects && player.attached_modifiers.is_empty() && !trace_policy_reads {
-                let mut sum = PolicyCityYieldEffects::default();
-                if player.anarchy_turns == 0 {
-                    for &card in &player.policies {
-                        if let Some(Some(entry)) = tables.policy_city_yields.get(card.id() as usize)
-                        {
-                            sum.add_assign(entry);
-                        }
-                    }
-                }
+                let sum = if player.anarchy_turns == 0 {
+                    cached_policy_city_yield_effects(&self.rules, tables, &player.policies)
+                } else {
+                    PolicyCityYieldEffects::default()
+                };
                 Some(sum)
             } else {
                 None
@@ -7118,7 +7312,18 @@ impl Game {
             && !player.dedications.is_empty()
             && matches!(player.age.as_str(), "golden" | "heroic")
         {
-            if player.dedications.contains("pen_brush_and_voice") {
+            let mut has_pen = false;
+            let mut has_free_inquiry = false;
+            let mut has_heartbeat = false;
+            for d in &player.dedications {
+                match d.len() {
+                    19 if d == "pen_brush_and_voice" => has_pen = true,
+                    12 if d == "free_inquiry" => has_free_inquiry = true,
+                    18 if d == "heartbeat_of_steam" => has_heartbeat = true,
+                    _ => {}
+                }
+            }
+            if has_pen {
                 ys.culture += city
                     .districts
                     .iter()
@@ -7127,7 +7332,7 @@ impl Game {
                     })
                     .count() as f64;
             }
-            if player.dedications.contains("free_inquiry") {
+            if has_free_inquiry {
                 let commercial_hub = crate::name!("commercial_hub");
                 let harbor = crate::name!("harbor");
                 for (district, position) in &city.districts {
@@ -7150,7 +7355,7 @@ impl Game {
             // the host's ledgers read "+10 from Campus" under PRODUCTION in Cumae
             // and "+8 from Campus" in Arretium for the whole Golden Age, the largest
             // persistent gaps of the game.
-            if player.dedications.contains("heartbeat_of_steam") {
+            if has_heartbeat {
                 let campus = crate::name!("campus");
                 for (district, position) in &city.districts {
                     if self.district_family(*district) != campus
@@ -7861,9 +8066,6 @@ impl Game {
         unlock_bits: Option<(u128, u128)>,
     ) -> Option<BuilderCandsTlsKey> {
         let (tech_bits, civic_bits) = unlock_bits?;
-        if !self.active_congress_effects.is_empty() {
-            return None;
-        }
         let player = self.players.get(pid)?;
         if !player.attached_modifiers.is_empty() {
             return None;
@@ -7911,6 +8113,16 @@ impl Game {
                     mix_str(&mut cs_sig, minor.civ.as_str());
                 }
             }
+            if cs_sig != 0 && !self.active_congress_effects.is_empty() {
+                for eff in &self.active_congress_effects {
+                    if eff.expires > self.turn
+                        && eff.resolution == "sovereignty"
+                        && eff.outcome == "B"
+                    {
+                        mix_str(&mut cs_sig, eff.target.as_str());
+                    }
+                }
+            }
         }
         Some(BuilderCandsTlsKey {
             rules_ptr: std::sync::Arc::as_ptr(&self.rules) as usize,
@@ -7945,20 +8157,19 @@ impl Game {
         };
         let tls_key = self.builder_cands_tls_key(pid, water, unlock_bits);
         if let Some(key) = tls_key {
+            let set_idx = builder_cands_set_index(&key);
             let hit = BUILDER_CANDS_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|e| e.key == key && e.rules_weak.strong_count() > 0)
-                }) {
-                    let arc = std::sync::Arc::clone(&slots[pos].as_ref().unwrap().cands);
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(e) = slot {
+                        if e.key == key && e.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some(std::sync::Arc::clone(&e.cands));
+                        }
                     }
-                    Some(arc)
-                } else {
-                    None
                 }
+                None
             });
             if let Some(cached) = hit {
                 if builder_cands_audit_enabled() {
@@ -7993,15 +8204,18 @@ impl Game {
         });
         let built = std::sync::Arc::new(list);
         if let Some(key) = tls_key {
+            let set_idx = builder_cands_set_index(&key);
             let rules_weak = std::sync::Arc::downgrade(&self.rules);
             BUILDER_CANDS_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                slots.rotate_right(1);
-                slots[0] = Some(BuilderCandsTlsEntry {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(BuilderCandsTlsEntry {
                     key,
                     rules_weak,
                     cands: std::sync::Arc::clone(&built),
                 });
+                set.mru = victim as u8;
             });
         }
         if has_memo {

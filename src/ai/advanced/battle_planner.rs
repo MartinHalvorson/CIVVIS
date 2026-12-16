@@ -290,20 +290,35 @@ const SHOOTER_TARGETS: usize = 3;
 /// or lethal. Finite so the potentials stay finite.
 const UNASSIGNABLE: f64 = 1.0e6;
 
-/// A kill's worth, on `tactical_attack_result_in`'s scale.
-fn unit_value(cost: f64, strength: f64, siege: bool, captures: bool) -> f64 {
+/// Effective combat threat of a unit for kill/damage prioritization: uses the
+/// strongest of its defending melee strength, ranged attack strength, and
+/// bombard strength so glass-cannon shooters and siege engines are not
+/// undervalued behind basic melee infantry.
+fn threat_strength(g: &Game, unit: &crate::game::Unit) -> f64 {
+    let spec = &g.rules.units[unit.kind];
+    g.unit_strength(unit, true)
+        .max(spec.ranged_attack_strength())
+        .max(spec.bombard_strength)
+}
+
+/// A kill's worth, on `tactical_attack_result_in`'s scale. Ranged and siege
+/// attackers deliver zero-retaliation damage each turn and are priced on par
+/// with melee capturers rather than discounted by their low melee defence.
+fn unit_value(cost: f64, strength: f64, siege: bool, captures: bool, ranged: bool) -> f64 {
     190.0
         + cost * 0.45
         + strength * 1.8
         + if siege { 65.0 } else { 0.0 }
         + if captures { 30.0 } else { 0.0 }
+        + if ranged && !siege { 30.0 } else { 0.0 }
 }
 
 /// Damage that leaves the defender standing, on the same scale.
-fn damage_value(damage: f64, strength: f64, siege: bool, captures: bool) -> f64 {
+fn damage_value(damage: f64, strength: f64, siege: bool, captures: bool, ranged: bool) -> f64 {
     damage * (1.0 + strength / 100.0)
         + if siege { 18.0 } else { 0.0 }
         + if captures { 6.0 } else { 0.0 }
+        + if ranged && !siege { 6.0 } else { 0.0 }
 }
 
 /// Hit points our attacker gives up, on the same scale.
@@ -377,13 +392,18 @@ impl StrikeReachBoardSlot {
 }
 
 struct StrikeReachBoardCache {
-    slots: [StrikeReachBoardSlot; 2],
+    slots: [StrikeReachBoardSlot; 4],
 }
 
 impl StrikeReachBoardCache {
     fn new() -> Self {
         Self {
-            slots: [StrikeReachBoardSlot::new(), StrikeReachBoardSlot::new()],
+            slots: [
+                StrikeReachBoardSlot::new(),
+                StrikeReachBoardSlot::new(),
+                StrikeReachBoardSlot::new(),
+                StrikeReachBoardSlot::new(),
+            ],
         }
     }
 }
@@ -418,14 +438,14 @@ pub(crate) fn strike_reach_of_shared(g: &Game, pid: usize, uid: u32) -> Arc<[Pos
     };
     let hit = STRIKE_REACH_BOARD_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
-        if cache.slots[0].stamp == Some(stamp) && cache.slots[0].rules.strong_count() > 0 {
-            return cache.slots[0].entries.get(&uid).map(Arc::clone);
+        let pos = cache
+            .slots
+            .iter()
+            .position(|s| s.stamp == Some(stamp) && s.rules.strong_count() > 0)?;
+        if pos != 0 {
+            cache.slots[..=pos].rotate_right(1);
         }
-        if cache.slots[1].stamp == Some(stamp) && cache.slots[1].rules.strong_count() > 0 {
-            cache.slots.swap(0, 1);
-            return cache.slots[0].entries.get(&uid).map(Arc::clone);
-        }
-        None
+        cache.slots[0].entries.get(&uid).map(Arc::clone)
     });
     if let Some(cached) = hit {
         return cached;
@@ -433,13 +453,17 @@ pub(crate) fn strike_reach_of_shared(g: &Game, pid: usize, uid: u32) -> Arc<[Pos
     let built: Arc<[Pos]> = Arc::from(strike_reach_reading(g, pid, uid, None));
     STRIKE_REACH_BOARD_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
-        if cache.slots[0].stamp == Some(stamp) && cache.slots[0].rules.strong_count() > 0 {
-            cache.slots[0].entries.insert(uid, Arc::clone(&built));
-        } else if cache.slots[1].stamp == Some(stamp) && cache.slots[1].rules.strong_count() > 0 {
-            cache.slots.swap(0, 1);
+        if let Some(pos) = cache
+            .slots
+            .iter()
+            .position(|s| s.stamp == Some(stamp) && s.rules.strong_count() > 0)
+        {
+            if pos != 0 {
+                cache.slots[..=pos].rotate_right(1);
+            }
             cache.slots[0].entries.insert(uid, Arc::clone(&built));
         } else {
-            cache.slots.swap(0, 1);
+            cache.slots.rotate_right(1);
             let slot = &mut cache.slots[0];
             slot.entries.clear();
             slot.stamp = Some(stamp);
@@ -657,22 +681,35 @@ pub(super) fn widen_to_the_second_turn(
 ) {
     let saved = stand_on_a_fresh_turn(probe, uid);
     let stands = probe.reachable(uid);
-    let (can_fast, is_air, max_moves, only_from_origin) = match probe.units.get(&uid) {
+    let (can_fast, is_air, max_moves, only_from_origin, can_batch_stands) = match probe
+        .units
+        .get(&uid)
+    {
         Some(unit) => {
             let spec = &probe.rules.units[unit.kind];
             if spec.class != "military" || !(spec.is_melee_capable() || spec.has_ranged_attack()) {
-                (false, false, 0.0, false)
+                (false, false, 0.0, false, false)
             } else if spec.domain.as_deref() == Some("air") {
-                (false, true, 0.0, false)
+                (false, true, 0.0, false, false)
             } else {
+                let after_move = spec.siege
+                    && spec.has_ranged_attack()
+                    && probe.promotion_effect(unit, crate::name!("attack_after_move")) > 0.0;
                 let siege_origin_only = !spec.is_melee_capable()
                     && spec.has_ranged_attack()
                     && spec.siege
-                    && probe.promotion_effect(unit, crate::name!("attack_after_move")) <= 0.0;
-                (true, false, probe.unit_max_moves(uid), siege_origin_only)
+                    && !after_move;
+                let batchable = !spec.siege || after_move;
+                (
+                    true,
+                    false,
+                    probe.unit_max_moves(uid),
+                    siege_origin_only,
+                    batchable,
+                )
             }
         }
-        None => (false, false, 0.0, false),
+        None => (false, false, 0.0, false, false),
     };
     if can_fast && max_moves > 0.0 {
         let n_tiles = probe.map.tiles.values().len();
@@ -697,6 +734,69 @@ pub(super) fn widen_to_the_second_turn(
                         &origin_stands,
                         acc,
                     );
+                } else if can_batch_stands {
+                    // `mark_strikes_from_stands_inner` depends only on the set
+                    // of unique stand positions with `kept > 0.0` (when
+                    // `!siege || after_move`). Deduplicate all turn-2 stands
+                    // across the turn-1 positions before running one strike pass.
+                    thread_local! {
+                        static TURN2_STAND_BITS: std::cell::RefCell<StrikeBitAccumulator> =
+                            const { std::cell::RefCell::new(StrikeBitAccumulator::new()) };
+                        static TURN2_UNIQUE_STANDS: std::cell::RefCell<Vec<(Pos, f64)>> =
+                            const { std::cell::RefCell::new(Vec::new()) };
+                    }
+                    let mut stand_bits = TURN2_STAND_BITS.with(|cell| {
+                        std::mem::replace(&mut *cell.borrow_mut(), StrikeBitAccumulator::new())
+                    });
+                    stand_bits.prepare(n_tiles);
+                    let mut unique_stands =
+                        TURN2_UNIQUE_STANDS.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+                    unique_stands.clear();
+                    let mut per_stand =
+                        STRIKE_STANDS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+                    for stand in stands {
+                        probe.relocate(uid, stand);
+                        per_stand.clear();
+                        per_stand.push((stand, max_moves));
+                        probe.approach_arrivals_on_a_fresh_turn(uid, &mut per_stand);
+                        let grid = &probe.map.tiles;
+                        for &(pos, kept) in &per_stand {
+                            if kept <= 0.0 {
+                                continue;
+                            }
+                            if let Some(idx) = grid.index_of(pos) {
+                                if !stand_bits.contains(idx) {
+                                    stand_bits.mark(idx);
+                                    unique_stands.push((pos, kept));
+                                }
+                            } else {
+                                unique_stands.push((pos, kept));
+                            }
+                        }
+                    }
+                    probe.relocate(uid, saved.pos);
+                    mark_strikes_from_stands(probe, pid, uid, &unique_stands, acc);
+                    per_stand.clear();
+                    STRIKE_STANDS_SCRATCH.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if per_stand.capacity() > slot.capacity() {
+                            *slot = per_stand;
+                        }
+                    });
+                    unique_stands.clear();
+                    TURN2_UNIQUE_STANDS.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if unique_stands.capacity() > slot.capacity() {
+                            *slot = unique_stands;
+                        }
+                    });
+                    stand_bits.clear_dirty();
+                    TURN2_STAND_BITS.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if stand_bits.words.capacity() > slot.words.capacity() {
+                            *slot = stand_bits;
+                        }
+                    });
                 } else {
                     for stand in stands {
                         probe.relocate(uid, stand);
@@ -906,6 +1006,7 @@ fn mark_strikes_from_stands_inner(
     let land_only_melee = !sea && unit.kind != "giant_death_robot";
     let grid = &g.map.tiles;
     let tiles = grid.values().as_slice();
+    let nbr_table = g.map.cached_neighbor_indices();
     let tables = g.movement_tables();
     let width = g.map.width;
     let height = g.map.height;
@@ -964,7 +1065,11 @@ fn mark_strikes_from_stands_inner(
         }
         if melee {
             if let Some(fi) = from_idx {
-                for &ni in g.map.neighbor_indices(fi).as_slice() {
+                let nbrs = match nbr_table {
+                    Some(adj) => adj[fi],
+                    None => g.map.neighbor_indices(fi),
+                };
+                for &ni in nbrs.as_slice() {
                     let index = ni as usize;
                     if !shot.contains(index) {
                         let ok = if land_only_melee {
@@ -990,7 +1095,11 @@ fn mark_strikes_from_stands_inner(
         if ranged && (!siege || allow_all_siege_stands || from == unit.pos || after_move) {
             if range == 1 {
                 if let Some(fi) = from_idx {
-                    for &ni in g.map.neighbor_indices(fi).as_slice() {
+                    let nbrs = match nbr_table {
+                        Some(adj) => adj[fi],
+                        None => g.map.neighbor_indices(fi),
+                    };
+                    for &ni in nbrs.as_slice() {
                         shot.mark(ni as usize);
                     }
                 } else {
@@ -2128,6 +2237,7 @@ struct Target {
     kill_value: f64,
     siege: bool,
     captures: bool,
+    ranged: bool,
     /// `siege-at-the-walls-dies-first`: how hard this unit presses our walls
     /// (`wall_threat_scale`; zero when it does not). Its kill value already
     /// carries the premium at that scale; a wound earns the damage premium at
@@ -2208,8 +2318,9 @@ struct BeamState {
     /// Targets a melee blow has landed on: no ranged blow follows it there.
     melee_on: u32,
     score: f64,
-    /// Version two reprices every striker when a later blow removes a reply.
-    /// Each stand records the shooter, its end tile and HP after melee return.
+    /// Each striker's post-blow stand `(shooter, end_tile, hp_after_return)`
+    /// for repricing reply costs whenever a later blow in the same sequence
+    /// kills a hostile that would otherwise strike back.
     reply_stands: Vec<(usize, Pos, f64)>,
     reply_cost: f64,
     survives: bool,
@@ -2287,6 +2398,7 @@ impl BeamState {
                 target.strength,
                 target.siege,
                 target.captures,
+                target.ranged,
             ) + super::siege_at_the_walls_dies_first::WALL_THREAT_DAMAGE_PREMIUM
                 * target.wall_threat
                 * damage.min(remaining)
@@ -2329,6 +2441,7 @@ impl BeamState {
             candidate.from
         };
         let mut danger = 0.0;
+        let mut own_reply_cost = 0.0;
         if !dies && !survival_after_sequence && !candidate.kill_only {
             let dead = Self::dead_of(killed, targets);
             danger = field.danger_without(
@@ -2337,11 +2450,12 @@ impl BeamState {
                 (f64::from(shooter.hp) - returned).floor().max(1.0) as i32,
                 &dead,
             );
-            if danger >= f64::from(shooter.hp) - returned {
-                cost += death_value(shooter.cost);
+            own_reply_cost = if danger >= f64::from(shooter.hp) - returned {
+                death_value(shooter.cost)
             } else {
-                cost += DANGER_WEIGHT * loss_value(danger, shooter.cost);
-            }
+                DANGER_WEIGHT * loss_value(danger, shooter.cost)
+            };
+            cost += own_reply_cost;
         }
         // A wounded unit strikes only to finish, only from safety, and
         // never as a trade of itself.
@@ -2410,6 +2524,32 @@ impl BeamState {
             // that unfinished combination in the beam and refund its old
             // exposure price; only a surviving terminal plan can be selected.
             next.score += self.reply_cost - next.reply_cost;
+        } else {
+            if !dies && !candidate.kill_only {
+                next.reply_stands
+                    .push((candidate.shooter, end, f64::from(shooter.hp) - returned));
+                next.reply_cost = self.reply_cost + own_reply_cost;
+            }
+            // When this blow kills a new target, earlier strikers in the same
+            // sequence no longer take counter-damage from that dead enemy.
+            // Reprice their reply exposure using the same mean danger cost and
+            // refund the eliminated counter-attack cost.
+            if kill && !self.reply_stands.is_empty() {
+                let dead = Self::dead_of(killed, targets);
+                let mut repriced = 0.0;
+                for (index, tile, hp) in &next.reply_stands {
+                    let striker = &shooters[*index];
+                    let incoming =
+                        field.danger_without(*tile, striker.uid, hp.floor().max(1.0) as i32, &dead);
+                    repriced += if incoming >= *hp {
+                        death_value(striker.cost)
+                    } else {
+                        DANGER_WEIGHT * loss_value(incoming, striker.cost)
+                    };
+                }
+                next.score += next.reply_cost - repriced;
+                next.reply_cost = repriced;
+            }
         }
         Some(next)
     }
@@ -3177,11 +3317,37 @@ impl AdvancedAi {
             .map(|(pos, (uid, _))| {
                 let unit = &g.units[&uid];
                 let spec = &g.rules.units[unit.kind];
-                let strength = g.unit_strength(unit, true);
+                let strength = threat_strength(g, unit);
                 // `siege-at-the-walls-dies-first`: see
                 // `advanced/siege_at_the_walls_dies_first.rs`.
                 let wall_threat = if self.siege_at_the_walls_dies_first {
                     self.wall_threat_scale(g, pid, uid)
+                } else {
+                    0.0
+                };
+                let hostage = self.taken_civilian_value_at(g, pid, pos);
+                // Killing an enemy escort stacked on a rival Settler or Builder
+                // exposes that civilian for immediate capture. Keep the bonus
+                // kill-only (inside `kill_value`, not `hostage`) so we focus-fire
+                // to finish escorts without taking losing non-killing pokes.
+                let escort_kill_prize = if hostage == 0.0 && !self.base.minor {
+                    g.unit_ids_at(pos)
+                        .iter()
+                        .filter_map(|&oid| {
+                            let stacked = g.units.get(&oid)?;
+                            if stacked.owner == pid
+                                || !war.at_war_with(stacked.owner)
+                                || !g.unit_detected_by(stacked, pid)
+                            {
+                                return None;
+                            }
+                            match stacked.kind.as_str() {
+                                "settler" => Some(220.0),
+                                "builder" => Some(75.0),
+                                _ => None,
+                            }
+                        })
+                        .fold(0.0_f64, f64::max)
                 } else {
                     0.0
                 };
@@ -3195,14 +3361,17 @@ impl AdvancedAi {
                         strength,
                         spec.siege,
                         spec.is_melee_capable(),
+                        spec.has_ranged_attack(),
                     ) + super::siege_at_the_walls_dies_first::WALL_THREAT_KILL_PREMIUM
-                        * wall_threat,
+                        * wall_threat
+                        + escort_kill_prize,
                     siege: spec.siege,
                     captures: spec.is_melee_capable(),
+                    ranged: spec.has_ranged_attack(),
                     wall_threat,
                     // `taken-settler-is-retaken`: see
                     // `advanced/taken_settler_is_retaken.rs`.
-                    hostage: self.taken_civilian_value_at(g, pid, pos),
+                    hostage,
                 }
             })
             .collect();
@@ -3329,9 +3498,10 @@ impl AdvancedAi {
             }
             let value = unit_value(
                 spec.cost,
-                g.unit_strength(unit, true),
+                threat_strength(g, unit),
                 spec.siege,
                 spec.is_melee_capable(),
+                spec.has_ranged_attack(),
             );
             for stand in stands {
                 if !near
@@ -3453,16 +3623,18 @@ impl AdvancedAi {
                 if on_target.is_empty() {
                     continue;
                 }
-                let mut keyed: Vec<(bool, f64, f64, Pos, bool, &Candidate)> = on_target
+                let mut keyed: Vec<(bool, f64, f64, i64, Pos, bool, &Candidate)> = on_target
                     .drain(..)
                     .map(|candidate| {
                         let danger = field.danger(candidate.from, uid);
                         let damage =
                             candidate.damage_on(effective_strength(candidate.def_base, target.hp));
+                        let cover = -(g.tile_defense_bonus(candidate.from) * 10.0).round() as i64;
                         (
                             candidate.from != unit.pos,
                             danger,
                             -damage,
+                            cover,
                             candidate.from,
                             !candidate.ranged,
                             candidate,
@@ -3475,9 +3647,10 @@ impl AdvancedAi {
                         .then_with(|| a.2.total_cmp(&b.2))
                         .then_with(|| a.3.cmp(&b.3))
                         .then_with(|| a.4.cmp(&b.4))
+                        .then_with(|| a.5.cmp(&b.5))
                 });
                 let mut stands_kept: Vec<Pos> = Vec::new();
-                for (_, _, _, from, _, candidate) in keyed {
+                for (_, _, _, _, from, _, candidate) in keyed {
                     if !stands_kept.contains(&from) {
                         if stands_kept.len() >= FROM_TILES_PER_PAIR {
                             continue;
@@ -5024,10 +5197,6 @@ impl AdvancedAi {
             .into_iter()
             .filter(|tile| *tile == slot || !reserved.contains(tile))
             .collect();
-        // `slots-survive-the-roll`: a tile the top of the roll removes the
-        // unit on ranks after every tile it does not, whatever the distance.
-        // Without the gene the first key is always `false` and distance
-        // leads, as it always has.
         let roll = self.slots_survive_the_roll;
         let mut keyed: Vec<(bool, i32, bool, Pos)> = free
             .iter()

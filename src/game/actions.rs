@@ -1737,11 +1737,15 @@ impl Game {
             });
             return Ok(());
         }
-        if !self.can_move_step(uid, to, stopping) {
+        let Some(step_cost) = self.can_move_step_with_cost(uid, to, stopping, true) else {
             return Err("invalid move".into());
-        }
-        self.resolve_entered_units(uid, to);
-        let cost = self.unit_step_cost(uid, from, to);
+        };
+        let cost = if self.unit_ids_at(to).is_empty() {
+            step_cost
+        } else {
+            self.resolve_entered_units(uid, to);
+            self.unit_step_cost(uid, from, to)
+        };
         let linked = if linked_to.is_some() && self.is_linked_leader(uid) {
             linked_to
         } else {
@@ -1778,16 +1782,26 @@ impl Game {
             } else {
                 self.unit_step_cost(peer, from, to)
             };
-            let peer_max = self.unit_max_moves(peer);
+            let peer_rem = (self.units[&peer].moves_left - peer_cost).max(0.0);
+            let peer_moves = if peer_rem > 0.0 || !self.unit_max_moves_positive_fast(peer) {
+                peer_rem.min(self.unit_max_moves(peer))
+            } else {
+                0.0
+            };
             self.units.update_in_place(&peer, |passenger| {
-                passenger.moves_left = (passenger.moves_left - peer_cost).max(0.0).min(peer_max);
+                passenger.moves_left = peer_moves;
                 passenger.acted = true;
                 passenger.moved = true;
             });
         }
-        let max_moves = self.unit_max_moves(uid);
+        let rem = (self.units[&uid].moves_left - cost).max(0.0);
+        let new_moves = if rem > 0.0 || !self.unit_max_moves_positive_fast(uid) {
+            rem.min(self.unit_max_moves(uid))
+        } else {
+            0.0
+        };
         self.units.update_in_place(&uid, |mu| {
-            mu.moves_left = (mu.moves_left - cost).max(0.0).min(max_moves);
+            mu.moves_left = new_moves;
         });
         if self.formation_enters_enemy_zoc(uid, to) {
             // A linked formation stops when either member is affected. Apply
@@ -1821,13 +1835,14 @@ impl Game {
         if self.planning_role == PlanningRole::Seat {
             return;
         }
-        if let Some(last) = self.chronicle.unit_move_trails_mut().last_mut() {
+        let trails = self.chronicle.unit_move_trails_mut();
+        if let Some(last) = trails.last_mut() {
             if last.unit == uid && last.turn == self.turn && last.path.last() == Some(&from) {
                 last.path.push(to);
                 return;
             }
         }
-        self.chronicle.unit_move_trails_mut().push(UnitMoveTrail {
+        trails.push(UnitMoveTrail {
             unit: uid,
             owner: pid,
             turn: self.turn,
@@ -1836,9 +1851,8 @@ impl Game {
         // A client draws the last few turns of this list; the whole walking
         // history of a long game is not worth carrying in every frame.
         const TRAILS_KEPT: usize = 512;
-        if self.chronicle.unit_move_trails.len() > TRAILS_KEPT {
-            let excess = self.chronicle.unit_move_trails.len() - TRAILS_KEPT;
-            self.chronicle.unit_move_trails_mut().drain(..excess);
+        while trails.len() > TRAILS_KEPT {
+            trails.pop_front();
         }
     }
 

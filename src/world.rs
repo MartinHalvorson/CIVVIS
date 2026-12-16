@@ -1073,6 +1073,16 @@ impl TileGridWeak {
             && self.width == grid.width
             && self.height == grid.height
     }
+
+    #[inline]
+    pub(crate) fn state_id(&self) -> u64 {
+        self.state_id
+    }
+
+    #[inline]
+    pub(crate) fn same_shape(&self, grid: &TileGrid) -> bool {
+        self.tiles_len == grid.tiles.len() && self.width == grid.width && self.height == grid.height
+    }
 }
 
 #[inline]
@@ -1325,6 +1335,25 @@ impl TileGrid {
             .collect()
     }
 
+    /// Single-tile write entries since `chain` when every write in that suffix
+    /// named a specific `Pos` (no bulk write), avoiding a `Vec<Pos>` allocation
+    /// on hot visibility reconciliation paths.
+    #[inline]
+    pub(crate) fn single_writes_since_chain(&self, chain: u64) -> Option<WriteLogSlice<'_>> {
+        if chain == self.write_chain {
+            return Some(&[]);
+        }
+        let at = self
+            .writes
+            .iter()
+            .rposition(|&(seen, _, _)| seen == chain)?;
+        let slice = &self.writes[at + 1..];
+        slice
+            .iter()
+            .all(|&(_, _, tile)| tile.is_some())
+            .then_some(slice)
+    }
+
     /// An in-process cache key for the tile state, including writes on
     /// different branches at the same positions. Never persist this nonce
     /// or include it in a game decision.
@@ -1355,6 +1384,34 @@ impl TileGrid {
             return self.writes.iter().map(|&(_, _, tile)| tile).collect();
         }
         None
+    }
+
+    /// Single-tile write entries since `state_id` when every write in that
+    /// suffix named a specific `Pos` (no bulk write), avoiding a `Vec<Pos>`
+    /// allocation on hot cache reconciliation paths.
+    #[inline]
+    pub(crate) fn single_writes_since_state(&self, state_id: u64) -> Option<WriteLogSlice<'_>> {
+        if state_id == 0 || self.state_id == 0 {
+            return None;
+        }
+        if state_id == self.state_id {
+            return Some(&[]);
+        }
+        let slice = if let Some(at) = self
+            .writes
+            .iter()
+            .rposition(|&(_, seen, _)| seen == state_id)
+        {
+            &self.writes[at + 1..]
+        } else if self.base_state_id == state_id {
+            self.writes.as_slice()
+        } else {
+            return None;
+        };
+        slice
+            .iter()
+            .all(|&(_, _, tile)| tile.is_some())
+            .then_some(slice)
     }
 
     /// Epoch of the earliest state in `self`'s write log from which every
@@ -2265,6 +2322,17 @@ impl WorldMap {
             }
         }
         self.neighbor_indices_slow(index)
+    }
+
+    /// Direct slice of cached in-map neighbor tables when the adjacency table
+    /// matches the current topology and tile slot layout, letting hot loops
+    /// hoist the validity check once and borrow `&adj[index]` without copying.
+    #[inline]
+    pub(crate) fn cached_neighbor_indices(&self) -> Option<&[NeighborIndices]> {
+        (self.adjacency_topology == self.topology
+            && std::sync::Arc::ptr_eq(&self.adjacency_slot, &self.tiles.slot)
+            && self.adjacency_indices.len() == self.tiles.len())
+        .then_some(self.adjacency_indices.as_slice())
     }
 
     #[cold]

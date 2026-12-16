@@ -206,11 +206,32 @@ fn unassigned_capital_or_score_duel_opens_for_points() {
 }
 
 #[test]
-fn points_opening_needs_both_conditions_and_no_other_lane() {
+fn points_opening_covers_any_table_left_to_the_tally() {
+    for players in [2, 3, 4, 6, 8] {
+        for enabled in ["score", "domination,score"] {
+            let mut g = opening(players);
+            g.victory_conditions = VictoryConditions::parse(enabled).unwrap();
+            assert_eq!(choice(&g), Some(VictoryTarget::Score));
+        }
+    }
+    let mut g = opening(6);
+    g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+    for (assigned, expected) in [
+        (VictoryTarget::Science, VictoryTarget::Score),
+        (VictoryTarget::Domination, VictoryTarget::Domination),
+    ] {
+        let mut ai = adaptive();
+        ai.retarget(assigned);
+        ai.plan_observed_turn(&mut g.clone(), 0);
+        assert_eq!(ai.victory_target(), Some(expected));
+    }
+}
+
+#[test]
+fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
     let mut g = opening(2);
     for enabled in [
         "domination",
-        "score",
         "domination,score,science",
         "domination,score,culture",
         "domination,score,diplomatic",
@@ -220,7 +241,14 @@ fn points_opening_needs_both_conditions_and_no_other_lane() {
     }
     for players in [3, 4, 6] {
         let mut g = opening(players);
-        g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+        g.victory_conditions = VictoryConditions::parse("domination,score,culture").unwrap();
+        assert_eq!(choice(&g), None);
+        g.victory_conditions = VictoryConditions::parse("score").unwrap();
+        g.max_turns = 199;
+        assert_eq!(choice(&g), None);
+        g.max_turns = 250;
+        g.players[0].team = Some(5);
+        g.players[players - 1].team = Some(5);
         assert_eq!(choice(&g), None);
     }
     g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();

@@ -20,24 +20,48 @@ pub fn begin_player_turn(
 }
 
 fn has_wounded_war_target(game: &crate::game::Game, pid: usize) -> bool {
-    if game.war_mask_cached(pid) == Some(0) {
+    let war_mask = game.war_mask_cached(pid);
+    if war_mask == Some(0) {
         return false;
     }
-    let mut war = crate::ai::WarMemo::new(game, pid);
     let by_owner = game.units.by_owner_arc();
-    for (owner, ids) in by_owner.iter().enumerate() {
-        if owner == pid || ids.is_empty() || !war.at_war_with(owner) {
-            continue;
-        }
-        for &uid in ids {
-            if let Some(unit) = game.units.get(&uid) {
-                if unit.hp < 100 && game.rules.units[unit.kind].class == "military" {
-                    return true;
+    match war_mask {
+        Some(mut mask) => {
+            while mask != 0 {
+                let owner = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                if owner == pid {
+                    continue;
+                }
+                if let Some(ids) = by_owner.get(owner) {
+                    for &uid in ids {
+                        if let Some(unit) = game.units.get(&uid) {
+                            if unit.hp < 100 && game.rules.units[unit.kind].class == "military" {
+                                return true;
+                            }
+                        }
+                    }
                 }
             }
+            false
+        }
+        None => {
+            let mut war = crate::ai::WarMemo::new(game, pid);
+            for (owner, ids) in by_owner.iter().enumerate() {
+                if owner == pid || ids.is_empty() || !war.at_war_with(owner) {
+                    continue;
+                }
+                for &uid in ids {
+                    if let Some(unit) = game.units.get(&uid) {
+                        if unit.hp < 100 && game.rules.units[unit.kind].class == "military" {
+                            return true;
+                        }
+                    }
+                }
+            }
+            false
         }
     }
-    false
 }
 
 #[derive(Default)]
@@ -71,6 +95,49 @@ pub struct FinishingCandidate {
     pub ranged: bool,
     pub damage: i32,
     pub attacker_loss: i32,
+}
+
+/// Never pull a melee garrison out of a threatened City Center during the
+/// turn-start finishing volley when another visible enemy military unit at war
+/// stands within 3 tiles of that city and either can threaten/capture the city
+/// (melee-capable or siege) or the city has already taken damage. Ranged
+/// garrisons fire without moving, and clearing the last lone raider near an
+/// undamaged city remains allowed.
+fn vacates_threatened_city_centre(
+    g: &crate::game::Game,
+    pid: usize,
+    target: u32,
+    candidate: &FinishingCandidate,
+) -> bool {
+    if candidate.ranged {
+        return false;
+    }
+    let Some(striker) = g.units.get(&candidate.unit) else {
+        return false;
+    };
+    let Some(cid) = g.city_at(striker.pos) else {
+        return false;
+    };
+    let city = &g.cities[&cid];
+    if city.owner != pid {
+        return false;
+    }
+    let wall_max = g.city_max_wall_hp(city).max(0);
+    let city_damaged = city.hp < 200 || (wall_max > 0 && city.wall_hp < wall_max);
+    g.wdisk(city.pos, 3).into_iter().any(|tile| {
+        g.unit_ids_at(tile).iter().any(|&uid| {
+            uid != target
+                && g.units.get(&uid).is_some_and(|other| {
+                    let spec = &g.rules.units[other.kind];
+                    other.owner != pid
+                        && other.hp > 0
+                        && g.is_at_war(pid, other.owner)
+                        && spec.class == "military"
+                        && (city_damaged || spec.is_melee_capable() || spec.siege)
+                        && g.unit_visible_to(uid, pid)
+                })
+        })
+    })
 }
 
 /// A short counterattack is part of the defense. A charge into the outer
@@ -113,11 +180,91 @@ struct ScoredFinishingCandidate {
     after: Option<crate::game::Game>,
 }
 
+struct MinStepCostEntry {
+    rules_ptr: usize,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    tiles_state_id: u64,
+    tiles_len: usize,
+    min_cost: f64,
+}
+
+fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
+    let compute = || -> f64 {
+        if game
+            .rules
+            .terrains
+            .values()
+            .any(|spec| spec.move_cost < 1.0)
+        {
+            return 0.25;
+        }
+        let ggb = crate::name!("golden_gate_bridge");
+        let mut min_cost = 1.0f64;
+        for tile in game.map.tiles.values().as_slice() {
+            if tile.road >= 5 {
+                return 0.25;
+            }
+            if tile.road == 4 || tile.wonder == Some(ggb) {
+                min_cost = min_cost.min(0.5);
+            } else if tile.road == 3 {
+                min_cost = min_cost.min(0.75);
+            }
+        }
+        min_cost
+    };
+    let state_id = game.map.tiles.state_id();
+    if state_id == 0 {
+        return compute();
+    }
+    let rules_ptr = std::sync::Arc::as_ptr(&game.rules) as usize;
+    let tiles_len = game.map.tiles.len();
+    thread_local! {
+        static CACHE: std::cell::RefCell<[Option<MinStepCostEntry>; 16]> =
+            const { std::cell::RefCell::new([const { None }; 16]) };
+    }
+    CACHE.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if let Some(pos) = slots.iter().position(|slot| {
+            slot.as_ref().is_some_and(|e| {
+                e.rules_ptr == rules_ptr
+                    && e.tiles_state_id == state_id
+                    && e.tiles_len == tiles_len
+                    && e.rules_weak.strong_count() > 0
+            })
+        }) {
+            let val = slots[pos].as_ref().unwrap().min_cost;
+            if pos != 0 {
+                slots[..=pos].rotate_right(1);
+            }
+            return val;
+        }
+        let min_cost = compute();
+        slots.rotate_right(1);
+        slots[0] = Some(MinStepCostEntry {
+            rules_ptr,
+            rules_weak: std::sync::Arc::downgrade(&game.rules),
+            tiles_state_id: state_id,
+            tiles_len,
+            min_cost,
+        });
+        min_cost
+    })
+}
+
+#[derive(Clone, Copy)]
+struct EligibleFriendly {
+    uid: u32,
+    pos: crate::Pos,
+    /// Upper bound on hex distance to any target this unit can legally strike
+    /// this turn (max of ranged attack range and melee approach + attack).
+    max_reach: i32,
+}
+
 #[derive(Default)]
 struct FinishingBoardCache {
-    eligible_friendlies: Option<Vec<u32>>,
+    eligible_friendlies: Option<Vec<EligibleFriendly>>,
     vision_and_viewers: Option<(std::sync::Arc<crate::world::TileBits>, BTreeSet<usize>)>,
-    reachable: std::collections::HashMap<u32, (i32, crate::world::TileBits)>,
+    reachable: crate::fast_map::FastMap<u32, (i32, crate::world::TileBits)>,
     min_step_cost: Option<f64>,
 }
 
@@ -130,59 +277,69 @@ impl FinishingBoardCache {
     }
 
     fn min_step_cost(&mut self, game: &crate::game::Game) -> f64 {
-        *self.min_step_cost.get_or_insert_with(|| {
-            if game
-                .rules
-                .terrains
-                .values()
-                .any(|spec| spec.move_cost < 1.0)
-            {
-                return 0.25;
-            }
-            let ggb = crate::name!("golden_gate_bridge");
-            let mut min_cost = 1.0f64;
-            for tile in game.map.tiles.values().as_slice() {
-                if tile.road >= 5 {
-                    return 0.25;
-                }
-                if tile.road == 4 || tile.wonder == Some(ggb) {
-                    min_cost = min_cost.min(0.5);
-                } else if tile.road == 3 {
-                    min_cost = min_cost.min(0.75);
-                }
-            }
-            min_cost
-        })
+        *self
+            .min_step_cost
+            .get_or_insert_with(|| cached_min_step_cost(game))
     }
 
-    fn ensure_friendlies(
+    fn ensure_friendlies_filtered(
         &mut self,
         game: &crate::game::Game,
         pid: usize,
         mapped: &std::collections::BTreeMap<u32, i64>,
-    ) -> &[u32] {
-        self.eligible_friendlies.get_or_insert_with(|| {
+        excluded: Option<&BTreeSet<u32>>,
+        withdrawing: Option<&BTreeSet<u32>>,
+    ) -> &[EligibleFriendly] {
+        if self.eligible_friendlies.is_none() {
+            let min_cost = self.min_step_cost(game);
             let by_owner = game.units.by_owner_arc();
-            let Some(ids) = by_owner.get(pid) else {
-                return Vec::new();
-            };
-            ids.iter()
-                .copied()
-                .filter(|uid| {
-                    let Some(friendly) = game.units.get(uid) else {
-                        return false;
-                    };
-                    mapped.contains_key(uid)
-                        && friendly.moves_left > 0.0
-                        && friendly.attacks_left > 0
-                        && game.rules.units[friendly.kind].class == "military"
-                        && !friendly
+            let list = match by_owner.get(pid) {
+                None => Vec::new(),
+                Some(ids) => ids
+                    .iter()
+                    .copied()
+                    .filter_map(|uid| {
+                        if !mapped.contains_key(&uid)
+                            || excluded.is_some_and(|set| set.contains(&uid))
+                            || withdrawing.is_some_and(|set| set.contains(&uid))
+                        {
+                            return None;
+                        }
+                        let friendly = game.units.get(&uid)?;
+                        if friendly.moves_left <= 0.0 || friendly.attacks_left <= 0 {
+                            return None;
+                        }
+                        let spec = &game.rules.units[friendly.kind];
+                        if spec.class != "military" {
+                            return None;
+                        }
+                        if friendly
                             .linked_to
                             .and_then(|peer| game.units.get(&peer))
                             .is_some_and(|peer| game.rules.units[peer.kind].class != "military")
-                })
-                .collect()
-        })
+                        {
+                            return None;
+                        }
+                        let mut max_reach = 0i32;
+                        if spec.has_ranged_attack() && spec.domain.as_deref() != Some("air") {
+                            max_reach = max_reach.max(game.unit_attack_range(uid));
+                        }
+                        if spec.is_melee_capable() {
+                            let melee_bound =
+                                ((friendly.moves_left / min_cost).floor() as i32 + 2).max(1);
+                            max_reach = max_reach.max(melee_bound);
+                        }
+                        Some(EligibleFriendly {
+                            uid,
+                            pos: friendly.pos,
+                            max_reach,
+                        })
+                    })
+                    .collect(),
+            };
+            self.eligible_friendlies = Some(list);
+        }
+        self.eligible_friendlies.as_deref().unwrap_or(&[])
     }
 }
 
@@ -200,17 +357,22 @@ pub fn live_finishing_candidates(
     committed: &std::collections::BTreeSet<u32>,
 ) -> Vec<FinishingCandidate> {
     let mut cache = FinishingBoardCache::default();
-    live_finishing_candidates_scored(game, pid, target, mapped, committed, &mut cache, false)
-        .into_iter()
-        .map(|scored| scored.candidate)
-        .collect()
+    live_finishing_candidates_scored(
+        game, pid, target, mapped, None, None, committed, &mut cache, false,
+    )
+    .into_iter()
+    .map(|scored| scored.candidate)
+    .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn live_finishing_candidates_scored(
     game: &crate::game::Game,
     pid: usize,
     target: u32,
     mapped: &std::collections::BTreeMap<u32, i64>,
+    excluded: Option<&BTreeSet<u32>>,
+    withdrawing: Option<&BTreeSet<u32>>,
     committed: &std::collections::BTreeSet<u32>,
     cache: &mut FinishingBoardCache,
     retain_after: bool,
@@ -219,6 +381,16 @@ fn live_finishing_candidates_scored(
         return Vec::new();
     };
     let target_pos = defender.pos;
+    let friendlies = cache.ensure_friendlies_filtered(game, pid, mapped, excluded, withdrawing);
+    if friendlies.is_empty() {
+        return Vec::new();
+    }
+    let any_in_reach = friendlies
+        .iter()
+        .any(|f| !committed.contains(&f.uid) && game.wdist(f.pos, target_pos) <= f.max_reach);
+    if !any_in_reach {
+        return Vec::new();
+    }
     let target_idx = game.map.tiles.index_of(target_pos);
     let target_hp = defender.hp;
     let target_is_water = game
@@ -226,23 +398,23 @@ fn live_finishing_candidates_scored(
         .get(target_pos)
         .is_none_or(|tile| game.rules.is_water(tile));
     let _memo = game.query_memo();
-    let _ = cache.ensure_friendlies(game, pid, mapped);
-    if cache.eligible_friendlies.as_ref().is_none_or(Vec::is_empty) {
-        return Vec::new();
-    }
     let mut candidates: Vec<ScoredFinishingCandidate> = Vec::new();
     let friendly_count = cache.eligible_friendlies.as_ref().map_or(0, Vec::len);
 
     for idx in 0..friendly_count {
-        let unit = cache.eligible_friendlies.as_ref().unwrap()[idx];
+        let entry = cache.eligible_friendlies.as_ref().unwrap()[idx];
+        let unit = entry.uid;
         if committed.contains(&unit) {
+            continue;
+        }
+        let distance = game.wdist(entry.pos, target_pos);
+        if distance > entry.max_reach {
             continue;
         }
         let Some(friendly) = game.units.get(&unit) else {
             continue;
         };
         let spec = &game.rules.units[friendly.kind];
-        let distance = game.wdist(friendly.pos, target_pos);
         let mut modes: Vec<(bool, Vec<Action>, Action, Option<crate::game::Game>)> = Vec::new();
         if spec.has_ranged_attack()
             && spec.domain.as_deref() != Some("air")
@@ -543,21 +715,74 @@ pub fn finish_live_war_units_excluding(
     excluded: &std::collections::BTreeSet<u32>,
     ai: &crate::ai::AdvancedAi,
 ) -> WarFinishingVolley {
-    if mapped.is_empty() || planned_game.war_mask_cached(pid) == Some(0) {
+    let war_mask = planned_game.war_mask_cached(pid);
+    if mapped.is_empty() || war_mask == Some(0) {
         return WarFinishingVolley::default();
     }
-    let mut war = crate::ai::WarMemo::new(planned_game, pid);
+    let walled_cities: Vec<crate::Pos> = planned_game
+        .player_city_ids(pid)
+        .into_iter()
+        .filter_map(|cid| {
+            let city = &planned_game.cities[&cid];
+            (city.wall_hp > 0).then_some(city.pos)
+        })
+        .collect();
+    let target_key = |unit: &crate::game::Unit| {
+        let spec = &planned_game.rules.units[unit.kind];
+        let wall_siege = spec.siege
+            && walled_cities
+                .iter()
+                .any(|&pos| planned_game.wdist(pos, unit.pos) <= 3);
+        let threat = planned_game
+            .unit_strength(unit, true)
+            .max(spec.ranged_attack_strength())
+            .max(spec.bombard_strength);
+        (
+            !wall_siege,
+            unit.hp,
+            std::cmp::Reverse((threat * 10.0).round() as i64),
+            unit.pos,
+            unit.id,
+        )
+    };
     let mut targets = Vec::new();
     {
         let by_owner = planned_game.units.by_owner_arc();
-        for (owner, ids) in by_owner.iter().enumerate() {
-            if owner == pid || ids.is_empty() || !war.at_war_with(owner) {
-                continue;
+        match war_mask {
+            Some(mut mask) => {
+                while mask != 0 {
+                    let owner = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    if owner == pid {
+                        continue;
+                    }
+                    if let Some(ids) = by_owner.get(owner) {
+                        for &uid in ids {
+                            if let Some(unit) = planned_game.units.get(&uid) {
+                                if unit.hp < 100
+                                    && planned_game.rules.units[unit.kind].class == "military"
+                                {
+                                    targets.push(target_key(unit));
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            for &uid in ids {
-                if let Some(unit) = planned_game.units.get(&uid) {
-                    if unit.hp < 100 && planned_game.rules.units[unit.kind].class == "military" {
-                        targets.push((unit.hp, unit.pos, unit.id));
+            None => {
+                let mut war = crate::ai::WarMemo::new(planned_game, pid);
+                for (owner, ids) in by_owner.iter().enumerate() {
+                    if owner == pid || ids.is_empty() || !war.at_war_with(owner) {
+                        continue;
+                    }
+                    for &uid in ids {
+                        if let Some(unit) = planned_game.units.get(&uid) {
+                            if unit.hp < 100
+                                && planned_game.rules.units[unit.kind].class == "military"
+                            {
+                                targets.push(target_key(unit));
+                            }
+                        }
                     }
                 }
             }
@@ -569,26 +794,19 @@ pub fn finish_live_war_units_excluding(
     targets.sort_unstable();
 
     let withdrawing = ai.live_wounded_unit_reservations(planned_game, pid);
-    let mapped: std::collections::BTreeMap<u32, i64> = mapped
-        .iter()
-        .filter(|(uid, _)| !excluded.contains(uid) && !withdrawing.contains(uid))
-        .map(|(uid, civ6)| (*uid, *civ6))
-        .collect();
-    if mapped.is_empty() {
-        return WarFinishingVolley::default();
-    }
-    let mapped = &mapped;
+    let excluded_opt = (!excluded.is_empty()).then_some(excluded);
+    let withdrawing_opt = (!withdrawing.is_empty()).then_some(&withdrawing);
 
     let mut result = WarFinishingVolley::default();
     let mut committed = std::collections::BTreeSet::new();
     let mut board_cache = FinishingBoardCache::default();
     if board_cache
-        .ensure_friendlies(planned_game, pid, mapped)
+        .ensure_friendlies_filtered(planned_game, pid, mapped, excluded_opt, withdrawing_opt)
         .is_empty()
     {
         return result;
     }
-    for (_, _, target) in targets {
+    for (_, _, _, _, target) in targets {
         if !planned_game.units.contains_key(&target) {
             continue;
         }
@@ -597,10 +815,15 @@ pub fn finish_live_war_units_excluding(
             pid,
             target,
             mapped,
+            excluded_opt,
+            withdrawing_opt,
             &committed,
             &mut board_cache,
             true,
         );
+        initial_scored.retain(|scored| {
+            !vacates_threatened_city_centre(planned_game, pid, target, &scored.candidate)
+        });
         if initial_scored.is_empty() {
             continue;
         }
@@ -615,61 +838,71 @@ pub fn finish_live_war_units_excluding(
         }
 
         // Prove that a direct volley actually removes the target before taking
-        // any unit away from the ordinary AI. Damage-only opportunities remain
-        // the ordinary tactical path's decision. Reuse the already-simulated
-        // board from `initial_scored[0]` to avoid a redundant clone + replay of
-        // the opening attacker.
-        let mut chosen = Vec::new();
-        let first_after = initial_scored[0].after.take();
-        if let Some(mut proof) = first_after {
-            let first = initial_scored[0].candidate.clone();
+        // any unit away from the ordinary AI. If the top-ranked opener fails
+        // the survival check, fall back to the next candidate openers (up to 3)
+        // so a safe shooter behind an unsafe melee striker still completes the kill.
+        let mut chosen_volley: Option<Vec<FinishingCandidate>> = None;
+        for opener in initial_scored.iter_mut().take(3) {
+            let Some(mut proof) = opener.after.take() else {
+                continue;
+            };
+            let first = opener.candidate.clone();
             let first_unit = first.unit;
-            chosen.push(first);
+            let mut chosen = vec![first];
             if proof.units.contains_key(&target) {
                 let mut proof_committed = committed.clone();
                 proof_committed.insert(first_unit);
+                let mut proof_cache = FinishingBoardCache::default();
                 while proof.units.contains_key(&target) {
-                    let Some(candidate) =
-                        live_finishing_candidates(&proof, pid, target, mapped, &proof_committed)
-                            .into_iter()
-                            .next()
-                    else {
+                    proof_cache.clear();
+                    let Some(next_scored) = live_finishing_candidates_scored(
+                        &proof,
+                        pid,
+                        target,
+                        mapped,
+                        excluded_opt,
+                        withdrawing_opt,
+                        &proof_committed,
+                        &mut proof_cache,
+                        true,
+                    )
+                    .into_iter()
+                    .find(|scored| {
+                        !vacates_threatened_city_centre(&proof, pid, target, &scored.candidate)
+                    }) else {
                         break;
                     };
-                    let mut legal = true;
-                    for action in &candidate.simulation {
-                        if proof.apply(pid, action).is_err() {
-                            legal = false;
-                            break;
-                        }
-                    }
-                    if !legal {
+                    let Some(next_proof) = next_scored.after else {
                         break;
-                    }
-                    proof_committed.insert(candidate.unit);
-                    chosen.push(candidate);
+                    };
+                    proof = next_proof;
+                    proof_committed.insert(next_scored.candidate.unit);
+                    chosen.push(next_scored.candidate);
                 }
             }
             if proof.units.contains_key(&target) {
                 continue;
             }
-        } else {
-            continue;
+            let capital_guards: BTreeSet<_> = chosen
+                .iter()
+                .filter(|candidate| leaves_damaged_capital(planned_game, pid, target, candidate))
+                .map(|candidate| candidate.unit)
+                .collect();
+            if !ai.live_finishing_actions_survive_with_guards(
+                planned_game,
+                pid,
+                chosen.iter().flat_map(|candidate| &candidate.simulation),
+                &capital_guards,
+            ) {
+                result.survival_rejections += 1;
+                continue;
+            }
+            chosen_volley = Some(chosen);
+            break;
         }
-        let capital_guards: BTreeSet<_> = chosen
-            .iter()
-            .filter(|candidate| leaves_damaged_capital(planned_game, pid, target, candidate))
-            .map(|candidate| candidate.unit)
-            .collect();
-        if !ai.live_finishing_actions_survive_with_guards(
-            planned_game,
-            pid,
-            chosen.iter().flat_map(|candidate| &candidate.simulation),
-            &capital_guards,
-        ) {
-            result.survival_rejections += 1;
+        let Some(chosen) = chosen_volley else {
             continue;
-        }
+        };
         // Price each contribution against the original defender's health:
         // sampled earlier damage must not inflate later blows. A reserve can
         // cover a shortfall even when several primary attackers were chosen.

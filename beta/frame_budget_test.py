@@ -2692,6 +2692,158 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn("drawFlatTerrainBatch(onscreen)", scene)
         self.assertIn("drawFlatFogBatch(onscreen, visSet)", scene)
 
+    def test_wave23_globe_inradius_labels_yields_and_orbits(self):
+        palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        corner_block = palette_src[palette_src.index("const PLANET_CORNER_CACHE ="):]
+        setup_src = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        wave23_setup = setup_src[
+            setup_src.index("const CITY_TEXT_SPRITE_FONT ="):
+            setup_src.index("// ── deferred cross-file init")
+        ]
+        app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
+        unit_fill_block = app_src[
+            app_src.index("const STRATEGIC_UNIT_ZOOM_OUT ="):
+            app_src.index("// The outer edge of a singleton command token")
+        ]
+        out = node(
+            "const key = p => p[0] + ',' + p[1];\n"
+            "const cam = { scale: 1.4 };\n"
+            "let DPR = 2, lean = true;\n"
+            "const leanEffects = () => lean;\n"
+            "const planetChartAntipodeFloor = () => -0.95;\n"
+            + "const PLANET_PROJECT_TRIG = {latitude:NaN, longitude:NaN, roll:NaN, cosLat:1, sinLat:0, cosLon:1, sinLon:0, cosRoll:1, sinRoll:0};\n"
+            + function("app.js", "planetProjectTrig") + "\n}\n"
+            + function("app.js", "planetProject") + "\n}\n"
+            + corner_block + "\n"
+            + function("app.js", "planetCellGeometry") + "\n}\n"
+            + function("app.js", "planetCellInradius") + "\n}\n"
+            + "let planetFrameCellStamp = 0;\n"
+            + function("app.js", "planetFrameCellIndex") + "\n}\n"
+            + unit_fill_block + "\n"
+            + function("app.js", "skySatelliteSite") + "\n}\n"
+            + wave23_setup + "\n"
+            # 1. Exact match of planetCellInradiusFromCache vs planetCellInradius(planetCellGeometry)
+            "const norm = v => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0]/l, v[1]/l, v[2]/l]; };\n"
+            "const pts = [\n"
+            "  norm([0.85, 0.25, 0.3]), norm([0.92, 0.12, 0.35]), norm([0.95, 0.0, 0.22]),\n"
+            "  norm([0.88, -0.1, 0.12]), norm([0.78, 0.05, 0.08]), norm([0.76, 0.2, 0.18]),\n"
+            "  norm([0.1, 0.99, -0.05]), norm([-0.2, 0.96, -0.15]), norm([0.2, 0.95, 0.2]),\n"
+            "];\n"
+            "const corners = new Float64Array(pts.length * 3);\n"
+            "pts.forEach((p, i) => { corners[3*i]=p[0]; corners[3*i+1]=p[1]; corners[3*i+2]=p[2]; });\n"
+            "const cellA = { center: norm([0.86, 0.08, 0.22]), ids: [0,1,2,3,4,5] };\n"
+            "const cellB = { center: norm([0.05, 0.98, 0.02]), ids: [6,7,8] };\n"
+            "const PLANET = { corners, cells: new Map([['0,0', cellA], ['1,0', cellB]]) };\n"
+            "const tileA = { pos: [0,0] }, tileB = { pos: [1,0] };\n"
+            "const TMAP = new Map([['0,0', tileA], ['1,0', tileB]]);\n"
+            "const camG = { latitude: 0.31, longitude: -0.42, roll: 0.18, radius: 220, chart: false, solid: null };\n"
+            "const scaleG = 1.6, radiusG = camG.radius * scaleG, cxG = 400, cyG = 300;\n"
+            "const geomA = planetCellGeometry(tileA, camG, scaleG, cxG, cyG);\n"
+            "const refInA = planetCellInradius({ points: geomA.points, center: geomA.center });\n"
+            "const geomB = planetCellGeometry(tileB, camG, scaleG, cxG, cyG);\n"
+            "const refInB = planetCellInradius({ points: geomB.points, center: geomB.center });\n"
+            "let fullProjCalls = 0, inradCalls = 0;\n"
+            "const idx = planetFrameCellIndex([],\n"
+            "  t => { fullProjCalls++; return planetCellGeometry(t, camG, scaleG, cxG, cyG); },\n"
+            "  c => planetProject(c.center, camG, scaleG, cxG, cyG),\n"
+            "  (c, ctr) => { inradCalls++; return planetCellInradiusFromCache(c, ctr, camG, scaleG, cxG, cyG, radiusG); });\n"
+            "const hitA = idx.center('0,0'), hitA2 = idx.center('0,0');\n"
+            "const fastInA = planetCellInradius(hitA), fastInA2 = planetCellInradius(hitA2);\n"
+            "const hitB = idx.center('1,0');\n"
+            "const fastInB = planetCellInradius(hitB);\n"
+            # Chart mode exact check
+            "const camC = { ...camG, chart: true };\n"
+            "const geomC = planetCellGeometry(tileA, camC, scaleG, cxG, cyG);\n"
+            "const refInC = planetCellInradius({ points: geomC.points, center: geomC.center });\n"
+            "const fastInC = planetCellInradiusFromCache(cellA, geomC.center, camC, scaleG, cxG, cyG, radiusG);\n"
+            # 2. strategicUnitFill memoization
+            "let logCalls = 0;\n"
+            "const realLog = Math.log;\n"
+            "Math.log = x => { logCalls++; return realLog(x); };\n"
+            "const f1 = strategicUnitFill(1.25), c1 = logCalls;\n"
+            "const f2 = strategicUnitFill(1.25), c2 = logCalls;\n"
+            "const f3 = strategicUnitFill(2.0), c3 = logCalls;\n"
+            "Math.log = realLog;\n"
+            # 3. drawCityStrokedText sprite cache & LRU eviction
+            "let strokes = 0, drawImgs = 0, zeroed = 0;\n"
+            "globalThis.document = {\n"
+            "  createElement() {\n"
+            "    let w = 0, h = 0;\n"
+            "    return {\n"
+            "      get width() { return w; }, set width(v) { if (v === 0 && w > 0) zeroed++; w = v; },\n"
+            "      get height() { return h; }, set height(v) { h = v; },\n"
+            "      getContext() { return { measureText: t => ({ width: t.length * 7 }), setTransform(){}, strokeText(){ strokes++; }, fillText(){} }; }\n"
+            "    };\n"
+            "  }\n"
+            "};\n"
+            "const fakeCtx = { getTransform: () => ({ a: 2, b: 0 }), drawImage() { drawImgs++; } };\n"
+            "drawCityStrokedText(fakeCtx, 'Rome', 100, 50, 800, 12.2, '#fff', '#07100f', 3.5, 'alphabetic');\n"
+            "drawCityStrokedText(fakeCtx, 'Rome', 110, 52, 800, 12.8, '#fff', '#07100f', 3.5, 'alphabetic');\n"
+            "const strokesAfterZoomReuse = strokes;\n"
+            "for (let i = 0; i < 140; i++) drawCityStrokedText(fakeCtx, 'City' + i, 0, 0, 800, 12, '#fff', '#07100f', 3.5, 'alphabetic');\n"
+            # 4. drawSkySatelliteOrbitPath affine ellipse accuracy & edge-on fallback
+            "const basis = { ring: 1.85, ux: 0.8, uy: 0.6, uz: 0, wx: -0.36, wy: 0.48, wz: 0.8 };\n"
+            "const view = { ...camG, radius: 1 };\n"
+            "let xform = null, arcCalls = 0, lineTos = 0;\n"
+            "const orbitCtx = {\n"
+            "  save(){}, restore(){}, beginPath(){}, stroke(){},\n"
+            "  transform(a,b,c,d,e,f) { xform = [a,b,c,d,e,f]; },\n"
+            "  arc() { arcCalls++; }, moveTo(){}, lineTo(){ lineTos++; }\n"
+            "};\n"
+            "drawSkySatelliteOrbitPath(orbitCtx, basis, view, radiusG, cxG, cyG);\n"
+            "let maxErr = 0;\n"
+            "for (let s = 0; s <= 72; s++) {\n"
+            "  const a = s / 72 * 6.283;\n"
+            "  const ref = planetProject(skySatelliteSite(basis, a), view, radiusG, cxG, cyG);\n"
+            "  const ca = Math.cos(a), sa = Math.sin(a);\n"
+            "  const ex = xform[0]*ca + xform[2]*sa + xform[4];\n"
+            "  const ey = xform[1]*ca + xform[3]*sa + xform[5];\n"
+            "  maxErr = Math.max(maxErr, Math.hypot(ex - ref.x, ey - ref.y));\n"
+            "}\n"
+            "const chartLineBefore = lineTos;\n"
+            "drawSkySatelliteOrbitPath(orbitCtx, basis, { ...view, chart: true }, radiusG, cxG, cyG);\n"
+            "const chartFallbackLines = lineTos - chartLineBefore;\n"
+            # 5. planetWorkedTileSet caching
+            "const cities1 = [{ citizens: { worked_tiles: [[0,0],[1,0]] } }];\n"
+            "const w1 = planetWorkedTileSet(cities1), w2 = planetWorkedTileSet(cities1);\n"
+            "const w3 = planetWorkedTileSet([{ citizens: { worked_tiles: [[2,0]] } }]);\n"
+            "console.log(JSON.stringify({\n"
+            "  errA: Math.abs(fastInA - refInA), errB: Math.abs(fastInB - refInB), errC: Math.abs(fastInC - refInC),\n"
+            "  sameA: fastInA === fastInA2, fullProjCalls, inradCalls, tileMatch: hitA.tile === tileA,\n"
+            "  fillSame: f1 === f2, fillLogs: [c1, c2, c3], fillDiff: f3 < f1,\n"
+            "  strokesAfterZoomReuse, drawImgs, spriteSize: cityTextSprites.map.size, zeroed,\n"
+            "  arcCalls, maxErr, chartFallbackLines,\n"
+            "  workedSameRef: w1 === w2, workedRebuilt: w3 !== w1 && w3.has('2,0') && !w3.has('0,0')\n"
+            "}));\n"
+        )
+        self.assertLess(out["errA"], 1e-12)
+        self.assertLess(out["errB"], 1e-12)
+        self.assertLess(out["errC"], 1e-12)
+        self.assertTrue(out["sameA"])
+        self.assertEqual(out["fullProjCalls"], 0)
+        self.assertEqual(out["inradCalls"], 2)
+        self.assertTrue(out["tileMatch"])
+        self.assertTrue(out["fillSame"])
+        self.assertEqual(out["fillLogs"], [1, 1, 2])
+        self.assertTrue(out["fillDiff"])
+        self.assertEqual(out["strokesAfterZoomReuse"], 1)
+        self.assertEqual(out["drawImgs"], 142)
+        self.assertEqual(out["spriteSize"], 128)
+        self.assertGreaterEqual(out["zeroed"], 12)
+        self.assertEqual(out["arcCalls"], 1)
+        self.assertLess(out["maxErr"], 1e-9)
+        self.assertEqual(out["chartFallbackLines"], 72)
+        self.assertTrue(out["workedSameRef"])
+        self.assertTrue(out["workedRebuilt"])
+        planet_map = function("app.js", "drawPlanetMap")
+        self.assertNotIn(": gpuInk ? planetCells(camera, scale, centerX, centerY)", planet_map)
+        self.assertIn("planetCellInradiusFromCache(", planet_map)
+        self.assertIn("drawCityStrokedText(", planet_map)
+        self.assertIn("cellByKey.center", function("app.js", "planetUnitWalk"))
+        self.assertIn("cellByKey.center", function("app.js", "planetStrikeLunge"))
+        self.assertIn("cellByKey.center", function("app.js", "drawPlanetCombatEffects"))
+        self.assertIn("drawSkySatelliteOrbitPath(", function("app.js", "drawSkySatellites"))
+
 
 if __name__ == "__main__":
     unittest.main()
