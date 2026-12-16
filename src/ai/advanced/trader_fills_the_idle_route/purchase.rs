@@ -96,6 +96,12 @@ impl AdvancedAi {
         let Some((_, price, cid)) = best else {
             return false;
         };
+        if self.trader_waits_for_luxury_builder(g, pid, plan, budget) {
+            think!(self.journal(), Economy, Detail,
+                "The first Trader waits for the Builder";
+                "gold-buys-the-opening-builder: two new luxuries within reach and the Builder within six turns of income");
+            return false;
+        }
         if g.apply(
             pid,
             &Action::Buy {
@@ -115,5 +121,102 @@ impl AdvancedAi {
             capacity, g.active_routes(pid), afield, price as f64 / 100.0);
         self.explain_far_raid_trader(g, pid, cid, "buys");
         true
+    }
+
+    /// Mapuche t17 paid 80 of its 89 Gold for a Trader. Irrigation was
+    /// underway beside Tea and Spices, but no Builder arrived before t60.
+    /// Give the opening Builder a few turns to close that price gap only
+    /// when two different luxuries can then serve the growing cities.
+    fn trader_waits_for_luxury_builder(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        budget: f64,
+    ) -> bool {
+        let player = &g.players[pid];
+        if !self.gold_buys_the_opening_builder
+            || g.victory_conditions.diplomatic
+            || g.victory_conditions.religious
+            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || g.active_routes(pid) != 0
+            || player.gold_per_turn <= 0.0
+            || player.counters.get("trained:builder").copied().unwrap_or(0) > 0
+        {
+            return false;
+        }
+        let shortfall = self.opening_builder_reserve(g, pid, plan) - budget;
+        if shortfall <= 0.0 || shortfall > 6.0 * player.gold_per_turn {
+            return false;
+        }
+
+        let mut jobs = Vec::new();
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            if matches!(city.queue.first(), Some(Item::Unit { unit }) if *unit == "builder") {
+                return false;
+            }
+            for &pos in &city.owned_tiles {
+                let Some(tile) = g.map.get(pos) else { continue };
+                let Some(resource) = tile.resource else {
+                    continue;
+                };
+                if tile.owner_city == Some(cid)
+                    && tile.improvement.is_none()
+                    && g.resource_visible_to(pid, resource.as_str())
+                    && g.rules
+                        .resources
+                        .get(&resource)
+                        .is_some_and(|spec| spec.class == "luxury")
+                    && g.resource_access_count(pid, resource.as_str()) == 0
+                {
+                    jobs.push((pos, resource));
+                }
+            }
+        }
+        if !jobs.iter().any(|&(_, resource)| resource != jobs[0].1) {
+            return false;
+        }
+        let pair = |board: &Game| {
+            let mut first = None;
+            for &(pos, resource) in &jobs {
+                if first == Some(resource) {
+                    continue;
+                }
+                if board
+                    .valid_builder_improvements(pid, pos)
+                    .iter()
+                    .any(|name| {
+                        board.rules.improvements[name].resources.contains(&resource)
+                            || board.rules.resources[&resource].improvement == *name
+                    })
+                {
+                    if first.is_some() {
+                        return true;
+                    }
+                    first = Some(resource);
+                }
+            }
+            false
+        };
+        if pair(g) {
+            return true;
+        }
+        // Only count the technology actually being researched and only if
+        // it will finish in the same short window. Keep the real board intact.
+        let Some(tech) = player.research.as_deref().map(Name::new) else {
+            return false;
+        };
+        let science: f64 = g
+            .player_city_ids(pid)
+            .iter()
+            .map(|&cid| g.city_yields(cid).science)
+            .sum();
+        if g.science_left(pid, tech) > 6.0 * science {
+            return false;
+        }
+        let mut next = g.speculative_clone();
+        next.players[pid].techs.insert(tech);
+        pair(&next)
     }
 }
