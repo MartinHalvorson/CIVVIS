@@ -69,9 +69,29 @@ struct CityYieldsBoardEntry {
     yields: Yields,
 }
 
+struct CityYieldsBoardSet {
+    ways: [Option<CityYieldsBoardEntry>; 2],
+    mru: u8,
+}
+
+impl CityYieldsBoardSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+#[inline]
+fn city_yields_set_index(key: &CityYieldsBoardKey) -> usize {
+    ((key.cid as usize).wrapping_mul(0x9E37_79B9)
+        ^ (key.tiles_state_id as usize)
+        ^ (key.city_sig as usize))
+        & 31
+}
+
 thread_local! {
-    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<[Option<CityYieldsBoardEntry>; 64]> =
-        const { std::cell::RefCell::new([const { None }; 64]) };
+    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<[CityYieldsBoardSet; 32]> =
+        const { std::cell::RefCell::new([CityYieldsBoardSet::EMPTY; 32]) };
 }
 
 #[inline]
@@ -112,11 +132,49 @@ struct PolicyDeckYieldEntry {
     effects: PolicyCityYieldEffects,
 }
 
+struct BuilderCandsTlsSet {
+    ways: [Option<BuilderCandsTlsEntry>; 2],
+    mru: u8,
+}
+
+impl BuilderCandsTlsSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+struct PolicyDeckYieldSet {
+    ways: [Option<PolicyDeckYieldEntry>; 2],
+    mru: u8,
+}
+
+impl PolicyDeckYieldSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+#[inline]
+fn builder_cands_set_index(key: &BuilderCandsTlsKey) -> usize {
+    ((key.civ_sig ^ key.cs_sig ^ (key.tech_bits as u64) ^ (key.civic_bits as u64)) as usize) & 7
+}
+
+#[inline]
+fn policy_deck_set_index(key: &PolicyDeckYieldKey) -> usize {
+    ((key.len as usize).wrapping_mul(31)
+        ^ (key.cards[0] as usize)
+        ^ (key.cards[1] as usize).wrapping_mul(17)
+        ^ (key.cards[2] as usize).wrapping_mul(37))
+        & 7
+}
+
 thread_local! {
-    static BUILDER_CANDS_TLS: std::cell::RefCell<[Option<BuilderCandsTlsEntry>; 16]> =
-        const { std::cell::RefCell::new([const { None }; 16]) };
-    static POLICY_DECK_YIELD_TLS: std::cell::RefCell<[Option<PolicyDeckYieldEntry>; 16]> =
-        const { std::cell::RefCell::new([const { None }; 16]) };
+    static BUILDER_CANDS_TLS: std::cell::RefCell<[BuilderCandsTlsSet; 8]> =
+        const { std::cell::RefCell::new([BuilderCandsTlsSet::EMPTY; 8]) };
+    static POLICY_DECK_YIELD_TLS: std::cell::RefCell<[PolicyDeckYieldSet; 8]> =
+        const { std::cell::RefCell::new([PolicyDeckYieldSet::EMPTY; 8]) };
 }
 
 #[inline]
@@ -164,19 +222,20 @@ fn cached_policy_city_yield_effects(
             len: policies.len() as u8,
             cards,
         };
+        let set_idx = policy_deck_set_index(&key);
         return POLICY_DECK_YIELD_TLS.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|slot| {
-                slot.as_ref().is_some_and(|e| {
-                    e.key == key
+            let mut sets = cell.borrow_mut();
+            let set = &mut sets[set_idx];
+            for (w, slot) in set.ways.iter().enumerate() {
+                if let Some(e) = slot {
+                    if e.key == key
                         && e.rules_weak.strong_count() > 0
                         && std::ptr::eq(e.rules_weak.as_ptr(), std::sync::Arc::as_ptr(rules))
-                })
-            }) {
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
+                    {
+                        set.mru = w as u8;
+                        return e.effects;
+                    }
                 }
-                return slots[0].as_ref().unwrap().effects;
             }
             let mut sum = PolicyCityYieldEffects::default();
             for &card in policies {
@@ -184,12 +243,13 @@ fn cached_policy_city_yield_effects(
                     sum.add_assign(entry);
                 }
             }
-            slots.rotate_right(1);
-            slots[0] = Some(PolicyDeckYieldEntry {
+            let victim = usize::from(set.mru ^ 1);
+            set.ways[victim] = Some(PolicyDeckYieldEntry {
                 key,
                 rules_weak: std::sync::Arc::downgrade(rules),
                 effects: sum,
             });
+            set.mru = victim as u8;
             sum
         });
     }
@@ -5552,20 +5612,19 @@ impl Game {
             None
         };
         if let Some(key) = board_key {
+            let set_idx = city_yields_set_index(&key);
             let hit = CITY_YIELDS_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|e| e.key == key && e.rules_weak.strong_count() > 0)
-                }) {
-                    let val = slots[pos].as_ref().unwrap().yields;
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(e) = slot {
+                        if e.key == key && e.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some(e.yields);
+                        }
                     }
-                    Some(val)
-                } else {
-                    None
                 }
+                None
             });
             if let Some(cached) = hit {
                 if city_yields_cache_audit_enabled() {
@@ -5608,15 +5667,18 @@ impl Game {
         }
         let yields = self.city_yields_inner(cid, None, false);
         if let Some(key) = board_key {
+            let set_idx = city_yields_set_index(&key);
             let rules_weak = std::sync::Arc::downgrade(&self.rules);
             CITY_YIELDS_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                slots.rotate_right(1);
-                slots[0] = Some(CityYieldsBoardEntry {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(CityYieldsBoardEntry {
                     key,
                     rules_weak,
                     yields,
                 });
+                set.mru = victim as u8;
             });
         }
         yields
@@ -8095,20 +8157,19 @@ impl Game {
         };
         let tls_key = self.builder_cands_tls_key(pid, water, unlock_bits);
         if let Some(key) = tls_key {
+            let set_idx = builder_cands_set_index(&key);
             let hit = BUILDER_CANDS_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|e| e.key == key && e.rules_weak.strong_count() > 0)
-                }) {
-                    let arc = std::sync::Arc::clone(&slots[pos].as_ref().unwrap().cands);
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(e) = slot {
+                        if e.key == key && e.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some(std::sync::Arc::clone(&e.cands));
+                        }
                     }
-                    Some(arc)
-                } else {
-                    None
                 }
+                None
             });
             if let Some(cached) = hit {
                 if builder_cands_audit_enabled() {
@@ -8143,15 +8204,18 @@ impl Game {
         });
         let built = std::sync::Arc::new(list);
         if let Some(key) = tls_key {
+            let set_idx = builder_cands_set_index(&key);
             let rules_weak = std::sync::Arc::downgrade(&self.rules);
             BUILDER_CANDS_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                slots.rotate_right(1);
-                slots[0] = Some(BuilderCandsTlsEntry {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(BuilderCandsTlsEntry {
                     key,
                     rules_weak,
                     cands: std::sync::Arc::clone(&built),
                 });
+                set.mru = victim as u8;
             });
         }
         if has_memo {

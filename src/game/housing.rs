@@ -246,9 +246,29 @@ struct CityHousingBoardSlot {
     sources: HousingSources,
 }
 
+struct CityHousingBoardSet {
+    ways: [Option<CityHousingBoardSlot>; 2],
+    mru: u8,
+}
+
+impl CityHousingBoardSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+#[inline]
+fn housing_board_set_index(key: &CityHousingBoardKey) -> usize {
+    ((key.city_id as usize).wrapping_mul(0x9E37_79B9)
+        ^ (key.tiles_state_id as usize)
+        ^ (key.city_sig as usize))
+        & 31
+}
+
 thread_local! {
-    static CITY_HOUSING_BOARD_CACHE: RefCell<[Option<CityHousingBoardSlot>; 64]> =
-        const { RefCell::new([const { None }; 64]) };
+    static CITY_HOUSING_BOARD_CACHE: RefCell<[CityHousingBoardSet; 32]> =
+        const { RefCell::new([CityHousingBoardSet::EMPTY; 32]) };
 }
 
 struct HousingNames {
@@ -531,16 +551,19 @@ impl Game {
             None
         };
         if let Some(key) = board_key {
+            let set_idx = housing_board_set_index(&key);
             let hit = CITY_HOUSING_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let pos = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|s| s.key == key && s.rules_weak.strong_count() > 0)
-                })?;
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(s) = slot {
+                        if s.key == key && s.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some(s.sources);
+                        }
+                    }
                 }
-                slots[0].as_ref().map(|s| s.sources)
+                None
             });
             if let Some(cached) = hit {
                 if housing_cache_audit_enabled() {
@@ -560,14 +583,17 @@ impl Game {
         }
         let sources = self.city_housing_sources_uncached(city);
         if let Some(key) = board_key {
+            let set_idx = housing_board_set_index(&key);
             CITY_HOUSING_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                slots.rotate_right(1);
-                slots[0] = Some(CityHousingBoardSlot {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(CityHousingBoardSlot {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
                     sources,
                 });
+                set.mru = victim as u8;
             });
         }
         if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
