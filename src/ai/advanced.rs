@@ -29089,22 +29089,27 @@ impl AdvancedAi {
             | Action::DistrictStrike { target, .. } => *target,
             _ => return f64::NEG_INFINITY,
         };
-        let defenders: Vec<(u32, i32, f64, f64, bool, bool)> = g
+        let defenders: Vec<(u32, i32, f64, f64, bool, bool, bool)> = g
             .unit_ids_at(target)
             .iter()
             .filter_map(|unit| {
                 let defender = &g.units[unit];
                 let spec = &g.rules.units[defender.kind];
+                let threat_strength = g
+                    .unit_strength(defender, true)
+                    .max(spec.ranged_attack_strength())
+                    .max(spec.bombard_strength);
                 (defender.owner != pid
                     && g.is_at_war(pid, defender.owner)
                     && spec.class == "military")
                     .then_some((
                         *unit,
                         defender.hp,
-                        g.unit_strength(defender, true),
+                        threat_strength,
                         spec.cost,
                         spec.siege,
                         !spec.has_ranged_attack(),
+                        spec.has_ranged_attack() && !spec.siege,
                     ))
             })
             .collect();
@@ -29114,32 +29119,38 @@ impl AdvancedAi {
         }
         defenders
             .into_iter()
-            .map(
-                |(unit, hp, strength, cost, siege, captures)| match after.units.get(&unit) {
+            .map(|(unit, hp, strength, cost, siege, captures, ranged)| {
+                match after.units.get(&unit) {
                     None => {
                         180.0
                             + cost * 0.45
                             + strength * 2.0
                             + if siege { 70.0 } else { 0.0 }
                             + if captures { 30.0 } else { 0.0 }
+                            + if ranged { 30.0 } else { 0.0 }
                             // `siege-at-the-walls-dies-first`: zero with the
                             // gene off. See its module.
                             + self.wall_threat_premium(g, pid, unit, 0.0, true)
                     }
                     Some(defender) => {
-                        (hp - defender.hp).max(0) as f64 * (1.0 + strength / 100.0)
+                        let dealt = (hp - defender.hp).max(0);
+                        // City/Encampment strikes fire before unit movement and
+                        // battle planning; reward softening a hostile into
+                        // one-shot finish range for the follow-up volley.
+                        let finish_setup = if dealt > 0 && defender.hp <= 40 {
+                            f64::from(40 - defender.hp)
+                        } else {
+                            0.0
+                        };
+                        dealt as f64 * (1.0 + strength / 100.0)
+                            + finish_setup
                             + if siege { 25.0 } else { 0.0 }
                             + if captures { 8.0 } else { 0.0 }
-                            + self.wall_threat_premium(
-                                g,
-                                pid,
-                                unit,
-                                f64::from((hp - defender.hp).max(0)),
-                                false,
-                            )
+                            + if ranged { 8.0 } else { 0.0 }
+                            + self.wall_threat_premium(g, pid, unit, f64::from(dealt), false)
                     }
-                },
-            )
+                }
+            })
             .sum()
     }
 

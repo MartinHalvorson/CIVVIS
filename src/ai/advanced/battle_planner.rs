@@ -4257,6 +4257,13 @@ impl AdvancedAi {
             if doomed.contains(&uid) && !(wounded || exposed) {
                 let advanced = self.advance_vetoed_siege_unit(g, pid, uid, field);
                 let escaped = !advanced && self.escape_vetoed_recon(g, pid, uid, field);
+                let pillaged = !advanced
+                    && !escaped
+                    && here <= NO_DANGER
+                    && g.units
+                        .get(&uid)
+                        .is_some_and(|current| g.can_unit_pillage(pid, current))
+                    && g.apply(pid, &Action::Pillage { unit: uid }).is_ok();
                 self.base.fortify_or_stop(g, pid, uid);
                 self.claim_recovery_formation(g, uid);
                 if let Some(now) = g.units.get(&uid) {
@@ -4268,6 +4275,11 @@ impl AdvancedAi {
                         think!(self.journal(), Military, Decision,
                             "Battle plan: the {} escapes from {:?} to {:?}", now.kind, unit.pos, now.pos;
                             "every attack was vetoed; this recon move has no predicted reply damage, and the unit's turn ends here");
+                    } else if pillaged {
+                        think!(self.journal(), Military, Decision,
+                            "Battle plan: the {} at {:?} pillages while holding", now.kind, now.pos;
+                            "{} hp, no predicted incoming damage; every attack was vetoed, so it raids the tile before fortifying",
+                            now.hp);
                     } else {
                         think!(self.journal(), Military, Decision,
                         "Battle plan: the {} at {:?} holds rather than strike", now.kind, now.pos;
@@ -4385,6 +4397,41 @@ impl AdvancedAi {
                             now.hp, home.here_rate, home.city, home.home_rate, home.walk_turns);
                     }
                     continue;
+                }
+            }
+            if !moved && safe.is_empty() && heals && unit.hp < RETURN_HP {
+                let heal_amount = g
+                    .pillageable_at(pid, unit.pos)
+                    .then(|| {
+                        g.map
+                            .get(unit.pos)
+                            .and_then(|tile| tile.improvement.as_ref())
+                            .and_then(|improvement| g.rules.improvements.get(improvement))
+                            .filter(|improvement| {
+                                improvement.plunder_type.as_deref() == Some("heal")
+                                    && improvement.plunder_amount > 0.0
+                            })
+                            .map(|improvement| improvement.plunder_amount.round() as i32)
+                    })
+                    .flatten();
+                if let Some(amount) = heal_amount {
+                    let healed_hp = (unit.hp + amount).min(100);
+                    if here <= f64::from(healed_hp - margin).max(0.0)
+                        && g.apply(pid, &Action::Pillage { unit: uid }).is_ok()
+                    {
+                        self.base.fortify_or_stop(g, pid, uid);
+                        self.claim_recovery_formation(g, uid);
+                        if g.units.get(&uid).is_some_and(|now| now.hp < RETURN_HP) {
+                            self.battle_planner_recovering.insert(uid);
+                        }
+                        if let Some(now) = g.units.get(&uid) {
+                            think!(self.journal(), Military, Decision,
+                                "Battle plan: the {} at {:?} pillages under fire to survive", now.kind, now.pos;
+                                "no safe escape tile in reach; {} hp becomes {} hp against {here:.0} predicted incoming damage",
+                                unit.hp, now.hp);
+                        }
+                        continue;
+                    }
                 }
             }
             if !moved {

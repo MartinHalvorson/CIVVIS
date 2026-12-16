@@ -292,3 +292,57 @@ fn a_non_healing_arena_does_not_assign_a_recovery_pillage() {
     assert!(!game.map.tiles[&position].pillaged);
     assert_eq!(game.units[&unit_id].hp, 40);
 }
+
+#[test]
+fn trapped_wounded_unit_pillages_farm_under_fire_to_survive() {
+    let (mut game, unit_id, position) = recovery_pillage_board();
+    for nbr in game.nbrs(position) {
+        if let Some(tile) = game.map.tiles.get_mut(&nbr) {
+            tile.terrain = crate::name!("ocean");
+        }
+    }
+    game.spawn_test_unit("archer", 1, (10, 8));
+    let mut controller = AdvancedAi::new();
+    controller.enable_battle_planner_2();
+    let mut field = DangerField::new(&game, 0);
+    let danger = field.rotation_danger(position, unit_id);
+    assert!(danger > NO_DANGER, "unit must be under hostile fire");
+    assert!(
+        game.reachable(unit_id).is_empty(),
+        "no escape tile in reach"
+    );
+    controller.rotate_wounded(&mut game, 0, &mut field, &BTreeSet::new(), &BTreeSet::new());
+    assert!(
+        game.map.tiles[&position].pillaged,
+        "trapped wounded unit should pillage the Farm to survive"
+    );
+    assert_eq!(game.units[&unit_id].hp, 90);
+    assert!(controller.battle_planner_claims(unit_id));
+    assert!(
+        !controller.battle_planner_recovering.contains(&unit_id),
+        "healed to 90 HP >= RETURN_HP so ready to fight next turn"
+    );
+}
+
+#[test]
+fn safe_doomed_hold_pillages_enemy_improvement_before_fortifying() {
+    let (mut game, unit_id, position) = recovery_pillage_board();
+    game.units.get_mut(&unit_id).unwrap().hp = 100;
+    game.map.tiles.get_mut(&position).unwrap().improvement = Some(crate::name!("mine"));
+    let mut controller = AdvancedAi::new();
+    controller.enable_battle_planner_2();
+    let mut field = DangerField::new(&game, 0);
+    assert!(field.rotation_danger(position, unit_id) <= NO_DANGER);
+    controller.rotate_wounded(
+        &mut game,
+        0,
+        &mut field,
+        &BTreeSet::new(),
+        &BTreeSet::from([unit_id]),
+    );
+    assert!(
+        game.map.tiles[&position].pillaged,
+        "safe doomed hold should pillage enemy improvement before fortifying"
+    );
+    assert!(controller.battle_planner_claims(unit_id));
+}
