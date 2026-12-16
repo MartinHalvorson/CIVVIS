@@ -256,6 +256,114 @@ fn settling_board_cache_audit() -> bool {
     })
 }
 
+struct SettlingRuleTables {
+    rules_ptr: usize,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    terrain_passable_known: Vec<bool>,
+    feature_impassable: Vec<bool>,
+}
+
+impl SettlingRuleTables {
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let mut max_t = 0usize;
+        for (&name, _) in &rules.terrains {
+            max_t = max_t.max(name.id() as usize);
+        }
+        let mut terrain_passable_known = vec![false; max_t + 1];
+        for (&name, spec) in &rules.terrains {
+            terrain_passable_known[name.id() as usize] = spec.passable && !spec.unknown;
+        }
+        let mut max_f = 0usize;
+        for (&name, _) in &rules.features {
+            max_f = max_f.max(name.id() as usize);
+        }
+        let mut feature_impassable = vec![false; max_f + 1];
+        for (&name, spec) in &rules.features {
+            feature_impassable[name.id() as usize] = spec.impassable;
+        }
+        Self {
+            rules_ptr: Arc::as_ptr(rules) as usize,
+            rules_weak: Arc::downgrade(rules),
+            terrain_passable_known,
+            feature_impassable,
+        }
+    }
+
+    #[inline]
+    fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
+        let ptr = Arc::as_ptr(rules) as usize;
+        SETTLING_RULE_TABLES.with(|cell| {
+            {
+                let slots = cell.borrow();
+                if let Some(tbl) = slots[0].as_ref() {
+                    if tbl.rules_ptr == ptr && tbl.rules_weak.strong_count() > 0 {
+                        return f(tbl);
+                    }
+                }
+            }
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|t| t.rules_ptr == ptr && t.rules_weak.strong_count() > 0)
+            }) {
+                if pos != 0 {
+                    slots.swap(0, pos);
+                }
+                return f(slots[0].as_ref().expect("settling rule tables hit"));
+            }
+            let built = Self::build(rules);
+            slots.rotate_right(1);
+            slots[0] = Some(built);
+            f(slots[0].as_ref().expect("settling rule tables initialized"))
+        })
+    }
+
+    #[inline]
+    fn tile_sigs(&self, tile: &crate::world::Tile) -> (u64, u64) {
+        let tid_u = tile.terrain.id() as usize;
+        let fid = tile.feature.map_or(0xFFFFu64, |f| u64::from(f.id()));
+        let re = tile.river_edges;
+        let rbits = u64::from(re[0])
+            | (u64::from(re[1]) << 1)
+            | (u64::from(re[2]) << 2)
+            | (u64::from(re[3]) << 3)
+            | (u64::from(re[4]) << 4)
+            | (u64::from(re[5]) << 5);
+        let flags = u64::from(tile.hills)
+            | (u64::from(tile.assumed_traversable) << 1)
+            | (u64::from(tile.assumed_navigable) << 2)
+            | (rbits << 3);
+        let geo = (tid_u as u64) | (fid << 20) | (flags << 40);
+
+        let passable_surface = self
+            .terrain_passable_known
+            .get(tid_u)
+            .copied()
+            .unwrap_or(false)
+            && tile.feature.is_none_or(|f| {
+                !self
+                    .feature_impassable
+                    .get(f.id() as usize)
+                    .copied()
+                    .unwrap_or(false)
+            });
+        let did = tile.district.map_or(0xFFFFu64, |d| u64::from(d.id()));
+        let wid = tile.wonder.map_or(0xFFFFu64, |w| u64::from(w.id()));
+        let (imp_id, pil) = if !passable_surface {
+            (
+                tile.improvement.map_or(0xFFFFu64, |i| u64::from(i.id())),
+                u64::from(tile.pillaged),
+            )
+        } else if tile.district.is_some() {
+            (0xFFFFu64, u64::from(tile.pillaged))
+        } else {
+            (0xFFFFu64, 0)
+        };
+        let walk = did | (wid << 16) | (imp_id << 32) | (pil << 48);
+        (geo, walk)
+    }
+}
+
 /// Compact per-tile signatures covering every `Tile` field read by
 /// `BoardSettlingCache`:
 /// - `geo`: terrain, hills, feature, river edges, and unknown-tile assumptions
@@ -266,12 +374,13 @@ fn settling_board_cache_audit() -> bool {
 fn tile_settling_sigs(tile: &crate::world::Tile, rules: &crate::rules::Rules) -> (u64, u64) {
     let tid = u64::from(tile.terrain.id());
     let fid = tile.feature.map_or(0xFFFFu64, |f| u64::from(f.id()));
-    let mut rbits = 0u64;
-    for (i, &edge) in tile.river_edges.iter().enumerate() {
-        if edge {
-            rbits |= 1u64 << i;
-        }
-    }
+    let re = tile.river_edges;
+    let rbits = u64::from(re[0])
+        | (u64::from(re[1]) << 1)
+        | (u64::from(re[2]) << 2)
+        | (u64::from(re[3]) << 3)
+        | (u64::from(re[4]) << 4)
+        | (u64::from(re[5]) << 5);
     let flags = u64::from(tile.hills)
         | (u64::from(tile.assumed_traversable) << 1)
         | (u64::from(tile.assumed_navigable) << 2)
@@ -348,13 +457,10 @@ impl BoardSettlingCache {
     }
 
     fn build_tile_sigs(g: &Game) -> Vec<(u64, u64)> {
-        g.map
-            .tiles
-            .values()
-            .as_slice()
-            .iter()
-            .map(|t| tile_settling_sigs(t, &g.rules))
-            .collect()
+        let tiles = g.map.tiles.values().as_slice();
+        SettlingRuleTables::with_rules(&g.rules, |rtbl| {
+            tiles.iter().map(|t| rtbl.tile_sigs(t)).collect()
+        })
     }
 
     fn try_reconcile_delta(&mut self, g: &Game) -> bool {
@@ -365,26 +471,32 @@ impl BoardSettlingCache {
         let Some(writes) = g.map.tiles.single_writes_since_state(self.state_id) else {
             return false;
         };
-        if writes.len() > 64 {
+        if writes.len() > 256 {
             return false;
         }
         let tiles = g.map.tiles.values().as_slice();
         let mut geo_changed = false;
         let mut walk_changed = false;
-        for &(_, _, pos_opt) in writes {
-            let Some(idx) = pos_opt.and_then(|p| g.map.tiles.index_of(p)) else {
-                return false;
-            };
-            let (new_geo, new_walk) = tile_settling_sigs(&tiles[idx], &g.rules);
-            let (old_geo, old_walk) = self.tile_sigs[idx];
-            if new_geo != old_geo {
-                geo_changed = true;
-                walk_changed = true;
-                self.tile_sigs[idx] = (new_geo, new_walk);
-            } else if new_walk != old_walk {
-                walk_changed = true;
-                self.tile_sigs[idx] = (new_geo, new_walk);
+        let ok = SettlingRuleTables::with_rules(&g.rules, |rtbl| {
+            for &(_, _, pos_opt) in writes {
+                let Some(idx) = pos_opt.and_then(|p| g.map.tiles.index_of(p)) else {
+                    return false;
+                };
+                let (new_geo, new_walk) = rtbl.tile_sigs(&tiles[idx]);
+                let (old_geo, old_walk) = self.tile_sigs[idx];
+                if new_geo != old_geo {
+                    geo_changed = true;
+                    walk_changed = true;
+                    self.tile_sigs[idx] = (new_geo, new_walk);
+                } else if new_walk != old_walk {
+                    walk_changed = true;
+                    self.tile_sigs[idx] = (new_geo, new_walk);
+                }
             }
+            true
+        });
+        if !ok {
+            return false;
         }
         self.grid = g.map.tiles.weak_token();
         self.state_id = cur_state_id;
@@ -401,6 +513,8 @@ impl BoardSettlingCache {
     }
 
     fn reset(&mut self, g: &Game) {
+        let keep_shape = self.same_rules_and_shape(g);
+        let tiles = g.map.tiles.values().as_slice();
         self.rules_ptr = Arc::as_ptr(&g.rules) as usize;
         self.rules_weak = Arc::downgrade(&g.rules);
         self.grid = g.map.tiles.weak_token();
@@ -409,13 +523,45 @@ impl BoardSettlingCache {
         self.height = g.map.height;
         self.topology = g.map.topology;
         self.has_sphere = g.map.sphere().is_some();
-        self.tile_sigs = Self::build_tile_sigs(g);
-        self.tile_coords = None;
-        self.settleable_base = None;
-        self.wonder_proximity = None;
-        self.river_neighbor_mask = None;
-        self.walk_step_tables.clear();
-        self.walk_floods.clear();
+        if keep_shape {
+            let mut geo_changed = false;
+            let mut walk_changed = false;
+            SettlingRuleTables::with_rules(&g.rules, |rtbl| {
+                for (slot, tile) in self.tile_sigs.iter_mut().zip(tiles.iter()) {
+                    let (new_geo, new_walk) = rtbl.tile_sigs(tile);
+                    if new_geo != slot.0 {
+                        geo_changed = true;
+                        walk_changed = true;
+                        *slot = (new_geo, new_walk);
+                    } else if new_walk != slot.1 {
+                        walk_changed = true;
+                        *slot = (new_geo, new_walk);
+                    }
+                }
+            });
+            if geo_changed {
+                self.settleable_base = None;
+                self.wonder_proximity = None;
+                self.river_neighbor_mask = None;
+            }
+            if walk_changed {
+                self.walk_step_tables.clear();
+                self.walk_floods.clear();
+            }
+        } else {
+            self.tile_sigs.clear();
+            self.tile_sigs.reserve(tiles.len());
+            SettlingRuleTables::with_rules(&g.rules, |rtbl| {
+                self.tile_sigs
+                    .extend(tiles.iter().map(|t| rtbl.tile_sigs(t)));
+            });
+            self.tile_coords = None;
+            self.settleable_base = None;
+            self.wonder_proximity = None;
+            self.river_neighbor_mask = None;
+            self.walk_step_tables.clear();
+            self.walk_floods.clear();
+        }
     }
 
     fn new(g: &Game) -> Self {
@@ -496,6 +642,8 @@ impl BoardSettlingCache {
 }
 
 thread_local! {
+    static SETTLING_RULE_TABLES: std::cell::RefCell<[Option<SettlingRuleTables>; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
     static WALK_MOVE_TABLE: std::cell::RefCell<[Option<WalkMoveTable>; 4]> =
         const { std::cell::RefCell::new([None, None, None, None]) };
     static BOARD_SETTLING_CACHE: std::cell::RefCell<Vec<BoardSettlingCache>> =

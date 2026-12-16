@@ -458,6 +458,49 @@ impl AdvancedAi {
         }
     }
 
+    /// On turn 111 in 054425Z, Sydney trained a third Settler after
+    /// 23 turns without a new city. All three were still walking at victory.
+    /// One long trip alone should not close a productive frontier. Wait
+    /// for the empire clock, and leave the frontier open if even one
+    /// Settler has cleared the first ring or is near a known site.
+    fn holdable_land_waits_for_walkers(
+        &self,
+        g: &Game,
+        pid: usize,
+        walkers: usize,
+        cities: usize,
+    ) -> bool {
+        use super::settler_brake_counts_the_wanderer::WANDERER_TURNS;
+        walkers >= 2
+            && self.wanderer_brake_on()
+            && cities >= BasicAi::SETTLER_BACKLOG_MIN_CITIES
+            && self.settlers_out_since.is_some_and(|(since, counted)| {
+                counted == cities && g.turn.saturating_sub(since) >= WANDERER_TURNS
+            })
+            // The claim can also restore paid production. Knossos had
+            // already invested 92 when its queue was reconsidered.
+            && !g.player_city_ids(pid).into_iter().any(|cid| {
+                g.item_invested_production(cid, &Self::early_settler_item()) > 0.0
+            })
+            && !g.player_unit_ids(pid).into_iter().any(|uid| {
+                let unit = &g.units[&uid];
+                if unit.kind != "settler" {
+                    return false;
+                }
+                if !g.cities.values().any(|city| {
+                    city.owner == pid && g.wdist(unit.pos, city.pos) <= 1
+                }) {
+                    return true;
+                }
+                let near = g
+                    .wdisk(unit.pos, 2)
+                    .into_iter()
+                    .filter(|p| g.players[pid].explored.contains(p))
+                    .collect();
+                !self.settler_legal_among(g, pid, uid, near).is_empty()
+            })
+    }
+
     /// See the module: queue one Settler for holdable land in the
     /// unthreatened city that trains it soonest. Exact no-op with the gene
     /// off.
@@ -482,7 +525,8 @@ impl AdvancedAi {
             Some(width) => in_flight >= width || n_cities + in_flight >= target,
             None => queued > 0 || walkers > 1 || n_cities + walkers >= target,
         };
-        if n_cities == 0 || full {
+        if n_cities == 0 || full || self.holdable_land_waits_for_walkers(g, pid, walkers, n_cities)
+        {
             // `holdable-land-outwaits-the-queue`: a Settler in flight or
             // the target met ends the wait.
             self.note_holdable_land_queue_wait(g, false);
@@ -789,3 +833,6 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod wanderer_tests;
