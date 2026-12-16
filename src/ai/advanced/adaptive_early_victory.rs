@@ -3,9 +3,9 @@
 //! Early Diplomatic points and a Prophet are both scarce. A strategy chosen
 //! only after points or conversions appear misses the decisions that earn
 //! them. Use the ordinary targeted player for the chosen race so its research,
-//! city queues and spending all follow the same plan. When a duel must end
-//! by capital capture or a count of points, open for Score and let the
-//! existing duel planner take a winning offensive when it has the lead.
+//! city queues and spending all follow the same plan. When the only other
+//! way to win before the tally is to take every capital, or there is none,
+//! open for Score. The duel planner can still take a winning offensive.
 //! With only one or two rivals, start the Prophet race when we can switch
 //! out of it. We need at most two foreign majorities to win, even in a
 //! lobby that also allows Diplomacy.
@@ -51,12 +51,10 @@ impl AdvancedAi {
             majors += 1;
         }
         let rules = &g.victory_conditions;
-        // In 20261214T203212Z and 20261215T072031Z there was no enabled
-        // assignment. Both games lasted to the score count. Give the
-        // cities an expansion plan while there is time for it to pay off.
-        let target = if majors == 2
+        // A points economy needs time to grow. More capitals to capture
+        // make that plan at least as relevant as it is in a duel.
+        let target = if majors >= 2
             && rules.score
-            && rules.domination
             && !(rules.religious || rules.diplomatic || rules.science || rules.culture)
         {
             VictoryTarget::Score
