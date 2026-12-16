@@ -232,7 +232,10 @@ Off, the stock enemy plays exactly as before.
   the raw rate at which a major's land fighter struck a city of ours in its
   open-ground reach, over the 178 live 6-player Deity games of 12-08..15
   (melee 18.9% without moving and 7.1% after a move; ranged and siege 31.5%
-  and 6.1%).
+  and 6.1%). The strikes come together: `LIVE_ASSAULT` is the share of a
+  major's turns with `n` units in reach that struck one at all (5.9% for one
+  unit to 56.9% for six or more), and `LIVE_ASSAULT_STRIKE` the rates within
+  such a turn (melee 22.1% and 42.1%, ranged and siege 24.4% and 62.1%).
 - The fit is Deity and these two days' lanes (Gran Colombia domination,
   culture and religion seats); 47% of in-reach rows are barbarian.
 - Whether the solver plays better live with it. The bench below is against
@@ -337,9 +340,11 @@ nor move it that turn; the harness plays the host's turn for it:
   had a tile to close to (one already beside us cannot, and the fit's rate
   counts those too); else it steps away at the live majors' rate (24% at
   25 hp or less, 13% above); else it holds. There is no other retreat.
-- **The siege (2026-12-16):** a governed unit with a measured seat's city in
-  reach strikes it first at `LIVE_CITY_STRIKE`; a melee blow on a city at no
-  hit points takes it.
+- **The siege (2026-12-16):** a measured seat's cities count as its plots;
+  a chair-turn with governed units in reach of one is an assault at
+  `LIVE_ASSAULT`, in which the units in reach strike it at
+  `LIVE_ASSAULT_STRIKE` (at least one); a melee blow on a city at no hit
+  points takes it.
 - **Not made host-like:** what the chairs build and how many soldiers they
   field, when they declare war, their units more than 8 tiles from the
   measured seat, their other strikes on cities and districts (allowed, from

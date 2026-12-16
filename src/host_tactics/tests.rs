@@ -256,6 +256,11 @@ fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
         let mut share = ReachShare::default();
         govern(&mut world, 1, &host, &mut counts, &mut share);
         assert_eq!(counts.units, 1);
+        assert_eq!(counts.assault_chances, 1);
+        assert_eq!(
+            counts.city_strikes_drawn, counts.assaults,
+            "alone, it is the assault"
+        );
         assert_eq!(
             counts.city_strikes_landed + counts.city_strikes_failed,
             counts.city_strikes_drawn
@@ -269,12 +274,52 @@ fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
             drawn += 1;
         }
     }
-    // Melee, beside the city without moving: the live 18.9%.
-    let expected = LIVE_CITY_STRIKE[0][1] * 400.0;
+    // One unit in reach: the live host's assault rate for one, 5.9%.
+    let expected = LIVE_ASSAULT[0] * 400.0;
     assert!(
-        (drawn as f64 - expected).abs() < 25.0,
+        (drawn as f64 - expected).abs() < 12.0,
         "{drawn} of 400 against {expected}"
     );
+}
+
+#[test]
+fn four_units_beside_a_city_of_ours_strike_it_together() {
+    let mut g = field();
+    let city = at(9, 6);
+    g.found_city_for(0, city, None);
+    g.spawn_unit("warrior", 0, city);
+    for pos in hex::neighbors(city).into_iter().take(4) {
+        g.spawn_unit("warrior", 1, pos);
+    }
+    let (mut assaults, mut strikes) = (0, 0);
+    for seed in 0..400u64 {
+        let mut world = g.clone();
+        let host = HostTactics {
+            seed,
+            victims: vec![0],
+            gate: true,
+        };
+        let mut counts = GateCounts::default();
+        let mut share = ReachShare::default();
+        govern(&mut world, 1, &host, &mut counts, &mut share);
+        assert_eq!(counts.assault_chances, 1, "one chance a chair-turn");
+        if counts.assaults == 0 {
+            assert_eq!(counts.city_strikes_drawn, 0, "no assault, no city strike");
+        } else {
+            assert!(counts.city_strikes_drawn >= 1, "an assault strikes");
+        }
+        assaults += counts.assaults;
+        strikes += counts.city_strikes_drawn;
+    }
+    // Four in reach: the live 36.6% of turns, and the blows come together
+    // (four still melee at 42.1%: 1.79 an assault; one at a time would be 1).
+    let expected = LIVE_ASSAULT[3] * 400.0;
+    assert!(
+        (assaults as f64 - expected).abs() < 30.0,
+        "{assaults} of 400 against {expected}"
+    );
+    let together = strikes as f64 / assaults as f64;
+    assert!(together > 1.4, "{together} strikes an assault");
 }
 
 #[test]
@@ -298,6 +343,36 @@ fn a_melee_blow_on_a_city_at_no_hit_points_takes_it() {
         counts.cities_taken == 1 && world.cities[&cid].owner == 1
     });
     assert!(taken, "some draw strikes, and the blow takes the city");
+}
+
+#[test]
+fn the_live_assault_rates_are_the_census() {
+    let turns = [
+        (60.0, 1025.0),
+        (135.0, 724.0),
+        (151.0, 538.0),
+        (145.0, 396.0),
+        (121.0, 241.0),
+        (228.0, 401.0),
+    ];
+    for (rate, (hits, rows)) in LIVE_ASSAULT.iter().zip(turns) {
+        assert!(
+            (rate - hits / rows).abs() < 0.0005,
+            "{rate} against {hits}/{rows}"
+        );
+    }
+    let census = [
+        [(359.0, 1622.0), (548.0, 1303.0)],
+        [(38.0, 156.0), (434.0, 699.0)],
+    ];
+    for (row, counts) in LIVE_ASSAULT_STRIKE.iter().zip(census) {
+        for (rate, (hits, rows)) in row.iter().zip(counts) {
+            assert!(
+                (rate - hits / rows).abs() < 0.0005,
+                "{rate} against {hits}/{rows}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -359,8 +434,10 @@ fn a_merged_census_sums_every_gate_counter() {
         city_strikes_landed: 9,
         city_strikes_failed: 10,
         cities_taken: 11,
-        refusals: 12,
-        valves: 13,
+        assault_chances: 12,
+        assaults: 13,
+        refusals: 14,
+        valves: 15,
     };
     let game = TacticsCensus {
         gate: one,
@@ -383,8 +460,10 @@ fn a_merged_census_sums_every_gate_counter() {
             city_strikes_landed: 18,
             city_strikes_failed: 20,
             cities_taken: 22,
-            refusals: 24,
-            valves: 26,
+            assault_chances: 24,
+            assaults: 26,
+            refusals: 28,
+            valves: 30,
         }
     );
 }
