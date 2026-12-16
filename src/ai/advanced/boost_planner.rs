@@ -267,22 +267,36 @@ impl AdvancedAi {
             picked.insert(Name::new(node));
             committed += left;
         }
+        let mut step_costs: crate::fast_map::FastMap<Name, f64> =
+            crate::fast_map::FastMap::default();
         while horizon.len() < limit {
-            let Some((_, next)) = specs
-                .iter()
-                .filter(|(node, _)| !known.contains(*node) && !picked.contains(*node))
-                .filter(|(_, spec)| {
-                    spec.requires
-                        .iter()
-                        .all(|need| known.contains(need) || picked.contains(need))
-                })
-                .map(|(node, _)| (self.beeline_step_cost(g, pid, node.as_str(), techs), *node))
-                .min_by(|(left_cost, left), (right_cost, right)| {
-                    left_cost
-                        .total_cmp(right_cost)
-                        .then_with(|| left.cmp(right))
-                })
-            else {
+            let mut best: Option<(f64, Name)> = None;
+            for (node, spec) in specs.iter() {
+                if known.contains(node) || picked.contains(node) {
+                    continue;
+                }
+                if !spec
+                    .requires
+                    .iter()
+                    .all(|need| known.contains(need) || picked.contains(need))
+                {
+                    continue;
+                }
+                let cost = *step_costs
+                    .entry(*node)
+                    .or_insert_with(|| self.beeline_step_cost(g, pid, node.as_str(), techs));
+                let better = match best {
+                    None => true,
+                    Some((best_cost, best_node)) => cost
+                        .total_cmp(&best_cost)
+                        .then_with(|| node.cmp(&best_node))
+                        .is_lt(),
+                };
+                if better {
+                    best = Some((cost, *node));
+                }
+            }
+            let Some((_, next)) = best else {
                 break;
             };
             let start_turn = Self::boost_turn_after(g, committed, rate);
@@ -373,12 +387,13 @@ impl AdvancedAi {
             // "A unit type we already own at least one of, and need one more."
             // Both halves matter: the first says the empire builds these, the
             // second says one ordinary build finishes the trigger.
-            let owned = g
-                .units
-                .values()
-                .filter(|unit| unit.owner == pid && unit.kind.as_str() == kind)
-                .count() as i64;
-            return if owned >= 1 && need - have == 1 {
+            if need - have != 1 {
+                return BoostTriggerClass::Expensive;
+            }
+            let owned = g.units.with_owner_ids(pid, |ids| {
+                ids.iter().any(|uid| g.units[uid].kind.as_str() == kind)
+            });
+            return if owned {
                 BoostTriggerClass::Cheap(BoostAction::Unit(kind.to_string()))
             } else {
                 BoostTriggerClass::Expensive
@@ -387,12 +402,13 @@ impl AdvancedAi {
         if let Some(family) = trigger.strip_prefix("district:") {
             // "A district we plan anyway": one of this family already stands,
             // so the next is the empire's ordinary build order, not a detour.
-            let built = g
-                .cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .flat_map(|city| city.districts.keys())
-                .any(|have| g.district_family(*have).as_str() == family);
+            let built = g.cities.values().any(|city| {
+                city.owner == pid
+                    && city
+                        .districts
+                        .keys()
+                        .any(|have| g.district_family(*have).as_str() == family)
+            });
             return if built {
                 BoostTriggerClass::Cheap(BoostAction::District(family.to_string()))
             } else {
@@ -413,14 +429,17 @@ impl AdvancedAi {
             // class and keep their `Expensive` reading: the first needs a
             // particular site and the second needs Great Works, so neither is
             // an ordinary build.
+            if need - have != 1 {
+                return BoostTriggerClass::Expensive;
+            }
             let item = Item::Building {
                 building: Name::new(building),
             };
             let buildable = g
-                .player_city_ids(pid)
-                .into_iter()
-                .any(|cid| g.can_produce(pid, cid, &item));
-            return if buildable && need - have == 1 {
+                .cities
+                .values()
+                .any(|city| city.owner == pid && g.can_produce(pid, city.id, &item));
+            return if buildable {
                 BoostTriggerClass::Cheap(BoostAction::Building(building.to_string()))
             } else {
                 BoostTriggerClass::Expensive
@@ -452,16 +471,15 @@ impl AdvancedAi {
         improvement: &str,
         on: TileRequirement,
     ) -> BoostTriggerClass {
-        let built = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .flat_map(|city| city.owned_tiles.iter())
-            .any(|pos| {
-                g.map
-                    .get(*pos)
-                    .is_some_and(|tile| tile.improvement.as_deref() == Some(improvement))
-            });
+        let imp_name = Name::new(improvement);
+        let built = g.cities.values().any(|city| {
+            city.owner == pid
+                && city.owned_tiles.iter().any(|pos| {
+                    g.map
+                        .get(*pos)
+                        .is_some_and(|tile| tile.improvement == Some(imp_name))
+                })
+        });
         if built {
             BoostTriggerClass::Cheap(BoostAction::Improvement {
                 improvement: improvement.to_string(),
@@ -568,6 +586,17 @@ impl AdvancedAi {
         };
         let spec = specs.get(node.as_str())?;
         let boost = spec.boost.as_ref()?;
+        // Skip `boost_progress` for trigger kinds that can never be `Cheap`.
+        let trigger = boost.trigger.as_str();
+        let could_be_cheap = trigger.starts_with("improvement:")
+            || trigger.starts_with("improvement_on_resource:")
+            || trigger.starts_with("improve_resource:")
+            || trigger.starts_with("units_of:")
+            || trigger.starts_with("district:")
+            || (self.boost_planner_builds && trigger.starts_with("building:"));
+        if !could_be_cheap {
+            return None;
+        }
         let BoostTriggerClass::Cheap(action) = self.boost_trigger_class(g, pid, boost) else {
             return None;
         };
@@ -657,7 +686,10 @@ impl AdvancedAi {
         let mut objectives = kept;
         objectives.extend(created);
         objectives.sort_by_shared(Self::boost_by_payout);
-        let defence_stand_down = self.threatened_city(g, pid).is_some();
+        // `defence_stand_down` is only consulted by `boost_planner_stands_down`
+        // after `boost_planner_names` matches a live objective; when no
+        // objective is live this turn, `threatened_city` cannot affect output.
+        let defence_stand_down = !objectives.is_empty() && self.threatened_city(g, pid).is_some();
         *self.boost_planner_frame.borrow_mut() = BoostPlannerFrame {
             stamp: Some((g.turn, pid)),
             objectives,
