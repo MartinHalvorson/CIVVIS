@@ -44,6 +44,7 @@ const ENV_U_SEA: u8 = 128;
 struct EnvelopeUnitFlags {
     rules: std::sync::Weak<crate::rules::Rules>,
     flags: Vec<u8>,
+    base_range: Vec<i32>,
     promo_camouflage: Vec<bool>,
     strictly_positive_moves_and_costs: bool,
     min_non_road_step_cost: f64,
@@ -86,6 +87,7 @@ impl EnvelopeUnitFlags {
             max_id = max_id.max(name.id() as usize);
         }
         let mut flags = vec![0u8; max_id + 1];
+        let mut base_range = vec![1i32; max_id + 1];
         for (name, spec) in &rules.units {
             let mut f = 0u8;
             let is_melee = spec.is_melee_capable();
@@ -114,6 +116,7 @@ impl EnvelopeUnitFlags {
                 f |= ENV_U_RAIDER;
             }
             flags[name.id() as usize] = f;
+            base_range[name.id() as usize] = spec.range.max(1);
             if strictly_positive_moves_and_costs
                 && (spec.clear_terrain_start_movement < 0.0
                     || (!spec.effects.is_empty()
@@ -185,6 +188,7 @@ impl EnvelopeUnitFlags {
         Self {
             rules: std::sync::Arc::downgrade(rules),
             flags,
+            base_range,
             promo_camouflage,
             strictly_positive_moves_and_costs,
             min_non_road_step_cost,
@@ -201,6 +205,14 @@ impl EnvelopeUnitFlags {
     #[inline]
     fn unit_flags(&self, kind: Name) -> u8 {
         self.flags.get(kind.id() as usize).copied().unwrap_or(0)
+    }
+
+    #[inline]
+    fn unit_base_range(&self, kind: Name) -> i32 {
+        self.base_range
+            .get(kind.id() as usize)
+            .copied()
+            .unwrap_or(1)
     }
 
     #[inline]
@@ -1589,7 +1601,11 @@ impl BasicAi {
             if origin == target_pos {
                 return false;
             }
-            let range = g.unit_attack_range(unit.id);
+            let range = if unit.promotions.is_empty() {
+                table.unit_base_range(unit.kind)
+            } else {
+                g.unit_attack_range(unit.id)
+            };
             return range > 0
                 && (origin.1 - target_pos.1).abs() <= range
                 && crate::hex::wdistance(origin, target_pos, width) <= range;
@@ -1602,7 +1618,11 @@ impl BasicAi {
             return true;
         }
         let strike_range = if (f & ENV_U_RANGED) != 0 {
-            let r = g.unit_attack_range(unit.id);
+            let r = if unit.promotions.is_empty() && (f & ENV_U_SIEGE) == 0 {
+                table.unit_base_range(unit.kind)
+            } else {
+                g.unit_attack_range(unit.id)
+            };
             if (f & ENV_U_MELEE) != 0 {
                 r.max(1)
             } else {
@@ -1677,8 +1697,48 @@ impl BasicAi {
         if war_mask == Some(0) {
             return empty_attack_envelopes();
         }
+        // Fast path: if the full-table outer cache already holds a snapshot for
+        // `(g.turn, pid)` and its board fingerprint matches, return it in O(1)
+        // without scanning every hostile unit on the map or calling `unit_max_moves`.
+        let mut precomputed_fp: Option<(u64, u64, u64, u64)> = None;
+        {
+            let slot = self
+                .attack_envelope_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(cache) = slot.as_ref() {
+                if cache.key.0 == g.turn && cache.key.1 == pid {
+                    let belligerence = Self::envelope_belligerence_fingerprint(g);
+                    let city_fp = Self::envelope_city_fingerprint(g);
+                    let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
+                    let full_fingerprint =
+                        Self::attack_envelope_fingerprint_with_units_fold_and_city(
+                            g,
+                            belligerence,
+                            city_fp,
+                            units_fold,
+                        );
+                    if cache.key.2 == full_fingerprint {
+                        if Self::envelope_audit_enabled() {
+                            for (uid, reach) in cache.envelopes.iter() {
+                                let fresh = EnvelopeReach::from_tiles(g.attack_reach(*uid));
+                                if fresh != **reach {
+                                    if let Some(unit) = g.units.get(uid) {
+                                        Self::report_stale_envelope(g, unit, reach, &fresh);
+                                    }
+                                }
+                            }
+                        }
+                        return std::sync::Arc::clone(&cache.envelopes);
+                    }
+                    precomputed_fp = Some((belligerence, city_fp, units_fold, full_fingerprint));
+                }
+            }
+        }
         let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
-        let mut candidates: Vec<(u32, u8)> = Vec::new();
+        let mut candidates: Vec<(u32, u8)> =
+            HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        candidates.clear();
         let mut any_stealth_enemy = false;
         let supported = with_envelope_unit_flags(&g.rules, |table| {
             if !table.strictly_positive_moves_and_costs
@@ -1752,9 +1812,22 @@ impl BasicAi {
             true
         });
         if !supported {
+            candidates.clear();
+            HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if candidates.capacity() > slot.capacity() {
+                    *slot = candidates;
+                }
+            });
             return self.enemy_attack_envelopes(g, pid);
         }
         if candidates.is_empty() {
+            HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if candidates.capacity() > slot.capacity() {
+                    *slot = candidates;
+                }
+            });
             if Self::envelope_audit_enabled() {
                 let full = self.enemy_attack_envelopes(g, pid);
                 for (uid, reach) in full.iter() {
@@ -1773,15 +1846,19 @@ impl BasicAi {
             return empty_attack_envelopes();
         }
 
-        let belligerence = Self::envelope_belligerence_fingerprint(g);
-        let city_fp = Self::envelope_city_fingerprint(g);
-        let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
-        let full_fingerprint = Self::attack_envelope_fingerprint_with_units_fold_and_city(
-            g,
-            belligerence,
-            city_fp,
-            units_fold,
-        );
+        let (belligerence, city_fp, units_fold, full_fingerprint) =
+            precomputed_fp.unwrap_or_else(|| {
+                let belligerence = Self::envelope_belligerence_fingerprint(g);
+                let city_fp = Self::envelope_city_fingerprint(g);
+                let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
+                let full_fingerprint = Self::attack_envelope_fingerprint_with_units_fold_and_city(
+                    g,
+                    belligerence,
+                    city_fp,
+                    units_fold,
+                );
+                (belligerence, city_fp, units_fold, full_fingerprint)
+            });
         let key = (g.turn, pid, full_fingerprint);
         let reach_key = (g.turn, full_fingerprint);
 
@@ -1890,6 +1967,13 @@ impl BasicAi {
                 if reach.contains(&target_pos) {
                     out.push((uid, reach));
                 }
+            }
+        });
+        candidates.clear();
+        HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if candidates.capacity() > scratch.capacity() {
+                *scratch = candidates;
             }
         });
         drop(store);
