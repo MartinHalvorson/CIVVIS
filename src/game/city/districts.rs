@@ -1180,12 +1180,13 @@ impl Game {
                 let tile_owner_city = tiles[index].owner_city;
                 let owner = owner_city.map(|city| city.owner);
                 let gaul = owner.is_some_and(|pid| self.players[pid].civ == "Gaul");
+                let city_slots = self.city_by_pos.slots().as_slice();
                 let mut city_centers = 0u8;
                 let mut nearby_general = 0u8;
                 for &ni_u32 in nbrs {
                     let ni = ni_u32 as usize;
                     let nb = &tiles[ni];
-                    let center_cid = self.city_by_pos.get_index(ni);
+                    let center_cid = city_slots.get(ni).copied().filter(|&id| id != u32::MAX);
                     if center_cid.is_some() && nb.owner_city == center_cid {
                         city_centers += 1;
                     }
@@ -1242,44 +1243,56 @@ impl Game {
                     }
                 }
                 // Pass 2: Tier-2 distant-write reconciliation on the same board chain.
-                for w in 0..set.ways.len() {
-                    let prev_state_id = match set.ways[w].as_ref() {
-                        Some(slot)
-                            if slot.key == slot_key && slot.rules_weak.strong_count() > 0 =>
-                        {
-                            slot.tiles_state_id
-                        }
-                        _ => continue,
+                // Test only the most recently used matching way whose write log connects
+                // to `self.map.tiles`; any older same-chain entry has a superset of writes.
+                let mut best_candidate: Option<(usize, u32, u64)> = None;
+                for (w, slot_opt) in set.ways.iter().enumerate() {
+                    let Some(slot) = slot_opt.as_ref() else {
+                        continue;
                     };
+                    if slot.key != slot_key || slot.rules_weak.strong_count() == 0 {
+                        continue;
+                    }
+                    if best_candidate.is_some_and(|(_, lu, _)| slot.last_use <= lu) {
+                        continue;
+                    }
+                    if self
+                        .map
+                        .tiles
+                        .single_writes_since_state(slot.tiles_state_id)
+                        .is_some_and(|ws| ws.len() <= 256)
+                    {
+                        best_candidate = Some((w, slot.last_use, slot.tiles_state_id));
+                    }
+                }
+                if let Some((w, _, prev_state_id)) = best_candidate {
                     if let Some(written) = self.map.tiles.single_writes_since_state(prev_state_id) {
-                        if written.len() <= 256 {
-                            let fallback_nbrs;
-                            let nbrs = match self.map.cached_neighbor_indices() {
-                                Some(adj) => adj[index].as_slice(),
-                                None => {
-                                    fallback_nbrs = self.map.neighbor_indices(index);
-                                    fallback_nbrs.as_slice()
-                                }
-                            };
-                            let clean = written.iter().all(|&(_, _, pos_opt)| {
-                                let Some(wp) = pos_opt else {
-                                    return false;
-                                };
-                                if wp == dpos {
-                                    return false;
-                                }
-                                let Some(wi) = self.map.tiles.index_of(wp) else {
-                                    return false;
-                                };
-                                wi != index && !nbrs.contains(&(wi as u32))
-                            });
-                            if clean {
-                                let stamp = set.tick();
-                                let slot = set.ways[w].as_mut().expect("matched district slot");
-                                slot.tiles_state_id = cur_state_id;
-                                slot.last_use = stamp;
-                                return Some(slot.yields);
+                        let fallback_nbrs;
+                        let nbrs = match self.map.cached_neighbor_indices() {
+                            Some(adj) => adj[index].as_slice(),
+                            None => {
+                                fallback_nbrs = self.map.neighbor_indices(index);
+                                fallback_nbrs.as_slice()
                             }
+                        };
+                        let clean = written.iter().all(|&(_, _, pos_opt)| {
+                            let Some(wp) = pos_opt else {
+                                return false;
+                            };
+                            if wp == dpos {
+                                return false;
+                            }
+                            let Some(wi) = self.map.tiles.index_of(wp) else {
+                                return false;
+                            };
+                            wi != index && !nbrs.contains(&(wi as u32))
+                        });
+                        if clean {
+                            let stamp = set.tick();
+                            let slot = set.ways[w].as_mut().expect("matched district slot");
+                            slot.tiles_state_id = cur_state_id;
+                            slot.last_use = stamp;
+                            return Some(slot.yields);
                         }
                     }
                 }
