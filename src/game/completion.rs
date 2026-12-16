@@ -595,7 +595,6 @@ impl Game {
                         && self.district_is_family(district, crate::name!("holy_site"));
                 if spec.effects.get("culture_bomb").copied().unwrap_or(0.0) > 0.0
                     || warrior_monk_bomb
-                    || (self.players[pid].civ == "Gaul" && spec.specialty)
                 {
                     self.culture_bomb(cid, *pos);
                 }

@@ -2668,6 +2668,9 @@ impl Game {
         mu.moves_left = 0.0;
         mu.acted = true;
         bump(&mut self.players[pid], "improvements");
+        if imp == "mine" {
+            self.gaul_mine_culture_bomb(pid, improvement_position);
+        }
         if first_mahavihara {
             let technologies = self.rules.improvements[imp]
                 .effects
