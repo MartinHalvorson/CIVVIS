@@ -48,6 +48,14 @@ const RAID_DISTRICT_DENIAL: f64 = 40.0;
 /// 200 and pillaged five tiles, none a Theater Square; game 36 pillaged
 /// nothing in 93 turns at war with the Ottomans, who won on culture at 193.
 const RAID_TOURISM_DENIAL: f64 = 120.0;
+/// Denial bonus for pillaging an enemy Spaceport: halts Space Race projects
+/// immediately until repaired, matching `war-raids-the-pads`.
+const RAID_SPACEPORT_DENIAL: f64 = 240.0;
+/// Extra denial bonus for pillaging a Campus of a rival science leader.
+const RAID_SCIENCE_CAMPUS_DENIAL: f64 = 80.0;
+/// Tighter survival threshold for cross-lane wartime raids and coastal raids so
+/// economic disruption never trades away the raider.
+const WARTIME_RAID_DANGER_SHARE: f64 = 0.45;
 const RAID_IMPROVEMENT_DENIAL: f64 = 8.0;
 /// Each tile of distance from the objective costs this much: a raider that
 /// stays near the city is a capture body again next turn.
@@ -260,15 +268,9 @@ impl AdvancedAi {
                 .map
                 .get(tile)
                 .is_some_and(|t| t.improvement.is_none() && t.district.is_some());
-            // See `RAID_TOURISM_DENIAL`.
-            let tourism = self.raids_cut_tourism
-                && g.map.get(tile).is_some_and(|t| {
-                    t.district
-                        .is_some_and(|d| g.district_family(d) == "theater_square")
-                        && t.owner_city
-                            .and_then(|cid| g.cities.get(&cid))
-                            .is_some_and(|city| self.culture_clock_rival(g, city.owner))
-                });
+            // See `RAID_TOURISM_DENIAL`, `RAID_SPACEPORT_DENIAL`, and
+            // `RAID_SCIENCE_CAMPUS_DENIAL`.
+            let strategic_denial = self.raid_strategic_denial_bonus(g, pid, tile);
             let before = (
                 board.players[pid].gold,
                 board.players[pid].research_overflow,
@@ -302,7 +304,7 @@ impl AdvancedAi {
                 } else {
                     RAID_IMPROVEMENT_DENIAL
                 }
-                + if tourism { RAID_TOURISM_DENIAL } else { 0.0 }
+                + strategic_denial
                 - f64::from(g.wdist(tile, objective)) * RAID_DISTANCE_COST;
             if value > 0.0
                 && best.as_ref().is_none_or(|(old, old_tile, _)| {
@@ -317,6 +319,259 @@ impl AdvancedAi {
 }
 
 impl AdvancedAi {
+    /// Extra strategic denial value for pillaging a high-value rival district:
+    /// Spaceports halt Space Race projects, Theater Squares cut a Culture
+    /// leader's Tourism, and Campuses slow a Science leader's tech clock.
+    fn raid_strategic_denial_bonus(&self, g: &Game, pid: usize, tile: Pos) -> f64 {
+        let Some(plot) = g.map.get(tile) else {
+            return 0.0;
+        };
+        let Some(district) = plot.district else {
+            return 0.0;
+        };
+        if plot.improvement.is_some() {
+            return 0.0;
+        }
+        let family = g.district_family(district);
+        let owner = plot
+            .owner_city
+            .and_then(|cid| g.cities.get(&cid))
+            .map(|city| city.owner);
+        if family == "spaceport" {
+            return RAID_SPACEPORT_DENIAL;
+        }
+        if family == "theater_square"
+            && self.raids_cut_tourism
+            && owner.is_some_and(|rival| self.culture_clock_rival(g, rival))
+        {
+            return RAID_TOURISM_DENIAL;
+        }
+        if family == "campus" && owner.is_some_and(|rival| self.science_leader_rival(g, pid, rival))
+        {
+            return RAID_SCIENCE_CAMPUS_DENIAL;
+        }
+        0.0
+    }
+
+    /// Whether `rival` is a science leader worth prioritizing for Campus denial.
+    fn science_leader_rival(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let Some(player) = g.players.get(rival) else {
+            return false;
+        };
+        if player.is_minor || player.is_barbarian || player.is_free_city {
+            return false;
+        }
+        if !player.science_projects.is_empty()
+            || self.decisive_space_racers(g, pid).contains(&rival)
+        {
+            return true;
+        }
+        let pressure = self.rival_victory_pressure(g, rival);
+        pressure.strategy == GrandStrategy::Science
+            || g.players[rival].techs.len() >= g.players[pid].techs.len().saturating_add(3)
+    }
+
+    /// Priority score for a coastal-raidable enemy land tile.
+    fn coastal_raid_tile_score(&self, g: &Game, pid: usize, tile: Pos) -> f64 {
+        let Some(plot) = g.map.get(tile) else {
+            return 0.0;
+        };
+        let Some(owner) = plot
+            .owner_city
+            .and_then(|cid| g.cities.get(&cid))
+            .map(|city| city.owner)
+        else {
+            return 0.0;
+        };
+        if owner == pid || !g.is_at_war(pid, owner) || g.players[owner].is_barbarian {
+            return 0.0;
+        }
+        let major_bonus = if g.players[owner].is_minor { 0.0 } else { 20.0 };
+        if plot.improvement.is_none() {
+            if let Some(district) = plot.district {
+                let family = g.district_family(district);
+                let base = match family.as_str() {
+                    "spaceport" => 320.0,
+                    "theater_square" => {
+                        if self.culture_clock_rival(g, owner) {
+                            240.0
+                        } else {
+                            160.0
+                        }
+                    }
+                    "campus" => {
+                        if self.science_leader_rival(g, pid, owner) {
+                            220.0
+                        } else {
+                            140.0
+                        }
+                    }
+                    "industrial_zone" | "commercial_hub" | "harbor" => 100.0,
+                    _ => 70.0,
+                };
+                return base + major_bonus;
+            }
+        }
+        if plot.improvement.is_some() {
+            return 30.0 + major_bonus;
+        }
+        0.0
+    }
+
+    /// Wartime naval coastal raiding: whenever we are at war with a major
+    /// rival on any victory lane, naval raiders (and Norwegian `knarr` melee
+    /// ships) actively hunt and raid enemy coastal Spaceports, Theater
+    /// Squares, Campuses, and improvements via `Action::CoastalRaid` without
+    /// stepping into dangerous return fire.
+    pub(crate) fn plan_coastal_raids(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        reserved: &BTreeSet<u32>,
+    ) -> BTreeSet<u32> {
+        let mut raiders = BTreeSet::new();
+        if g.is_arena() {
+            return raiders;
+        }
+        let at_major_war = g.players.iter().any(|rival| {
+            rival.id != pid
+                && rival.alive
+                && !rival.is_minor
+                && !rival.is_barbarian
+                && !rival.is_free_city
+                && g.is_at_war(pid, rival.id)
+        });
+        if !at_major_war {
+            return raiders;
+        }
+        let has_knarr = g.has_ability(pid, "knarr");
+        let naval_raiders: Vec<u32> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| {
+                if reserved.contains(uid) {
+                    return false;
+                }
+                let unit = &g.units[uid];
+                let spec = &g.rules.units[unit.kind];
+                let can_raid = spec.promotion_class == "naval_raider"
+                    || (spec.promotion_class == "naval_melee" && has_knarr);
+                can_raid
+                    && unit.hp >= RAID_MIN_HP
+                    && unit.moves_left > 0.0
+                    && !unit.acted
+                    && unit.linked_to.is_none()
+            })
+            .collect();
+        if naval_raiders.is_empty() {
+            return raiders;
+        }
+        let mut claimed_targets: BTreeSet<Pos> = BTreeSet::new();
+        let mut danger: Option<super::super::battle_planner::DangerField> = None;
+        for uid in naval_raiders {
+            let Some(unit) = g.units.get(&uid) else {
+                continue;
+            };
+            let origin = unit.pos;
+            let hp = unit.hp;
+            // Raid immediately if an adjacent enemy coastal plot is pillageable.
+            let adjacent_best = g
+                .nbrs(origin)
+                .into_iter()
+                .filter(|&target| {
+                    g.map.get(target).is_some_and(|t| !g.rules.is_water(t))
+                        && g.pillageable_at(pid, target)
+                })
+                .filter_map(|target| {
+                    let score = self.coastal_raid_tile_score(g, pid, target);
+                    (score > 0.0).then_some((score, target))
+                })
+                .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
+            if let Some((score, target)) = adjacent_best {
+                if g.apply(pid, &Action::CoastalRaid { unit: uid, target })
+                    .is_ok()
+                {
+                    Self::raid_count(g, pid);
+                    claimed_targets.insert(target);
+                    raiders.insert(uid);
+                    think!(self.journal(), Military, Decision,
+                           "{} coastal-raids {}", plain(g.units[&uid].kind.as_str()), Self::raid_label(g, target);
+                           "wartime coastal raid scores {score:.0} against enemy coastal infrastructure";
+                           target);
+                    continue;
+                }
+            }
+            // Otherwise move to a safe reachable water tile beside the best
+            // unclaimed enemy coastal target.
+            let mut best_move: Option<(f64, i32, Pos, Pos)> = None;
+            for water_pos in g.reachable(uid) {
+                if water_pos == origin {
+                    continue;
+                }
+                let Some(tile) = g.map.get(water_pos) else {
+                    continue;
+                };
+                if !g.rules.is_water(tile) {
+                    continue;
+                }
+                let mut best_adj: Option<(f64, Pos)> = None;
+                for target in g.nbrs(water_pos) {
+                    if claimed_targets.contains(&target)
+                        || !g.map.get(target).is_some_and(|t| !g.rules.is_water(t))
+                        || !g.pillageable_at(pid, target)
+                    {
+                        continue;
+                    }
+                    let score = self.coastal_raid_tile_score(g, pid, target);
+                    if score > 0.0
+                        && best_adj.is_none_or(|(old, old_t)| {
+                            score > old || (score == old && target < old_t)
+                        })
+                    {
+                        best_adj = Some((score, target));
+                    }
+                }
+                let Some((score, target)) = best_adj else {
+                    continue;
+                };
+                let field = danger
+                    .get_or_insert_with(|| super::super::battle_planner::DangerField::new(g, pid));
+                if field.danger(water_pos, uid) >= f64::from(hp) * WARTIME_RAID_DANGER_SHARE {
+                    continue;
+                }
+                let dist = g.wdist(origin, water_pos);
+                let better = best_move.is_none_or(|(old_s, old_d, old_w, _)| {
+                    score > old_s
+                        || (score == old_s
+                            && (dist < old_d || (dist == old_d && water_pos < old_w)))
+                });
+                if better {
+                    best_move = Some((score, dist, water_pos, target));
+                }
+            }
+            if let Some((score, _, water_pos, target)) = best_move {
+                if g.apply(
+                    pid,
+                    &Action::MoveTo {
+                        unit: uid,
+                        to: water_pos,
+                    },
+                )
+                .is_ok()
+                {
+                    danger = None;
+                    claimed_targets.insert(target);
+                    raiders.insert(uid);
+                    think!(self.journal(), Military, Detail,
+                           "{} sails into position to coastal-raid {}", plain(g.units[&uid].kind.as_str()), Self::raid_label(g, target);
+                           "moves beside coastal target worth {score:.0} under safe return fire";
+                           target);
+                }
+            }
+        }
+        raiders
+    }
+
     /// `raids-cut-tourism`: whether `rival` is the culture clock a
     /// Domination campaign counters: its race projected to finish soon
     /// (`nearest_finish_culture_clock`), or its own best lane Culture at the

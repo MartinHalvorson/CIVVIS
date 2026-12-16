@@ -91,14 +91,61 @@ impl AdvancedAi {
             })
             .map(|uid| g.units[&uid].pos)
             .collect();
+        // Healthy siege bombers already in strike range (or 1 rebase from a
+        // friendly air base in strike range) can pillage a Spaceport directly
+        // without breaching city walls.
+        let bombers: Vec<(u32, Pos, i32, i32)> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter_map(|uid| {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                (spec.domain.as_deref() == Some("air")
+                    && spec.promotion_class == "air_bomber"
+                    && unit.hp >= PAD_RAIDER_MIN_HP)
+                    .then(|| (uid, unit.pos, spec.range, g.air_rebase_range(uid)))
+            })
+            .collect();
+        let air_bases: Vec<Pos> = if bombers.is_empty() {
+            Vec::new()
+        } else {
+            g.player_city_ids(pid)
+                .into_iter()
+                .flat_map(|cid| {
+                    let city = &g.cities[&cid];
+                    let aerodrome = city
+                        .districts
+                        .iter()
+                        .find(|(d, _)| g.district_family(**d) == "aerodrome")
+                        .map(|(_, pos)| *pos);
+                    std::iter::once(city.pos).chain(aerodrome)
+                })
+                .collect()
+        };
         Self::standing_pads(g, pid, target)
             .into_iter()
             .map(|pad| {
-                let bodies = soldiers
+                let land_bodies = soldiers
                     .iter()
                     .filter(|pos| g.wdist(**pos, pad) <= PAD_RAID_REACH)
                     .count();
-                (pad, bodies)
+                let air_bodies: usize = bombers
+                    .iter()
+                    .map(|&(_uid, pos, strike_range, rebase_range)| {
+                        if g.wdist(pos, pad) <= strike_range {
+                            // A bomber already in direct strike range can
+                            // pillage the pad without needing a ground backup.
+                            PAD_RAID_BODIES
+                        } else if air_bases.iter().any(|&base| {
+                            g.wdist(pos, base) <= rebase_range && g.wdist(base, pad) <= strike_range
+                        }) {
+                            1
+                        } else {
+                            0
+                        }
+                    })
+                    .sum();
+                (pad, land_bodies + air_bodies)
             })
             .filter(|(_, bodies)| *bodies >= PAD_RAID_BODIES)
             .max_by_key(|(pad, bodies)| (*bodies, Reverse(*pad)))
@@ -310,5 +357,20 @@ mod tests {
             None,
             "the pad already down"
         );
+    }
+
+    #[test]
+    fn bomber_in_strike_range_waives_capture_for_spaceport_raid() {
+        let ai = seat(true, true);
+        let mut g = racer(&MOON);
+        // Place a bomber within its 10-tile strike range of PAD (16, 8) — no
+        // ground soldiers needed when an air bomber reaches the pad directly.
+        g.spawn_test_unit("bomber", 0, (8, 8));
+        assert_eq!(
+            ai.pad_raid_in_reach(&g, 0, 1),
+            Some((PAD, super::PAD_RAID_BODIES)),
+            "a bomber in direct strike range waives the capture gate"
+        );
+        assert!(!ai.declaration_lacks_a_capture(&g, 0, 1));
     }
 }
