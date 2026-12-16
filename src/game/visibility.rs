@@ -2901,12 +2901,11 @@ impl Game {
                 } else {
                     self.map
                         .tiles
-                        .writes_since(under.chain)
+                        .single_writes_since_chain(under.chain)
                         .is_some_and(|written| {
-                            written.into_iter().all(|pos| {
-                                self.map
-                                    .tiles
-                                    .index_of(pos)
+                            written.iter().all(|&(_, _, pos_opt)| {
+                                pos_opt
+                                    .and_then(|pos| self.map.tiles.index_of(pos))
                                     .is_none_or(|idx| !visible.contains(idx))
                             })
                         })
@@ -2952,9 +2951,9 @@ impl Game {
             if !tracks_tile_memory || under.chain == cur_chain {
                 has_reconciled = true;
                 marked_this_turn = under.turn == self.turn;
-            } else if let Some(written) = self.map.tiles.writes_since(under.chain) {
-                for position in written {
-                    if let Some(index) = self.map.tiles.index_of(position) {
+            } else if let Some(written) = self.map.tiles.single_writes_since_chain(under.chain) {
+                for &(_, _, pos_opt) in written {
+                    if let Some(index) = pos_opt.and_then(|pos| self.map.tiles.index_of(pos)) {
                         under.covered.remove(index);
                         under.sight.remove(index);
                     }
@@ -2986,21 +2985,47 @@ impl Game {
         fresh.clear();
         {
             let grid_tiles = self.map.tiles.values().as_slice();
-            fresh.extend(
-                visible
-                    .iter_except(has_reconciled.then_some(&under.covered))
-                    .filter_map(|index| grid_tiles.get(index).map(|tile| (index as u32, tile.pos))),
-            );
+            let tile_len = grid_tiles.len();
+            let vis_words = visible.words();
+            let cov_words: &[u64] = if has_reconciled {
+                under.covered.words()
+            } else {
+                &[]
+            };
+            for (word_idx, &w) in vis_words.iter().enumerate() {
+                let mut bits = w & !cov_words.get(word_idx).copied().unwrap_or(0);
+                let base = word_idx << 6;
+                while bits != 0 {
+                    let index = base + bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    if index < tile_len {
+                        fresh.push((index as u32, grid_tiles[index].pos));
+                    }
+                }
+            }
         }
         let same_world_turn = under.stamp == stamp && under.turn == self.turn;
         let can_skip_cities = if keeps_memory && same_world_turn {
             let grid_tiles = self.map.tiles.values().as_slice();
-            !visible.iter_except(Some(&under.sight)).any(|index| {
-                self.city_by_pos.get_index(index).is_some()
-                    || grid_tiles
-                        .get(index)
-                        .is_some_and(|tile| tile.district.is_some())
-            })
+            let tile_len = grid_tiles.len();
+            let vis_words = visible.words();
+            let sight_words = under.sight.words();
+            let mut saw_city_or_district = false;
+            'city_scan: for (word_idx, &w) in vis_words.iter().enumerate() {
+                let mut bits = w & !sight_words.get(word_idx).copied().unwrap_or(0);
+                let base = word_idx << 6;
+                while bits != 0 {
+                    let index = base + bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    if self.city_by_pos.get_index(index).is_some()
+                        || (index < tile_len && grid_tiles[index].district.is_some())
+                    {
+                        saw_city_or_district = true;
+                        break 'city_scan;
+                    }
+                }
+            }
+            !saw_city_or_district
         } else {
             false
         };
@@ -3576,7 +3601,10 @@ impl Game {
                     None => {
                         let tiles = &self.map.tiles;
                         let foreign_epoch = self.units.foreign_epoch_for(pid);
-                        let city_gen = self.cities.generation();
+                        // Unmet-city contact checks read only city ownership
+                        // and position, so key off `location_stamp` rather
+                        // than `generation` to survive routine city ticks.
+                        let city_gen = self.cities.location_stamp();
                         let map_len = tiles.len();
                         let slot_ptr = Arc::as_ptr(tiles.slot_arc()) as usize;
                         let initial_unmet = unmet_mask;
@@ -3595,14 +3623,24 @@ impl Game {
                                         return;
                                     }
                                     let mut n = 0usize;
-                                    for idx in visible.iter_except(Some(&memo.checked_sight)) {
-                                        if idx < map_len {
-                                            if n < delta_indices.len() {
-                                                delta_indices[n] = idx;
-                                            }
-                                            n += 1;
-                                            if n == delta_indices.len() {
-                                                break;
+                                    let vis_words = visible.words();
+                                    let chk_words = memo.checked_sight.words();
+                                    'diff_words: for (word_idx, &w) in vis_words.iter().enumerate()
+                                    {
+                                        let mut bits =
+                                            w & !chk_words.get(word_idx).copied().unwrap_or(0);
+                                        let base = word_idx << 6;
+                                        while bits != 0 {
+                                            let idx = base + bits.trailing_zeros() as usize;
+                                            bits &= bits - 1;
+                                            if idx < map_len {
+                                                if n < delta_indices.len() {
+                                                    delta_indices[n] = idx;
+                                                }
+                                                n += 1;
+                                                if n == delta_indices.len() {
+                                                    break 'diff_words;
+                                                }
                                             }
                                         }
                                     }
