@@ -77,7 +77,7 @@ impl AdvancedAi {
         // the same way. See `advanced/domination_governors.rs`.
         ((self.culture_keeps_pingala_home
             && self.active_victory_target(g) == Some(VictoryTarget::Culture))
-            || self.domination_seat_titles_pingala_first(g))
+            || self.researcher_first_seat(g))
         .then(|| {
             (
                 "pingala",
@@ -116,7 +116,7 @@ impl AdvancedAi {
             GrandStrategy::Culture
         } else if governor == "pingala"
             && strategy == GrandStrategy::Culture
-            && self.domination_seat_titles_pingala_first(g)
+            && self.researcher_first_seat(g)
         {
             // `domination-seat-appoints-pingala-first`: Researcher before
             // Connoisseur under any plan.

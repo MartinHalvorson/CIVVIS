@@ -2251,8 +2251,10 @@ impl AdvancedAi {
     }
 
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         while g.governor_titles_available(pid) > 0 {
+            // Several saved titles may be spent together. Researcher can
+            // hand the next title back to Expansion in this same pass.
+            let strategy = self.governor_title_strategy(g, pid, plan.strategy);
             // `curator-sits-with-the-works`: Curator first once the works
             // stand. Exact no-op with the gene off.
             if self.promote_the_curator(g, pid) {
@@ -2268,7 +2270,7 @@ impl AdvancedAi {
                 .governor_roster
                 .iter()
                 // `domination-seat-appoints-pingala-first`: Researcher
-                // completes Pingala's foundation on a Domination seat.
+                // can complete Pingala's foundation on its own.
                 .filter(|(name, state)| {
                     state.promotions.len() < 2
                         && !self.domination_pingala_founded(g, pid, name.as_str(), plan.strategy)

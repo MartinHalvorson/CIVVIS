@@ -6263,7 +6263,7 @@ pub struct AdvancedAi {
     /// `science_seat_races_the_congress`: the simulator never reads it.
     #[allow(dead_code)]
     culture_and_religion_race_the_congress: bool,
-    /// `domination-seat-appoints-pingala-first`: a Domination target spends
+    /// `domination-seat-appoints-pingala-first`: a Domination, Score or Science target spends
     /// its first Governor titles on Pingala in its largest city and her
     /// Researcher promotion instead of the opening's Magnus, and keeps her
     /// seated unless a city is about to flip. See
