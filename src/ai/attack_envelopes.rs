@@ -759,19 +759,12 @@ impl BasicAi {
             for &tile in flood {
                 seed(tile);
             }
-            touched.sort_unstable();
             let mut positions = Vec::with_capacity(touched.len() + extra.len());
-            let mut strictly_sorted = extra.is_empty();
-            let mut prev: Option<Pos> = None;
             for &index in touched.iter() {
-                let pos = tiles[index as usize].pos;
-                if strictly_sorted && prev.is_some_and(|p| p >= pos) {
-                    strictly_sorted = false;
-                }
-                prev = Some(pos);
-                positions.push(pos);
+                positions.push(tiles[index as usize].pos);
             }
-            if strictly_sorted {
+            if extra.is_empty() {
+                positions.sort_unstable();
                 EnvelopeReach::from_shared_tiles(std::sync::Arc::from(positions))
             } else {
                 positions.extend(extra);
@@ -1214,14 +1207,7 @@ impl BasicAi {
             mix(*left as u64);
             mix(*right as u64);
         }
-        for player in g.players.iter() {
-            if player.is_minor && !player.is_barbarian {
-                mix(player.id as u64);
-                mix(g
-                    .suzerain_of(player.id)
-                    .map_or(u64::MAX, |seat| seat as u64));
-            }
-        }
+        mix(g.minor_suzerain_fold());
         hash
     }
 
@@ -1576,7 +1562,7 @@ impl BasicAi {
         // ⚠ `attack_reach_from_flood` already returns these ascending
         // and distinct; re-collecting them into a second set was
         // building the same answer twice.
-        let _ = memo.get_or_insert_with(|| g.query_memo());
+        let _ = memo.get_or_insert_with(|| g.movement_query_memo());
         let cached = g.cached_attack_reach_from_flood(reach_key, unit.id);
         let reach: std::sync::Arc<EnvelopeReach> =
             std::sync::Arc::new(EnvelopeReach::from_shared_tiles(cached.shared_targets()));
@@ -1853,6 +1839,7 @@ impl BasicAi {
                         }
                         slots[0].as_ref().unwrap()
                     } else {
+                        let _bounds_memo = g.movement_query_memo();
                         let single_owner = mask.is_power_of_two();
                         let mut units = Vec::new();
                         let mut stealth = false;
