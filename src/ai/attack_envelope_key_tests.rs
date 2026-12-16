@@ -746,3 +746,45 @@ fn the_envelope_key_ignores_state_no_reach_rule_reads() {
         "the spec decides whether a unit exerts zone of control at all"
     );
 }
+
+/// A board carrying host unit facts prices its envelopes at war.
+///
+/// ★★★★★ #8076 KILLED THE DECIDER ON EVERY LIVE BOARD AT WAR. Its
+/// hostile-bounds path in `enemy_attack_envelopes_for_tile` takes the war
+/// mask only when the board carries no host unit facts, and the unit scan
+/// beside it unwrapped a war memo built only when there was no mask at all.
+/// The live host mirrors facts for its own units on every board, so from a
+/// live game's first war each board unwrapped `None`: the decider died, the
+/// seat sent 0 orders a turn, and the game ran on without it (2026-12-16,
+/// 15 live games from 12:34Z). A native board has no facts, so every test
+/// before this one took the other path.
+#[test]
+fn a_board_with_host_unit_facts_prices_envelopes_at_war() {
+    let mut game = Game::new_full(2, 32, 22, 8_181, 300, 0, false);
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+    let mine = game.player_unit_ids(0).into_iter().next().unwrap();
+    let home = game.units[&mine].pos;
+    let near = game
+        .nbrs(home)
+        .into_iter()
+        .find(|pos| {
+            game.map.get(*pos).is_some_and(|t| !game.rules.is_water(t))
+                && game.unit_ids_at(*pos).is_empty()
+        })
+        .expect("the fixture offers open land beside the unit");
+    game.spawn_test_unit("warrior", 1, near);
+    let native = BasicAi::new().enemy_attack_envelopes_for_tile(&game, 0, home);
+    assert!(
+        !native.is_empty(),
+        "a warrior beside the tile must reach it, or the comparison below is vacuous"
+    );
+    std::sync::Arc::make_mut(&mut game.host_unit_facts)
+        .insert(mine, crate::game::HostUnitFacts::default());
+    let live = BasicAi::new().enemy_attack_envelopes_for_tile(&game, 0, home);
+    assert_eq!(
+        live.to_vec(),
+        native.to_vec(),
+        "facts about our own unit must not change which enemies reach the tile"
+    );
+}
