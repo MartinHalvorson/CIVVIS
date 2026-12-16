@@ -260,7 +260,9 @@ impl AdvancedAi {
     /// The city that should build the Statue's Harbor and the Harbor item,
     /// with its build turns. `None` with the gene off, for another target,
     /// once a strong enough city of ours holds or queues one, or when no city
-    /// can build one in time.
+    /// can build one in time. The claim itself reads
+    /// [`Self::statue_harbor_item_in`].
+    #[cfg(test)]
     pub(super) fn statue_harbor_item(
         &self,
         g: &Game,
