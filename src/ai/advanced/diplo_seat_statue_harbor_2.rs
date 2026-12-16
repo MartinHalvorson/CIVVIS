@@ -132,6 +132,10 @@ impl AdvancedAi {
         let outgrown = !war_holds && self.outgrown_army_holds_the_claims_holds(g, pid);
         if self.statue_claims_run(g, war_holds || outgrown, outgrown) {
             self.claim_statue_harbor(g, pid, plan);
+        } else {
+            // `statue-harbor-claim-behind-the-front`: the rear cities under
+            // the threatened war's hold. Exact no-op with the gene off.
+            self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds);
         }
     }
 }

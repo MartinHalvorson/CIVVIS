@@ -8064,6 +8064,12 @@ pub const GENES: &[Gene] = &[
     // opens the Statue's civic goal. See
     // `advanced/statue_civic_before_the_spy_civics.rs`.
     Gene { tag: "statue-civic-before-the-spy-civics", field: "statue_civic_before_the_spy_civics", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_before_the_spy_civics, disable: AdvancedAi::disable_statue_civic_before_the_spy_civics },
+    // Calibrated Deity proxy 2026-12-16 (Diplomatic lane, 60 games): from
+    // t90 the threatened war's claim hold was on at 24% of a losing seat's
+    // turns, and it held the Statue's Harbor claim on 45 of the 85 turns a
+    // losing seat had a Harbor site and no Harbor. See
+    // `advanced/statue_harbor_claim_behind_the_front.rs`.
+    Gene { tag: "statue-harbor-claim-behind-the-front", field: "statue_harbor_claim_behind_the_front", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_harbor_claim_behind_the_front, disable: AdvancedAi::disable_statue_harbor_claim_behind_the_front },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

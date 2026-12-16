@@ -248,6 +248,10 @@ impl AdvancedAi {
             .then(|| self.statue_claims_run(g, war_holds, outgrown));
         if statue_claims_early == Some(true) {
             self.claim_statue_harbor(g, pid, plan);
+        } else if statue_claims_early == Some(false) {
+            // `statue-harbor-claim-behind-the-front`: under the threatened
+            // war's hold, the rear cities. Exact no-op with the gene off.
+            self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds && !outgrown);
         }
         // `rear-cities-industrialize-through-the-war`: under the war's hold
         // (not the outgrown army's, which has no front) the two industry
@@ -394,6 +398,9 @@ impl AdvancedAi {
         // `advanced/diplo_statue_harbor.rs`.
         if statue_claims {
             self.claim_statue_harbor(g, pid, plan);
+        } else {
+            // `statue-harbor-claim-behind-the-front`: see above.
+            self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds && !outgrown);
         }
         // `diplo-seat-wonder-claim`: one Diplomatic-point wonder in the
         // strongest city of a Diplomatic seat, after the Culture claims

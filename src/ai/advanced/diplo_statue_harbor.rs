@@ -267,6 +267,19 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, Item, f64)> {
+        self.statue_harbor_item_in(g, pid, plan, None)
+    }
+
+    /// [`Self::statue_harbor_item`] among the cities in `only` when given
+    /// (`statue-harbor-claim-behind-the-front`: the rear cities under the
+    /// war hold). Every city of ours with `None`.
+    pub(super) fn statue_harbor_item_in(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        only: Option<&BTreeSet<u32>>,
+    ) -> Option<(u32, Item, f64)> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         if !self.statue_harbor_on() || !self.statue_harbor_seat(g) || !Self::statue_still_open(g) {
@@ -280,6 +293,7 @@ impl AdvancedAi {
                 let city = &g.cities[cid];
                 plan.threatened_city != Some(*cid)
                     && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+                    && only.is_none_or(|rear| rear.contains(cid))
             })
             .filter_map(|cid| {
                 Self::statue_harbor_site(g, pid, cid)
@@ -324,7 +338,19 @@ impl AdvancedAi {
 
     /// See the module. Exact no-op with the gene off or for another target.
     pub(super) fn claim_statue_harbor(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let Some((cid, harbor, turns)) = self.statue_harbor_item(g, pid, plan) else {
+        self.claim_statue_harbor_in(g, pid, plan, None);
+    }
+
+    /// [`Self::claim_statue_harbor`] among the cities in `only` when given;
+    /// see [`Self::statue_harbor_item_in`].
+    pub(super) fn claim_statue_harbor_in(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        only: Option<&BTreeSet<u32>>,
+    ) {
+        let Some((cid, harbor, turns)) = self.statue_harbor_item_in(g, pid, plan, only) else {
             return;
         };
         let at_major_war = g.players.iter().any(|other| {
