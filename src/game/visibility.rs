@@ -45,56 +45,6 @@ fn extend_positions_except(
     }
 }
 
-struct BitPositions<'a> {
-    words: &'a [u64],
-    tiles: &'a [Tile],
-    next_slot: usize,
-    cur_word: u64,
-    cur_base: usize,
-}
-
-impl<'a> BitPositions<'a> {
-    #[inline]
-    fn new(bits: &'a TileBits, tiles: &'a [Tile]) -> Self {
-        Self {
-            words: bits.words(),
-            tiles,
-            next_slot: 0,
-            cur_word: 0,
-            cur_base: 0,
-        }
-    }
-}
-
-impl Iterator for BitPositions<'_> {
-    type Item = Pos;
-
-    #[inline]
-    fn next(&mut self) -> Option<Pos> {
-        loop {
-            if self.cur_word != 0 {
-                let bit = self.cur_word.trailing_zeros() as usize;
-                self.cur_word &= self.cur_word - 1;
-                let idx = self.cur_base + bit;
-                if let Some(tile) = self.tiles.get(idx) {
-                    return Some(tile.pos);
-                }
-                return None;
-            }
-            if self.next_slot >= self.words.len() {
-                return None;
-            }
-            let slot = self.next_slot;
-            self.next_slot = slot + 1;
-            let word = self.words[slot];
-            if word != 0 {
-                self.cur_word = word;
-                self.cur_base = slot * 64;
-            }
-        }
-    }
-}
-
 #[derive(Clone, Copy, Default)]
 pub(super) struct UnitVisionEntry {
     pub(super) sight: i32,
@@ -4505,11 +4455,12 @@ impl Game {
         let mut mutated = false;
         if self.track_fog_memory && observed_seat {
             let turn = self.turn;
-            let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
+            let mut tiles: Vec<(u32, Pos, RememberedTile)> = Vec::new();
             let mut needs_mark_seen = tracks_tile_memory && mark_all_seen;
             if tracks_tile_memory && !fresh.is_empty() {
                 let remembered_tiles = &self.players[pid].remembered_tiles;
-                let grid_tiles = self.map.tiles.values().as_slice();
+                let grid = &self.map.tiles;
+                let grid_tiles = grid.values().as_slice();
                 let mut last_cid = u32::MAX;
                 let mut last_owner: Option<usize> = None;
                 for &(index, position) in fresh {
@@ -4524,15 +4475,18 @@ impl Game {
                             last_owner
                         }
                     };
-                    let is_current = remembered_tiles.get(&position).is_some_and(|remembered| {
+                    let hit =
+                        remembered_tiles.get_indexed_with_turn(grid, index as usize, &position);
+                    let is_current = hit.is_some_and(|(remembered, _)| {
                         remembered.owner == owner && remembered.tile.same_contents(tile)
                     });
                     if is_current {
-                        if !needs_mark_seen && remembered_tiles.seen_turn(&position) != turn {
+                        if !needs_mark_seen && hit.unwrap().1 != turn {
                             needs_mark_seen = true;
                         }
                     } else {
                         tiles.push((
+                            index,
                             position,
                             RememberedTile {
                                 tile: *tile,
@@ -4688,15 +4642,13 @@ impl Game {
                 let grid = &self.map.tiles;
                 let player = self.players.sight_mut(pid).memory();
                 if tracks_tile_memory {
+                    player.remembered_tiles.ensure_dense(grid);
                     if mark_all_seen {
-                        player.remembered_tiles.mark_seen_many(
-                            BitPositions::new(visible.bits, grid.values().as_slice()),
-                            turn,
-                        );
-                    } else if needs_mark_seen {
                         player
                             .remembered_tiles
-                            .mark_seen_many(fresh.iter().map(|&(_, position)| position), turn);
+                            .mark_seen_bits(grid, visible.bits, turn);
+                    } else if needs_mark_seen {
+                        player.remembered_tiles.mark_seen_indexed(grid, fresh, turn);
                     }
                 }
                 if !newly_explored.is_empty() {
@@ -4705,7 +4657,9 @@ impl Game {
                         .extend(newly_explored.iter().map(|&(_, pos)| pos));
                 }
                 if tracks_tile_memory {
-                    player.remembered_tiles.remember_many(tiles, turn);
+                    player
+                        .remembered_tiles
+                        .remember_many_indexed(grid, tiles, turn);
                 }
                 if has_removed_city {
                     player.remembered_cities.retain(|city, memory| {
