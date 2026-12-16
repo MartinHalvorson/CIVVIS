@@ -1258,6 +1258,18 @@ impl Game {
         let Some(spec) = self.rules.units.get_interned(unit) else {
             return false;
         };
+        let names = ProductionNames::get();
+        if !spec.buildable
+            || spec.class == "religious"
+            || unit == names.rock_band
+            || unit == names.naturalist
+            || spec
+                .unique_to
+                .as_deref()
+                .is_some_and(|civ| civ != self.players[pid].civ.as_str())
+        {
+            return false;
+        }
         self.can_produce_unit_spec(
             pid,
             cid,
@@ -1342,6 +1354,10 @@ impl Game {
             || spec.class == "religious"
             || unit == names.rock_band
             || unit == names.naturalist
+            || spec
+                .unique_to
+                .as_deref()
+                .is_some_and(|civilization| civilization != player.civ.as_str())
         {
             return false;
         }
@@ -1765,6 +1781,22 @@ impl Game {
     }
 
     pub fn can_produce(&self, pid: usize, cid: u32, item: &Item) -> bool {
+        // Fast path: when `producible_items(pid, cid)` is already cached on this
+        // immutable board and no policy trace is recording, unit/formation/building/project
+        // membership is 100% identical to `can_produce` (verified by `assert_full_menu_parity`).
+        if !self.query_memo.policy_reads_on.get()
+            && matches!(
+                item,
+                Item::Unit { .. }
+                    | Item::Formation { .. }
+                    | Item::Building { .. }
+                    | Item::Project { .. }
+            )
+        {
+            if let Some(items) = self.query_memo.producible.borrow().get(&(pid, cid)) {
+                return items.contains(item);
+            }
+        }
         // An arena builds things that fight and nothing else. Stated once
         // here, at the gate every queue, every AI production choice and every
         // client menu already asks, rather than as a rule each of them has to
