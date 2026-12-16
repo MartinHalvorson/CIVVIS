@@ -489,8 +489,10 @@ fn a_merged_census_sums_every_gate_counter() {
         assaults: 13,
         siege_chances: 14,
         sieges_held: 15,
-        refusals: 16,
-        valves: 17,
+        siege_units: 16,
+        siege_queued: 17,
+        refusals: 18,
+        valves: 19,
     };
     let game = TacticsCensus {
         gate: one,
@@ -517,8 +519,60 @@ fn a_merged_census_sums_every_gate_counter() {
             assaults: 26,
             siege_chances: 28,
             sieges_held: 30,
-            refusals: 32,
-            valves: 34,
+            siege_units: 32,
+            siege_queued: 34,
+            refusals: 36,
+            valves: 38,
         }
     );
+}
+
+#[test]
+fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
+    let seed = crate::rng::fixture_seed("SIEGETRAIN", 7);
+    let mut g = Game::new_full(2, 30, 18, seed, 300, 0, false);
+    for pid in 0..2 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("a settler");
+        let pos = g.units[&settler].pos;
+        g.found_city_for(pid, pos, None);
+    }
+    g.record_contact(0, 1);
+    g.current = 1;
+    g.apply(1, &Action::DeclareWar { player: 0 }).expect("war");
+    for tech in ["engineering", "military_engineering"] {
+        g.players[1].techs.insert(crate::name::Name::new(tech));
+    }
+    let city = g.player_city_ids(1)[0];
+    let pos = g.cities[&city].pos;
+    g.spawn_unit("warrior", 1, pos);
+    let host = HostTactics {
+        seed: 1,
+        victims: vec![0],
+        gate: true,
+    };
+    let mut counts = GateCounts::default();
+    train_siege(&mut g, 1, &host, &mut counts);
+    assert_eq!(counts.siege_queued, 1);
+    assert!(
+        matches!(g.cities[&city].queue.first(), Some(crate::game::Item::Unit { unit }) if *unit == "trebuchet"),
+        "the strongest siege unit it can train, at the front: {:?}",
+        g.cities[&city].queue.first()
+    );
+    // One at a time: a queued siege unit waits for its turn.
+    train_siege(&mut g, 1, &host, &mut counts);
+    assert_eq!(counts.siege_queued, 1);
+    // At peace, or at the live share, the chair trains what it chose.
+    let mut peace = GateCounts::default();
+    let host_elsewhere = HostTactics {
+        seed: 1,
+        victims: vec![],
+        gate: true,
+    };
+    g.cities.get_mut(&city).expect("city").queue.clear();
+    train_siege(&mut g, 1, &host_elsewhere, &mut peace);
+    assert_eq!(peace.siege_queued, 0);
 }

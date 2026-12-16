@@ -64,7 +64,8 @@ use crate::ai::host_enemy::{
     StrikeFeatures, TargetFeatures,
 };
 use crate::ai::{Ai, ExpansionCensus, PlanReport, SiteShortcuts};
-use crate::game::{Action, Game, Unit};
+use crate::game::{Action, Game, Item, Unit};
+use crate::name::Name;
 use crate::reasoning::Journal;
 use crate::Pos;
 
@@ -110,6 +111,18 @@ pub const LIVE_ASSAULT_STRIKE: [[f64; 2]; 2] = [[0.2213, 0.4206], [0.2436, 0.620
 /// heal 20 hit points a turn. A chair that struck a city last turn, with a
 /// unit still in reach of it, assaults at least this often.
 pub const LIVE_SIEGE_HOLDS: f64 = 0.5350;
+/// ⭐ THE SIEGE TRAIN: of the live host's land fighters at war within reach
+/// of the measured seat, siege units (catapult to rocket artillery) were
+/// 1,987 of 17,771 major rows (11.2%), and they struck 24% of the blows on
+/// our cities before turn 110 (190 of 794: catapults 97, trebuchets 48,
+/// bombards 45). The chairs' own AI trains siege guns for a conquest plan
+/// only, and the faithful chairs play Science, Culture and Religion lanes:
+/// fifteen Deity proxy games drew 32 blows on our cities and none from a
+/// siege unit, and a melee swing at a wall lands 15% on it. A chair at war
+/// with a measured seat whose siege units are fewer than this share of its
+/// land fighters puts its best siege unit at the front of one city's queue
+/// (nearest our cities); `Action::Produce` keeps the displaced item's work.
+pub const LIVE_SIEGE_SHARE: f64 = 0.112;
 /// A siege gun's bombard strength against a land unit (`Game::ranged_pair_bases`).
 const SIEGE_VS_UNITS: f64 = 17.0;
 
@@ -208,6 +221,10 @@ pub struct GateCounts {
     /// drawn as an assault ([`LIVE_SIEGE_HOLDS`]).
     pub siege_chances: u32,
     pub sieges_held: u32,
+    /// Governed unit-turns of siege units ([`LIVE_SIEGE_SHARE`]), and siege
+    /// units a chair put at the front of a queue.
+    pub siege_units: u32,
+    pub siege_queued: u32,
     /// Orders the gate refused, and units whose moves it spent at [`VALVE`].
     pub refusals: u32,
     pub valves: u32,
@@ -253,6 +270,8 @@ impl TacticsCensus {
         a.assaults += b.assaults;
         a.siege_chances += b.siege_chances;
         a.sieges_held += b.sieges_held;
+        a.siege_units += b.siege_units;
+        a.siege_queued += b.siege_queued;
         a.held += b.held;
         a.closed += b.closed;
         a.stepped_away += b.stepped_away;
@@ -290,6 +309,8 @@ impl TacticsCensus {
                 ("city strikes landed", g.city_strikes_landed),
                 ("city strikes failed", g.city_strikes_failed),
                 ("cities taken", g.cities_taken),
+                ("siege units", g.siege_units),
+                ("siege queued", g.siege_queued),
                 ("closed", g.closed),
                 ("stepped away", g.stepped_away),
                 ("refusals", g.refusals),
@@ -658,6 +679,72 @@ fn strike_from(g: &mut Game, pid: usize, uid: u32, stand: Pos, at: Pos, shoots: 
     g.apply(pid, &action).is_ok()
 }
 
+/// ⭐ The siege train: a chair at war with a measured seat whose siege units
+/// are fewer than [`LIVE_SIEGE_SHARE`] of its land fighters, and has none at
+/// the front of a queue, puts its strongest siege unit (bombard strength) at
+/// the front of the queue of the city nearest the measured seat's cities that
+/// can train one. Played after the chair's own turn, so its AI chose first.
+fn train_siege(g: &mut Game, pid: usize, host: &HostTactics, counts: &mut GateCounts) {
+    let foes = foes(g, pid, &host.victims);
+    if foes.is_empty() {
+        return;
+    }
+    let (mut fighters, mut siege) = (0usize, 0usize);
+    for uid in g.player_unit_ids(pid) {
+        let unit = &g.units[&uid];
+        if land_fighter(g, unit) {
+            fighters += 1;
+            siege += usize::from(g.rules.units[unit.kind].siege);
+        }
+    }
+    let queued = g.cities.values().any(|city| {
+        city.owner == pid
+            && matches!(city.queue.first(), Some(Item::Unit { unit }) if g.rules.units[unit].siege)
+    });
+    if fighters == 0 || queued || siege as f64 >= LIVE_SIEGE_SHARE * fighters as f64 {
+        return;
+    }
+    let foe_cities: Vec<Pos> = g
+        .cities
+        .values()
+        .filter(|city| foes.contains(&city.owner))
+        .map(|city| city.pos)
+        .collect();
+    let mut cities: Vec<(i32, u32)> = g
+        .cities
+        .iter()
+        .filter(|(_, city)| city.owner == pid)
+        .map(|(&cid, city)| (gap(g, city.pos, &foe_cities), cid))
+        .collect();
+    cities.sort_by_key_shared(|&key| key);
+    let mut guns: Vec<(f64, Name)> = g
+        .rules
+        .units
+        .iter()
+        .filter(|(_, spec)| {
+            spec.siege
+                && spec.class == "military"
+                && spec.domain.as_deref().is_none_or(|d| d == "land")
+        })
+        .map(|(name, spec)| (spec.bombard_strength.max(spec.ranged_strength), *name))
+        .collect();
+    guns.sort_by_shared(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| a.1.as_str().cmp(b.1.as_str()))
+    });
+    for (_, cid) in cities {
+        for (_, gun) in &guns {
+            let item = Item::Unit { unit: *gun };
+            if g.can_produce(pid, cid, &item)
+                && g.apply(pid, &Action::Produce { city: cid, item }).is_ok()
+            {
+                counts.siege_queued += 1;
+                return;
+            }
+        }
+    }
+}
+
 /// ⭐ Which governed units strike a city of ours this turn: one draw a
 /// chair-turn for an assault, at [`LIVE_ASSAULT`] by the units in reach (at
 /// least [`LIVE_SIEGE_HOLDS`] when last turn's struck city is in reach), and
@@ -1012,6 +1099,7 @@ fn govern(
             continue;
         }
         counts.units += 1;
+        counts.siege_units += u32::from(g.rules.units[unit.kind].siege);
         gate.no_unit_strike.insert(uid);
         gate.hold.insert(uid);
         // ⭐ The siege: in an assault turn the drawn units strike a city of
@@ -1383,6 +1471,9 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
         if let Some(gate) = g.host_gate.take() {
             self.census.gate.refusals += gate.refusals;
             self.census.gate.valves += gate.valves;
+        }
+        if host.gate {
+            train_siege(g, pid, &host, &mut self.census.gate);
         }
         watch.finish(g, pid, &mut self.census);
     }
