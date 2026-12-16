@@ -306,12 +306,12 @@ thread_local! {
         const { RefCell::new(SensitiveScratch::new()) };
     static ENVELOPE_UNIT_FLAGS: RefCell<[Option<EnvelopeUnitFlags>; 4]> =
         const { RefCell::new([None, None, None, None]) };
-    static BOARD_MIN_ROAD_COST: RefCell<[Option<BoardMinRoadCostEntry>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
+    static BOARD_MIN_ROAD_COST: RefCell<[Option<BoardMinRoadCostEntry>; 16]> =
+        const { RefCell::new([const { None }; 16]) };
     static HOSTILE_ENVELOPE_UNITS_SCRATCH: RefCell<Vec<(u32, u8)>> =
         const { RefCell::new(Vec::new()) };
-    static HOSTILE_BOUNDS_CACHE: RefCell<[Option<HostileBoundsCacheEntry>; 4]> =
-        const { RefCell::new([const { None }; 4]) };
+    static HOSTILE_BOUNDS_CACHE: RefCell<[Option<HostileBoundsCacheEntry>; 16]> =
+        const { RefCell::new([const { None }; 16]) };
 }
 
 /// Exact lower bound on a single road step cost on `g`'s current tile grid:
@@ -344,7 +344,7 @@ fn board_min_road_step_cost(g: &Game, table: &EnvelopeUnitFlags) -> f64 {
             let Some(writes) = g.map.tiles.single_writes_since_state(e.grid.state_id()) else {
                 continue;
             };
-            if writes.len() > 64 {
+            if writes.len() > 256 {
                 continue;
             }
             let mut max_road = e.max_road;
@@ -547,7 +547,7 @@ fn with_hostile_bounds_entry<R>(
             }
             if e.grid.same_shape(&g.map.tiles) {
                 if let Some(writes) = g.map.tiles.single_writes_since_state(e.grid.state_id()) {
-                    if writes.len() <= 64
+                    if writes.len() <= 256
                         && writes.iter().all(|&(_, _, pos_opt)| {
                             pos_opt.is_some_and(|wp| e.units.iter().all(|u| u.unit_pos != wp))
                         })

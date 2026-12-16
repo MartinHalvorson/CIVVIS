@@ -212,8 +212,9 @@ impl AdvancedAi {
         }
         // `immortal-skips-the-prophet-race`: at Immortal and Deity a seat not
         // aiming at Religion sits the race out. See
-        // `advanced/immortal_prophet_race.rs`.
-        if self.high_tier_skips_the_prophet_race(g) {
+        // `advanced/immortal_prophet_race.rs`. A calibrated rival chair races
+        // as the live field does (`advanced/rival_prophet_race.rs`).
+        if !self.rival_races_for_the_prophet && self.high_tier_skips_the_prophet_race(g) {
             return false;
         }
         // `prophet-builds-its-site`: the host says no Prophet is left.
@@ -240,6 +241,7 @@ impl AdvancedAi {
     ) -> bool {
         let player = &g.players[pid];
         if !self.skip_the_prophet_race_2
+            || self.rival_races_for_the_prophet
             || target == Some(VictoryTarget::Religion)
             || self.taxis_kit(g, pid)
             || player.religion.is_some()
@@ -302,7 +304,8 @@ impl AdvancedAi {
     /// its Science wins from 12/16 to 3/16 when it pulled that lane into
     /// Astrology, Holy Sites, and Prophet patronage.
     pub(super) fn prophet_race_enabled_for(&self, target: Option<VictoryTarget>) -> bool {
-        self.enter_the_prophet_race_2 && target != Some(VictoryTarget::Science)
+        self.rival_races_for_the_prophet
+            || (self.enter_the_prophet_race_2 && target != Some(VictoryTarget::Science))
     }
 
     /// A Domination or Score seat enters a secondary Prophet race to avoid
