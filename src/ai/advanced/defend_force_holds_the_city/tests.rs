@@ -1131,3 +1131,149 @@ fn paired_posed_defences_four_arms() {
         "version two formed a hold against raiders\n{report}"
     );
 }
+
+#[test]
+fn terrain_and_river_defence_lower_post_death_chance() {
+    let (mut g, city) = front();
+    let flat_tile = at(9, 8);
+    let hill_tile = at(9, 7);
+    let unit = spawn(&mut g, "warrior", 0, flat_tile);
+    g.units.get_mut(&unit).unwrap().hp = 55;
+    // Two swordsmen that can hit both tiles.
+    spawn(&mut g, "swordsman", 1, at(10, 8));
+    spawn(&mut g, "swordsman", 1, at(10, 7));
+
+    let ai = v2_on();
+    let threats = ai.hold_threats(&g, 0, city, true);
+    let p_flat = post_death_chance(&g, unit, flat_tile, &threats);
+
+    // Give hill_tile hills + forest (+6 CS) and river edges against both threats (+5 CS).
+    let t = g.map.tiles.get_mut(&hill_tile).unwrap();
+    t.hills = true;
+    t.feature = Some(name!("forest"));
+    let _ = g.map.set_river_edge(at(10, 7), hill_tile, true);
+    let _ = g.map.set_river_edge(at(10, 8), hill_tile, true);
+    let threats_after = ai.hold_threats(&g, 0, city, true);
+    let p_hill_river = post_death_chance(&g, unit, hill_tile, &threats_after);
+    assert!(
+        p_hill_river < p_flat,
+        "hills/forest + river should cut death chance: {p_hill_river:.4} vs {p_flat:.4}"
+    );
+
+    // Fortified on flat_tile: staying keeps fortify_turns (+6 CS), while moving
+    // onto an otherwise identical flat tile drops fortify_turns.
+    let other_flat = at(9, 9);
+    g.units.get_mut(&unit).unwrap().fortify_turns = 2;
+    let d_stay = defence_at_tile(&g, &g.units[&unit], flat_tile, false);
+    let d_move = defence_at_tile(&g, &g.units[&unit], other_flat, false);
+    assert!(
+        (d_stay - d_move - 6.0).abs() < 1e-6,
+        "moving off a fortified tile should drop +6 fortify: stay={d_stay}, move={d_move}"
+    );
+}
+
+#[test]
+fn standby_defender_prefers_forested_hill_over_flat_ground() {
+    let (mut g, city) = front();
+    spawn(&mut g, "archer", 0, city);
+    // Threat three tiles east: city won't fall in 2 turns, so Step 3 places the
+    // spare spearman on the safest tile within 2 tiles of the city.
+    let threat = at(11, 8);
+    spawn(&mut g, "warrior", 1, threat);
+    let standby = spawn(&mut g, "spearman", 0, at(7, 8));
+    // Pick a ring tile adjacent to both the spearman and the city (outside
+    // enemy reach so death chance is 0.0 on every candidate).
+    let cover = g
+        .nbrs(g.units[&standby].pos)
+        .into_iter()
+        .filter(|tile| *tile != city && g.wdist(*tile, city) == 1 && g.wdist(*tile, threat) >= 4)
+        .max()
+        .expect("a safe ring tile adjacent to the standby spearman");
+    let tile = g.map.tiles.get_mut(&cover).unwrap();
+    tile.hills = true;
+    tile.feature = Some(name!("forest"));
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(
+        g.units[&standby].pos, cover,
+        "safe standby defender should step onto the forested hill"
+    );
+}
+
+#[test]
+fn ranged_hold_blow_prioritizes_siege_engine_threatening_walls() {
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    let archer = spawn(&mut g, "archer", 0, city);
+    let beside = ring_tile_toward(&g, city, at(12, 8));
+    let warrior = spawn(&mut g, "warrior", 1, beside);
+    let catapult = spawn(&mut g, "catapult", 1, at(10, 8));
+
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(ai.defend_hold_step(&mut g, 0, archer), Some(true));
+    assert!(
+        g.units[&catapult].hp < 100,
+        "walled city shooter should prioritize the siege engine shelling the walls"
+    );
+    assert_eq!(
+        g.units[&warrior].hp, 100,
+        "full-HP warrior beside the city waits behind the siege engine"
+    );
+
+    // If the warrior beside the city is killable, finishing the immediate
+    // capturer still outranks damaging the catapult.
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    let archer = spawn(&mut g, "archer", 0, city);
+    let beside = ring_tile_toward(&g, city, at(12, 8));
+    let warrior = spawn(&mut g, "warrior", 1, beside);
+    g.units.get_mut(&warrior).unwrap().hp = 10;
+    let catapult = spawn(&mut g, "catapult", 1, at(10, 8));
+
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(ai.defend_hold_step(&mut g, 0, archer), Some(true));
+    assert!(
+        !g.units.contains_key(&warrior),
+        "killable enemy beside the city should be finished first"
+    );
+    assert_eq!(g.units[&catapult].hp, 100);
+}
+
+#[test]
+fn ring_melee_skips_off_ring_kill_into_lethal_crossfire() {
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    spawn(&mut g, "archer", 0, city);
+    let ring_tile = ring_tile_toward(&g, city, at(12, 8));
+    let blocker = spawn(&mut g, "spearman", 0, ring_tile);
+    g.units.get_mut(&blocker).unwrap().hp = 50;
+    // Wounded scout 2 tiles from the city (off-ring advance if killed),
+    // backed by three tanks that would obliterate the spearman on that tile.
+    let bait = spawn(&mut g, "scout", 1, at(10, 8));
+    g.units.get_mut(&bait).unwrap().hp = 5;
+    spawn(&mut g, "tank", 1, at(11, 8));
+    spawn(&mut g, "tank", 1, at(10, 7));
+    spawn(&mut g, "tank", 1, at(10, 9));
+
+    let mut ai = v2_on();
+    ai.defend_hold_plan.turn = g.turn;
+    ai.defend_hold_plan.cities.push(cid);
+    ai.defend_hold_plan.posts.insert(
+        blocker,
+        HoldPost {
+            city: cid,
+            at: ring_tile,
+            role: HoldRole::Ring,
+        },
+    );
+    let _ = ai.defend_hold_step(&mut g, 0, blocker);
+    assert_eq!(
+        g.units[&blocker].pos, ring_tile,
+        "ring defender must not step off the ring into lethal tank crossfire"
+    );
+    assert!(g.units.contains_key(&bait));
+}
