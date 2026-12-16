@@ -2074,6 +2074,144 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn('cx.fill("evenodd");', planet)
         self.assertIn("const rimOff = cullScreen &&", planet)
 
+    def test_wave18_clock_throttling_and_camera_caches(self):
+        clock_src = (ASSETS / "app_clock.js").read_text(encoding="utf-8")
+        save_block = clock_src[
+            clock_src.index("const LIVE_CLOCK_SAVE_MS ="):
+            clock_src.index("function restoreLiveClock(")
+        ]
+        frame_block = clock_src[
+            clock_src.index("let liveClockFramePaintedAt ="):
+        ]
+        cam_src = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        land_block = cam_src[
+            cam_src.index("let mainLandmassCache ="):
+            cam_src.index("function mainLandmassAnchor(")
+        ]
+        out = node(
+            # 1. app_clock.js: throttled sessionStorage writes + lean ~10Hz sub-second clock paints
+            "let nowWall = 10000, clockMs = 5000, storeWrites = 0, clockPaints = 0, lean = true;\n"
+            "Date.now = () => nowWall;\n"
+            "const LIVE_CLOCK_STORE = 'test-clock';\n"
+            "const liveClock = { runningSince: 1 };\n"
+            "const liveClockMs = () => clockMs;\n"
+            "const sessionStorage = { setItem() { storeWrites++; } };\n"
+            "const leanEffects = () => lean;\n"
+            "const liveClockValue = { isConnected: true };\n"
+            "const paintLiveClock = () => { clockPaints++; };\n"
+            + save_block + "\n"
+            + frame_block + "\n"
+            "saveLiveClock({seed: 1, turn: 1});\n"
+            "nowWall += 500; saveLiveClock({seed: 1, turn: 2});\n"
+            "const writesThrottled = storeWrites;\n"
+            "saveLiveClock({seed: 1, turn: 2}, true);\n"
+            "const writesForced = storeWrites;\n"
+            "nowWall += 100; liveClock.runningSince = null; saveLiveClock({seed: 1, turn: 2});\n"
+            "const writesOnPause = storeWrites;\n"
+            "nowWall += 2100; saveLiveClock({seed: 1, turn: 3});\n"
+            "const writesAfterWindow = storeWrites;\n"
+            "liveClock.runningSince = 1;\n"
+            "clockMs = 1000; paintLiveClockWithFrame();\n"
+            "clockMs = 1030; paintLiveClockWithFrame();\n"
+            "clockMs = 1080; paintLiveClockWithFrame();\n"
+            "const leanSubSecond = clockPaints;\n"
+            "clockMs = 1120; paintLiveClockWithFrame();\n"
+            "const leanAfter100ms = clockPaints;\n"
+            "clockMs = 2005; paintLiveClockWithFrame();\n"
+            "const leanOnSecondCross = clockPaints;\n"
+            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2020; paintLiveClockWithFrame();\n"
+            "const fullUnthrottled = clockPaints;\n"
+            # 2. app_camera.js: activeAreaCenter WeakSet per track
+            "const ACTIVE_AREA = {radius:3, frame:8, reaimTiles:4, reaimMargin:1.25, holdMs:4000, memoryTurns:4};\n"
+            "let activeAreaTrack = null, remembers = 0;\n"
+            "const activeAreaRemember = () => { remembers++; };\n"
+            "const activeAreaSpots = () => [], statePlayerAnchor = () => null;\n"
+            "const hottestCameraArea = () => ({best: null, bestHeat: 0, areaHeat: 0});\n"
+            "const performance = { now: () => 5000 };\n"
+            + function("app_camera.js", "activeAreaCenter") + "\n}\n"
+            "const stA = {seed: 1, turn: 10};\n"
+            "activeAreaCenter(stA, 0, 5000);\n"
+            "activeAreaCenter(stA, 0, 5100);\n"
+            "const remSamePlayer = remembers, trackHasWeakSet = activeAreaTrack.seen instanceof WeakSet;\n"
+            "activeAreaCenter(stA, 1, 5200);\n"
+            "const remSwitchPlayer = remembers;\n"
+            # 3. app_camera.js: watchedEmpireSubjects short-circuit & O(1) TMAP owner fast path
+            "let distCalls = 0;\n"
+            "const whexDist = (a, b) => { distCalls++; return Math.abs(a[0]-b[0]) + Math.abs(a[1]-b[1]); };\n"
+            "const key = p => p[0] + ',' + p[1];\n"
+            "const EMPIRE_STRATEGIC_UNITS = new Set(['settler']);\n"
+            "const EMPIRE_RECON_UNITS = new Set(['scout']);\n"
+            "const DEDICATED_DISPLAY = false, militaryUnit = () => true, warCameraSubjects = () => [], playerAnchor = () => null;\n"
+            "const watchedEmpireUnitUntil = new Map();\n"
+            "let watchedEmpireSubjectsCache = {state: null, player: null, anchors: [], focus: null};\n"
+            "const TMAP = new Map([['0,0', {owner: 0}], ['1,0', {owner: 0}], ['20,20', {owner: null}]]);\n"
+            "let state = { turn: 5, map: { tiles: [{pos:[0,0], owner:0}, {pos:[1,0], owner:0}, {pos:[20,20], owner:null}] },\n"
+            "  cities: [{pos:[0,0], owner:0}],\n"
+            "  units: [{id:1, type:'settler', owner:0, pos:[20,20]}, {id:2, type:'warrior', owner:0, pos:[1,0]}, {id:3, type:'scout', owner:0, pos:[40,40]}],\n"
+            "  diplomacy: { wars: [] } };\n"
+            + function("app_camera.js", "watchedEmpireSubjects").replace("activeAreaCenter(", "(() => null)(") + "\n}\n"
+            "const subj = watchedEmpireSubjects(0);\n"
+            "const subjIds = subj.filter(s => s.id).map(s => s.id);\n"
+            "const subjDistCalls = distCalls;\n"
+            # 4. app_camera.js: fitFullWorldView single-pass rotated bounds
+            "const S = 10, SQ3 = Math.sqrt(3), COSR = 1, SINR = 0, MAPW = 800, MAPH = 600;\n"
+            "const wrapX = x => x, wrapY = y => y, mapProjectionY = () => 1;\n"
+            "const mapFocusPoint = () => ({x: 400, y: 300}), clampCameraY = y => y;\n"
+            "const planetMap = () => false, planetReady = () => false, observedFrameRect = () => ({left:0, right:800, top:0, bottom:600});\n"
+            "const clearCameraInertia = () => {};\n"
+            "let cameraFlight = null, cameraZoom = null, cam = {x: 0, y: 0, scale: 1};\n"
+            "state = { map: { width: 4, height: 4, tiles: [{pos:[0,0]}, {pos:[2,0]}, {pos:[0,2]}, {pos:[2,2]}] } };\n"
+            + function("app_camera.js", "fitFullWorldView") + "\n}\n"
+            "fitFullWorldView();\n"
+            "const fitOk = Number.isFinite(cam.x) && Number.isFinite(cam.y) && cam.scale > 0;\n"
+            # 5. app_camera.js: mainLandmassTiles cached topology + flooding invalidation
+            "let canonCalls = 0;\n"
+            "const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];\n"
+            "const worldCanonPos = p => { canonCalls++; return p; };\n"
+            "const isWater = t => t.terrain === 'ocean';\n"
+            "const PLANET = { cells: new Map() };\n"
+            + land_block + "\n"
+            "const makeTiles = (flood) => [\n"
+            "  {pos:[0,0], terrain:'grass', v:1}, {pos:[1,0], terrain: flood ? 'ocean' : 'grass', v:1},\n"
+            "  {pos:[2,0], terrain:'grass', v:1}, {pos:[10,10], terrain:'grass', v:1}, {pos:[11,10], terrain:'grass', v:1}\n"
+            "];\n"
+            "state = { map: { width: 20, height: 20, tiles: makeTiles(false) } };\n"
+            "const m1 = mainLandmassTiles();\n"
+            "const canon1 = canonCalls;\n"
+            "const t2 = makeTiles(false); t2[0].v = 2;\n"
+            "state = { map: { width: 20, height: 20, tiles: t2 } };\n"
+            "const m2 = mainLandmassTiles();\n"
+            "const canon2 = canonCalls;\n"
+            "const m2FreshRefs = m2.includes(t2[0]);\n"
+            "state = { map: { width: 20, height: 20, tiles: makeTiles(true) } };\n"
+            "const m3 = mainLandmassTiles();\n"
+            "const canon3 = canonCalls;\n"
+            "console.log(JSON.stringify({writesThrottled, writesForced, writesOnPause, writesAfterWindow,\n"
+            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullUnthrottled,\n"
+            "  remSamePlayer, trackHasWeakSet, remSwitchPlayer, subjIds, subjDistCalls, fitOk,\n"
+            "  m1Len: m1.length, m2Len: m2.length, m2FreshRefs, m3Len: m3.length, canon1, canon2, canon3}));\n"
+        )
+        self.assertEqual(out["writesThrottled"], 1)
+        self.assertEqual(out["writesForced"], 2)
+        self.assertEqual(out["writesOnPause"], 3)
+        self.assertEqual(out["writesAfterWindow"], 4)
+        self.assertEqual(out["leanSubSecond"], 1)
+        self.assertEqual(out["leanAfter100ms"], 2)
+        self.assertEqual(out["leanOnSecondCross"], 3)
+        self.assertEqual(out["fullUnthrottled"], 5)
+        self.assertIn('window.addEventListener("pagehide"', clock_src)
+        self.assertEqual(out["remSamePlayer"], 1)
+        self.assertTrue(out["trackHasWeakSet"])
+        self.assertEqual(out["remSwitchPlayer"], 2)
+        self.assertEqual(out["subjIds"], [1, 2])
+        # Settler (role short-circuit) and warrior (O(1) TMAP owner) do 0 whexDist; only far scout checks!
+        self.assertLessEqual(out["subjDistCalls"], 6)
+        self.assertTrue(out["fitOk"])
+        self.assertEqual((out["m1Len"], out["m2Len"], out["m3Len"]), (3, 3, 2))
+        self.assertTrue(out["m2FreshRefs"])
+        self.assertEqual(out["canon1"], out["canon2"])  # cached topology hit -> 0 new DFS neighbor scans
+        self.assertGreater(out["canon3"], out["canon2"])  # flooded land -> recomputed!
+
 
 if __name__ == "__main__":
     unittest.main()
