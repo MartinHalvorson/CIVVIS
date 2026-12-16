@@ -1935,6 +1935,283 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out, {"getterHits": 0, "tileSightCalls": 1, "uploaded": 54,
                                "clearedOnScale": True, "clearedOnZoomFade": True})
 
+    def test_wave15_ground_wash_and_survey_grid_batching_and_edge_dedup(self):
+        out = node(
+            "let fills = 0, strokes = 0, segs = 0, pcolCalls = 0, csCalls = 0;\n"
+            "const strokeWidths = [], fillAlphas = [];\n"
+            "const cx = { globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1,\n"
+            "  beginPath() {}, moveTo() {}, lineTo() { segs++; }, closePath() {},\n"
+            "  fill() { fills++; fillAlphas.push([this.fillStyle, this.globalAlpha]); },\n"
+            "  stroke() { strokes++; strokeWidths.push(this.lineWidth); } };\n"
+            "const TERRITORY_TINT_SCALE = 1, MAP_CIV_HIERARCHY = { planetWashCityState: 0.2, planetWashMajorStrategic: 0.4 };\n"
+            "const ownerIsCityState = o => { csCalls++; return o === 2; };\n"
+            "const pcol = o => { pcolCalls++; return '#c' + o; };\n"
+            "const appendPlanetPaintPath = () => {};\n"
+            + function("app.js", "drawPlanetGroundWash") + "\n}\n"
+            + function("app.js", "drawPlanetSurveyGrid") + "\n}\n"
+            "const washCells = [\n"
+            "  {tile:{owner:0}}, {tile:{owner:0}}, {tile:{owner:null}}, {tile:{owner:2}}, {tile:{owner:0}}, {tile:{owner:2}}, {tile:{owner:undefined}}\n"
+            "];\n"
+            "drawPlanetGroundWash(washCells, false);\n"
+            "const wash = { fills, pcolCalls, csCalls, fillAlphas, endAlpha: cx.globalAlpha };\n"
+            # Two adjacent triangles sharing edge (1, 2): 6 total half-edges -> 5 unique edges!
+            "const gridCells = [\n"
+            "  {cell:{ids:[0,1,2]}, points:[{x:0,y:0},{x:10,y:0},{x:5,y:10}], mag:1.0},\n"
+            "  {cell:{ids:[1,2,3]}, points:[{x:10,y:0},{x:5,y:10},{x:15,y:10}], mag:1.01},\n"
+            "  {cell:{ids:[4,5,6]}, points:[{x:30,y:0},{x:40,y:0},{x:35,y:10}], mag:1.4},\n"
+            "];\n"
+            "drawPlanetSurveyGrid(gridCells, 1);\n"
+            "const flatGrid = { strokes, segs, style: cx.strokeStyle };\n"
+            "strokes = 0; segs = 0; strokeWidths.length = 0;\n"
+            "drawPlanetSurveyGrid(gridCells, 1, c => c.mag);\n"
+            "const bucketGrid = { strokes, segs, widths: strokeWidths.length };\n"
+            "console.log(JSON.stringify({wash, flatGrid, bucketGrid}));\n"
+        )
+        self.assertEqual(out["wash"], {
+            "fills": 2, "pcolCalls": 2, "csCalls": 2,
+            "fillAlphas": [["#c0", 0.4], ["#c2", 0.2]], "endAlpha": 1,
+        })
+        self.assertEqual(out["flatGrid"], {"strokes": 1, "segs": 8, "style": "rgba(214,235,231,.144)"})
+        self.assertEqual(out["bucketGrid"], {"strokes": 2, "segs": 8, "widths": 2})
+
+    def test_wave17_sparse_overlays_neighbor_pick_ledger_index_rim_and_tail_cull(self):
+        setup_src = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        tail_start = setup_src.index("{\n  const fallback = drawPlanetUnitMovementTails;")
+        tail_end = setup_src.index("// ---- Lean small health bars", tail_start)
+        tail_block = setup_src[tail_start:tail_end]
+        out = node(
+            # 1. ledgerRouteBetween O(1) index & looped-route semantics
+            function("app.js", "ledgerRouteBetween") + "\n}\n"
+            "const trails = [\n"
+            "  {unit: 1, path: [[0,0],[1,0],[2,0]]},\n"
+            "  {unit: 2, path: [[5,5],[6,5],[7,5]]},\n"
+            "  {unit: 1, path: [[1,0],[2,0],[1,0],[3,0]]},\n"
+            "];\n"
+            "const stL = { unit_move_trails: trails };\n"
+            "const r1 = ledgerRouteBetween(stL, 1, [1,0], [3,0]);\n"  # looped: latest [1,0] -> [3,0]
+            "const r1Old = ledgerRouteBetween(stL, 1, [0,0], [2,0]);\n"  # superseded by newer trail -> null
+            "const r2 = ledgerRouteBetween(stL, 2, [5,5], [7,5]);\n"
+            "const cacheSame = ledgerRouteBetween._c.get(trails).size === 2;\n"
+            # 2. Sparse GPU overlays
+            "const key = p => p[0] + ',' + p[1];\n"
+            "let SHOW_YIELDS = false, cityY = false, intel = [];\n"
+            "const cityYieldsShowing = () => cityY, unitIntelLayers = () => intel;\n"
+            "const sel = { id: 9, pos: [0,0], reachable: [[1,0]] };\n"
+            "const anim = { blasts: [{pos: [4,0], from: [5,0]}] };\n"
+            "const searchSet = new Set(['6,0']);\n"
+            "const mapSearchMatches = () => searchSet;\n"
+            "let state = { legal_actions: [{unit: 9, type: 'attack', target: [2,0]}], arena_flags: [] };\n"
+            "const baseSet = new Set(['7,0']);\n"
+            "const PLANET_GPU = { map: {} };\n"
+            "const planetGpuMapOverlayKeys = () => baseSet;\n"
+            "const TMAP = new Map(Array.from({length: 10}, (_, i) => [i + ',0', {pos: [i, 0]}]));\n"
+            "const projected = [];\n"
+            "const planetCellEntry = t => { projected.push(key(t.pos)); return {tile: t, center: {z: 0.5}}; };\n"
+            + function("app.js", "planetGpuMapOverlayWalksCells") + "\n}\n"
+            + function("app.js", "planetGpuMapOverlayCells") + "\n}\n"
+            "const walksSparse = planetGpuMapOverlayWalksCells();\n"
+            "SHOW_YIELDS = true; const walksYields = planetGpuMapOverlayWalksCells(); SHOW_YIELDS = false;\n"
+            "const overlayEntries = planetGpuMapOverlayCells({}, 1, 0, 0, 100, new Set(), true);\n"
+            "const baseUnmutated = baseSet.size === 1;\n"
+            # 3. Neighbor-walk globe pointer picking (chain of 20 cells along x->z arc)
+            "let dotCalls = 0;\n"
+            "const dot3 = (a, b) => { dotCalls++; return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; };\n"
+            "const chainCells = new Map();\n"
+            "for (let i = 0; i < 20; i++) {\n"
+            "  const ang = i * 0.05;\n"
+            "  const nbrs = []; if (i > 0) nbrs.push((i-1)+',0'); if (i < 19) nbrs.push((i+1)+',0');\n"
+            "  chainCells.set(i+',0', {pos: [i,0], center: [Math.sin(ang), 0, Math.cos(ang)], nbrs});\n"
+            "  TMAP.set(i+',0', {pos: [i,0]});\n"
+            "}\n"
+            "const PLANET = { cells: chainCells };\n"
+            "const cam = { scale: 1 }, planetCamera = () => ({radius: 100, chart: false, solid: false});\n"
+            "const planetEarthCenter = () => [200, 200], planetGroundInputY = y => y, planetGroundPoint = p => p;\n"
+            "const planetViewBasis = () => ({right: [1,0,0], up: [0,1,0], out: [0,0,1]});\n"
+            "const pointInsidePlanetCell = (sx, sy, pts) => pts[0].id === 10;\n"
+            "const planetCellEntryOld = planetCellEntry;\n"
+            "const planetCellEntryHit = t => ({tile: t, center: {z: 0.9}, points: [{id: t.pos[0]}]});\n"
+            "let fullScans = 0; const planetCells = () => { fullScans++; return []; };\n"
+            + function("app.js", "planetHitCellAt").replace("planetCellEntry(", "planetCellEntryHit(") + "\n}\n"
+            "const targetU = Math.sin(10 * 0.05);\n"
+            "const hit1 = planetHitCellAt(200 + targetU * 100, 200);\n"
+            "const dots1 = dotCalls; dotCalls = 0;\n"
+            "const hit2 = planetHitCellAt(200 + targetU * 100, 200);\n"  # warm cache: starts right on cell 10!
+            "const dots2 = dotCalls;\n"
+            # 4. Planet movement tail screen-bounds culling (lean and full)
+            "const UNIT_TAIL_TURNS = 2, MAPW = 400, MAPH = 300;\n"
+            "const planetGroundProjection = () => 1;\n"
+            "let lean = true, leanStrokes = 0, fullStrokes = 0;\n"
+            "const leanEffects = () => lean, pcol = () => '#f00', pcol2 = () => '#fff';\n"
+            "const cx = { save(){}, restore(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){ leanStrokes++; } };\n"
+            "const strokePlanetTailRoute = () => { fullStrokes++; };\n"
+            "let drawPlanetUnitMovementTails = () => {};\n"
+            + tail_block + "\n"
+            "const cOffA = {center: {x: -100, y: 50, z: 0.8}}, cOffB = {center: {x: -50, y: 50, z: 0.8}};\n"
+            "const cOnA = {center: {x: 100, y: 50, z: 0.8}}, cOnB = {center: {x: 150, y: 50, z: 0.8}};\n"
+            "PLANET.cells = new Map([['0,0', cOffA], ['1,0', cOffB], ['2,0', cOnA], ['3,0', cOnB]]);\n"
+            "state = { turn: 5, unit_move_trails: [{owner: 0, turn: 5, path: [[0,0],[1,0]]}, {owner: 1, turn: 5, path: [[2,0],[3,0]]}] };\n"
+            "const cellByKey = { centerOf: c => c.center };\n"
+            "drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
+            "lean = false; drawPlanetUnitMovementTails(cellByKey, null, 1);\n"
+            "console.log(JSON.stringify({r1, r1Old, r2, cacheSame, walksSparse, walksYields,\n"
+            "  projectedCount: projected.length, baseUnmutated, hit1, hit2, dots1, dots2, fullScans, leanStrokes, fullStrokes}));\n"
+        )
+        self.assertEqual(out["r1"], [[1, 0], [3, 0]])
+        self.assertIsNone(out["r1Old"])
+        self.assertEqual(out["r2"], [[5, 5], [6, 5], [7, 5]])
+        self.assertTrue(out["cacheSame"])
+        self.assertFalse(out["walksSparse"])
+        self.assertTrue(out["walksYields"])
+        self.assertEqual(out["projectedCount"], 7)  # 1 base + 6 sparse overlay keys, NOT whole hemisphere
+        self.assertTrue(out["baseUnmutated"])
+        self.assertEqual(out["hit1"], [10, 0])
+        self.assertEqual(out["hit2"], [10, 0])
+        self.assertLessEqual(out["dots2"], 4)  # starts on cell 10 and checks only its 2 neighbors!
+        self.assertEqual(out["fullScans"], 0)
+        # Off-screen trail (owner 0) culled; only on-screen trail (owner 1) strokes (2 strokes = trim+fill on lean, 1 call on full).
+        self.assertEqual((out["leanStrokes"], out["fullStrokes"]), (2, 1))
+        planet = function("app.js", "drawPlanetMap")
+        self.assertIn('cx.fill("evenodd");', planet)
+        self.assertIn("const rimOff = cullScreen &&", planet)
+
+    def test_wave18_clock_throttling_and_camera_caches(self):
+        clock_src = (ASSETS / "app_clock.js").read_text(encoding="utf-8")
+        save_block = clock_src[
+            clock_src.index("const LIVE_CLOCK_SAVE_MS ="):
+            clock_src.index("function restoreLiveClock(")
+        ]
+        frame_block = clock_src[
+            clock_src.index("let liveClockFramePaintedAt ="):
+        ]
+        cam_src = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        land_block = cam_src[
+            cam_src.index("let mainLandmassCache ="):
+            cam_src.index("function mainLandmassAnchor(")
+        ]
+        out = node(
+            # 1. app_clock.js: throttled sessionStorage writes + lean ~10Hz sub-second clock paints
+            "let nowWall = 10000, clockMs = 5000, storeWrites = 0, clockPaints = 0, lean = true;\n"
+            "Date.now = () => nowWall;\n"
+            "const LIVE_CLOCK_STORE = 'test-clock';\n"
+            "const liveClock = { runningSince: 1 };\n"
+            "const liveClockMs = () => clockMs;\n"
+            "const sessionStorage = { setItem() { storeWrites++; } };\n"
+            "const leanEffects = () => lean;\n"
+            "const liveClockValue = { isConnected: true };\n"
+            "const paintLiveClock = () => { clockPaints++; };\n"
+            + save_block + "\n"
+            + frame_block + "\n"
+            "saveLiveClock({seed: 1, turn: 1});\n"
+            "nowWall += 500; saveLiveClock({seed: 1, turn: 2});\n"
+            "const writesThrottled = storeWrites;\n"
+            "saveLiveClock({seed: 1, turn: 2}, true);\n"
+            "const writesForced = storeWrites;\n"
+            "nowWall += 100; liveClock.runningSince = null; saveLiveClock({seed: 1, turn: 2});\n"
+            "const writesOnPause = storeWrites;\n"
+            "nowWall += 2100; saveLiveClock({seed: 1, turn: 3});\n"
+            "const writesAfterWindow = storeWrites;\n"
+            "liveClock.runningSince = 1;\n"
+            "clockMs = 1000; paintLiveClockWithFrame();\n"
+            "clockMs = 1030; paintLiveClockWithFrame();\n"
+            "clockMs = 1080; paintLiveClockWithFrame();\n"
+            "const leanSubSecond = clockPaints;\n"
+            "clockMs = 1120; paintLiveClockWithFrame();\n"
+            "const leanAfter100ms = clockPaints;\n"
+            "clockMs = 2005; paintLiveClockWithFrame();\n"
+            "const leanOnSecondCross = clockPaints;\n"
+            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2020; paintLiveClockWithFrame();\n"
+            "const fullUnthrottled = clockPaints;\n"
+            # 2. app_camera.js: activeAreaCenter WeakSet per track
+            "const ACTIVE_AREA = {radius:3, frame:8, reaimTiles:4, reaimMargin:1.25, holdMs:4000, memoryTurns:4};\n"
+            "let activeAreaTrack = null, remembers = 0;\n"
+            "const activeAreaRemember = () => { remembers++; };\n"
+            "const activeAreaSpots = () => [], statePlayerAnchor = () => null;\n"
+            "const hottestCameraArea = () => ({best: null, bestHeat: 0, areaHeat: 0});\n"
+            "const performance = { now: () => 5000 };\n"
+            + function("app_camera.js", "activeAreaCenter") + "\n}\n"
+            "const stA = {seed: 1, turn: 10};\n"
+            "activeAreaCenter(stA, 0, 5000);\n"
+            "activeAreaCenter(stA, 0, 5100);\n"
+            "const remSamePlayer = remembers, trackHasWeakSet = activeAreaTrack.seen instanceof WeakSet;\n"
+            "activeAreaCenter(stA, 1, 5200);\n"
+            "const remSwitchPlayer = remembers;\n"
+            # 3. app_camera.js: watchedEmpireSubjects short-circuit & O(1) TMAP owner fast path
+            "let distCalls = 0;\n"
+            "const whexDist = (a, b) => { distCalls++; return Math.abs(a[0]-b[0]) + Math.abs(a[1]-b[1]); };\n"
+            "const key = p => p[0] + ',' + p[1];\n"
+            "const EMPIRE_STRATEGIC_UNITS = new Set(['settler']);\n"
+            "const EMPIRE_RECON_UNITS = new Set(['scout']);\n"
+            "const DEDICATED_DISPLAY = false, militaryUnit = () => true, warCameraSubjects = () => [], playerAnchor = () => null;\n"
+            "const watchedEmpireUnitUntil = new Map();\n"
+            "let watchedEmpireSubjectsCache = {state: null, player: null, anchors: [], focus: null};\n"
+            "const TMAP = new Map([['0,0', {owner: 0}], ['1,0', {owner: 0}], ['20,20', {owner: null}]]);\n"
+            "let state = { turn: 5, map: { tiles: [{pos:[0,0], owner:0}, {pos:[1,0], owner:0}, {pos:[20,20], owner:null}] },\n"
+            "  cities: [{pos:[0,0], owner:0}],\n"
+            "  units: [{id:1, type:'settler', owner:0, pos:[20,20]}, {id:2, type:'warrior', owner:0, pos:[1,0]}, {id:3, type:'scout', owner:0, pos:[40,40]}],\n"
+            "  diplomacy: { wars: [] } };\n"
+            + function("app_camera.js", "watchedEmpireSubjects").replace("activeAreaCenter(", "(() => null)(") + "\n}\n"
+            "const subj = watchedEmpireSubjects(0);\n"
+            "const subjIds = subj.filter(s => s.id).map(s => s.id);\n"
+            "const subjDistCalls = distCalls;\n"
+            # 4. app_camera.js: fitFullWorldView single-pass rotated bounds
+            "const S = 10, SQ3 = Math.sqrt(3), COSR = 1, SINR = 0, MAPW = 800, MAPH = 600;\n"
+            "const wrapX = x => x, wrapY = y => y, mapProjectionY = () => 1;\n"
+            "const mapFocusPoint = () => ({x: 400, y: 300}), clampCameraY = y => y;\n"
+            "const planetMap = () => false, planetReady = () => false, observedFrameRect = () => ({left:0, right:800, top:0, bottom:600});\n"
+            "const clearCameraInertia = () => {};\n"
+            "let cameraFlight = null, cameraZoom = null, cam = {x: 0, y: 0, scale: 1};\n"
+            "state = { map: { width: 4, height: 4, tiles: [{pos:[0,0]}, {pos:[2,0]}, {pos:[0,2]}, {pos:[2,2]}] } };\n"
+            + function("app_camera.js", "fitFullWorldView") + "\n}\n"
+            "fitFullWorldView();\n"
+            "const fitOk = Number.isFinite(cam.x) && Number.isFinite(cam.y) && cam.scale > 0;\n"
+            # 5. app_camera.js: mainLandmassTiles cached topology + flooding invalidation
+            "let canonCalls = 0;\n"
+            "const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];\n"
+            "const worldCanonPos = p => { canonCalls++; return p; };\n"
+            "const isWater = t => t.terrain === 'ocean';\n"
+            "const PLANET = { cells: new Map() };\n"
+            + land_block + "\n"
+            "const makeTiles = (flood) => [\n"
+            "  {pos:[0,0], terrain:'grass', v:1}, {pos:[1,0], terrain: flood ? 'ocean' : 'grass', v:1},\n"
+            "  {pos:[2,0], terrain:'grass', v:1}, {pos:[10,10], terrain:'grass', v:1}, {pos:[11,10], terrain:'grass', v:1}\n"
+            "];\n"
+            "state = { map: { width: 20, height: 20, tiles: makeTiles(false) } };\n"
+            "const m1 = mainLandmassTiles();\n"
+            "const canon1 = canonCalls;\n"
+            "const t2 = makeTiles(false); t2[0].v = 2;\n"
+            "state = { map: { width: 20, height: 20, tiles: t2 } };\n"
+            "const m2 = mainLandmassTiles();\n"
+            "const canon2 = canonCalls;\n"
+            "const m2FreshRefs = m2.includes(t2[0]);\n"
+            "state = { map: { width: 20, height: 20, tiles: makeTiles(true) } };\n"
+            "const m3 = mainLandmassTiles();\n"
+            "const canon3 = canonCalls;\n"
+            "console.log(JSON.stringify({writesThrottled, writesForced, writesOnPause, writesAfterWindow,\n"
+            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullUnthrottled,\n"
+            "  remSamePlayer, trackHasWeakSet, remSwitchPlayer, subjIds, subjDistCalls, fitOk,\n"
+            "  m1Len: m1.length, m2Len: m2.length, m2FreshRefs, m3Len: m3.length, canon1, canon2, canon3}));\n"
+        )
+        self.assertEqual(out["writesThrottled"], 1)
+        self.assertEqual(out["writesForced"], 2)
+        self.assertEqual(out["writesOnPause"], 3)
+        self.assertEqual(out["writesAfterWindow"], 4)
+        self.assertEqual(out["leanSubSecond"], 1)
+        self.assertEqual(out["leanAfter100ms"], 2)
+        self.assertEqual(out["leanOnSecondCross"], 3)
+        self.assertEqual(out["fullUnthrottled"], 5)
+        self.assertIn('window.addEventListener("pagehide"', clock_src)
+        self.assertEqual(out["remSamePlayer"], 1)
+        self.assertTrue(out["trackHasWeakSet"])
+        self.assertEqual(out["remSwitchPlayer"], 2)
+        self.assertEqual(out["subjIds"], [1, 2])
+        # Settler (role short-circuit) and warrior (O(1) TMAP owner) do 0 whexDist; only far scout checks!
+        self.assertLessEqual(out["subjDistCalls"], 6)
+        self.assertTrue(out["fitOk"])
+        self.assertEqual((out["m1Len"], out["m2Len"], out["m3Len"]), (3, 3, 2))
+        self.assertTrue(out["m2FreshRefs"])
+        self.assertEqual(out["canon1"], out["canon2"])  # cached topology hit -> 0 new DFS neighbor scans
+        self.assertGreater(out["canon3"], out["canon2"])  # flooded land -> recomputed!
+
 
 if __name__ == "__main__":
     unittest.main()

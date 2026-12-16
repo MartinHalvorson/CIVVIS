@@ -1964,6 +1964,78 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
   };
 }
 
+// Coalesce sprite-sheet onload repaints onto one animation frame instead of
+// triggering up to four synchronous full-map + minimap renders during boot.
+let assetRepaintFrame = 0;
+let assetRepaintMini = false;
+function scheduleAssetRepaint(withMini = false) {
+  if (withMini) assetRepaintMini = true;
+  if (typeof state === "undefined" || !state) return;
+  if (typeof requestAnimationFrame !== "function") {
+    const mini = assetRepaintMini;
+    assetRepaintMini = false;
+    draw();
+    if (mini) drawMini();
+    return;
+  }
+  if (assetRepaintFrame) return;
+  assetRepaintFrame = requestAnimationFrame(() => {
+    const mini = assetRepaintMini;
+    assetRepaintFrame = 0;
+    assetRepaintMini = false;
+    if (typeof state === "undefined" || !state) return;
+    draw();
+    if (mini) drawMini();
+  });
+}
+
+// Measure one unit glyph's 64x64 cell on first draw instead of reading back
+// the whole 768x768 (2.36 MB) atlas synchronously at boot.
+function measureCiv6UnitIconCell(type) {
+  if (!CIV6_UNIT_ICON_ATLAS_READY) return CIV6_UNIT_ICON_FULL_CELL;
+  const index = CIV6_UNIT_ICON_INDEX.get(type);
+  if (index === undefined) return CIV6_UNIT_ICON_FULL_CELL;
+  const cell = CIV6_UNIT_ICON_CELL;
+  const ox = (index % CIV6_UNIT_ICON_COLUMNS) * cell;
+  const oy = Math.floor(index / CIV6_UNIT_ICON_COLUMNS) * cell;
+  const w = CIV6_UNIT_ICON_ATLAS.naturalWidth, h = CIV6_UNIT_ICON_ATLAS.naturalHeight;
+  if (!w || !h || ox + cell > w || oy + cell > h) return CIV6_UNIT_ICON_FULL_CELL;
+  const scratch = document.createElement("canvas");
+  scratch.width = scratch.height = cell;
+  const g = scratch.getContext("2d", {willReadFrequently: true});
+  g.drawImage(CIV6_UNIT_ICON_ATLAS, ox, oy, cell, cell, 0, 0, cell, cell);
+  let pixels;
+  try { pixels = g.getImageData(0, 0, cell, cell).data; }
+  catch { CIV6_UNIT_ICON_BOXES.set(type, CIV6_UNIT_ICON_FULL_CELL); return CIV6_UNIT_ICON_FULL_CELL; }
+  finally { scratch.width = scratch.height = 0; }
+  let x0 = cell, y0 = cell, x1 = -1, y1 = -1;
+  for (let y = 0; y < cell; y++) {
+    let at = y * cell * 4 + 3;
+    for (let x = 0; x < cell; x++, at += 4) {
+      if (pixels[at] < CIV6_UNIT_ICON_ALPHA_FLOOR) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  const box = x1 < x0 || y1 < y0
+    ? CIV6_UNIT_ICON_FULL_CELL
+    : {x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1};
+  CIV6_UNIT_ICON_BOXES.set(type, box);
+  return box;
+}
+
+const PLANET_MINI_RGB_STYLES = new Map();
+function planetMiniRgbStyle(packed) {
+  let style = PLANET_MINI_RGB_STYLES.get(packed);
+  if (!style) {
+    style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
+    PLANET_MINI_RGB_STYLES.set(packed, style);
+  }
+  return style;
+}
+
 // ---- The minimap projects each corner of the planet once a redraw
 //
 // The planet minimap is redrawn on every turn and while the camera moves
@@ -2040,6 +2112,499 @@ function planetMiniCellPath(entry, screen) {
     else { mx2.moveTo(px, screen.y[id]); started = true; }
   }
   mx2.closePath();
+}
+
+// ---- WebGL 2 batched globe overlays on lean pages
+//
+// Even with the globe ground, ocean, borders, and marks drawn in two WebGL 2
+// calls (`drawPlanetGpuMap`), a turning exhibition globe still pushed ~350-450
+// Canvas 2D Skia RasterDecoder ops per frame for city badges, movement tails,
+// unit flags, small health bars, and the atmosphere rim (~30-45 ms/frame in
+// CrGpuMain on a 4 GB ARM64 laptop). On lean `gpuInk` frames with no
+// interactive under-unit Canvas overlays, batch all five layers directly onto
+// `PLANET_GPU.canvas` in <= 5 WebGL 2 instanced draw calls (~1 ms GPU), with
+// async `KHR_parallel_shader_compile` (zero boot stall) and incremental dirty-
+// rect atlas sync (zero steady-frame texture uploads).
+const PLANET_GPU_OVERLAY_STATS = {
+  frames: 0, badges: 0, tails: 0, units: 0, health: 0, rims: 0, uploads: 0,
+};
+const PLANET_GPU_OVERLAY_QUAD_VS = `#version 300 es
+layout(location=0) in vec2 aCorner;
+layout(location=1) in vec4 aRect;
+layout(location=2) in vec4 aUv;
+layout(location=3) in vec4 aColor;
+uniform vec2 uViewport;
+uniform float uMapH;
+uniform float uDpr;
+out vec2 vUv;
+out vec4 vColor;
+flat out float vTextured;
+void main() {
+  vec2 css = aRect.xy + aCorner * aRect.zw;
+  vec2 px = vec2(css.x * uDpr, (uMapH - css.y) * uDpr);
+  gl_Position = vec4((px / uViewport) * 2.0 - 1.0, 0.0, 1.0);
+  vTextured = aUv.z >= 0.0 ? 1.0 : 0.0;
+  vUv = mix(aUv.xy, aUv.zw, aCorner);
+  vColor = aColor;
+}`;
+const PLANET_GPU_OVERLAY_QUAD_FS = `#version 300 es
+precision mediump float;
+uniform sampler2D uSheet;
+in vec2 vUv;
+in vec4 vColor;
+flat in float vTextured;
+out vec4 fragColor;
+void main() {
+  if (vTextured > 0.5) {
+    fragColor = texture(uSheet, vUv) * vColor.a;
+  } else {
+    fragColor = vec4(vColor.rgb * vColor.a, vColor.a);
+  }
+}`;
+const PLANET_GPU_OVERLAY_TAIL_VS = `#version 300 es
+layout(location=0) in vec2 aCorner;
+layout(location=1) in vec4 aSeg;
+layout(location=2) in vec4 aColor;
+layout(location=3) in float aWidth;
+uniform vec2 uViewport;
+uniform float uMapH;
+uniform float uDpr;
+out vec2 vLocal;
+out vec4 vColor;
+flat out float vLen;
+flat out float vHalfW;
+void main() {
+  vec2 a = aSeg.xy;
+  vec2 b = aSeg.zw;
+  vec2 d = b - a;
+  float len = length(d);
+  vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
+  vec2 perp = vec2(-dir.y, dir.x);
+  float halfW = aWidth * 0.5;
+  float pad = halfW + 1.5 / max(1.0, uDpr);
+  float along = mix(-pad, len + pad, aCorner.x);
+  float across = mix(-pad, pad, aCorner.y);
+  vec2 css = a + dir * along + perp * across;
+  vec2 px = vec2(css.x * uDpr, (uMapH - css.y) * uDpr);
+  gl_Position = vec4((px / uViewport) * 2.0 - 1.0, 0.0, 1.0);
+  vLocal = vec2(along, across);
+  vColor = aColor;
+  vLen = len;
+  vHalfW = halfW;
+}`;
+const PLANET_GPU_OVERLAY_TAIL_FS = `#version 300 es
+precision mediump float;
+uniform float uDpr;
+in vec2 vLocal;
+in vec4 vColor;
+flat in float vLen;
+flat in float vHalfW;
+out vec4 fragColor;
+void main() {
+  float dx = vLocal.x - clamp(vLocal.x, 0.0, vLen);
+  float dist = length(vec2(dx, vLocal.y)) - vHalfW;
+  float aa = 0.75 / max(1.0, uDpr);
+  float cov = 1.0 - smoothstep(-aa, aa, dist);
+  if (cov <= 0.001) discard;
+  float a = vColor.a * cov;
+  fragColor = vec4(vColor.rgb * a, a);
+}`;
+const PLANET_GPU_OVERLAY_RIM_VS = `#version 300 es
+layout(location=0) in vec2 aCorner;
+uniform vec4 uBounds;
+uniform vec2 uViewport;
+uniform float uMapH;
+uniform float uDpr;
+out vec2 vCss;
+void main() {
+  vec2 css = mix(uBounds.xy, uBounds.zw, aCorner);
+  vec2 px = vec2(css.x * uDpr, (uMapH - css.y) * uDpr);
+  gl_Position = vec4((px / uViewport) * 2.0 - 1.0, 0.0, 1.0);
+  vCss = css;
+}`;
+const PLANET_GPU_OVERLAY_RIM_FS = `#version 300 es
+precision mediump float;
+uniform vec2 uCenter;
+uniform float uRadius;
+uniform float uDpr;
+in vec2 vCss;
+out vec4 fragColor;
+void main() {
+  float dist = length(vCss - uCenter);
+  float rInner = uRadius * 0.91;
+  float rClip = uRadius * 1.05;
+  float aa = 0.75 / max(1.0, uDpr);
+  if (dist < rInner - aa || dist > rClip + aa) discard;
+  float rGrad = uRadius * 1.04;
+  float t = clamp((dist - rInner) / max(1e-4, rGrad - rInner), 0.0, 1.0);
+  vec4 rim = vec4(0.0);
+  if (dist >= rInner - aa && dist <= rClip + aa) {
+    vec4 c0 = vec4(110.0/255.0, 201.0/255.0, 1.0, 0.0);
+    vec4 c1 = vec4(110.0/255.0, 201.0/255.0, 1.0, 0.06);
+    vec4 c2 = vec4(133.0/255.0, 216.0/255.0, 1.0, 0.42);
+    vec4 c3 = vec4(133.0/255.0, 216.0/255.0, 1.0, 0.0);
+    if (t < 0.70) rim = mix(c0, c1, t / 0.70);
+    else if (t < 0.92) rim = mix(c1, c2, (t - 0.70) / 0.22);
+    else rim = mix(c2, c3, (t - 0.92) / 0.08);
+    float innerEdge = smoothstep(rInner - aa, rInner + aa, dist);
+    float outerEdge = 1.0 - smoothstep(rClip - aa, rClip + aa, dist);
+    rim.a *= innerEdge * outerEdge;
+  }
+  vec4 rimPre = vec4(rim.rgb * rim.a, rim.a);
+  float lw = clamp(uRadius * 0.06, 0.5, 1.4);
+  float sCov = 1.0 - smoothstep(lw * 0.5 - aa, lw * 0.5 + aa, abs(dist - uRadius));
+  float sA = 0.48 * sCov;
+  vec4 strokePre = vec4(vec3(196.0/255.0, 235.0/255.0, 1.0) * sA, sA);
+  vec4 outColor = strokePre + rimPre * (1.0 - strokePre.a);
+  if (outColor.a <= 0.0005) discard;
+  fragColor = outColor;
+}`;
+
+const planetGpuOverlayRgbCache = new Map();
+function planetGpuOverlayColor(css) {
+  let rgba = planetGpuOverlayRgbCache.get(css);
+  if (rgba) return rgba;
+  if (typeof css === "string" && css[0] === "#") {
+    const h = css.slice(1);
+    if (h.length === 3 || h.length === 4) {
+      rgba = [
+        parseInt(h[0] + h[0], 16) / 255, parseInt(h[1] + h[1], 16) / 255,
+        parseInt(h[2] + h[2], 16) / 255, h.length === 4 ? parseInt(h[3] + h[3], 16) / 255 : 1,
+      ];
+    } else if (h.length === 6 || h.length === 8) {
+      rgba = [
+        parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255,
+        parseInt(h.slice(4, 6), 16) / 255, h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1,
+      ];
+    }
+  }
+  if (!rgba && typeof rgbOf === "function") {
+    const c = rgbOf(css);
+    rgba = [c[0] / 255, c[1] / 255, c[2] / 255, 1];
+  }
+  if (!rgba) rgba = [1, 1, 1, 1];
+  planetGpuOverlayRgbCache.set(css, rgba);
+  return rgba;
+}
+
+const planetGpuOverlayState = {
+  active: false, paused: false, gpu: null, overlay: null,
+  citySheet: null, unitSheet: null, rim: null,
+  city: {data: new Float32Array(64 * 12), count: 0},
+  unit: {data: new Float32Array(256 * 12), count: 0},
+  health: {data: new Float32Array(256 * 12), count: 0},
+  tail: {data: new Float32Array(256 * 9), count: 0},
+};
+function planetGpuOverlayGrow(batch, stride, extra = 1) {
+  const need = (batch.count + extra) * stride;
+  if (need <= batch.data.length) return batch.data;
+  let next = batch.data.length || stride * 64;
+  while (next < need) next *= 2;
+  const grown = new Float32Array(next);
+  grown.set(batch.data.subarray(0, batch.count * stride));
+  return batch.data = grown;
+}
+function planetGpuOverlayLinkProgram(gl, vsSrc, fsSrc) {
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  const fs = gl.createShader(gl.FRAGMENT_SHADER);
+  const program = gl.createProgram();
+  gl.shaderSource(vs, vsSrc); gl.compileShader(vs);
+  gl.shaderSource(fs, fsSrc); gl.compileShader(fs);
+  gl.attachShader(program, vs); gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  return {program, vs, fs};
+}
+function planetGpuOverlayFinishProgram(gl, linked, uniforms) {
+  const ok = gl.getProgramParameter(linked.program, gl.LINK_STATUS);
+  gl.deleteShader(linked.vs);
+  gl.deleteShader(linked.fs);
+  if (!ok) { gl.deleteProgram(linked.program); return null; }
+  const at = {};
+  for (const name of uniforms) at[name] = gl.getUniformLocation(linked.program, name);
+  return {program: linked.program, at};
+}
+function planetGpuOverlayMakeTexture(gl) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  return {tex, serial: -1, wiped: -1, side: 0, ready: false};
+}
+function planetGpuOverlayResources(gpu) {
+  if (!gpu || gpu.lost || !gpu.gl) return null;
+  const gl = gpu.gl;
+  if (typeof WebGL2RenderingContext !== "undefined" && !(gl instanceof WebGL2RenderingContext)) return null;
+  if (typeof gl.drawArraysInstanced !== "function" || typeof gl.createVertexArray !== "function") return null;
+  let ov = gpu.overlay;
+  if (ov) {
+    if (ov.state === "ready") return ov;
+    if (ov.state === "failed") return null;
+    if (ov.khr) {
+      const done = ov.khr.COMPLETION_STATUS_KHR;
+      if (!gl.getProgramParameter(ov.pending.quad.program, done) ||
+          !gl.getProgramParameter(ov.pending.tail.program, done) ||
+          !gl.getProgramParameter(ov.pending.rim.program, done))
+        return null;
+    }
+    const quad = planetGpuOverlayFinishProgram(gl, ov.pending.quad, ["uViewport", "uMapH", "uDpr", "uSheet"]);
+    const tail = planetGpuOverlayFinishProgram(gl, ov.pending.tail, ["uViewport", "uMapH", "uDpr"]);
+    const rim = planetGpuOverlayFinishProgram(gl, ov.pending.rim, ["uBounds", "uViewport", "uMapH", "uDpr", "uCenter", "uRadius"]);
+    ov.pending = null;
+    if (!quad || !tail || !rim) {
+      if (quad) gl.deleteProgram(quad.program);
+      if (tail) gl.deleteProgram(tail.program);
+      if (rim) gl.deleteProgram(rim.program);
+      ov.state = "failed";
+      return null;
+    }
+    const cornerBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    const quadBuf = gl.createBuffer();
+    const quadVao = gl.createVertexArray();
+    gl.bindVertexArray(quadVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 48, 0); gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 48, 16); gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 48, 32); gl.vertexAttribDivisor(3, 1);
+    const tailBuf = gl.createBuffer();
+    const tailVao = gl.createVertexArray();
+    gl.bindVertexArray(tailVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, tailBuf);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 36, 0); gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 36, 16); gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 36, 32); gl.vertexAttribDivisor(3, 1);
+    const rimVao = gl.createVertexArray();
+    gl.bindVertexArray(rimVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindVertexArray(null);
+    Object.assign(ov, {
+      state: "ready", quad, tail, rim, cornerBuf, quadBuf, quadVao, tailBuf, tailVao, rimVao,
+      cityTex: planetGpuOverlayMakeTexture(gl),
+      unitTex: planetGpuOverlayMakeTexture(gl),
+      scratch: null, scratchCtx: null,
+    });
+    return ov;
+  }
+  let khr = null;
+  try { khr = gl.getExtension("KHR_parallel_shader_compile"); } catch (_) {}
+  gpu.overlay = {
+    state: "linking", khr,
+    pending: {
+      quad: planetGpuOverlayLinkProgram(gl, PLANET_GPU_OVERLAY_QUAD_VS, PLANET_GPU_OVERLAY_QUAD_FS),
+      tail: planetGpuOverlayLinkProgram(gl, PLANET_GPU_OVERLAY_TAIL_VS, PLANET_GPU_OVERLAY_TAIL_FS),
+      rim: planetGpuOverlayLinkProgram(gl, PLANET_GPU_OVERLAY_RIM_VS, PLANET_GPU_OVERLAY_RIM_FS),
+    },
+  };
+  return null;
+}
+function planetGpuOverlayBegin(gpu, spectator) {
+  const s = planetGpuOverlayState;
+  s.active = false; s.paused = false; s.gpu = null; s.overlay = null;
+  s.city.count = 0; s.unit.count = 0; s.health.count = 0; s.tail.count = 0;
+  s.citySheet = null; s.unitSheet = null; s.rim = null;
+  if (!leanEffects() || !spectator || !gpu || gpu.lost || !(gpu.width > 0 && gpu.height > 0)) return false;
+  if (sel || mapSearchQuery || mapSearchCivId || state?.arena_flags?.length ||
+      unitIntelLayers().length || sitePick || routePreviewNow() || anim.blasts.length)
+    return false;
+  const ov = planetGpuOverlayResources(gpu);
+  if (!ov) return false;
+  s.active = true; s.gpu = gpu; s.overlay = ov;
+  return true;
+}
+function planetGpuOverlayActive() {
+  return planetGpuOverlayState.active && !planetGpuOverlayState.paused;
+}
+function planetGpuOverlayPause(pause) {
+  planetGpuOverlayState.paused = !!pause;
+}
+function planetGpuOverlayQueueSprite(batch, sheet, picture, x, y, w, h, alpha) {
+  const side = sheet.side || sheet.canvas?.width || 1;
+  const data = planetGpuOverlayGrow(batch, 12, 1);
+  const at = batch.count * 12;
+  const inv = 1 / side;
+  data[at] = x; data[at + 1] = y; data[at + 2] = w; data[at + 3] = h;
+  data[at + 4] = picture.x * inv; data[at + 5] = picture.y * inv;
+  data[at + 6] = (picture.x + picture.side) * inv; data[at + 7] = (picture.y + picture.side) * inv;
+  data[at + 8] = 1; data[at + 9] = 1; data[at + 10] = 1; data[at + 11] = alpha;
+  batch.count++;
+}
+function planetGpuOverlayQueueCityBadge(sheet, picture, x, y, w, h, alpha = 1) {
+  if (!planetGpuOverlayActive() || !sheet.canvas) return false;
+  planetGpuOverlayState.citySheet = sheet;
+  planetGpuOverlayQueueSprite(planetGpuOverlayState.city, sheet, picture, x, y, w, h, alpha);
+  return true;
+}
+function planetGpuOverlayQueueUnitFlag(sheet, picture, x, y, w, h) {
+  if (!planetGpuOverlayActive() || !sheet.canvas) return false;
+  planetGpuOverlayState.unitSheet = sheet;
+  planetGpuOverlayQueueSprite(planetGpuOverlayState.unit, sheet, picture, x, y, w, h, 1);
+  return true;
+}
+function planetGpuOverlayPushRect(x, y, w, h, rgba, alphaScale = 1) {
+  const batch = planetGpuOverlayState.health;
+  const data = planetGpuOverlayGrow(batch, 12, 1);
+  const at = batch.count * 12;
+  data[at] = x; data[at + 1] = y; data[at + 2] = w; data[at + 3] = h;
+  data[at + 4] = 0; data[at + 5] = 0; data[at + 6] = -1; data[at + 7] = 0;
+  data[at + 8] = rgba[0]; data[at + 9] = rgba[1]; data[at + 10] = rgba[2]; data[at + 11] = rgba[3] * alphaScale;
+  batch.count++;
+}
+function planetGpuOverlayQueueHealth(x, by, bw, bh, frame, frac, color, pulseAlpha) {
+  planetGpuOverlayPushRect(x - bw / 2 - frame, by - frame, bw + frame * 2, bh + frame * 2,
+    planetGpuOverlayColor("#10151dd8"));
+  if (bw * frac > 0)
+    planetGpuOverlayPushRect(x - bw / 2, by, bw * frac, bh, planetGpuOverlayColor(color));
+  if (pulseAlpha > 0) {
+    const lw = Math.min(1, frame);
+    const ox = x - bw / 2 - frame, oy = by - frame, ow = bw + frame * 2, oh = bh + frame * 2;
+    const pulse = planetGpuOverlayColor("#ff7060");
+    planetGpuOverlayPushRect(ox, oy, ow, lw, pulse, pulseAlpha);
+    planetGpuOverlayPushRect(ox, oy + oh - lw, ow, lw, pulse, pulseAlpha);
+    if (oh > lw * 2) {
+      planetGpuOverlayPushRect(ox, oy + lw, lw, oh - lw * 2, pulse, pulseAlpha);
+      planetGpuOverlayPushRect(ox + ow - lw, oy + lw, lw, oh - lw * 2, pulse, pulseAlpha);
+    }
+  }
+}
+function planetGpuOverlayQueueTail(segs, trimColor, fillColor, alpha) {
+  const n = segs.length >> 2;
+  if (!n) return;
+  const batch = planetGpuOverlayState.tail;
+  const data = planetGpuOverlayGrow(batch, 9, n * 2);
+  const trim = planetGpuOverlayColor(trimColor), fill = planetGpuOverlayColor(fillColor);
+  for (let pass = 0; pass < 2; pass++) {
+    const c = pass === 0 ? trim : fill, width = pass === 0 ? 2.2 : 1.1;
+    const a = c[3] * alpha;
+    for (let i = 0; i < segs.length; i += 4) {
+      const at = batch.count * 9;
+      data[at] = segs[i]; data[at + 1] = segs[i + 1]; data[at + 2] = segs[i + 2]; data[at + 3] = segs[i + 3];
+      data[at + 4] = c[0]; data[at + 5] = c[1]; data[at + 6] = c[2]; data[at + 7] = a;
+      data[at + 8] = width;
+      batch.count++;
+    }
+  }
+}
+function planetGpuOverlayQueueRim(centerX, centerY, radius) {
+  if (!planetGpuOverlayActive()) return false;
+  planetGpuOverlayState.rim = {centerX, centerY, radius};
+  return true;
+}
+function planetGpuOverlaySyncSheet(gl, ov, texState, sheet) {
+  if (!sheet?.canvas) return false;
+  const side = sheet.side || sheet.canvas.width;
+  if (texState.ready && texState.serial === sheet.serial && texState.wiped === sheet.wiped && texState.side === side)
+    return true;
+  gl.bindTexture(gl.TEXTURE_2D, texState.tex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  try {
+    const full = !texState.ready || texState.wiped !== sheet.wiped || texState.side !== side ||
+      !sheet.dirty?.length || sheet.dirty.length > 8;
+    if (full) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet.canvas);
+    } else {
+      if (!ov.scratch) {
+        ov.scratch = document.createElement("canvas");
+        ov.scratchCtx = ov.scratch.getContext("2d");
+      }
+      const sc = ov.scratch, sg = ov.scratchCtx;
+      for (const rect of sheet.dirty) {
+        sc.width = rect.w; sc.height = rect.h;
+        sg.clearRect(0, 0, rect.w, rect.h);
+        sg.drawImage(sheet.canvas, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, rect.x, rect.y, gl.RGBA, gl.UNSIGNED_BYTE, sc);
+      }
+      sc.width = sc.height = 1;
+    }
+    PLANET_GPU_OVERLAY_STATS.uploads++;
+  } finally {
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  }
+  if (sheet.dirty) sheet.dirty.length = 0;
+  texState.serial = sheet.serial; texState.wiped = sheet.wiped; texState.side = side; texState.ready = true;
+  return true;
+}
+function planetGpuOverlayDrawQuads(gl, ov, gpu, batch, tex) {
+  if (!batch.count) return;
+  gl.useProgram(ov.quad.program);
+  gl.bindVertexArray(ov.quadVao);
+  gl.uniform2f(ov.quad.at.uViewport, gpu.width, gpu.height);
+  gl.uniform1f(ov.quad.at.uMapH, MAPH);
+  gl.uniform1f(ov.quad.at.uDpr, DPR);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex || ov.unitTex.tex);
+  gl.uniform1i(ov.quad.at.uSheet, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, ov.quadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.count * 12), gl.STREAM_DRAW);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
+}
+function planetGpuOverlayFlush() {
+  const s = planetGpuOverlayState;
+  if (!s.active) return;
+  const gpu = s.gpu, ov = s.overlay, gl = gpu.gl;
+  s.active = false; s.paused = false;
+  if (!s.city.count && !s.tail.count && !s.unit.count && !s.health.count && !s.rim) return;
+  gl.viewport(0, 0, gpu.width, gpu.height);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.disable(gl.SCISSOR_TEST);
+  gl.disable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  if (s.city.count && planetGpuOverlaySyncSheet(gl, ov, ov.cityTex, s.citySheet))
+    planetGpuOverlayDrawQuads(gl, ov, gpu, s.city, ov.cityTex.tex);
+  if (s.tail.count) {
+    gl.useProgram(ov.tail.program);
+    gl.bindVertexArray(ov.tailVao);
+    gl.uniform2f(ov.tail.at.uViewport, gpu.width, gpu.height);
+    gl.uniform1f(ov.tail.at.uMapH, MAPH);
+    gl.uniform1f(ov.tail.at.uDpr, DPR);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ov.tailBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, s.tail.data.subarray(0, s.tail.count * 9), gl.STREAM_DRAW);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.tail.count);
+  }
+  if (s.unit.count && planetGpuOverlaySyncSheet(gl, ov, ov.unitTex, s.unitSheet))
+    planetGpuOverlayDrawQuads(gl, ov, gpu, s.unit, ov.unitTex.tex);
+  if (s.health.count)
+    planetGpuOverlayDrawQuads(gl, ov, gpu, s.health, null);
+  if (s.rim) {
+    const pad = s.rim.radius * 1.05 + 2;
+    const x0 = Math.max(0, s.rim.centerX - pad), y0 = Math.max(0, s.rim.centerY - pad);
+    const x1 = Math.min(MAPW, s.rim.centerX + pad), y1 = Math.min(MAPH, s.rim.centerY + pad);
+    if (x1 > x0 && y1 > y0) {
+      gl.useProgram(ov.rim.program);
+      gl.bindVertexArray(ov.rimVao);
+      gl.uniform4f(ov.rim.at.uBounds, x0, y0, x1, y1);
+      gl.uniform2f(ov.rim.at.uViewport, gpu.width, gpu.height);
+      gl.uniform1f(ov.rim.at.uMapH, MAPH);
+      gl.uniform1f(ov.rim.at.uDpr, DPR);
+      gl.uniform2f(ov.rim.at.uCenter, s.rim.centerX, s.rim.centerY);
+      gl.uniform1f(ov.rim.at.uRadius, s.rim.radius);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      PLANET_GPU_OVERLAY_STATS.rims++;
+    }
+  }
+  gl.bindVertexArray(null);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.disable(gl.BLEND);
+  PLANET_GPU_OVERLAY_STATS.frames++;
+  PLANET_GPU_OVERLAY_STATS.badges += s.city.count;
+  PLANET_GPU_OVERLAY_STATS.tails += s.tail.count;
+  PLANET_GPU_OVERLAY_STATS.units += s.unit.count;
+  PLANET_GPU_OVERLAY_STATS.health += s.health.count;
 }
 
 // ---- A page that cannot hold its frame rate sheds what the reader barely sees
@@ -2163,7 +2728,7 @@ function leanFxWatcher() {
 const UNIT_FLAG_PICTURE_STEP = 1.25;
 const UNIT_FLAG_SHEET_START = 512;
 const UNIT_FLAG_SHEET_SIDE = 2048;
-const unitFlagSheet = {canvas: null, context: null, side: UNIT_FLAG_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
+const unitFlagSheet = {canvas: null, context: null, side: UNIT_FLAG_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 function unitFlagPictureRadius(r, dpr) {
   const step = Math.ceil(Math.log(Math.max(1, r * dpr)) / Math.log(UNIT_FLAG_PICTURE_STEP) - 1e-9);
   return UNIT_FLAG_PICTURE_STEP ** step / dpr;
@@ -2191,6 +2756,8 @@ function wipeUnitFlagSheet() {
   sheet.shelves.clear();
   sheet.below = 0;
   sheet.wiped++;
+  sheet.serial++;
+  sheet.dirty.length = 0;
   sheet.context.setTransform(1, 0, 0, 1, 0, 0);
   sheet.context.clearRect(0, 0, sheet.side, sheet.side);
 }
@@ -2262,11 +2829,16 @@ function wipeUnitFlagSheet() {
         try { paint(unit, 0, 0, made, outline); } finally { cx = page; g.restore(); }
         picture = {x: place.x, y: place.y, side: half * 2, half: half / DPR, made};
         sheet.places.set(key, picture);
+        sheet.serial++;
+        if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: half * 2, h: half * 2});
       }
       held.picture = picture;
       held.wiped = sheet.wiped;
     }
     const half = picture.half * r / picture.made;
+    if (typeof planetGpuOverlayQueueUnitFlag === "function" &&
+        planetGpuOverlayQueueUnitFlag(sheet, picture, x - half, y - half, half * 2, half * 2))
+      return style;
     cx.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                  x - half, y - half, half * 2, half * 2);
     return style;
@@ -2326,7 +2898,7 @@ function wipeUnitFlagSheet() {
 // distinct (scale, radius, owner, capital, city-state) badge is painted once
 // into a slot on one compact 512x512 sheet and stamped with a single drawImage.
 const CITY_BADGE_SHEET_SIDE = 512;
-const cityBadgeSheet = {canvas: null, context: null, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
+const cityBadgeSheet = {canvas: null, context: null, side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
 function cityBadgeSheetPlace(side) {
   const sheet = cityBadgeSheet;
   let shelf = sheet.shelves.get(side);
@@ -2346,6 +2918,8 @@ function wipeCityBadgeSheet() {
   sheet.shelves.clear();
   sheet.below = 0;
   sheet.wiped++;
+  sheet.serial++;
+  sheet.dirty.length = 0;
   sheet.context.setTransform(1, 0, 0, 1, 0, 0);
   sheet.context.clearRect(0, 0, CITY_BADGE_SHEET_SIDE, CITY_BADGE_SHEET_SIDE);
 }
@@ -2396,8 +2970,14 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
     g.restore();
     picture = {x: place.x, y: place.y, side, half: half / bakeScale, step};
     sheet.places.set(key, picture);
+    sheet.serial++;
+    if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: side, h: side});
   }
   const half = picture.half * (r * scale / picture.step);
+  if (withAura && typeof planetGpuOverlayQueueCityBadge === "function" &&
+      typeof cx !== "undefined" && context === cx &&
+      planetGpuOverlayQueueCityBadge(sheet, picture, x - half, y - half, half * 2, half * 2, context.globalAlpha))
+    return true;
   context.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                     x - half, y - half, half * 2, half * 2);
   return true;
@@ -2459,7 +3039,36 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
               active, groups: [...groupMap.values()]};
     }
     const minZ = onSheet ?? .025;
+    const cull = !onSheet && typeof planetGroundProjection === "function" && planetGroundProjection() >= .999999 &&
+      typeof MAPW === "number" && typeof MAPH === "number";
     if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
+      const useGpuTails = typeof planetGpuOverlayQueueTail === "function" && planetGpuOverlayActive();
+      if (useGpuTails) {
+        const segs = [];
+        for (const group of kept.groups) {
+          const alpha = unitAlpha * group.alpha * 0.78;
+          if (!(alpha > 0)) continue;
+          segs.length = 0;
+          for (const cells of group.trails) {
+            let prev = null;
+            for (let i = 0; i < cells.length; i++) {
+              const cell = cells[i];
+              const center = cell && cellByKey.centerOf(cell);
+              if (!center || center.z < minZ) { prev = null; continue; }
+              if (prev) {
+                if (cull && ((prev.x < -16 && center.x < -16) || (prev.x > MAPW + 16 && center.x > MAPW + 16) ||
+                             (prev.y < -16 && center.y < -16) || (prev.y > MAPH + 16 && center.y > MAPH + 16))) {
+                  prev = center; continue;
+                }
+                segs.push(prev.x, prev.y, center.x, center.y);
+              }
+              prev = center;
+            }
+          }
+          if (segs.length) planetGpuOverlayQueueTail(segs, group.trim, group.color, alpha);
+        }
+        return;
+      }
       let opened = false;
       for (const group of kept.groups) {
         const alpha = unitAlpha * group.alpha * 0.78;
@@ -2472,6 +3081,10 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
             const center = cell && cellByKey.centerOf(cell);
             if (!center || center.z < minZ) { prev = null; drawing = false; continue; }
             if (prev) {
+              if (cull && ((prev.x < -16 && center.x < -16) || (prev.x > MAPW + 16 && center.x > MAPW + 16) ||
+                           (prev.y < -16 && center.y < -16) || (prev.y > MAPH + 16 && center.y > MAPH + 16))) {
+                drawing = false; prev = center; continue;
+              }
               if (!hasSeg) {
                 if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
                 cx.beginPath();
@@ -2494,14 +3107,17 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
     }
     for (const trail of kept.active) {
       const alpha = unitAlpha * trail.alpha;
-      let run = [];
+      let run = [], minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       const flush = () => {
-        if (run.length > 1) strokePlanetTailRoute(run, trail.color, trail.trim, alpha);
-        run = [];
+        if (run.length > 1 && (!cull || (maxX >= -16 && minX <= MAPW + 16 && maxY >= -16 && minY <= MAPH + 16)))
+          strokePlanetTailRoute(run, trail.color, trail.trim, alpha);
+        run = []; minX = Infinity; maxX = -Infinity; minY = Infinity; maxY = -Infinity;
       };
       for (const cell of trail.cells) {
         const center = cell && cellByKey.centerOf(cell);
         if (!center || center.z < minZ) { flush(); continue; }
+        if (center.x < minX) minX = center.x; if (center.x > maxX) maxX = center.x;
+        if (center.y < minY) minY = center.y; if (center.y > maxY) maxY = center.y;
         run.push(center);
       }
       flush();
@@ -2531,6 +3147,11 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
     const room = strategicUnitCounterHalfWidth(r, by + bh + frame - y, style);
     const bw = Math.min(r * 1.28, Math.max(0, room - frame) * 2);
     const color = frac > 0.5 ? "#4fd45c" : (frac > 0.25 ? "#f0b429" : "#f04f3f");
+    if (typeof planetGpuOverlayQueueHealth === "function" && planetGpuOverlayActive()) {
+      planetGpuOverlayQueueHealth(x, by, bw, bh, frame, frac, color,
+        frac <= 0.25 ? (0.35 + 0.3 * Math.sin(now / 160)) : 0);
+      return;
+    }
     cx.fillStyle = "#10151dd8";
     cx.fillRect(x - bw / 2 - frame, by - frame, bw + frame * 2, bh + frame * 2);
     cx.fillStyle = color;
@@ -2764,6 +3385,85 @@ function drawFlatMiniTiles(tiles, layout, visible) {
       strokeUnitTailRoute(points, trail.color, trail.trim, unitAlpha * trail.alpha);
     }
   };
+}
+
+// ── lean city nameplate static shell sheet ───────────────────────────────────
+// Mirrors unitFlagSheet: on a lean page, the static pill shell, strokes, pop
+// capsule and text of each city nameplate are rasterized once into one shared
+// shelf canvas (512->1024 px max) and stamped in a single drawImage call.
+const CITY_PLATE_SCALE_STEP = 1.25;
+const CITY_PLATE_SHEET_START = 512;
+const CITY_PLATE_SHEET_SIDE = 1024;
+const cityPlateSheet = {canvas: null, context: null, side: CITY_PLATE_SHEET_START, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
+function cityPlateSheetPlace(pw, ph) {
+  const sheet = cityPlateSheet, limit = sheet.side;
+  let shelf = sheet.shelves.get(ph);
+  if (!shelf || shelf.x + pw > limit) {
+    if (pw > limit || sheet.below + ph > limit) return null;
+    shelf = {x: 0, y: sheet.below};
+    sheet.below += ph;
+    sheet.shelves.set(ph, shelf);
+  }
+  const place = {x: shelf.x, y: shelf.y, w: pw, h: ph};
+  shelf.x += pw;
+  return place;
+}
+function wipeCityPlateSheet() {
+  const sheet = cityPlateSheet;
+  sheet.places.clear(); sheet.shelves.clear(); sheet.below = 0; sheet.wiped++;
+  sheet.context.setTransform(1, 0, 0, 1, 0, 0);
+  sheet.context.clearRect(0, 0, sheet.side, sheet.side);
+}
+function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorPlate, bannerColor, strokeColor, nameInk, pop, name, nameFont, toPage) {
+  if (!leanEffects() || ctx.globalAlpha !== 1 || !toPage) return false;
+  if (Math.abs(toPage.b) > 1e-4 || Math.abs(toPage.c) > 1e-4 || !(toPage.a > 0) || !(toPage.d > 0) || Math.abs(toPage.a - toPage.d) > 1e-3) return false;
+  const made = CITY_PLATE_SCALE_STEP ** Math.ceil(Math.log(Math.max(0.5, toPage.a)) / Math.log(CITY_PLATE_SCALE_STEP) - 1e-9);
+  const pad = 2, pw = Math.ceil((tw + pad * 2) * made), ph = Math.ceil((bannerHeight + pad * 2) * made);
+  if (pw > CITY_PLATE_SHEET_SIDE || ph > CITY_PLATE_SHEET_SIDE) return false;
+  const sheet = cityPlateSheet;
+  const key = `${minorPlate ? 1 : 0}|${Math.round(tw)}|${bannerColor}|${strokeColor}|${nameInk}|${pop}|${name}|${made}`;
+  let pic = sheet.places.get(key);
+  if (!pic) {
+    if (!sheet.canvas) {
+      sheet.side = pw <= CITY_PLATE_SHEET_START && ph <= CITY_PLATE_SHEET_START / 2 ? CITY_PLATE_SHEET_START : CITY_PLATE_SHEET_SIDE;
+      sheet.canvas = document.createElement("canvas");
+      sheet.canvas.width = sheet.canvas.height = sheet.side;
+      sheet.context = sheet.canvas.getContext("2d");
+    }
+    let place = cityPlateSheetPlace(pw, ph);
+    if (!place) {
+      if (sheet.side < CITY_PLATE_SHEET_SIDE) {
+        sheet.side = CITY_PLATE_SHEET_SIDE;
+        sheet.canvas.width = sheet.canvas.height = sheet.side;
+      }
+      wipeCityPlateSheet();
+      place = cityPlateSheetPlace(pw, ph);
+    }
+    if (!place) return false;
+    const g = sheet.context;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.beginPath(); g.rect(place.x, place.y, pw, ph); g.clip();
+    g.setTransform(made, 0, 0, made, place.x + pad * made, place.y + pad * made);
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillStyle = shade(bannerColor, minorPlate ? .43 : .31);
+    g.beginPath(); g.roundRect(0, 0, tw, bannerHeight, bannerHeight / 2); g.fill();
+    g.strokeStyle = strokeColor; g.lineWidth = minorPlate ? 1 : 2.5; g.stroke();
+    if (!minorPlate) {
+      g.strokeStyle = bannerColor; g.lineWidth = 1;
+      g.beginPath(); g.roundRect(2, 2, tw - 4, bannerHeight - 4, (bannerHeight - 4) / 2); g.stroke();
+    }
+    g.fillStyle = bannerColor;
+    g.beginPath(); g.roundRect(2, 2, popWidth, bannerHeight - 4, (bannerHeight - 4) / 2); g.fill();
+    g.fillStyle = "#10151d"; g.font = `700 ${minorPlate ? 10 : 12}px Georgia, serif`;
+    g.fillText(pop, 2 + popWidth / 2, bannerHeight / 2 + .5);
+    g.fillStyle = nameInk; g.font = nameFont; g.textAlign = "left";
+    g.fillText(name, popWidth + 7, bannerHeight / 2 + .5);
+    g.restore();
+    sheet.places.set(key, pic = place);
+  }
+  ctx.drawImage(sheet.canvas, pic.x, pic.y, pic.w, pic.h, bx - pad, by - pad, pic.w / made, pic.h / made);
+  return true;
 }
 
 // ── deferred cross-file init ─────────────────────────────────────────────────

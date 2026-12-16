@@ -275,6 +275,74 @@ fn v2_on() -> AdvancedAi {
 }
 
 #[test]
+fn a_city_founded_after_posts_were_drawn_keeps_its_escort_under_naval_fire() {
+    let mut g = flat_board_with(11, &[at(3, 8), at(28, 8)], true);
+    let barbarians = g.barb_pid.unwrap();
+    let centre = at(8, 8);
+    let ship = at(9, 8);
+    g.map.tiles.get_mut(&ship).unwrap().terrain = name!("coast");
+    let escort = spawn(&mut g, "heavy_chariot", 0, centre);
+    let settler = spawn(&mut g, "settler", 0, centre);
+    g.units.get_mut(&escort).unwrap().hp = 72;
+    let raider = spawn(&mut g, "quadrireme", barbarians, ship);
+    g.units.get_mut(&raider).unwrap().moves_left = 0.0;
+    let mut ai = v2_on();
+    ai.settler_guards.insert(settler, escort);
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(ai.defend_hold_step(&mut g, 0, escort), None);
+    g.found_city_for(0, centre, None);
+    assert_eq!(ai.defend_hold_step(&mut g, 0, escort), None);
+    g.remove_unit(settler);
+    assert_eq!(ai.defend_hold_step(&mut g, 0, escort), Some(false));
+    assert_eq!(g.units[&escort].pos, centre);
+    assert!(ai.defend_hold_plan.posts.is_empty());
+    assert!(ai.defend_hold_plan.cities.is_empty());
+}
+
+#[test]
+fn an_exposed_coastal_shooter_can_still_fire_from_the_centre() {
+    let (mut g, centre) = front();
+    let ship = at(9, 8);
+    g.map.tiles.get_mut(&ship).unwrap().terrain = name!("coast");
+    let archer = spawn(&mut g, "archer", 0, centre);
+    let galley = spawn(&mut g, "galley", 1, ship);
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(ai.defend_hold_step(&mut g, 0, archer), Some(true));
+    assert_eq!(g.units[&archer].pos, centre);
+    assert!(g.units.get(&galley).is_none_or(|unit| unit.hp < 100));
+}
+
+#[test]
+fn an_approaching_galley_only_binds_an_exposed_damaged_centre_in_reach() {
+    let (mut g, centre) = front();
+    let beside = at(9, 8);
+    let ship = at(10, 8);
+    for pos in [beside, ship] {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = name!("coast");
+    }
+    let cid = g.city_at(centre).unwrap();
+    let warrior = spawn(&mut g, "warrior", 0, centre);
+    let spare = spawn(&mut g, "spearman", 0, at(7, 8));
+    spawn(&mut g, "galley", 1, ship);
+    let ai = v2_on();
+    assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
+    g.cities.get_mut(&cid).unwrap().hp = 41;
+    let post = ai.coastal_garrison_post(&g, 0, warrior).unwrap();
+    assert_eq!(
+        (post.city, post.at, post.role),
+        (cid, centre, HoldRole::Centre)
+    );
+    assert_eq!(ai.coastal_garrison_post(&g, 0, spare), None);
+    assert_eq!(gene_on().coastal_garrison_post(&g, 0, warrior), None);
+    g.cities.get_mut(&cid).unwrap().wall_hp = 50;
+    assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
+    g.cities.get_mut(&cid).unwrap().wall_hp = 0;
+    g.map.tiles.get_mut(&beside).unwrap().terrain = name!("grassland");
+    assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
+}
+
+#[test]
 fn version_two_turns_version_one_off_and_carries_its_reads() {
     let mut ai = AdvancedAi::new();
     ai.enable_defend_force_holds_the_city();

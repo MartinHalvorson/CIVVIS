@@ -30,7 +30,7 @@ const B_REQUIRES_RIVER_CITY: u8 = 1 << 4;
 const B_REQUIRES_FRESH_WATER_CITY: u8 = 1 << 5;
 
 const BX_BUILDABLE: u8 = 1 << 0;
-const BX_HAS_REQS_OR_EX: u8 = 1 << 1;
+const BX_COMPLEX_REQS: u8 = 1 << 1;
 const BX_OUTER_DEFENSE: u8 = 1 << 2;
 const BX_WONDER: u8 = 1 << 3;
 const BX_COASTAL: u8 = 1 << 4;
@@ -49,7 +49,7 @@ const P_REQUIRES_HOST_COMP: u8 = 1 << 2;
 const P_IS_LASER: u8 = 1 << 3;
 const P_HAS_REQ_PROJECTS: u8 = 1 << 4;
 
-const NO_BIT: u8 = 255;
+const NO_BIT: u8 = 127;
 const FALLBACK_BIT: u8 = 254;
 
 #[inline]
@@ -59,7 +59,7 @@ fn tech_bit_of(rules: &crate::rules::Rules, tech: Option<Name>) -> u8 {
         Some(t) => rules
             .techs
             .position_of(t)
-            .filter(|&i| i < 128)
+            .filter(|&i| i < 127)
             .map_or(FALLBACK_BIT, |i| i as u8),
     }
 }
@@ -71,7 +71,7 @@ fn civic_bit_of(rules: &crate::rules::Rules, civic: Option<Name>) -> u8 {
         Some(c) => rules
             .civics
             .position_of(c)
-            .filter(|&i| i < 128)
+            .filter(|&i| i < 127)
             .map_or(FALLBACK_BIT, |i| i as u8),
     }
 }
@@ -82,14 +82,14 @@ fn bit_unlocked(bits: Option<(u128, u128)>, t_bit: u8, c_bit: u8) -> Option<bool
         return Some(true);
     }
     let (tbits, cbits) = bits?;
-    if t_bit < 128 {
+    if t_bit < 127 {
         if (tbits & (1u128 << t_bit)) == 0 {
             return Some(false);
         }
     } else if t_bit == FALLBACK_BIT {
         return None;
     }
-    if c_bit < 128 {
+    if c_bit < 127 {
         if (cbits & (1u128 << c_bit)) == 0 {
             return Some(false);
         }
@@ -104,7 +104,7 @@ fn bit_has_tech(bits: Option<(u128, u128)>, t_bit: u8) -> Option<bool> {
     if t_bit == NO_BIT {
         return Some(false);
     }
-    if t_bit < 128 {
+    if t_bit < 127 {
         let (tbits, _) = bits?;
         return Some((tbits & (1u128 << t_bit)) != 0);
     }
@@ -140,6 +140,7 @@ struct ProducibleBuildingMeta {
     flags: u8,
     extra_flags: u8,
     unique_to: Option<Name>,
+    single_req: Option<Name>,
 }
 
 #[derive(Clone, Copy)]
@@ -148,7 +149,8 @@ struct WonderMeta {
     tech_bit: u8,
     civic_bit: u8,
     founded_religion: bool,
-    has_req_buildings: bool,
+    single_req_building: Option<Name>,
+    has_complex_req_buildings: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -172,18 +174,25 @@ struct BuildableDistrictMeta {
     specialty: bool,
     unique_to: Option<Name>,
     max_per_city: Option<u8>,
-    has_excludes: bool,
+    single_exclude_fam: Option<Name>,
+    has_complex_excludes: bool,
 }
 
 type ReplacingBuildingEntry = (Name, Option<Name>, Option<&'static str>);
+type CivUnitReplList = Box<[(Name, Name)]>;
 
 struct ProductionRuleTables {
     rules: Weak<crate::rules::Rules>,
+    /// True when every tech/civic bit across all meta tables is `< 128`
+    /// (`0..126` or `NO_BIT == 127`), enabling branchless single-shift checks.
+    all_fit_bits: bool,
     /// Pre-filtered buildable units with bit-indexed unlock/obsolete metadata in exact `rules.units` order.
     buildable_unit_meta: Box<[UnitFastMeta]>,
     /// Per-unit fast metadata indexed by unit `Name::id()`.
     unit_by_id: Vec<Option<UnitFastMeta>>,
-    /// Compact list of `(base, cand, unique_to_civ)` for unique unit replacements.
+    /// Per-civilization unique unit replacements `(base, cand)` indexed by `civ_idx`.
+    civ_unit_repls: Box<[CivUnitReplList]>,
+    /// Compact list of `(base, cand, unique_to_civ)` for unique unit replacements (fallback).
     unit_repl_entries: Box<[(Name, Name, Name)]>,
     /// Pre-filtered non-purchase-only buildings with bit-indexed metadata in exact `rules.buildings` order.
     producible_building_meta: Box<[ProducibleBuildingMeta]>,
@@ -245,6 +254,13 @@ impl ProductionRuleTables {
             cur
         };
 
+        let mut all_fit_bits = rules.techs.len() < 127 && rules.civics.len() < 127;
+        let mut check_bit = |b: u8| -> u8 {
+            if b >= 128 {
+                all_fit_bits = false;
+            }
+            b
+        };
         let mut max_u = 0usize;
         for &uname in rules.units.keys() {
             max_u = max_u.max(uname.id() as usize + 1);
@@ -289,8 +305,8 @@ impl ProductionRuleTables {
                     (
                         has_r,
                         tspec.buildable,
-                        tech_bit_of(rules, tspec.tech),
-                        civic_bit_of(rules, tspec.civic),
+                        check_bit(tech_bit_of(rules, tspec.tech)),
+                        check_bit(civic_bit_of(rules, tspec.civic)),
                         tspec.requires_resource,
                     )
                 } else {
@@ -301,9 +317,9 @@ impl ProductionRuleTables {
             };
             let meta = UnitFastMeta {
                 name: uname,
-                tech_bit: tech_bit_of(rules, spec.tech),
-                civic_bit: civic_bit_of(rules, spec.civic),
-                obsolete_tech_bit: tech_bit_of(rules, spec.obsolete_tech),
+                tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
+                civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
+                obsolete_tech_bit: check_bit(tech_bit_of(rules, spec.obsolete_tech)),
                 flags,
                 has_replacement,
                 upgrade_to_has_repl,
@@ -408,20 +424,28 @@ impl ProductionRuleTables {
                 .map(district_family_of)
                 .unwrap_or(names.city_center);
             building_district_family[id] = dfam;
-            let tb = tech_bit_of(rules, spec.tech);
-            let cb = civic_bit_of(rules, spec.civic);
+            let tb = check_bit(tech_bit_of(rules, spec.tech));
+            let cb = check_bit(civic_bit_of(rules, spec.civic));
             building_tech_civic[id] = (tb, cb);
             if !spec.purchase_only {
                 let mut extra_flags = 0u8;
                 if spec.buildable {
                     extra_flags |= BX_BUILDABLE;
                 }
-                if !spec.requires.is_empty()
-                    || !spec.requires_any.is_empty()
-                    || !spec.excludes.is_empty()
+                let single_req = if spec.requires.len() == 1
+                    && spec.requires_any.is_empty()
+                    && spec.excludes.is_empty()
                 {
-                    extra_flags |= BX_HAS_REQS_OR_EX;
-                }
+                    Some(spec.requires[0])
+                } else {
+                    if !spec.requires.is_empty()
+                        || !spec.requires_any.is_empty()
+                        || !spec.excludes.is_empty()
+                    {
+                        extra_flags |= BX_COMPLEX_REQS;
+                    }
+                    None
+                };
                 if spec.outer_defense > 0 {
                     extra_flags |= BX_OUTER_DEFENSE;
                 }
@@ -439,6 +463,7 @@ impl ProductionRuleTables {
                     flags,
                     extra_flags,
                     unique_to: spec.unique_to.as_deref().map(Name::new),
+                    single_req,
                 });
             }
             if let Some(base) = spec.replaces {
@@ -465,15 +490,21 @@ impl ProductionRuleTables {
             let fam = district_family_of(dname);
             let unique_to = spec.unique_to.as_deref().map(Name::new);
             if spec.buildable {
+                let (single_exclude_fam, has_complex_excludes) = if spec.excludes.len() == 1 {
+                    (Some(district_family_of(spec.excludes[0])), false)
+                } else {
+                    (None, !spec.excludes.is_empty())
+                };
                 buildable_district_meta.push(BuildableDistrictMeta {
                     name: dname,
                     family: fam,
-                    tech_bit: tech_bit_of(rules, spec.tech),
-                    civic_bit: civic_bit_of(rules, spec.civic),
+                    tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
+                    civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
                     specialty: spec.specialty,
                     unique_to,
                     max_per_city: spec.max_per_city.and_then(|v| u8::try_from(v).ok()),
-                    has_excludes: !spec.excludes.is_empty(),
+                    single_exclude_fam,
+                    has_complex_excludes,
                 });
             }
             let id = dname.id() as usize;
@@ -495,13 +526,23 @@ impl ProductionRuleTables {
 
         let mut wonder_meta: Vec<WonderMeta> = Vec::with_capacity(rules.wonders.len());
         for (&wname, spec) in &rules.wonders {
+            let (single_req_building, has_complex_req_buildings) =
+                if spec.requires_buildings.len() == 1 && spec.requires_any_buildings.is_empty() {
+                    (Some(spec.requires_buildings[0]), false)
+                } else {
+                    (
+                        None,
+                        !spec.requires_buildings.is_empty()
+                            || !spec.requires_any_buildings.is_empty(),
+                    )
+                };
             wonder_meta.push(WonderMeta {
                 name: wname,
-                tech_bit: tech_bit_of(rules, spec.tech),
-                civic_bit: civic_bit_of(rules, spec.civic),
+                tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
+                civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
                 founded_religion: spec.founded_religion,
-                has_req_buildings: !spec.requires_buildings.is_empty()
-                    || !spec.requires_any_buildings.is_empty(),
+                single_req_building,
+                has_complex_req_buildings,
             });
         }
 
@@ -545,8 +586,8 @@ impl ProductionRuleTables {
             let req_len = (project_req_buildings.len() as u16) - req_start;
             project_meta.push(ProjectMeta {
                 name: pname,
-                tech_bit: tech_bit_of(rules, spec.tech),
-                civic_bit: civic_bit_of(rules, spec.civic),
+                tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
+                civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
                 flags,
                 main_district_fam: spec.district.map(district_family_of),
                 alt_district_range: (alt_start, alt_len),
@@ -555,10 +596,32 @@ impl ProductionRuleTables {
             });
         }
 
+        let civ_names: Box<[Name]> = rules
+            .civs
+            .keys()
+            .copied()
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+        let civ_unit_repls: Box<[CivUnitReplList]> = civ_names
+            .iter()
+            .map(|&civ_name| {
+                let mut pairs: Vec<(Name, Name)> = Vec::new();
+                for &(base, cand, civ) in &unit_repl_entries {
+                    if civ == civ_name && !pairs.iter().any(|&(b, _)| b == base) {
+                        pairs.push((base, cand));
+                    }
+                }
+                pairs.into_boxed_slice()
+            })
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+
         Self {
             rules: Arc::downgrade(rules),
+            all_fit_bits,
             buildable_unit_meta: buildable_unit_meta.into_boxed_slice(),
             unit_by_id,
+            civ_unit_repls,
             unit_repl_entries: unit_repl_entries.into_boxed_slice(),
             producible_building_meta: producible_building_meta.into_boxed_slice(),
             building_tech_civic,
@@ -582,12 +645,7 @@ impl ProductionRuleTables {
             replacing_districts: replacing_districts.into_boxed_slice(),
             district_family,
             district_specialty,
-            civ_names: rules
-                .civs
-                .keys()
-                .copied()
-                .collect::<Vec<_>>()
-                .into_boxed_slice(),
+            civ_names,
         }
     }
 
@@ -685,6 +743,9 @@ struct ProductionNames {
     nuclear_power_plant: Name,
     knight: Name,
     tagma: Name,
+    military_academy: Name,
+    seaport: Name,
+    ikanda: Name,
 }
 
 impl ProductionNames {
@@ -726,6 +787,9 @@ impl ProductionNames {
             nuclear_power_plant: crate::name!("nuclear_power_plant"),
             knight: crate::name!("knight"),
             tagma: crate::name!("tagma"),
+            military_academy: crate::name!("military_academy"),
+            seaport: crate::name!("seaport"),
+            ikanda: crate::name!("ikanda"),
         })
     }
 }
@@ -1285,7 +1349,10 @@ impl Game {
             if unit == names.settler
                 && (player.is_minor
                     || city.pop < 2
-                    || self.policy_effect(pid, names.no_settling) > 0.0)
+                    || ((!player.policies.is_empty()
+                        || !player.attached_modifiers.is_empty()
+                        || self.query_memo.policy_reads_on.get())
+                        && self.policy_effect(pid, names.no_settling) > 0.0))
             {
                 return false;
             }
@@ -1332,12 +1399,41 @@ impl Game {
                 }
             }
             let minor_or_barb = player.is_minor || player.is_barbarian;
+            let resolve_repl = |u: Name| -> Name {
+                if minor_or_barb {
+                    return u;
+                }
+                if let Some(t) = tables {
+                    if let Some((Some(civ_idx), _)) = self.player_civ_and_pantheon_idx(pid) {
+                        if let Some(pairs) = t.civ_unit_repls.get(civ_idx) {
+                            if !self.uses_civ6_content(pid) {
+                                return u;
+                            }
+                            if player.civ == "Byzantium" && !self.byzantium_uses_basil_kit(pid) {
+                                if u == names.tagma {
+                                    return names.knight;
+                                }
+                                if u == names.knight {
+                                    return u;
+                                }
+                            }
+                            for &(from, to) in pairs.iter() {
+                                if from == u {
+                                    return to;
+                                }
+                            }
+                            return u;
+                        }
+                    }
+                }
+                self.player_unit_replacement(pid, u)
+            };
             // A civilization with a unique replacement cannot train the base.
             let has_repl = meta.map_or_else(
                 || unit == names.tagma || self.rules.unit_replacements.get_interned(unit).is_some(),
                 |m| m.has_replacement,
             );
-            if !minor_or_barb && has_repl && self.player_unit_replacement(pid, unit) != unit {
+            if !minor_or_barb && has_repl && resolve_repl(unit) != unit {
                 return false;
             }
             if check_obsolete {
@@ -1387,7 +1483,7 @@ impl Game {
                         let target = if minor_or_barb || !upg_has_repl {
                             base
                         } else {
-                            self.player_unit_replacement(pid, base)
+                            resolve_repl(base)
                         };
                         if let Some(tmeta) = tables
                             .and_then(|t| t.unit_by_id.get(target.id() as usize).copied().flatten())
@@ -2329,16 +2425,27 @@ impl Game {
         let mut is_coastal =
             || -> bool { *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city)) };
 
+        let civ_idx_opt = if minor_or_barb {
+            None
+        } else {
+            self.player_civ_and_pantheon_idx(pid)
+                .and_then(|(civ_idx, _)| civ_idx)
+        };
         let player_civ_name = if minor_or_barb {
             crate::name!("")
         } else {
             tables
-                .and_then(|t| {
-                    self.player_civ_and_pantheon_idx(pid)
-                        .and_then(|(civ_idx, _)| civ_idx)
-                        .and_then(|idx| t.civ_names.get(idx).copied())
-                })
+                .and_then(|t| civ_idx_opt.and_then(|idx| t.civ_names.get(idx).copied()))
                 .unwrap_or_else(|| Name::new(player_civ))
+        };
+        let (fast_bits, tbits_ok, cbits_ok, tbits_raw) = match (tables, tech_civic_bits) {
+            (Some(t), Some((tb, cb))) if t.all_fit_bits => (
+                true,
+                tb | (1u128 << 127),
+                cb | (1u128 << 127),
+                tb & !(1u128 << 127),
+            ),
+            _ => (false, 0, 0, 0),
         };
         let district_family_fast = |d: Name| -> Name {
             tables
@@ -2383,7 +2490,11 @@ impl Game {
         }
         let mut all_districts_mask = 0u64;
         let mut built_specialty_count = 0usize;
+        let mut has_ikanda = false;
         for &built in city.districts.keys() {
+            if built == names.ikanda {
+                has_ikanda = true;
+            }
             let fam = district_family_fast(built);
             all_districts_mask |= 1u64 << (fam.id() & 63);
             scratch.all_city_district_families.push(fam);
@@ -2399,16 +2510,30 @@ impl Game {
                 built_specialty_count += 1;
             }
         }
-        let has_no_settling =
-            city.pop >= 2 && !player.is_minor && self.policy_effect(pid, names.no_settling) > 0.0;
+        let mut no_settling_cache: Option<bool> = None;
+        let mut check_no_settling = || -> bool {
+            *no_settling_cache.get_or_insert_with(|| {
+                (!player.policies.is_empty()
+                    || !player.attached_modifiers.is_empty()
+                    || self.query_memo.policy_reads_on.get())
+                    && self.policy_effect(pid, names.no_settling) > 0.0
+            })
+        };
 
         // Every formation needs one of these, even a paused order with
         // resources already committed. Such an order can still qualify
         // when a fresh single unit would fail its own check.
-        let formations_land_infra =
-            !player.is_minor && self.has_formation_infrastructure(city, false);
-        let formations_sea_infra =
-            !player.is_minor && self.has_formation_infrastructure(city, true);
+        let formations_land_infra = !player.is_minor
+            && (((built_families_mask & (1u64 << (names.military_academy.id() & 63))) != 0
+                && scratch.built_families.contains(&names.military_academy))
+                || (has_ikanda
+                    && city.districts.iter().any(|(district, position)| {
+                        *district == names.ikanda
+                            && self.district_is_active(city, district, *position)
+                    })));
+        let formations_sea_infra = !player.is_minor
+            && (built_families_mask & (1u64 << (names.seaport.id() & 63))) != 0
+            && scratch.built_families.contains(&names.seaport);
         let (land_corps_ok, land_army_ok, sea_fleet_ok, sea_armada_ok) =
             if formations_land_infra || formations_sea_infra {
                 let has_corps_std = self.tree_effect(pid, names.corps_fleets) > 0.0;
@@ -2444,14 +2569,23 @@ impl Game {
             }
             if let Some(t) = tables {
                 if uses_civ6_flag() {
-                    let mut last_base: Option<Name> = None;
-                    for &(base, cand, civ) in t.unit_repl_entries.iter() {
-                        if civ != player_civ_name || (non_basil_byz && base == names.knight) {
-                            continue;
-                        }
-                        if last_base != Some(base) {
+                    if let Some(pairs) = civ_idx_opt.and_then(|idx| t.civ_unit_repls.get(idx)) {
+                        for &(base, cand) in pairs.iter() {
+                            if non_basil_byz && base == names.knight {
+                                continue;
+                            }
                             scratch.unit_repl_pairs.push((base, cand));
-                            last_base = Some(base);
+                        }
+                    } else {
+                        let mut last_base: Option<Name> = None;
+                        for &(base, cand, civ) in t.unit_repl_entries.iter() {
+                            if civ != player_civ_name || (non_basil_byz && base == names.knight) {
+                                continue;
+                            }
+                            if last_base != Some(base) {
+                                scratch.unit_repl_pairs.push((base, cand));
+                                last_base = Some(base);
+                            }
                         }
                     }
                 }
@@ -2504,7 +2638,7 @@ impl Game {
                         .as_deref()
                         .is_some_and(|civ| !owns_civ_unique(civ))
                     && !(name == names.settler
-                        && (player.is_minor || city.pop < 2 || has_no_settling))
+                        && (player.is_minor || city.pop < 2 || check_no_settling()))
                     && (!is_arena || self.arena_allows_production(&unit_item))
                     && host_allows(&unit_item)
                     && !(spec.domain.as_deref() == Some("sea") && !is_coastal())
@@ -2632,11 +2766,21 @@ impl Game {
             };
             if let Some(t) = tables {
                 for meta in t.buildable_unit_meta.iter() {
-                    let unlocked = bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit)
-                        .unwrap_or_else(|| {
-                            let spec = &self.rules.units[meta.name];
-                            self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-                        });
+                    let unlocked = if fast_bits {
+                        (((tbits_ok >> meta.tech_bit) & (cbits_ok >> meta.civic_bit)) & 1) != 0
+                    } else {
+                        bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit).unwrap_or_else(
+                            || {
+                                let spec = &self.rules.units[meta.name];
+                                self.unlocked_with_bits(
+                                    pid,
+                                    tech_civic_bits,
+                                    &spec.tech,
+                                    &spec.civic,
+                                )
+                            },
+                        )
+                    };
                     if !unlocked {
                         continue;
                     }
@@ -2649,7 +2793,7 @@ impl Game {
                             .unique_to
                             .is_none_or(|civ| civ == player_civ_name && uses_civ6_flag())
                         && !(name == names.settler
-                            && (player.is_minor || city.pop < 2 || has_no_settling))
+                            && (player.is_minor || city.pop < 2 || check_no_settling()))
                         && (!is_arena || self.arena_allows_production(&unit_item))
                         && host_allows(&unit_item)
                         && !((flags & U_SEA) != 0 && !is_coastal())
@@ -2663,13 +2807,17 @@ impl Game {
                                     || !all_city_district_families.contains(&fam))
                         })
                         && (minor_or_barb || resolve_unit_replacement(name) == name)
-                        && !bit_has_tech(tech_civic_bits, meta.obsolete_tech_bit).unwrap_or_else(
-                            || {
-                                self.rules.units[name].obsolete_tech.is_some_and(|tech| {
-                                    self.has_tech_with_bits(pid, tech_civic_bits, tech)
-                                })
-                            },
-                        )
+                        && !(if fast_bits {
+                            ((tbits_raw >> meta.obsolete_tech_bit) & 1) != 0
+                        } else {
+                            bit_has_tech(tech_civic_bits, meta.obsolete_tech_bit).unwrap_or_else(
+                                || {
+                                    self.rules.units[name].obsolete_tech.is_some_and(|tech| {
+                                        self.has_tech_with_bits(pid, tech_civic_bits, tech)
+                                    })
+                                },
+                            )
+                        })
                         && !meta.upgrade_to.is_some_and(|base| {
                             let target = if minor_or_barb || !meta.upgrade_to_has_repl {
                                 base
@@ -2678,20 +2826,31 @@ impl Game {
                             };
                             if target == base {
                                 meta.upgrade_to_buildable
-                                    && bit_unlocked(
-                                        tech_civic_bits,
-                                        meta.upgrade_to_tech_bit,
-                                        meta.upgrade_to_civic_bit,
-                                    )
-                                    .unwrap_or_else(|| {
-                                        self.rules.units.get_interned(base).is_some_and(|ts| {
-                                            self.unlocked_with_bits(
-                                                pid,
-                                                tech_civic_bits,
-                                                &ts.tech,
-                                                &ts.civic,
-                                            )
-                                        })
+                                    && (if fast_bits {
+                                        (((tbits_ok >> meta.upgrade_to_tech_bit)
+                                            & (cbits_ok >> meta.upgrade_to_civic_bit))
+                                            & 1)
+                                            != 0
+                                    } else {
+                                        bit_unlocked(
+                                            tech_civic_bits,
+                                            meta.upgrade_to_tech_bit,
+                                            meta.upgrade_to_civic_bit,
+                                        )
+                                        .unwrap_or_else(
+                                            || {
+                                                self.rules.units.get_interned(base).is_some_and(
+                                                    |ts| {
+                                                        self.unlocked_with_bits(
+                                                            pid,
+                                                            tech_civic_bits,
+                                                            &ts.tech,
+                                                            &ts.civic,
+                                                        )
+                                                    },
+                                                )
+                                            },
+                                        )
                                     })
                                     && meta.upgrade_to_req_res.is_none_or(|resource| {
                                         self.strategic_stockpile(pid, resource) > 0.0
@@ -2700,20 +2859,31 @@ impl Game {
                                 t.unit_by_id.get(target.id() as usize).copied().flatten()
                             {
                                 (tmeta.flags & U_BUILDABLE) != 0
-                                    && bit_unlocked(
-                                        tech_civic_bits,
-                                        tmeta.tech_bit,
-                                        tmeta.civic_bit,
-                                    )
-                                    .unwrap_or_else(|| {
-                                        self.rules.units.get_interned(target).is_some_and(|ts| {
-                                            self.unlocked_with_bits(
-                                                pid,
-                                                tech_civic_bits,
-                                                &ts.tech,
-                                                &ts.civic,
-                                            )
-                                        })
+                                    && (if fast_bits {
+                                        (((tbits_ok >> tmeta.tech_bit)
+                                            & (cbits_ok >> tmeta.civic_bit))
+                                            & 1)
+                                            != 0
+                                    } else {
+                                        bit_unlocked(
+                                            tech_civic_bits,
+                                            tmeta.tech_bit,
+                                            tmeta.civic_bit,
+                                        )
+                                        .unwrap_or_else(
+                                            || {
+                                                self.rules.units.get_interned(target).is_some_and(
+                                                    |ts| {
+                                                        self.unlocked_with_bits(
+                                                            pid,
+                                                            tech_civic_bits,
+                                                            &ts.tech,
+                                                            &ts.civic,
+                                                        )
+                                                    },
+                                                )
+                                            },
+                                        )
                                     })
                                     && tmeta.requires_resource.is_none_or(|resource| {
                                         self.strategic_stockpile(pid, resource) > 0.0
@@ -2846,7 +3016,7 @@ impl Game {
         let player_society = player.secret_society.as_deref();
         let mut active_districts_mask = 0u64;
         let mut project_active_mask = 0u64;
-        for (&built, &position) in &city.districts {
+        for (&built, &position) in city.districts.iter() {
             if self.district_is_active(city, built, position) {
                 let family = district_family_fast(built);
                 let bit = 1u64 << (family.id() & 63);
@@ -3087,11 +3257,21 @@ impl Game {
                         continue;
                     }
                     let name = meta.name;
-                    let unlocked = bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit)
-                        .unwrap_or_else(|| {
-                            let spec = &self.rules.buildings[name];
-                            self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-                        });
+                    let unlocked = if fast_bits {
+                        (((tbits_ok >> meta.tech_bit) & (cbits_ok >> meta.civic_bit)) & 1) != 0
+                    } else {
+                        bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit).unwrap_or_else(
+                            || {
+                                let spec = &self.rules.buildings[name];
+                                self.unlocked_with_bits(
+                                    pid,
+                                    tech_civic_bits,
+                                    &spec.tech,
+                                    &spec.civic,
+                                )
+                            },
+                        )
+                    };
                     if !unlocked {
                         continue;
                     }
@@ -3117,9 +3297,16 @@ impl Game {
                             continue;
                         }
                     }
-                    if (bx & BX_HAS_REQS_OR_EX) != 0 || (bx & BX_BUILDABLE) == 0 {
+                    if let Some(req) = meta.single_req {
+                        if (built_families_mask & (1u64 << (req.id() & 63))) == 0
+                            || !built_families.contains(&req)
+                        {
+                            continue;
+                        }
+                    }
+                    if (bx & BX_COMPLEX_REQS) != 0 || (bx & BX_BUILDABLE) == 0 {
                         let spec = &self.rules.buildings[name];
-                        if (bx & BX_HAS_REQS_OR_EX) != 0
+                        if (bx & BX_COMPLEX_REQS) != 0
                             && (!spec.requires.iter().all(|req| built_families.contains(req))
                                 || (!spec.requires_any.is_empty()
                                     && !spec
@@ -3231,17 +3418,36 @@ impl Game {
                     {
                         continue;
                     }
-                    let unlocked = bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit)
-                        .unwrap_or_else(|| {
-                            let spec = &self.rules.wonders[meta.name];
-                            self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-                        });
+                    let unlocked = if fast_bits {
+                        (((tbits_ok >> meta.tech_bit) & (cbits_ok >> meta.civic_bit)) & 1) != 0
+                    } else {
+                        bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit).unwrap_or_else(
+                            || {
+                                let spec = &self.rules.wonders[meta.name];
+                                self.unlocked_with_bits(
+                                    pid,
+                                    tech_civic_bits,
+                                    &spec.tech,
+                                    &spec.civic,
+                                )
+                            },
+                        )
+                    };
                     if !unlocked {
                         continue;
                     }
+                    if !has_host_wonder_sites {
+                        if let Some(req) = meta.single_req_building {
+                            if (built_families_mask & (1u64 << (req.id() & 63))) == 0
+                                || !built_families.contains(&req)
+                            {
+                                continue;
+                            }
+                        }
+                    }
                     let spec = &self.rules.wonders[meta.name];
                     if !has_host_wonder_sites
-                        && meta.has_req_buildings
+                        && meta.has_complex_req_buildings
                         && (!spec
                             .requires_buildings
                             .iter()
@@ -3352,6 +3558,7 @@ impl Game {
         if city_owned {
             let mut has_laser_projects: Option<bool> = None;
             let mut power_plant: Option<Option<Name>> = None;
+            let check_space_floor = self.ai_space_tech_floor.is_some();
             if let Some(t) = tables {
                 let alt_fams: &[Name] = &t.project_alt_district_fams;
                 let req_bldgs: &[Name] = &t.project_req_buildings;
@@ -3407,18 +3614,28 @@ impl Game {
                             continue;
                         }
                     }
-                    let unlocked = bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit)
-                        .unwrap_or_else(|| {
-                            let spec = &self.rules.projects[name];
-                            self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-                        });
+                    let unlocked = if fast_bits {
+                        (((tbits_ok >> meta.tech_bit) & (cbits_ok >> meta.civic_bit)) & 1) != 0
+                    } else {
+                        bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit).unwrap_or_else(
+                            || {
+                                let spec = &self.rules.projects[name];
+                                self.unlocked_with_bits(
+                                    pid,
+                                    tech_civic_bits,
+                                    &spec.tech,
+                                    &spec.civic,
+                                )
+                            },
+                        )
+                    };
                     if !unlocked
                         || ((pflags & P_REPEATABLE) == 0
                             && player.science_projects.contains(name.as_str()))
                     {
                         continue;
                     }
-                    if !self.space_project_tech_floor_met(pid, name.as_str()) {
+                    if check_space_floor && !self.space_project_tech_floor_met(pid, name.as_str()) {
                         continue;
                     }
                     if (pflags & P_REQUIRES_HOST_COMP) != 0 {
@@ -3708,11 +3925,21 @@ impl Game {
             if let Some(t) = tables {
                 for meta in t.buildable_district_meta.iter() {
                     let name = meta.name;
-                    let unlocked = bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit)
-                        .unwrap_or_else(|| {
-                            let spec = &self.rules.districts[name];
-                            self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-                        });
+                    let unlocked = if fast_bits {
+                        (((tbits_ok >> meta.tech_bit) & (cbits_ok >> meta.civic_bit)) & 1) != 0
+                    } else {
+                        bit_unlocked(tech_civic_bits, meta.tech_bit, meta.civic_bit).unwrap_or_else(
+                            || {
+                                let spec = &self.rules.districts[name];
+                                self.unlocked_with_bits(
+                                    pid,
+                                    tech_civic_bits,
+                                    &spec.tech,
+                                    &spec.civic,
+                                )
+                            },
+                        )
+                    };
                     if !unlocked
                         || (!replaced_districts.is_empty() && replaced_districts.contains(&name))
                     {
@@ -3724,35 +3951,62 @@ impl Game {
                         }
                     }
                     if let Some(scan) = scan_for_districts.as_deref() {
-                        let has_foundation = scan.foundations.iter().any(|&(_, fd, _)| fd == name);
+                        let has_foundation = !scan.foundations.is_empty()
+                            && scan.foundations.iter().any(|&(_, fd, _)| fd == name);
                         let mut accepts_new_city_gates = true;
                         if meta.specialty && specialty_used >= specialty_cap {
                             accepts_new_city_gates = false;
                         } else {
                             let family = meta.family;
                             if let Some(limit) = meta.max_per_city {
-                                let count = all_city_district_families
-                                    .iter()
-                                    .filter(|&&fam| fam == family)
-                                    .count()
-                                    + scan
-                                        .foundations
+                                let fam_bit = 1u64 << (family.id() & 63);
+                                let built_count = if (all_districts_mask & fam_bit) == 0 {
+                                    0
+                                } else {
+                                    all_city_district_families
                                         .iter()
-                                        .filter(|&&(_, _, fam)| fam == family)
-                                        .count();
+                                        .filter(|&&fam| fam == family)
+                                        .count()
+                                };
+                                let count = built_count
+                                    + if scan.foundations.is_empty() {
+                                        0
+                                    } else {
+                                        scan.foundations
+                                            .iter()
+                                            .filter(|&&(_, _, fam)| fam == family)
+                                            .count()
+                                    };
                                 if count >= limit as usize {
                                     accepts_new_city_gates = false;
                                 }
                             }
-                            if accepts_new_city_gates
-                                && meta.has_excludes
-                                && self.rules.districts[name].excludes.iter().any(|excluded| {
-                                    let ex_fam = district_family_fast(*excluded);
-                                    all_city_district_families.contains(&ex_fam)
-                                        || scan.foundations.iter().any(|&(_, _, fam)| fam == ex_fam)
-                                })
-                            {
-                                accepts_new_city_gates = false;
+                            if accepts_new_city_gates {
+                                if let Some(ex_fam) = meta.single_exclude_fam {
+                                    if ((all_districts_mask & (1u64 << (ex_fam.id() & 63))) != 0
+                                        && all_city_district_families.contains(&ex_fam))
+                                        || (!scan.foundations.is_empty()
+                                            && scan
+                                                .foundations
+                                                .iter()
+                                                .any(|&(_, _, fam)| fam == ex_fam))
+                                    {
+                                        accepts_new_city_gates = false;
+                                    }
+                                } else if meta.has_complex_excludes
+                                    && self.rules.districts[name].excludes.iter().any(|excluded| {
+                                        let ex_fam = district_family_fast(*excluded);
+                                        ((all_districts_mask & (1u64 << (ex_fam.id() & 63))) != 0
+                                            && all_city_district_families.contains(&ex_fam))
+                                            || (!scan.foundations.is_empty()
+                                                && scan
+                                                    .foundations
+                                                    .iter()
+                                                    .any(|&(_, _, fam)| fam == ex_fam))
+                                    })
+                                {
+                                    accepts_new_city_gates = false;
+                                }
                             }
                         }
                         if !accepts_new_city_gates && !has_foundation {

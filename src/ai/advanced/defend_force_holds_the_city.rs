@@ -124,6 +124,9 @@
 //!    (`preview_hold_members`) and left out of its positions plan.
 //! 5. Its journal line says whether the city can fall, whether we are
 //!    outclassed, and whether it is quiet.
+//! 6. An unwalled city exposed to a nearby ship can keep its own garrison
+//!    even when it has no land defence plan. This includes cities founded
+//!    later in the same turn. No other soldiers are drawn into the defence.
 
 use super::battle_solver::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
 use super::centre_keeps_its_garrison::CENTRE_THREAT_REACH;
@@ -846,6 +849,67 @@ impl AdvancedAi {
         }
     }
 
+    /// The land plan was drawn before the settlers moved. In live Deity
+    /// 20261215T205415Z Korea founded Gongju next to a Quadrireme on turn
+    /// 53 and immediately sent its Heavy Chariot away. The city took 46
+    /// damage that turn and was gone by 56. Check the centre again when
+    /// its occupant acts, and use the normal rules for firing and refilling
+    /// the centre. A lone ship never calls a ring of land reinforcements.
+    fn coastal_garrison_post(&self, g: &Game, pid: usize, uid: u32) -> Option<HoldPost> {
+        if !self.defend_force_holds_the_city_2 {
+            return None;
+        }
+        let at = g.units.get(&uid)?.pos;
+        let cid = g.city_at(at)?;
+        let city = &g.cities[&cid];
+        if city.owner != pid
+            || city.wall_hp > 0
+            || !Self::centre_soldier(g, pid, uid)
+            // Settler bindings can outlive the Settler until turn cleanup.
+            // Leave a living civilian's escort alone.
+            || self.builder_guard_reserved(uid)
+            || self.settler_guards.iter().chain(&self.settler_sea_guards)
+                .any(|(settler, guard)| *guard == uid && g.units.contains_key(settler))
+            || self.unit_is_reserved(uid)
+        {
+            return None;
+        }
+        let threatened = g.wdisk(at, CENTRE_THREAT_REACH).into_iter().any(|tile| {
+            // A fresh city has no damage to reveal a threat. Keep it only
+            // under immediate fire. A damaged city also watches the approach.
+            g.unit_ids_at(tile).iter().any(|id| {
+                let Some(enemy) = g.units.get(id) else {
+                    return false;
+                };
+                if enemy.owner == pid || enemy.hp <= 0 {
+                    return false;
+                }
+                let spec = &g.rules.units[enemy.kind];
+                spec.domain.as_deref() == Some("sea")
+                    && spec.class == "military"
+                    && g.is_at_war(pid, enemy.owner)
+                    && (city.hp < CITY_MAX_HP
+                        || g.wdist(at, tile) <= g.unit_attack_range(*id).max(1))
+                    && self.battlefront_unit_visible(g, pid, *id)
+                    && (g.attack_reach(*id).binary_search(&at).is_ok()
+                        // A galley that can close up to a badly damaged
+                        // centre is reason to stay even when the garrison's
+                        // zone of control stops its last step. Mbamba was
+                        // at 41 HP in 20261215T102448Z and gone next turn.
+                        || (city.hp <= CITY_MAX_HP / 2
+                            && spec.is_melee_capable()
+                            && g.threat_reach_arc(*id).iter().any(|p| {
+                                g.wdist(*p, at) == 1 && g.rules.is_water(&g.map.tiles[p])
+                            })))
+            })
+        });
+        threatened.then_some(HoldPost {
+            city: cid,
+            at,
+            role: HoldRole::Centre,
+        })
+    }
+
     /// A posted unit's step: walk on to its post if it is not there, strike
     /// from it (see the module), fortify. `None` with the gene off, or for a
     /// unit with no post this turn.
@@ -853,7 +917,14 @@ impl AdvancedAi {
         if !self.defend_hold_on() || self.defend_hold_plan.turn != g.turn {
             return None;
         }
-        let post = self.defend_hold_plan.posts.get(&uid)?.clone();
+        let post = self.defend_hold_plan.posts.get(&uid).cloned().or_else(|| {
+            let post = self.coastal_garrison_post(g, pid, uid)?;
+            think!(self.journal(), Military, Decision,
+                "The garrison holds {}", g.cities[&post.city].name;
+                "defend-force-holds-the-city-2 sees a ship threatening the exposed City Center";
+                post.at);
+            Some(post)
+        })?;
         let unit = g.units.get(&uid)?;
         let centre = g
             .cities

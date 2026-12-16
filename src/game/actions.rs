@@ -23,6 +23,141 @@ mod diplomacy;
 /// quotes enumeration needs. See `game/actions/legal.rs`.
 mod legal;
 
+struct BuildingDistrictLookup {
+    /// `building.id()` -> `Some(Some(district))` for non-`city_center` hosts,
+    /// `Some(None)` for city-center or districtless buildings, `None` if unknown.
+    building_district: Vec<Option<Option<Name>>>,
+    /// `district.id()` -> canonical root family `Name`.
+    district_family: Vec<Option<Name>>,
+    /// `family.id()` -> whether any distinct district in the ruleset resolves to this family.
+    family_has_replacement: Vec<bool>,
+}
+
+impl BuildingDistrictLookup {
+    fn build(rules: &crate::rules::Rules) -> Self {
+        let city_center = crate::name!("city_center");
+        let mut building_district: Vec<Option<Option<Name>>> = Vec::new();
+        for (&bname, bspec) in &rules.buildings {
+            let id = bname.id() as usize;
+            if id >= building_district.len() {
+                building_district.resize(id + 1, None);
+            }
+            building_district[id] = Some(bspec.district.filter(|&d| d != city_center));
+        }
+        let mut district_family: Vec<Option<Name>> = Vec::new();
+        let mut family_has_replacement: Vec<bool> = Vec::new();
+        for (&dname, _) in &rules.districts {
+            let mut current = dname;
+            for _ in 0..rules.districts.len() {
+                let Some(parent) = rules
+                    .districts
+                    .get_interned(current)
+                    .and_then(|spec| spec.replaces)
+                else {
+                    break;
+                };
+                current = parent;
+            }
+            let id = dname.id() as usize;
+            if id >= district_family.len() {
+                district_family.resize(id + 1, None);
+            }
+            district_family[id] = Some(current);
+            if current != dname {
+                let fid = current.id() as usize;
+                if fid >= family_has_replacement.len() {
+                    family_has_replacement.resize(fid + 1, false);
+                }
+                family_has_replacement[fid] = true;
+            }
+        }
+        Self {
+            building_district,
+            district_family,
+            family_has_replacement,
+        }
+    }
+
+    #[inline]
+    fn building_host(&self, building: Name) -> Option<Option<Name>> {
+        self.building_district
+            .get(building.id() as usize)
+            .copied()
+            .flatten()
+    }
+
+    #[inline]
+    fn district_family_of(&self, district: Name) -> Name {
+        self.district_family
+            .get(district.id() as usize)
+            .copied()
+            .flatten()
+            .unwrap_or(district)
+    }
+
+    #[inline]
+    fn has_replacement(&self, family: Name) -> bool {
+        self.family_has_replacement
+            .get(family.id() as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+}
+
+struct CachedBuildingDistrictSlot {
+    rules: std::sync::Weak<crate::rules::Rules>,
+    table: BuildingDistrictLookup,
+}
+
+thread_local! {
+    static BUILDING_DISTRICT_LOOKUPS: std::cell::RefCell<[Option<CachedBuildingDistrictSlot>; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
+}
+
+#[inline]
+fn with_building_district_lookup<R>(
+    rules: &std::sync::Arc<crate::rules::Rules>,
+    f: impl FnOnce(Option<&BuildingDistrictLookup>) -> R,
+) -> R {
+    if std::sync::Arc::strong_count(rules) <= 1 {
+        return f(None);
+    }
+    let ptr = std::sync::Arc::as_ptr(rules);
+    BUILDING_DISTRICT_LOOKUPS.with(|cell| {
+        if let Ok(slots) = cell.try_borrow() {
+            for slot in slots.iter() {
+                if let Some(entry) = slot.as_ref() {
+                    if std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0 {
+                        return f(Some(&entry.table));
+                    }
+                }
+            }
+        }
+        if let Ok(mut slots) = cell.try_borrow_mut() {
+            for slot in slots.iter() {
+                if let Some(entry) = slot.as_ref() {
+                    if std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0 {
+                        return f(Some(&entry.table));
+                    }
+                }
+            }
+            let target = slots
+                .iter()
+                .position(|slot| {
+                    slot.as_ref()
+                        .is_none_or(|entry| entry.rules.strong_count() == 0)
+                })
+                .unwrap_or(slots.len() - 1);
+            slots[target] = Some(CachedBuildingDistrictSlot {
+                rules: std::sync::Arc::downgrade(rules),
+                table: BuildingDistrictLookup::build(rules),
+            });
+            return f(slots[target].as_ref().map(|entry| &entry.table));
+        }
+        f(None)
+    })
+}
+
 /// One band's concert at one venue, as a plan reads it before performing.
 struct RockConcertRead {
     host: usize,
@@ -1227,6 +1362,39 @@ impl Game {
         } else {
             None
         };
+        // A city-local `Action::Produce` (non-wonder building, non-spy unit
+        // without strategic resource cost, project, or repair) cannot alter
+        // any other city's producible catalog; record before `do_produce`
+        // mutates the queue so we only evict that city's cached catalog.
+        let produce_invalidation = match action {
+            Action::Produce { city, item } => {
+                let spy = crate::name!("spy");
+                let old_is_spy = self.cities.get(city).is_some_and(|c| {
+                    c.queue
+                        .iter()
+                        .any(|q| matches!(q, Item::Unit { unit } if *unit == spy))
+                });
+                let item_is_global = match item {
+                    Item::District { .. } | Item::Wonder { .. } | Item::Product { .. } => true,
+                    Item::Building { building } => self
+                        .rules
+                        .buildings
+                        .get_interned(*building)
+                        .is_none_or(|spec| spec.wonder),
+                    Item::Unit { unit } | Item::Formation { unit, .. } => {
+                        *unit == spy
+                            || self
+                                .rules
+                                .units
+                                .get_interned(*unit)
+                                .is_none_or(|spec| spec.requires_resource.is_some())
+                    }
+                    Item::Project { .. } | Item::Repair { .. } => false,
+                };
+                Some((*city, old_is_spy || item_is_global))
+            }
+            _ => None,
+        };
         let r = match action {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
@@ -1419,8 +1587,19 @@ impl Game {
             // `producible_items` is intentionally retained across short
             // read-only decision helpers, rather than only one `QueryMemo`.
             // Once an action succeeds any one of its prerequisites may have
-            // changed, so the next helper must derive a fresh catalog.
-            self.query_memo.producible.borrow_mut().clear();
+            // changed, so the next helper must derive a fresh catalog — except
+            // a city-local `Action::Produce`, which only invalidates that city.
+            match produce_invalidation {
+                Some((cid, false)) => {
+                    self.query_memo
+                        .producible
+                        .borrow_mut()
+                        .retain(|&(_, entry_cid), _| entry_cid != cid);
+                }
+                _ => {
+                    self.query_memo.producible.borrow_mut().clear();
+                }
+            }
             // A planning world's EndTurn keeps only what planning reads.
             // On a seat's private copy the close is the last thing the world
             // ever does: the plan harvest reads the actions logged before it,
@@ -6644,13 +6823,34 @@ impl Game {
         if self.is_arena() {
             return 0.0;
         }
+        let spec = &self.rules.units[unit.kind];
+        let military_surcharge = if spec.class == "military" {
+            self.policy_effect(pid, crate::name!("unit_maintenance_surcharge"))
+        } else {
+            0.0
+        };
+        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
+        self.unit_gold_maintenance_cost_with_policies(unit, spec, discount, military_surcharge)
+    }
+
+    #[inline]
+    fn unit_gold_maintenance_cost_with_policies(
+        &self,
+        unit: &Unit,
+        spec: &crate::rules::UnitSpec,
+        discount: f64,
+        military_surcharge: f64,
+    ) -> f64 {
+        if unit.levied_from.is_some() {
+            return 0.0;
+        }
         let formation = match unit.formation {
             1 => 1.5,
             2.. => 2.0,
             _ => 1.0,
         };
-        let surcharge = if self.rules.units[unit.kind].class == "military" {
-            self.policy_effect(pid, crate::name!("unit_maintenance_surcharge"))
+        let surcharge = if spec.class == "military" {
+            military_surcharge
         } else {
             0.0
         };
@@ -6665,10 +6865,9 @@ impl Game {
             .and_then(|facts| facts.maintenance)
         {
             Some(bill) => bill.max(0.0),
-            None => self.rules.units[unit.kind].maintenance * formation,
+            None => spec.maintenance * formation,
         };
-        (base - self.policy_effect(pid, crate::name!("unit_maintenance_discount"))).max(0.0)
-            + surcharge
+        (base - discount).max(0.0) + surcharge
     }
 
     pub(crate) fn unit_gold_maintenance(&self, pid: usize) -> f64 {
@@ -6691,17 +6890,40 @@ impl Game {
         if self.is_arena() {
             return 0.0;
         }
-        let units = self
-            .player_unit_ids(pid)
-            .into_iter()
-            .map(|uid| self.unit_gold_maintenance_cost(pid, &self.units[&uid]))
-            .sum::<f64>();
+        let by_owner = self.units.by_owner_arc();
+        let uids = by_owner.get(pid).map(Vec::as_slice).unwrap_or(&[]);
         let agents = self.off_map_spy_count(pid);
+        if uids.is_empty() && agents == 0 {
+            return 0.0;
+        }
+        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
+        let military_surcharge = if uids.is_empty() {
+            0.0
+        } else {
+            self.policy_effect(pid, crate::name!("unit_maintenance_surcharge"))
+        };
+        let units = uids
+            .iter()
+            .map(|uid| {
+                let unit = &self.units[uid];
+                if unit.levied_from.is_some() {
+                    return 0.0;
+                }
+                let spec = &self.rules.units[unit.kind];
+                self.unit_gold_maintenance_cost_with_policies(
+                    unit,
+                    spec,
+                    discount,
+                    military_surcharge,
+                )
+            })
+            .sum::<f64>();
         if agents == 0 {
             return units;
         }
-        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
-        units + agents as f64 * (self.rules.units["spy"].maintenance - discount).max(0.0)
+        units
+            + agents as f64
+                * (self.rules.units[crate::name!("spy")].maintenance - discount).max(0.0)
     }
 
     // A trained Spy has only a mission record. The live mirror also has
@@ -6721,21 +6943,53 @@ impl Game {
 
     #[inline]
     pub(super) fn building_district_is_active(&self, city: &City, building: impl AsName) -> bool {
-        let Some(family) = self.rules.buildings[building.as_name()].district else {
+        let bname = building.as_name();
+        with_building_district_lookup(&self.rules, |table| {
+            if let Some(table) = table {
+                if let Some(host) = table.building_host(bname) {
+                    let Some(family) = host else {
+                        return true;
+                    };
+                    if city.districts.is_empty() {
+                        return false;
+                    }
+                    // The district listed on a building is usually present by that
+                    // exact name. Its family necessarily matches, even for a replacement.
+                    // Only short-circuit a hit. A disabled instance can coexist with
+                    // another member of the same family on a captured or mirrored board.
+                    if city
+                        .districts
+                        .positions(family)
+                        .iter()
+                        .any(|&pos| self.district_is_active(city, family, pos))
+                    {
+                        return true;
+                    }
+                    let wanted = table.district_family_of(family);
+                    if wanted == family && !table.has_replacement(wanted) {
+                        return false;
+                    }
+                    return city.districts.iter().any(|(district, position)| {
+                        *district != family
+                            && table.district_family_of(*district) == wanted
+                            && self.district_is_active(city, district, *position)
+                    });
+                }
+            }
+            self.building_district_is_active_uncached(city, bname)
+        })
+    }
+
+    fn building_district_is_active_uncached(&self, city: &City, building: Name) -> bool {
+        let Some(family) = self.rules.buildings[building].district else {
             return true;
         };
-        static CITY_CENTER: std::sync::OnceLock<Name> = std::sync::OnceLock::new();
-        let city_center = *CITY_CENTER.get_or_init(|| crate::name!("city_center"));
-        if family == city_center {
+        if family == crate::name!("city_center") {
             return true;
         }
         if city.districts.is_empty() {
             return false;
         }
-        // The district listed on a building is usually present by that
-        // exact name. Its family necessarily matches, even for a replacement.
-        // Only short-circuit a hit. A disabled instance can coexist with
-        // another member of the same family on a captured or mirrored board.
         if city
             .districts
             .positions(family)
@@ -6746,7 +7000,8 @@ impl Game {
         }
         let wanted = self.district_family(family);
         city.districts.iter().any(|(district, position)| {
-            self.district_family(*district) == wanted
+            *district != family
+                && self.district_family(*district) == wanted
                 && self.district_is_active(city, district, *position)
         })
     }
@@ -6761,6 +7016,7 @@ impl Game {
             .filter(|(district, position)| self.district_is_active(city, district, **position))
             .map(|(district, _)| self.rules.districts[district].maintenance)
             .sum::<f64>();
+        let flood_barrier = crate::name!("flood_barrier");
         let buildings = city
             .buildings
             .iter()
@@ -6768,7 +7024,7 @@ impl Game {
             .filter(|building| self.building_district_is_active(city, building))
             .map(|building| {
                 let base = self.rules.buildings[building].maintenance;
-                if building == "flood_barrier" {
+                if *building == flood_barrier {
                     base * self.coastal_lowland_tiles(city).len() as f64
                         * (1 + self.climate_phase / 2) as f64
                 } else {
@@ -6788,11 +7044,11 @@ impl Game {
                 return (buildings + districts).max(0.0);
             }
         }
-        self.cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| self.city_infrastructure_gold_maintenance(city))
-            .sum()
+        self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .map(|cid| self.city_infrastructure_gold_maintenance(&self.cities[cid]))
+                .sum()
+        })
     }
 
     /// Snapshot the per-city infrastructure answers before a completion that
@@ -6800,11 +7056,14 @@ impl Game {
     /// snapshot is cheaper than making ordinary upkeep derivation carry a
     /// global mutation ledger through every completion path.
     pub(super) fn city_upkeep_snapshot(&self, pid: usize) -> BTreeMap<u32, f64> {
-        self.cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| (city.id, self.city_infrastructure_gold_maintenance(city)))
-            .collect()
+        self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .map(|cid| {
+                    let city = &self.cities[cid];
+                    (city.id, self.city_infrastructure_gold_maintenance(city))
+                })
+                .collect()
+        })
     }
 
     pub(super) fn nuclear_gold_maintenance(&self, pid: usize) -> f64 {

@@ -201,10 +201,32 @@ async function downloadOnce(wasmUrl, attempt) {
 let engineFrom = null;
 
 // A stream's bytes, all of them; `heard` is told of each piece as it comes.
-async function gathered(stream, heard) {
+// When `expectedSize` is known and trustworthy (unencoded Content-Length),
+// write directly into one preallocated buffer to avoid retaining every chunk
+// alongside the assembled copy.
+async function gathered(stream, heard, expectedSize = 0) {
+  const reader = stream.getReader();
+  if (expectedSize > 0) {
+    let out = new Uint8Array(expectedSize);
+    let at = 0;
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (heard) heard();
+      const chunk = part.value;
+      const need = at + chunk.byteLength;
+      if (need > out.length) {
+        const grown = new Uint8Array(Math.max(need, out.length + Math.min(out.length, 2 * 1024 * 1024)));
+        grown.set(out.subarray(0, at));
+        out = grown;
+      }
+      out.set(chunk, at);
+      at = need;
+    }
+    return at === out.length ? out : out.slice(0, at);
+  }
   const parts = [];
   let size = 0;
-  const reader = stream.getReader();
   for (;;) {
     const part = await reader.read();
     if (part.done) break;
@@ -214,7 +236,12 @@ async function gathered(stream, heard) {
   }
   const whole = new Uint8Array(size);
   let at = 0;
-  for (const part of parts) { whole.set(part, at); at += part.byteLength; }
+  for (let i = 0; i < parts.length; i++) {
+    whole.set(parts[i], at);
+    at += parts[i].byteLength;
+    parts[i] = null;
+  }
+  parts.length = 0;
   return whole;
 }
 
@@ -230,7 +257,10 @@ async function fetchedWhole(what, url, options) {
   try {
     const response = await fetch(url, { ...options, signal: abort.signal });
     if (!response.ok) throw new Error(`${what}: ${response.status}`);
-    return await gathered(response.body, watch);
+    const encoded = response.headers && response.headers.get("content-encoding");
+    const rawLen = !encoded && response.headers ? Number(response.headers.get("content-length")) : 0;
+    const expected = Number.isSafeInteger(rawLen) && rawLen > 0 && rawLen <= 64 * 1024 * 1024 ? rawLen : 0;
+    return await gathered(response.body, watch, expected);
   } catch (error) {
     throw new Error(`${what}: ${(error && error.message) || error}`.replace(`${what}: ${what}: `, `${what}: `));
   } finally {
@@ -303,7 +333,7 @@ async function patched(wasmUrl, from) {
     throw new Error("a patched engine could not be checked here");
   }
   tell({ attempt: 0, patching: true });
-  const [old, sent] = await Promise.all([
+  let [old, sent] = await Promise.all([
     // Out of the browser's cache or not at all: the old engine is never
     // downloaded to make the new one.
     fetchedWhole("the engine held", from.held, { cache: "only-if-cached", mode: "same-origin" }),
@@ -311,10 +341,12 @@ async function patched(wasmUrl, from) {
     fetchedWhole("the engine's difference", from.delta, { priority: "low" }),
   ]);
   // A host that served it with `Content-Encoding: gzip` has already decoded it.
-  const delta = sent[0] === 0x1f && sent[1] === 0x8b
+  let delta = sent[0] === 0x1f && sent[1] === 0x8b
     ? await gathered(new Blob([sent]).stream().pipeThrough(new DecompressionStream("gzip")))
     : sent;
+  sent = null;
   const bytes = applyEngineDelta(old, delta);
+  old = delta = null;
   const digest = new Uint8Array(await self.crypto.subtle.digest("SHA-256", bytes));
   const version = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
   if (version !== wanted) throw new Error("the patched engine is not this build's");
@@ -360,11 +392,9 @@ function adopt(module, memory) {
 
 // Read a length-prefixed answer out of the module's memory and free it.
 function take(ptr) {
-  const { buf, view } = memoryViews();
+  const { view, bytes: mem } = memoryViews();
   const length = view.getUint32(ptr, true);
-  const bytes = new Uint8Array(
-    buf.slice(ptr + 4, ptr + 4 + length),
-  );
+  const bytes = mem.slice(ptr + 4, ptr + 4 + length);
   engine.civvis_free(ptr, 4 + length);
   return bytes;
 }

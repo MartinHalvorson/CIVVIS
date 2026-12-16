@@ -8,15 +8,52 @@ use std::sync::Weak;
 
 const PROJ_U_COMBAT: u8 = 1;
 const PROJ_U_RAIDER: u8 = 2;
+const PROJ_U_AIR: u8 = 4;
+const PROJ_U_MELEE: u8 = 8;
+const PROJ_U_RANGED: u8 = 16;
+const PROJ_U_SIEGE: u8 = 32;
+const PROJ_U_SEA: u8 = 64;
 
 struct ProjectionUnitFlags {
     rules: Weak<crate::rules::Rules>,
     flags: Vec<u8>,
     promo_camouflage: Vec<bool>,
+    strictly_positive_moves_and_costs: bool,
+    min_non_road_step_cost: f64,
+    min_road_step_cost: f64,
 }
 
 impl ProjectionUnitFlags {
     fn for_rules(rules: &Arc<crate::rules::Rules>) -> Self {
+        let mut strictly_positive_moves_and_costs = true;
+        let mut min_terrain_cost = f64::INFINITY;
+        for spec in rules.terrains.values() {
+            if spec.move_cost <= 0.0 || spec.move_cost.is_nan() {
+                strictly_positive_moves_and_costs = false;
+            } else if spec.move_cost < min_terrain_cost {
+                min_terrain_cost = spec.move_cost;
+            }
+        }
+        if strictly_positive_moves_and_costs {
+            for spec in rules.features.values() {
+                if spec.move_cost < 0.0 {
+                    strictly_positive_moves_and_costs = false;
+                    break;
+                }
+            }
+        }
+        if strictly_positive_moves_and_costs {
+            let naval_movement = crate::name!("naval_movement");
+            let guru_adj = crate::name!("guru_adjacent_religious_movement");
+            for spec in rules.wonders.values() {
+                if spec.effects.get_name(naval_movement).unwrap_or(0.0) < 0.0
+                    || spec.effects.get_name(guru_adj).unwrap_or(0.0) < 0.0
+                {
+                    strictly_positive_moves_and_costs = false;
+                    break;
+                }
+            }
+        }
         let mut max_id = 0usize;
         for (name, _) in &rules.units {
             max_id = max_id.max(name.id() as usize);
@@ -24,13 +61,41 @@ impl ProjectionUnitFlags {
         let mut flags = vec![0u8; max_id + 1];
         for (name, spec) in &rules.units {
             let mut f = 0u8;
-            if spec.class == "military" && (spec.is_melee_capable() || spec.has_ranged_attack()) {
+            let is_melee = spec.is_melee_capable();
+            let has_ranged = spec.has_ranged_attack();
+            if spec.class == "military" && (is_melee || has_ranged) {
                 f |= PROJ_U_COMBAT;
             }
             if spec.promotion_class == "naval_raider" {
                 f |= PROJ_U_RAIDER;
             }
+            if is_melee {
+                f |= PROJ_U_MELEE;
+            }
+            if has_ranged {
+                f |= PROJ_U_RANGED;
+            }
+            if spec.siege {
+                f |= PROJ_U_SIEGE;
+            }
+            match spec.domain.as_deref() {
+                Some("air") => f |= PROJ_U_AIR,
+                Some("sea") => f |= PROJ_U_SEA,
+                _ => {}
+            }
             flags[name.id() as usize] = f;
+            if strictly_positive_moves_and_costs
+                && (spec.clear_terrain_start_movement < 0.0
+                    || (!spec.effects.is_empty()
+                        && spec
+                            .effects
+                            .get("adjacent_movement")
+                            .copied()
+                            .unwrap_or(0.0)
+                            < 0.0))
+            {
+                strictly_positive_moves_and_costs = false;
+            }
         }
         let mut max_promo = 0usize;
         for (name, _) in &rules.promotions {
@@ -38,15 +103,62 @@ impl ProjectionUnitFlags {
         }
         let mut promo_camouflage = vec![false; max_promo + 1];
         let camo = crate::name!("camouflage");
+        let movement_name = crate::name!("movement");
         for (name, spec) in &rules.promotions {
-            if !spec.effects.is_empty() && spec.effects.get_name(camo).unwrap_or(0.0) > 0.0 {
-                promo_camouflage[name.id() as usize] = true;
+            if !spec.effects.is_empty() {
+                if spec.effects.get_name(camo).unwrap_or(0.0) > 0.0 {
+                    promo_camouflage[name.id() as usize] = true;
+                }
+                if strictly_positive_moves_and_costs
+                    && spec.effects.get_name(movement_name).unwrap_or(0.0) < 0.0
+                {
+                    strictly_positive_moves_and_costs = false;
+                }
             }
         }
+        if strictly_positive_moves_and_costs {
+            let unit_movement = crate::name!("unit_movement");
+            let levied_unit_movement = crate::name!("levied_unit_movement");
+            for civ in rules.civs.values() {
+                if !civ.effects.is_empty()
+                    && (civ.effects.get_name(unit_movement).unwrap_or(0.0) < 0.0
+                        || civ.effects.get_name(levied_unit_movement).unwrap_or(0.0) < 0.0)
+                {
+                    strictly_positive_moves_and_costs = false;
+                    break;
+                }
+            }
+        }
+        if strictly_positive_moves_and_costs {
+            for spec in rules.techs.values().chain(rules.civics.values()) {
+                if spec.effects.get("naval_movement").copied().unwrap_or(0.0) < 0.0
+                    || spec
+                        .effects
+                        .get("embarked_movement")
+                        .copied()
+                        .unwrap_or(0.0)
+                        < 0.0
+                    || spec.effects.get("gdr_movement").copied().unwrap_or(0.0) < 0.0
+                {
+                    strictly_positive_moves_and_costs = false;
+                    break;
+                }
+            }
+        }
+        let (min_non_road_step_cost, min_road_step_cost) =
+            if strictly_positive_moves_and_costs && min_terrain_cost.is_finite() {
+                let non_road = min_terrain_cost.min(1.0);
+                (non_road, non_road.min(0.25))
+            } else {
+                (0.0, 0.0)
+            };
         Self {
             rules: Arc::downgrade(rules),
             flags,
             promo_camouflage,
+            strictly_positive_moves_and_costs,
+            min_non_road_step_cost,
+            min_road_step_cost,
         }
     }
 
@@ -303,6 +415,121 @@ impl MovementReachCache {
         let table = Projections(Rc::new(rows));
         self.table = Some((source, table.clone()));
         table
+    }
+    pub(super) fn any_hostile_combatant_can_reach_disk(
+        g: &Game,
+        pid: usize,
+        center: Pos,
+        disk_radius: i32,
+    ) -> Option<bool> {
+        if g.map.sphere().is_some()
+            || g.map.topology != crate::world::Topology::Cylinder
+            || g.map.turns_over()
+        {
+            return None;
+        }
+        let width = g.map.width;
+        let war_mask = if g.players.len() <= 64 {
+            let mut mask = 0u64;
+            for other in 0..g.players.len() {
+                if other != pid && g.is_at_war(pid, other) {
+                    mask |= 1u64 << other;
+                }
+            }
+            Some(mask)
+        } else {
+            None
+        };
+        if war_mask == Some(0) {
+            return Some(false);
+        }
+        let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
+        with_projection_unit_flags(&g.rules, |table| {
+            if !table.strictly_positive_moves_and_costs
+                || table.min_non_road_step_cost <= 0.0
+                || table.min_road_step_cost <= 0.0
+            {
+                return None;
+            }
+            let flags = table.flags.as_slice();
+            let min_non_road = table.min_non_road_step_cost;
+            let min_road = table.min_road_step_cost;
+            for unit in g.units.values() {
+                let at_war = match war_mask {
+                    Some(mask) => (mask & (1u64 << unit.owner)) != 0,
+                    None => unit.owner != pid && war.as_mut().unwrap().at_war_with(unit.owner),
+                };
+                if !at_war {
+                    continue;
+                }
+                let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                if (f & PROJ_U_COMBAT) == 0 {
+                    continue;
+                }
+                let reaches_disk = if (f & PROJ_U_AIR) != 0 {
+                    let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+                    let range = g.unit_attack_range(unit.id);
+                    let bound = range.saturating_add(disk_radius);
+                    range > 0
+                        && (origin.1 - center.1).abs() <= bound
+                        && crate::hex::wdistance(origin, center, width) <= bound
+                } else {
+                    let max_moves = g.unit_max_moves(unit.id);
+                    if max_moves <= 0.0 {
+                        false
+                    } else if !max_moves.is_finite() {
+                        true
+                    } else {
+                        let strike_range = if (f & PROJ_U_RANGED) != 0 {
+                            let r = g.unit_attack_range(unit.id);
+                            if (f & PROJ_U_MELEE) != 0 {
+                                r.max(1)
+                            } else {
+                                r
+                            }
+                        } else {
+                            1
+                        };
+                        if strike_range <= 0 {
+                            false
+                        } else {
+                            let max_steps = if (f & PROJ_U_SIEGE) != 0
+                                && (f & PROJ_U_MELEE) == 0
+                                && !g.siege_may_attack_after_moving(unit)
+                            {
+                                0
+                            } else {
+                                let min_step = if (f & PROJ_U_SEA) != 0 {
+                                    min_non_road
+                                } else {
+                                    min_road
+                                };
+                                let start_road = g.map.get(unit.pos).map_or(1, |t| t.road);
+                                if start_road == 0 {
+                                    if max_moves <= min_non_road {
+                                        0
+                                    } else {
+                                        1 + (((max_moves - min_non_road) / min_step) + 1e-9).floor()
+                                            as i32
+                                    }
+                                } else {
+                                    ((max_moves / min_step) + 1e-9).floor() as i32
+                                }
+                            };
+                            let bound = max_steps
+                                .saturating_add(strike_range)
+                                .saturating_add(disk_radius);
+                            (unit.pos.1 - center.1).abs() <= bound
+                                && crate::hex::wdistance(unit.pos, center, width) <= bound
+                        }
+                    }
+                };
+                if reaches_disk {
+                    return Some(true);
+                }
+            }
+            Some(false)
+        })
     }
 }
 

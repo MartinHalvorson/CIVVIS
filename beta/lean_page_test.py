@@ -537,6 +537,53 @@ console.log(JSON.stringify({after1, after2, afterAtlasFlip}));
         # Atlas readiness flip still invalidates the key and repaints.
         self.assertEqual(said["afterAtlasFlip"], {"plateCalls": 121, "iconCalls": 121, "paintCalls": 121, "places": 121})
 
+    def test_city_nameplate_shell_is_rasterized_once_and_stamped_from_shared_lean_sheet(self):
+        setup_src = text(ASSETS / "app_setup.js")
+        start = setup_src.index("const CITY_PLATE_SCALE_STEP = ")
+        end = setup_src.index("// ── deferred cross-file init")
+        plate_block = setup_src[start:end]
+        stand_in = """
+const window = {CIVVIS_LEAN_FX: "memory"};
+const shade = c => c;
+let sheetTextDraws = 0, mapStamps = 0;
+const canvases = [];
+const makeCtx = (isSheet) => ({
+  globalAlpha: 1, fillStyle: "", strokeStyle: "", lineWidth: 1, font: "", textAlign: "", textBaseline: "",
+  save(){}, restore(){}, setTransform(){}, beginPath(){}, rect(){}, clip(){}, clearRect(){},
+  roundRect(){}, fill(){}, stroke(){},
+  fillText() { if (isSheet) sheetTextDraws++; },
+  drawImage() { if (!isSheet) mapStamps++; },
+});
+const mapCtx = makeCtx(false);
+const document = { createElement: () => {
+  const c = { width: 0, height: 0, ctx: makeCtx(true), getContext() { return this.ctx; } };
+  canvases.push(c); return c;
+}};
+"""
+        steps = """
+const ok1 = stampCityNameplateShell(mapCtx, 10, 20, 80, 21, 19, false, "#d44", "#fff", "#ff0", 5, "★ ROME", "800 12px Georgia, serif", {a: 1.2, b: 0, c: 0, d: 1.2});
+const after1 = {ok1, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size, size: [canvases[0].width, canvases[0].height]};
+// Same city on same 1.25x scale rung -> stamped from sheet with 0 extra sheet draws.
+const ok2 = stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 5, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
+const after2 = {ok2, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size};
+// Pop changes 5 -> 6 -> new slot painted on the same single sheet.
+const ok3 = stampCityNameplateShell(mapCtx, 50, 60, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1.15, b: 0, c: 0, d: 1.15});
+const after3 = {ok3, sheetTextDraws, mapStamps, places: cityPlateSheet.places.size, canvases: canvases.length};
+// Rotated transform or non-lean or alpha < 1 cleanly returns false to fall back to live paint.
+const rotRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0.2, c: -0.2, d: 1});
+mapCtx.globalAlpha = 0.5;
+const alphaRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0, c: 0, d: 1});
+mapCtx.globalAlpha = 1;
+window.CIVVIS_LEAN_FX = "full";
+const fullRejected = stampCityNameplateShell(mapCtx, 0, 0, 80, 21, 19, false, "#d44", "#fff", "#ff0", 6, "★ ROME", "800 12px Georgia, serif", {a: 1, b: 0, c: 0, d: 1});
+console.log(JSON.stringify({after1, after2, after3, rotRejected, alphaRejected, fullRejected}));
+"""
+        said = node(stand_in + function("app.js", "leanEffects") + "\n" + plate_block + "\n" + steps)
+        self.assertEqual(said["after1"], {"ok1": True, "sheetTextDraws": 2, "mapStamps": 1, "places": 1, "size": [512, 512]})
+        self.assertEqual(said["after2"], {"ok2": True, "sheetTextDraws": 2, "mapStamps": 2, "places": 1})
+        self.assertEqual(said["after3"], {"ok3": True, "sheetTextDraws": 4, "mapStamps": 3, "places": 2, "canvases": 1})
+        self.assertEqual((said["rotRejected"], said["alphaRejected"], said["fullRejected"]), (False, False, False))
+
 
 class RenderPaintsANewWorldOnce(unittest.TestCase):
     def test_a_refit_on_render_s_way_to_its_paint_leaves_the_paint_to_render(self):
@@ -605,6 +652,123 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "console.log(JSON.stringify(out));")
         # The camera moves either way; only the paint waits for `render`.
         self.assertEqual(said, [[11, 21, ["map", "chart"]], [31, 41, []]])
+
+    def test_draw_planet_map_hooks_webgl_overlay_without_touching_draw_planet_gpu_map(self):
+        planet = function("app.js", "drawPlanetMap")
+        self.assertIn("planetGpuOverlayBegin(PLANET_GPU, spectator)", planet)
+        self.assertIn("planetGpuOverlayPause(true)", planet)
+        self.assertIn("planetGpuOverlayQueueRim(centerX, centerY, radius)", planet)
+        self.assertIn("planetGpuOverlayFlush();", planet)
+        gpu_map = function("app.js", "drawPlanetGpuMap")
+        self.assertNotIn("planetGpuOverlay", gpu_map)
+
+    @unittest.skipUnless(NODE, "needs node to run the page's code")
+    def test_lazy_unit_boxes_coalesced_repaints_and_incremental_planet_updates(self):
+        said = node(
+            "let rafQueue = [], draws = 0, minis = 0, state = {seed: 1, view_player: null, cities: []};\n"
+            "const requestAnimationFrame = fn => { rafQueue.push(fn); return rafQueue.length; };\n"
+            "const draw = () => { draws++; }, drawMini = () => { minis++; };\n"
+            "const readSizes = [], createdCanvases = [];\n"
+            "const makeCellPixels = (cell) => {\n"
+            "  const d = new Uint8Array(cell * cell * 4);\n"
+            "  for (let y = 10; y <= 30; y++) for (let x = 8; x <= 24; x++) d[(y * cell + x) * 4 + 3] = 200;\n"
+            "  return d;\n"
+            "};\n"
+            "const document = { createElement() {\n"
+            "  const c = { width: 0, height: 0, getContext() {\n"
+            "    return { drawImage(){}, getImageData(x, y, w, h) { readSizes.push([w, h]); return {data: makeCellPixels(w)}; },\n"
+            "      setTransform(){}, fillRect(){}, save(){}, restore(){}, beginPath(){}, clip(){}, fill(){}, stroke(){}, drawImage(){} };\n"
+            "  } }; createdCanvases.push(c); return c;\n"
+            "} };\n"
+            "const CIV6_UNIT_ICON_CELL = 64, CIV6_UNIT_ICON_COLUMNS = 12, CIV6_UNIT_ICON_ALPHA_FLOOR = 12;\n"
+            "const CIV6_UNIT_ICON_FULL_CELL = {x:0, y:0, w:64, h:64};\n"
+            "const CIV6_UNIT_ICON_INDEX = new Map([['warrior', 0], ['archer', 4], ['tank', 20]]);\n"
+            "const CIV6_UNIT_ICON_BOXES = new Map();\n"
+            "const CIV6_UNIT_ICON_ATLAS = {naturalWidth: 768, naturalHeight: 768};\n"
+            "let CIV6_UNIT_ICON_ATLAS_READY = true;\n"
+            "let assetRepaintFrame = 0, assetRepaintMini = false;\n"
+            "const PLANET_MINI_RGB_STYLES = new Map();\n"
+            + function("app_setup.js", "scheduleAssetRepaint")
+            + function("app_setup.js", "measureCiv6UnitIconCell")
+            + function("app_setup.js", "planetMiniRgbStyle")
+            + function("app.js", "civ6UnitIconBox")
+            + "scheduleAssetRepaint(false); scheduleAssetRepaint(true); scheduleAssetRepaint(false); scheduleAssetRepaint(true);\n"
+            "const queuedCount = rafQueue.length;\n"
+            "rafQueue.splice(0).forEach(fn => fn());\n"
+            "const box1 = civ6UnitIconBox('warrior');\n"
+            "const box1Again = civ6UnitIconBox('warrior');\n"
+            "const scratchZeroed = createdCanvases.every(c => c.width === 0 && c.height === 0);\n"
+            "let faceCalls = 0;\n"
+            "const PLANET = { corners: new Float64Array([1,0,0, 1,.1,0, 1,0,.1, 1,.1,.1]) };\n"
+            "const planetGpuMapFaceCoords = (face, x, y, z) => { faceCalls++; return [x, y, z]; };\n"
+            + function("app.js", "planetGpuMapFaceGeometry")
+            + "const mapGeom = { faceCells: [[0, 1]], cells: [\n"
+            "  {ids: [0, 1, 2], center: [1, .03, .03]},\n"
+            "  {ids: [1, 2, 3], center: [1, .06, .06]},\n"
+            "], trueArea: [0.01, 0.01], trueInradius: [0.05, 0.05] };\n"
+            "const geom = planetGpuMapFaceGeometry(mapGeom, {radius: 100}, 0);\n"
+            "const sharedCornerSameObj = geom.entries[0].points[1] === geom.entries[1].points[0];\n"
+            "const PLANET_STRATEGIC_DETAIL_SCALE = 0.3, PLANET_GPU_RGB_HEX = new Map();\n"
+            "let groundCalls = 0;\n"
+            "const tileGroundColor = t => { groundCalls++; return t.c; };\n"
+            "const rgbOf = h => h === '#112233' ? [17,34,51] : [68,85,102];\n"
+            "const subUploads = [];\n"
+            "const gl = { ARRAY_BUFFER: 1, DYNAMIC_DRAW: 2, bindBuffer(){}, bufferData(){},\n"
+            "  bufferSubData(t, off, arr) { subUploads.push([off, arr.length]); } };\n"
+            "const t0 = {pos:[0,0], c:'#112233'}, t1 = {pos:[1,0], c:'#112233'}, t2 = {pos:[2,0], c:'#112233'};\n"
+            "let TMAP = new Map([['0,0', t0], ['1,0', t1], ['2,0', t2]]);\n"
+            "const gMap = { cells: [{},{},{}], cellKeys: ['0,0','1,0','2,0'], dynamicBuffer: {}, marks_: null, instances: null };\n"
+            "const frame = { scale: 1, visible: new Set(['0,0','1,0','2,0']), spectator: true };\n"
+            + function("app.js", "planetGpuMapInstances")
+            + "planetGpuMapInstances(gl, gMap, frame);\n"
+            "const groundAfter1 = groundCalls;\n"
+            "state = {seed: 1, turn: 2, view_player: null, cities: []};\n"
+            "TMAP = new Map([['0,0', t0], ['1,0', {pos:[1,0], c:'#445566'}], ['2,0', t2]]);\n"
+            "planetGpuMapInstances(gl, gMap, frame);\n"
+            "const groundAfterPatch = groundCalls;\n"
+            "let miniColorCalls = 0, DPR = 1;\n"
+            "const planetReady = () => true, planetMap = () => true, syncMiniCanvas = () => ({width: 100, height: 100});\n"
+            "const planetMiniProjection = () => ({kind:'azimuthal', width:100, height:100, half:50, centerX:50, centerY:50, basis:{out:[1,0,0], right:[0,1,0], up:[0,0,1]}});\n"
+            "const tileSight = () => ({turnVisible: frame.visible});\n"
+            "const miniEntries = ['0,0','1,0','2,0'].map(k => ({key:k, cell:{center:[1,0,0]}, tile:null, color:null}));\n"
+            "const miniIdx = {entries: miniEntries, coloured: null};\n"
+            "const planetMiniCellIndex = () => miniIdx, planetMiniClipPath = () => {}, planetMiniOutlinePath = () => {};\n"
+            "const planetMiniCornerScreen = () => ({}), planetMiniCellShows = () => true, planetMiniCellPath = () => {};\n"
+            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {};\n"
+            "const planetMiniCellColor = (t, v, s, out) => { miniColorCalls++; const c = t.c === '#112233' ? [17,34,51] : [68,85,102]; if (out) { out[0]=c[0]; out[1]=c[1]; out[2]=c[2]; return out; } return c; };\n"
+            "const AZIMUTHAL_MINI_SQUARE_HALF = 1.9, AZIMUTHAL_MINI_FILL_CHUNK = 48, PARCH = '#d8c184';\n"
+            "const anim = {blasts: []};\n"
+            "let PLANET_MINI_BG = null, mx2 = document.createElement().getContext();\n"
+            + function("app.js", "drawPlanetMini")
+            + "drawPlanetMini();\n"
+            "const miniCalls1 = miniColorCalls;\n"
+            "state = {seed: 1, turn: 3, view_player: null, cities: []};\n"
+            "TMAP = new Map([['0,0', t0], ['1,0', TMAP.get('1,0')], ['2,0', {pos:[2,0], c:'#445566'}]]);\n"
+            "drawPlanetMini();\n"
+            "const miniCalls2 = miniColorCalls;\n"
+            "console.log(JSON.stringify({queuedCount, draws, minis, readSizes, box1, sameBox: box1 === box1Again,\n"
+            "  measuredCount: CIV6_UNIT_ICON_BOXES.size, scratchZeroed, faceCalls, sharedCornerSameObj,\n"
+            "  groundAfter1, groundAfterPatch, subUploads, miniCalls1, miniCalls2,\n"
+            "  rgbCached: planetMiniRgbStyle(0x112233) === 'rgb(17,34,51)' && PLANET_MINI_RGB_STYLES.size >= 1}));\n"
+        )
+        self.assertEqual(said["queuedCount"], 1)
+        self.assertEqual((said["draws"], said["minis"]), (1, 1))
+        self.assertEqual(said["readSizes"], [[64, 64]])
+        self.assertEqual(said["box1"], {"x": 8, "y": 10, "w": 17, "h": 21})
+        self.assertTrue(said["sameBox"])
+        self.assertEqual(said["measuredCount"], 1)
+        self.assertTrue(said["scratchZeroed"])
+        # 4 unique corners + 2 centers = 6 face projections (instead of 6 corners + 2 centers = 8).
+        self.assertEqual(said["faceCalls"], 6)
+        self.assertTrue(said["sharedCornerSameObj"])
+        # Only the 1 patched tile was re-colored and uploaded (offset 32 bytes, 8 floats).
+        self.assertEqual(said["groundAfter1"], 3)
+        self.assertEqual(said["groundAfterPatch"], 4)
+        self.assertEqual(said["subUploads"], [[32, 8]])
+        # Only the 1 patched tile was re-colored in drawPlanetMini.
+        self.assertEqual(said["miniCalls1"], 3)
+        self.assertEqual(said["miniCalls2"], 4)
+        self.assertTrue(said["rgbCached"])
 
 
 if __name__ == "__main__":
