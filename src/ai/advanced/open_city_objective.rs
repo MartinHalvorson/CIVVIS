@@ -168,25 +168,61 @@ impl AdvancedAi {
         {
             return None;
         }
-        let steps = Self::open_city_land_steps(g, city.pos, OPEN_CITY_ROAD_STEPS);
         let guards = self.all_reserved_civilian_guards();
-        let candidates: Vec<u32> = match members {
-            Some(members) => members.to_vec(),
-            None => g.player_unit_ids(pid),
+        let mut qualifying: Vec<(u32, usize)> = Vec::new();
+        let mut push_cand = |uid: u32| {
+            if guards.contains(&uid) {
+                return;
+            }
+            let Some(unit) = g.units.get(&uid) else {
+                return;
+            };
+            if unit.owner == pid
+                && unit.hp >= OPEN_CITY_TAKER_HP
+                && !g.is_embarked(unit)
+                && Self::conquest_melee_body(&g.rules.units[unit.kind])
+                && g.wdist(unit.pos, city.pos) <= OPEN_CITY_MARCH
+            {
+                if let Some(idx) = g.map.tiles.index_of(unit.pos) {
+                    qualifying.push((uid, idx));
+                }
+            }
         };
-        let mut takers: Vec<(u32, f64, i32, u32)> = candidates
+        match members {
+            Some(members) => {
+                for &uid in members {
+                    push_cand(uid);
+                }
+            }
+            None => {
+                g.units.with_owner_ids(pid, |uids| {
+                    for &uid in uids {
+                        push_cand(uid);
+                    }
+                });
+            }
+        }
+        if qualifying.is_empty() {
+            return None;
+        }
+        let mut target_indices: Vec<usize> = qualifying.iter().map(|&(_, idx)| idx).collect();
+        target_indices.sort_unstable();
+        target_indices.dedup();
+        let target_steps = Self::open_city_land_steps_to_targets(
+            g,
+            city.pos,
+            OPEN_CITY_ROAD_STEPS,
+            &target_indices,
+        );
+        let mut takers: Vec<(u32, f64, i32, u32)> = qualifying
             .into_iter()
-            .filter(|uid| !guards.contains(uid))
-            .filter_map(|uid| g.units.get(&uid))
-            .filter(|unit| {
-                unit.owner == pid
-                    && unit.hp >= OPEN_CITY_TAKER_HP
-                    && !g.is_embarked(unit)
-                    && Self::conquest_melee_body(&g.rules.units[unit.kind])
-                    && g.wdist(unit.pos, city.pos) <= OPEN_CITY_MARCH
-            })
-            .filter_map(|unit| {
-                let road = *steps.get(&unit.pos)?;
+            .filter_map(|(uid, idx)| {
+                let slot = target_indices.binary_search(&idx).ok()?;
+                let road = target_steps[slot];
+                if road == i32::MAX {
+                    return None;
+                }
+                let unit = &g.units[&uid];
                 let moves = g.unit_max_moves(unit.id).max(1.0);
                 let first = (f64::from(road) / moves).ceil().max(1.0) as u32;
                 Some((unit.id, g.unit_strength(unit, false), unit.hp, first))
@@ -198,19 +234,29 @@ impl AdvancedAi {
         takers.sort_by_key_shared(|taker| (taker.3, taker.0));
         let best = takers.iter().map(|taker| taker.1).fold(f64::MIN, f64::max);
         let visible = self.battlefront_visibility(g, pid);
-        let defenders: Vec<&crate::game::Unit> = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == city.owner)
-            .filter(|unit| g.rules.units[unit.kind].class == "military")
-            .filter(|unit| g.wdist(unit.pos, city.pos) <= OPEN_CITY_DEFENDER_REACH)
-            .filter(|unit| g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid))
-            .collect();
-        let garrison = defenders
-            .iter()
-            .filter(|unit| g.wdist(unit.pos, city.pos) <= 2)
-            .map(|unit| g.unit_strength(unit, true) + SOFT_CITY_GARRISON_BONUS)
-            .fold(0.0, f64::max);
+        let mut garrison = 0.0_f64;
+        let mut defenders = Vec::new();
+        g.units.with_owner_ids(city.owner, |uids| {
+            for &uid in uids {
+                let Some(unit) = g.units.get(&uid) else {
+                    continue;
+                };
+                if g.rules.units[unit.kind].class != "military" {
+                    continue;
+                }
+                let dist = g.wdist(unit.pos, city.pos);
+                if dist > OPEN_CITY_DEFENDER_REACH {
+                    continue;
+                }
+                if !g.sees(&visible, unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                    continue;
+                }
+                if dist <= 2 {
+                    garrison = garrison.max(g.unit_strength(unit, true) + SOFT_CITY_GARRISON_BONUS);
+                }
+                defenders.push(unit);
+            }
+        });
         let defence = g.city_strength(cid).max(garrison);
         if defence > best + OPEN_CITY_TIER_MARGIN {
             return None;

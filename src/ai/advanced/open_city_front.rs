@@ -40,7 +40,7 @@ use crate::game::{City, Game};
 use crate::think;
 use crate::Pos;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 #[derive(Default)]
 struct OpenCityBfsScratch {
@@ -104,18 +104,29 @@ impl AdvancedAi {
         prior.hp >= CITY_MAX_HP && max > 0 && prior.wall_hp > 0 && 4 * prior.wall_hp >= 3 * max
     }
 
-    /// Land steps from `from` to every passable land tile within `reach`,
-    /// ignoring units and borders. Empty when `from` is not on land.
-    pub(super) fn open_city_land_steps(g: &Game, from: Pos, reach: i32) -> BTreeMap<Pos, i32> {
-        let mut steps = BTreeMap::new();
+    /// Land steps from `from` to each tile index in `sorted_unique_targets`
+    /// within `reach` steps, ignoring units and borders. Stops early once every
+    /// requested target is reached and returns `i32::MAX` for unreachable ones.
+    pub(super) fn open_city_land_steps_to_targets(
+        g: &Game,
+        from: Pos,
+        reach: i32,
+        sorted_unique_targets: &[usize],
+    ) -> Vec<i32> {
+        let mut out = vec![i32::MAX; sorted_unique_targets.len()];
+        if sorted_unique_targets.is_empty() {
+            return out;
+        }
         let Some(start_idx) = g.map.tiles.index_of(from) else {
-            return steps;
+            return out;
         };
         let tiles = g.map.tiles.values().as_slice();
         let start_tile = &tiles[start_idx];
         if g.rules.is_water(start_tile) || !g.rules.is_passable(start_tile) {
-            return steps;
+            return out;
         }
+        let adj = g.map.cached_neighbor_indices();
+        let mut remaining = sorted_unique_targets.len();
         OPEN_CITY_BFS_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             scratch.gen = scratch.gen.wrapping_add(1);
@@ -129,14 +140,28 @@ impl AdvancedAi {
             let cur_gen = scratch.gen;
             scratch.queue.clear();
             scratch.seen_gen[start_idx] = cur_gen;
-            scratch.queue.push_back((start_idx, 0));
-            steps.insert(from, 0);
-            while let Some((idx, here)) = scratch.queue.pop_front() {
-                if here >= reach {
-                    continue;
+            if let Ok(pos) = sorted_unique_targets.binary_search(&start_idx) {
+                out[pos] = 0;
+                remaining -= 1;
+                if remaining == 0 {
+                    return;
                 }
+            }
+            if reach <= 0 {
+                return;
+            }
+            scratch.queue.push_back((start_idx, 0));
+            while let Some((idx, here)) = scratch.queue.pop_front() {
                 let next_step = here + 1;
-                for &n in g.map.neighbor_indices(idx).as_slice() {
+                let fallback_nbrs;
+                let nbrs = match adj {
+                    Some(a) => a[idx].as_slice(),
+                    None => {
+                        fallback_nbrs = g.map.neighbor_indices(idx);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                for &n in nbrs {
                     let ni = n as usize;
                     if scratch.seen_gen[ni] == cur_gen {
                         continue;
@@ -146,12 +171,20 @@ impl AdvancedAi {
                         continue;
                     }
                     scratch.seen_gen[ni] = cur_gen;
-                    steps.insert(tile.pos, next_step);
-                    scratch.queue.push_back((ni, next_step));
+                    if let Ok(pos) = sorted_unique_targets.binary_search(&ni) {
+                        out[pos] = next_step;
+                        remaining -= 1;
+                        if remaining == 0 {
+                            return;
+                        }
+                    }
+                    if next_step < reach {
+                        scratch.queue.push_back((ni, next_step));
+                    }
                 }
             }
         });
-        steps
+        out
     }
 
     /// A healthy land melee of our field army able to take `city`: one that
@@ -206,6 +239,7 @@ impl AdvancedAi {
         candidates.dedup_by_key(|c| c.0);
         let mut remaining = candidates.len();
         let mut best: Option<(i32, i32)> = None;
+        let adj = g.map.cached_neighbor_indices();
         OPEN_CITY_BFS_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             scratch.gen = scratch.gen.wrapping_add(1);
@@ -235,7 +269,15 @@ impl AdvancedAi {
                     continue;
                 }
                 let next_step = here + 1;
-                for &n in g.map.neighbor_indices(idx).as_slice() {
+                let fallback_nbrs;
+                let nbrs = match adj {
+                    Some(a) => a[idx].as_slice(),
+                    None => {
+                        fallback_nbrs = g.map.neighbor_indices(idx);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                for &n in nbrs {
                     let ni = n as usize;
                     if scratch.seen_gen[ni] == cur_gen {
                         continue;

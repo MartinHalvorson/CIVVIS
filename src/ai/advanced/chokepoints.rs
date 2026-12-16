@@ -385,7 +385,7 @@ pub(super) struct NarrowsAtlas {
     last_write_chain: u64,
     ground_write_chain: u64,
     ground: Option<crate::world::TileGridWeak>,
-    explored: crate::explored_set::ExploredSet,
+    explored: crate::explored_set::ExploredSnapshot,
     tile_flags: Vec<u8>,
     tiles: Vec<Option<CachedNarrows>>,
     sites: Vec<Option<f64>>,
@@ -422,7 +422,7 @@ impl NarrowsAtlas {
         if self.turn.is_some() && self.same_geometry(g, pid, rules_ptr, tile_count) {
             let tiles_slice = g.map.tiles.values().as_slice();
             let cur_explored = &g.players[pid].explored;
-            let same_explored = *cur_explored == self.explored;
+            let same_explored = self.explored.matches(cur_explored);
 
             let mut changed_narrows: Vec<Pos> = Vec::new();
             let mut too_many_narrows = false;
@@ -554,7 +554,7 @@ impl NarrowsAtlas {
                 }
             }
             if !same_explored {
-                self.explored = cur_explored.clone();
+                self.explored = cur_explored.snapshot();
             }
             let wc = g.map.tiles.write_chain();
             self.turn = Some(g.turn);
@@ -582,7 +582,7 @@ impl NarrowsAtlas {
         self.last_write_chain = wc;
         self.ground_write_chain = wc;
         self.ground = Some(g.map.tiles.weak_token());
-        self.explored = cur_explored.clone();
+        self.explored = cur_explored.snapshot();
         self.tile_flags.clear();
         self.tile_flags.reserve(tile_count);
         for t in tiles_slice {
@@ -621,7 +621,7 @@ impl NarrowsAtlas {
         }
         let cur_wc = g.map.tiles.write_chain();
         let tiles_slice = g.map.tiles.values().as_slice();
-        if g.players[pid].explored != self.explored {
+        if !self.explored.matches(&g.players[pid].explored) {
             self.sites.fill(None);
             self.overflow_sites.clear();
             for (idx, t) in tiles_slice.iter().enumerate() {
