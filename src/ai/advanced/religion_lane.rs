@@ -23,6 +23,24 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
+    /// In civvis-t12-20261215T064447Z, turn 66 frame 0 offers the final
+    /// Prophet. Frame 1 reports an empty market, turn 67 shows us holding it.
+    /// Protect that replan without waiting an extra turn when a rival won.
+    pub(super) fn observe_prophet_offer(&mut self, g: &Game, pid: usize) {
+        if self.prophet_builds_its_site
+            && g.players[pid]
+                .live_great_person_offers
+                .as_ref()
+                .is_some_and(|offers| offers.contains("prophet"))
+        {
+            self.prophet_offer_turn = Some(g.turn);
+        }
+    }
+
+    fn prophet_opening_exhausted(&self, g: &Game, pid: usize) -> bool {
+        self.prophet_race_exhausted(g, pid) && self.prophet_offer_turn != Some(g.turn)
+    }
+
     /// A Prophet-race contender's rank, for an empire holding at least
     /// `floor` cities ([`RELIGIOUS_OPENING_CITIES`]; only
     /// `astrology-before-the-second-city` reads our own seat below it).
@@ -95,6 +113,13 @@ impl AdvancedAi {
         }
         if player.prophet_pending {
             return true;
+        }
+        // Unfounded religions can already have a Prophet. In the Vietnam
+        // game of 20261215T231203Z the market was empty by turn 40, but
+        // the opening still chose Religion on turn 63. Use the same host
+        // evidence as prophet_race_open_for before ranking contenders.
+        if self.prophet_opening_exhausted(g, pid) {
+            return false;
         }
         let founded = g.religions_founded();
         let pending = g
@@ -310,6 +335,11 @@ impl AdvancedAi {
     }
 
     pub(super) fn religious_production(&self, g: &mut Game, pid: usize) {
+        // A retained plan can outlive the last offer. Do not reserve a new
+        // district, Shrine or Prayers while waiting for the next assessment.
+        if self.prophet_opening_exhausted(g, pid) {
+            return;
+        }
         let city_ids = g.player_city_ids(pid);
         let has_holy_site = city_ids.iter().any(|cid| {
             g.cities[cid]
