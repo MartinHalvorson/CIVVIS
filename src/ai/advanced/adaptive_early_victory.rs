@@ -6,6 +6,9 @@
 //! city queues and spending all follow the same plan. When a duel must end
 //! by capital capture or a count of points, open for Score and let the
 //! existing duel planner take a winning offensive when it has the lead.
+//! With only one or two rivals, start the Prophet race when we can switch
+//! out of it. We need at most two foreign majorities to win, even in a
+//! lobby that also allows Diplomacy.
 //! Once assigned, leave changes to the existing handovers.
 
 use super::*;
@@ -55,11 +58,10 @@ impl AdvancedAi {
             && !(rules.religious || rules.diplomatic || rules.science || rules.culture)
         {
             VictoryTarget::Score
-        } else if majors < 4 {
-            return;
-        } else if rules.diplomatic {
+        } else if majors >= 4 && rules.diplomatic {
             VictoryTarget::Diplomacy
-        } else if rules.religious
+        } else if majors >= 2
+            && rules.religious
             && (us.religion.is_some()
                 || us.prophet_pending
                 || (self.religion_lane_hands_over

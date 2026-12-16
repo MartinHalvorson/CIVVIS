@@ -492,8 +492,12 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+pub(crate) use actions::{BuildingDistrictLookup, PurchaseRuleTables};
 mod city;
-pub(crate) use city::{CachedDistrictAdj, WorkedYieldTables};
+pub(crate) use city::{
+    BuildingYieldTable, CachedDistrictAdj, CitizenRuleTables, ProductionRuleTables,
+    WorkedYieldTables,
+};
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
@@ -602,12 +606,14 @@ mod pathfinding;
 /// Policy cards: government slots, fitting and pruning a deck, and the cards
 /// available. See `game/policy_cards.rs`.
 mod policy_cards;
+pub(crate) use policy_cards::PolicyCatalog;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
 mod religion;
+pub(crate) use religion::BeliefEffectTable;
 pub use religion::ObservedCityFaith;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
@@ -615,18 +621,21 @@ mod strategic_resources;
 /// Tourism and Great Works: tourism, tourists, slots and theming. See
 /// `game/tourism.rs`.
 mod tourism;
+pub(crate) use tourism::TourismRuleTables;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
 /// The turn: beginning a turn, a city's turn and upkeep, modernizing unit
 /// queues, and fallout damage. See `game/turn.rs`.
 mod turn;
+pub(crate) use turn::TurnUnitLandMilitary;
 /// Unit upgrades: the upgrade graph, prices, host refusals, and upgrading.
 /// See `game/unit_upgrades.rs`.
 mod unit_upgrades;
 /// Units: creating, removing and transferring units, and placing them off a
 /// move. See `game/units.rs`.
 mod units;
+pub(crate) use units::ImpFortificationTable;
 /// Victory: which victories are open, the races, the winner, and how a
 /// game ends. See `game/victory.rs`.
 mod victory;
@@ -2246,6 +2255,107 @@ impl ThreatReachStamp {
                         == g.host.observed_builders_avoid_mountains
                     && (Arc::ptr_eq(&self.host.host_unit_facts, &g.host.host_unit_facts)
                         || *self.host.host_unit_facts == *g.host.host_unit_facts)))
+    }
+}
+
+pub(crate) struct GovernorEffectSource {
+    governor: Name,
+    base: f64,
+    promos: Box<[(Box<str>, f64)]>,
+}
+
+type GovernorSourceList = Box<[GovernorEffectSource]>;
+
+/// Precomputed governor establishment turns and per-effect base/promotion
+/// values, cached once on `Rules` via `DerivedRuleCache`.
+pub(crate) struct GovernorEffectTable {
+    establish_turns: Vec<u32>,
+    by_effect: Vec<GovernorSourceList>,
+}
+
+impl GovernorEffectTable {
+    #[inline]
+    pub(crate) fn get(rules: &Rules) -> &Self {
+        rules
+            .governor_effect_table
+            .get_or_init(|| Self::build(rules))
+    }
+
+    fn build(rules: &Rules) -> Self {
+        let mut establish_turns = Vec::new();
+        for (&gov_name, spec) in &rules.governors {
+            let id = gov_name.id() as usize;
+            if id >= establish_turns.len() {
+                establish_turns.resize(id + 1, u32::MAX);
+            }
+            establish_turns[id] = spec.establish_turns;
+        }
+        let mut max_eff_id = 0usize;
+        for (&eff_name, _) in &rules.effect_index.governors {
+            max_eff_id = max_eff_id.max(eff_name.id() as usize + 1);
+        }
+        let mut lists: Vec<Vec<GovernorEffectSource>> =
+            (0..max_eff_id).map(|_| Vec::new()).collect();
+        for (&gov_name, spec) in &rules.governors {
+            for (&eff_name, _) in &rules.effect_index.governors {
+                let base = spec.effects.get_name(eff_name);
+                let mut promos = Vec::new();
+                for (promo, pspec) in &spec.promotions {
+                    if let Some(val) = pspec.effects.get_name(eff_name) {
+                        promos.push((promo.as_str().into(), val));
+                    }
+                }
+                if base.is_some() || !promos.is_empty() {
+                    lists[eff_name.id() as usize].push(GovernorEffectSource {
+                        governor: gov_name,
+                        base: base.unwrap_or(0.0),
+                        promos: promos.into_boxed_slice(),
+                    });
+                }
+            }
+        }
+        let by_effect = lists.into_iter().map(Vec::into_boxed_slice).collect();
+        Self {
+            establish_turns,
+            by_effect,
+        }
+    }
+
+    #[inline]
+    fn source_for(&self, effect: Name, governor: Name) -> Option<&GovernorEffectSource> {
+        self.by_effect
+            .get(effect.id() as usize)?
+            .iter()
+            .find(|src| src.governor == governor)
+    }
+}
+
+/// Precomputed per-unit melee strength and land-domain flag, cached once on
+/// `Rules` via `DerivedRuleCache` for `military_power` / `land_military_power`.
+pub(crate) struct UnitPowerTable {
+    strength: Vec<f64>,
+    is_land: Vec<bool>,
+}
+
+impl UnitPowerTable {
+    #[inline]
+    pub(crate) fn get(rules: &Rules) -> &Self {
+        rules.unit_power_table.get_or_init(|| Self::build(rules))
+    }
+
+    fn build(rules: &Rules) -> Self {
+        let mut strength = Vec::new();
+        let mut is_land = Vec::new();
+        for (&name, spec) in &rules.units {
+            let id = name.id() as usize;
+            if id >= strength.len() {
+                strength.resize(id + 1, 0.0);
+                is_land.resize(id + 1, true);
+            }
+            strength[id] = spec.strength;
+            is_land[id] = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
+        }
+        Self { strength, is_land }
     }
 }
 
@@ -4371,6 +4481,29 @@ impl Units {
         shared
     }
 
+    /// Borrow `pid`'s cached ascending unit-id slice without bumping the `Arc`
+    /// refcount when the per-owner index is already populated.
+    #[inline]
+    pub(super) fn with_owner_ids<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
+        if self.5.borrow().is_none() {
+            let mut by_owner: Vec<Vec<u32>> = Vec::new();
+            for unit in self.0.values() {
+                if unit.owner >= by_owner.len() {
+                    by_owner.resize_with(unit.owner + 1, Vec::new);
+                }
+                by_owner[unit.owner].push(unit.id);
+            }
+            *self.5.borrow_mut() = Some(Arc::new(by_owner));
+        }
+        let borrow = self.5.borrow();
+        let slice = borrow
+            .as_ref()
+            .and_then(|v| v.get(pid))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        f(slice)
+    }
+
     /// Ascending unit ids owned by `pid`, cached on the roster until
     /// `roster_epoch` changes.
     #[inline]
@@ -5953,19 +6086,48 @@ impl Districts {
             .flat_map(|(name, positions)| std::iter::repeat_n(name, positions.len()))
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&Name, &Pos)> {
-        self.0
-            .iter()
-            .flat_map(|(name, positions)| positions.iter().map(move |pos| (name, pos)))
+    pub fn iter(&self) -> DistrictsIter<'_> {
+        DistrictsIter {
+            entries: self.0.iter(),
+            current_name: None,
+            current_positions: [].iter(),
+        }
+    }
+}
+
+/// Zero-allocation iterator over every `(district_name, position)` pair in a
+/// city's [`Districts`] roster, in exact lexical district order and insertion
+/// order per repeated district.
+#[derive(Clone)]
+pub struct DistrictsIter<'a> {
+    entries: std::slice::Iter<'a, (Name, Vec<Pos>)>,
+    current_name: Option<&'a Name>,
+    current_positions: std::slice::Iter<'a, Pos>,
+}
+
+impl<'a> Iterator for DistrictsIter<'a> {
+    type Item = (&'a Name, &'a Pos);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(pos) = self.current_positions.next() {
+                return Some((self.current_name?, pos));
+            }
+            let (name, positions) = self.entries.next()?;
+            self.current_name = Some(name);
+            self.current_positions = positions.iter();
+        }
     }
 }
 
 impl<'a> IntoIterator for &'a Districts {
     type Item = (&'a Name, &'a Pos);
-    type IntoIter = std::vec::IntoIter<Self::Item>;
+    type IntoIter = DistrictsIter<'a>;
 
+    #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        self.iter().collect::<Vec<_>>().into_iter()
+        self.iter()
     }
 }
 
@@ -13420,7 +13582,7 @@ impl Game {
 
     /// Bitmask of players `0..players.len()` currently at war with `owner`
     /// (when `players.len() <= 64`), cached for the active `QueryMemo` scope so
-    /// repeated ZOC and combat checks share one single-cycle lookup.
+    /// repeated ZOC, movement, and combat checks share one single-cycle lookup.
     #[inline]
     pub(super) fn war_mask_cached(&self, owner: usize) -> Option<u64> {
         let n = self.players.len();
@@ -13433,7 +13595,7 @@ impl Game {
             }
         }
         let mask = self.war_mask_for(owner)?;
-        if self.query_memo.yields.borrow().is_some() {
+        if self.query_memo.traversal.borrow().is_some() {
             self.query_memo.war_mask_last.set(Some((owner, mask)));
         }
         Some(mask)
@@ -15887,20 +16049,25 @@ impl Game {
     }
 
     pub fn military_power(&self, pid: usize) -> f64 {
-        let mut represented = 0.0;
-        let by_owner = self.units.by_owner_arc();
-        if let Some(uids) = by_owner.get(pid) {
+        let power_table = UnitPowerTable::get(&self.rules);
+        let represented = self.units.with_owner_ids(pid, |uids| {
+            let mut sum = 0.0;
             for &uid in uids {
                 let u = &self.units[&uid];
-                let base = self.rules.units[u.kind].strength;
+                let base = power_table
+                    .strength
+                    .get(u.kind.id() as usize)
+                    .copied()
+                    .unwrap_or_else(|| self.rules.units[u.kind].strength);
                 let bonus = if u.formation == 0 {
                     0.0
                 } else {
                     self.unit_formation_bonus(u)
                 };
-                represented += (base + bonus) * u.hp as f64 / 100.0;
+                sum += (base + bonus) * u.hp as f64 / 100.0;
             }
-        }
+            sum
+        });
         self.observed_military_power
             .get(&pid)
             .copied()
@@ -15913,13 +16080,22 @@ impl Game {
     /// a navy cannot be removed reliably from `observed_military_power`.
     /// Use our complete unit roster when sizing a land campaign instead.
     pub fn land_military_power(&self, pid: usize) -> f64 {
-        let mut total = 0.0;
-        let by_owner = self.units.by_owner_arc();
-        if let Some(uids) = by_owner.get(pid) {
+        let power_table = UnitPowerTable::get(&self.rules);
+        self.units.with_owner_ids(pid, |uids| {
+            let mut sum = 0.0;
             for &uid in uids {
                 let unit = &self.units[&uid];
-                let spec = &self.rules.units[unit.kind];
-                if matches!(spec.domain.as_deref(), Some("sea" | "air")) {
+                let id = unit.kind.id() as usize;
+                let (base, is_land) = if id < power_table.strength.len() {
+                    (power_table.strength[id], power_table.is_land[id])
+                } else {
+                    let spec = &self.rules.units[unit.kind];
+                    (
+                        spec.strength,
+                        !matches!(spec.domain.as_deref(), Some("sea" | "air")),
+                    )
+                };
+                if !is_land {
                     continue;
                 }
                 let bonus = if unit.formation == 0 {
@@ -15927,10 +16103,10 @@ impl Game {
                 } else {
                     self.unit_formation_bonus(unit)
                 };
-                total += (spec.strength + bonus) * unit.hp as f64 / 100.0;
+                sum += (base + bonus) * unit.hp as f64 / 100.0;
             }
-        }
-        total
+            sum
+        })
     }
 
     #[inline]
@@ -16502,6 +16678,7 @@ impl Game {
             return -0.0;
         }
         let mut resolved_effect: Option<Name> = None;
+        let mut table_opt: Option<&GovernorEffectTable> = None;
         let mut total = -0.0;
         for (&governor, state) in roster.iter() {
             if state.city != Some(cid) {
@@ -16521,13 +16698,19 @@ impl Game {
             if self.turn < state.disabled_until {
                 continue;
             }
-            let Some(spec) = self.rules.governors.get_interned(governor) else {
+            let table = *table_opt.get_or_insert_with(|| GovernorEffectTable::get(&self.rules));
+            let Some(establish_turns) = table
+                .establish_turns
+                .get(governor.id() as usize)
+                .copied()
+                .filter(|&turns| turns != u32::MAX)
+            else {
                 continue;
             };
-            if self.turn < state.assigned_turn + self.standard_duration(spec.establish_turns) {
+            if self.turn < state.assigned_turn + self.standard_duration(establish_turns) {
                 continue;
             }
-            let Some(city_owner) = self.cities.get(&cid).map(|city| city.owner) else {
+            let Some(city_owner) = self.cities.owner_of(cid) else {
                 continue;
             };
             let valid_assignment = city_owner == pid
@@ -16537,17 +16720,20 @@ impl Game {
             if !valid_assignment {
                 continue;
             }
+            let Some(src) = table.source_for(effect_name, governor) else {
+                // Match `0.0 + (-0.0)` = `+0.0` for an active governor without this effect.
+                total += 0.0;
+                continue;
+            };
             let mut promoted = -0.0;
-            if !state.promotions.is_empty() {
-                for (promotion, promotion_spec) in &spec.promotions {
-                    if let Some(val) = promotion_spec.effects.get_name(effect_name) {
-                        if state.promotions.contains(promotion) {
-                            promoted += val;
-                        }
+            if !state.promotions.is_empty() && !src.promos.is_empty() {
+                for (promotion, val) in &src.promos {
+                    if state.promotions.contains(promotion.as_ref()) {
+                        promoted += *val;
                     }
                 }
             }
-            total += spec.effects.get_name(effect_name).unwrap_or(0.0) + promoted;
+            total += src.base + promoted;
         }
         total
     }

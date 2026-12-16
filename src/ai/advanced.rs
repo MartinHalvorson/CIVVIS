@@ -2260,10 +2260,106 @@ impl std::ops::Index<&Pos> for TileScoreMap {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct SettlementPrefilterMemo {
     ground: Option<SettlementGround>,
     scores: TileScoreMap,
+}
+
+impl Clone for SettlementPrefilterMemo {
+    /// A controller clone is a speculative branch. Do not deep-copy the
+    /// potentially full-map prefilter table into every rehearsal or worker
+    /// clone; the branch rebuilds any prefilter entries it actually reads.
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+/// Copy-on-write `Arc` wrapper for large history/observation fields on
+/// `AdvancedAi` so per-unit rehearsals (`owned_pass`, `owned_ladder_pass`,
+/// `free_shot_step`, parallel unit batches) clone in O(1) without deep-copying
+/// multi-turn BTreeMaps and `BeliefState` sightings.
+/// Copy-on-write `Arc` wrapper for large read-mostly `AdvancedAi` fields.
+/// Cloning increments the reference count in O(1); mutating through `DerefMut`
+/// clones on demand only when shared.
+#[derive(Debug, PartialEq, Eq)]
+struct CowArc<T>(Arc<T>);
+
+type CultureCurveHistory = BTreeMap<usize, Vec<(u32, i64, i64)>>;
+type DeterrencePowerHistory = BTreeMap<usize, Vec<(u32, f64, f64)>>;
+
+impl<T> Clone for CowArc<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T: Default> Default for CowArc<T> {
+    fn default() -> Self {
+        Self(Arc::new(T::default()))
+    }
+}
+
+impl<T> std::ops::Deref for CowArc<T> {
+    type Target = T;
+    #[inline]
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: Clone> std::ops::DerefMut for CowArc<T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut T {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<A, T: FromIterator<A>> FromIterator<A> for CowArc<T> {
+    #[inline]
+    fn from_iter<I: IntoIterator<Item = A>>(iter: I) -> Self {
+        Self(Arc::new(T::from_iter(iter)))
+    }
+}
+
+impl<'a, T> IntoIterator for &'a CowArc<T>
+where
+    &'a T: IntoIterator,
+{
+    type Item = <&'a T as IntoIterator>::Item;
+    type IntoIter = <&'a T as IntoIterator>::IntoIter;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        (&*self.0).into_iter()
+    }
+}
+
+impl<'a, T: Clone> IntoIterator for &'a mut CowArc<T>
+where
+    &'a mut T: IntoIterator,
+{
+    type Item = <&'a mut T as IntoIterator>::Item;
+    type IntoIter = <&'a mut T as IntoIterator>::IntoIter;
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        Arc::make_mut(&mut self.0).into_iter()
+    }
+}
+
+impl<K, T: std::ops::Index<K>> std::ops::Index<K> for CowArc<T> {
+    type Output = T::Output;
+    #[inline]
+    fn index(&self, key: K) -> &Self::Output {
+        &self.0[key]
+    }
+}
+
+impl<K, T: Clone + std::ops::IndexMut<K>> std::ops::IndexMut<K> for CowArc<T> {
+    #[inline]
+    fn index_mut(&mut self, key: K) -> &mut Self::Output {
+        &mut Arc::make_mut(&mut self.0)[key]
+    }
 }
 
 /// Look up a value by plot. Candidate lists, never the buckets here,
@@ -2451,9 +2547,9 @@ pub struct AdvancedAi {
     /// the turn stamp is part of the value rather than a separate global
     /// counter. The deployed Science recovery and the version-three idle-queue
     /// challenger consume it only after the second distinct idle turn.
-    idle_production_streak: BTreeMap<u32, (u32, u32)>,
+    idle_production_streak: CowArc<BTreeMap<u32, (u32, u32)>>,
     domination_siege_milestones:
-        BTreeMap<(usize, Pos), domination_siege_milestones::SiegeMilestone>,
+        CowArc<BTreeMap<(usize, Pos), domination_siege_milestones::SiegeMilestone>>,
     major_war_since: Option<u32>,
     last_campaign_progress: u32,
     last_city_count: usize,
@@ -2481,7 +2577,7 @@ pub struct AdvancedAi {
     /// Player-visible observations retained across turns. Keeping this state
     /// inside the controller makes cloned counterfactuals carry exactly the
     /// same fog-safe history.
-    belief: BeliefState,
+    belief: CowArc<BeliefState>,
     /// Use player-visible observations for campaign and battlefront planning.
     ///
     /// The live controller enables this repair. `advanced_v1` disables it so
@@ -2967,12 +3063,12 @@ pub struct AdvancedAi {
     /// unit: a second Settler must not walk into the same blocked corridor
     /// while the first one takes a safe alternate. See `settler_threat_detour`.
     settler_threat_deferrals: BTreeMap<Pos, u32>,
-    wonder_clearance: BTreeMap<u32, wonder_clearance::Clearance>,
+    wonder_clearance: CowArc<BTreeMap<u32, wonder_clearance::Clearance>>,
     /// Sites a settler stood on and could not found, each with the turn its
     /// retirement expires. A set rather than the single `settler_avoid` slot:
     /// the stall counter overwrites that slot, and a doomed frontier is usually
     /// several adjacent plots. See `advanced_settler_step`.
-    settler_dead_sites: BTreeMap<u32, BTreeMap<Pos, u32>>,
+    settler_dead_sites: CowArc<BTreeMap<u32, BTreeMap<Pos, u32>>>,
     /// The target a settler was committed to when it last stepped back from a
     /// threat, and how many times it has stepped back while committed to it.
     /// See `advanced_settler_step`: a target the settler keeps retreating from
@@ -2997,7 +3093,7 @@ pub struct AdvancedAi {
     /// The turn and the paid amount at which a banked Builder or Settler was
     /// last put back at the head of a city's queue, by (city, item): one try
     /// per paid amount. See `advanced/banked_work_finishes_first.rs`.
-    banked_work_tried: BTreeMap<(u32, String), (u32, f64)>,
+    banked_work_tried: CowArc<BTreeMap<(u32, String), (u32, f64)>>,
     /// The target each Settler took from the exhaustion search, so its
     /// arrival is judged by the same relaxed verdict that chose it. See
     /// `relaxed_arrival_verdict`.
@@ -3785,31 +3881,31 @@ pub struct AdvancedAi {
     /// Rival id → recent (turn, stock-lane pressure) samples, newest last.
     /// Fed once per turn by `record_stock_pressures`; read by
     /// `stock_pressure_slope`. Bounded to the slope window's span.
-    stock_pressure_history: BTreeMap<usize, Vec<(u32, i32)>>,
+    stock_pressure_history: CowArc<BTreeMap<usize, Vec<(u32, i32)>>>,
     /// `denial-nearest-finish`: each rival's recent (turn, foreign tourists,
     /// bar) readings. See `AdvancedAi::record_culture_curves`.
-    culture_curves: BTreeMap<usize, Vec<(u32, i64, i64)>>,
+    culture_curves: CowArc<CultureCurveHistory>,
     /// `culture-reads-the-engine-clock`: each rival's recent valid engine
     /// readings as (turn read, projected finish turn). See
     /// `denial_nearest_finish::engine_culture_clock`.
-    engine_culture_finish: BTreeMap<usize, Vec<(u32, f64)>>,
+    engine_culture_finish: CowArc<BTreeMap<usize, Vec<(u32, f64)>>>,
     /// `prey-reads-a-steady-power`: each rival's recent military readings.
     /// See `one_war::steady_rival_power`.
-    rival_power_seen: BTreeMap<usize, Vec<(u32, f64)>>,
+    rival_power_seen: CowArc<BTreeMap<usize, Vec<(u32, f64)>>>,
     /// `near-rival-deterrence-holds-late-2`: each rival's recent (turn, its
     /// power, ours) readings. See
     /// `near_rival_deterrence_holds_late_2::record_deterrence_buildup`.
-    deterrence_power_seen: BTreeMap<usize, Vec<(u32, f64, f64)>>,
+    deterrence_power_seen: CowArc<DeterrencePowerHistory>,
     /// `near-rival-deterrence-holds-late-2`: the last turn each rival's army
     /// read as outgrowing ours.
-    deterrence_buildup_latch: BTreeMap<usize, u32>,
+    deterrence_buildup_latch: CowArc<BTreeMap<usize, u32>>,
     /// `outgrown-army-holds-the-claims-2`: the last turn each met major at
     /// peace had a land soldier in sight near one of our cities. See
     /// `outgrown_army_holds_the_claims_2::remember_outgrown_door_sightings`.
-    outgrown_door_sightings: BTreeMap<usize, u32>,
+    outgrown_door_sightings: CowArc<BTreeMap<usize, u32>>,
     /// `second-front-keeps-its-war`: the last turn the plan named each rival
     /// its second front. See `one_war::second_front_recently_named`.
-    second_front_named: BTreeMap<usize, u32>,
+    second_front_named: CowArc<BTreeMap<usize, u32>>,
     /// `recovery-peace-waits`: the first turn of the current Recovery plan.
     /// See `one_war::recovery_peace_ready`.
     recovery_since: Option<u32>,
@@ -10413,6 +10509,9 @@ pub struct AdvancedAi {
     /// 103 and 139 after it closed at 40. See `advanced/prophet_site.rs`.
     /// Off by default.
     prophet_builds_its_site: bool,
+    /// A replan on the turn of an offer can see the last Prophet disappear
+    /// before the host shows that we recruited it.
+    prophet_offer_turn: Option<u32>,
     /// `religious-match-point-defence`: the religious interception (a war
     /// that condemns a match-point faith's spreader at home, its cities
     /// located or not) may open beside a war already being fought, at
@@ -12214,6 +12313,11 @@ pub struct AdvancedAi {
     /// training a Settler. See `advanced/settler_card_needs_a_settler.rs`.
     /// Opt-in.
     settler_card_needs_a_settler: bool,
+    /// `statue-civic-before-the-match-point`: the match point's Global
+    /// Warming Mitigation goal waits while the Statue of Liberty's Civil
+    /// Engineering goal stands. See
+    /// `advanced/statue_civic_before_the_match_point.rs`. Off by default.
+    statue_civic_before_the_match_point: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13540,6 +13644,9 @@ mod diplo_wonder_leans_on_production;
 /// `diplo-wonder-takes-skyscrapers`: see
 /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
 mod diplo_wonder_takes_skyscrapers;
+/// `statue-civic-before-the-match-point`; see
+/// `advanced/statue_civic_before_the_match_point.rs`.
+mod statue_civic_before_the_match_point;
 
 #[cfg(test)]
 mod artifact_activation_tests;
@@ -30121,6 +30228,7 @@ impl AdvancedAi {
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
         self.observe_fresh_wars(g, pid);
+        self.observe_prophet_offer(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
@@ -30910,7 +31018,7 @@ impl AdvancedAi {
             // `advanced/hint_runs_the_claims.rs` so the live production hint
             // can run the same chain (`hint-runs-the-claims`). It returns
             // `threatened-war-holds-the-claims`' hold for the claims below.
-            let war_holds = self.run_idle_queue_claims(g, pid, &plan);
+            let (war_holds, rear_repairs) = self.run_idle_queue_claims_with_repairs(g, pid, &plan);
             // Emergency and victory reservations have had their turn. Reclaim
             // useful interrupted work before either routine governor fills
             // the remaining idle cities with unrelated new investments.
@@ -31086,6 +31194,7 @@ impl AdvancedAi {
                 // call without leaking it to later consumers.
                 self.delegated_cities(g, pid, &plan);
             }
+            self.claim_rear_repairs(g, pid, rear_repairs);
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
         Self::restore_recovery_breach_production(g, held_recovery_breach);

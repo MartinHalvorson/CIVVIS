@@ -2074,6 +2074,310 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn('cx.fill("evenodd");', planet)
         self.assertIn("const rimOff = cullScreen &&", planet)
 
+    def test_wave18_clock_throttling_and_camera_caches(self):
+        clock_src = (ASSETS / "app_clock.js").read_text(encoding="utf-8")
+        save_block = clock_src[
+            clock_src.index("const LIVE_CLOCK_SAVE_MS ="):
+            clock_src.index("function restoreLiveClock(")
+        ]
+        frame_block = clock_src[
+            clock_src.index("let liveClockFramePaintedAt ="):
+        ]
+        cam_src = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        land_block = cam_src[
+            cam_src.index("let mainLandmassCache ="):
+            cam_src.index("function mainLandmassAnchor(")
+        ]
+        out = node(
+            # 1. app_clock.js: throttled sessionStorage writes + lean ~10Hz sub-second clock paints
+            "let nowWall = 10000, clockMs = 5000, storeWrites = 0, clockPaints = 0, lean = true;\n"
+            "Date.now = () => nowWall;\n"
+            "const LIVE_CLOCK_STORE = 'test-clock';\n"
+            "const liveClock = { runningSince: 1 };\n"
+            "const liveClockMs = () => clockMs;\n"
+            "const sessionStorage = { setItem() { storeWrites++; } };\n"
+            "const leanEffects = () => lean;\n"
+            "const liveClockValue = { isConnected: true };\n"
+            "const paintLiveClock = () => { clockPaints++; };\n"
+            + save_block + "\n"
+            + frame_block + "\n"
+            "saveLiveClock({seed: 1, turn: 1});\n"
+            "nowWall += 500; saveLiveClock({seed: 1, turn: 2});\n"
+            "const writesThrottled = storeWrites;\n"
+            "saveLiveClock({seed: 1, turn: 2}, true);\n"
+            "const writesForced = storeWrites;\n"
+            "nowWall += 100; liveClock.runningSince = null; saveLiveClock({seed: 1, turn: 2});\n"
+            "const writesOnPause = storeWrites;\n"
+            "nowWall += 2100; saveLiveClock({seed: 1, turn: 3});\n"
+            "const writesAfterWindow = storeWrites;\n"
+            "liveClock.runningSince = 1;\n"
+            "clockMs = 1000; paintLiveClockWithFrame();\n"
+            "clockMs = 1030; paintLiveClockWithFrame();\n"
+            "clockMs = 1080; paintLiveClockWithFrame();\n"
+            "const leanSubSecond = clockPaints;\n"
+            "clockMs = 1120; paintLiveClockWithFrame();\n"
+            "const leanAfter100ms = clockPaints;\n"
+            "clockMs = 2005; paintLiveClockWithFrame();\n"
+            "const leanOnSecondCross = clockPaints;\n"
+            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2020; paintLiveClockWithFrame();\n"
+            "const fullUnthrottled = clockPaints;\n"
+            # 2. app_camera.js: activeAreaCenter WeakSet per track
+            "const ACTIVE_AREA = {radius:3, frame:8, reaimTiles:4, reaimMargin:1.25, holdMs:4000, memoryTurns:4};\n"
+            "let activeAreaTrack = null, remembers = 0;\n"
+            "const activeAreaRemember = () => { remembers++; };\n"
+            "const activeAreaSpots = () => [], statePlayerAnchor = () => null;\n"
+            "const hottestCameraArea = () => ({best: null, bestHeat: 0, areaHeat: 0});\n"
+            "const performance = { now: () => 5000 };\n"
+            + function("app_camera.js", "activeAreaCenter") + "\n}\n"
+            "const stA = {seed: 1, turn: 10};\n"
+            "activeAreaCenter(stA, 0, 5000);\n"
+            "activeAreaCenter(stA, 0, 5100);\n"
+            "const remSamePlayer = remembers, trackHasWeakSet = activeAreaTrack.seen instanceof WeakSet;\n"
+            "activeAreaCenter(stA, 1, 5200);\n"
+            "const remSwitchPlayer = remembers;\n"
+            # 3. app_camera.js: watchedEmpireSubjects short-circuit & O(1) TMAP owner fast path
+            "let distCalls = 0;\n"
+            "const whexDist = (a, b) => { distCalls++; return Math.abs(a[0]-b[0]) + Math.abs(a[1]-b[1]); };\n"
+            "const key = p => p[0] + ',' + p[1];\n"
+            "const EMPIRE_STRATEGIC_UNITS = new Set(['settler']);\n"
+            "const EMPIRE_RECON_UNITS = new Set(['scout']);\n"
+            "const DEDICATED_DISPLAY = false, militaryUnit = () => true, warCameraSubjects = () => [], playerAnchor = () => null;\n"
+            "const watchedEmpireUnitUntil = new Map();\n"
+            "let watchedEmpireSubjectsCache = {state: null, player: null, anchors: [], focus: null};\n"
+            "const TMAP = new Map([['0,0', {owner: 0}], ['1,0', {owner: 0}], ['20,20', {owner: null}]]);\n"
+            "let state = { turn: 5, map: { tiles: [{pos:[0,0], owner:0}, {pos:[1,0], owner:0}, {pos:[20,20], owner:null}] },\n"
+            "  cities: [{pos:[0,0], owner:0}],\n"
+            "  units: [{id:1, type:'settler', owner:0, pos:[20,20]}, {id:2, type:'warrior', owner:0, pos:[1,0]}, {id:3, type:'scout', owner:0, pos:[40,40]}],\n"
+            "  diplomacy: { wars: [] } };\n"
+            + function("app_camera.js", "watchedEmpireSubjects").replace("activeAreaCenter(", "(() => null)(") + "\n}\n"
+            "const subj = watchedEmpireSubjects(0);\n"
+            "const subjIds = subj.filter(s => s.id).map(s => s.id);\n"
+            "const subjDistCalls = distCalls;\n"
+            # 4. app_camera.js: fitFullWorldView single-pass rotated bounds
+            "const S = 10, SQ3 = Math.sqrt(3), COSR = 1, SINR = 0, MAPW = 800, MAPH = 600;\n"
+            "const wrapX = x => x, wrapY = y => y, mapProjectionY = () => 1;\n"
+            "const mapFocusPoint = () => ({x: 400, y: 300}), clampCameraY = y => y;\n"
+            "const planetMap = () => false, planetReady = () => false, observedFrameRect = () => ({left:0, right:800, top:0, bottom:600});\n"
+            "const clearCameraInertia = () => {};\n"
+            "let cameraFlight = null, cameraZoom = null, cam = {x: 0, y: 0, scale: 1};\n"
+            "state = { map: { width: 4, height: 4, tiles: [{pos:[0,0]}, {pos:[2,0]}, {pos:[0,2]}, {pos:[2,2]}] } };\n"
+            + function("app_camera.js", "fitFullWorldView") + "\n}\n"
+            "fitFullWorldView();\n"
+            "const fitOk = Number.isFinite(cam.x) && Number.isFinite(cam.y) && cam.scale > 0;\n"
+            # 5. app_camera.js: mainLandmassTiles cached topology + flooding invalidation
+            "let canonCalls = 0;\n"
+            "const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];\n"
+            "const worldCanonPos = p => { canonCalls++; return p; };\n"
+            "const isWater = t => t.terrain === 'ocean';\n"
+            "const PLANET = { cells: new Map() };\n"
+            + land_block + "\n"
+            "const makeTiles = (flood) => [\n"
+            "  {pos:[0,0], terrain:'grass', v:1}, {pos:[1,0], terrain: flood ? 'ocean' : 'grass', v:1},\n"
+            "  {pos:[2,0], terrain:'grass', v:1}, {pos:[10,10], terrain:'grass', v:1}, {pos:[11,10], terrain:'grass', v:1}\n"
+            "];\n"
+            "state = { map: { width: 20, height: 20, tiles: makeTiles(false) } };\n"
+            "const m1 = mainLandmassTiles();\n"
+            "const canon1 = canonCalls;\n"
+            "const t2 = makeTiles(false); t2[0].v = 2;\n"
+            "state = { map: { width: 20, height: 20, tiles: t2 } };\n"
+            "const m2 = mainLandmassTiles();\n"
+            "const canon2 = canonCalls;\n"
+            "const m2FreshRefs = m2.includes(t2[0]);\n"
+            "state = { map: { width: 20, height: 20, tiles: makeTiles(true) } };\n"
+            "const m3 = mainLandmassTiles();\n"
+            "const canon3 = canonCalls;\n"
+            "console.log(JSON.stringify({writesThrottled, writesForced, writesOnPause, writesAfterWindow,\n"
+            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullUnthrottled,\n"
+            "  remSamePlayer, trackHasWeakSet, remSwitchPlayer, subjIds, subjDistCalls, fitOk,\n"
+            "  m1Len: m1.length, m2Len: m2.length, m2FreshRefs, m3Len: m3.length, canon1, canon2, canon3}));\n"
+        )
+        self.assertEqual(out["writesThrottled"], 1)
+        self.assertEqual(out["writesForced"], 2)
+        self.assertEqual(out["writesOnPause"], 3)
+        self.assertEqual(out["writesAfterWindow"], 4)
+        self.assertEqual(out["leanSubSecond"], 1)
+        self.assertEqual(out["leanAfter100ms"], 2)
+        self.assertEqual(out["leanOnSecondCross"], 3)
+        self.assertEqual(out["fullUnthrottled"], 5)
+        self.assertIn('window.addEventListener("pagehide"', clock_src)
+        self.assertEqual(out["remSamePlayer"], 1)
+        self.assertTrue(out["trackHasWeakSet"])
+        self.assertEqual(out["remSwitchPlayer"], 2)
+        self.assertEqual(out["subjIds"], [1, 2])
+        # Settler (role short-circuit) and warrior (O(1) TMAP owner) do 0 whexDist; only far scout checks!
+        self.assertLessEqual(out["subjDistCalls"], 6)
+        self.assertTrue(out["fitOk"])
+        self.assertEqual((out["m1Len"], out["m2Len"], out["m3Len"]), (3, 3, 2))
+        self.assertTrue(out["m2FreshRefs"])
+        self.assertEqual(out["canon1"], out["canon2"])  # cached topology hit -> 0 new DFS neighbor scans
+        self.assertGreater(out["canon3"], out["canon2"])  # flooded land -> recomputed!
+
+    def test_wave19_mobius_solid_and_moments(self):
+        mobius_src = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
+        solid_src = (ASSETS / "app_solid.js").read_text(encoding="utf-8")
+        moments_src = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+        def run_stdin(script: str):
+            out = subprocess.run(["node", "-"], input=script, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+            return json.loads(out)
+
+        # 1. Mobius: cross-turn geometry reuse, zero-alloc frame pool, lean mini cadence, non-mobius cleanup.
+        mobius_out = run_stdin(
+            "const S = 10, SQ3 = Math.sqrt(3), TERRITORY_TINT_SCALE = 0.5;\n"
+            "const MAP_CIV_HIERARCHY = {minimapCityState: 0.2, minimapMajor: 0.4};\n"
+            "let keyCalls = 0, lean = true, miniDraws = 0, rafCbs = [];\n"
+            "const key = p => { keyCalls++; return p[0] + ',' + p[1]; };\n"
+            "const shade = c => c, tileGroundColor = () => '#336633', ownerIsCityState = () => false;\n"
+            "const tileSight = () => ({turnVisible: new Set(['0,0'])});\n"
+            "const cityBannerColor = () => '#ff0', pcol = () => '#f00', leanEffects = () => lean;\n"
+            "const REDUCED_MOTION_QUERY = {matches: false}, OVERLAY_VISIBILITY = {minimap: true};\n"
+            "const document = {hidden: false, getElementById: () => null};\n"
+            "const requestAnimationFrame = cb => { rafCbs.push(cb); return rafCbs.length; };\n"
+            "const performance = {now: () => 1000};\n"
+            "let state = {seed: 1, map: {shape: 'mobius', width: 10, height: 6, tiles: [{pos:[0,0]}, {pos:[1,0]}, {pos:[2,0]}]},\n"
+            "  cities: [], units: [], turn_visible: [[0,0]]};\n"
+            "const cam = {x: 0, y: 0, scale: 1};\n"
+            "const mx2 = {save(){}, restore(){}, beginPath(){}, moveTo(){}, lineTo(){}, closePath(){}, fill(){}, stroke(){}, fillRect(){}, setTransform(){}, rect(){}, arc(){}};\n"
+            "const syncMiniCanvas = () => ({width: 120, height: 80}), miniViewportScreenCorners = () => [[0,0],[10,0],[10,10],[0,10]];\n"
+            "const screenToWorld = (x, y) => [x, y], paintMiniViewportFootprint = () => {};\n"
+            + mobius_src + "\n"
+            "mobiusSync(state);\n"
+            "const c1 = mobiusStripCells(state.map.tiles);\n"
+            "const keysAfter1 = keyCalls;\n"
+            "const nextTiles = [{pos:[0,0], v:2}, {pos:[1,0], v:2}, {pos:[2,0], v:2}];\n"
+            "state.map.tiles = nextTiles;\n"
+            "const c2 = mobiusStripCells(nextTiles);\n"
+            "const cellsReused = c1 === c2 && c2[0].tile === nextTiles[0] && keyCalls === keysAfter1;\n"
+            "const OrigF64 = globalThis.Float64Array;\n"
+            "let f64Allocs = 0;\n"
+            "globalThis.Float64Array = class extends OrigF64 { constructor(...a) { f64Allocs++; super(...a); } };\n"
+            "mobiusStripPaint(mx2, 120, 80, 'mini', 1, 0, 0.5);\n"
+            "const allocs1 = f64Allocs;\n"
+            "f64Allocs = 0; keyCalls = 0;\n"
+            "mobiusStripPaint(mx2, 120, 80, 'mini', 1, 0.1, 0.5);\n"
+            "const allocs2 = f64Allocs, keysFrame2 = keyCalls;\n"
+            "mobiusStripPaint(mx2, 400, 300, 'main', 1, 0.1, 0.5);\n"
+            "const poolsDistinct = mobiusStripHits.mini.drawn !== mobiusStripHits.main.drawn;\n"
+            "globalThis.Float64Array = OrigF64;\n"
+            "const origDrawMini = mobiusDrawMini;\n"
+            "mobiusDrawMini = () => { miniDraws++; mobiusMiniLastPaint = 1000; };\n"
+            "mobiusMiniLastPaint = 1000; mobiusMiniPaintCost = 0; mobiusMiniLastTick = 1000;\n"
+            "mobiusMiniTick(1100); const leanAt100ms = miniDraws;\n"
+            "mobiusMiniTick(1260); const leanAt260ms = miniDraws;\n"
+            "lean = false; mobiusMiniLastPaint = 1000; miniDraws = 0;\n"
+            "mobiusMiniTick(1050); const fullAt50ms = miniDraws;\n"
+            "mobiusSync({seed: 2, map: {shape: 'planet', width: 10, height: 6}});\n"
+            "const clearedOnLeave = mobiusStripHits.mini === null && mobiusStripPools.mini.length === 0 && mobiusStripGeometry.cells === null;\n"
+            "console.log(JSON.stringify({cellsReused, allocs1, allocs2, keysFrame2, poolsDistinct, leanAt100ms, leanAt260ms, fullAt50ms, clearedOnLeave}));\n"
+        )
+        self.assertTrue(mobius_out["cellsReused"])
+        self.assertEqual(mobius_out["allocs1"], 3)
+        self.assertEqual(mobius_out["allocs2"], 0)
+        self.assertEqual(mobius_out["keysFrame2"], 0)
+        self.assertTrue(mobius_out["poolsDistinct"])
+        self.assertEqual((mobius_out["leanAt100ms"], mobius_out["leanAt260ms"], mobius_out["fullAt50ms"]), (0, 1, 1))
+        self.assertTrue(mobius_out["clearedOnLeave"])
+
+        # 2. Solid: shared vertex projection cache in solidCellGeometry + color-batched drawTetraNet.
+        solid_out = run_stdin(
+            "let projectCalls = 0, fills = 0, strokes = 0;\n"
+            "const dot3 = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];\n"
+            "const cross3 = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];\n"
+            "const planetViewBasis = () => ({out: [0, 0, 1]});\n"
+            "const planetProject = (p, cam, s, cx0, cy0) => { projectCalls++; return {x: cx0 + p[0]*s, y: cy0 + p[1]*s, z: p[2]}; };\n"
+            "const key = p => p[0] + ',' + p[1];\n"
+            "const cx = { save(){}, restore(){}, clip(){}, beginPath(){}, moveTo(){}, lineTo(){}, closePath(){},\n"
+            "  setTransform(){}, fillRect(){}, fill(){ fills++; }, stroke(){ strokes++; }, strokeText(){}, fillText(){} };\n"
+            "const planetPath = () => {};\n"
+            "const planetGpuHide = () => {}, retirePlanetEffects = () => {}, drawCityIcon = () => {}, drawPlanetUnitFlag = () => {};\n"
+            "const tileSight = () => ({turnVisible: new Set()}), mapFocusBounds = () => ({left:0, top:0, right:400, bottom:300});\n"
+            "const planetMiniCellColor = t => t.c, ownerIsCityState = () => false, cityBannerColor = () => '#f00', pcol2 = () => '#fff';\n"
+            "const strategicUnitStackSlots = () => new Map(), strategicUnitStackPlacement = () => ({x:0, y:0, r:3});\n"
+            "const eventViewPlayer = () => 0, observedPlayerIds = () => [0], playerAnchor = () => null, planetCamera = () => ({});\n"
+            "const performance = { now: () => 0 };\n"
+            "const MAPW = 400, MAPH = 300, DPR = 1, mapLens = 'empire', sel = null;\n"
+            + solid_src + "\n"
+            "const solid = { normals: [[0,0,1], [0,0.6,0.8]], vertices: [], inradius: 1 };\n"
+            "const camera = { latitude: 0, longitude: 0, roll: 0, radius: 100, solid };\n"
+            # Two cells sharing vertex ids 1 and 2, on different faces (different `toward` z values!)
+            "const cellA = { ids: [0, 1, 2], flat: [[0,0,1],[1,0,1],[0,1,1]], face: 0, faces: [0,0,0], at: [0.3,0.3,1], fold: null };\n"
+            "const cellB = { ids: [1, 2, 3], flat: [[1,0,1],[0,1,1],[1,1,1]], face: 1, faces: [1,1,1], at: [0.7,0.7,1], fold: null };\n"
+            "const gA = solidCellGeometry(cellA, camera, 10, 100, 100, -1);\n"
+            "const callsAfterA = projectCalls;\n"
+            "const gB = solidCellGeometry(cellB, camera, 10, 100, 100, -1);\n"
+            "const callsAfterB = projectCalls;\n"
+            "const zDistinct = gA.points[1].z !== gB.points[0].z && gA.points[1].x === gB.points[0].x;\n"
+            # drawTetraNet: 4 tiles on face 0 sharing 2 colors -> 2 batched ground fills (plus 1 face bg fill = 3 total fills)!
+            "const PLANET = { frequency: 20, solid, cells: new Map() };\n"
+            "const state = { seed: 1, view_player: null, cities: [], units: [], map: { shape: 'tetrahedron', tiles: [\n"
+            "  {pos:[0,0], c:[10,20,30]}, {pos:[1,0], c:[10,20,30]}, {pos:[2,0], c:[10,20,30]}, {pos:[3,0], c:[40,50,60]}\n"
+            "] } };\n"
+            "const pt = (x, y) => [x, y];\n"
+            "const fakeLayout = { home: 0, faces: [{points:[pt(0,0),pt(.5,0),pt(0,.5)]}], tiles: new Map([\n"
+            "  ['0,0', {marker:pt(0.1,0.1), markerFace:0, pieces:[{face:0, points:[pt(0,0),pt(.1,0),pt(0,.1)]}]}],\n"
+            "  ['1,0', {marker:pt(0.2,0.1), markerFace:0, pieces:[{face:0, points:[pt(.1,0),pt(.2,0),pt(.1,.1)]}]}],\n"
+            "  ['2,0', {marker:pt(0.3,0.1), markerFace:0, pieces:[{face:0, points:[pt(.2,0),pt(.3,0),pt(.2,.1)]}]}],\n"
+            "  ['3,0', {marker:pt(0.4,0.1), markerFace:0, pieces:[{face:0, points:[pt(.3,0),pt(.4,0),pt(.3,.1)]}]}],\n"
+            "]) };\n"
+            "TETRA_NET_CACHE.set(PLANET, fakeLayout); TETRA_NET.world = 1; TETRA_NET.seat = null; TETRA_NET.planet = PLANET; TETRA_NET.face = 0;\n"
+            "drawTetraNet();\n"
+            "console.log(JSON.stringify({callsAfterA, callsAfterB, zDistinct, fills, hitsLen: TETRA_NET.hits.length}));\n"
+        )
+        # cellA: 1 center + 3 corners = 4; cellB: 1 center + 1 uncached corner (id 3) = 2 -> total 6 (not 8)!
+        self.assertEqual((solid_out["callsAfterA"], solid_out["callsAfterB"]), (4, 6))
+        self.assertTrue(solid_out["zDistinct"])
+        # 1 face bg fill + 2 batched color-group fills (3 green + 1 blue) = 3 total fills (not 1 + 4 = 5)!
+        self.assertEqual(solid_out["fills"], 3)
+        self.assertEqual(solid_out["hitsLen"], 4)
+
+        # 3. Moments: memoized momentUnlocks, gameStatsView cleanup, early-exit & deduped gameStatsHover.
+        moments_out = run_stdin(
+            "let titleCalls = 0, qsCalls = 0, tipWrites = 0, disconnected = 0;\n"
+            "const titleCase = s => { titleCalls++; return s.replace(/_/g, ' '); };\n"
+            "const escapeAttr = s => String(s), compactStat = v => String(v), pcol = () => '#f00';\n"
+            "const isBattlefieldMapScript = () => false, SPEC = false, autoplaying = false, debuggerView = () => false;\n"
+            "const RULES = { techs: { pottery: { unlocks: [{id: 'granary'}] }, writing: { unlocks: [{id: 'campus'}] } } };\n"
+            "const tipEl = { hidden: true, style: {}, offsetWidth: 100, offsetHeight: 40,\n"
+            "  set innerHTML(v) { tipWrites++; } };\n"
+            "const cursorEl = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };\n"
+            "const sectionEl = { querySelector: () => tipEl, getBoundingClientRect: () => ({left:0, top:0, width:400, height:300}) };\n"
+            "const document = {\n"
+            "  addEventListener() {},\n"
+            "  getElementById: () => ({ addEventListener() {} }),\n"
+            "  querySelector: s => { qsCalls++; return s === '#winner .game-stats' ? sectionEl : null; },\n"
+            "  querySelectorAll: () => [cursorEl],\n"
+            "};\n"
+            "const localStorage = { getItem: () => null, setItem() {} };\n"
+            + moments_src + "\n"
+            "const u1 = momentUnlocks('techs', 'Pottery');\n"
+            "const tAfter1 = titleCalls;\n"
+            "const u2 = momentUnlocks('techs', 'Writing');\n"
+            "const tAfter2 = titleCalls;\n"
+            # Hover when charts are closed -> 0 querySelector calls!
+            "gameStatsHover({ target: { closest: () => null } });\n"
+            "const qsWhenClosed = qsCalls;\n"
+            # Hover when charts are open -> binary search + dedupes identical (row.id, index) writes!
+            "gameStatsView = { turns: [1, 10, 20, 30, 40], rows: [{ id: 0, civ: 'Rome', science: [1,2,3,4,5], production: [1,2,3,4,5], culture: [1,2,3,4,5], gold: [1,2,3,4,5], faith: [1,2,3,4,5], cities: [1,1,2,2,3] }] };\n"
+            "gameStatsFrame = { left: 0, right: 100 };\n"
+            "const chartEl = { closest: () => ({ dataset: { player: '0' } }), getBoundingClientRect: () => ({ left: 0, top: 0 }) };\n"
+            "gameStatsHover({ clientX: 50, clientY: 50, target: { closest: () => chartEl } });\n"
+            "gameStatsHover({ clientX: 51, clientY: 55, target: { closest: () => chartEl } });\n"
+            "const writesSameTurn = tipWrites;\n"
+            "gameStatsHover({ clientX: 98, clientY: 55, target: { closest: () => chartEl } });\n"
+            "const writesNextTurn = tipWrites;\n"
+            # gameStatsButton clears leaked view & disconnects observer!
+            "gameStatsObserver = { disconnect() { disconnected++; } };\n"
+            "gameStatsButton({ map: {} });\n"
+            "const clearedAfterButton = gameStatsView === null && gameStatsFrame === null && disconnected === 1;\n"
+            "console.log(JSON.stringify({u1, u2, tAfter1, tAfter2, qsWhenClosed, writesSameTurn, writesNextTurn, clearedAfterButton}));\n"
+        )
+        self.assertEqual(moments_out["u1"], "Unlocks granary")
+        self.assertEqual(moments_out["u2"], "Unlocks campus")
+        # 2 table entries indexed once + 1 unlock entry on u1 = 3; u2 only calls titleCase on its 1 unlock = 4 (no rescan)!
+        self.assertEqual((moments_out["tAfter1"], moments_out["tAfter2"]), (3, 4))
+        self.assertEqual(moments_out["qsWhenClosed"], 0)
+        self.assertEqual((moments_out["writesSameTurn"], moments_out["writesNextTurn"]), (1, 2))
+        self.assertTrue(moments_out["clearedAfterButton"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,7 @@ use super::*;
 /// The citizen plan: the jobs a city's citizens work. See
 /// `game/city/citizens.rs`.
 mod citizens;
+pub(crate) use citizens::CitizenRuleTables;
 /// Native competitions: opening, closing and scoring them. See
 /// `game/city/competitions.rs`.
 mod competitions;
@@ -31,12 +32,14 @@ mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
+pub(crate) use production::ProductionRuleTables;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
+pub(crate) use yield_sources::BuildingYieldTable;
 
 #[cfg(test)]
 thread_local! {
@@ -5021,6 +5024,46 @@ impl Game {
             self.query_memo.kept_plans_reused.get(),
             self.query_memo.kept_luxuries_reused.get(),
         )
+    }
+
+    /// Snapshot the kept-yield control flags and reuse counters so a rollback
+    /// to a `Game::clone()` (which resets `query_memo`) restores them without
+    /// deep-cloning the kept derivation maps up front.
+    pub(crate) fn kept_yield_flags(&self) -> (bool, bool, bool, u64, u64, u64, u64) {
+        let m = &self.query_memo;
+        (
+            m.keeps_rival_yields.get(),
+            m.keeps_own_yields.get(),
+            m.audits_rival_yields.get(),
+            m.rival_yields_reused.get(),
+            m.rival_yields_derived.get(),
+            m.kept_plans_reused.get(),
+            m.kept_luxuries_reused.get(),
+        )
+    }
+
+    /// Restore kept-yield control flags and reuse counters onto a rolled-back
+    /// `Game::clone()`.
+    pub(crate) fn restore_kept_yield_flags(
+        &mut self,
+        (keeps_rival, keeps_own, audits, reused, derived, plans, luxuries): (
+            bool,
+            bool,
+            bool,
+            u64,
+            u64,
+            u64,
+            u64,
+        ),
+    ) {
+        let m = &self.query_memo;
+        m.keeps_rival_yields.set(keeps_rival);
+        m.keeps_own_yields.set(keeps_own);
+        m.audits_rival_yields.set(audits);
+        m.rival_yields_reused.set(reused);
+        m.rival_yields_derived.set(derived);
+        m.kept_plans_reused.set(plans);
+        m.kept_luxuries_reused.set(luxuries);
     }
 
     /// Which kept map answers for this city right now, if either does.

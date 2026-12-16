@@ -91,7 +91,7 @@ function syncLiveClock(st, newWorld) {
     settleTurnGauge();
   }
   syncLiveClockRun();
-  saveLiveClock(st);
+  saveLiveClock(st, newWorld);
 }
 // The victory tracker's gold turn bar (`turnGauge` in app.js) glides to each
 // new turn, and so a new game began with the bar gliding down, from wherever
@@ -119,11 +119,17 @@ function settleTurnGauge() {
   void gauge.offsetHeight;
   gauge.classList.remove("turn-gauge-settling");
 }
-function saveLiveClock(st) {
+const LIVE_CLOCK_SAVE_MS = 2000;
+let liveClockSavedAt = -Infinity, liveClockSavedSeed = undefined, liveClockSavedRunning = null;
+function saveLiveClock(st, force = false) {
+  const now = Date.now(), seed = st.seed ?? null, running = liveClock.runningSince !== null;
+  if (!force && seed === liveClockSavedSeed && running === liveClockSavedRunning &&
+      now - liveClockSavedAt < LIVE_CLOCK_SAVE_MS) return;
+  liveClockSavedAt = now; liveClockSavedSeed = seed; liveClockSavedRunning = running;
   try {
     sessionStorage.setItem(LIVE_CLOCK_STORE, JSON.stringify({
-      seed: st.seed ?? null, turn: st.turn ?? 0, wall: Date.now(),
-      ms: liveClockMs(), running: liveClock.runningSince !== null,
+      seed, turn: st.turn ?? 0, wall: now,
+      ms: liveClockMs(), running,
     }));
   } catch (e) {}
 }
@@ -186,11 +192,23 @@ window.addEventListener("civvis-engine-ready", () => {
   syncLiveClockRun();
   paintLiveClock();
 });
+window.addEventListener("pagehide", () => {
+  if (typeof state !== "undefined" && state) saveLiveClock(state, true);
+});
 // The hundredths have no timer of their own (operator 2026-11-21: "not every
 // one will post... only when frames are already updating"). A frame the map
 // is painting anyway carries the clock's reading with it, so a busy world
 // shows the fraction running and a still one keeps the half-second tick
-// above. A stopped clock has nothing new to post.
+// above. A stopped clock has nothing new to post. On lean devices throttle
+// sub-second hundredth attribute writes to ~10 Hz (while snapping whole seconds)
+// to avoid 60 Hz style recalcs on #playerhud.
+let liveClockFramePaintedAt = -Infinity, liveClockFrameSecond = -1;
 function paintLiveClockWithFrame() {
-  if (liveClock.runningSince !== null) paintLiveClock();
+  if (liveClock.runningSince === null) return;
+  if (typeof leanEffects === "function" && leanEffects()) {
+    const ms = liveClockMs(), sec = Math.floor(ms / 1000);
+    if (liveClockValue?.isConnected && sec === liveClockFrameSecond && ms - liveClockFramePaintedAt < 100) return;
+    liveClockFramePaintedAt = ms; liveClockFrameSecond = sec;
+  }
+  paintLiveClock();
 }
