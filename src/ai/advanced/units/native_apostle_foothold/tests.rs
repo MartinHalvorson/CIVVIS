@@ -131,6 +131,67 @@ fn a_spare_apostle_can_reinforce_an_uncovered_rival() {
         None,
         "the local majority is not priced"
     );
+    let mut partial = g.clone();
+    Arc::make_mut(&mut partial.observed_public_empire_stats)
+        .get_mut(&2)
+        .unwrap()
+        .city_count = Some(12);
+    assert_eq!(
+        pick(&partial, uid),
+        Some(1),
+        "one known target is enough to start"
+    );
+    let mut direct = partial.clone();
+    // Leave one spendable charge on five nearby Apostles. The other
+    // units keep their last charge and cannot take part in this count.
+    for unit in direct.units.values_mut() {
+        unit.charges = if matches!(unit.pos, (12, 7) | (12, 9) | (13, 7) | (13, 8) | (11, 9)) {
+            2
+        } else {
+            1
+        };
+    }
+    let nearer = add(&mut direct, (27, 8));
+    let local = direct.city_at(LOCAL).unwrap();
+    let needed = FlipRows::observed(&direct, &direct.cities[&local], FAITH)
+        .unwrap()
+        .charges(direct.rules.units["apostle"].religious_spread, 0.25);
+    // Four other units contribute one each. Leave exactly two spare.
+    assert!(needed >= 3);
+    direct.units.get_mut(&close).unwrap().charges = (needed - 1) as _;
+    assert_eq!(
+        pick(&direct, nearer),
+        Some(1),
+        "the unsupported city is nearer"
+    );
+    direct.units.get_mut(&close).unwrap().charges -= 1;
+    assert_eq!(pick(&direct, nearer), None, "keep two spare charges");
+    let mut opening = partial.clone();
+    Arc::make_mut(&mut opening.observed_public_empire_stats)
+        .get_mut(&0)
+        .unwrap()
+        .religious_conversion = Some([1, 4]);
+    assert_eq!(
+        pick(&opening, uid),
+        Some(1),
+        "the spare can go while only home follows"
+    );
+    assert_eq!(
+        pick(&opening, close),
+        None,
+        "the leading group stays home on its first front"
+    );
+    Arc::make_mut(&mut opening.observed_public_empire_stats)
+        .get_mut(&0)
+        .unwrap()
+        .religious_conversion = Some([0, 4]);
+    assert_eq!(pick(&opening, uid), None, "first secure home");
+    add(&mut partial, (22, 7));
+    assert_eq!(
+        pick(&partial, uid),
+        None,
+        "another spreader is already there"
+    );
     let mut covered = g.clone();
     add(&mut covered, (22, 7));
     assert_eq!(pick(&covered, uid), None, "already covered");

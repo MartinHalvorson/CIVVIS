@@ -83,7 +83,9 @@ impl AdvancedAi {
             .observed_public_empire_stats
             .get(&pid)?
             .religious_conversion?;
-        if converted < 2 || converted >= living {
+        // Sweden still showed 1/6 on turn 155 with two simultaneous
+        // fronts. Allow the guarded surplus check while only home follows.
+        if converted == 0 || converted >= living {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -107,7 +109,7 @@ impl AdvancedAi {
             return None;
         }
 
-        if converted >= living.div_ceil(2) && trip >= 6 {
+        if converted >= living.div_ceil(2).max(2) && trip >= 6 {
             if let Some(index) = self.finish_nearby_conversion(g, uid, faith, trip, ranked.clone())
             {
                 return Some(index);
@@ -117,7 +119,7 @@ impl AdvancedAi {
         let city = &g.cities[&g.city_at(pos)?];
         think!(self.journal(), Faith, Decision,
             "Spreader {} reinforces the campaign at {}", uid, city.name;
-            "nearby spreaders already cover the observed majority twice over around {} and this rival needs more charges", away_city.name;
+            "nearby spreaders have enough charges for the observed majority around {} and this rival needs more charges", away_city.name;
             pos);
         Some(index + 1)
     }

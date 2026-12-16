@@ -6,6 +6,7 @@ use super::*;
 
 struct Campaign {
     cost: u32,
+    majority_priced: bool,
     sites: Vec<Pos>,
 }
 
@@ -60,12 +61,13 @@ impl Campaign {
             }
         }
         let owed = (count / 2 + 1).checked_sub(held)?;
-        if known > count || owed == 0 || prices.len() < owed {
+        if known > count || owed == 0 || prices.is_empty() {
             return None;
         }
         prices.sort_unstable();
         Some(Self {
-            cost: prices[..owed].iter().sum(),
+            cost: prices.iter().take(owed).sum(),
+            majority_priced: prices.len() >= owed,
             sites,
         })
     }
@@ -124,7 +126,10 @@ pub(super) fn reinforce(
     let source = Campaign::observed(g, actor.owner, first.owner, faith)?;
     // The nearby group can convert or fight this turn. Draw from
     // arriving reinforcements, preserving its local assignments.
-    if source.distance(g, actor.pos) < 5
+    // We must see enough cities to price the whole majority before
+    // releasing any of its support.
+    if !source.majority_priced
+        || source.distance(g, actor.pos) < 5
         || g.units.values().any(|unit| {
             unit.owner != actor.owner
                 && matches!(unit.kind.as_str(), "apostle" | "inquisitor")
@@ -135,23 +140,49 @@ pub(super) fn reinforce(
         return None;
     }
     let (near, charges) = source.support(g, uid, faith);
-    if near < 5 || charges < 2 * source.cost + 2 {
+    if near < 5 || charges < source.cost + 2 {
         return None;
     }
     let mut underserved = std::collections::BTreeSet::new();
+    let mut footholds = std::collections::BTreeSet::new();
     for rival in g.players.iter().filter(|p| p.id != first.owner) {
         let Some(other) = Campaign::observed(g, actor.owner, rival.id, faith) else {
             continue;
         };
-        if 2 * other.support(g, uid, faith).1 < other.cost {
-            underserved.extend(other.sites);
+        let (nearby, support) = other.support(g, uid, faith);
+        if other.majority_priced {
+            if 2 * support < other.cost {
+                underserved.extend(other.sites);
+            }
+        } else if nearby == 0 {
+            // Sweden could see one of twelve Maya cities on turn 150.
+            // A surplus spreader can start there while the others scout.
+            // Yield to any campaign with a known path to a majority.
+            footholds.extend(other.sites);
         }
     }
-    if underserved.is_empty() {
+    let trip = g.wdist(actor.pos, first.pos);
+    let detour = charges >= 2 * source.cost + 2;
+    let limit = if underserved.is_empty() {
+        if footholds.is_empty() {
+            return None;
+        }
+        underserved = footholds;
+        // A first visit that shortens this spreader's trip can leave
+        // the five closer units a full majority and two spare charges.
+        // In Sweden's turn 165, seven remained with 14 against a cost
+        // of 12. The first uncovered city was 26 tiles away versus 29.
+        if detour {
+            (trip + 12).min(20).max(trip - 1)
+        } else {
+            trip - 1
+        }
+    } else if detour {
+        (trip + 12).min(20)
+    } else {
         return None;
-    }
+    };
     let _memo = g.query_memo();
-    let limit = (g.wdist(actor.pos, first.pos) + 12).min(20);
     rest.enumerate().find_map(|(index, pos)| {
         let distance = g.wdist(actor.pos, pos);
         if !underserved.contains(&pos) || distance > limit || distance <= 1 {
