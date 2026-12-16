@@ -13743,15 +13743,10 @@ function drawCityNameplate(c, x, y, S) {
     cx.textAlign = "center";
   }
   if (governor) {
-    const waiting = governor.status === "established"
-      ? "" : ` · ${governor.turns_remaining}T`;
-    const posting = `⚑ ${governor.name.toUpperCase()}${waiting}`;
-    cx.font = `800 ${minorPlate ? 9 : 10}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
-    cx.strokeStyle = "#10151d"; cx.lineWidth = 2.8;
-    cx.strokeText(posting, x, by - 5);
-    cx.fillStyle = governor.status === "disabled" ? "#f08b82"
-      : governor.status === "establishing" ? "#8ed9ec" : "#f5d27a";
-    cx.fillText(posting, x, by - 5);
+    const posting = `⚑ ${governor.name.toUpperCase()}${governor.status === "established" ? "" : ` · ${governor.turns_remaining}T`}`;
+    const govInk = governor.status === "disabled" ? "#f08b82" : governor.status === "establishing" ? "#8ed9ec" : "#f5d27a";
+    if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, posting, x, by - 5, 800, minorPlate ? 9 : 10, govInk, "#10151d", 2.8, "middle");
+    else { cx.font = `800 ${minorPlate ? 9 : 10}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.strokeStyle = "#10151d"; cx.lineWidth = 2.8; cx.strokeText(posting, x, by - 5); cx.fillStyle = govInk; cx.fillText(posting, x, by - 5); }
   }
   let statusY = by + bannerHeight + 1;
   if (c.hp < 200) {
@@ -13788,9 +13783,9 @@ function drawCityNameplate(c, x, y, S) {
   // a watched world's banners stay the uncluttered public ones.
   const counted = !SPEC && c.owner === 0 && Boolean(c.yields);
   const bannerTurns = (turns, tx, ty, ink) => {
+    if (typeof drawCityStrokedText === "function") return drawCityStrokedText(cx, turns, tx, ty, 800, 10, ink, "#10151d", 2.8, "middle");
     cx.font = "800 10px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-    cx.strokeStyle = "#10151d"; cx.lineWidth = 2.8;
-    cx.strokeText(turns, tx, ty);
+    cx.strokeStyle = "#10151d"; cx.lineWidth = 2.8; cx.strokeText(turns, tx, ty);
     cx.fillStyle = ink; cx.fillText(turns, tx, ty);
   };
   if (counted && c.growth_need) {
@@ -14149,13 +14144,15 @@ const STRATEGIC_UNIT_ZOOM_OUT = 0.25;
 const STRATEGIC_UNIT_ZOOM_IN = 3.2;
 const STRATEGIC_UNIT_FILL_OUT = 0.90;
 const STRATEGIC_UNIT_FILL_IN = 0.50;
+const STRATEGIC_UNIT_LOG_LO = Math.log(STRATEGIC_UNIT_ZOOM_OUT);
+const STRATEGIC_UNIT_LOG_SPAN = Math.log(STRATEGIC_UNIT_ZOOM_IN) - STRATEGIC_UNIT_LOG_LO;
+let strategicUnitFillScale = NaN, strategicUnitFillValue = STRATEGIC_UNIT_FILL_OUT;
 function strategicUnitFill(scale = cam.scale) {
-  const lo = Math.log(STRATEGIC_UNIT_ZOOM_OUT);
-  const hi = Math.log(STRATEGIC_UNIT_ZOOM_IN);
+  if (scale === strategicUnitFillScale) return strategicUnitFillValue;
   const at = Math.max(0, Math.min(1,
-    (Math.log(Math.max(STRATEGIC_UNIT_ZOOM_OUT, scale)) - lo) / (hi - lo)));
-  return STRATEGIC_UNIT_FILL_OUT +
-    (STRATEGIC_UNIT_FILL_IN - STRATEGIC_UNIT_FILL_OUT) * at;
+    (Math.log(Math.max(STRATEGIC_UNIT_ZOOM_OUT, scale)) - STRATEGIC_UNIT_LOG_LO) / STRATEGIC_UNIT_LOG_SPAN));
+  strategicUnitFillScale = scale;
+  return strategicUnitFillValue = STRATEGIC_UNIT_FILL_OUT + (STRATEGIC_UNIT_FILL_IN - STRATEGIC_UNIT_FILL_OUT) * at;
 }
 // The outer edge of a singleton command token is the useful radius of a hex.
 // Stack sizes and offsets are expressed from this same reference radius, which
@@ -17537,6 +17534,7 @@ function planetHitCells() {
 }
 function planetCellInradius(cell) {
   if (cell.inradius !== undefined) return cell.inradius;
+  if (!cell.points && typeof cell._calc === "function") return cell.inradius = cell._calc();
   const {points, center} = cell;
   let inradius = Infinity;
   for (let index = 0; index < points.length; index++) {
@@ -17940,7 +17938,7 @@ function planetInkTiles() {
 // `project` answers for a tile the frame did not ask for, which the ink-only
 // frame needs: an army can stand on ground nothing else there has reason to draw.
 let planetFrameCellStamp = 0;
-function planetFrameCellIndex(cells, project = null, projectCenter = null) {
+function planetFrameCellIndex(cells, project = null, projectCenter = null, projectInradius = null) {
   const stamp = ++planetFrameCellStamp;
   for (const entry of cells) { entry.cell.frameStamp = stamp; entry.cell.frameEntry = entry; }
   return {
@@ -17964,11 +17962,15 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null) {
       const cell = PLANET?.cells.get(tileKey);
       if (!cell) return undefined;
       if (cell.frameStamp === stamp) return cell.frameEntry ?? undefined;
-      if (!projectCenter || !TMAP.has(tileKey)) return undefined;
+      const tile = projectCenter ? TMAP.get(tileKey) : null;
+      if (!tile) return undefined;
       const center = this.centerOf(cell);
       if (!center) return undefined;
-      const entry = cell.centerEntry || (cell.centerEntry = {center:null});
-      entry.center = center;
+      const entry = cell.centerEntry || (cell.centerEntry = {cell, tile:null, center:null, inradius:undefined, _stamp:0, _calc:null});
+      if (entry._stamp !== stamp) {
+        entry._stamp = stamp; entry.tile = tile; entry.center = center; entry.inradius = undefined;
+        entry._calc = projectInradius ? () => projectInradius(cell, center) : null;
+      }
       return entry;
     },
   };
@@ -21368,25 +21370,24 @@ function drawSkySatellites(crew, camera, radius, centerX, centerY, alpha, now) {
   // ring laid straight over the tiles reads as a scratch on the lens rather
   // than as an orbit. The Earth disk is an explicit even-odd hole, so the
   // satellite itself can still pass over the daylight side below.
-  cx.save();
-  cx.beginPath();
-  cx.rect(0, 0, MAPW, MAPH);
-  cx.arc(centerX, centerY, radius, 0, 7);
-  cx.clip("evenodd");
-  cx.lineWidth = .8;
-  for (const {player, basis, deployed} of flight) {
-    if (!deployed) continue;
-    cx.globalAlpha = shown * .3 * deployed;
-    cx.strokeStyle = pcol(player.id);
+  const rimOff = !camera.chart && !camera.solid &&
+    Math.hypot(Math.max(centerX, MAPW - centerX), Math.max(centerY, MAPH - centerY)) < radius - 1;
+  if (!rimOff) {
+    cx.save();
     cx.beginPath();
-    for (let step = 0; step <= 72; step++) {
-      const point = planetProject(skySatelliteSite(basis, step / 72 * 6.283), view,
-                                  radius, centerX, centerY);
-      step ? cx.lineTo(point.x, point.y) : cx.moveTo(point.x, point.y);
+    cx.rect(0, 0, MAPW, MAPH);
+    cx.arc(centerX, centerY, radius, 0, 7);
+    cx.clip("evenodd");
+    cx.lineWidth = .8;
+    for (const {player, basis, deployed} of flight) {
+      if (!deployed) continue;
+      cx.globalAlpha = shown * .3 * deployed;
+      cx.strokeStyle = pcol(player.id);
+      if (typeof drawSkySatelliteOrbitPath === "function") drawSkySatelliteOrbitPath(cx, basis, view, radius, centerX, centerY);
+      else { cx.beginPath(); for (let step = 0; step <= 72; step++) { const point = planetProject(skySatelliteSite(basis, step / 72 * 6.283), view, radius, centerX, centerY); step ? cx.lineTo(point.x, point.y) : cx.moveTo(point.x, point.y); } cx.stroke(); }
     }
-    cx.stroke();
+    cx.restore();
   }
-  cx.restore();
   // Then the craft, which is not clipped — half its orbit is in front of the
   // world and it should pass over the daylight side rather than under it.
   cx.save();
@@ -23522,8 +23523,8 @@ function drawPlanetNaturalWonders(cells, visible, spectator) {
 function drawPlanetTileYieldOverlay(cells, visible, spectator) {
   const cityTiles = SHOW_YIELDS ? null : cityYieldTiles();
   if (!SHOW_YIELDS && !cityTiles) return;
-  const worked = new Set(state.cities.flatMap(city =>
-    city.citizens ? city.citizens.worked_tiles.map(key) : []));
+  const worked = typeof planetWorkedTileSet === "function" ? planetWorkedTileSet(state.cities)
+    : new Set(state.cities.flatMap(city => city.citizens ? city.citizens.worked_tiles.map(key) : []));
   for (const entry of cells) {
     const {tile} = entry;
     if (tile.district || tile.wonder) continue;
@@ -25184,14 +25185,15 @@ function planetUnitWalk(unit, cellByKey, onSheet, now) {
   if (!move || !move.positions) return null;
   const sample = sampleUnitMove(move, now);
   if (sample.e >= 1) return null;
-  const from = cellByKey.get(key(move.positions[sample.leg]));
-  const to = cellByKey.get(key(move.positions[sample.leg + 1]));
+  const at = k => cellByKey.center ? cellByKey.center(k) : cellByKey.get(k);
+  const from = at(key(move.positions[sample.leg]));
+  const to = at(key(move.positions[sample.leg + 1]));
   const horizon = onSheet ?? .025;
   if (!from || !to || from.center.z < horizon || to.center.z < horizon) return null;
   let x = from.center.x, y = from.center.y;
   if (!sample.leg && move.fromCells) {
     for (const [id, weight] of move.fromCells) {
-      const center = cellByKey.get(id)?.center;
+      const center = at(id)?.center;
       if (!center || center.z < horizon) continue;
       x += (center.x - from.center.x) * weight;
       y += (center.y - from.center.y) * weight;
@@ -25206,7 +25208,8 @@ function planetUnitWalk(unit, cellByKey, onSheet, now) {
 function planetStrikeLunge(unit, cellByKey, onSheet, now) {
   const strike = anim.strike;
   if (!strike || strike.id !== unit.id) return null;
-  const from = cellByKey.get(key(strike.from)), to = cellByKey.get(key(strike.to));
+  const at = k => cellByKey.center ? cellByKey.center(k) : cellByKey.get(k);
+  const from = at(key(strike.from)), to = at(key(strike.to));
   if (!from || !to) return null;
   const out = Math.sin(Math.min(1, (now - strike.t0) / 220) * Math.PI) * 0.42;
   return {x: (to.center.x - from.center.x) * out, y: (to.center.y - from.center.y) * out};
@@ -25234,7 +25237,7 @@ function drawPlanetClaims(cellByKey, onSheet, now) {
 function drawPlanetCombatEffects(cellByKey, onSheet, now) {
   if (!planetEffectsShown()) return;
   const at = pos => {
-    const cell = cellByKey.get(key(pos));
+    const k = key(pos), cell = cellByKey.center ? cellByKey.center(k) : cellByKey.get(k);
     return cell && cell.center.z >= (onSheet ?? .02) ? cell.center : null;
   };
   for (const death of anim.deaths) {
@@ -25445,7 +25448,6 @@ function drawPlanetMap() {
   const cells = !earthInFrame ? []
     : gpuInk && !planetGpuMapOverlayWalksCells()
       ? planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visible, spectator)
-    : gpuInk ? planetCells(camera, scale, centerX, centerY)
     : gpuMap ? planetGpuMapNearCells(PLANET_GPU.map, camera, scale, centerX, centerY)
     : planetCells(camera, scale, centerX, centerY, undefined,
                   inkOnly ? planetInkTiles() : state.map.tiles,
@@ -25535,7 +25537,9 @@ function drawPlanetMap() {
   const cellByKey = radius >= SKY_MARKERS
     ? planetFrameCellIndex(cells,
         inkOnly || gpuMap ? tile => planetCellGeometry(tile, camera, scale, centerX, centerY, cellBehind) : null,
-        inkOnly || gpuMap ? cell => planetCellCenter(cell, camera, scale, centerX, centerY, cellBehind) : null)
+        inkOnly || gpuMap ? cell => planetCellCenter(cell, camera, scale, centerX, centerY, cellBehind) : null,
+        (inkOnly || gpuMap) && !camera.solid && typeof planetCellInradiusFromCache === "function"
+          ? (cell, center) => planetCellInradiusFromCache(cell, center, camera, scale, centerX, centerY, radius) : null)
     : new Map();
   const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
   const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
@@ -25548,7 +25552,7 @@ function drawPlanetMap() {
     if (!hit || hit.center.z < (onSheet ?? .02)) continue;
     if (cullScreen && (hit.center.x < -200 || hit.center.x > MAPW + 200 ||
         hit.center.y < -120 || hit.center.y > MAPH + 120)) continue;
-    const cell = needsPlate && !hit.points ? cellByKey.get(tileKey) : hit;
+    const cell = needsPlate && !hit.points && !hit._calc ? cellByKey.get(tileKey) : hit;
     if (!cell) continue;
     if (cityState) {
       cx.save();
@@ -25577,25 +25581,17 @@ function drawPlanetMap() {
     if (scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE)) {
       drawCityNameplate(city, cell.center.x, cell.center.y, planetCellInradius(cell));
     } else if (scale > (cityState ? PLANET_CITY_STATE_NAME_SCALE : PLANET_MAJOR_CITY_LABEL_SCALE)) {
-      cx.font = `${cityState ? 650 : 800} ${cityState
-        ? Math.max(9, Math.min(11, 8 * scale))
-        : Math.max(11, Math.min(15, 10.5 * scale))}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
-      cx.textAlign = "center";
-      cx.fillStyle = cityNameInk(city.owner, cityState ? "#d8ddd9" : "#fff4d4");
-      cx.strokeStyle = "#07100f"; cx.lineWidth = cityState ? 2.4 : 3.5;
-      cx.strokeText(city.name, cell.center.x, cell.center.y - r - 5);
-      cx.fillText(city.name, cell.center.x, cell.center.y - r - 5);
+      const labelSize = cityState ? Math.max(9, Math.min(11, 8 * scale)) : Math.max(11, Math.min(15, 10.5 * scale));
+      const labelInk = cityNameInk(city.owner, cityState ? "#d8ddd9" : "#fff4d4");
+      if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, city.name, cell.center.x, cell.center.y - r - 5, cityState ? 650 : 800, labelSize, labelInk, "#07100f", cityState ? 2.4 : 3.5, "alphabetic");
+      else { cx.font = `${cityState ? 650 : 800} ${labelSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.textAlign = "center"; cx.fillStyle = labelInk; cx.strokeStyle = "#07100f"; cx.lineWidth = cityState ? 2.4 : 3.5; cx.strokeText(city.name, cell.center.x, cell.center.y - r - 5); cx.fillText(city.name, cell.center.x, cell.center.y - r - 5); }
       const governor = cityGovernor(city);
       if (governor) {
-        const waiting = governor.status === "established"
-          ? "" : ` · ${governor.turns_remaining}T`;
-        const posting = `⚑ ${governor.name}${waiting}`;
-        cx.font = `750 ${Math.max(9, Math.min(12, 9 * scale))}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
-        cx.strokeStyle = "#07100f"; cx.lineWidth = 3;
-        cx.strokeText(posting, cell.center.x, cell.center.y + r + 10);
-        cx.fillStyle = governor.status === "disabled" ? "#f08b82"
-          : governor.status === "establishing" ? "#8ed9ec" : "#f5d27a";
-        cx.fillText(posting, cell.center.x, cell.center.y + r + 10);
+        const posting = `⚑ ${governor.name}${governor.status === "established" ? "" : ` · ${governor.turns_remaining}T`}`;
+        const govSize = Math.max(9, Math.min(12, 9 * scale));
+        const govInk = governor.status === "disabled" ? "#f08b82" : governor.status === "establishing" ? "#8ed9ec" : "#f5d27a";
+        if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, posting, cell.center.x, cell.center.y + r + 10, 750, govSize, govInk, "#07100f", 3, "alphabetic");
+        else { cx.font = `750 ${govSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.strokeStyle = "#07100f"; cx.lineWidth = 3; cx.strokeText(posting, cell.center.x, cell.center.y + r + 10); cx.fillStyle = govInk; cx.fillText(posting, cell.center.x, cell.center.y + r + 10); }
       }
     }
     if (cityState) cx.restore();
@@ -25617,7 +25613,7 @@ function drawPlanetMap() {
     const walking = showEffects ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
     const wx = walking?.x ?? hit.center.x, wy = walking?.y ?? hit.center.y;
     if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;
-    const cell = hit.points ? hit : cellByKey.get(tileKey);
+    const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(tileKey);
     if (!cell) continue;
     const outline = sel?.id === unit.id ? 2.3 : 1.2;
     const inradius = planetCellInradius(cell);
@@ -25634,22 +25630,24 @@ function drawPlanetMap() {
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
-    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || commandTokenClip || isNaturalWonder(cell.tile.feature));
+    const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
+    const doClip = Boolean(commandTokenClip && clipCell?.points);
+    const pauseOverlay = gpuOverlay && (unitAlpha !== 1 || doClip || isNaturalWonder(cell.tile.feature));
     if (pauseOverlay) planetGpuOverlayPause(true);
-    if (unitAlpha !== 1 || commandTokenClip) {
+    if (unitAlpha !== 1 || doClip) {
       cx.save();
       if (unitAlpha !== 1) cx.globalAlpha = unitAlpha;
-      if (commandTokenClip) { planetPath(cx, cell.points); cx.clip(); }
+      if (doClip) { planetPath(cx, clipCell.points); cx.clip(); }
     }
     const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
-    if (unitAlpha !== 1 || commandTokenClip) cx.restore();
+    if (unitAlpha !== 1 || doClip) cx.restore();
     if (pauseOverlay) planetGpuOverlayPause(false);
   }
   drawPlanetCombatEffects(cellByKey, onSheet, now);
   for (const tack of empireLens ? [] : tacks) {
-    const cell = cellByKey.get(key(tack));
+    const tk = key(tack), cell = cellByKey.center ? cellByKey.center(tk) : cellByKey.get(tk);
     if (!cell) continue;
     cx.fillStyle = "#ffd86b"; cx.font = "bold 13px serif"; cx.fillText("◆", cell.center.x, cell.center.y);
   }
