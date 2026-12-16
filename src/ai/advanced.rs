@@ -2061,7 +2061,7 @@ struct SettlementGround {
     rules: Arc<crate::rules::Rules>,
     tiles: crate::world::TileGrid,
     observed_water: Arc<BTreeMap<Pos, bool>>,
-    explored: Option<crate::explored_set::ExploredSet>,
+    explored: Option<crate::explored_set::ExploredSnapshot>,
 }
 
 /// Flat tile-slot-indexed map of finite settlement scores with an off-grid
@@ -2234,6 +2234,84 @@ impl TileScoreMap {
         if !self.unslotted.is_empty() && self.unslotted.remove(&pos).is_some() {
             self.len -= 1;
         }
+    }
+
+    /// Clear every entry within `radius` hexes of `center`. On dense flat maps
+    /// with no off-grid entries, indexes `by_slot` directly via `slot_slice`
+    /// without repeated `matches_grid` or `index_of` calls.
+    pub(super) fn remove_disk(&mut self, map: &crate::world::WorldMap, center: Pos, radius: i32) {
+        if self.len == 0 || radius < 0 {
+            return;
+        }
+        let tiles = &map.tiles;
+        if self.matches_grid(tiles)
+            && self.unslotted.is_empty()
+            && map.sphere().is_none()
+            && tiles.is_complete_dense()
+            && matches!(
+                map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            )
+            && map.width > 0
+            && map.height > 0
+        {
+            let width = map.width;
+            let height = map.height;
+            let wraps = map.topology == crate::world::Topology::Cylinder;
+            let slot = tiles.slot_slice();
+            if slot.len() == (width * height) as usize {
+                let dr_lo = (-radius).max(-center.1);
+                let dr_hi = radius.min(height - 1 - center.1);
+                for dr in dr_lo..=dr_hi {
+                    let r = center.1 + dr;
+                    let row_base = (r * width) as usize;
+                    let dq_lo = (-radius).max(-dr - radius);
+                    let dq_hi = radius.min(-dr + radius);
+                    let col_base = center.0 + (r >> 1);
+                    if col_base + dq_lo >= 0 && col_base + dq_hi < width {
+                        for dq in dq_lo..=dq_hi {
+                            let idx = slot[row_base + (col_base + dq) as usize] as usize;
+                            if !self.by_slot[idx].is_nan() {
+                                self.by_slot[idx] = f64::NAN;
+                                self.len -= 1;
+                                if self.len == 0 {
+                                    return;
+                                }
+                            }
+                        }
+                    } else if wraps {
+                        for dq in dq_lo..=dq_hi {
+                            let col = (col_base + dq).rem_euclid(width);
+                            let idx = slot[row_base + col as usize] as usize;
+                            if !self.by_slot[idx].is_nan() {
+                                self.by_slot[idx] = f64::NAN;
+                                self.len -= 1;
+                                if self.len == 0 {
+                                    return;
+                                }
+                            }
+                        }
+                    } else {
+                        let clamped_lo = dq_lo.max(-col_base);
+                        let clamped_hi = dq_hi.min(width - 1 - col_base);
+                        for dq in clamped_lo..=clamped_hi {
+                            let idx = slot[row_base + (col_base + dq) as usize] as usize;
+                            if !self.by_slot[idx].is_nan() {
+                                self.by_slot[idx] = f64::NAN;
+                                self.len -= 1;
+                                if self.len == 0 {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        map.for_each_disk(center, radius, |pos| {
+            self.remove(tiles, pos);
+        });
     }
 
     pub(super) fn iter_entries(&self, tiles: &crate::world::TileGrid) -> Vec<(Pos, f64)> {
