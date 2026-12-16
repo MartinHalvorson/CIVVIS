@@ -39,7 +39,9 @@
 //!   and closes on it. Strikes on our cities come as the live host's
 //!   assaults: one draw a chair-turn at [`LIVE_ASSAULT`] by the units in
 //!   reach, then the units in reach strike at [`LIVE_ASSAULT_STRIKE`]; the
-//!   marginal rates are [`LIVE_CITY_STRIKE`].
+//!   marginal rates are [`LIVE_CITY_STRIKE`]. A chair that struck a city
+//!   last turn and still reaches it assaults again at least at
+//!   [`LIVE_SIEGE_HOLDS`].
 //!   A melee blow on a city at no hit points takes it. The 11-12 fit had no
 //!   city model, and the chairs' own AI took almost nothing: the Deity proxy
 //!   lost 0.27 cities a game, against 1.54 in the live 6-player Deity
@@ -100,6 +102,14 @@ pub const LIVE_ASSAULT: [f64; 6] = [0.0585, 0.1865, 0.2807, 0.3662, 0.5021, 0.56
 /// whose draws strike nothing still strikes with its first unit, as the
 /// census counts a turn with a strike.
 pub const LIVE_ASSAULT_STRIKE: [[f64; 2]; 2] = [[0.2213, 0.4206], [0.2436, 0.6209]];
+/// ⭐ THE SIEGE HOLDS: a live major that struck a city of ours and did not
+/// take it struck the same city again the next turn 551 times in 1,030
+/// (every combat event against our city centres and encampments in the 178
+/// games, not only the rows above). A live capture took a median 5 strikes
+/// from 3 units over 3 of its last 5 turns; strikes days apart let the city
+/// heal 20 hit points a turn. A chair that struck a city last turn, with a
+/// unit still in reach of it, assaults at least this often.
+pub const LIVE_SIEGE_HOLDS: f64 = 0.5350;
 /// A siege gun's bombard strength against a land unit (`Game::ranged_pair_bases`).
 const SIEGE_VS_UNITS: f64 = 17.0;
 
@@ -194,6 +204,10 @@ pub struct GateCounts {
     /// and those drawn as an assault at [`LIVE_ASSAULT`].
     pub assault_chances: u32,
     pub assaults: u32,
+    /// Player-turns with last turn's struck city still in reach, and those
+    /// drawn as an assault ([`LIVE_SIEGE_HOLDS`]).
+    pub siege_chances: u32,
+    pub sieges_held: u32,
     /// Orders the gate refused, and units whose moves it spent at [`VALVE`].
     pub refusals: u32,
     pub valves: u32,
@@ -237,6 +251,8 @@ impl TacticsCensus {
         a.cities_taken += b.cities_taken;
         a.assault_chances += b.assault_chances;
         a.assaults += b.assaults;
+        a.siege_chances += b.siege_chances;
+        a.sieges_held += b.sieges_held;
         a.held += b.held;
         a.closed += b.closed;
         a.stepped_away += b.stepped_away;
@@ -284,6 +300,10 @@ impl TacticsCensus {
             out.insert(
                 "gate: assault turns".to_string(),
                 [g.assaults as f64, g.assault_chances as f64],
+            );
+            out.insert(
+                "gate: sieges held".to_string(),
+                [g.sieges_held as f64, g.siege_chances as f64],
             );
             for (still, name) in [(0, "must move first"), (1, "in reach without moving")] {
                 let [rows, exact] = self.reach.strike[still];
@@ -639,7 +659,8 @@ fn strike_from(g: &mut Game, pid: usize, uid: u32, stand: Pos, at: Pos, shoots: 
 }
 
 /// ⭐ Which governed units strike a city of ours this turn: one draw a
-/// chair-turn for an assault, at [`LIVE_ASSAULT`] by the units in reach, and
+/// chair-turn for an assault, at [`LIVE_ASSAULT`] by the units in reach (at
+/// least [`LIVE_SIEGE_HOLDS`] when last turn's struck city is in reach), and
 /// in an assault one draw a unit at [`LIVE_ASSAULT_STRIKE`]; an assault whose
 /// draws strike nothing strikes with its first unit (shooters first). Read
 /// before any unit moves, as the census reads a turn's reach.
@@ -650,30 +671,39 @@ fn assault(
     ours: &[u32],
     victim_plots: &[Pos],
     foes: &[usize],
+    share: ReachShare,
     counts: &mut GateCounts,
 ) -> BTreeSet<u32> {
-    let in_reach: Vec<(u32, bool, bool)> = ours
+    let in_reach: Vec<(u32, bool, bool, Pos)> = ours
         .iter()
         .filter_map(|&uid| {
             let unit = g.units.get(&uid)?;
             if gap(g, unit.pos, victim_plots) > MAX_GAP {
                 return None;
             }
-            let (_, _, still) = city_in_reach(g, uid, foes)?;
-            Some((uid, shooter(g, unit), still))
+            let (_, city, still) = city_in_reach(g, uid, foes)?;
+            Some((uid, shooter(g, unit), still, city))
         })
         .collect();
     let mut strikers = BTreeSet::new();
-    let Some(&(first, _, _)) = in_reach.first() else {
+    let Some(&(first, _, _, _)) = in_reach.first() else {
         return strikers;
     };
     counts.assault_chances += 1;
-    let odds = LIVE_ASSAULT[in_reach.len().min(LIVE_ASSAULT.len()) - 1];
+    let mut odds = LIVE_ASSAULT[in_reach.len().min(LIVE_ASSAULT.len()) - 1];
+    let holds = share.siege.is_some_and(|(turn, city)| {
+        turn + 1 == g.turn && in_reach.iter().any(|&(_, _, _, c)| c == city)
+    });
+    if holds {
+        counts.siege_chances += 1;
+        odds = odds.max(LIVE_SIEGE_HOLDS);
+    }
     if draw(host.seed, g.turn, pid as u32, 6) >= odds {
         return strikers;
     }
     counts.assaults += 1;
-    for &(uid, shoots, still) in &in_reach {
+    counts.sieges_held += u32::from(holds);
+    for &(uid, shoots, still, _) in &in_reach {
         if draw(host.seed, g.turn, uid, 5)
             < LIVE_ASSAULT_STRIKE[usize::from(shoots)][usize::from(still)]
         {
@@ -777,6 +807,9 @@ pub struct ReachShare {
     /// advance table's column: declined, then nothing in reach at a gap of 3
     /// or less, 4 to 5, 6 or more.
     pub close: [[u32; 2]; 4],
+    /// The turn this chair last struck a city of ours without taking it,
+    /// and the city: the siege holds next turn ([`LIVE_SIEGE_HOLDS`]).
+    pub siege: Option<(u32, Pos)>,
 }
 
 /// The advance table's column for a situation (`host_enemy::ADVANCE`).
@@ -969,7 +1002,7 @@ fn govern(
         .filter(|uid| land_fighter(g, &g.units[uid]))
         .collect();
     ours.sort_by_key_shared(|uid| (!shooter(g, &g.units[uid]), *uid));
-    let strikers = assault(g, pid, host, &ours, &victim_plots, &foes, counts);
+    let strikers = assault(g, pid, host, &ours, &victim_plots, &foes, *share, counts);
     for uid in ours {
         let Some(unit) = g.units.get(&uid).cloned() else {
             continue;
@@ -993,6 +1026,9 @@ fn govern(
                         .is_some_and(|c| c.owner == pid)
                     {
                         counts.cities_taken += 1;
+                        share.siege = None;
+                    } else {
+                        share.siege = Some((turn, city));
                     }
                 } else {
                     counts.city_strikes_failed += 1;

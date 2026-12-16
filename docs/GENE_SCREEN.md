@@ -1361,9 +1361,13 @@ gene_screen --players 4 --width 60 --height 38 --city-states 6 --map pangaea \
   move; ranged and siege 62% and 24%), at least one. Live, 41% of the units
   in reach struck in a turn with a strike; independent draws at the
   marginal rates (`LIVE_CITY_STRIKE`: 19%, 7%, 31%, 6%) spread the blows
-  and let the walls mend. A melee blow on a city at no hit points takes it.
-  The rows' `chair_tactics` gain `gate: assault turns`, `gate: city strikes
-  drawn`, `… landed`, `… failed` and `gate: cities taken`. Before it, the
+  and let the walls mend. The siege holds: a chair that struck a city last
+  turn and still reaches it assaults at least at `LIVE_SIEGE_HOLDS` (53.5%:
+  a live major struck the same city again the next turn 551 times in 1,030;
+  a live capture took a median 5 strikes from 3 units over 3 of its last 5
+  turns). A melee blow on a city at no hit points takes it. The rows'
+  `chair_tactics` gain `gate: assault turns`, `gate: sieges held`, `gate:
+  city strikes drawn`, `… landed`, `… failed` and `gate: cities taken`. Before it, the
   Deity proxy lost 0.27 cities a game against the live ladder's 1.54.
 - **Not made host-like:** production and army size, war timing
   (`--rival-war-pace` is the knob for that), other strikes on cities and

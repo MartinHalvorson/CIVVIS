@@ -236,6 +236,9 @@ Off, the stock enemy plays exactly as before.
   major's turns with `n` units in reach that struck one at all (5.9% for one
   unit to 56.9% for six or more), and `LIVE_ASSAULT_STRIKE` the rates within
   such a turn (melee 22.1% and 42.1%, ranged and siege 24.4% and 62.1%).
+  `LIVE_SIEGE_HOLDS` is read on every combat event against our city centres
+  and encampments, not the rows: a major that struck one and did not take
+  it struck it again the next turn 53.5% of the time (551 of 1,030).
 - The fit is Deity and these two days' lanes (Gran Colombia domination,
   culture and religion seats); 47% of in-reach rows are barbarian.
 - Whether the solver plays better live with it. The bench below is against
@@ -343,8 +346,9 @@ nor move it that turn; the harness plays the host's turn for it:
 - **The siege (2026-12-16):** a measured seat's cities count as its plots;
   a chair-turn with governed units in reach of one is an assault at
   `LIVE_ASSAULT`, in which the units in reach strike it at
-  `LIVE_ASSAULT_STRIKE` (at least one); a melee blow on a city at no hit
-  points takes it.
+  `LIVE_ASSAULT_STRIKE` (at least one), and at least at `LIVE_SIEGE_HOLDS`
+  when the chair struck a city in reach last turn; a melee blow on a city at
+  no hit points takes it.
 - **Not made host-like:** what the chairs build and how many soldiers they
   field, when they declare war, their units more than 8 tiles from the
   measured seat, their other strikes on cities and districts (allowed, from
