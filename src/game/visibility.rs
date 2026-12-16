@@ -369,9 +369,9 @@ struct CachedHeightField {
 }
 
 const UNIT_VISION_BUCKET_COUNT: usize = 16;
-const UNIT_VISION_BUCKET_WAYS: usize = 4;
-const UNIT_VISION_WHOLE_WAYS: usize = 4;
-const VIS_TLS_CACHE_SLOTS: usize = 4;
+const UNIT_VISION_BUCKET_WAYS: usize = 8;
+const UNIT_VISION_WHOLE_WAYS: usize = 8;
+const VIS_TLS_CACHE_SLOTS: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct UnitVisionSig {
@@ -427,9 +427,9 @@ thread_local! {
     static NEWLY_EXPLORED_POS_SCRATCH: std::cell::RefCell<Vec<Pos>> = const { std::cell::RefCell::new(Vec::new()) };
     static IN_SIGHT_SCRATCH: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
     static HEIGHT_FIELD_SCRATCH: std::cell::RefCell<[Option<CachedHeightField>; VIS_TLS_CACHE_SLOTS]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
+        const { std::cell::RefCell::new([const { None }; VIS_TLS_CACHE_SLOTS]) };
     static UNIT_VISION_BUCKETS: std::cell::RefCell<[Option<UnitVisionBucketCache>; VIS_TLS_CACHE_SLOTS]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
+        const { std::cell::RefCell::new([const { None }; VIS_TLS_CACHE_SLOTS]) };
     static UNIT_VISION_WHOLE_SCRATCH: std::cell::RefCell<Vec<UnitVisionSig>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static UNIT_VISION_BUCKET_SCRATCH: std::cell::RefCell<[Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT]> =
@@ -2378,8 +2378,33 @@ impl Game {
                                     slot.sigs.clear();
                                     slot.sigs.extend_from_slice(&bucket_sigs[b]);
                                     slot.sight = Some(shared);
+                                    hit_way[b] = way as u8;
                                 }
                             }
+                            // Also synthesize and cache `whole` right after filling the
+                            // missed bucket(s) so the immediate next call with the same
+                            // army hits `whole` in one check instead of re-partitioning
+                            // and double-unioning all 16 buckets.
+                            let mut whole_bits = TileBits::with_capacity(tiles_len);
+                            for (b, &w) in hit_way.iter().enumerate() {
+                                if w != u8::MAX {
+                                    if let Some(sight) =
+                                        seat_cache.buckets[b].ways[w as usize].sight.as_ref()
+                                    {
+                                        sight.add_to(&mut whole_bits);
+                                    }
+                                }
+                            }
+                            let shared_whole = SharedSight::new(Arc::new(whole_bits));
+                            let way = usize::from(seat_cache.whole_next) % UNIT_VISION_WHOLE_WAYS;
+                            seat_cache.whole_next = seat_cache.whole_next.wrapping_add(1);
+                            let slot = &mut seat_cache.whole[way];
+                            slot.stamp = stamp;
+                            slot.tiles_len = tiles_len;
+                            slot.sig_hash = whole_hash;
+                            slot.sigs.clear();
+                            slot.sigs.extend_from_slice(&whole_sigs);
+                            slot.sight = Some(shared_whole);
                         }
                     }
                 });

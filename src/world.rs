@@ -1388,30 +1388,6 @@ impl TileGrid {
         self.state_id
     }
 
-    /// Like `writes_since`, but require this exact state in the ancestry.
-    pub(crate) fn writes_since_state(&self, state_id: u64) -> Option<Vec<Pos>> {
-        if state_id == 0 || self.state_id == 0 {
-            return None;
-        }
-        if state_id == self.state_id {
-            return Some(Vec::new());
-        }
-        if let Some(at) = self
-            .writes
-            .iter()
-            .rposition(|&(_, seen, _)| seen == state_id)
-        {
-            return self.writes[at + 1..]
-                .iter()
-                .map(|&(_, _, tile)| tile)
-                .collect();
-        }
-        if self.base_state_id == state_id {
-            return self.writes.iter().map(|&(_, _, tile)| tile).collect();
-        }
-        None
-    }
-
     /// Single-tile write entries since `state_id` when every write in that
     /// suffix named a specific `Pos` (no bulk write), avoiding a `Vec<Pos>`
     /// allocation on hot cache reconciliation paths.
