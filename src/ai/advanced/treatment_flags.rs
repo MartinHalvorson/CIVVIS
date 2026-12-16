@@ -4660,9 +4660,14 @@ impl AdvancedAi {
     /// `missionary-last-charge-explores`. (Filed here rather than under a
     /// marker: the append-point check reads a line's first identifier.)
     pub fn enable_missionary_last_charge_explores(&mut self) {
+        // The live bridge reapplies the same arm after remapping unit ids on
+        // every decision. A fresh policy starts a new search. Reapplying one
+        // must preserve the expedition goal and turns already spent scouting.
+        if !self.missionary_last_charge_explores {
+            self.missionary_explore.borrow_mut().clear();
+        }
         self.missionary_last_charge_explores_2 = false;
         self.missionary_last_charge_explores = true;
-        self.missionary_explore.borrow_mut().clear();
     }
 
     /// The twin of `enable_missionary_last_charge_explores`.
@@ -4678,9 +4683,11 @@ impl AdvancedAi {
     /// `missionary-last-charge-explores-2`; see
     /// [`AdvancedAi::missionary_last_charge_explores_2`].
     pub fn enable_missionary_last_charge_explores_2(&mut self) {
+        if !self.missionary_last_charge_explores_2 {
+            self.missionary_explore.borrow_mut().clear();
+        }
         self.missionary_last_charge_explores = false;
         self.missionary_last_charge_explores_2 = true;
-        self.missionary_explore.borrow_mut().clear();
     }
 
     /// The twin of `enable_missionary_last_charge_explores_2`.

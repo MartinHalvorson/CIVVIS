@@ -360,6 +360,94 @@ impl AdvancedAi {
         free
     }
 
+    fn man_post_name(g: &Game, home: Pos) -> &str {
+        g.city_at(home)
+            .map(|id| &g.cities[&id])
+            .filter(|city| !city.is_capital)
+            .map_or("the capital", |city| city.name.as_str())
+    }
+
+    /// The party that triggered the watch may be at the gates of another
+    /// city (Bergen, t33). With a shooter already at a safe capital, let
+    /// one more take a closer post on that front. Never recall a garrison,
+    /// draw a civilian's guard, or divert the response to siege equipment.
+    fn man_relief_post(
+        &self,
+        g: &Game,
+        pid: usize,
+        reading: &ManReading,
+        called: &[u32],
+    ) -> Option<(u32, Pos)> {
+        let home = reading.home;
+        if !reading.war
+            || reading.engines != 0
+            || called.len() < 2
+            || !called
+                .iter()
+                .any(|uid| g.wdist(g.units[uid].pos, home) <= 1)
+        {
+            return None;
+        }
+        let capital = &g.cities[&g.city_at(home)?];
+        if capital.hp < CITY_MAX_HP || capital.wall_hp < g.city_max_wall_hp(capital) {
+            return None;
+        }
+        // A second enemy can be two tiles beyond the watched party,
+        // fighting the same city from its far side.
+        let mut nearby = Vec::new();
+        for enemy in g.units.values() {
+            let distance = g.wdist(enemy.pos, home);
+            if enemy.owner == pid
+                || distance > MAN_PARTY_TILES + 2
+                || enemy.hp <= 0
+                || !g.is_at_war(pid, enemy.owner)
+                || !Self::man_soldier(g, enemy)
+                || !self.battlefront_unit_visible(g, pid, enemy.id)
+            {
+                continue;
+            }
+            if distance <= 3 {
+                return None;
+            }
+            nearby.push(enemy.pos);
+        }
+        let mut best = None;
+        for cid in g.player_city_ids(pid) {
+            let post = g.cities[&cid].pos;
+            if post == home
+                || !nearby.iter().any(|&enemy| g.wdist(enemy, post) <= 2)
+                || g.unit_ids_at(post)
+                    .iter()
+                    .any(|&id| Self::man_shooter(g, pid, id))
+            {
+                continue;
+            }
+            for &uid in called {
+                let from = g.units[&uid].pos;
+                let distance = g.wdist(from, post);
+                if distance > 4 || distance >= g.wdist(from, home) {
+                    continue;
+                }
+                // Only a direct step to the city or a sheltered approach.
+                // Leave long routes to the usual defence allocation.
+                let Some(step) = self.man_step_home(g, pid, uid, post) else {
+                    continue;
+                };
+                if step != post
+                    && (g.wdist(step, post) > 2
+                        || nearby.iter().any(|&enemy| g.wdist(enemy, step) <= 1))
+                {
+                    continue;
+                }
+                let candidate = (distance, cid, uid, post);
+                if best.is_none_or(|old| candidate < old) {
+                    best = Some(candidate);
+                }
+            }
+        }
+        best.map(|(_, _, uid, post)| (uid, post))
+    }
+
     /// The watched siege gun `uid` can shoot from where it stands: the
     /// weakest, then the nearest the capital.
     fn man_gun_in_reach(
@@ -501,7 +589,7 @@ impl AdvancedAi {
         }
         self.force_groups_dirty = true;
         think!(self.journal(), Military, Decision,
-        "The {} fires on the {} at the capital", plain(kind.as_str()), what;
+        "The {} fires on the {} at {}", plain(kind.as_str()), what, Self::man_post_name(g, reading.home);
         "shooters-man-the-capital: {} at {target:?}",
         if gun.is_some() {
             "a siege gun in reach is the first target"
@@ -513,12 +601,12 @@ impl AdvancedAi {
 
     /// One called shooter's orders: see the module.
     fn man_orders(&mut self, g: &mut Game, pid: usize, uid: u32, reading: &ManReading) {
+        let home = reading.home;
         let Some(unit) = g.units.get(&uid) else {
             return;
         };
         let kind = unit.kind;
         let from = unit.pos;
-        let home = reading.home;
         // 1. A gun in reach from where it stands.
         if self.man_gun_in_reach(g, pid, uid, reading).is_some()
             && self.man_fire(g, pid, uid, reading)
@@ -583,7 +671,7 @@ impl AdvancedAi {
                 self.force_groups_dirty = true;
                 let to = g.units.get(&uid).map_or(from, |unit| unit.pos);
                 think!(self.journal(), Military, Decision,
-                    "The {} comes home to the capital", plain(kind.as_str());
+                    "The {} comes home to {}", plain(kind.as_str()), Self::man_post_name(g, home);
                     "shooters-man-the-capital: {} tile(s) out; {from:?} -> {to:?}, bound for {}",
                     g.wdist(from, home),
                     goal.map_or_else(|| "the pathfinder's step".to_string(), |tile| format!("{tile:?}")));
@@ -632,8 +720,21 @@ impl AdvancedAi {
             reading.engines, reading.soldiers, g.players[reading.owner].civ,
             if reading.war { "at war with us" } else { "at peace" },
             reading.guns.len());
+        let relief = self.man_relief_post(g, pid, &reading, &called);
         for uid in &called {
-            self.man_orders(g, pid, *uid, &reading);
+            if let Some((_, home)) = relief.filter(|(id, _)| id == uid) {
+                self.man_orders(
+                    g,
+                    pid,
+                    *uid,
+                    &ManReading {
+                        home,
+                        ..reading.clone()
+                    },
+                );
+            } else {
+                self.man_orders(g, pid, *uid, &reading);
+            }
         }
         called
             .into_iter()

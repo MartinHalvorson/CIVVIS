@@ -669,7 +669,20 @@ impl AdvancedAi {
             pricing_lane,
         ) * 42.0
             * Self::campus_payback_horizon(g);
-        self.yield_value(g.district_site_yields(district, *pos), pricing_lane) * 60.0
+        let mut site = g.district_site_yields(district, *pos);
+        if family == "campus" {
+            let alternative = BasicAi::sheltered_campus_site(g, pid, cid, *district, *pos, None);
+            if alternative != *pos
+                && !self.culture_preserves_resort_site(g, pid, cid, *district, alternative)
+            {
+                // Let the sheltered alternative narrowly win a tie in the
+                // ordinary queue and in the next-turn production forecast.
+                site.science = site
+                    .science
+                    .min(g.district_site_yields(district, alternative).science - 0.25);
+            }
+        }
+        self.yield_value(site, pricing_lane) * 60.0
             - self.seowon_site_loss_value(g, pid, *district, *pos, pricing_lane) * 60.0
             + adjacency_threshold
             + self.yield_value(spec.citizen_yields, pricing_lane) * 24.0

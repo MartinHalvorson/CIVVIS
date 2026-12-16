@@ -424,6 +424,7 @@ mod barbarians;
 /// See `ai/builders.rs`.
 mod builders;
 mod campus_buildings;
+mod campus_sites;
 mod capital_keeps_its_governor;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
@@ -8747,16 +8748,19 @@ impl BasicAi {
         if !unlocked {
             return None;
         }
-        let best = g
-            .district_sites(cid, Name::new(dname.as_str()))
-            .into_iter()
-            .max_by(|a, b| {
-                g.district_site_yields(dname, *a)
-                    .total()
-                    .partial_cmp(&g.district_site_yields(dname, *b).total())
-                    .unwrap()
-                    .then(a.cmp(b))
-            })?;
+        let sites = g.district_sites(cid, Name::new(dname.as_str()));
+        let best = sites.iter().copied().max_by(|a, b| {
+            g.district_site_yields(dname, *a)
+                .total()
+                .partial_cmp(&g.district_site_yields(dname, *b).total())
+                .unwrap()
+                .then(a.cmp(b))
+        })?;
+        let best = if family == "campus" {
+            Self::sheltered_campus_site(g, pid, cid, dname, best, Some(&sites))
+        } else {
+            best
+        };
         let item = Item::District {
             district: dname,
             pos: best,
