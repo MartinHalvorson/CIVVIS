@@ -291,6 +291,62 @@ impl AdvancedAi {
             })
     }
 
+    /// Sweden t147: two of three seekers eight and nine tiles out were
+    /// heading for the very same fog tile. Keep the earlier scout on its
+    /// lead and let the other reveal a different part of that frontier.
+    /// A sole safe route is still worth following.
+    fn separate_seeker_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        seekers: &[u32],
+        choice: (Pos, bool),
+    ) -> (Pos, bool) {
+        let (goal, border) = choice;
+        let occupied = self.rival_seekers.borrow();
+        let taken = |pos| {
+            occupied.iter().any(|(other, (site, _))| {
+                *other != uid
+                    && seekers.contains(other)
+                    && !g.players[pid].explored.contains(site)
+                    && g.wdist(*site, pos) <= 2
+            })
+        };
+        if !taken(goal) {
+            return choice;
+        }
+
+        let origin = g.units[&uid].pos;
+        let limit = g.wdist(origin, goal) + 2;
+        let threats = self.religious_raider_threats(g, pid);
+        let mut nearby: Vec<_> = g
+            .wdisk(goal, BORDER_LEAD_RADIUS + 2)
+            .into_iter()
+            .filter(|&pos| {
+                pos != origin
+                    && !g.players[pid].explored.contains(&pos)
+                    && g.wdist(origin, pos) <= limit
+                    && !taken(pos)
+                    && g.unit_can_traverse(uid, pos)
+                    && !Self::religious_tile_in_reach(g, pid, pos, &threats)
+            })
+            .map(|pos| {
+                let lead = border
+                    && g.unseen_major_borders
+                        .iter()
+                        .any(|&tile| g.wdist(tile, pos) <= BORDER_LEAD_RADIUS);
+                (!lead, g.wdist(origin, pos), pos)
+            })
+            .collect();
+        nearby.sort_unstable();
+        nearby
+            .into_iter()
+            .take(SEEK_ROUTE_TRIES)
+            .find(|&(_, _, pos)| g.route_step(uid, pos, 0).is_some())
+            .map_or(choice, |(ordinary, _, pos)| (pos, !ordinary))
+    }
+
     /// The seeker's turn: `uid` is one of [`Self::unseen_rival_seekers`] and
     /// has somewhere to look, so it walks there instead of spreading. False
     /// when it is not a seeker or has no goal, which leaves it its ordinary
@@ -313,7 +369,8 @@ impl AdvancedAi {
         let goal = seekers
             .iter()
             .position(|seeker| *seeker == uid)
-            .and_then(|rank| self.seeker_goal(g, pid, uid, religion, rank >= unseen));
+            .and_then(|rank| self.seeker_goal(g, pid, uid, religion, rank >= unseen))
+            .map(|goal| self.separate_seeker_goal(g, pid, uid, &seekers, goal));
         {
             let mut seeking = self.rival_seekers.borrow_mut();
             seeking.retain(|other, _| *other != uid && seekers.contains(other));

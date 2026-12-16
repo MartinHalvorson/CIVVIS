@@ -510,3 +510,45 @@ fn a_kept_last_charge_and_a_wounded_unit_do_not_seek() {
         2
     );
 }
+
+#[test]
+fn active_seekers_share_the_frontier_and_keep_the_last_open_route() {
+    let Board {
+        mut game,
+        far,
+        home,
+        ..
+    } = board();
+    let ai = seat(VictoryTarget::Religion, true, true);
+    let start = game.units[&far].pos;
+    let scout = home[0];
+    let mut fog = game.wdisk(start, 4).into_iter().filter(|&pos| {
+        pos != start && game.unit_can_traverse(far, pos) && game.route_step(far, pos, 0).is_some()
+    });
+    let goal = fog.next().expect("reachable frontier");
+    let other = fog
+        .find(|&pos| {
+            (3..=5).contains(&game.wdist(goal, pos))
+                && game.wdist(start, pos) <= game.wdist(start, goal) + 2
+        })
+        .expect("separate route along the same frontier");
+    let original = (goal, true);
+    ai.rival_seekers.borrow_mut().insert(scout, original);
+    game.unseen_major_borders.insert(goal);
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.keys().copied());
+    game.players[0].explored.remove(&goal);
+    let both = [scout, far];
+    let pick = |g: &Game, seekers: &[u32]| ai.separate_seeker_goal(g, 0, far, seekers, original);
+    assert_eq!(pick(&game, &both), original);
+    game.players[0].explored.remove(&other);
+    assert_eq!(pick(&game, &[far]), original);
+    let split = pick(&game, &both);
+    assert_eq!(split.0, other);
+    assert_eq!(split.1, game.wdist(goal, other) <= BORDER_LEAD_RADIUS);
+    assert_eq!(ai.rival_seekers.borrow()[&scout], original);
+    ai.rival_seekers.borrow_mut().clear();
+    ai.rival_seekers.borrow_mut().insert(far, original);
+    assert_eq!(pick(&game, &both), original);
+}
