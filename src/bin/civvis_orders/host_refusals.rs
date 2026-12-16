@@ -612,11 +612,11 @@ pub(super) const ORDER_REFUSAL_COOLDOWN_TURNS: u32 = 10;
 /// identity are the same request; anything else is a new one.
 pub(super) type OrderIdentity = (String, Option<String>, Option<i64>, Option<(i32, i32)>);
 
-// The rate limit authorizes a reply only. The outgoing proposal is the
+// A rate limit or an occupied city ID authorizes a reply only. The outgoing proposal is the
 // same white peace and keeps all its existing strikes and cooldowns.
 fn refusal_pos(kind: &str, pos: Option<(i32, i32)>) -> Option<(i32, i32)> {
     match (kind, pos) {
-        ("peace", Some((0, 2..=5))) => Some((0, 0)),
+        ("peace", Some((0, 2..=5 | ..=-2))) => Some((0, 0)),
         _ => pos,
     }
 }
