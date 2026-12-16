@@ -449,14 +449,20 @@ impl Projections {
 #[derive(Default)]
 pub(super) struct MovementReachCache {
     table: Option<(Arc<AttackEnvelopes>, Projections)>,
+    // A locked enemy has no raw row, but can move next turn. Moving one
+    // of our blockers can change its projected strikes without changing
+    // the shared raw table. Only these tables need the board fingerprint.
+    locked_board: Option<u64>,
     enemies: crate::fast_map::FastMap<(usize, u32), Rc<Projection>>,
 }
 
 impl MovementReachCache {
     pub(super) fn project(&mut self, ai: &BasicAi, g: &Game, pid: usize) -> Projections {
         let source = ai.enemy_attack_envelopes(g, pid);
+        let stamp = OnceCell::new();
+        let board = || *stamp.get_or_init(|| BasicAi::attack_envelope_fingerprint(g, None));
         if let Some((old, table)) = self.table.as_ref() {
-            if Arc::ptr_eq(old, &source) {
+            if Arc::ptr_eq(old, &source) && self.locked_board.is_none_or(|prior| prior == board()) {
                 if ai.envelope_cache_across_own_moves {
                     for row in table.0.iter() {
                         row.complete(g, pid);
@@ -468,6 +474,7 @@ impl MovementReachCache {
         let war_mask = g.war_mask_cached(pid);
         if war_mask == Some(0) {
             let table = Projections(Rc::new(Vec::new()));
+            self.locked_board = None;
             self.table = Some((source, table.clone()));
             return table;
         }
@@ -598,6 +605,10 @@ impl MovementReachCache {
                 }
             }
         });
+        // Every nonempty raw row has a projection. Any extra rows are
+        // fresh-turn only. Keep deliberate snapshot sharing unchanged.
+        self.locked_board =
+            (!ai.envelope_cache_across_own_moves && rows.len() > source.len()).then(board);
         let table = Projections(Rc::new(rows));
         self.table = Some((source, table.clone()));
         table
