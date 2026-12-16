@@ -240,6 +240,9 @@ fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
     let mut g = field();
     let city = at(9, 6);
     g.found_city_for(0, city, None);
+    // A garrison: the harness governs a chair's unit near one of ours, and a
+    // unit in its own city is no unit target (the blow lands on the city).
+    g.spawn_unit("warrior", 0, city);
     let theirs = g.spawn_unit("warrior", 1, at(10, 6));
     let mut drawn = 0;
     for seed in 0..400u64 {
@@ -279,6 +282,7 @@ fn a_melee_blow_on_a_city_at_no_hit_points_takes_it() {
     let mut g = field();
     let city = at(9, 6);
     let cid = g.found_city_for(0, city, None);
+    g.spawn_unit("warrior", 0, city);
     g.spawn_unit("warrior", 1, at(10, 6));
     g.cities.get_mut(&cid).expect("the city").hp = 0;
     let taken = (0..400u64).any(|seed| {

@@ -34,8 +34,10 @@
 //!   the measured seat with `host_enemy::advance_probability` (a shooter stops
 //!   at its range), steps away at the live majors' rate ([`LIVE_AWAY`]), and
 //!   otherwise holds. There is no other retreat.
-//! - **The siege (2026-12-16).** With a city of a measured seat in reach, it
-//!   first strikes the city at the live host's rate ([`LIVE_CITY_STRIKE`]).
+//! - **The siege (2026-12-16).** A measured seat's cities count as its
+//!   plots beside its units: a unit within [`MAX_GAP`] of one is governed
+//!   and closes on it. With a city in reach, a governed unit first strikes
+//!   it at the live host's rate ([`LIVE_CITY_STRIKE`]).
 //!   A melee blow on a city at no hit points takes it. The 11-12 fit had no
 //!   city model, and the chairs' own AI took almost nothing: the Deity proxy
 //!   lost 0.27 cities a game, against 1.54 in the live 6-player Deity
@@ -856,11 +858,23 @@ fn govern(
     if foes.is_empty() {
         return;
     }
+    // ⭐ The measured seat's units and, since the siege (2026-12-16), its
+    // cities: a chair's unit beside an empty city of ours is governed, closes
+    // on it and can besiege it. With units alone, the units the siege could
+    // reach were the ones shadowing our field army: the first five games of
+    // a Deity block drew no city strike in 893 governed unit-turns, while
+    // the chairs' own AI took six of our cities.
     let victim_plots: Vec<Pos> = g
         .units
         .values()
         .filter(|u| foes.contains(&u.owner))
         .map(|u| u.pos)
+        .chain(
+            g.cities
+                .values()
+                .filter(|city| foes.contains(&city.owner))
+                .map(|city| city.pos),
+        )
         .collect();
     let mut gate = Gate {
         player: pid,
