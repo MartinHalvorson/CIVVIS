@@ -50,6 +50,32 @@ fn threatened_city_with_a_settler() -> (Game, u32, u32, [u32; 2]) {
 }
 
 #[test]
+fn live_settler_cannot_count_on_a_guard_with_less_than_one_hit_left() {
+    let (mut g, city, settler, [enemy, other]) = threatened_city_with_a_settler();
+    g.remove_unit(other);
+    g.units.get_mut(&enemy).unwrap().kind = crate::name!("man_at_arms");
+    let here = g.cities[&city].pos;
+    let guard = g.spawn_test_unit("swordsman", 0, here);
+    g.units.get_mut(&guard).unwrap().hp = 47;
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+    ai.settler_guard_holds = true;
+    let can_guard =
+        |ai: &mut AdvancedAi, game: &Game| ai.summon_guard_to(&mut game.clone(), 0, settler, here);
+    assert!(can_guard(&mut ai, &g), "native ratio is exactly 1.5");
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    assert!(!can_guard(&mut ai, &g), "a bound guard must survive too");
+    ai.disable_live_settler_capture_lessons();
+    assert!(can_guard(&mut ai, &g));
+    ai.enable_live_settler_capture_lessons();
+    g.units.get_mut(&guard).unwrap().hp = 65;
+    assert!(can_guard(&mut ai, &g), "wounded but expected to survive");
+    g.units.get_mut(&guard).unwrap().hp = 47;
+    g.units.get_mut(&enemy).unwrap().hp = 30;
+    assert!(can_guard(&mut ai, &g), "price the attacker's wounds too");
+}
+
+#[test]
 fn settler_escapes_falling_city_to_land_outside_capture_reach() {
     let (mut g, city, settler, _) = threatened_city_with_a_settler();
     let from = g.cities[&city].pos;

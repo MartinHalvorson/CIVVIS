@@ -182,7 +182,24 @@ impl ProjectionUnitFlags {
 
 struct BoardMinRoadCostEntry {
     grid: crate::world::TileGridWeak,
+    max_road: u8,
+    max_road_pos: Option<Pos>,
+    has_ggb: bool,
+    ggb_pos: Option<Pos>,
     min_road_cost: f64,
+}
+
+#[inline]
+fn min_road_cost_from_state(has_ggb: bool, max_road: u8) -> f64 {
+    if has_ggb || max_road >= 5 {
+        0.25
+    } else if max_road == 4 {
+        0.5
+    } else if max_road == 3 {
+        0.75
+    } else {
+        1.0
+    }
 }
 
 thread_local! {
@@ -208,32 +225,98 @@ fn board_min_road_step_cost(g: &Game, table: &ProjectionUnitFlags) -> f64 {
             return slots[0].as_ref().unwrap().min_road_cost;
         }
         let ggb = crate::name!("golden_gate_bridge");
+        // Incremental reconciliation via TileGrid's single-tile write log
+        // avoids rescanning all ~3,400 map tiles after every routine tile
+        // write (border expansion, farm, mine, visibility patch).
+        let mut reconciled: Option<BoardMinRoadCostEntry> = None;
+        for slot in slots.iter() {
+            let Some(e) = slot.as_ref() else {
+                continue;
+            };
+            if !e.grid.same_shape(&g.map.tiles) {
+                continue;
+            }
+            let Some(writes) = g.map.tiles.single_writes_since_state(e.grid.state_id()) else {
+                continue;
+            };
+            if writes.len() > 64 {
+                continue;
+            }
+            let mut max_road = e.max_road;
+            let mut max_road_pos = e.max_road_pos;
+            let mut has_ggb = e.has_ggb;
+            let mut ggb_pos = e.ggb_pos;
+            let mut exact = true;
+            for &(_, _, pos_opt) in writes {
+                let Some(pos) = pos_opt else {
+                    exact = false;
+                    break;
+                };
+                let Some(tile) = g.map.get(pos) else {
+                    exact = false;
+                    break;
+                };
+                if ggb_pos == Some(pos) && tile.wonder != Some(ggb) {
+                    exact = false;
+                    break;
+                }
+                if max_road_pos == Some(pos) && tile.road < max_road {
+                    exact = false;
+                    break;
+                }
+                if tile.wonder == Some(ggb) {
+                    has_ggb = true;
+                    ggb_pos = Some(pos);
+                }
+                if tile.road > max_road {
+                    max_road = tile.road;
+                    max_road_pos = Some(pos);
+                }
+            }
+            if exact {
+                reconciled = Some(BoardMinRoadCostEntry {
+                    grid: g.map.tiles.weak_token(),
+                    max_road,
+                    max_road_pos,
+                    has_ggb,
+                    ggb_pos,
+                    min_road_cost: min_road_cost_from_state(has_ggb, max_road),
+                });
+                break;
+            }
+        }
+        if let Some(entry) = reconciled {
+            let cost = entry.min_road_cost;
+            slots.rotate_right(1);
+            slots[0] = Some(entry);
+            return cost;
+        }
         let mut max_road = 0u8;
+        let mut max_road_pos = None;
         let mut has_ggb = false;
+        let mut ggb_pos = None;
         for tile in g.map.tiles.values().as_slice() {
             if tile.road > max_road {
                 max_road = tile.road;
+                max_road_pos = Some(tile.pos);
                 if max_road >= 5 {
                     break;
                 }
             }
             if tile.wonder == Some(ggb) {
                 has_ggb = true;
+                ggb_pos = Some(tile.pos);
                 break;
             }
         }
-        let cost = if has_ggb || max_road >= 5 {
-            0.25
-        } else if max_road == 4 {
-            0.5
-        } else if max_road == 3 {
-            0.75
-        } else {
-            1.0
-        };
+        let cost = min_road_cost_from_state(has_ggb, max_road);
         slots.rotate_right(1);
         slots[0] = Some(BoardMinRoadCostEntry {
             grid: g.map.tiles.weak_token(),
+            max_road,
+            max_road_pos,
+            has_ggb,
+            ggb_pos,
             min_road_cost: cost,
         });
         cost
@@ -444,10 +527,9 @@ impl MovementReachCache {
                 rows.push(row);
             };
             if let Some(mask) = war_mask {
-                let by_owner = g.units.by_owner_arc();
                 if mask.is_power_of_two() {
                     let owner = mask.trailing_zeros() as usize;
-                    if let Some(uids) = by_owner.get(owner) {
+                    g.units.with_owner_ids(owner, |uids| {
                         for &uid in uids {
                             let Some(unit) = g.units.get(&uid) else {
                                 continue;
@@ -461,7 +543,7 @@ impl MovementReachCache {
                             }
                             push_hostile(uid);
                         }
-                    }
+                    });
                 } else {
                     let mut hostile = PROJ_HOSTILE_UNITS_SCRATCH
                         .with(|cell| std::mem::take(&mut *cell.borrow_mut()));
@@ -470,7 +552,7 @@ impl MovementReachCache {
                     while m != 0 {
                         let owner = m.trailing_zeros() as usize;
                         m &= m - 1;
-                        if let Some(uids) = by_owner.get(owner) {
+                        g.units.with_owner_ids(owner, |uids| {
                             for &uid in uids {
                                 let Some(unit) = g.units.get(&uid) else {
                                     continue;
@@ -480,7 +562,7 @@ impl MovementReachCache {
                                     hostile.push((uid, f));
                                 }
                             }
-                        }
+                        });
                     }
                     hostile.sort_unstable();
                     for &(uid, f) in &hostile {
@@ -614,23 +696,24 @@ impl MovementReachCache {
                 }
             };
             if let Some(mut mask) = war_mask {
-                let by_owner = g.units.by_owner_arc();
-                while mask != 0 {
+                let mut found = false;
+                while mask != 0 && !found {
                     let owner = mask.trailing_zeros() as usize;
                     mask &= mask - 1;
-                    if let Some(uids) = by_owner.get(owner) {
+                    g.units.with_owner_ids(owner, |uids| {
                         for &uid in uids {
                             let Some(unit) = g.units.get(&uid) else {
                                 continue;
                             };
                             let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
                             if (f & PROJ_U_COMBAT) != 0 && unit_reaches_disk(unit, f) {
-                                return Some(true);
+                                found = true;
+                                break;
                             }
                         }
-                    }
+                    });
                 }
-                Some(false)
+                Some(found)
             } else {
                 for unit in g.units.values() {
                     if unit.owner == pid || !war.as_mut().unwrap().at_war_with(unit.owner) {

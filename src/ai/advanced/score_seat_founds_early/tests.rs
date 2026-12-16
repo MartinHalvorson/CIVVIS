@@ -145,6 +145,59 @@ fn every_peaceful_target_acts() {
     assert!(!seat(VictoryTarget::Science, false).score_seat_founds_early_on(&game));
 }
 
+#[test]
+fn early_walk_keeps_the_escort_while_a_fresh_sighting_covers_the_step() {
+    let (mut game, uid, _) = walking_settler();
+    game.remove_unit(uid);
+    let here = game.cities[&game.player_city_ids(0)[0]].pos;
+    let uid = game.spawn_test_unit("settler", 0, here);
+    let guard = game.spawn_test_unit("archer", 0, here);
+    game.units.get_mut(&guard).unwrap().moves_left = 0.0;
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+    let patience = game.standard_duration(SCORE_FOUNDS_EARLY_PATIENCE_STANDARD);
+    let deadline = AdvancedAi::settler_walk_deadline_turns(&game);
+    for (live, host, age, walked, waits) in [
+        (true, true, 1, patience, true),
+        (true, true, 2, deadline - 1, true),
+        (true, true, 1, deadline, false),
+        (true, true, 3, patience, false),
+        (false, true, 1, patience, false),
+        (true, false, 1, patience, false),
+    ] {
+        let mut board = game.clone();
+        if host {
+            board.host_observed = std::sync::Arc::new(board.map.tiles.keys().copied().collect());
+        }
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.enable_live_formationless_settler_shadow();
+        ai.enable_hostile_memory_3();
+        if live {
+            ai.enable_live_settler_capture_lessons();
+        }
+        set_out(&mut ai, &board, uid, walked);
+        ai.bind_settler_guard(&board, uid, guard);
+        let (site, _) = ai.stalled_settler_site(&board, 0, uid).unwrap();
+        let step = board.route_step(uid, site, 0).unwrap();
+        ai.hostile_last_seen.insert(
+            91,
+            RememberedHostile {
+                pos: step,
+                when: board.turn - age,
+                owner: 1,
+                kind: crate::name!("horseman"),
+            },
+        );
+        assert_eq!(
+            ai.score_seat_founds_early_step(&mut board, 0, uid),
+            Some(!waits),
+            "live={live} host={host} age={age} walked={walked}"
+        );
+        assert_eq!(board.units[&uid].pos, if waits { here } else { step });
+        assert_eq!(ai.settler_targets.get(&uid), Some(&site));
+    }
+}
+
 /// After the early window the gene stands aside.
 #[test]
 fn the_gene_stands_aside_after_the_early_window() {

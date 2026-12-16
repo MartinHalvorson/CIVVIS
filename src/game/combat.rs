@@ -787,6 +787,7 @@ impl Game {
             let width = self.map.width;
             let height = self.map.height;
             let grid = &self.map.tiles;
+            let adj = self.map.cached_neighbor_indices();
             let slots = grid.slot_slice();
             let dense_ring2 = flat_ring2_map
                 && grid.is_complete_dense()
@@ -842,7 +843,15 @@ impl Game {
                     if (from == start || siege_after_move) && !is_embarked(from, from_tile) {
                         if attack_range == 1 {
                             if let Some(i) = from_idx {
-                                for &nb in self.map.neighbor_indices(i).as_slice() {
+                                let fallback_nbrs;
+                                let nbr_slice = match adj {
+                                    Some(a) => a[i].as_slice(),
+                                    None => {
+                                        fallback_nbrs = self.map.neighbor_indices(i);
+                                        fallback_nbrs.as_slice()
+                                    }
+                                };
+                                for &nb in nbr_slice {
                                     mark_word(
                                         &mut words,
                                         &mut min_word,
@@ -1048,8 +1057,36 @@ impl Game {
 
                 if let Some((land_only, traversal, terms, step)) = &melee {
                     let i = from_idx.expect("flood origin on map");
-                    let origin = &tiles[i];
                     let fresh = from == start && remaining >= max_moves;
+                    if !fresh && min_road > 0.0 && remaining < min_road {
+                        continue;
+                    }
+                    // Filter to unmarked neighbor indices using only the
+                    // L1-resident adjacency table and target bitset before
+                    // loading the 160-byte `origin` tile or computing
+                    // `step(origin)` — interior flood tiles typically have all
+                    // 6 neighbors already marked.
+                    let fallback_nbrs;
+                    let nbr_slice = match adj {
+                        Some(a) => a[i].as_slice(),
+                        None => {
+                            fallback_nbrs = self.map.neighbor_indices(i);
+                            fallback_nbrs.as_slice()
+                        }
+                    };
+                    let mut unmarked = [0usize; 6];
+                    let mut unmarked_len = 0usize;
+                    for &index in nbr_slice {
+                        let index = index as usize;
+                        if (words[index >> 6] & (1u64 << (index & 63))) == 0 {
+                            unmarked[unmarked_len] = index;
+                            unmarked_len += 1;
+                        }
+                    }
+                    if unmarked_len == 0 {
+                        continue;
+                    }
+                    let origin = &tiles[i];
                     let cur_road = origin.road;
                     if !fresh {
                         let min_out = if cur_road > 0 { min_road } else { min_non_road };
@@ -1058,25 +1095,11 @@ impl Game {
                         }
                     }
                     let origin_has_cliff = origin.cliff_edges != [false; 6];
-                    let source = (!fresh).then(|| step(origin));
-                    let source_is_water = !fresh && tables.is_water(origin);
-                    let cur_river_check = !fresh
-                        && origin.river_edges != [false; 6]
-                        && !source_is_water
-                        && terms.amphibious <= 0.0
-                        && !terms.ignores_river_movement_cost;
-                    let cur_is_ggb = !fresh && origin.wonder == Some(tables.golden_gate_bridge);
+                    let mut source_opt = None;
+                    let mut cur_river_check = false;
+                    let mut cur_is_ggb = false;
                     let mut cur_embark_fac: Option<bool> = None;
-                    // The answer is the union over every stride, so a tile some
-                    // earlier stride already reaches is in it whatever this one
-                    // finds: skip its domain, cliff and step-cost tests. A melee
-                    // unit sees most tiles of its flood from several strides.
-                    for &index in self.map.neighbor_indices(i).as_slice() {
-                        let index = index as usize;
-                        let w = index >> 6;
-                        if (words[w] & (1u64 << (index & 63))) != 0 {
-                            continue;
-                        }
+                    for &index in &unmarked[..unmarked_len] {
                         let tile = &tiles[index];
                         if !fresh
                             && cur_road > 0
@@ -1101,21 +1124,33 @@ impl Game {
                         {
                             continue;
                         }
-                        if fresh
-                            || remaining
-                                >= self.price_step_for_flood(
-                                    terms,
-                                    tables,
-                                    source.unwrap(),
-                                    i,
-                                    cur_road,
-                                    cur_river_check,
-                                    cur_is_ggb,
-                                    &mut cur_embark_fac,
-                                    step(tile),
-                                    index,
-                                    city_slots,
-                                )
+                        if fresh {
+                            mark_word(&mut words, &mut min_word, &mut max_word, index);
+                            continue;
+                        }
+                        let source = *source_opt.get_or_insert_with(|| {
+                            let source_is_water = tables.is_water(origin);
+                            cur_river_check = origin.river_edges != [false; 6]
+                                && !source_is_water
+                                && terms.amphibious <= 0.0
+                                && !terms.ignores_river_movement_cost;
+                            cur_is_ggb = origin.wonder == Some(tables.golden_gate_bridge);
+                            step(origin)
+                        });
+                        if remaining
+                            >= self.price_step_for_flood(
+                                terms,
+                                tables,
+                                source,
+                                i,
+                                cur_road,
+                                cur_river_check,
+                                cur_is_ggb,
+                                &mut cur_embark_fac,
+                                step(tile),
+                                index,
+                                city_slots,
+                            )
                         {
                             mark_word(&mut words, &mut min_word, &mut max_word, index);
                         }

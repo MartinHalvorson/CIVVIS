@@ -227,3 +227,102 @@ fn funded_deficits_and_the_break_even_boundary_keep_the_industrial_claim() {
         assert!(ai.producer_zone_claim_holds(&game, 0, ranked[0], &plan, &item));
     }
 }
+
+fn interrupted_zone() -> (Game, AdvancedAi, Vec<u32>, Item) {
+    let (mut game, ranked) = producer_empire("ZONECLAIM", 93_101, 1);
+    let ai = armed();
+    let cid = ranked[0];
+    game.victory_conditions.diplomatic = false;
+    game.victory_conditions.religious = false;
+    all_queue(&mut game, &ranked, &unit("knight"));
+    let plan = ai.assess(&game, 0);
+    ai.claim_producer_zone(&mut game, 0, &plan);
+    let zone = head(&game, cid).unwrap();
+    assert!(is_zone(&game, &Some(zone.clone())));
+    game.cities.get_mut(&cid).unwrap().production = 32.0;
+    assert!(game.pause_city_production(cid));
+    all_queue(&mut game, &ranked, &unit("knight"));
+    std::sync::Arc::make_mut(&mut game.host_buildable).insert(
+        cid,
+        [(
+            Game::production_block_key(&zone),
+            crate::game::HostMenuEntry {
+                cost: Some(92.0),
+                turns: Some(6.0),
+            },
+        )]
+        .into(),
+    );
+    (game, ai, ranked, zone)
+}
+
+#[test]
+fn the_first_producer_resumes_its_exact_funded_zone() {
+    let (mut game, ai, ranked, zone) = interrupted_zone();
+    let cid = ranked[0];
+    let plan = ai.assess(&game, 0);
+    for protected in [unit("settler"), building("university")] {
+        let mut busy = game.clone();
+        all_queue(&mut busy, &ranked, &protected);
+        ai.claim_producer_zone(&mut busy, 0, &plan);
+        assert_eq!(head(&busy, cid), Some(protected));
+    }
+    ai.claim_producer_zone(&mut game, 0, &plan);
+    assert_eq!(head(&game, cid), Some(zone));
+    assert_eq!(game.cities[&cid].production, 32.0);
+}
+
+#[test]
+fn only_a_short_paid_first_zone_gets_the_extra_claim() {
+    let (game, _, ranked, zone) = interrupted_zone();
+    let cid = ranked[0];
+    let eligible = |g: &Game| AdvancedAi::paused_first_producer_zone(g, 0, cid).is_some();
+    assert!(eligible(&game));
+    for turns in [None, Some(0.0), Some(8.0)] {
+        let mut long = game.clone();
+        std::sync::Arc::make_mut(&mut long.host_buildable)
+            .get_mut(&cid)
+            .unwrap()
+            .get_mut(&Game::production_block_key(&zone))
+            .unwrap()
+            .turns = turns;
+        assert!(!eligible(&long));
+    }
+    let mut unpaid = game.clone();
+    unpaid
+        .cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .clear();
+    assert!(!eligible(&unpaid));
+    let mut other = game.clone();
+    other.victory_conditions.religious = true;
+    assert!(!eligible(&other));
+    let mut second = game.clone();
+    crate::game::install_test_district(&mut second, ranked[1], "industrial_zone");
+    assert!(!eligible(&second));
+}
+
+#[test]
+fn an_immediate_campus_claim_leaves_the_zone_turn_to_another_city() {
+    let (mut game, mut ai, ranked, _) = interrupted_zone();
+    let cid = ranked[0];
+    game.players[0].techs.insert(crate::name!("education"));
+    std::sync::Arc::make_mut(&mut game.host_buildable)
+        .get_mut(&cid)
+        .unwrap()
+        .insert(
+            Game::production_block_key(&building("university")),
+            crate::game::HostMenuEntry {
+                cost: Some(125.0),
+                turns: Some(11.0),
+            },
+        );
+    ai.enable_campus_building_claims_the_queue();
+    let plan = ai.assess(&game, 0);
+    assert!(ai
+        .campus_building_claim_item(&game, 0, cid, &plan)
+        .is_some());
+    assert_eq!(ai.producer_zone_claim_item(&game, 0, cid, &plan), None);
+}

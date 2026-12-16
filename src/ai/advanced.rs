@@ -27698,11 +27698,26 @@ impl AdvancedAi {
                 g.unit_strength(unit, false)
             };
             let attacker = crate::game::effective_strength(attacker_base, unit.hp);
-            if g.wdist(unit.pos, pos) > attack_reach {
+            let distance = g.wdist(unit.pos, pos);
+            if distance > attack_reach {
                 return false;
             }
             if self.settler_guard_holds_2 && attacker >= defender {
                 matching += 1;
+            }
+            // T030430Z, turn 62. A 47 HP Swordsman passed the 1.5× test
+            // at exactly 45 vs 30. The adjacent Man-at-Arms took both it
+            // and the Settler. Check the hit against remaining HP as well.
+            if self.live_settler_capture_lessons
+                && !g.host_observed.is_empty()
+                && guard.hp < 100
+                && distance == 1
+                && !water
+                && spec.is_melee_capable()
+                && !g.is_embarked(unit)
+                && crate::game::expected_damage(attacker, defender) >= f64::from(guard.hp)
+            {
+                return true;
             }
             attacker > defender * 1.5 || matching >= 2
         })

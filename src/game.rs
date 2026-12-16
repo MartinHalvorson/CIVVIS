@@ -2115,9 +2115,10 @@ struct KeptThreatReach {
     units_epoch: u64,
     /// `u`, then the unit linked to it if any, as the flood read them.
     movers: Vec<Arc<Unit>>,
-    /// Every tile within two of `u`'s tile or of a tile the flood reached,
-    /// in map order.
-    region: Box<[Pos]>,
+    /// Every tile index within two of `u`'s tile or of a tile the flood
+    /// reached, stored as dense `TileGrid` indices (valid under the matching
+    /// `ThreatReachStamp::tiles` epoch/chain).
+    region: Box<[u32]>,
     /// The occupants of `region`, tile by tile in its order.
     occupants: Vec<Arc<Unit>>,
     patrols: AirPatrols,
@@ -2147,8 +2148,8 @@ impl KeptThreatReach {
             return false;
         }
         let mut kept = self.occupants.iter();
-        for position in self.region.iter() {
-            for id in g.unit_ids_at(*position) {
+        for &idx in self.region.iter() {
+            for id in g.occ.get_index(idx as usize) {
                 let Some(now) = g.units.get_shared(id) else {
                     return false;
                 };
@@ -2480,8 +2481,9 @@ pub struct QueryCache {
     /// Last computed `(owner, war_mask)` within the active `QueryMemo` scope
     /// (cleared when the outermost `QueryMemo` drops; immutable `&self` scope).
     war_mask_last: std::cell::Cell<Option<(usize, u64)>>,
-    /// Per-seat cached rules indices, tech/civic bitsets, and policy totals.
-    player_fast: std::cell::RefCell<Vec<Option<PlayerFastEntry>>>,
+    /// Per-seat cached rules indices, tech/civic bitsets, and policy totals,
+    /// Arc-shared across speculative clones and copy-on-write on epoch refresh.
+    player_fast: std::cell::RefCell<Vec<Option<Arc<PlayerFastEntry>>>>,
     // Every Great Work slot the empire owns, and whether one more work of a
     // kind would find a home. Deciding what a Builder or an Archaeologist may
     // do on a tile asks the second of these, and the answer is the same at
@@ -2915,11 +2917,23 @@ impl QueryCache {
 }
 
 impl Clone for QueryCache {
-    /// A clone starts with no memo: a search branch is about to be played
-    /// forward, and inheriting a parent's answers would be exactly the
-    /// staleness this design rules out.
+    /// A clone starts with no open `QueryMemo` maps, while inheriting
+    /// epoch-validated read-only caches (using cheap `Arc`/bit copies) so
+    /// speculative lookahead clones do not rebuild `PlayerFastEntry`,
+    /// suzerain tables, air patrols, or territory access from scratch.
     fn clone(&self) -> Self {
         Self {
+            city_state_names_stable: std::cell::Cell::new(self.city_state_names_stable.get()),
+            player_fast: std::cell::RefCell::new(self.player_fast.borrow().clone()),
+            air_patrols_stable: std::cell::RefCell::new(self.air_patrols_stable.borrow().clone()),
+            move_watch_units: std::cell::Cell::new(self.move_watch_units.get()),
+            move_watch_cities: std::cell::Cell::new(self.move_watch_cities.get()),
+            suzerain_stable: std::cell::RefCell::new(self.suzerain_stable.borrow().clone()),
+            unit_territory_access_stable: std::cell::RefCell::new(
+                self.unit_territory_access_stable.borrow().clone(),
+            ),
+            route_gold_wonders: std::cell::Cell::new(self.route_gold_wonders.get()),
+            units_fold: std::cell::Cell::new(self.units_fold.get()),
             settlement_loyalty_index: std::cell::RefCell::new(
                 self.settlement_loyalty_index.borrow().clone(),
             ),
@@ -3027,6 +3041,7 @@ struct TerritoryAccessStamp {
     rules_ptr: usize,
 }
 
+#[derive(Clone)]
 struct TerritoryAccessStable {
     stamp: TerritoryAccessStamp,
     by_mover: Vec<Option<(u64, Arc<Vec<bool>>)>>,
@@ -4068,6 +4083,436 @@ struct VisibilityBatch {
 #[derive(Default)]
 struct SharedVec<T>(Arc<Vec<T>>);
 
+/// Copy-on-write `BTreeMap` backed by `Option<Arc<BTreeMap<K, V>>>`.
+///
+/// Empty maps allocate nothing on creation, clone, or drop; non-empty maps
+/// clone in O(1) across `Game::clone`, `Game::speculative_clone`,
+/// `player_decision_view`, and `Player::clone`, detaching via `Arc::make_mut`
+/// only when mutated. Serializes identically to `BTreeMap<K, V>`.
+#[derive(Debug)]
+pub struct CowMap<K, V>(Option<Arc<BTreeMap<K, V>>>);
+
+impl<K: 'static, V: 'static> CowMap<K, V> {
+    const EMPTY_REF: &'static BTreeMap<K, V> = &BTreeMap::new();
+
+    #[inline]
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.0.as_ref().is_none_or(|m| m.is_empty())
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.0.as_ref().map_or(0, |m| m.len())
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        self.0 = None;
+    }
+
+    #[inline]
+    pub fn insert(&mut self, key: K, value: V) -> Option<V>
+    where
+        K: Ord + Clone,
+        V: Clone,
+    {
+        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeMap::new()))).insert(key, value)
+    }
+
+    #[inline]
+    pub fn entry(&mut self, key: K) -> std::collections::btree_map::Entry<'_, K, V>
+    where
+        K: Ord + Clone,
+        V: Clone,
+    {
+        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeMap::new()))).entry(key)
+    }
+
+    #[inline]
+    pub fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V>
+    where
+        K: std::borrow::Borrow<Q> + Ord + Clone,
+        Q: Ord + ?Sized,
+        V: Clone,
+    {
+        if self.0.as_ref().is_none_or(|m| !m.contains_key(key)) {
+            return None;
+        }
+        Arc::make_mut(self.0.as_mut().expect("checked present")).get_mut(key)
+    }
+
+    #[inline]
+    pub fn remove<Q>(&mut self, key: &Q) -> Option<V>
+    where
+        K: std::borrow::Borrow<Q> + Ord + Clone,
+        Q: Ord + ?Sized,
+        V: Clone,
+    {
+        if self.0.as_ref().is_none_or(|m| !m.contains_key(key)) {
+            return None;
+        }
+        Arc::make_mut(self.0.as_mut().expect("checked present")).remove(key)
+    }
+
+    #[inline]
+    pub fn retain<F>(&mut self, f: F)
+    where
+        K: Ord + Clone,
+        V: Clone,
+        F: FnMut(&K, &mut V) -> bool,
+    {
+        if self.0.is_none() {
+            return;
+        }
+        Arc::make_mut(self.0.as_mut().expect("checked some")).retain(f);
+    }
+
+    #[inline]
+    pub fn into_inner(self) -> BTreeMap<K, V>
+    where
+        K: Clone,
+        V: Clone,
+    {
+        self.0.map(Arc::unwrap_or_clone).unwrap_or_default()
+    }
+}
+
+impl<K: 'static, V: 'static> Default for CowMap<K, V> {
+    #[inline]
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<K, V> Clone for CowMap<K, V> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self(self.0.as_ref().map(Arc::clone))
+    }
+}
+
+impl<K: 'static, V: 'static> std::ops::Deref for CowMap<K, V> {
+    type Target = BTreeMap<K, V>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        match self.0.as_deref() {
+            Some(map) => map,
+            None => Self::EMPTY_REF,
+        }
+    }
+}
+
+impl<K: Clone + 'static, V: Clone + 'static> std::ops::DerefMut for CowMap<K, V> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeMap::new())))
+    }
+}
+
+impl<K, Q, V> std::ops::Index<&Q> for CowMap<K, V>
+where
+    K: Ord + std::borrow::Borrow<Q> + 'static,
+    Q: Ord + ?Sized,
+    V: 'static,
+{
+    type Output = V;
+
+    #[inline]
+    fn index(&self, key: &Q) -> &Self::Output {
+        &(**self)[key]
+    }
+}
+
+impl<K: PartialEq + 'static, V: PartialEq + 'static> PartialEq for CowMap<K, V> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) if Arc::ptr_eq(a, b) => true,
+            _ => **self == **other,
+        }
+    }
+}
+
+impl<K: Eq + 'static, V: Eq + 'static> Eq for CowMap<K, V> {}
+
+impl<K: PartialEq + 'static, V: PartialEq + 'static> PartialEq<BTreeMap<K, V>> for CowMap<K, V> {
+    #[inline]
+    fn eq(&self, other: &BTreeMap<K, V>) -> bool {
+        **self == *other
+    }
+}
+
+impl<K: 'static, V: 'static> From<BTreeMap<K, V>> for CowMap<K, V> {
+    #[inline]
+    fn from(map: BTreeMap<K, V>) -> Self {
+        if map.is_empty() {
+            Self(None)
+        } else {
+            Self(Some(Arc::new(map)))
+        }
+    }
+}
+
+impl<K: Ord + 'static, V: 'static> FromIterator<(K, V)> for CowMap<K, V> {
+    fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Self {
+        Self::from(BTreeMap::from_iter(iter))
+    }
+}
+
+impl<K: Ord + Clone + 'static, V: Clone + 'static> Extend<(K, V)> for CowMap<K, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) {
+        let mut iter = iter.into_iter();
+        if let Some(first) = iter.next() {
+            let map = &mut **self;
+            map.insert(first.0, first.1);
+            map.extend(iter);
+        }
+    }
+}
+
+impl<'a, K: 'static, V: 'static> IntoIterator for &'a CowMap<K, V> {
+    type Item = (&'a K, &'a V);
+    type IntoIter = std::collections::btree_map::Iter<'a, K, V>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        (**self).iter()
+    }
+}
+
+impl<'a, K: Clone + 'static, V: Clone + 'static> IntoIterator for &'a mut CowMap<K, V> {
+    type Item = (&'a K, &'a mut V);
+    type IntoIter = std::collections::btree_map::IterMut<'a, K, V>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        (**self).iter_mut()
+    }
+}
+
+impl<K: Clone + 'static, V: Clone + 'static> IntoIterator for CowMap<K, V> {
+    type Item = (K, V);
+    type IntoIter = std::collections::btree_map::IntoIter<K, V>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.into_inner().into_iter()
+    }
+}
+
+impl<K: Serialize + 'static, V: Serialize + 'static> Serialize for CowMap<K, V> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(serializer)
+    }
+}
+
+impl<'de, K, V> Deserialize<'de> for CowMap<K, V>
+where
+    K: Ord + Deserialize<'de> + 'static,
+    V: Deserialize<'de> + 'static,
+{
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        BTreeMap::<K, V>::deserialize(deserializer).map(Self::from)
+    }
+}
+
+/// Copy-on-write `BTreeSet` backed by `Option<Arc<BTreeSet<T>>>`.
+///
+/// Empty sets allocate nothing on creation, clone, or drop; non-empty sets
+/// clone in O(1) across `Game::clone`, `Game::speculative_clone`,
+/// `player_decision_view`, and `Player::clone`. Serializes identically to
+/// `BTreeSet<T>`.
+#[derive(Debug)]
+pub struct CowSet<T>(Option<Arc<BTreeSet<T>>>);
+
+impl<T: 'static> CowSet<T> {
+    const EMPTY_REF: &'static BTreeSet<T> = &BTreeSet::new();
+
+    #[inline]
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.0.as_ref().is_none_or(|s| s.is_empty())
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.0.as_ref().map_or(0, |s| s.len())
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        self.0 = None;
+    }
+
+    #[inline]
+    pub fn insert(&mut self, value: T) -> bool
+    where
+        T: Ord + Clone,
+    {
+        if self.0.as_ref().is_some_and(|s| s.contains(&value)) {
+            return false;
+        }
+        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeSet::new()))).insert(value)
+    }
+
+    #[inline]
+    pub fn remove<Q>(&mut self, value: &Q) -> bool
+    where
+        T: std::borrow::Borrow<Q> + Ord + Clone,
+        Q: Ord + ?Sized,
+    {
+        if self.0.as_ref().is_none_or(|s| !s.contains(value)) {
+            return false;
+        }
+        Arc::make_mut(self.0.as_mut().expect("checked present")).remove(value)
+    }
+
+    #[inline]
+    pub fn retain<F>(&mut self, f: F)
+    where
+        T: Ord + Clone,
+        F: FnMut(&T) -> bool,
+    {
+        if self.0.is_none() {
+            return;
+        }
+        Arc::make_mut(self.0.as_mut().expect("checked some")).retain(f);
+    }
+
+    #[inline]
+    pub fn into_inner(self) -> BTreeSet<T>
+    where
+        T: Clone,
+    {
+        self.0.map(Arc::unwrap_or_clone).unwrap_or_default()
+    }
+}
+
+impl<T: 'static> Default for CowSet<T> {
+    #[inline]
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T> Clone for CowSet<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self(self.0.as_ref().map(Arc::clone))
+    }
+}
+
+impl<T: 'static> std::ops::Deref for CowSet<T> {
+    type Target = BTreeSet<T>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        match self.0.as_deref() {
+            Some(set) => set,
+            None => Self::EMPTY_REF,
+        }
+    }
+}
+
+impl<T: Clone + 'static> std::ops::DerefMut for CowSet<T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(BTreeSet::new())))
+    }
+}
+
+impl<T: PartialEq + 'static> PartialEq for CowSet<T> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) if Arc::ptr_eq(a, b) => true,
+            _ => **self == **other,
+        }
+    }
+}
+
+impl<T: Eq + 'static> Eq for CowSet<T> {}
+
+impl<T: PartialEq + 'static> PartialEq<BTreeSet<T>> for CowSet<T> {
+    #[inline]
+    fn eq(&self, other: &BTreeSet<T>) -> bool {
+        **self == *other
+    }
+}
+
+impl<T: 'static> From<BTreeSet<T>> for CowSet<T> {
+    #[inline]
+    fn from(set: BTreeSet<T>) -> Self {
+        if set.is_empty() {
+            Self(None)
+        } else {
+            Self(Some(Arc::new(set)))
+        }
+    }
+}
+
+impl<T: Ord + 'static> FromIterator<T> for CowSet<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
+        Self::from(BTreeSet::from_iter(iter))
+    }
+}
+
+impl<T: Ord + Clone + 'static> Extend<T> for CowSet<T> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        let mut iter = iter.into_iter();
+        if let Some(first) = iter.next() {
+            let set = &mut **self;
+            set.insert(first);
+            set.extend(iter);
+        }
+    }
+}
+
+impl<'a, T: 'static> IntoIterator for &'a CowSet<T> {
+    type Item = &'a T;
+    type IntoIter = std::collections::btree_set::Iter<'a, T>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        (**self).iter()
+    }
+}
+
+impl<T: Clone + 'static> IntoIterator for CowSet<T> {
+    type Item = T;
+    type IntoIter = std::collections::btree_set::IntoIter<T>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.into_inner().into_iter()
+    }
+}
+
+impl<T: Serialize + 'static> Serialize for CowSet<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(serializer)
+    }
+}
+
+impl<'de, T> Deserialize<'de> for CowSet<T>
+where
+    T: Ord + Deserialize<'de> + 'static,
+{
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        BTreeSet::<T>::deserialize(deserializer).map(Self::from)
+    }
+}
+
 /// What one seat's remembered map was last taken under; see
 /// `Game::refresh_visibility_snapshot_with_world`. Zero stamps assume
 /// nothing.
@@ -4484,7 +4929,7 @@ impl Units {
     /// Borrow `pid`'s cached ascending unit-id slice without bumping the `Arc`
     /// refcount when the per-owner index is already populated.
     #[inline]
-    pub(super) fn with_owner_ids<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
+    pub(crate) fn with_owner_ids<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
         if self.5.borrow().is_none() {
             let mut by_owner: Vec<Vec<u32>> = Vec::new();
             for unit in self.0.values() {
@@ -7914,13 +8359,13 @@ pub struct Player {
     /// game. Empty is the shipped behaviour, which is every AI seat and every
     /// old save. Nothing in the engine writes this.
     #[serde(default)]
-    pub citizen_locks: BTreeMap<u32, BTreeSet<Pos>>,
+    pub citizen_locks: CowMap<u32, BTreeSet<Pos>>,
     /// Citizens a seat has placed in a district's specialist slots by hand:
     /// city id, then district family, then how many. The governor seats them
     /// first, as it does a citizen placed on a tile, and never moves them.
     /// Empty is the shipped behaviour and nothing in the engine writes it.
     #[serde(default)]
-    pub specialist_locks: BTreeMap<u32, BTreeMap<String, usize>>,
+    pub specialist_locks: CowMap<u32, BTreeMap<String, usize>>,
     /// The seat's own yield focus for each city, added to the governor's
     /// appetites after everything else.
     ///
@@ -7929,7 +8374,7 @@ pub struct Player {
     /// erased the first time they handed the seat to auto-play. This one is
     /// written only by the played seat and nobody clears it but them.
     #[serde(default)]
-    pub citizen_focus: BTreeMap<u32, Yields>,
+    pub citizen_focus: CowMap<u32, Yields>,
     pub faith: f64,
     /// Gathering Storm strategic-resource stockpiles. Luxuries remain copy
     /// based and are intentionally not represented here.
@@ -7938,15 +8383,15 @@ pub struct Player {
     /// Unpaid per-turn fuel demand by resource, capped at Civ VI's -20
     /// combat-strength shortage penalty.
     #[serde(default)]
-    pub strategic_resource_shortages: BTreeMap<Name, i32>,
+    pub strategic_resource_shortages: CowMap<Name, i32>,
     /// Power actually allocated to each owned city at the start of this
     /// player's current turn, after renewable generation and fuel burning.
     #[serde(default)]
-    pub city_power: BTreeMap<u32, f64>,
+    pub city_power: CowMap<u32, f64>,
     /// Fuel consumed by power plants on the current turn, for observation and
     /// deterministic save/replay diagnostics.
     #[serde(default)]
-    pub power_fuel_consumed: BTreeMap<String, f64>,
+    pub power_fuel_consumed: CowMap<String, f64>,
     /// Cumulative CO2 emitted by this civilization's power generation.
     #[serde(default)]
     pub co2_emissions: f64,
@@ -7971,7 +8416,7 @@ pub struct Player {
     /// `explored`, which also migrates saves from before the cache existed.
     /// Cleared once the lap closes, because the answer can never change back.
     #[serde(default)]
-    pub lap_bands: BTreeSet<u32>,
+    pub lap_bands: CowSet<u32>,
     /// Every seat this civilization has made contact with, and never forgets.
     /// A world is full of empires nobody has met yet; until a unit or a city
     /// of theirs has actually been seen, they are not on anybody's ledger,
@@ -7993,7 +8438,7 @@ pub struct Player {
     /// for the first time is free; the people remember the rest, and going
     /// back to one of them costs Anarchy.
     #[serde(default)]
-    pub past_governments: BTreeSet<String>,
+    pub past_governments: CowSet<String>,
     /// The most recent Tier 1 government, fixed once the first tier of the
     /// Government Plaza is built. The building can finish under a later tier.
     #[serde(default)]
@@ -8013,7 +8458,7 @@ pub struct Player {
     /// `ATTACH_MODIFIER_TO_PLAYERTYPE`; the IDs resolve through
     /// `rules.modifiers` and survive save/load.
     #[serde(default)]
-    pub attached_modifiers: BTreeSet<String>,
+    pub attached_modifiers: CowSet<String>,
     #[serde(default)]
     pub influence: f64,
     #[serde(default)]
@@ -8021,7 +8466,7 @@ pub struct Player {
     #[serde(default)]
     pub gpp: BTreeMap<String, f64>, // great person points by type
     #[serde(default)]
-    pub gp_claimed: BTreeMap<String, i64>,
+    pub gp_claimed: CowMap<String, i64>,
     /// IDs of named Great People recruited from the global market.
     #[serde(default)]
     pub great_people: Vec<String>,
@@ -8056,7 +8501,7 @@ pub struct Player {
     /// Dedication is a bet on your own behaviour, so the only honest estimate
     /// of what one would pay is what the behaviour it names actually did.
     #[serde(default)]
-    pub era_triggers: BTreeMap<String, i64>,
+    pub era_triggers: CowMap<String, i64>,
     /// `era_triggers` as it stood when the last age ended — the evidence a
     /// civilization has in hand at the moment it must dedicate the next one.
     #[serde(default)]
@@ -8064,9 +8509,9 @@ pub struct Player {
     /// Cities this civilization's religion has taken at least once, so
     /// Exodus of the Evangelists pays only for the first conversion of each.
     #[serde(default)]
-    pub converted_cities: BTreeSet<u32>,
+    pub converted_cities: CowSet<u32>,
     #[serde(default)]
-    pub discovered_natural_wonders: BTreeSet<Name>,
+    pub discovered_natural_wonders: CowSet<Name>,
     #[serde(default)]
     pub governors: Vec<u32>, // city ids with an established governor
     #[serde(default)]
@@ -8074,45 +8519,45 @@ pub struct Player {
     #[serde(default)]
     pub governor_titles_spent: usize,
     #[serde(default)]
-    pub grievances: BTreeMap<usize, f64>,
+    pub grievances: CowMap<usize, f64>,
     /// Last agenda stance this leader announced about each rival: -1 disdain,
     /// 0 indifference, 1 approval. Only changes are worth reporting.
     #[serde(default)]
-    pub agenda_view: BTreeMap<usize, i8>,
+    pub agenda_view: CowMap<usize, i8>,
     #[serde(default)]
-    pub denounced_until: BTreeMap<usize, u32>,
+    pub denounced_until: CowMap<usize, u32>,
     /// Start turns are kept separately from expiry so the five-turn Formal
     /// War wait is exact at every game speed and not inferred from a
     /// remaining-duration heuristic.  Older saves use the old safe fallback.
     #[serde(default)]
-    pub denounced_since: BTreeMap<usize, u32>,
+    pub denounced_since: CowMap<usize, u32>,
     #[serde(default)]
-    pub friends_until: BTreeMap<usize, u32>,
+    pub friends_until: CowMap<usize, u32>,
     #[serde(default)]
-    pub open_borders_until: BTreeMap<usize, u32>,
+    pub open_borders_until: CowMap<usize, u32>,
     #[serde(default)]
-    pub alliances: BTreeMap<usize, AllianceState>,
+    pub alliances: CowMap<usize, AllianceState>,
     /// Outgoing Delegations or Resident Embassies, keyed by the leader that
     /// received them.
     #[serde(default)]
-    pub diplomatic_missions: BTreeMap<usize, DiplomaticMission>,
+    pub diplomatic_missions: CowMap<usize, DiplomaticMission>,
     /// Bilateral Defensive Pact expiry turns.  The same state is written on
     /// both signatories so save/load and unilateral expiry stay deterministic.
     #[serde(default)]
-    pub defensive_pacts: BTreeMap<usize, u32>,
+    pub defensive_pacts: CowMap<usize, u32>,
     /// Promises this civilization made, grouped by the civilization that
     /// asked for them and then by promise kind.
     #[serde(default)]
-    pub promises: BTreeMap<usize, BTreeMap<String, u32>>,
+    pub promises: CowMap<usize, BTreeMap<String, u32>>,
     /// Conduct by other leaders that makes one of the Discuss-promise
     /// requests available to this civilization.  The outer key is the
     /// offending leader and the inner key is the promise kind.
     #[serde(default)]
-    pub diplomatic_incidents: BTreeMap<usize, BTreeMap<String, DiplomaticIncident>>,
+    pub diplomatic_incidents: CowMap<usize, BTreeMap<String, DiplomaticIncident>>,
     /// A promise broken against each requester remains usable as the trigger
     /// for a War of Retribution for the standard 30-turn window.
     #[serde(default)]
-    pub broken_promises_until: BTreeMap<usize, u32>,
+    pub broken_promises_until: CowMap<usize, u32>,
     /// Spendable Diplomatic Favor. A save written before favor was its own
     /// field has no such key and reads as NaN, which is how the loader tells
     /// a pre-trade save (migrate from the lifetime `counters` tally) from a
@@ -8144,18 +8589,18 @@ pub struct Player {
     /// from Rock Band concerts. `tourism_lifetime` remains the public total;
     /// this ledger prevents directed bursts from affecting every rival.
     #[serde(default)]
-    pub targeted_tourism: BTreeMap<usize, f64>,
+    pub targeted_tourism: CowMap<usize, f64>,
     /// Adjusted one-time grants before first contact, kept apart from old
     /// saves' passive pressure on unmet seats. Moved into the regular ledger
     /// when the source meets that target.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pre_contact_tourism_pressure: BTreeMap<usize, f64>,
+    #[serde(default, skip_serializing_if = "CowMap::is_empty")]
+    pub pre_contact_tourism_pressure: CowMap<usize, f64>,
     /// Lifetime Tourism pressure after per-civilization international
     /// modifiers. Entries are accumulated when Tourism is generated, so a
     /// later border, route, religion, or government change is not retroactive.
     /// Missing entries use the legacy lifetime totals for save compatibility.
     #[serde(default)]
-    pub tourism_pressure: BTreeMap<usize, f64>,
+    pub tourism_pressure: CowMap<usize, f64>,
     /// Portion of lifetime Tourism produced by Relics and controlled Holy
     /// Cities. Enlightenment and Cristo Redentor apply only to this portion.
     #[serde(default)]
@@ -8204,14 +8649,14 @@ pub struct Player {
     pub boosted_techs: BTreeSet<Name>,
     /// Science already awarded on technologies still waiting to be
     /// selected. Old saves only recorded the set of Eurekas above.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub banked_eurekas: BTreeMap<Name, f64>,
+    #[serde(default, skip_serializing_if = "CowMap::is_empty")]
+    pub banked_eurekas: CowMap<Name, f64>,
     #[serde(default)]
     pub boosted_civics: BTreeSet<Name>,
     /// Culture already credited on inspired civics awaiting selection.
     /// Older saves carry only the boost flag.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub banked_inspirations: BTreeMap<Name, f64>,
+    #[serde(default, skip_serializing_if = "CowMap::is_empty")]
+    pub banked_inspirations: CowMap<Name, f64>,
     /// What this seat has seen, what it has done and what a host reported
     /// about it: none of it is read by the rules (`docs/CORE_STATE.md`), so
     /// none of it is the world. One shared pointer that a fork copies only if
@@ -8240,37 +8685,37 @@ impl Player {
             bankruptcy_amenity_penalty: 0,
             citizen_food_bias: 0.0,
             city_directives: BTreeMap::new(),
-            citizen_locks: BTreeMap::new(),
-            specialist_locks: BTreeMap::new(),
-            citizen_focus: BTreeMap::new(),
+            citizen_locks: CowMap::new(),
+            specialist_locks: CowMap::new(),
+            citizen_focus: CowMap::new(),
             faith: 0.0,
             strategic_resources: BTreeMap::new(),
-            strategic_resource_shortages: BTreeMap::new(),
-            city_power: BTreeMap::new(),
-            power_fuel_consumed: BTreeMap::new(),
+            strategic_resource_shortages: CowMap::new(),
+            city_power: CowMap::new(),
+            power_fuel_consumed: CowMap::new(),
             co2_emissions: 0.0,
             co2_this_turn: 0.0,
             explored: Default::default(),
             aside: SharedAside::default(),
             went_around: false,
-            lap_bands: BTreeSet::new(),
+            lap_bands: CowSet::new(),
             met: BTreeSet::new(),
             alive: true,
             is_minor,
             is_barbarian: false,
             is_free_city: false,
             government: None,
-            past_governments: BTreeSet::new(),
+            past_governments: CowSet::new(),
             tier_one_government: None,
             tier_one_legacy_unlocked: false,
             pending_government: None,
             anarchy_turns: 0,
             policies: BTreeSet::new(),
-            attached_modifiers: BTreeSet::new(),
+            attached_modifiers: CowSet::new(),
             influence: 0.0,
             envoys_free: 0,
             gpp: BTreeMap::new(),
-            gp_claimed: BTreeMap::new(),
+            gp_claimed: CowMap::new(),
             great_people: Vec::new(),
             pantheon: None,
             religion: None,
@@ -8284,25 +8729,25 @@ impl Player {
             golden_age_threshold: 26,
             dedications: BTreeSet::new(),
             dedication_choices: 0,
-            era_triggers: BTreeMap::new(),
+            era_triggers: CowMap::new(),
             last_era_triggers: BTreeMap::new(),
-            converted_cities: BTreeSet::new(),
-            discovered_natural_wonders: BTreeSet::new(),
+            converted_cities: CowSet::new(),
+            discovered_natural_wonders: CowSet::new(),
             governors: Vec::new(),
             governor_roster: SpecMap::new(),
             governor_titles_spent: 0,
-            grievances: BTreeMap::new(),
-            agenda_view: BTreeMap::new(),
-            denounced_until: BTreeMap::new(),
-            denounced_since: BTreeMap::new(),
-            friends_until: BTreeMap::new(),
-            open_borders_until: BTreeMap::new(),
-            alliances: BTreeMap::new(),
-            diplomatic_missions: BTreeMap::new(),
-            defensive_pacts: BTreeMap::new(),
-            promises: BTreeMap::new(),
-            diplomatic_incidents: BTreeMap::new(),
-            broken_promises_until: BTreeMap::new(),
+            grievances: CowMap::new(),
+            agenda_view: CowMap::new(),
+            denounced_until: CowMap::new(),
+            denounced_since: CowMap::new(),
+            friends_until: CowMap::new(),
+            open_borders_until: CowMap::new(),
+            alliances: CowMap::new(),
+            diplomatic_missions: CowMap::new(),
+            defensive_pacts: CowMap::new(),
+            promises: CowMap::new(),
+            diplomatic_incidents: CowMap::new(),
+            broken_promises_until: CowMap::new(),
             diplomatic_favor: 0.0,
             war_weariness: 0.0,
             past_dark_ages: 0,
@@ -8311,9 +8756,9 @@ impl Player {
             age: "normal".to_string(),
             culture_lifetime: 0.0,
             tourism_lifetime: 0.0,
-            targeted_tourism: BTreeMap::new(),
-            pre_contact_tourism_pressure: BTreeMap::new(),
-            tourism_pressure: BTreeMap::new(),
+            targeted_tourism: CowMap::new(),
+            pre_contact_tourism_pressure: CowMap::new(),
+            tourism_pressure: CowMap::new(),
             religious_tourism_lifetime: 0.0,
             science_projects: BTreeSet::new(),
             exoplanet_distance: 0.0,
@@ -8326,9 +8771,9 @@ impl Player {
             great_work_pieces: Vec::new(),
             quests: BTreeMap::new(),
             boosted_techs: BTreeSet::new(),
-            banked_eurekas: BTreeMap::new(),
+            banked_eurekas: CowMap::new(),
             boosted_civics: BTreeSet::new(),
-            banked_inspirations: BTreeMap::new(),
+            banked_inspirations: CowMap::new(),
         }
     }
 }
@@ -10376,7 +10821,7 @@ pub struct Game {
     /// ruleset gives a resource a lunar deposit, so a classic game carries an
     /// empty map here and never looks at the Moon at all.
     #[serde(default)]
-    pub moon_deposits: BTreeMap<Name, f64>,
+    pub moon_deposits: CowMap<Name, f64>,
     pub map_script: MapScript,
     /// Random-leader roster chosen when this world was created. It remains on
     /// the save so a restart can faithfully offer the same setup.
@@ -10431,23 +10876,23 @@ pub struct Game {
     /// arena whose match did not ask for flags, and on saves written before
     /// the shape existed.
     #[serde(default)]
-    pub arena_flags: BTreeMap<usize, Pos>,
+    pub arena_flags: CowMap<usize, Pos>,
     /// The victory types each seat has banked under Require-N, by player id.
     #[serde(default)]
-    pub victories_won: BTreeMap<usize, BTreeSet<String>>,
+    pub victories_won: CowMap<usize, BTreeSet<String>>,
     pub next_id: u32,
     pub map: WorldMap,
     pub players: Players,
     pub units: Units,
-    pub spies: BTreeMap<u32, Spy>,
+    pub spies: CowMap<u32, Spy>,
     pub cities: Cities,
     pub at_war: BTreeSet<(usize, usize)>,
     /// The turn each peace treaty runs until, keyed by signatory pair. War
     /// cannot be declared again before it expires — the shipped
     /// `DIPLOMACY_PEACE_MIN_TURNS`.
-    pub peace_treaties: BTreeMap<(usize, usize), u32>,
+    pub peace_treaties: CowMap<(usize, usize), u32>,
     /// Running chronicle of every war in progress, keyed by belligerent pair.
-    pub wars: BTreeMap<(usize, usize), WarRecord>,
+    pub wars: CowMap<(usize, usize), WarRecord>,
     /// What happened, for whoever watches: the event log, ended wars, nuclear
     /// strikes, the siege census, the result screen's yields, and units'
     /// recent walks. The rules write it and
@@ -10455,23 +10900,23 @@ pub struct Game {
     /// world a fork has to copy: every record is shared until written.
     pub chronicle: Chronicle,
     pub barb_pid: Option<usize>,
-    pub barb_camps: BTreeMap<Pos, u32>,
+    pub barb_camps: CowMap<Pos, u32>,
     /// Coastal camps are naval outposts; the set is persisted so a camp does
     /// not change type merely because a save was loaded on another turn.
     #[serde(default)]
-    pub barb_naval_camps: BTreeSet<Pos>,
+    pub barb_naval_camps: CowSet<Pos>,
     /// The fortified anti-cavalry unit initially assigned to each camp.
     /// Keeping its id lets camp cleanup remove stale ownership cleanly.
     #[serde(default)]
-    pub barb_camp_guards: BTreeMap<Pos, u32>,
-    pub barb_scout_homes: BTreeMap<u32, Pos>,
+    pub barb_camp_guards: CowMap<Pos, u32>,
+    pub barb_scout_homes: CowMap<u32, Pos>,
     /// Raiders remember the outpost that raised them. A nearby second camp
     /// must not silently redirect a party that was sent somewhere else.
     #[serde(default)]
-    pub barb_raider_homes: BTreeMap<u32, Pos>,
-    pub barb_scout_targets: BTreeMap<u32, Pos>,
-    pub barb_camp_targets: BTreeMap<Pos, Pos>,
-    pub barb_alerted_until: BTreeMap<Pos, u32>,
+    pub barb_raider_homes: CowMap<u32, Pos>,
+    pub barb_scout_targets: CowMap<u32, Pos>,
+    pub barb_camp_targets: CowMap<Pos, Pos>,
+    pub barb_alerted_until: CowMap<Pos, u32>,
     pub routes: Vec<TradeRoute>,
     pub world_era: usize,
     /// Turn `world_era` last changed. Shipped `Eras_XP1.GameEraMinimumTurns`
@@ -10500,7 +10945,7 @@ pub struct Game {
     /// The New Frontier game modes this lobby switched on. Empty is the stock
     /// Gathering Storm ruleset, which is what a tournament lobby plays.
     #[serde(default)]
-    pub game_modes: BTreeSet<String>,
+    pub game_modes: CowSet<String>,
     /// Storm systems currently crossing the map.
     #[serde(default)]
     pub storms: Vec<Storm>,
@@ -10516,11 +10961,11 @@ pub struct Game {
     #[serde(default)]
     pub black_swans: Vec<BlackSwan>,
     /// Retired named Great People leave the global market permanently.
-    pub retired_great_people: BTreeSet<String>,
+    pub retired_great_people: CowSet<String>,
     /// Recruitment price fixed when each named person enters the market.
     /// Ahead-of-world-era surcharges therefore do not fall while an offer is
     /// waiting, and save/load preserves the quoted price.
-    pub great_person_offer_costs: BTreeMap<String, f64>,
+    pub great_person_offer_costs: CowMap<String, f64>,
     pub pending_deals: Vec<DiplomaticDeal>,
     pub active_trade_deals: Vec<ActiveTradeDeal>,
     pub next_deal_id: u32,
@@ -10540,7 +10985,7 @@ pub struct Game {
     /// competition block every other for sixty turns, and a 250-turn game
     /// seated two.
     #[serde(default)]
-    pub competition_lockout_until: BTreeMap<String, u32>,
+    pub competition_lockout_until: CowMap<String, u32>,
     /// Whether this game runs its own scored competitions.
     ///
     /// ⚠ Off by default and deliberately so. Turning it on changes what every
@@ -11030,7 +11475,7 @@ impl From<GameSer> for Game {
             start_era: s.start_era,
             future_era: s.future_era,
             turn_structure: s.turn_structure,
-            moon_deposits: s.moon_deposits,
+            moon_deposits: s.moon_deposits.into(),
             map_script: s.map_script,
             leader_pool: s.leader_pool.available_or_default(),
             map_poles: s.map_poles,
@@ -11046,8 +11491,8 @@ impl From<GameSer> for Game {
             mercy_lanes: s.mercy_lanes,
             required_victory_types: s.required_victory_types,
             tactics: s.tactics,
-            arena_flags: s.arena_flags,
-            victories_won: s.victories_won,
+            arena_flags: s.arena_flags.into(),
+            victories_won: s.victories_won.into(),
             next_id: s.next_id,
             map: s.map,
             players: s.players.into(),
@@ -11070,9 +11515,9 @@ impl From<GameSer> for Game {
             barb_camps: s.barb_camps.into_iter().collect(),
             barb_naval_camps: s.barb_naval_camps.into_iter().collect(),
             barb_camp_guards: s.barb_camp_guards.into_iter().collect(),
-            barb_scout_homes: s.barb_scout_homes,
-            barb_raider_homes: s.barb_raider_homes,
-            barb_scout_targets: s.barb_scout_targets,
+            barb_scout_homes: s.barb_scout_homes.into(),
+            barb_raider_homes: s.barb_raider_homes.into(),
+            barb_scout_targets: s.barb_scout_targets.into(),
             barb_camp_targets: s.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: s.barb_alerted_until.into_iter().collect(),
             routes: s.routes,
@@ -11083,13 +11528,13 @@ impl From<GameSer> for Game {
             meteor_strikes: s.meteor_strikes,
             disaster_intensity: s.disaster_intensity,
             disaster_frequency: s.disaster_frequency,
-            game_modes: s.game_modes,
+            game_modes: s.game_modes.into(),
             storms: s.storms,
             droughts: s.droughts,
             fires: s.fires,
             black_swans: s.black_swans,
-            retired_great_people: s.retired_great_people,
-            great_person_offer_costs: s.great_person_offer_costs,
+            retired_great_people: s.retired_great_people.into(),
+            great_person_offer_costs: s.great_person_offer_costs.into(),
             pending_deals: s.pending_deals,
             active_trade_deals: s.active_trade_deals,
             next_deal_id: s.next_deal_id,
@@ -11097,7 +11542,7 @@ impl From<GameSer> for Game {
             next_regular_congress: s.next_regular_congress,
             active_congress_effects: s.active_congress_effects,
             competition: s.competition,
-            competition_lockout_until: s.competition_lockout_until,
+            competition_lockout_until: s.competition_lockout_until.into(),
             native_competitions: s.native_competitions,
             last_special_session: s.last_special_session,
             pending_emergencies: s.pending_emergencies,
@@ -11338,7 +11783,7 @@ impl From<Game> for GameSer {
             start_era: g.start_era,
             future_era: g.future_era,
             turn_structure: g.turn_structure,
-            moon_deposits: g.moon_deposits,
+            moon_deposits: g.moon_deposits.into_inner(),
             map_script: g.map_script,
             leader_pool: g.leader_pool,
             map_poles: g.map_poles,
@@ -11354,8 +11799,8 @@ impl From<Game> for GameSer {
             mercy_lanes: g.mercy_lanes,
             required_victory_types: g.required_victory_types,
             tactics: g.tactics,
-            arena_flags: g.arena_flags,
-            victories_won: g.victories_won,
+            arena_flags: g.arena_flags.into_inner(),
+            victories_won: g.victories_won.into_inner(),
             next_id: g.next_id,
             rng: g.rng,
             at_war: g.at_war.into_iter().collect(),
@@ -11439,9 +11884,9 @@ impl From<Game> for GameSer {
             barb_camps: g.barb_camps.into_iter().collect(),
             barb_naval_camps: g.barb_naval_camps.into_iter().collect(),
             barb_camp_guards: g.barb_camp_guards.into_iter().collect(),
-            barb_scout_homes: g.barb_scout_homes,
-            barb_raider_homes: g.barb_raider_homes,
-            barb_scout_targets: g.barb_scout_targets,
+            barb_scout_homes: g.barb_scout_homes.into_inner(),
+            barb_raider_homes: g.barb_raider_homes.into_inner(),
+            barb_scout_targets: g.barb_scout_targets.into_inner(),
             barb_camp_targets: g.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: g.barb_alerted_until.into_iter().collect(),
             routes: g.routes,
@@ -11452,13 +11897,13 @@ impl From<Game> for GameSer {
             meteor_strikes: g.meteor_strikes,
             disaster_intensity: g.disaster_intensity,
             disaster_frequency: g.disaster_frequency,
-            game_modes: g.game_modes,
+            game_modes: g.game_modes.into_inner(),
             storms: g.storms,
             droughts: g.droughts,
             fires: g.fires,
             black_swans: g.black_swans,
-            retired_great_people: g.retired_great_people,
-            great_person_offer_costs: g.great_person_offer_costs,
+            retired_great_people: g.retired_great_people.into_inner(),
+            great_person_offer_costs: g.great_person_offer_costs.into_inner(),
             pending_deals: g.pending_deals,
             active_trade_deals: g.active_trade_deals,
             next_deal_id: g.next_deal_id,
@@ -11467,7 +11912,7 @@ impl From<Game> for GameSer {
             active_congress_effects: g.active_congress_effects,
             host_competitions: Arc::unwrap_or_clone(host.host_competitions),
             competition: g.competition,
-            competition_lockout_until: g.competition_lockout_until,
+            competition_lockout_until: g.competition_lockout_until.into_inner(),
             native_competitions: g.native_competitions,
             last_special_session: g.last_special_session,
             pending_emergencies: g.pending_emergencies,
@@ -11475,7 +11920,7 @@ impl From<Game> for GameSer {
             map: g.map,
             players: g.players.into(),
             units: g.units.into_values().collect(),
-            spies: g.spies.into_values().collect(),
+            spies: g.spies.into_inner().into_values().collect(),
             cities: g.cities.into_values().collect(),
         }
     }
@@ -11874,7 +12319,7 @@ impl Game {
             start_era,
             future_era,
             turn_structure,
-            moon_deposits,
+            moon_deposits: moon_deposits.into(),
             map_script,
             leader_pool,
             map_poles,
@@ -11891,27 +12336,27 @@ impl Game {
             mercy_lanes: Vec::new(),
             required_victory_types,
             tactics,
-            arena_flags: BTreeMap::new(),
-            victories_won: BTreeMap::new(),
+            arena_flags: CowMap::new(),
+            victories_won: CowMap::new(),
             next_id: 1,
             map,
             players: Players::default(),
             units: Units::default(),
-            spies: BTreeMap::new(),
+            spies: CowMap::new(),
             cities: Cities::default(),
             at_war: BTreeSet::new(),
-            peace_treaties: BTreeMap::new(),
-            wars: BTreeMap::new(),
+            peace_treaties: CowMap::new(),
+            wars: CowMap::new(),
             chronicle: Chronicle::default(),
             barb_pid: None,
-            barb_camps: BTreeMap::new(),
-            barb_naval_camps: BTreeSet::new(),
-            barb_camp_guards: BTreeMap::new(),
-            barb_scout_homes: BTreeMap::new(),
-            barb_raider_homes: BTreeMap::new(),
-            barb_scout_targets: BTreeMap::new(),
-            barb_camp_targets: BTreeMap::new(),
-            barb_alerted_until: BTreeMap::new(),
+            barb_camps: CowMap::new(),
+            barb_naval_camps: CowSet::new(),
+            barb_camp_guards: CowMap::new(),
+            barb_scout_homes: CowMap::new(),
+            barb_raider_homes: CowMap::new(),
+            barb_scout_targets: CowMap::new(),
+            barb_camp_targets: CowMap::new(),
+            barb_alerted_until: CowMap::new(),
             routes: Vec::new(),
             world_era: start_era,
             world_era_since: 0,
@@ -11920,13 +12365,13 @@ impl Game {
             meteor_strikes: 0,
             disaster_intensity,
             disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
-            game_modes,
+            game_modes: game_modes.into(),
             storms: Vec::new(),
             droughts: Vec::new(),
             fires: Vec::new(),
             black_swans: Vec::new(),
-            retired_great_people: BTreeSet::new(),
-            great_person_offer_costs: BTreeMap::new(),
+            retired_great_people: CowSet::new(),
+            great_person_offer_costs: CowMap::new(),
             pending_deals: Vec::new(),
             active_trade_deals: Vec::new(),
             next_deal_id: 1,
@@ -11934,7 +12379,7 @@ impl Game {
             next_regular_congress: None,
             active_congress_effects: Vec::new(),
             competition: None,
-            competition_lockout_until: BTreeMap::new(),
+            competition_lockout_until: CowMap::new(),
             native_competitions: false,
             last_special_session: 0,
             pending_emergencies: Vec::new(),
@@ -14216,7 +14661,8 @@ impl Game {
         let saved_policy_cache = {
             let mut slots = self.query_memo.player_fast.borrow_mut();
             slots.get_mut(pid).and_then(|slot| {
-                slot.as_mut().map(|entry| {
+                slot.as_mut().map(|arc| {
+                    let entry = Arc::make_mut(arc);
                     let totals = entry.policy_totals.take();
                     let mask = std::mem::replace(&mut entry.policy_key_mask, 0);
                     let snap = std::mem::take(&mut entry.policies_snapshot);
@@ -14242,7 +14688,8 @@ impl Game {
         });
         {
             let mut slots = self.query_memo.player_fast.borrow_mut();
-            if let Some(Some(entry)) = slots.get_mut(pid) {
+            if let Some(Some(arc)) = slots.get_mut(pid) {
+                let entry = Arc::make_mut(arc);
                 if let Some((totals, mask, snap)) = saved_policy_cache {
                     entry.policy_totals = totals;
                     entry.policy_key_mask = mask;
@@ -14265,13 +14712,14 @@ impl Game {
         if slots.len() <= pid {
             slots.resize(pid + 1, None);
         }
-        if let Some(entry) = slots[pid].as_mut() {
-            if Arc::ptr_eq(&entry.rules, &self.rules) {
+        if let Some(arc) = slots[pid].as_mut() {
+            if Arc::ptr_eq(&arc.rules, &self.rules) {
+                let entry = Arc::make_mut(arc);
                 self.refresh_player_fast_entry(pid, epoch, entry);
                 return;
             }
         }
-        slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+        slots[pid] = Some(Arc::new(self.build_player_fast_entry(pid, epoch)));
     }
 
     #[inline]
@@ -14291,7 +14739,7 @@ impl Game {
         }
         self.populate_player_fast(pid, epoch);
         let slots = self.query_memo.player_fast.borrow();
-        slots.get(pid)?.as_ref().map(read)
+        slots.get(pid)?.as_deref().map(read)
     }
 
     #[inline]
@@ -14439,13 +14887,14 @@ impl Game {
         if slots.len() <= pid {
             slots.resize(pid + 1, None);
         }
-        if let Some(entry) = slots[pid].as_mut() {
-            if Arc::ptr_eq(&entry.rules, &self.rules) {
-                if entry.epoch != epoch {
+        if let Some(arc) = slots[pid].as_mut() {
+            if Arc::ptr_eq(&arc.rules, &self.rules) {
+                if arc.epoch != epoch {
+                    let entry = Arc::make_mut(arc);
                     self.refresh_player_fast_entry(pid, epoch, entry);
                 }
-                if let Some(totals) = entry.policy_totals.as_ref() {
-                    if (entry.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
+                if let Some(totals) = arc.policy_totals.as_ref() {
+                    if (arc.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
                         return 0.0;
                     }
                     return totals
@@ -14454,10 +14903,10 @@ impl Game {
                         .unwrap_or(0.0);
                 }
             } else {
-                slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+                slots[pid] = Some(Arc::new(self.build_player_fast_entry(pid, epoch)));
             }
         } else {
-            slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+            slots[pid] = Some(Arc::new(self.build_player_fast_entry(pid, epoch)));
         }
         let mut totals: Vec<(Name, f64)> = Vec::new();
         let mut mask = 0u64;
@@ -14481,7 +14930,8 @@ impl Game {
                 .find_map(|&(key, sum)| (key == named).then_some(sum))
                 .unwrap_or(0.0)
         };
-        if let Some(entry) = slots[pid].as_mut() {
+        if let Some(arc) = slots[pid].as_mut() {
+            let entry = Arc::make_mut(arc);
             entry.policies_snapshot.clear();
             entry
                 .policies_snapshot
@@ -15626,10 +16076,18 @@ impl Game {
                     let rules_ptr = Arc::as_ptr(&self.rules);
                     let sums = DEFEND_PROMO_CACHE.with(|cell| {
                         let mut slots = cell.borrow_mut();
-                        let hit_idx = slots.iter().position(|slot| {
-                            slot.as_ref()
-                                .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), rules_ptr))
-                        });
+                        let hit_idx = if slots[0].as_ref().is_some_and(|s| {
+                            s.rules.strong_count() > 0 && std::ptr::eq(s.rules.as_ptr(), rules_ptr)
+                        }) {
+                            Some(0)
+                        } else {
+                            slots.iter().position(|slot| {
+                                slot.as_ref().is_some_and(|s| {
+                                    s.rules.strong_count() > 0
+                                        && std::ptr::eq(s.rules.as_ptr(), rules_ptr)
+                                })
+                            })
+                        };
                         let rows: &[[f64; 4]] = if let Some(idx) = hit_idx {
                             if idx > 0 {
                                 slots[..=idx].rotate_right(1);

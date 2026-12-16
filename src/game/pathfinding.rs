@@ -185,6 +185,32 @@ struct TlsMovementScratch {
     gen: u32,
 }
 
+/// Compact 8-byte-per-tile A* coordinate and territory-owner table (~32 KB for
+/// a 4,000-tile map vs ~640 KB for `&[Tile]`), keeping the A* neighbor loop
+/// L1-cache resident and incrementally reconciled via `single_writes_since_state`.
+#[derive(Clone, Copy)]
+struct AStarTileMeta {
+    q: i16,
+    r: i16,
+    /// `u32::MAX` denotes `owner_city == None`; otherwise the exact city id.
+    owner_city: u32,
+}
+
+struct AStarMetaEntry {
+    grid: crate::world::TileGridWeak,
+    epoch: u64,
+    chain: u64,
+    state_id: u64,
+    fits_i16: bool,
+    meta: Vec<AStarTileMeta>,
+}
+
+#[inline]
+fn astar_meta_audit_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_ASTAR_META_AUDIT").is_some())
+}
+
 thread_local! {
     static ZONE_CACHE: RefCell<Vec<CachedZoneEntry>> = const { RefCell::new(Vec::new()) };
     static BOARD_ZONES_CACHE: RefCell<Vec<BoardZonesCache>> = const { RefCell::new(Vec::new()) };
@@ -193,6 +219,8 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
     static FLOOD_REGION_SCRATCH: RefCell<FloodRegionScratch> =
         const { RefCell::new(FloodRegionScratch::new()) };
+    static REACHED_SCRATCH: RefCell<Vec<(usize, Pos)>> = const { RefCell::new(Vec::new()) };
+    static BOARD_ASTAR_META_CACHE: RefCell<Vec<AStarMetaEntry>> = const { RefCell::new(Vec::new()) };
     static TLS_ASTAR_SCRATCH: RefCell<TlsAStarScratch> =
         RefCell::new(TlsAStarScratch::default());
     static ROUTE_CITY_MASK_CACHE: RefCell<[Option<RouteCityMaskEntry>; 4]> =
@@ -516,12 +544,19 @@ impl Game {
                 let target_in_component = if range == 0 {
                     to_index.is_some_and(|idx| entry.bits.contains(idx))
                 } else {
-                    self.wdisk(to, range).into_iter().any(|p| {
-                        self.map
-                            .tiles
-                            .index_of(p)
-                            .is_some_and(|i| entry.bits.contains(i))
-                    })
+                    let mut hit = false;
+                    self.map.for_each_disk(to, range, |p| {
+                        if !hit
+                            && self
+                                .map
+                                .tiles
+                                .index_of(p)
+                                .is_some_and(|i| entry.bits.contains(i))
+                        {
+                            hit = true;
+                        }
+                    });
+                    hit
                 };
                 if !target_in_component {
                     let mut outside = [0u32; 6];
@@ -674,124 +709,208 @@ impl Game {
                 && self.map.sphere().is_none()
                 && self.map.topology == crate::world::Topology::Rectangle;
             let zones = traversal_zones.as_slice();
-            while let Some((estimate, traveled, cur_index)) = astar_frontier.pop() {
-                let cur_node = nodes[cur_index];
-                if cur_node.gen != cur_gen || i32::from(cur_node.dist) != traveled {
-                    continue;
-                }
-                // The queued estimate is traveled + max(distance - range, 0).
-                // It equals traveled exactly at a goal, so do not measure this
-                // globe distance a second time when the node leaves the queue.
-                // The initial node has a positive estimate and is already known
-                // to be outside the goal range by the guard above.
-                #[cfg(debug_assertions)]
-                {
-                    let cur = if cur_index == start_index {
-                        start
-                    } else {
-                        map_tiles[cur_index].pos
-                    };
-                    debug_assert_eq!(estimate == traveled, self.wdist(cur, to) <= range);
-                }
-                if estimate == traveled {
-                    goal = Some(cur_index);
-                    break;
-                }
-                let next_distance = traveled + 1;
-                let next_distance_u16 = next_distance as u16;
-                let neighbors = self.map.neighbor_indices(cur_index);
-                if cur_index == start_index {
-                    for &neighbor_index in neighbors.as_slice() {
-                        let index = neighbor_index as usize;
-                        let slot = nodes[index];
-                        if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
-                            continue;
-                        }
-                        let n = map_tiles[index].pos;
-                        if !self.can_enter_neighbor(uid, start, n) {
-                            if !start_blocked_dynamic
-                                && zones[index] != 0
-                                && self.can_path_through_index_fast(
-                                    unit.owner,
-                                    index,
-                                    territory_access.as_slice(),
-                                    any_territory_denied,
-                                    city_bits_fit,
-                                    &denied_city_bits,
-                                    &foreign_city_bits,
-                                    map_tiles,
-                                    city_slots,
-                                )
-                            {
-                                start_blocked_dynamic = true;
-                            }
-                            continue;
-                        }
-                        if !start_entered_outside
-                            && (zones[index] == 0
-                                || !self.can_path_through_index_fast(
-                                    unit.owner,
-                                    index,
-                                    territory_access.as_slice(),
-                                    any_territory_denied,
-                                    city_bits_fit,
-                                    &denied_city_bits,
-                                    &foreign_city_bits,
-                                    map_tiles,
-                                    city_slots,
-                                ))
-                        {
-                            start_entered_outside = true;
-                        }
-                        nodes[index] = AStarNode {
-                            gen: cur_gen,
-                            dist: next_distance_u16,
-                            parent: cur_index as u16,
-                        };
-                        let to_go = if to_index == Some(index) {
-                            0
-                        } else if let Some(width) = flat_cylinder_width {
-                            crate::hex::wdistance(n, to, width)
-                        } else if flat_rectangle {
-                            crate::hex::distance(n, to)
-                        } else {
-                            toward
-                                .as_ref()
-                                .and_then(|row| row.distance_from(n))
-                                .unwrap_or_else(|| self.wdist(n, to))
-                        };
-                        let estimate = next_distance + (to_go - range).max(0);
-                        astar_frontier.push(estimate, next_distance, index);
+            let adj = self.map.cached_neighbor_indices();
+            let grid = &self.map.tiles;
+            let grid_epoch = grid.epoch();
+            let grid_chain = grid.write_chain();
+            let grid_state_id = grid.state_id();
+            BOARD_ASTAR_META_CACHE.with(|cell| {
+                let mut cache = cell.borrow_mut();
+                if let Some(pos) = cache.iter().position(|e| {
+                    e.grid.matches(grid)
+                        && e.epoch == grid_epoch
+                        && e.chain == grid_chain
+                        && e.meta.len() == tile_count
+                }) {
+                    if pos != 0 {
+                        cache[..=pos].rotate_right(1);
                     }
-                } else if !any_territory_denied && city_bits_fit {
-                    for &neighbor_index in neighbors.as_slice() {
-                        let index = neighbor_index as usize;
-                        if zones[index] == 0 {
-                            continue;
+                    return;
+                }
+                if grid_state_id != 0 {
+                    let mut delta_pos = None;
+                    for (pos, e) in cache.iter().enumerate() {
+                        if e.state_id != 0
+                            && e.fits_i16
+                            && e.meta.len() == tile_count
+                            && e.grid.same_shape(grid)
+                        {
+                            if let Some(writes) = grid.single_writes_since_state(e.state_id) {
+                                if writes.len() <= 64
+                                    && writes.iter().all(|&(_, _, p)| {
+                                        p.and_then(|pos| grid.index_of(pos)).is_some()
+                                    })
+                                {
+                                    delta_pos = Some(pos);
+                                    break;
+                                }
+                            }
                         }
-                        let slot = nodes[index];
-                        if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
-                            continue;
+                    }
+                    if let Some(pos) = delta_pos {
+                        if pos != 0 {
+                            cache[..=pos].rotate_right(1);
                         }
-                        let cslot = city_slots.get(index);
-                        if pos_map::CityIndex::names_a_city(cslot) {
-                            let c = *cslot.unwrap() as usize;
-                            if c >= ROUTE_CITY_MASK_LIMIT
-                                || (foreign_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                        let e = &mut cache[0];
+                        let writes = grid
+                            .single_writes_since_state(e.state_id)
+                            .expect("validated single_writes_since_state");
+                        let mut fits = true;
+                        for &(_, _, pos_opt) in writes {
+                            let idx = pos_opt
+                                .and_then(|p| grid.index_of(p))
+                                .expect("validated tile index");
+                            let t = &map_tiles[idx];
+                            if let (Ok(q), Ok(r)) = (i16::try_from(t.pos.0), i16::try_from(t.pos.1))
                             {
+                                e.meta[idx] = AStarTileMeta {
+                                    q,
+                                    r,
+                                    owner_city: t.owner_city.unwrap_or(u32::MAX),
+                                };
+                            } else {
+                                fits = false;
+                                break;
+                            }
+                        }
+                        if fits {
+                            e.grid = grid.weak_token();
+                            e.epoch = grid_epoch;
+                            e.chain = grid_chain;
+                            e.state_id = grid_state_id;
+                            return;
+                        }
+                    }
+                }
+                let mut fits_i16 = true;
+                let mut meta = Vec::with_capacity(tile_count);
+                for t in map_tiles {
+                    if let (Ok(q), Ok(r)) = (i16::try_from(t.pos.0), i16::try_from(t.pos.1)) {
+                        meta.push(AStarTileMeta {
+                            q,
+                            r,
+                            owner_city: t.owner_city.unwrap_or(u32::MAX),
+                        });
+                    } else {
+                        fits_i16 = false;
+                        meta.clear();
+                        break;
+                    }
+                }
+                const MAX_META_SLOTS: usize = 8;
+                if cache.len() >= MAX_META_SLOTS {
+                    cache.pop();
+                }
+                cache.insert(
+                    0,
+                    AStarMetaEntry {
+                        grid: grid.weak_token(),
+                        epoch: grid_epoch,
+                        chain: grid_chain,
+                        state_id: grid_state_id,
+                        fits_i16,
+                        meta,
+                    },
+                );
+            });
+            BOARD_ASTAR_META_CACHE.with(|meta_cell| {
+                let meta_cache = meta_cell.borrow();
+                let meta_slice: Option<&[AStarTileMeta]> = meta_cache
+                    .first()
+                    .filter(|e| e.fits_i16 && e.meta.len() == tile_count)
+                    .map(|e| e.meta.as_slice());
+                if astar_meta_audit_enabled() {
+                    if let Some(ms) = meta_slice {
+                        for (idx, (m, t)) in ms.iter().zip(map_tiles.iter()).enumerate() {
+                            assert_eq!(
+                                (i32::from(m.q), i32::from(m.r), m.owner_city),
+                                (t.pos.0, t.pos.1, t.owner_city.unwrap_or(u32::MAX)),
+                                "CIVVIS_ASTAR_META_AUDIT: stale AStarTileMeta at index {idx} on turn {}",
+                                self.turn
+                            );
+                        }
+                    }
+                }
+                while let Some((estimate, traveled, cur_index)) = astar_frontier.pop() {
+                    let cur_node = nodes[cur_index];
+                    if cur_node.gen != cur_gen || i32::from(cur_node.dist) != traveled {
+                        continue;
+                    }
+                    // The queued estimate is traveled + max(distance - range, 0).
+                    // It equals traveled exactly at a goal, so do not measure this
+                    // globe distance a second time when the node leaves the queue.
+                    // The initial node has a positive estimate and is already known
+                    // to be outside the goal range by the guard above.
+                    #[cfg(debug_assertions)]
+                    {
+                        let cur = if cur_index == start_index {
+                            start
+                        } else {
+                            map_tiles[cur_index].pos
+                        };
+                        debug_assert_eq!(estimate == traveled, self.wdist(cur, to) <= range);
+                    }
+                    if estimate == traveled {
+                        goal = Some(cur_index);
+                        break;
+                    }
+                    let next_distance = traveled + 1;
+                    let next_distance_u16 = next_distance as u16;
+                    let neighbors = match adj {
+                        Some(table) => table[cur_index],
+                        None => self.map.neighbor_indices(cur_index),
+                    };
+                    if cur_index == start_index {
+                        for &neighbor_index in neighbors.as_slice() {
+                            let index = neighbor_index as usize;
+                            let slot = nodes[index];
+                            if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
                                 continue;
                             }
-                        }
-                        nodes[index] = AStarNode {
-                            gen: cur_gen,
-                            dist: next_distance_u16,
-                            parent: cur_index as u16,
-                        };
-                        let to_go = if to_index == Some(index) {
-                            0
-                        } else {
                             let n = map_tiles[index].pos;
-                            if let Some(width) = flat_cylinder_width {
+                            if !self.can_enter_neighbor(uid, start, n) {
+                                if !start_blocked_dynamic
+                                    && zones[index] != 0
+                                    && self.can_path_through_index_fast(
+                                        unit.owner,
+                                        index,
+                                        territory_access.as_slice(),
+                                        any_territory_denied,
+                                        city_bits_fit,
+                                        &denied_city_bits,
+                                        &foreign_city_bits,
+                                        map_tiles,
+                                        city_slots,
+                                    )
+                                {
+                                    start_blocked_dynamic = true;
+                                }
+                                continue;
+                            }
+                            if !start_entered_outside
+                                && (zones[index] == 0
+                                    || !self.can_path_through_index_fast(
+                                        unit.owner,
+                                        index,
+                                        territory_access.as_slice(),
+                                        any_territory_denied,
+                                        city_bits_fit,
+                                        &denied_city_bits,
+                                        &foreign_city_bits,
+                                        map_tiles,
+                                        city_slots,
+                                    ))
+                            {
+                                start_entered_outside = true;
+                            }
+                            nodes[index] = AStarNode {
+                                gen: cur_gen,
+                                dist: next_distance_u16,
+                                parent: cur_index as u16,
+                            };
+                            let to_go = if to_index == Some(index) {
+                                0
+                            } else if let Some(width) = flat_cylinder_width {
                                 crate::hex::wdistance(n, to, width)
                             } else if flat_rectangle {
                                 crate::hex::distance(n, to)
@@ -800,69 +919,210 @@ impl Game {
                                     .as_ref()
                                     .and_then(|row| row.distance_from(n))
                                     .unwrap_or_else(|| self.wdist(n, to))
+                            };
+                            let estimate = next_distance + (to_go - range).max(0);
+                            astar_frontier.push(estimate, next_distance, index);
+                        }
+                    } else if city_bits_fit {
+                        if let Some(ms) = meta_slice {
+                            for &neighbor_index in neighbors.as_slice() {
+                                let index = neighbor_index as usize;
+                                if zones[index] == 0 {
+                                    continue;
+                                }
+                                let slot = nodes[index];
+                                if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
+                                    continue;
+                                }
+                                let m = ms[index];
+                                if any_territory_denied && m.owner_city != u32::MAX {
+                                    let c = m.owner_city as usize;
+                                    if c < ROUTE_CITY_MASK_LIMIT
+                                        && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                                    {
+                                        continue;
+                                    }
+                                }
+                                let cslot = city_slots.get(index);
+                                if pos_map::CityIndex::names_a_city(cslot) {
+                                    let c = *cslot.unwrap() as usize;
+                                    if c >= ROUTE_CITY_MASK_LIMIT
+                                        || (foreign_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                                    {
+                                        continue;
+                                    }
+                                }
+                                nodes[index] = AStarNode {
+                                    gen: cur_gen,
+                                    dist: next_distance_u16,
+                                    parent: cur_index as u16,
+                                };
+                                let to_go = if to_index == Some(index) {
+                                    0
+                                } else {
+                                    let n = (i32::from(m.q), i32::from(m.r));
+                                    if let Some(width) = flat_cylinder_width {
+                                        crate::hex::wdistance(n, to, width)
+                                    } else if flat_rectangle {
+                                        crate::hex::distance(n, to)
+                                    } else {
+                                        toward
+                                            .as_ref()
+                                            .and_then(|row| row.distance_from(n))
+                                            .unwrap_or_else(|| self.wdist(n, to))
+                                    }
+                                };
+                                let estimate = next_distance + (to_go - range).max(0);
+                                astar_frontier.push(estimate, next_distance, index);
                             }
-                        };
-                        let estimate = next_distance + (to_go - range).max(0);
-                        astar_frontier.push(estimate, next_distance, index);
-                    }
-                } else {
-                    for &neighbor_index in neighbors.as_slice() {
-                        let index = neighbor_index as usize;
-                        if zones[index] == 0 {
-                            continue;
-                        }
-                        let slot = nodes[index];
-                        if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
-                            continue;
-                        }
-                        let enterable = self.can_path_through_index_fast(
-                            unit.owner,
-                            index,
-                            territory_access.as_slice(),
-                            any_territory_denied,
-                            city_bits_fit,
-                            &denied_city_bits,
-                            &foreign_city_bits,
-                            map_tiles,
-                            city_slots,
-                        );
-                        #[cfg(debug_assertions)]
-                        debug_assert_eq!(
-                            enterable,
-                            self.can_path_through_known_traversable(
-                                uid,
-                                map_tiles[index].pos,
-                                territory_access.as_slice()
-                            )
-                        );
-                        if !enterable {
-                            continue;
-                        }
-                        nodes[index] = AStarNode {
-                            gen: cur_gen,
-                            dist: next_distance_u16,
-                            parent: cur_index as u16,
-                        };
-                        let to_go = if to_index == Some(index) {
-                            0
+                        } else if !any_territory_denied {
+                            for &neighbor_index in neighbors.as_slice() {
+                                let index = neighbor_index as usize;
+                                if zones[index] == 0 {
+                                    continue;
+                                }
+                                let slot = nodes[index];
+                                if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
+                                    continue;
+                                }
+                                let cslot = city_slots.get(index);
+                                if pos_map::CityIndex::names_a_city(cslot) {
+                                    let c = *cslot.unwrap() as usize;
+                                    if c >= ROUTE_CITY_MASK_LIMIT
+                                        || (foreign_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                                    {
+                                        continue;
+                                    }
+                                }
+                                nodes[index] = AStarNode {
+                                    gen: cur_gen,
+                                    dist: next_distance_u16,
+                                    parent: cur_index as u16,
+                                };
+                                let to_go = if to_index == Some(index) {
+                                    0
+                                } else {
+                                    let n = map_tiles[index].pos;
+                                    if let Some(width) = flat_cylinder_width {
+                                        crate::hex::wdistance(n, to, width)
+                                    } else if flat_rectangle {
+                                        crate::hex::distance(n, to)
+                                    } else {
+                                        toward
+                                            .as_ref()
+                                            .and_then(|row| row.distance_from(n))
+                                            .unwrap_or_else(|| self.wdist(n, to))
+                                    }
+                                };
+                                let estimate = next_distance + (to_go - range).max(0);
+                                astar_frontier.push(estimate, next_distance, index);
+                            }
                         } else {
-                            let n = map_tiles[index].pos;
-                            if let Some(width) = flat_cylinder_width {
-                                crate::hex::wdistance(n, to, width)
-                            } else if flat_rectangle {
-                                crate::hex::distance(n, to)
-                            } else {
-                                toward
-                                    .as_ref()
-                                    .and_then(|row| row.distance_from(n))
-                                    .unwrap_or_else(|| self.wdist(n, to))
+                            for &neighbor_index in neighbors.as_slice() {
+                                let index = neighbor_index as usize;
+                                if zones[index] == 0 {
+                                    continue;
+                                }
+                                let slot = nodes[index];
+                                if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
+                                    continue;
+                                }
+                                if !self.can_path_through_index_fast(
+                                    unit.owner,
+                                    index,
+                                    territory_access.as_slice(),
+                                    any_territory_denied,
+                                    city_bits_fit,
+                                    &denied_city_bits,
+                                    &foreign_city_bits,
+                                    map_tiles,
+                                    city_slots,
+                                ) {
+                                    continue;
+                                }
+                                nodes[index] = AStarNode {
+                                    gen: cur_gen,
+                                    dist: next_distance_u16,
+                                    parent: cur_index as u16,
+                                };
+                                let to_go = if to_index == Some(index) {
+                                    0
+                                } else {
+                                    let n = map_tiles[index].pos;
+                                    if let Some(width) = flat_cylinder_width {
+                                        crate::hex::wdistance(n, to, width)
+                                    } else if flat_rectangle {
+                                        crate::hex::distance(n, to)
+                                    } else {
+                                        toward
+                                            .as_ref()
+                                            .and_then(|row| row.distance_from(n))
+                                            .unwrap_or_else(|| self.wdist(n, to))
+                                    }
+                                };
+                                let estimate = next_distance + (to_go - range).max(0);
+                                astar_frontier.push(estimate, next_distance, index);
                             }
-                        };
-                        let estimate = next_distance + (to_go - range).max(0);
-                        astar_frontier.push(estimate, next_distance, index);
+                        }
+                    } else {
+                        for &neighbor_index in neighbors.as_slice() {
+                            let index = neighbor_index as usize;
+                            if zones[index] == 0 {
+                                continue;
+                            }
+                            let slot = nodes[index];
+                            if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
+                                continue;
+                            }
+                            let enterable = self.can_path_through_index_fast(
+                                unit.owner,
+                                index,
+                                territory_access.as_slice(),
+                                any_territory_denied,
+                                city_bits_fit,
+                                &denied_city_bits,
+                                &foreign_city_bits,
+                                map_tiles,
+                                city_slots,
+                            );
+                            #[cfg(debug_assertions)]
+                            debug_assert_eq!(
+                                enterable,
+                                self.can_path_through_known_traversable(
+                                    uid,
+                                    map_tiles[index].pos,
+                                    territory_access.as_slice()
+                                )
+                            );
+                            if !enterable {
+                                continue;
+                            }
+                            nodes[index] = AStarNode {
+                                gen: cur_gen,
+                                dist: next_distance_u16,
+                                parent: cur_index as u16,
+                            };
+                            let to_go = if to_index == Some(index) {
+                                0
+                            } else {
+                                let n = map_tiles[index].pos;
+                                if let Some(width) = flat_cylinder_width {
+                                    crate::hex::wdistance(n, to, width)
+                                } else if flat_rectangle {
+                                    crate::hex::distance(n, to)
+                                } else {
+                                    toward
+                                        .as_ref()
+                                        .and_then(|row| row.distance_from(n))
+                                        .unwrap_or_else(|| self.wdist(n, to))
+                                }
+                            };
+                            let estimate = next_distance + (to_go - range).max(0);
+                            astar_frontier.push(estimate, next_distance, index);
+                        }
                     }
                 }
-            }
+            });
             let Some(mut cursor) = goal else {
                 let can_cache_component = neg_key.is_some()
                     && !start_blocked_dynamic
@@ -2028,6 +2288,7 @@ impl Game {
                         }
                     }
                     let nodes = s.nodes.as_mut_slice();
+                    let adj = self.map.cached_neighbor_indices();
                     loop {
                         let (cur_index, rem) = if MAX_FIRST {
                             let Some((rem_bits, cur_index)) = s.movement_heap.pop() else {
@@ -2054,23 +2315,41 @@ impl Game {
                         };
                         let cur_tile = &map_tiles[cur_index];
                         debug_assert!(rem > 0.0 && nodes[cur_index].zoc != 2);
+                        let cur_road = cur_tile.road;
+                        let fresh = cur_index == start_index && rem >= max_moves;
+                        let cur_min_exit = if cur_road > 0 {
+                            min_road_exit
+                        } else {
+                            min_non_road
+                        };
+                        if cur_min_exit > 0.0
+                            && ((!fresh && rem < cur_min_exit)
+                                || (O::NEEDS_MOVEMENT_LEFT && rem <= cur_min_exit))
+                        {
+                            continue;
+                        }
+                        let cur_min_rem = (rem - cur_min_exit).max(0.0);
                         let source = position(cur_tile);
                         let source_is_water = tables.is_water(cur_tile);
-                        let cur_road = cur_tile.road;
                         let cur_river_check = cur_tile.river_edges != [false; 6]
                             && !source_is_water
                             && terms.amphibious <= 0.0
                             && !terms.ignores_river_movement_cost;
                         let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
                         let mut cur_embark_fac: Option<bool> = None;
-                        let fresh = cur_index == start_index && rem >= max_moves;
-                        let neighbors = self.map.neighbor_indices(cur_index);
+                        let neighbors = match adj {
+                            Some(table) => table[cur_index],
+                            None => self.map.neighbor_indices(cur_index),
+                        };
                         for &neighbor_index in neighbors.as_slice() {
                             let index = neighbor_index as usize;
                             let node = nodes[index];
                             let seen = node.gen == cur_gen;
                             let previous = if seen { node.score } else { UNSEEN };
                             if previous >= rem {
+                                continue;
+                            }
+                            if seen && cur_min_exit > 0.0 && previous >= cur_min_rem {
                                 continue;
                             }
                             let dest_tile = &map_tiles[index];
@@ -3104,9 +3383,20 @@ impl Game {
             return stops;
         }
         let _memo = self.movement_query_memo();
-        let mut reached = IndexedReach(Vec::new());
+        let mut buf = REACHED_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        buf.clear();
+        let mut reached = IndexedReach(buf);
         self.flow_past_into(uid, start, moves, false, &mut reached);
-        self.keep_stops_indexed(uid, start, reached.0)
+        let stops = self.keep_stops_indexed_slice(uid, start, &reached.0);
+        let mut buf = reached.0;
+        buf.clear();
+        REACHED_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if buf.capacity() > slot.capacity() {
+                *slot = buf;
+            }
+        });
+        stops
     }
 
     /// [`Self::reachable`], and the parents of the flood it ran to answer, for
@@ -3240,6 +3530,10 @@ impl Game {
     /// lookups and 16-byte tuple sorts), computes both the two-ring occupancy
     /// region and legal stop list in one pass, and sorts only `stops` ascending.
     fn keep_stops_indexed(&self, uid: u32, start: Pos, reached: Vec<(usize, Pos)>) -> Vec<Pos> {
+        self.keep_stops_indexed_slice(uid, start, &reached)
+    }
+
+    fn keep_stops_indexed_slice(&self, uid: u32, start: Pos, reached: &[(usize, Pos)]) -> Vec<Pos> {
         let Some(u) = self.units.get(&uid) else {
             return Vec::new();
         };
@@ -3248,8 +3542,7 @@ impl Game {
         let war_mask = self.war_mask_cached(u.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         let tiles = &self.map.tiles;
-        let tiles_slice = tiles.values().as_slice();
-        let len = tiles_slice.len();
+        let len = tiles.len();
         let mut stops = Vec::with_capacity(reached.len());
         let (region, occupants) = FLOOD_REGION_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
@@ -3273,7 +3566,7 @@ impl Game {
             } else {
                 off_grid.push(start);
             }
-            for (index, position) in reached {
+            for &(index, position) in reached {
                 if seen_gen[index] != cur_gen {
                     seen_gen[index] = cur_gen;
                     touched.push(index as u32);
@@ -3294,13 +3587,27 @@ impl Game {
                 }
             }
             let base_len = touched.len();
-            for i in 0..base_len {
-                let index = touched[i] as usize;
-                for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                    let nb = neighbor as usize;
-                    if seen_gen[nb] != cur_gen {
-                        seen_gen[nb] = cur_gen;
-                        touched.push(neighbor);
+            let adj = self.map.cached_neighbor_indices();
+            if let Some(adj) = adj {
+                for i in 0..base_len {
+                    let index = touched[i] as usize;
+                    for &neighbor in adj[index].as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
+                    }
+                }
+            } else {
+                for i in 0..base_len {
+                    let index = touched[i] as usize;
+                    for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
                     }
                 }
             }
@@ -3315,28 +3622,39 @@ impl Game {
                 }
             }
             let ring1_end = touched.len();
-            for i in base_len..ring1_end {
-                let index = touched[i] as usize;
-                for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                    let nb = neighbor as usize;
-                    if seen_gen[nb] != cur_gen {
-                        seen_gen[nb] = cur_gen;
-                        touched.push(neighbor);
+            if let Some(adj) = adj {
+                for i in base_len..ring1_end {
+                    let index = touched[i] as usize;
+                    for &neighbor in adj[index].as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
+                    }
+                }
+            } else {
+                for i in base_len..ring1_end {
+                    let index = touched[i] as usize;
+                    for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
                     }
                 }
             }
-            let mut region = Vec::with_capacity(touched.len());
+            let region: Box<[u32]> = touched.as_slice().into();
             let mut occupants = Vec::new();
             for &idx_u32 in touched.iter() {
-                let idx = idx_u32 as usize;
-                region.push(tiles_slice[idx].pos);
-                for id in self.occ.get_index(idx) {
+                for id in self.occ.get_index(idx_u32 as usize) {
                     if let Some(unit) = self.units.get_shared(id) {
                         occupants.push(Arc::clone(unit));
                     }
                 }
             }
-            (region.into_boxed_slice(), occupants)
+            (region, occupants)
         });
         if stops.len() <= 16 {
             for i in 1..stops.len() {
@@ -3506,9 +3824,14 @@ impl Game {
     /// tiles the mover cannot stop on. Only the first ring needs a worklist.
     #[cfg(test)]
     fn flood_region(&self, start: Pos, flooded: impl Iterator<Item = Pos>) -> Box<[Pos]> {
-        let mut region = self.flood_region_and_occupants(start, flooded).0;
+        let tiles_slice = self.map.tiles.values().as_slice();
+        let indices = self.flood_region_and_occupants(start, flooded).0;
+        let mut region: Vec<Pos> = indices
+            .iter()
+            .map(|&idx| tiles_slice[idx as usize].pos)
+            .collect();
         region.sort_unstable();
-        region
+        region.into_boxed_slice()
     }
 
     /// The flood reads two rings around every tile it relaxed, including
@@ -3519,10 +3842,9 @@ impl Game {
         &self,
         start: Pos,
         flooded: impl Iterator<Item = Pos>,
-    ) -> (Box<[Pos]>, Vec<Arc<Unit>>) {
+    ) -> (Box<[u32]>, Vec<Arc<Unit>>) {
         let tiles = &self.map.tiles;
-        let tiles_slice = tiles.values().as_slice();
-        let len = tiles_slice.len();
+        let len = tiles.len();
         FLOOD_REGION_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
             if scratch.seen_gen.len() < len {
@@ -3550,13 +3872,27 @@ impl Game {
                 }
             }
             let base_len = touched.len();
-            for i in 0..base_len {
-                let index = touched[i] as usize;
-                for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                    let nb = neighbor as usize;
-                    if seen_gen[nb] != cur_gen {
-                        seen_gen[nb] = cur_gen;
-                        touched.push(neighbor);
+            let adj = self.map.cached_neighbor_indices();
+            if let Some(adj) = adj {
+                for i in 0..base_len {
+                    let index = touched[i] as usize;
+                    for &neighbor in adj[index].as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
+                    }
+                }
+            } else {
+                for i in 0..base_len {
+                    let index = touched[i] as usize;
+                    for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
                     }
                 }
             }
@@ -3572,28 +3908,39 @@ impl Game {
                 }
             }
             let ring1_end = touched.len();
-            for i in base_len..ring1_end {
-                let index = touched[i] as usize;
-                for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                    let nb = neighbor as usize;
-                    if seen_gen[nb] != cur_gen {
-                        seen_gen[nb] = cur_gen;
-                        touched.push(neighbor);
+            if let Some(adj) = adj {
+                for i in base_len..ring1_end {
+                    let index = touched[i] as usize;
+                    for &neighbor in adj[index].as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
+                    }
+                }
+            } else {
+                for i in base_len..ring1_end {
+                    let index = touched[i] as usize;
+                    for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                        let nb = neighbor as usize;
+                        if seen_gen[nb] != cur_gen {
+                            seen_gen[nb] = cur_gen;
+                            touched.push(neighbor);
+                        }
                     }
                 }
             }
-            let mut region = Vec::with_capacity(touched.len());
+            let region: Box<[u32]> = touched.as_slice().into();
             let mut occupants = Vec::new();
             for &idx_u32 in touched.iter() {
-                let idx = idx_u32 as usize;
-                region.push(tiles_slice[idx].pos);
-                for id in self.occ.get_index(idx) {
+                for id in self.occ.get_index(idx_u32 as usize) {
                     if let Some(u) = self.units.get_shared(id) {
                         occupants.push(Arc::clone(u));
                     }
                 }
             }
-            (region.into_boxed_slice(), occupants)
+            (region, occupants)
         })
     }
 
@@ -3602,7 +3949,7 @@ impl Game {
         &self,
         uid: u32,
         answer: &[Pos],
-        region: Box<[Pos]>,
+        region: Box<[u32]>,
         occupants: Vec<Arc<Unit>>,
     ) -> Option<KeptThreatReach> {
         self.kept_flood_with_occupants_arc(uid, Arc::from(answer), region, occupants)
@@ -3612,7 +3959,7 @@ impl Game {
         &self,
         uid: u32,
         reach: Arc<[Pos]>,
-        region: Box<[Pos]>,
+        region: Box<[u32]>,
         occupants: Vec<Arc<Unit>>,
     ) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
@@ -3769,40 +4116,161 @@ impl Game {
                 let cities_loc_stamp = self.cities.location_stamp();
                 let cities_len = self.cities.len();
                 let can_cache_board = Arc::strong_count(&self.rules) > 1;
-                let tls_hit = can_cache_board
-                    .then(|| {
-                        BOARD_ZONES_CACHE.with(|cell| {
-                            let mut cache = cell.borrow_mut();
-                            let pos = cache.iter().position(|b| {
-                                b.matches_rules(&self.rules)
-                                    && b.grid.matches(&self.map.tiles)
-                                    && b.width == self.map.width
-                                    && b.height == self.map.height
-                                    && b.topology == self.map.topology
-                                    && b.has_sphere == has_sphere
-                                    && b.cities_loc_stamp == cities_loc_stamp
-                                    && b.cities_len == cities_len
-                            })?;
+                enum BoardZonesLookup {
+                    Exact(Arc<Vec<u8>>, Arc<Vec<u32>>),
+                    DeltaUnchanged(Arc<Vec<u8>>, Arc<Vec<u32>>),
+                    DeltaFlipped(Arc<Vec<u8>>, u64),
+                    Miss,
+                }
+                let tls_lookup = if can_cache_board {
+                    let city_slots = self.city_by_pos.slots().as_slice();
+                    let tiles = self.map.tiles.values().as_slice();
+                    let tile_len = tiles.len();
+                    let tables = movement::movement_tables(&self.rules);
+                    BOARD_ZONES_CACHE.with(|cell| {
+                        let mut cache = cell.borrow_mut();
+                        if let Some(pos) = cache.iter().position(|b| {
+                            b.matches_rules(&self.rules)
+                                && b.grid.matches(&self.map.tiles)
+                                && b.width == self.map.width
+                                && b.height == self.map.height
+                                && b.topology == self.map.topology
+                                && b.has_sphere == has_sphere
+                                && b.cities_loc_stamp == cities_loc_stamp
+                                && b.cities_len == cities_len
+                        }) {
                             if pos > 0 {
                                 cache[..=pos].rotate_right(1);
                             }
-                            cache[0].entries.iter().find_map(|(c, trav, zones)| {
-                                (*c == class).then(|| (Arc::clone(trav), Arc::clone(zones)))
-                            })
-                        })
+                            if let Some((trav, zones)) =
+                                cache[0].entries.iter().find_map(|(c, trav, zones)| {
+                                    (*c == class).then(|| (Arc::clone(trav), Arc::clone(zones)))
+                                })
+                            {
+                                return BoardZonesLookup::Exact(trav, zones);
+                            }
+                        }
+                        // When a fresh decision view delta-patched a handful of
+                        // tiles without touching city positions, reconcile
+                        // against the cached ancestor board via `TileGrid`'s
+                        // write log instead of rescanning all 3,400 tiles and
+                        // relabeling every connected component.
+                        for b in cache.iter() {
+                            if !b.matches_rules(&self.rules)
+                                || !b.grid.same_shape(&self.map.tiles)
+                                || b.width != self.map.width
+                                || b.height != self.map.height
+                                || b.topology != self.map.topology
+                                || b.has_sphere != has_sphere
+                                || b.cities_loc_stamp != cities_loc_stamp
+                                || b.cities_len != cities_len
+                            {
+                                continue;
+                            }
+                            let Some((prev_trav, prev_zones)) =
+                                b.entries.iter().find_map(|(c, trav, zones)| {
+                                    (*c == class && trav.len() == tile_len).then_some((trav, zones))
+                                })
+                            else {
+                                continue;
+                            };
+                            let Some(writes) =
+                                self.map.tiles.single_writes_since_state(b.grid.state_id())
+                            else {
+                                continue;
+                            };
+                            if writes.len() > 64 {
+                                continue;
+                            }
+                            let mut any_flipped = false;
+                            let mut all_valid = true;
+                            for &(_, _, pos_opt) in writes {
+                                let Some(idx) =
+                                    pos_opt.and_then(|pos| self.map.tiles.index_of(pos))
+                                else {
+                                    all_valid = false;
+                                    break;
+                                };
+                                let fresh = tables.can_traverse_indexed(
+                                    class,
+                                    idx,
+                                    &tiles[idx],
+                                    city_slots,
+                                ) as u8;
+                                if prev_trav[idx] != fresh {
+                                    any_flipped = true;
+                                    break;
+                                }
+                            }
+                            if !all_valid {
+                                continue;
+                            }
+                            if !any_flipped {
+                                return BoardZonesLookup::DeltaUnchanged(
+                                    Arc::clone(prev_trav),
+                                    Arc::clone(prev_zones),
+                                );
+                            }
+                            return BoardZonesLookup::DeltaFlipped(
+                                Arc::clone(prev_trav),
+                                b.grid.state_id(),
+                            );
+                        }
+                        BoardZonesLookup::Miss
                     })
-                    .flatten();
-                let (traversable, zones) = match tls_hit {
-                    Some(hit) => hit,
-                    None => {
-                        let (traversable, zones) = ROUTING_TRAV_SCRATCH.with(|cell| {
-                            let mut buf = cell.borrow_mut();
-                            let city_slots = self.city_by_pos.slots().as_slice();
-                            let tiles = self.map.tiles.values().as_slice();
-                            movement::movement_tables(&self.rules)
-                                .fill_traversable_slice_into(class, tiles, city_slots, &mut buf);
-                            self.label_routing_zones_pair(&buf)
-                        });
+                } else {
+                    BoardZonesLookup::Miss
+                };
+                let (traversable, zones) = match tls_lookup {
+                    BoardZonesLookup::Exact(trav, zones) => (trav, zones),
+                    other => {
+                        let (traversable, zones) = match other {
+                            BoardZonesLookup::DeltaUnchanged(trav, zones) => (trav, zones),
+                            BoardZonesLookup::DeltaFlipped(prev_trav, base_state_id) => {
+                                ROUTING_TRAV_SCRATCH.with(|cell| {
+                                    let mut buf = cell.borrow_mut();
+                                    let city_slots = self.city_by_pos.slots().as_slice();
+                                    let tiles = self.map.tiles.values().as_slice();
+                                    let tables = movement::movement_tables(&self.rules);
+                                    if let Some(writes) =
+                                        self.map.tiles.single_writes_since_state(base_state_id)
+                                    {
+                                        buf.clear();
+                                        buf.extend_from_slice(&prev_trav);
+                                        for &(_, _, pos_opt) in writes {
+                                            if let Some(idx) =
+                                                pos_opt.and_then(|pos| self.map.tiles.index_of(pos))
+                                            {
+                                                buf[idx] = tables.can_traverse_indexed(
+                                                    class,
+                                                    idx,
+                                                    &tiles[idx],
+                                                    city_slots,
+                                                )
+                                                    as u8;
+                                            }
+                                        }
+                                    } else {
+                                        tables.fill_traversable_slice_into(
+                                            class, tiles, city_slots, &mut buf,
+                                        );
+                                    }
+                                    self.label_routing_zones_pair(&buf)
+                                })
+                            }
+                            BoardZonesLookup::Miss | BoardZonesLookup::Exact(_, _) => {
+                                ROUTING_TRAV_SCRATCH.with(|cell| {
+                                    let mut buf = cell.borrow_mut();
+                                    let city_slots = self.city_by_pos.slots().as_slice();
+                                    let tiles = self.map.tiles.values().as_slice();
+                                    movement::movement_tables(&self.rules)
+                                        .fill_traversable_slice_into(
+                                            class, tiles, city_slots, &mut buf,
+                                        );
+                                    self.label_routing_zones_pair(&buf)
+                                })
+                            }
+                        };
                         if can_cache_board {
                             BOARD_ZONES_CACHE.with(|cell| {
                                 let mut cache = cell.borrow_mut();
@@ -4064,27 +4532,49 @@ impl Game {
         let traversable = &traversable[..len];
         let mut zones = vec![0u32; len];
         let mut label = 0u32;
+        let adj = self.map.cached_neighbor_indices();
         ZONE_QUEUE.with(|cell| {
             let mut queue = cell.borrow_mut();
             queue.clear();
             if queue.capacity() < len {
                 queue.reserve(len);
             }
-            for index in 0..len {
-                if zones[index] != 0 || traversable[index] == 0 {
-                    continue;
+            if let Some(adj) = adj {
+                for index in 0..len {
+                    if zones[index] != 0 || traversable[index] == 0 {
+                        continue;
+                    }
+                    label += 1;
+                    zones[index] = label;
+                    queue.clear();
+                    queue.push(index as u32);
+                    while let Some(cur_u32) = queue.pop() {
+                        for &neighbor_index in adj[cur_u32 as usize].as_slice() {
+                            let slot = neighbor_index as usize;
+                            if zones[slot] == 0 && traversable[slot] != 0 {
+                                zones[slot] = label;
+                                queue.push(neighbor_index);
+                            }
+                        }
+                    }
                 }
-                label += 1;
-                zones[index] = label;
-                queue.clear();
-                queue.push(index as u32);
-                while let Some(cur_u32) = queue.pop() {
-                    let neighbors = self.map.neighbor_indices(cur_u32 as usize);
-                    for &neighbor_index in neighbors.as_slice() {
-                        let slot = neighbor_index as usize;
-                        if zones[slot] == 0 && traversable[slot] != 0 {
-                            zones[slot] = label;
-                            queue.push(neighbor_index);
+            } else {
+                for index in 0..len {
+                    if zones[index] != 0 || traversable[index] == 0 {
+                        continue;
+                    }
+                    label += 1;
+                    zones[index] = label;
+                    queue.clear();
+                    queue.push(index as u32);
+                    while let Some(cur_u32) = queue.pop() {
+                        let neighbors = self.map.neighbor_indices(cur_u32 as usize);
+                        for &neighbor_index in neighbors.as_slice() {
+                            let slot = neighbor_index as usize;
+                            if zones[slot] == 0 && traversable[slot] != 0 {
+                                zones[slot] = label;
+                                queue.push(neighbor_index);
+                            }
                         }
                     }
                 }

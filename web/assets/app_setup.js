@@ -3639,6 +3639,118 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
   return true;
 }
 
+// ── cached stroked city text sprites, worked-tile set, and affine orbit rings ─
+// Skia does not glyph-cache `strokeText`, so stroking every city name,
+// governor posting and turn counter on every spinning frame costs measurable
+// main-thread time. Quantizing to whole-point sprites (modelled on
+// `planetEmpireLabelSprite`) turns each stroke+fill pair into one `drawImage`.
+const CITY_TEXT_SPRITE_FONT = "system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+const cityTextSprites = { map: new Map(), measure: null };
+function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWidth, baseline = "middle") {
+  if (!text) return;
+  if (typeof document === "undefined" || typeof ctx.drawImage !== "function") {
+    ctx.font = `${weight} ${size}px ${CITY_TEXT_SPRITE_FONT}`;
+    ctx.textAlign = "center";
+    ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = fill;
+    ctx.fillText(text, x, y);
+    return;
+  }
+  const type = Math.max(8, Math.ceil(size));
+  const shrink = size / type;
+  const toPage = typeof ctx.getTransform === "function" ? ctx.getTransform() : null;
+  const pageScale = toPage ? Math.hypot(toPage.a, toPage.b) : (typeof DPR === "number" ? DPR : 1);
+  const res = Math.max(1, Math.min(3, Math.ceil(Math.max(1, pageScale) * 2) / 2));
+  const lineKey = Math.round(lineWidth * 10);
+  const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${text}`;
+  const map = cityTextSprites.map;
+  let sprite = map.get(id);
+  if (sprite) {
+    map.delete(id);
+    map.set(id, sprite);
+  } else {
+    const canvas = document.createElement("canvas");
+    const g = canvas.getContext("2d");
+    const font = `${weight} ${type}px ${CITY_TEXT_SPRITE_FONT}`;
+    g.font = font;
+    const textWidth = g.measureText(text).width;
+    const pad = Math.ceil(lineWidth) + 2;
+    const lw = Math.ceil(textWidth + pad * 2);
+    const ascent = baseline === "alphabetic" ? Math.ceil(type * 1.15) + pad : 0;
+    const lh = baseline === "alphabetic"
+      ? ascent + Math.ceil(type * 0.45) + pad
+      : Math.ceil(type * 1.5 + pad * 2);
+    canvas.width = Math.max(1, Math.ceil(lw * res));
+    canvas.height = Math.max(1, Math.ceil(lh * res));
+    const width = canvas.width / res, height = canvas.height / res;
+    const drawY = baseline === "alphabetic" ? ascent : height / 2;
+    g.setTransform(res, 0, 0, res, 0, 0);
+    g.font = font;
+    g.textAlign = "center";
+    g.textBaseline = baseline;
+    g.lineJoin = "round";
+    g.strokeStyle = stroke; g.lineWidth = lineWidth;
+    g.strokeText(text, width / 2, drawY);
+    g.fillStyle = fill;
+    g.fillText(text, width / 2, drawY);
+    sprite = { canvas, width, height, anchorY: drawY };
+    map.set(id, sprite);
+    const cap = typeof leanEffects === "function" && leanEffects() ? 128 : 256;
+    while (map.size > cap) {
+      const oldest = map.keys().next().value;
+      const evicted = map.get(oldest);
+      if (evicted?.canvas) evicted.canvas.width = evicted.canvas.height = 0;
+      map.delete(oldest);
+    }
+  }
+  const dw = sprite.width * shrink, dh = sprite.height * shrink;
+  ctx.drawImage(sprite.canvas, x - dw / 2, y - sprite.anchorY * shrink, dw, dh);
+}
+
+// On an orthographic globe, a circular satellite orbit projects to an exact 2D
+// ellipse determined by the projected images of its two basis axes, avoiding
+// 73 trig + projection calls per launched civilization on every frame.
+function drawSkySatelliteOrbitPath(ctx, basis, view, radius, centerX, centerY) {
+  if (!view.chart && !view.solid && typeof ctx.transform === "function") {
+    const r = basis.ring;
+    const u = planetProject([r * basis.ux, r * basis.uy, r * basis.uz], view, radius, centerX, centerY);
+    const w = planetProject([r * basis.wx, r * basis.wy, r * basis.wz], view, radius, centerX, centerY);
+    const ax = u.x - centerX, ay = u.y - centerY;
+    const bx = w.x - centerX, by = w.y - centerY;
+    if (Math.abs(ax * by - ay * bx) > 1e-2) {
+      ctx.save();
+      ctx.transform(ax, ay, bx, by, centerX, centerY);
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
+      ctx.restore();
+      ctx.stroke();
+      return;
+    }
+  }
+  ctx.beginPath();
+  for (let step = 0; step <= 72; step++) {
+    const point = planetProject(skySatelliteSite(basis, step / 72 * 6.283), view, radius, centerX, centerY);
+    step ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y);
+  }
+  ctx.stroke();
+}
+
+let workedTileSetCities = null, workedTileSetCache = null;
+function planetWorkedTileSet(cities) {
+  if (cities === workedTileSetCities && workedTileSetCache) return workedTileSetCache;
+  const worked = new Set();
+  if (Array.isArray(cities)) {
+    for (let i = 0; i < cities.length; i++) {
+      const tiles = cities[i]?.citizens?.worked_tiles;
+      if (!Array.isArray(tiles)) continue;
+      for (let j = 0; j < tiles.length; j++) worked.add(key(tiles[j]));
+    }
+  }
+  workedTileSetCities = cities;
+  return workedTileSetCache = worked;
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call

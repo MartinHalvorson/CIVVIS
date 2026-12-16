@@ -377,13 +377,18 @@ impl StrikeReachBoardSlot {
 }
 
 struct StrikeReachBoardCache {
-    slots: [StrikeReachBoardSlot; 2],
+    slots: [StrikeReachBoardSlot; 4],
 }
 
 impl StrikeReachBoardCache {
     fn new() -> Self {
         Self {
-            slots: [StrikeReachBoardSlot::new(), StrikeReachBoardSlot::new()],
+            slots: [
+                StrikeReachBoardSlot::new(),
+                StrikeReachBoardSlot::new(),
+                StrikeReachBoardSlot::new(),
+                StrikeReachBoardSlot::new(),
+            ],
         }
     }
 }
@@ -418,14 +423,14 @@ pub(crate) fn strike_reach_of_shared(g: &Game, pid: usize, uid: u32) -> Arc<[Pos
     };
     let hit = STRIKE_REACH_BOARD_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
-        if cache.slots[0].stamp == Some(stamp) && cache.slots[0].rules.strong_count() > 0 {
-            return cache.slots[0].entries.get(&uid).map(Arc::clone);
+        let pos = cache
+            .slots
+            .iter()
+            .position(|s| s.stamp == Some(stamp) && s.rules.strong_count() > 0)?;
+        if pos != 0 {
+            cache.slots[..=pos].rotate_right(1);
         }
-        if cache.slots[1].stamp == Some(stamp) && cache.slots[1].rules.strong_count() > 0 {
-            cache.slots.swap(0, 1);
-            return cache.slots[0].entries.get(&uid).map(Arc::clone);
-        }
-        None
+        cache.slots[0].entries.get(&uid).map(Arc::clone)
     });
     if let Some(cached) = hit {
         return cached;
@@ -433,13 +438,17 @@ pub(crate) fn strike_reach_of_shared(g: &Game, pid: usize, uid: u32) -> Arc<[Pos
     let built: Arc<[Pos]> = Arc::from(strike_reach_reading(g, pid, uid, None));
     STRIKE_REACH_BOARD_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
-        if cache.slots[0].stamp == Some(stamp) && cache.slots[0].rules.strong_count() > 0 {
-            cache.slots[0].entries.insert(uid, Arc::clone(&built));
-        } else if cache.slots[1].stamp == Some(stamp) && cache.slots[1].rules.strong_count() > 0 {
-            cache.slots.swap(0, 1);
+        if let Some(pos) = cache
+            .slots
+            .iter()
+            .position(|s| s.stamp == Some(stamp) && s.rules.strong_count() > 0)
+        {
+            if pos != 0 {
+                cache.slots[..=pos].rotate_right(1);
+            }
             cache.slots[0].entries.insert(uid, Arc::clone(&built));
         } else {
-            cache.slots.swap(0, 1);
+            cache.slots.rotate_right(1);
             let slot = &mut cache.slots[0];
             slot.entries.clear();
             slot.stamp = Some(stamp);
@@ -657,22 +666,35 @@ pub(super) fn widen_to_the_second_turn(
 ) {
     let saved = stand_on_a_fresh_turn(probe, uid);
     let stands = probe.reachable(uid);
-    let (can_fast, is_air, max_moves, only_from_origin) = match probe.units.get(&uid) {
+    let (can_fast, is_air, max_moves, only_from_origin, can_batch_stands) = match probe
+        .units
+        .get(&uid)
+    {
         Some(unit) => {
             let spec = &probe.rules.units[unit.kind];
             if spec.class != "military" || !(spec.is_melee_capable() || spec.has_ranged_attack()) {
-                (false, false, 0.0, false)
+                (false, false, 0.0, false, false)
             } else if spec.domain.as_deref() == Some("air") {
-                (false, true, 0.0, false)
+                (false, true, 0.0, false, false)
             } else {
+                let after_move = spec.siege
+                    && spec.has_ranged_attack()
+                    && probe.promotion_effect(unit, crate::name!("attack_after_move")) > 0.0;
                 let siege_origin_only = !spec.is_melee_capable()
                     && spec.has_ranged_attack()
                     && spec.siege
-                    && probe.promotion_effect(unit, crate::name!("attack_after_move")) <= 0.0;
-                (true, false, probe.unit_max_moves(uid), siege_origin_only)
+                    && !after_move;
+                let batchable = !spec.siege || after_move;
+                (
+                    true,
+                    false,
+                    probe.unit_max_moves(uid),
+                    siege_origin_only,
+                    batchable,
+                )
             }
         }
-        None => (false, false, 0.0, false),
+        None => (false, false, 0.0, false, false),
     };
     if can_fast && max_moves > 0.0 {
         let n_tiles = probe.map.tiles.values().len();
@@ -697,6 +719,69 @@ pub(super) fn widen_to_the_second_turn(
                         &origin_stands,
                         acc,
                     );
+                } else if can_batch_stands {
+                    // `mark_strikes_from_stands_inner` depends only on the set
+                    // of unique stand positions with `kept > 0.0` (when
+                    // `!siege || after_move`). Deduplicate all turn-2 stands
+                    // across the turn-1 positions before running one strike pass.
+                    thread_local! {
+                        static TURN2_STAND_BITS: std::cell::RefCell<StrikeBitAccumulator> =
+                            const { std::cell::RefCell::new(StrikeBitAccumulator::new()) };
+                        static TURN2_UNIQUE_STANDS: std::cell::RefCell<Vec<(Pos, f64)>> =
+                            const { std::cell::RefCell::new(Vec::new()) };
+                    }
+                    let mut stand_bits = TURN2_STAND_BITS.with(|cell| {
+                        std::mem::replace(&mut *cell.borrow_mut(), StrikeBitAccumulator::new())
+                    });
+                    stand_bits.prepare(n_tiles);
+                    let mut unique_stands =
+                        TURN2_UNIQUE_STANDS.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+                    unique_stands.clear();
+                    let mut per_stand =
+                        STRIKE_STANDS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+                    for stand in stands {
+                        probe.relocate(uid, stand);
+                        per_stand.clear();
+                        per_stand.push((stand, max_moves));
+                        probe.approach_arrivals_on_a_fresh_turn(uid, &mut per_stand);
+                        let grid = &probe.map.tiles;
+                        for &(pos, kept) in &per_stand {
+                            if kept <= 0.0 {
+                                continue;
+                            }
+                            if let Some(idx) = grid.index_of(pos) {
+                                if !stand_bits.contains(idx) {
+                                    stand_bits.mark(idx);
+                                    unique_stands.push((pos, kept));
+                                }
+                            } else {
+                                unique_stands.push((pos, kept));
+                            }
+                        }
+                    }
+                    probe.relocate(uid, saved.pos);
+                    mark_strikes_from_stands(probe, pid, uid, &unique_stands, acc);
+                    per_stand.clear();
+                    STRIKE_STANDS_SCRATCH.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if per_stand.capacity() > slot.capacity() {
+                            *slot = per_stand;
+                        }
+                    });
+                    unique_stands.clear();
+                    TURN2_UNIQUE_STANDS.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if unique_stands.capacity() > slot.capacity() {
+                            *slot = unique_stands;
+                        }
+                    });
+                    stand_bits.clear_dirty();
+                    TURN2_STAND_BITS.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if stand_bits.words.capacity() > slot.words.capacity() {
+                            *slot = stand_bits;
+                        }
+                    });
                 } else {
                     for stand in stands {
                         probe.relocate(uid, stand);
@@ -906,6 +991,7 @@ fn mark_strikes_from_stands_inner(
     let land_only_melee = !sea && unit.kind != "giant_death_robot";
     let grid = &g.map.tiles;
     let tiles = grid.values().as_slice();
+    let nbr_table = g.map.cached_neighbor_indices();
     let tables = g.movement_tables();
     let width = g.map.width;
     let height = g.map.height;
@@ -964,7 +1050,11 @@ fn mark_strikes_from_stands_inner(
         }
         if melee {
             if let Some(fi) = from_idx {
-                for &ni in g.map.neighbor_indices(fi).as_slice() {
+                let nbrs = match nbr_table {
+                    Some(adj) => adj[fi],
+                    None => g.map.neighbor_indices(fi),
+                };
+                for &ni in nbrs.as_slice() {
                     let index = ni as usize;
                     if !shot.contains(index) {
                         let ok = if land_only_melee {
@@ -990,7 +1080,11 @@ fn mark_strikes_from_stands_inner(
         if ranged && (!siege || allow_all_siege_stands || from == unit.pos || after_move) {
             if range == 1 {
                 if let Some(fi) = from_idx {
-                    for &ni in g.map.neighbor_indices(fi).as_slice() {
+                    let nbrs = match nbr_table {
+                        Some(adj) => adj[fi],
+                        None => g.map.neighbor_indices(fi),
+                    };
+                    for &ni in nbrs.as_slice() {
                         shot.mark(ni as usize);
                     }
                 } else {

@@ -26,12 +26,11 @@ use std::sync::{Arc, OnceLock, Weak};
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct DistrictYieldBoardKey {
     rules_ptr: usize,
-    cities_gen: u64,
+    slot_ptr: usize,
+    topology: crate::world::Topology,
+    has_sphere: bool,
     cities_loc_stamp: u64,
     cities_len: usize,
-    players_epoch: u64,
-    turn: u32,
-    war_sig: u64,
 }
 
 struct DistrictYieldBoardSlot {
@@ -879,13 +878,15 @@ impl Game {
             return (None, neighbors);
         };
         let tiles = self.map.tiles.values().as_slice();
-        for (slot, &neighbor_index) in self
-            .map
-            .neighbor_indices(index)
-            .as_slice()
-            .iter()
-            .enumerate()
-        {
+        let fallback_nbrs;
+        let nbr_slice = match self.map.cached_neighbor_indices() {
+            Some(adj) => adj[index].as_slice(),
+            None => {
+                fallback_nbrs = self.map.neighbor_indices(index);
+                fallback_nbrs.as_slice()
+            }
+        };
+        for (slot, &neighbor_index) in nbr_slice.iter().enumerate() {
             neighbors[slot] = Some(&tiles[neighbor_index as usize]);
         }
         (Some(&tiles[index]), neighbors)
@@ -903,60 +904,123 @@ impl Game {
         self.district_yields_uncached_at(dname, dpos, None)
     }
 
+    #[inline]
     fn district_yield_board_key(&self) -> DistrictYieldBoardKey {
-        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mut war_sig = (self.wars.len() as u64)
-            .wrapping_mul(MUL)
-            .wrapping_add(self.at_war.len() as u64);
-        for &(a, b) in &self.at_war {
-            war_sig = (war_sig ^ (((a as u64) << 32) | (b as u64))).wrapping_mul(MUL);
-            war_sig ^= war_sig >> 29;
-        }
         DistrictYieldBoardKey {
             rules_ptr: Arc::as_ptr(&self.rules) as usize,
-            cities_gen: self.cities.generation(),
+            slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,
+            topology: self.map.topology,
+            has_sphere: self.map.sphere().is_some(),
             cities_loc_stamp: self.cities.location_stamp(),
             cities_len: self.cities.len(),
-            players_epoch: self.players.epoch_beyond_sight(),
-            turn: self.turn,
-            war_sig,
         }
     }
 
-    fn district_yield_owner_sig(&self, owner_city: Option<&City>) -> u64 {
+    fn district_yield_owner_sig(
+        &self,
+        dname: Name,
+        dpos: Pos,
+        owner_city: Option<&City>,
+        cache: &CachedDistrictAdj,
+    ) -> u64 {
         let Some(city) = owner_city else {
             return 0;
         };
         const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let pid = city.owner;
+        let player = &self.players[pid];
+        let names = AdjacencyNames::get();
+        let family = cache.family(dname);
+        let info = cache.info(dname);
+        let gaul = player.civ == "Gaul";
+        let nan_madol = self.player_can_have_cs_bonus(pid)
+            && self.grants_city_state_unique_bonus(pid, "Nan Madol");
+        let foreign_gold_on = info.is_some_and(|i| i.foreign_continent_gold != 0.0)
+            && self.on_foreign_continent(pid, dpos);
         let mut h = (u64::from(city.id) << 16)
-            ^ (city.owner as u64)
-            ^ (u64::from(city.encampment_pillaged) << 48);
-        let player = &self.players[city.owner];
-        h = (h ^ u64::from(player.anarchy_turns)).wrapping_mul(MUL);
-        h = (h ^ (player.governor_roster.len() as u64)).wrapping_mul(MUL);
-        h = (h ^ (player.policies.len() as u64)).wrapping_mul(MUL);
-        for &p in &player.policies {
-            h = (h ^ u64::from(p.id())).wrapping_mul(MUL);
-        }
-        h = (h ^ (city.buildings.len() as u64)).wrapping_mul(MUL);
-        for &b in &city.buildings {
-            h = (h ^ u64::from(b.id())).wrapping_mul(MUL);
-        }
-        h = (h ^ (city.pillaged_buildings.len() as u64)).wrapping_mul(MUL);
-        for &b in &city.pillaged_buildings {
-            h = (h ^ u64::from(b.id())).wrapping_mul(MUL);
-        }
-        if self.cities.player_has_any_wonder(city.owner) {
-            self.cities.with_ids_for_owner(city.owner, |cids| {
-                for &cid in cids {
-                    let c = &self.cities[&cid];
-                    for &w in c.wonders.keys() {
-                        h = (h ^ u64::from(w.id())).wrapping_mul(MUL);
+            ^ (pid as u64)
+            ^ (u64::from(city.encampment_pillaged) << 48)
+            ^ (u64::from(gaul) << 49)
+            ^ (u64::from(nan_madol) << 50)
+            ^ (u64::from(foreign_gold_on) << 51);
+        if info.is_none_or(|i| i.has_adjacency) {
+            let slot = if family == names.campus {
+                0
+            } else if family == names.holy_site {
+                1
+            } else if family == names.commercial_hub {
+                2
+            } else if family == names.harbor {
+                3
+            } else if family == names.theater_square {
+                4
+            } else if family == names.industrial_zone {
+                5
+            } else {
+                usize::MAX
+            };
+            let policy_pct =
+                if slot != usize::MAX && player.anarchy_turns == 0 && !player.policies.is_empty() {
+                    cache.policy_adj_sum(&player.policies, slot)
+                } else {
+                    0.0
+                };
+            h = (h ^ policy_pct.to_bits()).wrapping_mul(MUL);
+            if family == names.holy_site {
+                if let Some(pantheon) = player.pantheon.as_deref() {
+                    if let Some((_, Some(p_idx))) = self.player_civ_and_pantheon_idx(pid) {
+                        h = (h ^ ((p_idx as u64).wrapping_add(1))).wrapping_mul(MUL);
+                    } else {
+                        for &b in pantheon.as_bytes() {
+                            h = (h ^ u64::from(b)).wrapping_mul(MUL);
+                        }
                     }
                 }
-            });
+                if !city.buildings.is_empty() && !cache.building_holy_site_woods_adj.is_empty() {
+                    let mut per_wood = 0.0;
+                    for b in &city.buildings {
+                        let v = cache
+                            .building_holy_site_woods_adj
+                            .get(b.id() as usize)
+                            .copied()
+                            .unwrap_or(0.0);
+                        if v != 0.0
+                            && !city.pillaged_buildings.contains(b)
+                            && self.building_district_is_active(city, b)
+                        {
+                            per_wood += v;
+                        }
+                    }
+                    h = (h ^ per_wood.to_bits()).wrapping_mul(MUL);
+                }
+            } else if family == names.commercial_hub
+                || family == names.industrial_zone
+                || family == names.theater_square
+            {
+                let mtn_wonder = self.cities.player_has_any_wonder(pid)
+                    && self.empire_wonder_effect(pid, names.mountain_wonder_adj) > 0.0;
+                h = (h ^ u64::from(mtn_wonder)).wrapping_mul(MUL);
+            }
+            if (family == names.commercial_hub || family == names.harbor)
+                && !player.governor_roster.is_empty()
+                && player
+                    .governor_roster
+                    .values()
+                    .any(|s| s.city == Some(city.id))
+            {
+                let gov_pct = self.governor_effect(pid, city.id, names.commercial_harbor_adj_pct);
+                let gov_bits = if gov_pct == 0.0 { 0 } else { gov_pct.to_bits() };
+                h = (h ^ gov_bits).wrapping_mul(MUL);
+            }
+            if family == names.theater_square
+                && !player.alliances.is_empty()
+                && self.grants_city_state_unique_bonus(pid, "Vilnius")
+            {
+                h = (h ^ (self.highest_active_alliance_level(pid) as u64).wrapping_add(1))
+                    .wrapping_mul(MUL);
+            }
         }
-        h ^ (h >> 29)
+        (h ^ (h >> 29)) | 1
     }
 
     fn district_yields_uncached_at(
@@ -984,11 +1048,19 @@ impl Game {
         };
         let cur_state_id = self.map.tiles.state_id();
         let can_cache = cur_state_id != 0
+            && Arc::strong_count(&self.rules) > 1
             && !self.query_memo.policy_reads_on.get()
             && owner_city.is_none_or(|c| self.players[c.owner].attached_modifiers.is_empty());
         if can_cache {
             let board_key = self.district_yield_board_key();
-            let owner_sig = self.district_yield_owner_sig(owner_city);
+            let owner_sig = with_district_adj_cache(&self.rules, |cache| {
+                self.district_yield_owner_sig(
+                    dname,
+                    dpos,
+                    owner_city,
+                    cache.expect("shared Arc<Rules> caches district adj"),
+                )
+            });
             let entry_key = (dname, index, owner_sig);
             let cached = DISTRICT_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut slots = cell.borrow_mut();
@@ -1002,17 +1074,30 @@ impl Game {
                 let slot = slots[0].as_mut().unwrap();
                 if slot.tiles_state_id != cur_state_id {
                     let mut kept_incremental = false;
-                    if let Some(written) = self.map.tiles.writes_since_state(slot.tiles_state_id) {
-                        if written.len() <= 32 {
-                            let mut dirty = [usize::MAX; 32 * 7];
+                    if let Some(written) = self
+                        .map
+                        .tiles
+                        .single_writes_since_state(slot.tiles_state_id)
+                    {
+                        if written.len() <= 64 {
+                            let adj = self.map.cached_neighbor_indices();
+                            let mut dirty = [usize::MAX; 64 * 7];
                             let mut dirty_len = 0usize;
-                            for p in written {
-                                if let Some(wi) = self.map.tiles.index_of(p) {
+                            for &(_, _, pos_opt) in written {
+                                if let Some(wi) = pos_opt.and_then(|p| self.map.tiles.index_of(p)) {
                                     if dirty_len < dirty.len() {
                                         dirty[dirty_len] = wi;
                                         dirty_len += 1;
                                     }
-                                    for &nb in self.map.neighbor_indices(wi).as_slice() {
+                                    let fallback_nbrs;
+                                    let nbrs = match adj {
+                                        Some(a) => a[wi].as_slice(),
+                                        None => {
+                                            fallback_nbrs = self.map.neighbor_indices(wi);
+                                            fallback_nbrs.as_slice()
+                                        }
+                                    };
+                                    for &nb in nbrs {
                                         if dirty_len < dirty.len() {
                                             dirty[dirty_len] = nb as usize;
                                             dirty_len += 1;
@@ -1113,7 +1198,14 @@ impl Game {
             let names = AdjacencyNames::get();
             let mut coast_or_lake = tile.terrain == names.coast || tile.terrain == names.lake;
             if has_adjacency {
-                let neighbor_indices = self.map.neighbor_indices(index);
+                let fallback_nbrs;
+                let neighbor_indices = match self.map.cached_neighbor_indices() {
+                    Some(adj) => adj[index].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(index);
+                        fallback_nbrs.as_slice()
+                    }
+                };
                 let mut neighbors = [None; 6];
                 let owner = owner_city.map(|city| city.owner);
                 let gaul = owner.is_some_and(|pid| self.players[pid].civ == "Gaul");
@@ -1123,7 +1215,7 @@ impl Game {
                     has_cached_counts: cache.is_some(),
                     ..NeighborAdjacencySummary::default()
                 };
-                for (slot, &neighbor_index) in neighbor_indices.as_slice().iter().enumerate() {
+                for (slot, &neighbor_index) in neighbor_indices.iter().enumerate() {
                     let ni = neighbor_index as usize;
                     let nb = &tiles[ni];
                     neighbors[slot] = Some(nb);
@@ -1669,18 +1761,54 @@ impl Game {
     ) -> Yields {
         debug_assert!(tile.owner_city.is_none());
         let mut adj = Yields::default();
+        let has_cached = summary.has_cached_counts;
         for rule in rules {
-            let tiles = self.count_adjacency_kind(
-                tile,
-                neighbors,
-                summary,
-                None,
-                Some(assume),
-                Some(nearby),
-                city_centers,
-                rule.kind,
-                cache,
-            );
+            let tiles = match rule.kind {
+                AdjacencyCount::Itself => 1,
+                AdjacencyCount::River => usize::from(tile.has_river()),
+                AdjacencyCount::Mountain => summary.mountains as usize,
+                AdjacencyCount::Forest => summary.forests as usize,
+                AdjacencyCount::Jungle => summary.jungles as usize,
+                AdjacencyCount::NaturalWonder if has_cached => summary.natural_wonders as usize,
+                AdjacencyCount::Reef => summary.reefs as usize,
+                AdjacencyCount::GreatBarrierReef => summary.gbrs as usize,
+                AdjacencyCount::GeothermalFissure => summary.geothermals as usize,
+                AdjacencyCount::Pamukkale => summary.pamukkales as usize,
+                AdjacencyCount::District => nearby.general,
+                AdjacencyCount::CityCenter if city_centers.is_some() => city_centers.unwrap(),
+                AdjacencyCount::Wonder => summary.wonders as usize,
+                AdjacencyCount::SeaResource if has_cached => summary.sea_resources as usize,
+                AdjacencyCount::StrategicResource if has_cached => {
+                    summary.strategic_resources as usize
+                }
+                AdjacencyCount::LuxuryResource if has_cached => summary.luxury_resources as usize,
+                AdjacencyCount::Resource => summary.resources as usize,
+                AdjacencyCount::Improvement(imp)
+                    if (summary.improvement_mask & (1u64 << (imp.id() & 63))) == 0 =>
+                {
+                    0
+                }
+                AdjacencyCount::Family(_) if !nearby.has_named => 0,
+                AdjacencyCount::Family(wanted)
+                    if !summary.has_district_or_foundation
+                        || (has_cached
+                            && (summary.family_mask & (1u64 << (wanted.id() & 63))) == 0) =>
+                {
+                    0
+                }
+                AdjacencyCount::Nothing => 0,
+                _ => self.count_adjacency_kind(
+                    tile,
+                    neighbors,
+                    summary,
+                    None,
+                    Some(assume),
+                    Some(nearby),
+                    city_centers,
+                    rule.kind,
+                    cache,
+                ),
+            };
             if tiles == 0 {
                 continue;
             }
@@ -2320,3 +2448,57 @@ impl Game {
 #[cfg(test)]
 #[path = "districts/owned_adjacency_tests.rs"]
 mod owned_adjacency_tests;
+
+#[cfg(test)]
+mod board_cache_tests {
+    use super::*;
+
+    #[test]
+    fn board_cache_distinguishes_governor_harbormaster_across_clones() {
+        let mut g = Game::new_full(2, 28, 18, 91_780, 200, 0, false);
+        g.turn = 20;
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        let city_a = g.found_city_for(0, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+        let site = g.nbrs(g.cities[&city_a].pos)[0];
+        let tile = g.map.tiles.get_mut(&site).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.river_edges = [true, false, false, false, false, false];
+        tile.owner_city = Some(city_a);
+        tile.district = Some(crate::name!("commercial_hub"));
+
+        let mut reyna_base = GovernorState {
+            city: Some(city_a),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: BTreeSet::new(),
+        };
+        g.players[0]
+            .governor_roster
+            .insert("reyna".to_string(), reyna_base.clone());
+
+        // Two speculative clones share the exact same rules, map state_id,
+        // city generation, turn, governor_roster.len(), and players_epoch
+        // after one mutation each, differing only in Reyna's Harbormaster
+        // promotion. The board cache must return 2.0 gold vs 4.0 gold.
+        let mut without_promo = g.speculative_clone();
+        without_promo.players[0]
+            .governor_roster
+            .insert("reyna".to_string(), reyna_base.clone());
+        let mut with_promo = g.speculative_clone();
+        reyna_base.promotions.insert("harbormaster".to_string());
+        with_promo.players[0]
+            .governor_roster
+            .insert("reyna".to_string(), reyna_base);
+
+        let hub = crate::name!("commercial_hub");
+        assert_eq!(without_promo.district_yields(hub, site).gold, 2.0);
+        assert_eq!(with_promo.district_yields(hub, site).gold, 4.0);
+        assert_eq!(without_promo.district_yields(hub, site).gold, 2.0);
+    }
+}
