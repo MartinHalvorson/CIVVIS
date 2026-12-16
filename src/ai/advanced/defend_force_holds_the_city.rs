@@ -1438,6 +1438,7 @@ impl AdvancedAi {
         });
     }
 
+    #[cfg(test)]
     pub(crate) fn drop_unheld_posts(&mut self, planned: &Game, real: &Game) {
         self.defend_hold_plan.posts.retain(|uid, _| {
             match (planned.units.get(uid), real.units.get(uid)) {
