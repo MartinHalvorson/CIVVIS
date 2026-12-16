@@ -260,12 +260,12 @@ impl CityHousingBoardSet {
 
 #[inline]
 fn housing_board_set_index(key: &CityHousingBoardKey) -> usize {
-    ((key.city_id as usize).wrapping_mul(0x9E37_79B9) ^ key.owner.wrapping_mul(0x517C_C1B7)) & 63
+    ((key.city_id as usize).wrapping_mul(0x9E37_79B9) ^ key.owner.wrapping_mul(0x517C_C1B7)) & 255
 }
 
 thread_local! {
-    static CITY_HOUSING_BOARD_CACHE: RefCell<[CityHousingBoardSet; 64]> =
-        const { RefCell::new([CityHousingBoardSet::EMPTY; 64]) };
+    static CITY_HOUSING_BOARD_CACHE: RefCell<[CityHousingBoardSet; 256]> =
+        const { RefCell::new([CityHousingBoardSet::EMPTY; 256]) };
 }
 
 struct HousingNames {
@@ -566,7 +566,7 @@ impl Game {
                     if let Some(written) =
                         self.map.tiles.single_writes_since_state(s.tiles_state_id)
                     {
-                        if written.len() <= 64 {
+                        if written.len() <= 128 {
                             let clean = written.iter().all(|&(_, _, pos_opt)| {
                                 let Some(wp) = pos_opt else {
                                     return false;
@@ -683,8 +683,9 @@ impl Game {
         }
         let center_has_river = self
             .map
-            .get(city.pos)
-            .is_some_and(crate::world::Tile::has_river);
+            .tiles
+            .index_of(city.pos)
+            .is_some_and(|idx| self.map.tiles.values().as_slice()[idx].has_river());
         let mohenjo_daro = !center_has_river && self.mohenjo_daro_waters_every_city(owner);
         let mut csig = u64::from(city.encampment_pillaged)
             | (u64::from(self.city_has_palace(city)) << 1)
