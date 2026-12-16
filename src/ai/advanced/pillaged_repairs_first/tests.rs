@@ -54,6 +54,92 @@ fn is_district_repair(item: Option<&Item>, at: Pos) -> bool {
     matches!(item, Some(Item::Repair { repair, pos }) if *repair == "district" && *pos == at)
 }
 
+fn quote_campus(g: &mut Game, cid: u32, site: Pos, turns: f64) {
+    let district = Item::District {
+        district: crate::name!("campus"),
+        pos: site,
+    };
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&district),
+            crate::game::HostMenuEntry {
+                cost: Some(35.0),
+                turns: Some(turns),
+            },
+        );
+}
+
+#[test]
+fn only_a_healthy_rear_city_gets_a_short_quoted_district_repair_during_the_hold() {
+    let (mut game, capital, site) = pillaged_capital();
+    game.cities.get_mut(&capital).unwrap().queue.clear();
+    let mut ai = seat(true);
+    ai.rear_cities_open_under_the_hold = Some([capital].into_iter().collect());
+    assert!(ai.idle_rear_repairs(&game, 0).is_empty());
+    for turns in [-1.0, 0.0, 3.0, f64::NAN] {
+        quote_campus(&mut game, capital, site, turns);
+        assert!(ai.idle_rear_repairs(&game, 0).is_empty());
+    }
+    quote_campus(&mut game, capital, site, 2.0);
+    game.cities.get_mut(&capital).unwrap().hp -= 1;
+    assert!(ai.idle_rear_repairs(&game, 0).is_empty());
+    game.cities.get_mut(&capital).unwrap().hp += 1;
+    ai.rear_cities_open_under_the_hold = Some(BTreeSet::new());
+    assert!(ai.idle_rear_repairs(&game, 0).is_empty());
+    ai.rear_cities_open_under_the_hold = Some([capital].into_iter().collect());
+    let repairs = ai.idle_rear_repairs(&game, 0);
+    assert_eq!(repairs.len(), 1);
+    ai.close_rear_cities_under_the_war_hold();
+    ai.claim_rear_repairs(&mut game, 0, repairs);
+    assert!(is_district_repair(
+        game.cities[&capital].queue.first(),
+        site
+    ));
+}
+
+#[test]
+fn a_rear_repair_checks_the_governors_choice_and_leaves_existing_work_alone() {
+    let (mut game, capital, site) = pillaged_capital();
+    let mut ai = seat(true);
+    ai.rear_cities_open_under_the_hold = Some([capital].into_iter().collect());
+    quote_campus(&mut game, capital, site, 1.0);
+    assert!(ai.idle_rear_repairs(&game, 0).is_empty());
+    game.cities.get_mut(&capital).unwrap().queue.clear();
+    let repairs = ai.idle_rear_repairs(&game, 0);
+    assert_eq!(repairs.len(), 1);
+    for head in [
+        Item::Unit {
+            unit: crate::name!("warrior"),
+        },
+        Item::Unit {
+            unit: crate::name!("settler"),
+        },
+        Item::Building {
+            building: crate::name!("walls"),
+        },
+        Item::Building {
+            building: crate::name!("university"),
+        },
+        Item::Project {
+            project: crate::name!("launch_moon_landing"),
+        },
+    ] {
+        game.cities.get_mut(&capital).unwrap().queue = vec![head.clone()];
+        ai.claim_rear_repairs(&mut game, 0, repairs.clone());
+        assert_eq!(game.cities[&capital].queue.first(), Some(&head));
+    }
+    game.cities.get_mut(&capital).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("trader"),
+    }];
+    ai.claim_rear_repairs(&mut game, 0, repairs);
+    assert!(is_district_repair(
+        game.cities[&capital].queue.first(),
+        site
+    ));
+}
+
 /// The pillaged Campus is repaired ahead of the Warrior, which keeps its
 /// place behind it; off, the queue is untouched.
 #[test]
