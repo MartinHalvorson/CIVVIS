@@ -702,7 +702,7 @@ impl AdvancedAi {
                     return;
                 }
                 if memo_guard.is_none() && unit_id.is_some() {
-                    memo_guard = Some(g.query_memo());
+                    memo_guard = Some(g.movement_query_memo());
                 }
                 let movement = unit_id
                     .map(|uid| g.unit_max_moves(uid))

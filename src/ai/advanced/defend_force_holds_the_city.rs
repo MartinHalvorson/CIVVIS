@@ -1407,6 +1407,37 @@ impl AdvancedAi {
     /// 10,000-game batch's genome): version two posted a warrior on its Ring
     /// tile on the view, the frame's execution stopped before its move, and
     /// the plan still listed the post with the warrior a tile away.
+    pub(crate) fn snapshot_planned_post_positions(&self, planned: &Game) -> Vec<(u32, Pos)> {
+        if self.defend_hold_plan.posts.is_empty() {
+            return Vec::new();
+        }
+        self.defend_hold_plan
+            .posts
+            .keys()
+            .filter_map(|&uid| planned.units.get(&uid).map(|u| (uid, u.pos)))
+            .collect()
+    }
+
+    pub(crate) fn drop_unheld_posts_from_snapshot(
+        &mut self,
+        planned_positions: &[(u32, Pos)],
+        real: &Game,
+    ) {
+        if self.defend_hold_plan.posts.is_empty() {
+            return;
+        }
+        self.defend_hold_plan.posts.retain(|uid, _| {
+            let planned_pos = planned_positions
+                .iter()
+                .find(|&&(id, _)| id == *uid)
+                .map(|&(_, pos)| pos);
+            match (planned_pos, real.units.get(uid)) {
+                (Some(planned), Some(real)) => planned == real.pos,
+                _ => false,
+            }
+        });
+    }
+
     pub(crate) fn drop_unheld_posts(&mut self, planned: &Game, real: &Game) {
         self.defend_hold_plan.posts.retain(|uid, _| {
             match (planned.units.get(uid), real.units.get(uid)) {
