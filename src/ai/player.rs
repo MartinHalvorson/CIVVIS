@@ -278,6 +278,24 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             movement_memory = ai.observed_movement_memory();
         }
         let ordinary_begin = plan_ordinary(ai, &mut view, pid);
+        // Extract the small outputs needed from `view` and drop it before
+        // mutating `game` (`adopt_notes`, `city_directives`, and
+        // `execute_frame_recorded`). Keeping `view` alive across frame
+        // execution leaves `Arc::strong_count == 2` on `Player`,
+        // `PlayerAside`, `Counters`, `ExploredSet`, `Unit`, `City`, and
+        // `MemoryUnder`, forcing copy-on-write clones on every board write.
+        let view_counters = view.players[pid].counters.clone();
+        let view_food_bias = view.players[pid].citizen_food_bias;
+        let view_directives_changed = game.players[pid].citizen_food_bias.to_bits()
+            != view_food_bias.to_bits()
+            || game.players[pid].city_directives != view.players[pid].city_directives;
+        let view_directives =
+            view_directives_changed.then(|| view.players[pid].city_directives.clone());
+        let planned_posts = ai.snapshot_planned_post_positions(&view);
+        ai.view_yields.count(&view);
+        let view_log = std::mem::take(&mut view.log);
+        drop(view);
+
         // The seat's notes (the raids, campaigns and commitments it opened)
         // were written on the view, which is dropped at the end of the frame.
         // Without this every one was lost: over the 41,556 seats of self-play
@@ -286,10 +304,8 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // raids declared, and a gene that reads a note back on a later turn
         // never saw it. Adopted before the frame executes, so the refusals
         // the board counts below land on top of them.
-        game.players[pid]
-            .counters
-            .adopt_notes(&view.players[pid].counters);
-        ai.view_yields.count(&view);
+        game.players[pid].counters.adopt_notes(&view_counters);
+        drop(view_counters);
         // Governor preferences are player decisions, not predicted resources.
         //
         // Written, and reported, only when the plan changed them. Reporting
@@ -300,12 +316,9 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // the board kept ever outlived a frame: a 150-turn site game derived
         // 53,315 city yields on the board and answered none from what it
         // kept. A plan that leaves both as they were has written nothing.
-        let seat = &view.players[pid];
-        if game.players[pid].citizen_food_bias.to_bits() != seat.citizen_food_bias.to_bits()
-            || game.players[pid].city_directives != seat.city_directives
-        {
-            game.players[pid].citizen_food_bias = seat.citizen_food_bias;
-            game.players[pid].city_directives = seat.city_directives.clone();
+        if let Some(directives) = view_directives {
+            game.players[pid].citizen_food_bias = view_food_bias;
+            game.players[pid].city_directives = directives;
             game.board_written();
         }
         let mut executed_movement = Vec::new();
@@ -316,9 +329,9 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // re-sited before ending its turn never lands on (and bulldozes) the
         // first site. Off, every logged action executes as before.
         let ordinary: Vec<&(usize, Action)> = if ai.districts_price_the_improvement_on() {
-            final_production_only(view.log.since(ordinary_begin))
+            final_production_only(view_log.since(ordinary_begin))
         } else {
-            view.log.since(ordinary_begin).collect()
+            view_log.since(ordinary_begin).collect()
         };
         // On the last frame no replan follows, so a refused order is skipped
         // and the orders behind it still run, as the live bridge sends every
@@ -379,7 +392,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
         // The hold drew its posts on the view; a post whose orders the
         // executor did not carry to the board is not held.
-        ai.drop_unheld_posts(&view, game);
+        ai.drop_unheld_posts_from_snapshot(&planned_posts, game);
         // `refusals-alone-reopen-the-turn`: ground the orders explored, a unit
         // or city they created and a strike's rolled outcome no longer each
         // buy a fresh view and a second plan of the whole turn; an order the
