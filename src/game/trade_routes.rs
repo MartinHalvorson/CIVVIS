@@ -231,49 +231,52 @@ impl Game {
         // route "+6 from Outgoing Trade Routes" for t81-95 of run
         // civvis-20260816T200454Z (the model, skipping them, read +4/+5), and
         // the ledger fell back into step exactly as each was repaired.
-        for (d, _) in city.districts.iter() {
-            let fam = self.district_family(*d);
-            if fam == names.campus {
-                if domestic {
+        if !city.districts.is_empty() {
+            let by_table = super::city::BuildingYieldTable::get(&self.rules);
+            for (d, _) in city.districts.iter() {
+                let fam = by_table.district_family_of(*d);
+                if fam == names.campus {
+                    if domestic {
+                        ys.food += 1.0;
+                    } else {
+                        ys.science += 1.0;
+                    }
+                } else if fam == names.holy_site {
+                    if domestic {
+                        ys.food += 1.0;
+                    } else {
+                        ys.faith += 1.0;
+                    }
+                } else if fam == names.theater_square {
+                    if domestic {
+                        ys.food += 1.0;
+                    } else {
+                        ys.culture += 1.0;
+                    }
+                } else if fam == names.entertainment_complex || fam == names.water_park {
                     ys.food += 1.0;
-                } else {
-                    ys.science += 1.0;
-                }
-            } else if fam == names.holy_site {
-                if domestic {
-                    ys.food += 1.0;
-                } else {
-                    ys.faith += 1.0;
-                }
-            } else if fam == names.theater_square {
-                if domestic {
-                    ys.food += 1.0;
-                } else {
-                    ys.culture += 1.0;
-                }
-            } else if fam == names.entertainment_complex || fam == names.water_park {
-                ys.food += 1.0;
-            } else if fam == names.encampment || fam == names.industrial_zone {
-                ys.production += 1.0;
-            } else if fam == names.commercial_hub || fam == names.harbor {
-                if domestic {
+                } else if fam == names.encampment || fam == names.industrial_zone {
                     ys.production += 1.0;
-                } else {
-                    ys.gold += 3.0;
-                }
-            } else if fam == names.government_plaza {
-                if domestic {
-                    ys.food += 1.0;
-                    ys.production += 1.0;
-                } else {
-                    ys.gold += 2.0;
-                }
-            } else if fam == names.diplomatic_quarter {
-                if domestic {
-                    ys.food += 1.0;
-                    ys.production += 1.0;
-                } else {
-                    ys.culture += 1.0;
+                } else if fam == names.commercial_hub || fam == names.harbor {
+                    if domestic {
+                        ys.production += 1.0;
+                    } else {
+                        ys.gold += 3.0;
+                    }
+                } else if fam == names.government_plaza {
+                    if domestic {
+                        ys.food += 1.0;
+                        ys.production += 1.0;
+                    } else {
+                        ys.gold += 2.0;
+                    }
+                } else if fam == names.diplomatic_quarter {
+                    if domestic {
+                        ys.food += 1.0;
+                        ys.production += 1.0;
+                    } else {
+                        ys.culture += 1.0;
+                    }
                 }
             }
         }
@@ -341,8 +344,15 @@ impl Game {
 
     /// Samarkand: each unpillaged Trading Dome in the origin city adds one
     /// Gold to that city's outgoing international routes.
+    #[cfg(test)]
     pub(super) fn trading_dome_origin_route_gold(&self, origin: u32) -> f64 {
-        let city = &self.cities[&origin];
+        self.trading_dome_origin_route_gold_for_city(&self.cities[&origin])
+    }
+
+    pub(super) fn trading_dome_origin_route_gold_for_city(&self, city: &City) -> f64 {
+        if !self.trading_dome_stands() {
+            return 0.0;
+        }
         let dome = TradeRouteNames::get().trading_dome;
         let tiles = self.map.tiles.values().as_slice();
         let count = city
@@ -609,6 +619,37 @@ impl Game {
     pub(super) fn route_walk_uncached(&self, from: Pos, to: Pos) -> Vec<Pos> {
         let mut current = from;
         let mut walk = Vec::new();
+        let tiles = self.map.tiles.values().as_slice();
+        if let (Some(adj), Some(mut cur_idx)) = (
+            self.map.cached_neighbor_indices(),
+            self.map.tiles.index_of(from),
+        ) {
+            for _ in 0..40 {
+                if current == to {
+                    break;
+                }
+                let mut best: Option<(usize, i32, Pos)> = None;
+                for &nb in adj[cur_idx].as_slice() {
+                    let nidx = nb as usize;
+                    let tile = &tiles[nidx];
+                    if !self.rules.is_passable(tile) {
+                        continue;
+                    }
+                    let pos = tile.pos;
+                    let dist = self.wdist(pos, to);
+                    if best.is_none_or(|(_, bd, bp)| (dist, pos) < (bd, bp)) {
+                        best = Some((nidx, dist, pos));
+                    }
+                }
+                let Some((next_idx, _, next_pos)) = best else {
+                    break;
+                };
+                cur_idx = next_idx;
+                current = next_pos;
+                walk.push(current);
+            }
+            return walk;
+        }
         for _ in 0..40 {
             if current == to {
                 break;
@@ -625,29 +666,6 @@ impl Game {
             walk.push(current);
         }
         walk
-    }
-
-    /// The cities a route passes through on its way from `from` to `to`, in
-    /// walking order, ending with the destination and never including the
-    /// origin. The same greedy straight walk `route_district_gold_multiplier`
-    /// uses: CIVVIS has no trader pathfinder, so this is the route as the crow
-    /// flies over passable ground, which is what a Firaxis trader mostly does
-    /// on land within range.
-    fn route_path_cities(&self, from: Pos, to: Pos) -> Vec<u32> {
-        let mut cities = Vec::new();
-        for &current in self.route_walk(from, to).iter() {
-            if let Some(cid) = self.city_at(current) {
-                if !cities.contains(&cid) {
-                    cities.push(cid);
-                }
-            }
-        }
-        if let Some(dest) = self.city_at(to) {
-            if !cities.contains(&dest) {
-                cities.push(dest);
-            }
-        }
-        cities
     }
 
     /// Gold a route earns from the Trading Posts it passes through, as the
@@ -669,13 +687,204 @@ impl Game {
     /// in the host and 0 in the model from the turn it opened (t33) to the turn
     /// it closed (t47), and Antium -> Arpinum through Ostia read **+2** — one per
     /// Roman city on the way. Nothing else in the route ledger moved.
-    /// Whether any tile holds a wonder with `route_district_gold_multiplier`.
+    /// Whether any tile holds a wonder with `route_district_gold_multiplier`,
+    /// and whether any tile holds a `trading_dome` improvement.
     ///
-    /// Tracked incrementally against `TileGrid::write_chain()`: when no
-    /// route-gold wonder stood at the last check, subsequent tile writes only
-    /// inspect the tiles returned by `writes_since` instead of scanning the
-    /// entire map. Whole-map writes, write-log wrap, or clones fall back to a
-    /// full scan.
+    /// Tracked incrementally across both per-board writes and fresh
+    /// `player_decision_view` / cloned boards via a 16-slot MRU TLS cache using
+    /// zero-allocation `single_writes_since_state`, eliminating full-map scans
+    /// on every fresh decision view.
+    #[inline]
+    fn route_wonder_audit_enabled() -> bool {
+        static ENABLED: OnceLock<bool> = OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_ROUTE_WONDER_AUDIT").is_some())
+    }
+
+    #[inline]
+    fn tile_has_route_gold_wonder(&self, tile: &crate::world::Tile) -> bool {
+        let Some(wonder) = tile.wonder else {
+            return false;
+        };
+        let route_mult_key = crate::name!("route_district_gold_multiplier");
+        self.rules.wonders.get_interned(wonder).is_some_and(|spec| {
+            !spec.effects.is_empty() && spec.effects.get_name(route_mult_key).is_some()
+        })
+    }
+
+    fn route_map_flags(&self) -> (bool, bool) {
+        struct RouteMapFlagsEntry {
+            rules_ptr: usize,
+            rules_weak: std::sync::Weak<crate::rules::Rules>,
+            grid_weak: crate::world::TileGridWeak,
+            state_id: u64,
+            chain: u64,
+            tiles_len: usize,
+            route_gold_wonder: bool,
+            trading_dome: bool,
+        }
+        thread_local! {
+            static ROUTE_MAP_FLAGS_TLS: std::cell::RefCell<[Option<RouteMapFlagsEntry>; 16]> =
+                const { std::cell::RefCell::new([const { None }; 16]) };
+        }
+        let grid = &self.map.tiles;
+        let chain = grid.write_chain();
+        let state_id = grid.state_id();
+        let tiles_len = grid.len();
+        let rules_ptr = std::sync::Arc::as_ptr(&self.rules) as usize;
+        let dome = TradeRouteNames::get().trading_dome;
+        let tiles = grid.values().as_slice();
+        let result = ROUTE_MAP_FLAGS_TLS.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|e| {
+                    e.rules_ptr == rules_ptr
+                        && e.tiles_len == tiles_len
+                        && e.chain == chain
+                        && e.state_id == state_id
+                        && e.grid_weak.matches(grid)
+                        && e.rules_weak.strong_count() > 0
+                })
+            }) {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                let e = slots[0].as_ref().expect("matched route map flags slot");
+                return (e.route_gold_wonder, e.trading_dome);
+            }
+            if state_id != 0 {
+                let mut delta: Option<(usize, bool, bool, bool)> = None;
+                for (pos, slot) in slots.iter().enumerate() {
+                    let Some(e) = slot.as_ref() else {
+                        continue;
+                    };
+                    if e.state_id == 0
+                        || e.tiles_len != tiles_len
+                        || e.rules_ptr != rules_ptr
+                        || e.rules_weak.strong_count() == 0
+                    {
+                        continue;
+                    }
+                    let Some(writes) = grid.single_writes_since_state(e.state_id) else {
+                        continue;
+                    };
+                    if writes.is_empty() {
+                        delta = Some((
+                            pos,
+                            e.grid_weak.matches(grid),
+                            e.route_gold_wonder,
+                            e.trading_dome,
+                        ));
+                        break;
+                    }
+                    // When a route-gold wonder already stood, a tile write
+                    // could have removed it; fall back to full scan to keep
+                    // `route_gold_wonder_stands` exact.
+                    if e.route_gold_wonder {
+                        continue;
+                    }
+                    let mut route_gold_wonder = false;
+                    let mut trading_dome = e.trading_dome;
+                    for &(_, _, pos_opt) in writes {
+                        let Some(wpos) = pos_opt else {
+                            continue;
+                        };
+                        if let Some(idx) = grid.index_of(wpos) {
+                            let tile = &tiles[idx];
+                            if !route_gold_wonder && self.tile_has_route_gold_wonder(tile) {
+                                route_gold_wonder = true;
+                            }
+                            if !trading_dome && tile.improvement == Some(dome) {
+                                trading_dome = true;
+                            }
+                            if route_gold_wonder && trading_dome {
+                                break;
+                            }
+                        }
+                    }
+                    delta = Some((
+                        pos,
+                        e.grid_weak.matches(grid),
+                        route_gold_wonder,
+                        trading_dome,
+                    ));
+                    break;
+                }
+                if let Some((pos, same_grid, route_gold_wonder, trading_dome)) = delta {
+                    if same_grid {
+                        if pos != 0 {
+                            slots[..=pos].rotate_right(1);
+                        }
+                        let e = slots[0].as_mut().expect("delta route map flags slot");
+                        e.state_id = state_id;
+                        e.chain = chain;
+                        e.grid_weak = grid.weak_token();
+                        e.route_gold_wonder = route_gold_wonder;
+                        e.trading_dome = trading_dome;
+                    } else {
+                        slots.rotate_right(1);
+                        slots[0] = Some(RouteMapFlagsEntry {
+                            rules_ptr,
+                            rules_weak: std::sync::Arc::downgrade(&self.rules),
+                            grid_weak: grid.weak_token(),
+                            state_id,
+                            chain,
+                            tiles_len,
+                            route_gold_wonder,
+                            trading_dome,
+                        });
+                    }
+                    return (route_gold_wonder, trading_dome);
+                }
+            }
+            let mut route_gold_wonder = false;
+            let mut trading_dome = false;
+            for tile in tiles {
+                if !route_gold_wonder && self.tile_has_route_gold_wonder(tile) {
+                    route_gold_wonder = true;
+                }
+                if !trading_dome && tile.improvement == Some(dome) {
+                    trading_dome = true;
+                }
+                if route_gold_wonder && trading_dome {
+                    break;
+                }
+            }
+            slots.rotate_right(1);
+            slots[0] = Some(RouteMapFlagsEntry {
+                rules_ptr,
+                rules_weak: std::sync::Arc::downgrade(&self.rules),
+                grid_weak: grid.weak_token(),
+                state_id,
+                chain,
+                tiles_len,
+                route_gold_wonder,
+                trading_dome,
+            });
+            (route_gold_wonder, trading_dome)
+        });
+        if Self::route_wonder_audit_enabled() {
+            let fresh_wonder = tiles.iter().any(|t| self.tile_has_route_gold_wonder(t));
+            assert_eq!(
+                result.0, fresh_wonder,
+                "CIVVIS_ROUTE_WONDER_AUDIT: route_gold_wonder mismatch on turn {}",
+                self.turn
+            );
+            let fresh_dome = tiles.iter().any(|t| t.improvement == Some(dome));
+            if !result.1 {
+                assert!(
+                    !fresh_dome,
+                    "CIVVIS_ROUTE_WONDER_AUDIT: missed trading_dome on turn {}",
+                    self.turn
+                );
+            }
+        }
+        result
+    }
+
+    pub(super) fn trading_dome_stands(&self) -> bool {
+        self.route_map_flags().1
+    }
+
     pub(super) fn route_gold_wonder_stands(&self) -> bool {
         let chain = self.map.tiles.write_chain();
         let kept = &self.query_memo.route_gold_wonders;
@@ -685,37 +894,28 @@ impl Game {
                 return stands;
             }
         }
-        let route_mult_key = crate::name!("route_district_gold_multiplier");
-        let is_route_wonder = |wonder: Name| {
-            self.rules.wonders.get_interned(wonder).is_some_and(|spec| {
-                !spec.effects.is_empty() && spec.effects.get_name(route_mult_key).is_some()
-            })
-        };
         let stands = if let Some((at_chain, false)) = prev {
-            if let Some(writes) = self.map.tiles.writes_since(at_chain) {
+            if let Some(writes) = self.map.tiles.single_writes_since_chain(at_chain) {
                 let tiles = self.map.tiles.values().as_slice();
-                writes.into_iter().any(|pos| {
-                    self.map
-                        .tiles
-                        .index_of(pos)
-                        .and_then(|idx| tiles[idx].wonder)
-                        .is_some_and(is_route_wonder)
-                })
+                let found = writes.iter().any(|&(_, _, pos_opt)| {
+                    pos_opt
+                        .and_then(|pos| self.map.tiles.index_of(pos))
+                        .is_some_and(|idx| self.tile_has_route_gold_wonder(&tiles[idx]))
+                });
+                if Self::route_wonder_audit_enabled() {
+                    let fresh = tiles.iter().any(|t| self.tile_has_route_gold_wonder(t));
+                    assert_eq!(
+                        found, fresh,
+                        "CIVVIS_ROUTE_WONDER_AUDIT: chain-delta route_gold_wonder mismatch on turn {}",
+                        self.turn
+                    );
+                }
+                found
             } else {
-                self.map
-                    .tiles
-                    .values()
-                    .as_slice()
-                    .iter()
-                    .any(|tile| tile.wonder.is_some_and(is_route_wonder))
+                self.route_map_flags().0
             }
         } else {
-            self.map
-                .tiles
-                .values()
-                .as_slice()
-                .iter()
-                .any(|tile| tile.wonder.is_some_and(is_route_wonder))
+            self.route_map_flags().0
         };
         kept.set(Some((chain, stands)));
         stands
@@ -779,7 +979,25 @@ impl Game {
         let mut key_buf = [0u8; 32];
         const PREFIX: &[u8] = b"trading_post_city:";
         key_buf[..PREFIX.len()].copy_from_slice(PREFIX);
-        for cid in self.route_path_cities(origin_city.pos, dest_city.pos) {
+        let walk = self.route_walk(origin_city.pos, dest_city.pos);
+        let mut seen = [0u32; 8];
+        let mut seen_len = 0usize;
+        let mut seen_overflow: Vec<u32> = Vec::new();
+        for pos in walk.iter().copied().chain(std::iter::once(dest_city.pos)) {
+            let Some(cid) = self.city_at(pos) else {
+                continue;
+            };
+            if seen[..seen_len].contains(&cid)
+                || (!seen_overflow.is_empty() && seen_overflow.contains(&cid))
+            {
+                continue;
+            }
+            if seen_len < seen.len() {
+                seen[seen_len] = cid;
+                seen_len += 1;
+            } else {
+                seen_overflow.push(cid);
+            }
             let Some(city) = self.cities.get(&cid) else {
                 continue;
             };
