@@ -73,19 +73,34 @@ struct RouteCityMaskEntry {
     denied: [u64; ROUTE_CITY_MASK_WORDS],
     foreign: [u64; ROUTE_CITY_MASK_WORDS],
     foreign_tile_bits: Option<Arc<Vec<u64>>>,
+    last_use: u32,
 }
 
 struct RouteCityMaskSet {
-    ways: [Option<RouteCityMaskEntry>; 2],
-    mru: u8,
+    ways: [Option<RouteCityMaskEntry>; 4],
+    clock: u32,
 }
 
 impl RouteCityMaskSet {
     const fn empty() -> Self {
         Self {
-            ways: [None, None],
-            mru: 0,
+            ways: [const { None }; 4],
+            clock: 0,
         }
+    }
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 5;
+        }
+        self.clock += 1;
+        self.clock
     }
 }
 
@@ -94,19 +109,34 @@ struct ZoneTravBitsEntry {
     zones_len: usize,
     zones_weak: std::sync::Weak<Vec<u32>>,
     bits: Arc<Vec<u64>>,
+    last_use: u32,
 }
 
 struct ZoneTravBitsSet {
-    ways: [Option<ZoneTravBitsEntry>; 2],
-    mru: u8,
+    ways: [Option<ZoneTravBitsEntry>; 4],
+    clock: u32,
 }
 
 impl ZoneTravBitsSet {
     const fn empty() -> Self {
         Self {
-            ways: [None, None],
-            mru: 0,
+            ways: [const { None }; 4],
+            clock: 0,
         }
+    }
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 5;
+        }
+        self.clock += 1;
+        self.clock
     }
 }
 
@@ -114,18 +144,22 @@ impl ZoneTravBitsSet {
 fn zone_traversable_bits(zones: &Arc<Vec<u32>>) -> Arc<Vec<u64>> {
     let zones_ptr = Arc::as_ptr(zones) as usize;
     let zones_len = zones.len();
-    let set_idx = (zones_ptr.wrapping_mul(0x9E37_79B9) >> 6) & 7;
+    let set_idx = (zones_ptr.wrapping_mul(0x9E37_79B9) >> 6) & 31;
     ZONE_TRAV_BITS_CACHE.with(|cell| {
         let mut sets = cell.borrow_mut();
         let set = &mut sets[set_idx];
-        for (w, slot) in set.ways.iter().enumerate() {
-            if let Some(entry) = slot {
+        for w in 0..set.ways.len() {
+            if let Some(entry) = set.ways[w].as_ref() {
                 if entry.zones_ptr == zones_ptr
                     && entry.zones_len == zones_len
                     && entry.zones_weak.strong_count() > 0
                 {
-                    set.mru = w as u8;
-                    return Arc::clone(&entry.bits);
+                    let res = Arc::clone(&entry.bits);
+                    let stamp = set.tick();
+                    if let Some(e) = set.ways[w].as_mut() {
+                        e.last_use = stamp;
+                    }
+                    return res;
                 }
             }
         }
@@ -136,14 +170,33 @@ fn zone_traversable_bits(zones: &Arc<Vec<u32>>) -> Arc<Vec<u64>> {
             }
         }
         let built = Arc::new(bits);
-        let victim = usize::from(set.mru ^ 1);
+        let mut victim = 0usize;
+        let mut lru_use = u32::MAX;
+        for (w, s) in set.ways.iter().enumerate() {
+            match s {
+                None => {
+                    victim = w;
+                    break;
+                }
+                Some(e) if e.zones_weak.strong_count() == 0 => {
+                    victim = w;
+                    break;
+                }
+                Some(e) if e.last_use < lru_use => {
+                    lru_use = e.last_use;
+                    victim = w;
+                }
+                _ => {}
+            }
+        }
+        let stamp = set.tick();
         set.ways[victim] = Some(ZoneTravBitsEntry {
             zones_ptr,
             zones_len,
             zones_weak: Arc::downgrade(zones),
             bits: Arc::clone(&built),
+            last_use: stamp,
         });
-        set.mru = victim as u8;
         built
     })
 }
@@ -233,7 +286,7 @@ impl BoardZonesCache {
     }
 }
 
-const BOARD_ZONES_CACHE_CAP: usize = 32;
+const BOARD_ZONES_CACHE_CAP: usize = 64;
 
 #[derive(Clone, Copy, Default)]
 struct AStarNode {
@@ -308,10 +361,10 @@ thread_local! {
     static BOARD_ASTAR_META_CACHE: RefCell<Vec<AStarMetaEntry>> = const { RefCell::new(Vec::new()) };
     static TLS_ASTAR_SCRATCH: RefCell<TlsAStarScratch> =
         RefCell::new(TlsAStarScratch::default());
-    static ROUTE_CITY_MASK_CACHE: RefCell<[RouteCityMaskSet; 8]> =
-        const { RefCell::new([const { RouteCityMaskSet::empty() }; 8]) };
-    static ZONE_TRAV_BITS_CACHE: RefCell<[ZoneTravBitsSet; 8]> =
-        const { RefCell::new([const { ZoneTravBitsSet::empty() }; 8]) };
+    static ROUTE_CITY_MASK_CACHE: RefCell<[RouteCityMaskSet; 32]> =
+        const { RefCell::new([const { RouteCityMaskSet::empty() }; 32]) };
+    static ZONE_TRAV_BITS_CACHE: RefCell<[ZoneTravBitsSet; 32]> =
+        const { RefCell::new([const { ZoneTravBitsSet::empty() }; 32]) };
     #[cfg(not(test))]
     static TLS_MOVEMENT_SCRATCH: RefCell<TlsMovementScratch> =
         RefCell::new(TlsMovementScratch::default());
@@ -1907,23 +1960,27 @@ impl Game {
             let set_idx = (key.owner.wrapping_mul(0x9E37_79B9)
                 ^ (key.cities_loc_stamp as usize)
                 ^ (key.access_bits as usize))
-                & 7;
+                & 31;
             let hit = ROUTE_CITY_MASK_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for (w, slot) in set.ways.iter().enumerate() {
-                    if let Some(e) = slot {
+                for w in 0..set.ways.len() {
+                    if let Some(e) = set.ways[w].as_ref() {
                         if e.key == key
                             && e.slot_weak.strong_count() > 0
                             && e.city_slots_weak.strong_count() > 0
                         {
-                            set.mru = w as u8;
-                            return Some((
+                            let res = (
                                 e.fit,
                                 e.denied,
                                 e.foreign,
                                 e.foreign_tile_bits.as_ref().map(Arc::clone),
-                            ));
+                            );
+                            let stamp = set.tick();
+                            if let Some(entry) = set.ways[w].as_mut() {
+                                entry.last_use = stamp;
+                            }
+                            return Some(res);
                         }
                     }
                 }
@@ -1967,11 +2024,33 @@ impl Game {
             let set_idx = (key.owner.wrapping_mul(0x9E37_79B9)
                 ^ (key.cities_loc_stamp as usize)
                 ^ (key.access_bits as usize))
-                & 7;
+                & 31;
             ROUTE_CITY_MASK_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                let victim = usize::from(set.mru ^ 1);
+                let mut victim = 0usize;
+                let mut lru_use = u32::MAX;
+                for (w, s) in set.ways.iter().enumerate() {
+                    match s {
+                        None => {
+                            victim = w;
+                            break;
+                        }
+                        Some(e)
+                            if e.slot_weak.strong_count() == 0
+                                || e.city_slots_weak.strong_count() == 0 =>
+                        {
+                            victim = w;
+                            break;
+                        }
+                        Some(e) if e.last_use < lru_use => {
+                            lru_use = e.last_use;
+                            victim = w;
+                        }
+                        _ => {}
+                    }
+                }
+                let stamp = set.tick();
                 set.ways[victim] = Some(RouteCityMaskEntry {
                     key,
                     slot_weak: Arc::downgrade(slot_arc),
@@ -1980,8 +2059,8 @@ impl Game {
                     denied: denied_city_bits,
                     foreign: foreign_city_bits,
                     foreign_tile_bits: foreign_tile_bits.as_ref().map(Arc::clone),
+                    last_use: stamp,
                 });
-                set.mru = victim as u8;
             });
         }
         (fit, denied_city_bits, foreign_city_bits, foreign_tile_bits)
@@ -4540,7 +4619,7 @@ impl Game {
                 enum BoardZonesLookup {
                     Exact(Arc<Vec<u8>>, Arc<Vec<u32>>),
                     DeltaUnchanged(Arc<Vec<u8>>, Arc<Vec<u32>>),
-                    DeltaFlipped(Arc<Vec<u8>>, u64),
+                    DeltaFlipped(Arc<Vec<u8>>, u64, Option<Arc<Vec<u32>>>),
                     Miss,
                 }
                 let tls_lookup = if can_cache_board {
@@ -4574,11 +4653,10 @@ impl Game {
                             }
                         }
                         // When a fresh decision view delta-patched a handful of
-                        // tiles, reconcile against the cached ancestor board via
+                        // tiles (or a city was founded/razed for a sea class),
+                        // reconcile against the cached ancestor board via
                         // `TileGrid`'s write log instead of rescanning all 3,400
                         // tiles and relabeling every connected component.
-                        // Land classes (`!class.sea`) never consult `city_slots`,
-                        // so city foundings/captures never invalidate them.
                         for b in cache.iter() {
                             if !b.matches_rules(&self.rules)
                                 || !b.grid.same_shape(&self.map.tiles)
@@ -4586,9 +4664,6 @@ impl Game {
                                 || b.height != self.map.height
                                 || b.topology != self.map.topology
                                 || b.has_sphere != has_sphere
-                                || (class.sea
-                                    && !Arc::ptr_eq(&b.city_slots, cur_city_slots)
-                                    && b.city_slots.as_slice() != city_slots)
                             {
                                 continue;
                             }
@@ -4605,6 +4680,13 @@ impl Game {
                                 continue;
                             };
                             if writes.len() > 256 {
+                                continue;
+                            }
+                            let sea_city_diff = class.sea
+                                && !Arc::ptr_eq(&b.city_slots, cur_city_slots)
+                                && b.city_slots.as_slice() != city_slots;
+                            if sea_city_diff && b.city_slots.len().max(city_slots.len()) > tile_len
+                            {
                                 continue;
                             }
                             let mut any_flipped = false;
@@ -4630,6 +4712,25 @@ impl Game {
                             if !all_valid {
                                 continue;
                             }
+                            if !any_flipped && sea_city_diff {
+                                let span = b.city_slots.len().max(city_slots.len());
+                                for idx in 0..span {
+                                    if pos_map::CityIndex::names_a_city(b.city_slots.get(idx))
+                                        != pos_map::CityIndex::names_a_city(city_slots.get(idx))
+                                    {
+                                        let fresh = tables.can_traverse_indexed(
+                                            class,
+                                            idx,
+                                            &tiles[idx],
+                                            city_slots,
+                                        ) as u8;
+                                        if prev_trav[idx] != fresh {
+                                            any_flipped = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
                             if !any_flipped {
                                 return BoardZonesLookup::DeltaUnchanged(
                                     Arc::clone(prev_trav),
@@ -4639,6 +4740,7 @@ impl Game {
                             return BoardZonesLookup::DeltaFlipped(
                                 Arc::clone(prev_trav),
                                 b.grid.state_id(),
+                                sea_city_diff.then(|| Arc::clone(&b.city_slots)),
                             );
                         }
                         BoardZonesLookup::Miss
@@ -4651,21 +4753,44 @@ impl Game {
                     other => {
                         let (traversable, zones) = match other {
                             BoardZonesLookup::DeltaUnchanged(trav, zones) => (trav, zones),
-                            BoardZonesLookup::DeltaFlipped(prev_trav, base_state_id) => {
-                                ROUTING_TRAV_SCRATCH.with(|cell| {
-                                    let mut buf = cell.borrow_mut();
-                                    let city_slots = self.city_by_pos.slots().as_slice();
-                                    let tiles = self.map.tiles.values().as_slice();
-                                    let tables = movement::movement_tables(&self.rules);
-                                    if let Some(writes) =
-                                        self.map.tiles.single_writes_since_state(base_state_id)
-                                    {
-                                        buf.clear();
-                                        buf.extend_from_slice(&prev_trav);
-                                        for &(_, _, pos_opt) in writes {
-                                            if let Some(idx) =
-                                                pos_opt.and_then(|pos| self.map.tiles.index_of(pos))
-                                            {
+                            BoardZonesLookup::DeltaFlipped(
+                                prev_trav,
+                                base_state_id,
+                                prev_cities,
+                            ) => ROUTING_TRAV_SCRATCH.with(|cell| {
+                                let mut buf = cell.borrow_mut();
+                                let city_slots = self.city_by_pos.slots().as_slice();
+                                let tiles = self.map.tiles.values().as_slice();
+                                let tables = movement::movement_tables(&self.rules);
+                                if let Some(writes) =
+                                    self.map.tiles.single_writes_since_state(base_state_id)
+                                {
+                                    buf.clear();
+                                    buf.extend_from_slice(&prev_trav);
+                                    for &(_, _, pos_opt) in writes {
+                                        if let Some(idx) =
+                                            pos_opt.and_then(|pos| self.map.tiles.index_of(pos))
+                                        {
+                                            buf[idx] = tables.can_traverse_indexed(
+                                                class,
+                                                idx,
+                                                &tiles[idx],
+                                                city_slots,
+                                            )
+                                                as u8;
+                                        }
+                                    }
+                                    if let Some(prev_city_slots) = prev_cities.as_deref() {
+                                        let span = prev_city_slots
+                                            .len()
+                                            .max(city_slots.len())
+                                            .min(tiles.len());
+                                        for idx in 0..span {
+                                            if pos_map::CityIndex::names_a_city(
+                                                prev_city_slots.get(idx),
+                                            ) != pos_map::CityIndex::names_a_city(
+                                                city_slots.get(idx),
+                                            ) {
                                                 buf[idx] = tables.can_traverse_indexed(
                                                     class,
                                                     idx,
@@ -4675,14 +4800,14 @@ impl Game {
                                                     as u8;
                                             }
                                         }
-                                    } else {
-                                        tables.fill_traversable_slice_into(
-                                            class, tiles, city_slots, &mut buf,
-                                        );
                                     }
-                                    self.label_routing_zones_pair(&buf)
-                                })
-                            }
+                                } else {
+                                    tables.fill_traversable_slice_into(
+                                        class, tiles, city_slots, &mut buf,
+                                    );
+                                }
+                                self.label_routing_zones_pair(&buf)
+                            }),
                             BoardZonesLookup::Miss | BoardZonesLookup::Exact(_, _) => {
                                 ROUTING_TRAV_SCRATCH.with(|cell| {
                                     let mut buf = cell.borrow_mut();
@@ -4811,38 +4936,49 @@ impl Game {
             return None;
         }
         let state_id = grid.state_id();
-        let mut stale = Vec::new();
-        if kept.state_id != state_id {
-            for position in grid.writes_since_state(kept.state_id)? {
-                if let Some(index) = grid.index_of(position) {
-                    stale.push(index);
-                }
-            }
-        }
-        if kept.class.sea && !Arc::ptr_eq(&kept.cities, cities) {
+        let written = if kept.state_id != state_id {
+            grid.single_writes_since_state(kept.state_id)?
+        } else {
+            &[]
+        };
+        let check_cities = kept.class.sea && !Arc::ptr_eq(&kept.cities, cities);
+        let city_span = if check_cities {
             let span = kept.cities.len().max(cities.len());
             if span > grid.len() {
                 return None;
             }
-            for index in 0..span {
-                if pos_map::CityIndex::names_a_city(kept.cities.get(index))
-                    != pos_map::CityIndex::names_a_city(cities.get(index))
-                {
-                    stale.push(index);
-                }
-            }
-        }
-        let tiles = grid.values().as_slice();
+            span
+        } else {
+            0
+        };
         let mut moved = false;
-        if !stale.is_empty() {
+        if !written.is_empty() || check_cities {
+            let tiles = grid.values().as_slice();
             let city_slots = cities.as_slice();
             let tables = movement::movement_tables(&self.rules);
-            for index in stale {
-                let fresh =
-                    tables.can_traverse_indexed(kept.class, index, &tiles[index], city_slots) as u8;
-                if kept.traversable[index] != fresh {
-                    Arc::make_mut(&mut kept.traversable)[index] = fresh;
-                    moved = true;
+            for &(_, _, pos_opt) in written {
+                if let Some(index) = pos_opt.and_then(|pos| grid.index_of(pos)) {
+                    let fresh =
+                        tables.can_traverse_indexed(kept.class, index, &tiles[index], city_slots)
+                            as u8;
+                    if kept.traversable[index] != fresh {
+                        Arc::make_mut(&mut kept.traversable)[index] = fresh;
+                        moved = true;
+                    }
+                }
+            }
+            if check_cities {
+                for (index, tile) in tiles.iter().enumerate().take(city_span) {
+                    if pos_map::CityIndex::names_a_city(kept.cities.get(index))
+                        != pos_map::CityIndex::names_a_city(cities.get(index))
+                    {
+                        let fresh =
+                            tables.can_traverse_indexed(kept.class, index, tile, city_slots) as u8;
+                        if kept.traversable[index] != fresh {
+                            Arc::make_mut(&mut kept.traversable)[index] = fresh;
+                            moved = true;
+                        }
+                    }
                 }
             }
         }
