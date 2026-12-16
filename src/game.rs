@@ -2115,9 +2115,10 @@ struct KeptThreatReach {
     units_epoch: u64,
     /// `u`, then the unit linked to it if any, as the flood read them.
     movers: Vec<Arc<Unit>>,
-    /// Every tile within two of `u`'s tile or of a tile the flood reached,
-    /// in map order.
-    region: Box<[Pos]>,
+    /// Every tile index within two of `u`'s tile or of a tile the flood
+    /// reached, stored as dense `TileGrid` indices (valid under the matching
+    /// `ThreatReachStamp::tiles` epoch/chain).
+    region: Box<[u32]>,
     /// The occupants of `region`, tile by tile in its order.
     occupants: Vec<Arc<Unit>>,
     patrols: AirPatrols,
@@ -2147,8 +2148,8 @@ impl KeptThreatReach {
             return false;
         }
         let mut kept = self.occupants.iter();
-        for position in self.region.iter() {
-            for id in g.unit_ids_at(*position) {
+        for &idx in self.region.iter() {
+            for id in g.occ.get_index(idx as usize) {
                 let Some(now) = g.units.get_shared(id) else {
                     return false;
                 };
@@ -2480,8 +2481,9 @@ pub struct QueryCache {
     /// Last computed `(owner, war_mask)` within the active `QueryMemo` scope
     /// (cleared when the outermost `QueryMemo` drops; immutable `&self` scope).
     war_mask_last: std::cell::Cell<Option<(usize, u64)>>,
-    /// Per-seat cached rules indices, tech/civic bitsets, and policy totals.
-    player_fast: std::cell::RefCell<Vec<Option<PlayerFastEntry>>>,
+    /// Per-seat cached rules indices, tech/civic bitsets, and policy totals,
+    /// Arc-shared across speculative clones and copy-on-write on epoch refresh.
+    player_fast: std::cell::RefCell<Vec<Option<Arc<PlayerFastEntry>>>>,
     // Every Great Work slot the empire owns, and whether one more work of a
     // kind would find a home. Deciding what a Builder or an Archaeologist may
     // do on a tile asks the second of these, and the answer is the same at
@@ -2915,11 +2917,23 @@ impl QueryCache {
 }
 
 impl Clone for QueryCache {
-    /// A clone starts with no memo: a search branch is about to be played
-    /// forward, and inheriting a parent's answers would be exactly the
-    /// staleness this design rules out.
+    /// A clone starts with no open `QueryMemo` maps, while inheriting
+    /// epoch-validated read-only caches (using cheap `Arc`/bit copies) so
+    /// speculative lookahead clones do not rebuild `PlayerFastEntry`,
+    /// suzerain tables, air patrols, or territory access from scratch.
     fn clone(&self) -> Self {
         Self {
+            city_state_names_stable: std::cell::Cell::new(self.city_state_names_stable.get()),
+            player_fast: std::cell::RefCell::new(self.player_fast.borrow().clone()),
+            air_patrols_stable: std::cell::RefCell::new(self.air_patrols_stable.borrow().clone()),
+            move_watch_units: std::cell::Cell::new(self.move_watch_units.get()),
+            move_watch_cities: std::cell::Cell::new(self.move_watch_cities.get()),
+            suzerain_stable: std::cell::RefCell::new(self.suzerain_stable.borrow().clone()),
+            unit_territory_access_stable: std::cell::RefCell::new(
+                self.unit_territory_access_stable.borrow().clone(),
+            ),
+            route_gold_wonders: std::cell::Cell::new(self.route_gold_wonders.get()),
+            units_fold: std::cell::Cell::new(self.units_fold.get()),
             settlement_loyalty_index: std::cell::RefCell::new(
                 self.settlement_loyalty_index.borrow().clone(),
             ),
@@ -3027,6 +3041,7 @@ struct TerritoryAccessStamp {
     rules_ptr: usize,
 }
 
+#[derive(Clone)]
 struct TerritoryAccessStable {
     stamp: TerritoryAccessStamp,
     by_mover: Vec<Option<(u64, Arc<Vec<bool>>)>>,
@@ -4484,7 +4499,7 @@ impl Units {
     /// Borrow `pid`'s cached ascending unit-id slice without bumping the `Arc`
     /// refcount when the per-owner index is already populated.
     #[inline]
-    pub(super) fn with_owner_ids<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
+    pub(crate) fn with_owner_ids<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
         if self.5.borrow().is_none() {
             let mut by_owner: Vec<Vec<u32>> = Vec::new();
             for unit in self.0.values() {
@@ -14216,7 +14231,8 @@ impl Game {
         let saved_policy_cache = {
             let mut slots = self.query_memo.player_fast.borrow_mut();
             slots.get_mut(pid).and_then(|slot| {
-                slot.as_mut().map(|entry| {
+                slot.as_mut().map(|arc| {
+                    let entry = Arc::make_mut(arc);
                     let totals = entry.policy_totals.take();
                     let mask = std::mem::replace(&mut entry.policy_key_mask, 0);
                     let snap = std::mem::take(&mut entry.policies_snapshot);
@@ -14242,7 +14258,8 @@ impl Game {
         });
         {
             let mut slots = self.query_memo.player_fast.borrow_mut();
-            if let Some(Some(entry)) = slots.get_mut(pid) {
+            if let Some(Some(arc)) = slots.get_mut(pid) {
+                let entry = Arc::make_mut(arc);
                 if let Some((totals, mask, snap)) = saved_policy_cache {
                     entry.policy_totals = totals;
                     entry.policy_key_mask = mask;
@@ -14265,13 +14282,14 @@ impl Game {
         if slots.len() <= pid {
             slots.resize(pid + 1, None);
         }
-        if let Some(entry) = slots[pid].as_mut() {
-            if Arc::ptr_eq(&entry.rules, &self.rules) {
+        if let Some(arc) = slots[pid].as_mut() {
+            if Arc::ptr_eq(&arc.rules, &self.rules) {
+                let entry = Arc::make_mut(arc);
                 self.refresh_player_fast_entry(pid, epoch, entry);
                 return;
             }
         }
-        slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+        slots[pid] = Some(Arc::new(self.build_player_fast_entry(pid, epoch)));
     }
 
     #[inline]
@@ -14291,7 +14309,7 @@ impl Game {
         }
         self.populate_player_fast(pid, epoch);
         let slots = self.query_memo.player_fast.borrow();
-        slots.get(pid)?.as_ref().map(read)
+        slots.get(pid)?.as_deref().map(read)
     }
 
     #[inline]
@@ -14439,13 +14457,14 @@ impl Game {
         if slots.len() <= pid {
             slots.resize(pid + 1, None);
         }
-        if let Some(entry) = slots[pid].as_mut() {
-            if Arc::ptr_eq(&entry.rules, &self.rules) {
-                if entry.epoch != epoch {
+        if let Some(arc) = slots[pid].as_mut() {
+            if Arc::ptr_eq(&arc.rules, &self.rules) {
+                if arc.epoch != epoch {
+                    let entry = Arc::make_mut(arc);
                     self.refresh_player_fast_entry(pid, epoch, entry);
                 }
-                if let Some(totals) = entry.policy_totals.as_ref() {
-                    if (entry.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
+                if let Some(totals) = arc.policy_totals.as_ref() {
+                    if (arc.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
                         return 0.0;
                     }
                     return totals
@@ -14454,10 +14473,10 @@ impl Game {
                         .unwrap_or(0.0);
                 }
             } else {
-                slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+                slots[pid] = Some(Arc::new(self.build_player_fast_entry(pid, epoch)));
             }
         } else {
-            slots[pid] = Some(self.build_player_fast_entry(pid, epoch));
+            slots[pid] = Some(Arc::new(self.build_player_fast_entry(pid, epoch)));
         }
         let mut totals: Vec<(Name, f64)> = Vec::new();
         let mut mask = 0u64;
@@ -14481,7 +14500,8 @@ impl Game {
                 .find_map(|&(key, sum)| (key == named).then_some(sum))
                 .unwrap_or(0.0)
         };
-        if let Some(entry) = slots[pid].as_mut() {
+        if let Some(arc) = slots[pid].as_mut() {
+            let entry = Arc::make_mut(arc);
             entry.policies_snapshot.clear();
             entry
                 .policies_snapshot
@@ -15626,10 +15646,18 @@ impl Game {
                     let rules_ptr = Arc::as_ptr(&self.rules);
                     let sums = DEFEND_PROMO_CACHE.with(|cell| {
                         let mut slots = cell.borrow_mut();
-                        let hit_idx = slots.iter().position(|slot| {
-                            slot.as_ref()
-                                .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), rules_ptr))
-                        });
+                        let hit_idx = if slots[0].as_ref().is_some_and(|s| {
+                            s.rules.strong_count() > 0 && std::ptr::eq(s.rules.as_ptr(), rules_ptr)
+                        }) {
+                            Some(0)
+                        } else {
+                            slots.iter().position(|slot| {
+                                slot.as_ref().is_some_and(|s| {
+                                    s.rules.strong_count() > 0
+                                        && std::ptr::eq(s.rules.as_ptr(), rules_ptr)
+                                })
+                            })
+                        };
                         let rows: &[[f64; 4]] = if let Some(idx) = hit_idx {
                             if idx > 0 {
                                 slots[..=idx].rotate_right(1);

@@ -520,6 +520,7 @@ impl Game {
         let map_width = self.map.width;
         let map_height = self.map.height;
         let slot_slice = self.map.tiles.slot_slice();
+        let adj = self.map.cached_neighbor_indices();
         let city_slots = self.city_by_pos.slots().as_slice();
         let city_is_capital = self.city_capital_flag(city);
 
@@ -705,8 +706,15 @@ impl Game {
                 }
 
                 let adj_dist_start = scan.adj_districts.len() as u16;
-                let nbr_idxs = self.map.neighbor_indices(pos_idx);
-                for &ni in nbr_idxs.as_slice() {
+                let fallback_nbrs;
+                let nbr_slice = match adj {
+                    Some(a) => a[pos_idx].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(pos_idx);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                for &ni in nbr_slice {
                     let ni = ni as usize;
                     let nt = &tiles_slice[ni];
                     let ntf = terrain_flags
