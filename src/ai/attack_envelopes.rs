@@ -2340,7 +2340,15 @@ impl BasicAi {
                 }
             }
         }
-        let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
+        // The hostile-bounds path takes the mask only when no host unit facts
+        // are on the board (the live host always carries them); every other
+        // board scans the units below and needs the war memo, so build it
+        // under the same condition. Keyed on `war_mask` alone, a live game at
+        // war unwrapped `None` and killed the decider on every board.
+        let bounds_mask = war_mask.filter(|_| g.host_unit_facts.is_empty());
+        let mut war = bounds_mask
+            .is_none()
+            .then(|| crate::ai::WarMemo::new(g, pid));
         let mut candidates: Vec<(u32, u8)> =
             HOSTILE_ENVELOPE_UNITS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         candidates.clear();
@@ -2354,7 +2362,7 @@ impl BasicAi {
             }
             let board_min_road = board_min_road_step_cost(g, table);
             let uflags = table.flags.as_slice();
-            if let Some(mask) = war_mask.filter(|_| g.host_unit_facts.is_empty()) {
+            if let Some(mask) = bounds_mask {
                 any_stealth_enemy = with_hostile_bounds_entry(
                     g,
                     pid,
