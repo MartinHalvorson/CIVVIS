@@ -295,8 +295,8 @@ class TheSiteCheck(unittest.TestCase):
             return ask
 
         # Something failed here that did not fail there: the change's.
-        self.assertEqual(self.judge(failed, on_main=on_main, beyond=beyond(["b_test.py", "the step 'Bundle budget'"])),
-                         (ci_gate.FAILED, [self.BEYOND.format("b_test.py, the step 'Bundle budget'")]))
+        self.assertEqual(self.judge(failed, on_main=on_main, beyond=beyond(["b_test.py", 'the step "Bundle budget"'])),
+                         (ci_gate.FAILED, [self.BEYOND.format('b_test.py, the step "Bundle budget"')]))
         # It is asked about the job of this run, by name.
         self.assertEqual(asked, [("published-build", failed)])
         # Nothing did: main's, as before.
@@ -521,12 +521,13 @@ class WhatFailedHereAndNotOnMain(unittest.TestCase):
         import io
         import urllib.error
         url = "https://api/check-runs/7/annotations?per_page=100"
-        for code in (403, 404, 410):
+        for code in (400, 403, 404, 410, 499):
             with self.subTest(code=code):
                 fetch, _ = self.fetch({url: urllib.error.HTTPError(url, code, "no", None, io.BytesIO())})
                 self.assertIsNone(ci_gate.failed_site_tests({"check_run_url": "https://api/check-runs/7"}, "t", fetch))
         # `wait` retries a read that raises; a verdict either way would be a guess.
-        for error in (urllib.error.HTTPError(url, 502, "bad gateway", None, io.BytesIO()),
+        for error in (urllib.error.HTTPError(url, 500, "server error", None, io.BytesIO()),
+                      urllib.error.HTTPError(url, 502, "bad gateway", None, io.BytesIO()),
                       urllib.error.HTTPError(url, 429, "slow down", None, io.BytesIO()),
                       urllib.error.URLError("unreachable"), TimeoutError()):
             with self.subTest(error=error):
@@ -555,10 +556,10 @@ class WhatFailedHereAndNotOnMain(unittest.TestCase):
 
     def test_a_step_that_failed_here_and_not_there_and_nothing_more_is_read(self):
         here, there = self.site("here", "Bundle budget", self.TESTS), self.site("there", self.TESTS)
-        self.assertEqual(self.beyond(here, there, {}), (["the step 'Bundle budget'"], []))
+        self.assertEqual(self.beyond(here, there, {}), (['the step "Bundle budget"'], []))
         # Main failed at a step this run got through: the tests here are this run's own.
         here, there = self.site("here", self.TESTS), self.site("there", "Build the lanes", passed=("Check out",))
-        self.assertEqual(self.beyond(here, there, {}), ([f"the step {self.TESTS!r}"], []))
+        self.assertEqual(self.beyond(here, there, {}), ([f'the step "{self.TESTS}"'], []))
 
     def test_the_same_step_and_no_scripts_named_here_is_nothing_more(self):
         """The step that failed in both is not the tests' (the build is
@@ -765,7 +766,7 @@ class TheSiteCheckInARun(unittest.TestCase):
             here, "--site-gate", "true", "--tested-main", "b" * 40, on_main=["failure"], there=there,
             scripts={"here": {"battle_page_test.py"}, "there": {"battle_page_test.py"}})
         self.assertEqual(code, 1)
-        self.assertEqual(said, ["the gate does not pass: " + TheSiteCheck.BEYOND.format("the step 'Bundle budget'")])
+        self.assertEqual(said, ["the gate does not pass: " + TheSiteCheck.BEYOND.format('the step "Bundle budget"')])
 
     def test_what_cannot_be_compared_is_left_mains_and_said_to_be(self):
         """`main`'s run is from before its scripts were named: for a day

@@ -316,7 +316,7 @@ def beyond_main(
     """
     mine, theirs = failed_steps(here), failed_steps(there)
     if mine - theirs:
-        return [f"the step {name!r}" for name in sorted(mine - theirs)]
+        return [f'the step "{name}"' for name in sorted(mine - theirs)]
     scripts = failed_site_tests(here, token, fetch)
     if scripts is None:
         return [] if mine else None
