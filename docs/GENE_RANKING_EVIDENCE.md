@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `statue-civic-skips-the-tier-two-wait` | off (unmeasured) | Opt-in gene `statue-civic-skips-the-tier-two-wait`; see `advanced/statue_civic_skips_the_tier_two_wait.rs`. | 1 \| 1 |
+| `world-leader-outvotes-the-self-votes` | off (unmeasured) | Opt-in gene `world-leader-outvotes-the-self-votes`; see `advanced/world_leader_outvotes_the_self_votes.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

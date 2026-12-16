@@ -194,6 +194,14 @@ impl AdvancedAi {
             }
         }
 
+        // `world-leader-outvotes-the-self-votes`: below the field's veto line
+        // the opposition to `A:pid` is its largest self-vote, not a `B` bloc.
+        // See `advanced/world_leader_outvotes_the_self_votes.rs`. `None` with
+        // the gene off.
+        if let Some(push) = self.world_leader_self_vote_push(g, pid, world, &rivals) {
+            return Some(push);
+        }
+
         let leader = Self::congress_diplomatic_leader(g);
         let obs_b_total = observed_outcome_votes(world, "B");
         let obs_a_total = observed_outcome_votes(world, "A");

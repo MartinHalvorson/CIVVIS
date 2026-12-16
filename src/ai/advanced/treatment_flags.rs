@@ -1551,6 +1551,9 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
+        /// Opt-in gene `world-leader-outvotes-the-self-votes`; see
+        /// `advanced/world_leader_outvotes_the_self_votes.rs`.
+        world_leader_outvotes_the_self_votes => enable_world_leader_outvotes_the_self_votes, disable_world_leader_outvotes_the_self_votes;
     }
 
     toggles! {
