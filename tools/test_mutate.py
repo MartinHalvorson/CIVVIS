@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -128,7 +129,12 @@ def snapshot(root: Path) -> dict:
             for path in sorted(root.rglob("*")) if path.is_file()}
 
 
-def mutated(root: Path, *arguments: str, env: dict | None = None, slack: int = 10):
+class Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+def mutated(root: Path, *arguments: str, env: dict | None = None, slack: int = 10, tty: bool = False):
     """`main` on `root`: its exit code, what it printed, every edit's result
     (None when it wrote none), and the scratch folders it made."""
     made: list = []
@@ -138,7 +144,7 @@ def mutated(root: Path, *arguments: str, env: dict | None = None, slack: int = 1
         made.append(Path(real(*args, **kwargs)))
         return str(made[-1])
 
-    out, err = io.StringIO(), io.StringIO()
+    out, err = io.StringIO(), (Terminal() if tty else io.StringIO())
     with tempfile.TemporaryDirectory() as where:
         report = Path(where) / "report.json"
         with mock.patch.object(mutate.tempfile, "mkdtemp", side_effect=recording), \
@@ -147,6 +153,21 @@ def mutated(root: Path, *arguments: str, env: dict | None = None, slack: int = 1
             code = mutate.main([*arguments, "--json", str(report)], root=root)
         results = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else None
     return code, out.getvalue() + err.getvalue(), results, made
+
+
+def gone(case: unittest.TestCase, pids: list) -> None:
+    """Each of `pids`, started by a test, is no longer running (within two
+    seconds); one that is, is killed and the case fails."""
+    for pid in pids:
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.02)
+        else:
+            os.kill(pid, 9)
+            case.fail(f"{pid}, started by a test, was still running after the test")
 
 
 def kinds(source: str, lines=None) -> list:
@@ -235,6 +256,11 @@ class TheEdits(unittest.TestCase):
         self.assertEqual(kinds(THING, {4}), [(4, "the if turned round"), (4, ">= for >"), (4, "50 for 51")])
         self.assertEqual(kinds(THING, set()), [])
         self.assertEqual(kinds(THING, {1, 99}), [])
+        # In the file's order: what `--limit` keeps is spread over the file by it.
+        self.assertEqual([line for line, _ in kinds(THING)], [2, 2, 2, 3, 4, 4, 4, 5, 6])
+
+    def test_a_file_that_begins_with_a_blank_line(self):
+        self.assertEqual(kinds("\nx = a < b\n"), [(2, "the statement left out"), (2, "< for <=")])
 
     def test_a_line_can_ask_to_be_left_alone(self):
         self.assertEqual(kinds("x = a < b  # pragma: no mutate\ny = a < b\n"),
@@ -278,6 +304,8 @@ class TheEdits(unittest.TestCase):
     def test_a_file_that_is_not_python_has_no_edits(self):
         self.assertEqual(mutate.edits("def f(:\n"), [])
         self.assertEqual(mutate.edits(""), [])
+        # Python ends a line at a lone `\r`: the lines would be counted wrong, and an edit put on the wrong one.
+        self.assertEqual(mutate.edits("x = 1\ry = a < b\nz = 2\n"), [])
 
 
 class WhichLinesAndWhichTests(unittest.TestCase):
@@ -310,6 +338,25 @@ class WhichLinesAndWhichTests(unittest.TestCase):
             self.assertEqual(mutate.changed_lines(root, base, "tools/test_extra.py"), None)
             # Python, changed or new, still there, and not a test.
             self.assertEqual(mutate.changed_files(root, base), ["tools/extra.py", "tools/thing.py"])
+
+    def test_what_git_is_set_to_print_does_not_change_the_lines(self):
+        """Colour in a diff hides its `@@` lines; a name that is not ASCII is
+        quoted by `git diff --name-only` unless git is told otherwise."""
+        with tempfile.TemporaryDirectory() as where:
+            root = Path(where)
+            self.repository(root)
+            tree(root, {"tools/\u00e9t\u00e9.py": "x = 1\n"})
+            self.git(root, "add", "tools/\u00e9t\u00e9.py")
+            self.git(root, "commit", "-q", "-m", "a name")
+            (root / "tools" / "\u00e9t\u00e9.py").write_text("x = 2\n", encoding="utf-8")
+            for key in ("color.ui", "color.diff"):
+                self.git(root, "config", key, "always")
+            # Three lines in a row: one hunk, `@@ -2,3 +2,3 @@`.
+            (root / "tools" / "thing.py").write_text(THING.replace("90", "80").replace('"A"', '"a"').replace("50", "40"),
+                                                     encoding="utf-8")
+            base = mutate.base_of(root)
+            self.assertEqual(mutate.changed_lines(root, base, "tools/thing.py"), {2, 3, 4})
+            self.assertEqual(mutate.changed_files(root, base), ["tools/extra.py", "tools/thing.py", "tools/\u00e9t\u00e9.py"])
 
     def test_changed_tries_those_lines_and_no_others(self):
         with tempfile.TemporaryDirectory() as where:
@@ -355,6 +402,8 @@ class WhichLinesAndWhichTests(unittest.TestCase):
             self.assertEqual(mutate.tests_of(root, "tools/d.py"), ["tools/test_one.py", "beta/two_test.py"])
             tree(root, {f"tools/test_many_{number}.py": "from e import thing\n" for number in range(mutate.MENTIONS + 1)})
             self.assertEqual(mutate.tests_of(root, "tools/e.py"), [], "a file every test imports has no test of its own")
+            tree(root, {"tools/f.py": "", **{f"tools/test_few_{number}.py": "import f\n" for number in range(mutate.MENTIONS)}})
+            self.assertEqual(len(mutate.tests_of(root, "tools/f.py")), mutate.MENTIONS)
 
     def test_a_test_is_run_the_way_the_gate_runs_it(self):
         """If this fails because the gate's runners changed how they start a
@@ -370,7 +419,11 @@ class WhichLinesAndWhichTests(unittest.TestCase):
             root, scratch = Path(where) / "tree", Path(where) / "scratch"
             tree(root, {"tools/test_x.py": TEST_LOOP, "tools/loop.py": LOOP, "tools/sub/__init__.py": "",
                         "tools/sub/test_y.py": TEST_LOOP.replace("import loop", "import loop\nimport tools.loop"),
-                        "beta/x_test.py": "import unittest\nunittest.main()\n", "beta/plain_test.py": "assert 1\n"})
+                        "beta/x_test.py": "import unittest\n\nclass T(unittest.TestCase):\n    def test(self):\n"
+                                          "        pass\n\nunittest.main()\n",
+                        "beta/plain_test.py": "assert 1\n", "beta/red_test.py": "raise SystemExit(1)\n",
+                        "tools/test_three.py": "import unittest\n\nclass T(unittest.TestCase):\n" + "".join(
+                            f"    def test_{name}(self):\n        self.assertTrue({name == 'd'})\n" for name in "abcd")})
             tree(scratch, {"cases.py": mutate.CASES})
             python, cases = (sys.executable, "-B"), str(scratch / "cases.py")
             env = dict(os.environ)
@@ -382,8 +435,14 @@ class WhichLinesAndWhichTests(unittest.TestCase):
             self.assertEqual(readied("tools/test_x.py"), (((*python, cases, "tools", "test_x.py", "-", "-"), "."), ""))
             # One in a package below `tools/`, which `discover` finds too, and which may import from the root.
             self.assertEqual(readied("tools/sub/test_y.py"), (((*python, cases, "tools", "test_y.py", "-", "-"), "."), ""))
-            # A script in `beta/` runs from `beta/`.
+            # A script in `beta/` runs from `beta/`; one of `unittest` cases stops at its first failure.
             self.assertEqual(readied("beta/plain_test.py"), (((*python, "plain_test.py"), "beta"), ""))
+            self.assertEqual(readied("beta/x_test.py"), (((*python, "x_test.py", "-f"), "beta"), ""))
+            self.assertEqual(readied("beta/red_test.py"), (None, f"beta/red_test.py is not run: it does not pass in the copy "
+                                                                 f"before any edit (exit 1). {mutate.WHY_NOT}"))
+            # Three left out are named, all three, and no more is hinted at.
+            self.assertIn("3 of its 4 tests do not pass in the copy before any edit and are left out "
+                          "(T.test_a, T.test_b, T.test_c). The copy", readied("tools/test_three.py")[1])
             # What comes after a space: words in the names of a tools test, and for a script its own.
             self.assertEqual(readied("tools/test_x.py Counts"),
                              (((*python, cases, "tools", "test_x.py", "-", "-", "Counts"), "."), ""))
@@ -397,6 +456,8 @@ class WhichLinesAndWhichTests(unittest.TestCase):
         self.assertEqual(mutate.parse_target("a.py:7-9"), ("a.py", {7, 8, 9}))
         with self.assertRaises(ValueError):
             mutate.parse_target("a.py:seven")
+        with self.assertRaises(ValueError):
+            mutate.parse_target("a.py:9-7")
 
     def test_too_many_edits_are_thinned_evenly(self):
         self.assertEqual(mutate.spread(list(range(10)), 5), [0, 2, 4, 6, 8])
@@ -492,11 +553,13 @@ class WhatItWillNotJudgeBy(unittest.TestCase):
         self.assertEqual((code, results), (2, None))
         self.assertIn("tools/test_red.py is not run: it does not pass in the copy before any edit (1 of its 1 tests fail)",
                       said)
+        self.assertIn("tools/thing.py is left alone: none of its tests passes in the copy", said)
         # Beside one that passes, the one that passes is what edits are told by.
         code, said, results, _ = mutated(self.root, "tools/thing.py", "--test", "tools/test_red.py", "--test",
                                          "tools/test_thing.py")
         self.assertEqual((code, len(results)), (0, 9), said)
         self.assertEqual({one["by"] for one in results}, {None, "tools/test_thing.py"})
+        self.assertNotIn("is left alone", said)
 
     def test_a_test_file_that_runs_no_tests(self):
         """The trap: a file of test cases none of which is found. Every edit
@@ -564,6 +627,32 @@ class WhatItWillNotJudgeBy(unittest.TestCase):
         self.assertEqual((code, len(results)), (1, 3), said)
         self.assertIn("mutate: 9 edits apply; trying 3 of them, evenly spread (--limit 3)", said)
         self.assertEqual(mutated(self.root, "tools/thing.py:3", "--strict")[0], 0, "its one edit is noticed")
+        # The limit is the most tried over every file named, not the least each file gets.
+        tree(self.root, {f"tools/more{n}.py": THING for n in range(3)})
+        tree(self.root, {f"tools/test_more{n}.py": TEST_THING.replace("import thing", f"import more{n} as thing")
+                         for n in range(3)})
+        code, said, results, _ = mutated(self.root, "tools/thing.py", *[f"tools/more{n}.py" for n in range(3)],
+                                         "--limit", "2")
+        self.assertEqual((code, len(results)), (0, 2), said)
+        self.assertIn("mutate: 36 edits apply; trying 2 of them", said)
+
+    def test_one_file_left_alone_leaves_the_rest_and_a_terminal_is_told_how_far(self):
+        (self.root / "tools" / "latin.py").write_bytes(b"x = '\xe9'\n")
+        code, said, results, _ = mutated(self.root, "tools/latin.py", "tools/thing.py", "--limit", "1", "--jobs", "0",
+                                         tty=True)
+        self.assertEqual((code, [one["file"] for one in results]), (0, ["tools/thing.py"]), said)
+        self.assertIn("mutate: tools/latin.py is not UTF-8; left alone", said)
+        self.assertIn("\r  1 of 1\r" + " " * 30 + "\r", said)
+
+    def test_tests_that_all_skip_in_the_copy(self):
+        """They pass, and ask nothing: every edit would go 'unnoticed'."""
+        tree(self.root, {"tools/test_skips.py": TEST_THING.replace(
+            "class Grades(unittest.TestCase):", "@unittest.skipUnless(os.environ.get('GH_TOKEN'), 'a login')\n"
+                                                "class Grades(unittest.TestCase):")})
+        code, said, results, _ = mutated(self.root, "tools/thing.py", "--test", "tools/test_skips.py Grades",
+                                         env={"GH_TOKEN": "not one"})
+        self.assertEqual((code, results), (2, None), said)
+        self.assertIn("tools/test_skips.py Grades is not run: every test in it skips in the copy", said)
 
 
 class SignedOutAndStopped(unittest.TestCase):
@@ -581,11 +670,20 @@ class SignedOutAndStopped(unittest.TestCase):
                 "CLOUDFLARE_API_TOKEN": "t", "OPENAI_APIKEY": "k", "AWS_SECRET_ACCESS_KEY": "k", "PGPASSWORD": "p",
                 "SSH_AUTH_SOCK": "s", "SSH_ASKPASS": "a", "GIT_ASKPASS": "a", "XDG_CONFIG_HOME": "/real/config",
                 "NPM_CONFIG_PASSWD": "p", "my_credentials": "c", "GITHUB_ACTIONS": "true",
+                # The repository, by way of a hook in a linked worktree, and a credential helper by way of git's config.
+                "GIT_DIR": "/real/.git/worktrees/w", "GIT_INDEX_FILE": "/real/index", "GIT_WORK_TREE": "/real",
+                "GIT_CONFIG_GLOBAL": "/real/home/.gitconfig", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "credential.helper",
+                "GIT_CONFIG_VALUE_0": "osxkeychain", "GIT_CONFIG_PARAMETERS": "'credential.helper'='store'",
+                # Sign-ins by other names, files that hold them, and the folder it was started from.
+                "GITHUB_PAT": "t", "AWS_ACCESS_KEY_ID": "k", "OPENAI_KEY": "k", "MYSQL_PWD": "p", "KUBECONFIG": "/real/k",
+                "NETRC": "/real/.netrc", "PWD": "/real", "OLDPWD": "/real/tools",
+                # Not one of those, though the letters are there.
+                "MANPATH": "/usr/share/man", "PYTHON_KEYRING_BACKEND": "x", "KEYBOARD": "us",
             }, home, root)
             self.assertEqual({name for name in given if name not in (
                 "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GH_PROMPT_DISABLED", "GIT_CONFIG_NOSYSTEM",
                 "GIT_TERMINAL_PROMPT", "GIT_SSH_COMMAND", "PYTHONDONTWRITEBYTECODE", "PYTHONHASHSEED", "PYTHONUSERBASE")},
-                {"PATH", "LANG", "GITHUB_ACTIONS"})
+                {"PATH", "LANG", "GITHUB_ACTIONS", "MANPATH", "PYTHON_KEYRING_BACKEND", "KEYBOARD"})
             self.assertEqual((given["HOME"], given["GH_CONFIG_DIR"], given["XDG_CONFIG_HOME"]),
                              (str(home), str(home / "gh"), str(home / ".config")))
             self.assertEqual(list((home / "gh").iterdir()), [])
@@ -625,6 +723,184 @@ class SignedOutAndStopped(unittest.TestCase):
                 self.fail("the child of a stopped test was still running five seconds later")
         self.assertEqual(mutate.run([sys.executable, "-c", "raise SystemExit(3)"], Path.cwd(), dict(os.environ), 30)[0], 3)
 
+    @unittest.skipIf(os.name == "nt", "process groups")
+    def test_nothing_a_test_started_outlives_it(self):
+        """A child in a session of its own (as `start_new_session=True` and
+        this tool's own tests make) leaves the group; one a passing test
+        forgot is still in it when the test ends. Neither is left running."""
+        with tempfile.TemporaryDirectory() as where:
+            noted = Path(where) / "pids"
+            leaves = textwrap.dedent(f"""\
+                import subprocess, sys, time
+                sleeper = [sys.executable, "-c", "import time; time.sleep(120)"]
+                pids = [subprocess.Popen(sleeper, start_new_session=True).pid, subprocess.Popen(sleeper).pid]
+                with open({str(noted)!r}, "a") as out:
+                    out.write(" ".join(map(str, pids)) + "\\n")
+                """)
+            # At its limit: both.
+            code, _ = mutate.run([sys.executable, "-c", leaves + "time.sleep(120)\n"], Path(where), dict(os.environ), 1.0)
+            self.assertIsNone(code)
+            gone(self, [int(pid) for pid in noted.read_text().split()])
+            # Ended by itself: the one in its group, at once.
+            noted.unlink()
+            self.assertEqual(mutate.run([sys.executable, "-c", leaves], Path(where), dict(os.environ), 30)[0], 0)
+            elsewhere, in_group = map(int, noted.read_text().split())
+            gone(self, [in_group])
+            os.kill(elsewhere, signal.SIGKILL)  # a run of its own would have, at its end: as here
+            noted.unlink()
+            root = Path(where) / "tree"
+            tree(root, {"tools/thing.py": THING, "tools/test_leaves.py": textwrap.dedent(f"""\
+                import unittest
+                import thing
+
+                class T(unittest.TestCase):
+                    def test(self):
+                        exec({leaves!r})
+                        self.assertEqual(thing.grade(95), "A")
+                """)})
+            code, said, results, _ = mutated(root, "tools/thing.py:3", "--test", "tools/test_leaves.py")
+            self.assertEqual((code, len(results)), (0, 1), said)
+            gone(self, [int(pid) for pid in noted.read_text().split()])
+
+
+class TheCopy(unittest.TestCase):
+    @unittest.skipUnless(sys.platform in ("darwin", "linux"), "cp")
+    def test_cp_makes_it_where_it_can(self):
+        """Copy-on-write: a real copy of the tree for each of `--jobs` is
+        gigabytes on a disk that may not have them."""
+        with tempfile.TemporaryDirectory() as where:
+            tree(Path(where) / "a", {"x.py": "x\n"})
+            with mock.patch.object(mutate.shutil, "copytree", side_effect=AssertionError("cp worked")):
+                mutate.clone(Path(where) / "a", Path(where) / "b")
+            self.assertEqual(snapshot(Path(where) / "b"), snapshot(Path(where) / "a"))
+
+    @unittest.skipIf(os.name == "nt", "links")
+    def test_where_cp_fails_it_is_copied_anyway_links_and_all(self):
+        with tempfile.TemporaryDirectory() as where:
+            where = Path(where)
+            tree(where / "a", {"x.py": "x\n", "sub/y.py": "y\n"})
+            (where / "a" / "sub" / "link.py").symlink_to("y.py")
+            (where / "f.py").write_text("f\n", encoding="utf-8")
+
+            def half_done(command, **_):  # a cp that fails, leaving half a folder behind
+                if Path(command[-1]).name == "b":
+                    tree(Path(command[-1]), {"half": ""})
+                return subprocess.CompletedProcess(command, 1)
+
+            with mock.patch.object(mutate.subprocess, "run", side_effect=half_done):
+                mutate.clone(where / "a", where / "b")
+                mutate.clone(where / "f.py", where / "g.py")
+            self.assertEqual(snapshot(where / "b"), snapshot(where / "a"))
+            self.assertTrue((where / "b" / "sub" / "link.py").is_symlink())
+            self.assertEqual((where / "g.py").read_text(encoding="utf-8"), "f\n")
+
+
+class TheTreeIsNeverWritten(unittest.TestCase):
+    def setUp(self):
+        where = tempfile.TemporaryDirectory()
+        self.addCleanup(where.cleanup)
+        self.where = Path(where.name)
+        self.root = self.where / "tree"
+        tree(self.root, {"tools/thing.py": THING, "tools/test_thing.py": TEST_THING})
+
+    def git(self, *arguments: str) -> str:
+        return subprocess.run(("git", "-C", str(self.root), "-c", "user.name=Mutate Test", "-c",
+                               "user.email=mutate@example.invalid", "-c", "commit.gpgsign=false", *arguments),
+                              check=True, capture_output=True, text=True).stdout
+
+    def test_run_from_a_hook_its_tests_do_not_reach_the_repository(self):
+        """A hook in a linked worktree has GIT_DIR and GIT_INDEX_FILE set. A
+        test that commits in a folder of its own, as many here do, would
+        commit to the repository it names, and move its branch."""
+        commits = TEST_THING.replace("class WhereItRuns(unittest.TestCase):", textwrap.dedent('''\
+            class CommitsInAFolderOfItsOwn(unittest.TestCase):
+                def test_commits(self):
+                    import subprocess, tempfile
+                    with tempfile.TemporaryDirectory() as where:
+                        for arguments in (("init", "-q"), ("-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                                           "commit", "-q", "--allow-empty", "-m", "a test's own")):
+                            subprocess.run(("git", "-C", where, *arguments), check=True, capture_output=True)
+
+
+            class WhereItRuns(unittest.TestCase):'''))
+        tree(self.root, {"tools/test_thing.py": commits})
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "the tree")
+        refs, index = self.git("for-each-ref"), (self.root / ".git" / "index").read_bytes()
+        code, said, results, _ = mutated(self.root, "tools/thing.py", "--limit", "2", env={
+            "GIT_DIR": str(self.root / ".git"), "GIT_INDEX_FILE": str(self.root / ".git" / "index"),
+            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": "store"})
+        self.assertEqual((code, len(results or [])), (0, 2), said)
+        self.assertEqual(self.git("for-each-ref"), refs)
+        self.assertEqual((self.root / ".git" / "index").read_bytes(), index)
+
+    def test_a_file_named_whole_is_edited_in_the_copy(self):
+        relative = mutated(self.root, "tools/thing.py", "--limit", "3")
+        whole = mutated(self.root, str(self.root / "tools" / "thing.py"), "--test", str(self.root / "tools" / "test_thing.py"),
+                        "--limit", "3")
+        self.assertEqual(whole[0], 0, whole[1])
+        self.assertEqual([(one["file"], one["line"], one["kind"], one["verdict"]) for one in whole[2]],
+                         [(one["file"], one["line"], one["kind"], one["verdict"]) for one in relative[2]])
+
+    @unittest.skipIf(os.name == "nt", "links")
+    def test_a_file_outside_the_tree_is_not_edited(self):
+        tree(self.where, {"elsewhere/other.py": CALC, "elsewhere/test_other.py": "import other\n"})
+        before = snapshot(self.where / "elsewhere")
+        (self.root / "tools" / "linked.py").symlink_to(self.where / "elsewhere" / "other.py")
+        for named in (str(self.where / "elsewhere" / "other.py"), "../elsewhere/other.py", "tools/linked.py"):
+            code, said, results, scratch = mutated(self.root, named, "--test", "tools/test_thing.py")
+            self.assertEqual((code, results, scratch), (2, None, []), named)
+            self.assertIn("is not in the tree at", said)
+        self.assertEqual(snapshot(self.where / "elsewhere"), before)
+        # A link inside the tree is followed to the file it names.
+        (self.root / "tools" / "alias.py").symlink_to("thing.py")
+        self.assertEqual({one["file"] for one in mutated(self.root, "tools/alias.py", "--test", "tools/test_thing.py",
+                                                         "--limit", "2")[2]},
+                         {"tools/thing.py"})
+
+
+class Interrupted(unittest.TestCase):
+    """Stopped by Ctrl-C or a signal, it stops what it started and deletes
+    its copy, and does not first try every edit left."""
+
+    @unittest.skipIf(os.name == "nt", "signals")
+    def test_a_signal_stops_the_run_its_tests_and_the_copy(self):
+        for number in (signal.SIGTERM, signal.SIGINT):
+            with tempfile.TemporaryDirectory() as where:
+                root, notes, tmp = Path(where) / "tree", Path(where) / "notes", Path(where) / "tmp"
+                tmp.mkdir()
+                tree(root, {"tools/mutate.py": (TOOLS / "mutate.py").read_text(encoding="utf-8"),
+                            "tools/slow.py": "".join(f"def f{n}(a):\n    return a < {n}\n" for n in range(4)),
+                            "tools/test_slow.py": textwrap.dedent(f"""\
+                                import os, subprocess, sys, time, unittest
+                                import slow
+
+                                class T(unittest.TestCase):
+                                    def test(self):
+                                        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
+                                                                 start_new_session=True)
+                                        with open({str(notes)!r}, "a") as out:
+                                            out.write(f"{{os.getpid()}} {{child.pid}}\\n")
+                                        time.sleep(0.5)
+                                        self.assertTrue(slow.f0(-1))
+                                """)})
+                began = time.monotonic()
+                process = subprocess.Popen((sys.executable, "-B", "tools/mutate.py", "tools/slow.py", "--jobs", "1"),
+                                           cwd=root, env={**os.environ, "TMPDIR": str(tmp)}, stdout=subprocess.PIPE,
+                                           stderr=subprocess.STDOUT, text=True)
+                # The run before any edit, and the first edit's: then stop it, with a dozen edits to go.
+                while (len(notes.read_text().splitlines()) if notes.exists() else 0) < 2 and time.monotonic() - began < 60:
+                    time.sleep(0.05)
+                process.send_signal(number)
+                said, _ = process.communicate(timeout=60)
+                self.assertLess(time.monotonic() - began, 8, said)
+                self.assertEqual(process.returncode, 130, said)
+                self.assertIn("mutate: stopped", said)
+                self.assertLessEqual(len(notes.read_text().splitlines()), 3, "it went on trying edits")
+                gone(self, [int(pid) for line in notes.read_text().splitlines() for pid in line.split()])
+                self.assertEqual(list(tmp.iterdir()), [], "its copy of the tree was left behind")
+
 
 class TheWords(unittest.TestCase):
     def test_every_option_the_head_names_is_one(self):
@@ -636,6 +912,12 @@ class TheWords(unittest.TestCase):
         self.assertGreaterEqual(named, {"--changed", "--all", "--test", "--jobs", "--strict"})
         for option in named:
             self.assertIn(option, out.getvalue())
+        # Four copies at the most, however many cores: each runs a test at a time, and some of those start more.
+        out = io.StringIO()
+        with mock.patch.object(mutate.os, "cpu_count", return_value=64), contextlib.redirect_stdout(out), \
+                self.assertRaises(SystemExit):
+            mutate.main(["--help"])
+        self.assertIn("how many copies to run in at once (default: 4)", " ".join(out.getvalue().split()))
 
     def test_the_guide_says_it_is_there(self):
         guide = (REPO / "docs" / "VERSION_CONTROL.md").read_text(encoding="utf-8")

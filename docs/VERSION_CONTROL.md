@@ -444,7 +444,10 @@ noticed. Each is a check the tests are missing, or an edit no caller could
 tell from the code as it is; read them as that, and expect some of each. On
 12-15 two reviews that did this by hand tried 385 edits to two changes
 whose tests all passed, and 47 showed a place the tests held the code to
-nothing. It works in a copy of the tree in the temporary folder, never in
+nothing; the first run of this tool, on the script that decides whether a
+pull request may merge, found that a `break` for a `continue` in it passed
+every job later in the alphabet unread (#7968). It works in a copy of the
+tree in the temporary folder, never in
 your worktree, and the tests it runs there are signed out of everything: an
 edit can turn round the condition that keeps a script from merging or
 deploying. It is not part of the gate and fails nothing.

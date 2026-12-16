@@ -32,13 +32,20 @@ to ship is how a half-restored file gets committed.
   * The copy is the whole checkout without `.git` and the build folder. On
     a Mac it shares the checkout's disk (copy-on-write: under a second, and
     no space until a file changes); where the disk cannot do that it is a
-    real copy, the size of the checkout, once for each of `--jobs`.
+    real copy, the size of the checkout, once for each of `--jobs`. A file
+    or a test is named by its path from the root of the tree, or whole; one
+    outside the tree, or reached by a link that leads out of it, is refused:
+    an edit is written to the copy by that path.
   * THE TESTS RUN SIGNED OUT. An edit can turn round the very condition
     that keeps a script from merging, pushing or deploying, and the tests
     then run that script. So they are given a home folder that is new and
-    empty, no variable whose name says token, secret, password or key, no
-    `gh` login, no git credential helper and no ssh. Git keeps your name
-    and address, so a test that commits in a folder of its own still can.
+    empty, no variable whose name says token, secret, password or key, none
+    of git's own (a hook in a worktree sets `GIT_DIR`, and a test that
+    commits in a folder of its own would commit to the repository it
+    names), no `gh` login, no git credential helper and no ssh. Git keeps
+    your name and address, so a test that commits in a folder of its own
+    still can. It is not a sandbox: a test that looks for your home folder
+    by your user name, not by `HOME`, finds it.
   * A test that needs more than that (the repository, a login) does not
     pass in the copy before any edit. In a `tools/test_*.py` the tests that
     do not pass are named and left out, and the edits are told by the rest
@@ -47,8 +54,12 @@ to ship is how a half-restored file gets committed.
     behind, and one left from an edit of the same length made in the same
     second is run in place of the file that was put back.
   * Each test runs in its own process group with a time limit (four times
-    what it took unedited, and ten seconds), and the whole group is killed
-    at the limit. An edit that makes a loop endless counts as noticed.
+    what it took unedited, and ten seconds). At the limit it is killed with
+    everything it started, in its group or in a session of its own; what a
+    test that ends by itself leaves running is killed with its group, or,
+    in a session of its own, at the end of the run. An edit that makes a
+    loop endless counts as noticed. Ctrl-C, SIGTERM or SIGHUP stops the
+    tests too and deletes the copy.
   * Before a file's edits are tried, the file is broken outright. If the
     tests still pass, they do not run that file from the copy at all (they
     start another program, or read another tree), nothing they say of it
@@ -168,12 +179,34 @@ result = unittest.TextTestRunner(failfast=report == "-").run(unittest.TestSuite(
 if report != "-":
     failing = {case.id() for case, _ in result.failures + result.errors} | {case.id() for case in result.unexpectedSuccesses}
     with open(report, "w", encoding="utf-8") as out:
-        json.dump({"ran": result.testsRun, "failing": sorted(failing)}, out)
-sys.exit(0 if result.testsRun and result.wasSuccessful() else 1)
+        json.dump({"ran": result.testsRun, "failing": sorted(failing), "skipped": len(result.skipped)}, out)
+# A test that skipped asked nothing: a file of them all skipped holds nothing.
+sys.exit(0 if result.testsRun > len(result.skipped) and result.wasSuccessful() else 1)
 '''
 
-#: A variable with one of these in its name is not handed to a test.
-SIGNS_IN = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|ASKPASS|^SSH_|^GH_|^XDG_", re.IGNORECASE)
+#: A variable with one of these in its name is not handed to a test: one
+#: that signs in or names a file that does, the folder it was started from
+#: (`PWD`, often the tree), and every one of git's own. A hook in a linked
+#: worktree runs with `GIT_DIR` and `GIT_INDEX_FILE` set, and a test that
+#: commits in a folder of its own would commit to the real repository with
+#: them; `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_COUNT` can hand it a credential
+#: helper.
+SIGNS_IN = re.compile(
+    r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|ASKPASS|(^|_)(KEY|PAT|PWD|PASS|PASSPHRASE|AUTH|COOKIE)(_|$)"
+    r"|^(SSH_|GH_|XDG_|GIT_|AWS_)|^(KUBECONFIG|NETRC|CURL_HOME|DOCKER_CONFIG|GNUPGHOME|CLOUDSDK_CONFIG|BOTO_CONFIG|OLDPWD)$",
+    re.IGNORECASE)
+
+#: Each test is handed two variables named this and a name of their own, one
+#: its own and one the run's, and passes them on to all it starts. A test
+#: stopped at its time limit takes with it whatever has its mark, in
+#: whichever group or session that went to; a test that ends by itself takes
+#: its group, and at the end of the run whatever has the run's mark is
+#: stopped. Names of their own, not values: a test that runs this tool (its
+#: own tests do) adds its tests' marks to its own, and they go with it.
+MARK = "MUTATE_RUN_"
+LIVE: Dict[int, str] = {}  # the tests running now: process number, and its mark
+LIVE_LOCK = threading.Lock()
+STOPPING = threading.Event()  # set when the run is stopped: no test starts after it
 
 SWAPS = {
     "==": "!=", "!=": "==", "<": "<=", "<=": "<", ">": ">=", ">=": ">",
@@ -223,6 +256,8 @@ def edits(source: str, lines: Optional[Set[int]] = None) -> List[Edit]:
 
 
 def _edits(source: str, lines: Optional[Set[int]]) -> List[Edit]:
+    if re.search("\r(?!\n)", source):
+        return []  # Python ends a line at a lone `\r`, and the lines here are counted by `\n`
     try:
         tree = ast.parse(source)
         tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
@@ -351,9 +386,11 @@ def _edits(source: str, lines: Optional[Set[int]]) -> List[Edit]:
 
 
 def git(root: Path, *arguments: str) -> Optional[str]:
-    """What git says, or None when it fails or there is none."""
+    """What git says, or None when it fails or there is none. Names as they
+    are, not quoted, whatever `core.quotePath` the user has."""
     try:
-        ran = subprocess.run(("git", "-C", str(root), *arguments), capture_output=True, text=True, check=False)
+        ran = subprocess.run(("git", "-c", "core.quotePath=false", "-C", str(root), *arguments), capture_output=True,
+                             text=True, check=False)
     except OSError:
         return None
     return ran.stdout if ran.returncode == 0 else None
@@ -374,7 +411,7 @@ def changed_files(root: Path, base: Optional[str]) -> List[str]:
     every new one git does not ignore. Not tests: nothing holds a test."""
     names: Set[str] = set()
     if base:
-        names.update((git(root, "diff", "--name-only", "--diff-filter=d", base, "--") or "").split("\n"))
+        names.update((git(root, "diff", "--no-ext-diff", "--name-only", "--diff-filter=d", base, "--") or "").split("\n"))
     names.update((git(root, "ls-files", "--others", "--exclude-standard") or "").split("\n"))
     return sorted(name for name in names if name.endswith(".py") and not A_TEST.search(name) and (root / name).is_file())
 
@@ -385,7 +422,7 @@ def changed_lines(root: Path, base: Optional[str], name: str) -> Optional[Set[in
     or has only lost lines."""
     if not base or git(root, "cat-file", "-e", f"{base}:{name}") is None:
         return None
-    diff = git(root, "diff", "-U0", base, "--", name)
+    diff = git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", base, "--", name)
     if diff is None:
         return None
     lines: Set[int] = set()
@@ -503,10 +540,13 @@ def ready(root: Path, copy: Path, scratch: Path, env: Mapping[str, str], test: s
         try:
             said = json.loads(report.read_text(encoding="utf-8"))
             ran, failing = int(said["ran"]), [str(one) for one in said["failing"]]
+            skipped = int(said.get("skipped", 0))
         except (OSError, ValueError, KeyError, TypeError):
             return None, f"{test} is not run: it does not finish in the copy before any edit ({gave_up(code)}). {WHY_NOT}"
         if not ran:
             return None, f"{test} is not run: no test in it was found to run."
+        if not failing and skipped >= ran:
+            return None, f"{test} is not run: every test in it skips in the copy, so none could notice an edit. {WHY_NOT}"
         if failing and len(failing) < ran:
             left.write_text(json.dumps(failing), encoding="utf-8")
             command = cases + [str(left), "-", *parts[1:]]
@@ -538,26 +578,104 @@ def ready(root: Path, copy: Path, scratch: Path, env: Mapping[str, str], test: s
     return None, f"{test} is not run: it does not pass in the copy before any edit ({gave_up(code)}). {WHY_NOT}"
 
 
+def marked(value: str) -> List[int]:
+    """The processes whose environment has the mark `MARK` + `value`."""
+    needle = f"{MARK}{value}=1"
+    found: List[int] = []
+    proc = Path("/proc")
+    if proc.is_dir():
+        for one in proc.iterdir():
+            try:
+                if one.name.isdigit() and needle.encode() in (one / "environ").read_bytes().split(b"\0"):
+                    found.append(int(one.name))
+            except OSError:
+                pass
+        return [number for number in found if number != os.getpid()]
+    try:  # a Mac: `ps -E` puts each process's environment after its command
+        listed = subprocess.run(("ps", "-A", "-ww", "-E", "-o", "pid=,command="), capture_output=True, text=True,
+                                errors="replace", check=False).stdout
+    except OSError:
+        return found
+    for line in listed.splitlines():
+        number, _, rest = line.strip().partition(" ")
+        if number.isdigit() and needle in rest.split() and int(number) != os.getpid():
+            found.append(int(number))
+    return found
+
+
+def kill_group(leader: int) -> None:
+    try:
+        os.killpg(leader, signal.SIGKILL)
+    except (OSError, AttributeError):  # gone already; or Windows, which has no process groups
+        pass
+
+
+def kill_marked(value: str) -> None:
+    """Every process with the mark `value`, wherever it went."""
+    for _ in range(20):
+        rest = marked(value)
+        if not rest:
+            return
+        for number in rest:
+            try:
+                os.kill(number, signal.SIGKILL)
+            except OSError:
+                pass
+
+
+def stop_every_test() -> None:
+    """Every test running now, and all each started; and none starts after."""
+    with LIVE_LOCK:
+        STOPPING.set()
+        live = list(LIVE.items())
+    for leader, value in live:
+        kill_group(leader)
+        kill_marked(value)
+
+
 def run(command: Sequence[str], cwd: Path, env: Mapping[str, str], limit: float) -> Tuple[Optional[int], float]:
     """The exit code of `command` (None when it was still going at `limit`
-    seconds, and was killed with everything it started), and how long it
-    took."""
+    seconds), and how long it took. Whatever it started is killed when it
+    ends, whether it ended by itself or not."""
     began = time.monotonic()
-    process = subprocess.Popen(command, cwd=cwd, env=dict(env), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, start_new_session=True)
+    value = os.urandom(8).hex()
+    process = subprocess.Popen(command, cwd=cwd, env={**env, MARK + value: "1"}, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    with LIVE_LOCK:
+        LIVE[process.pid] = value
+        halted = STOPPING.is_set()
+    code: Optional[int] = None
     try:
-        return process.wait(timeout=limit), time.monotonic() - began
+        if not halted:
+            code = process.wait(timeout=limit)
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (OSError, AttributeError):
+        pass
+    finally:
+        if code is None:  # at its limit, or the run is stopped: all it started, wherever it went
+            kill_group(process.pid)
+            kill_marked(value)
             process.kill()
         process.wait()
-        return None, time.monotonic() - began
+        kill_group(process.pid)  # ended by itself: what it left behind in its group
+        with LIVE_LOCK:
+            LIVE.pop(process.pid, None)
+    return code, time.monotonic() - began
 
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def in_tree(root: Path, name: str) -> Optional[str]:
+    """`name` (from the root, or whole) as a path from the root once every
+    link in it is followed, or None when that is not in the tree. Edits are
+    written to the copy by this path: one that led out of the copy would
+    write them to the tree itself, or anywhere."""
+    whole = root.resolve()
+    try:
+        return (whole / name).resolve().relative_to(whole).as_posix()
+    except (ValueError, OSError, RuntimeError):
+        return None
 
 
 def parse_target(text: str) -> Tuple[str, Optional[Set[int]]]:
@@ -569,6 +687,8 @@ def parse_target(text: str) -> Tuple[str, Optional[Set[int]]]:
     if not found:
         raise ValueError(f"{text}: the lines are FIRST-LAST, as in tools/ci_gate.py:243-281")
     first, last = int(found.group(1)), int(found.group(2) or found.group(1))
+    if last < first:
+        raise ValueError(f"{text}: the lines are FIRST-LAST, the first not after the last")
     return name, set(range(first, last + 1))
 
 
@@ -577,6 +697,11 @@ def spread(many: List, limit: int) -> List:
     if len(many) <= limit:
         return many
     return [many[index * len(many) // limit] for index in range(limit)]
+
+
+def interrupted(number: int, frame: object) -> None:
+    """SIGTERM and SIGHUP stop a run the way Ctrl-C does."""
+    raise KeyboardInterrupt
 
 
 def main(argv: Optional[Sequence[str]] = None, root: Path = REPO) -> int:
@@ -605,7 +730,10 @@ def main(argv: Optional[Sequence[str]] = None, root: Path = REPO) -> int:
     try:
         for text in args.files:
             name, lines = parse_target(text)
-            name = Path(name).as_posix()
+            inside = in_tree(root, name)
+            if inside is None:
+                return refuse(f"{name} is not in the tree at {root}")
+            name = inside
             if not (root / name).is_file():
                 return refuse(f"there is no {name} here")
             if lines is None and not args.all:
@@ -619,6 +747,14 @@ def main(argv: Optional[Sequence[str]] = None, root: Path = REPO) -> int:
         if not targets:
             return refuse("this branch changes no Python file that is not a test")
 
+    named: List[str] = []  # each test named, by its path in the tree
+    for test in args.test:
+        parts = shlex.split(test) or [""]
+        inside = in_tree(root, parts[0]) if parts[0] else None
+        if inside is None:
+            return refuse(f"{parts[0]} is not in the tree at {root}")
+        named.append(shlex.join([inside, *parts[1:]]))
+
     # What is tried, and with which tests.
     plan: List[Tuple[str, str, List[Edit], List[str]]] = []
     for name, lines in targets.items():
@@ -627,7 +763,7 @@ def main(argv: Optional[Sequence[str]] = None, root: Path = REPO) -> int:
         except UnicodeDecodeError:
             print(f"mutate: {name} is not UTF-8; left alone")
             continue
-        tests = list(args.test) or tests_of(root, name)
+        tests = list(named) or tests_of(root, name)
         missing = [test for test in tests if not (root / shlex.split(test)[0]).is_file()]
         if missing:
             return refuse(f"there is no test at {missing[0]}")
@@ -642,19 +778,28 @@ def main(argv: Optional[Sequence[str]] = None, root: Path = REPO) -> int:
     if not plan:
         return refuse("nothing to try")
     total = sum(len(tried) for _, _, tried, _ in plan)
-    if total > args.limit > 0:
-        plan = [(name, source, spread(tried, max(1, len(tried) * args.limit // total)), tests)
-                for name, source, tried, tests in plan]
+    if total > args.limit > 0:  # evenly over every edit of every file, so never more than the limit
+        chosen = spread([(index, edit) for index, (_, _, tried, _) in enumerate(plan) for edit in tried], args.limit)
+        plan = [(name, source, [edit for at, edit in chosen if at == index], tests)
+                for index, (name, source, _, tests) in enumerate(plan)]
+        plan = [one for one in plan if one[2]]
         kept = sum(len(tried) for _, _, tried, _ in plan)
         print(f"mutate: {total} edits apply; trying {kept} of them, evenly spread (--limit {args.limit})")
 
     jobs = max(1, args.jobs)
     scratch = Path(tempfile.mkdtemp(prefix="civvis-mutate-")).resolve()
     results: List[dict] = []
+    STOPPING.clear()
+    this_run = os.urandom(8).hex()
+    handlers = {}
+    if threading.current_thread() is threading.main_thread():
+        for number in (signal.SIGTERM, signal.SIGHUP):  # stopped as Ctrl-C stops it: tests, copy and all
+            handlers[number] = signal.signal(number, interrupted)
     try:
         if root.resolve() in (scratch, *scratch.parents):
             return refuse(f"the temporary folder is inside the tree ({scratch}); point TMPDIR somewhere else")
         env = signed_out(os.environ, scratch / "home", root)
+        env[MARK + this_run] = "1"
         copies = [scratch / f"copy-{number}" for number in range(jobs)]
         for copy in copies:
             copy.mkdir()
@@ -680,6 +825,8 @@ def main(argv: Optional[Sequence[str]] = None, root: Path = REPO) -> int:
 
         def verdict_of(copy: Path, tests: List[str]) -> Tuple[str, Optional[str]]:
             for test in tests:
+                if STOPPING.is_set():
+                    return "stopped", None
                 one = readied[test]
                 code, _ = run(one.command, copy / one.folder, env, one.took * TIMES + SLACK)
                 if code is None:
@@ -734,11 +881,26 @@ def main(argv: Optional[Sequence[str]] = None, root: Path = REPO) -> int:
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
             waiting = [pool.submit(attempt, name, source, edit, tests)
                        for name, source, tried, tests in plan for edit in tried]
-            results = [one.result() for one in waiting]
+            try:
+                results = [one.result() for one in waiting]
+            except BaseException:  # Ctrl-C, or a signal: not one more test, and the ones running stopped
+                for one in waiting:
+                    one.cancel()
+                stop_every_test()
+                raise
         if sys.stderr.isatty():
             print("\r" + " " * 30 + "\r", end="", file=sys.stderr)
+    except KeyboardInterrupt:
+        print("\nmutate: stopped. The tests it was running are stopped too, and its copy of the tree is deleted.",
+              file=sys.stderr)
+        return 130
     finally:
+        stop_every_test()
+        kill_marked(this_run)  # what any test left running, in a session of its own
+        STOPPING.clear()
         shutil.rmtree(scratch, ignore_errors=True)
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
 
     unnoticed = [one for one in results if one["verdict"] == "unnoticed"]
     hung = sum(1 for one in results if one["verdict"] == "hung")
