@@ -25,6 +25,69 @@ const UV_SUPPORT: u8 = 8;
 const UV_NAVAL_RAIDER: u8 = 16;
 
 #[inline]
+fn extract_sparse_words(bits: &TileBits, out: &mut [(u16, u64); 24]) -> Option<usize> {
+    let mut len = 0usize;
+    for (idx, &w) in bits.words().iter().enumerate() {
+        if w != 0 {
+            if len >= out.len() || idx > usize::from(u16::MAX) {
+                return None;
+            }
+            out[len] = (idx as u16, w);
+            len += 1;
+        }
+    }
+    Some(len)
+}
+
+#[inline]
+fn sparse_is_subset_of(sparse: &[(u16, u64)], other: &TileBits) -> bool {
+    let other_words = other.words();
+    for &(idx, w) in sparse {
+        let ow = other_words.get(idx as usize).copied().unwrap_or(0);
+        if (w & !ow) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+#[inline]
+fn union_sparse_into(dst: &mut TileBits, sparse: &[(u16, u64)]) {
+    if let Some(&(last_idx, _)) = sparse.last() {
+        let need = last_idx as usize + 1;
+        let words = dst.words_mut();
+        if words.len() < need {
+            words.resize(need, 0);
+        }
+        for &(idx, w) in sparse {
+            words[idx as usize] |= w;
+        }
+    }
+}
+
+#[inline]
+fn extend_positions_except_sparse(
+    out: &mut BTreeSet<Pos>,
+    tiles: &[Tile],
+    sparse: &[(u16, u64)],
+    covered: &TileBits,
+) {
+    let skip = covered.words();
+    for &(slot, word) in sparse {
+        let slot_idx = slot as usize;
+        let mut diff = word & !skip.get(slot_idx).copied().unwrap_or(0);
+        let base = slot_idx * 64;
+        while diff != 0 {
+            let bit = diff.trailing_zeros() as usize;
+            diff &= diff - 1;
+            if let Some(tile) = tiles.get(base + bit) {
+                out.insert(tile.pos);
+            }
+        }
+    }
+}
+
+#[inline]
 fn extend_positions_except(
     out: &mut BTreeSet<Pos>,
     tiles: &[Tile],
@@ -699,8 +762,10 @@ impl Game {
         // unit's unchanged sight at every step merely duplicates the refresh
         // below. Recording contacts locally preserves the same mid-turn
         // diplomacy unlocks while an AI turn is being coalesced.
-        self.record_contacts_in_sight_bounded(pid, visible, None, Some((pos, radius)));
-        self.refresh_visibility_snapshot(pid, visible);
+        let mut sparse_buf = [(0u16, 0u64); 24];
+        let sparse_vis = extract_sparse_words(visible, &mut sparse_buf).map(|n| &sparse_buf[..n]);
+        self.record_contacts_in_sight_bounded(pid, visible, sparse_vis, None, Some((pos, radius)));
+        self.refresh_visibility_snapshot_sparse(pid, visible, sparse_vis);
     }
 
     /// A sight height the sweep has already worked out, or a fresh one.
@@ -2807,7 +2872,7 @@ impl Game {
     }
 
     fn snapshot_tile(&self, position: Pos) -> Option<RememberedTile> {
-        let tile = self.map.get(position)?.clone();
+        let tile = *self.map.get(position)?;
         let owner = tile
             .owner_city
             .and_then(|city| self.cities.get(&city))
@@ -3126,15 +3191,30 @@ impl Game {
         }
     }
 
-    fn refresh_visibility_snapshot(&mut self, pid: usize, visible: &TileBits) {
+    fn refresh_visibility_snapshot_sparse(
+        &mut self,
+        pid: usize,
+        visible: &TileBits,
+        sparse_vis: Option<&[(u16, u64)]>,
+    ) {
         let memory_world = self.snapshot_world_stamp(pid);
-        self.refresh_visibility_snapshot_with_world(pid, visible, memory_world);
+        self.refresh_visibility_snapshot_with_world_sparse(pid, visible, sparse_vis, memory_world);
     }
 
     fn refresh_visibility_snapshot_with_world(
         &mut self,
         pid: usize,
         visible: &TileBits,
+        memory_world: u64,
+    ) {
+        self.refresh_visibility_snapshot_with_world_sparse(pid, visible, None, memory_world);
+    }
+
+    fn refresh_visibility_snapshot_with_world_sparse(
+        &mut self,
+        pid: usize,
+        visible: &TileBits,
+        sparse_vis: Option<&[(u16, u64)]>,
         memory_world: u64,
     ) {
         if self.visibility_suppressed {
@@ -3145,7 +3225,7 @@ impl Game {
         // whose tile memory is already current; the browser still needs to
         // know that it was in sight earlier in this player turn.
         let (turn_vis_memo, known_subset_of_under_sight) =
-            self.record_turn_visibility(pid, visible);
+            self.record_turn_visibility(pid, visible, sparse_vis);
         if self.remembered_under.len() < self.players.len() {
             self.remembered_under
                 .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
@@ -3183,10 +3263,12 @@ impl Game {
             // Map tile writes outside `visible` (e.g. a distant builder's
             // improvement or border expansion) do not invalidate any tile or
             // city currently in `visible`.
-            if under.stamp == stamp
-                && under.turn == self.turn
-                && (known_subset_of_under_sight || visible.is_subset_of(&under.sight))
-            {
+            let vis_subset_of_under = known_subset_of_under_sight
+                || match sparse_vis {
+                    Some(sparse) => sparse_is_subset_of(sparse, &under.sight),
+                    None => visible.is_subset_of(&under.sight),
+                };
+            if under.stamp == stamp && under.turn == self.turn && vis_subset_of_under {
                 let no_visible_tile_writes = if !tracks_tile_memory {
                     true
                 } else if under.tiles != tile_stamp {
@@ -3301,29 +3383,57 @@ impl Game {
             } else {
                 &[]
             };
-            for (word_idx, &w) in vis_words.iter().enumerate() {
-                if w == 0 {
-                    continue;
-                }
-                let mut bits = w & !cov_words.get(word_idx).copied().unwrap_or(0);
-                let base = word_idx << 6;
-                while bits != 0 {
-                    let index = base + bits.trailing_zeros() as usize;
-                    bits &= bits - 1;
-                    if index < tile_len {
-                        fresh.push((index as u32, grid_tiles[index].pos));
+            if let Some(sparse) = sparse_vis {
+                for &(word_idx_u16, w) in sparse {
+                    let word_idx = word_idx_u16 as usize;
+                    let mut bits = w & !cov_words.get(word_idx).copied().unwrap_or(0);
+                    let base = word_idx << 6;
+                    while bits != 0 {
+                        let index = base + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        if index < tile_len {
+                            fresh.push((index as u32, grid_tiles[index].pos));
+                        }
+                    }
+                    if check_skip_cities && !saw_city_or_district {
+                        let mut new_sight = w & !sight_words.get(word_idx).copied().unwrap_or(0);
+                        while new_sight != 0 {
+                            let index = base + new_sight.trailing_zeros() as usize;
+                            new_sight &= new_sight - 1;
+                            if self.city_by_pos.get_index(index).is_some()
+                                || (index < tile_len && grid_tiles[index].district.is_some())
+                            {
+                                saw_city_or_district = true;
+                                break;
+                            }
+                        }
                     }
                 }
-                if check_skip_cities && !saw_city_or_district {
-                    let mut new_sight = w & !sight_words.get(word_idx).copied().unwrap_or(0);
-                    while new_sight != 0 {
-                        let index = base + new_sight.trailing_zeros() as usize;
-                        new_sight &= new_sight - 1;
-                        if self.city_by_pos.get_index(index).is_some()
-                            || (index < tile_len && grid_tiles[index].district.is_some())
-                        {
-                            saw_city_or_district = true;
-                            break;
+            } else {
+                for (word_idx, &w) in vis_words.iter().enumerate() {
+                    if w == 0 {
+                        continue;
+                    }
+                    let mut bits = w & !cov_words.get(word_idx).copied().unwrap_or(0);
+                    let base = word_idx << 6;
+                    while bits != 0 {
+                        let index = base + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        if index < tile_len {
+                            fresh.push((index as u32, grid_tiles[index].pos));
+                        }
+                    }
+                    if check_skip_cities && !saw_city_or_district {
+                        let mut new_sight = w & !sight_words.get(word_idx).copied().unwrap_or(0);
+                        while new_sight != 0 {
+                            let index = base + new_sight.trailing_zeros() as usize;
+                            new_sight &= new_sight - 1;
+                            if self.city_by_pos.get_index(index).is_some()
+                                || (index < tile_len && grid_tiles[index].district.is_some())
+                            {
+                                saw_city_or_district = true;
+                                break;
+                            }
                         }
                     }
                 }
@@ -3364,7 +3474,10 @@ impl Game {
         // be `false`. Only within a turn, because each kept hex must already
         // be marked seen on `turn`.
         if has_reconciled && marked_this_turn {
-            under.covered.union_with(visible);
+            match sparse_vis {
+                Some(sparse) => union_sparse_into(&mut under.covered, sparse),
+                None => under.covered.union_with(visible),
+            }
         } else {
             under.covered.clone_from(visible);
         }
@@ -3383,7 +3496,10 @@ impl Game {
             && self.map.tiles.epoch() == tiles_epoch_before
             && !under.sight.is_subset_of(visible);
         if preserved_wider_sight {
-            under.sight.union_with(visible);
+            match sparse_vis {
+                Some(sparse) => union_sparse_into(&mut under.sight, sparse),
+                None => under.sight.union_with(visible),
+            }
         } else {
             under.sight.clone_from(visible);
         }
@@ -3439,6 +3555,7 @@ impl Game {
         &mut self,
         pid: usize,
         visible: &TileBits,
+        sparse_vis: Option<&[(u16, u64)]>,
     ) -> (Option<TurnVisStamp>, bool) {
         const TV_VALID: u8 = 1;
         const TV_STEALTH: u8 = 2;
@@ -3457,8 +3574,12 @@ impl Game {
         // rules (`scout_first`, `monument_opens_the_city`) do consult it.
         if self.planning_role == PlanningRole::Seat {
             let seat = &self.players[pid];
-            let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
-                || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+            let vis_sub_known = match sparse_vis {
+                Some(sparse) => sparse_is_subset_of(sparse, &seat.turn_visible_bits.bits),
+                None => visible.is_subset_of(&seat.turn_visible_bits.bits),
+            };
+            let needs_visible_update =
+                seat.turn_visible_bits.len != seat.turn_visible.len() || !vis_sub_known;
             if needs_visible_update {
                 let tiles = &self.map.tiles;
                 let player = self.players.sight_mut(pid).memory();
@@ -3472,8 +3593,26 @@ impl Game {
                         known.bits.insert(index);
                     }
                 }
-                extend_positions_except(union, tiles.values().as_slice(), visible, &known.bits);
-                known.bits.union_with(visible);
+                match sparse_vis {
+                    Some(sparse) => {
+                        extend_positions_except_sparse(
+                            union,
+                            tiles.values().as_slice(),
+                            sparse,
+                            &known.bits,
+                        );
+                        union_sparse_into(&mut known.bits, sparse);
+                    }
+                    None => {
+                        extend_positions_except(
+                            union,
+                            tiles.values().as_slice(),
+                            visible,
+                            &known.bits,
+                        );
+                        known.bits.union_with(visible);
+                    }
+                }
                 known.len = union.len();
             }
             return (None, false);
@@ -3499,11 +3638,19 @@ impl Game {
                 && under.turn_vis_map_len == map_len
                 && ((under.turn_vis_flags & TV_STEALTH) == 0
                     || under.turn_vis_extra_stamp == extra_stamp_of(self))
-                && visible.is_subset_of(&under.sight)
+                && match sparse_vis {
+                    Some(sparse) => sparse_is_subset_of(sparse, &under.sight),
+                    None => visible.is_subset_of(&under.sight),
+                }
                 && {
                     let seat = &self.players[pid];
                     seat.turn_visible_bits.len == seat.turn_visible.len()
-                        && visible.is_subset_of(&seat.turn_visible_bits.bits)
+                        && match sparse_vis {
+                            Some(sparse) => {
+                                sparse_is_subset_of(sparse, &seat.turn_visible_bits.bits)
+                            }
+                            None => visible.is_subset_of(&seat.turn_visible_bits.bits),
+                        }
                 }
         });
         if can_skip && !audit {
@@ -3572,10 +3719,10 @@ impl Game {
             let mut checked_stealth = (prev_under.turn_vis_flags & TV_STEALTH) != 0;
             let mut changed: Vec<Unit> = Vec::new();
             let mut any_diff = false;
-            for (word_idx, &w) in vis_words.iter().enumerate() {
+            let mut scan_diff_word = |word_idx: usize, w: u64| {
                 let mut bits = w & !prev_words.get(word_idx).copied().unwrap_or(0);
                 if bits == 0 {
-                    continue;
+                    return;
                 }
                 any_diff = true;
                 let base = word_idx << 6;
@@ -3613,10 +3760,25 @@ impl Game {
                         }
                     }
                 }
+            };
+            if let Some(sparse) = sparse_vis {
+                for &(word_idx, w) in sparse {
+                    scan_diff_word(word_idx as usize, w);
+                }
+            } else {
+                for (word_idx, &w) in vis_words.iter().enumerate() {
+                    if w != 0 {
+                        scan_diff_word(word_idx, w);
+                    }
+                }
             }
             let seat = &self.players[pid];
-            let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
-                || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+            let vis_sub_known = match sparse_vis {
+                Some(sparse) => sparse_is_subset_of(sparse, &seat.turn_visible_bits.bits),
+                None => visible.is_subset_of(&seat.turn_visible_bits.bits),
+            };
+            let needs_visible_update =
+                seat.turn_visible_bits.len != seat.turn_visible.len() || !vis_sub_known;
             let extra_stamp = if checked_stealth {
                 extra_stamp_of(self)
             } else {
@@ -3650,13 +3812,26 @@ impl Game {
                                 known.bits.insert(index);
                             }
                         }
-                        extend_positions_except(
-                            union,
-                            tiles.values().as_slice(),
-                            visible,
-                            &known.bits,
-                        );
-                        known.bits.union_with(visible);
+                        match sparse_vis {
+                            Some(sparse) => {
+                                extend_positions_except_sparse(
+                                    union,
+                                    tiles.values().as_slice(),
+                                    sparse,
+                                    &known.bits,
+                                );
+                                union_sparse_into(&mut known.bits, sparse);
+                            }
+                            None => {
+                                extend_positions_except(
+                                    union,
+                                    tiles.values().as_slice(),
+                                    visible,
+                                    &known.bits,
+                                );
+                                known.bits.union_with(visible);
+                            }
+                        }
                         known.len = union.len();
                     }
                 }
@@ -3772,8 +3947,12 @@ impl Game {
             }
         }
         let seat = &self.players[pid];
-        let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
-            || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+        let vis_sub_known = match sparse_vis {
+            Some(sparse) => sparse_is_subset_of(sparse, &seat.turn_visible_bits.bits),
+            None => visible.is_subset_of(&seat.turn_visible_bits.bits),
+        };
+        let needs_visible_update =
+            seat.turn_visible_bits.len != seat.turn_visible.len() || !vis_sub_known;
         if can_skip && audit {
             assert!(
                 !needs_retain && changed.is_empty() && !needs_visible_update,
@@ -3849,8 +4028,21 @@ impl Game {
                     known.bits.insert(index);
                 }
             }
-            extend_positions_except(union, tiles.values().as_slice(), visible, &known.bits);
-            known.bits.union_with(visible);
+            match sparse_vis {
+                Some(sparse) => {
+                    extend_positions_except_sparse(
+                        union,
+                        tiles.values().as_slice(),
+                        sparse,
+                        &known.bits,
+                    );
+                    union_sparse_into(&mut known.bits, sparse);
+                }
+                None => {
+                    extend_positions_except(union, tiles.values().as_slice(), visible, &known.bits);
+                    known.bits.union_with(visible);
+                }
+            }
             known.len = union.len();
         }
         (
@@ -3873,13 +4065,14 @@ impl Game {
         visible: &TileBits,
         roster: Option<&ContactRoster>,
     ) {
-        self.record_contacts_in_sight_bounded(pid, visible, roster, None);
+        self.record_contacts_in_sight_bounded(pid, visible, None, roster, None);
     }
 
     fn record_contacts_in_sight_bounded(
         &mut self,
         pid: usize,
         visible: &TileBits,
+        sparse_vis: Option<&[(u16, u64)]>,
         roster: Option<&ContactRoster>,
         reveal_disk: Option<(Pos, i32)>,
     ) {
@@ -3966,26 +4159,52 @@ impl Game {
                                     // immediately on subset hit (`n == 0`) and avoids
                                     // a second full-word scan when new tiles appeared.
                                     let mut n = 0usize;
-                                    let vis_words = visible.words();
                                     let chk_words = memo.checked_sight.words();
-                                    'diff_words: for (word_idx, &w) in vis_words.iter().enumerate()
-                                    {
-                                        let mut bits =
-                                            w & !chk_words.get(word_idx).copied().unwrap_or(0);
-                                        if bits == 0 {
-                                            continue;
-                                        }
-                                        let base = word_idx << 6;
-                                        while bits != 0 {
-                                            let idx = base + bits.trailing_zeros() as usize;
-                                            bits &= bits - 1;
-                                            if idx < map_len {
-                                                if n < delta_indices.len() {
-                                                    delta_indices[n] = idx;
+                                    if let Some(sparse) = sparse_vis {
+                                        'diff_sparse: for &(word_idx_u16, w) in sparse {
+                                            let word_idx = word_idx_u16 as usize;
+                                            let mut bits =
+                                                w & !chk_words.get(word_idx).copied().unwrap_or(0);
+                                            if bits == 0 {
+                                                continue;
+                                            }
+                                            let base = word_idx << 6;
+                                            while bits != 0 {
+                                                let idx = base + bits.trailing_zeros() as usize;
+                                                bits &= bits - 1;
+                                                if idx < map_len {
+                                                    if n < delta_indices.len() {
+                                                        delta_indices[n] = idx;
+                                                    }
+                                                    n += 1;
+                                                    if n == delta_indices.len() {
+                                                        break 'diff_sparse;
+                                                    }
                                                 }
-                                                n += 1;
-                                                if n == delta_indices.len() {
-                                                    break 'diff_words;
+                                            }
+                                        }
+                                    } else {
+                                        let vis_words = visible.words();
+                                        'diff_words: for (word_idx, &w) in
+                                            vis_words.iter().enumerate()
+                                        {
+                                            let mut bits =
+                                                w & !chk_words.get(word_idx).copied().unwrap_or(0);
+                                            if bits == 0 {
+                                                continue;
+                                            }
+                                            let base = word_idx << 6;
+                                            while bits != 0 {
+                                                let idx = base + bits.trailing_zeros() as usize;
+                                                bits &= bits - 1;
+                                                if idx < map_len {
+                                                    if n < delta_indices.len() {
+                                                        delta_indices[n] = idx;
+                                                    }
+                                                    n += 1;
+                                                    if n == delta_indices.len() {
+                                                        break 'diff_words;
+                                                    }
                                                 }
                                             }
                                         }
@@ -5169,7 +5388,7 @@ impl Game {
                 let seen = seat.remembered_tiles.seen_turn(position);
                 let replace = tiles.get(position).is_none_or(|(_, old)| seen > *old);
                 if replace {
-                    tiles.insert(*position, (memory.clone(), seen));
+                    tiles.insert(*position, (*memory, seen));
                 }
             }
             for (city, memory) in &self.players[*member].remembered_cities {
@@ -5188,9 +5407,7 @@ impl Game {
                 let replace = player.remembered_tiles.get(position).is_none()
                     || *seen > player.remembered_tiles.seen_turn(position);
                 if replace {
-                    player
-                        .remembered_tiles
-                        .remember(*position, memory.clone(), *seen);
+                    player.remembered_tiles.remember(*position, *memory, *seen);
                 }
             }
             for (city, memory) in &cities {

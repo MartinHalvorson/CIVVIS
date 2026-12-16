@@ -23,6 +23,7 @@ struct ZocDistrictBoardSlot {
     slot_ptr: usize,
     tile_len: usize,
     tiles_state_id: u64,
+    secondary_state_id: u64,
     bloom_lo: u64,
     bloom_hi: u64,
     indices: Vec<usize>,
@@ -355,23 +356,28 @@ impl Game {
 
     /// Which units of a formation a tile has to be tested against, decided
     /// without naming one. See [`ZocTest`].
+    #[cfg(test)]
     pub(super) fn formation_zoc_test(&self, uid: u32) -> ZocTest<'_> {
-        let tables = zoc_tables(&self.rules);
-        let names = ZocNames::get();
         let Some(unit) = self.units.get(&uid) else {
             return ZocTest {
                 mover: None,
                 peer: None,
-                tables,
-                names,
+                tables: zoc_tables(&self.rules),
+                names: ZocNames::get(),
             };
         };
+        self.formation_zoc_test_for(unit)
+    }
+
+    pub(super) fn formation_zoc_test_for<'a>(&'a self, unit: &'a Unit) -> ZocTest<'a> {
+        let tables = zoc_tables(&self.rules);
+        let names = ZocNames::get();
         let mover = (!self.unit_ignores_zoc_ref(unit, tables))
             .then(|| self.zoc_mover_with_mask(unit, tables))
             .filter(|m| m.religion.is_some() || m.war_mask != Some(0));
         let peer = unit
             .linked_to
-            .filter(|_| self.is_linked_leader(uid))
+            .filter(|_| self.is_linked_leader(unit.id))
             .and_then(|peer_id| self.units.get(&peer_id))
             .filter(|peer| !self.unit_ignores_zoc_ref(peer, tables))
             .map(|peer| self.zoc_mover_with_mask(peer, tables))
@@ -484,8 +490,16 @@ impl Game {
         }
     }
 
-    pub(super) fn formation_zoc_flood_context(&self, uid: u32) -> ZocFloodContext<'_> {
-        let test = self.formation_zoc_test(uid);
+    pub(super) fn formation_zoc_flood_context_for<'a>(
+        &'a self,
+        unit: &'a Unit,
+    ) -> ZocFloodContext<'a> {
+        let test = self.formation_zoc_test_for(unit);
+        self.formation_zoc_flood_context_from_test(test)
+    }
+
+    #[inline]
+    fn formation_zoc_flood_context_from_test<'a>(&self, test: ZocTest<'a>) -> ZocFloodContext<'a> {
         let any_enemy_cities = test.mover.is_some_and(|m| m.enemy_has_cities)
             || test.peer.is_some_and(|p| p.enemy_has_cities);
         let (district_bloom_lo, district_bloom_hi) = if any_enemy_cities {
@@ -693,10 +707,10 @@ impl Game {
         let (bloom_lo, bloom_hi) = ZOC_DISTRICT_BOARD_CACHE.with(|cell| {
             let mut slots = cell.borrow_mut();
             // Pass 1: exact `(tables_id, tiles_state_id)` hit across all cached views/boards.
-            if let Some(pos) = slots
-                .iter()
-                .position(|s| s.tables_id == tables_id && s.tiles_state_id == cur_state_id)
-            {
+            if let Some(pos) = slots.iter().position(|s| {
+                s.tables_id == tables_id
+                    && (s.tiles_state_id == cur_state_id || s.secondary_state_id == cur_state_id)
+            }) {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
                 }
@@ -722,11 +736,38 @@ impl Game {
             }
             if let Some((pos, _)) = best_chain {
                 let parent_state_id = slots[pos].tiles_state_id;
-                let mut indices = slots[pos].indices.clone();
-                let mut bloom_lo = slots[pos].bloom_lo;
-                let mut bloom_hi = slots[pos].bloom_hi;
                 if let Some(written) = self.map.tiles.single_writes_since_state(parent_state_id) {
                     let mut changed = false;
+                    {
+                        let existing = &slots[pos].indices;
+                        for &(_, _, pos_opt) in written {
+                            let Some(wi) = pos_opt.and_then(|p| self.map.tiles.index_of(p)) else {
+                                continue;
+                            };
+                            let has_zoc = tiles[wi].district.is_some_and(|d| {
+                                tables
+                                    .district_zoc
+                                    .get(d.id() as usize)
+                                    .copied()
+                                    .unwrap_or(false)
+                            });
+                            if has_zoc != existing.contains(&wi) {
+                                changed = true;
+                                break;
+                            }
+                        }
+                    }
+                    if !changed {
+                        let slot = &mut slots[pos];
+                        slot.secondary_state_id = slot.tiles_state_id;
+                        slot.tiles_state_id = cur_state_id;
+                        let res = (slot.bloom_lo, slot.bloom_hi);
+                        if pos != 0 {
+                            slots[..=pos].rotate_right(1);
+                        }
+                        return res;
+                    }
+                    let mut indices = slots[pos].indices.clone();
                     for &(_, _, pos_opt) in written {
                         let Some(wi) = pos_opt.and_then(|p| self.map.tiles.index_of(p)) else {
                             continue;
@@ -741,20 +782,16 @@ impl Game {
                         if has_zoc {
                             if !indices.contains(&wi) {
                                 indices.push(wi);
-                                changed = true;
                             }
                         } else if let Some(at) = indices.iter().position(|&idx| idx == wi) {
                             indices.swap_remove(at);
-                            changed = true;
                         }
                     }
-                    if changed {
-                        bloom_lo = 0;
-                        bloom_hi = 0;
-                        for &idx in &indices {
-                            bloom_lo |= 1u64 << (idx & 63);
-                            bloom_hi |= 1u64 << ((idx >> 6) & 63);
-                        }
+                    let mut bloom_lo = 0u64;
+                    let mut bloom_hi = 0u64;
+                    for &idx in &indices {
+                        bloom_lo |= 1u64 << (idx & 63);
+                        bloom_hi |= 1u64 << ((idx >> 6) & 63);
                     }
                     if slots.len() >= ZOC_DISTRICT_BOARD_CACHE_CAP {
                         slots.pop();
@@ -766,6 +803,7 @@ impl Game {
                             slot_ptr,
                             tile_len,
                             tiles_state_id: cur_state_id,
+                            secondary_state_id: 0,
                             bloom_lo,
                             bloom_hi,
                             indices,
@@ -800,6 +838,7 @@ impl Game {
                     slot_ptr,
                     tile_len,
                     tiles_state_id: cur_state_id,
+                    secondary_state_id: 0,
                     bloom_lo,
                     bloom_hi,
                     indices,
