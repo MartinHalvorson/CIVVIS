@@ -721,7 +721,15 @@ impl AdvancedAi {
             if reading.war { "at war with us" } else { "at peace" },
             reading.guns.len());
         let relief = self.man_relief_post(g, pid, &reading, &called);
+        let covering = if relief.is_none() {
+            self.cover_nearby_front(g, pid, &reading, &called)
+        } else {
+            None
+        };
         for uid in &called {
+            if Some(*uid) == covering {
+                continue;
+            }
             if let Some((_, home)) = relief.filter(|(id, _)| id == uid) {
                 self.man_orders(
                     g,
@@ -745,3 +753,5 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+mod nearby_relief;

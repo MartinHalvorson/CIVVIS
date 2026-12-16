@@ -193,6 +193,51 @@ fn the_soonest_finish_claims_ahead_of_the_strongest_city() {
     ));
 }
 
+#[test]
+fn four_points_cannot_take_a_queue_in_a_game_without_diplomatic_victory() {
+    let (mut game, city, wonder) = finisher_board();
+    let plan = wonder_plan(GrandStrategy::Science, game.turn);
+    for target in [
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Religion,
+        VictoryTarget::Diplomacy,
+    ] {
+        let mut seat = AdvancedAi::targeting(target);
+        seat.enable_diplo_seat_wonder_claim();
+        seat.enable_science_seat_builds_the_statue();
+        seat.enable_culture_and_religion_build_the_statue();
+        game.victory_conditions.diplomatic = true;
+        assert!(seat.diplo_wonder_claim_on(&game), "{target:?}");
+        assert!(seat.diplo_wonder_worth_it(&game, 4.0));
+        game.victory_conditions.diplomatic = false;
+        assert!(!seat.diplo_wonder_claim_on(&game), "{target:?}");
+        assert!(!seat.diplo_wonder_holds(&game, 0, city, &plan, &wonder));
+        assert!(seat.diplo_wonder_item(&game, 0, city, &plan).is_none());
+        let mut untouched = game.clone();
+        seat.claim_diplo_wonder(&mut untouched, 0, &plan);
+        assert_eq!(untouched.cities[&city].queue, game.cities[&city].queue);
+    }
+}
+
+#[test]
+fn the_apostles_still_matter_without_a_diplomatic_victory() {
+    let (mut game, city, temple) = mahabodhi_board();
+    let plan = wonder_plan(GrandStrategy::Religion, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
+    seat.enable_diplo_seat_wonder_claim();
+    seat.enable_religion_seat_claims_the_mahabodhi();
+    seat.enable_culture_and_religion_build_the_statue();
+    seat.enable_diplo_seat_statue_is_the_finisher();
+    game.victory_conditions.diplomatic = false;
+    assert!(seat.diplo_wonder_claim_on(&game));
+    assert!(!seat.diplo_wonder_wanted(&game, &crate::name!("statue_of_liberty"), 4.0));
+    assert!(!seat.diplo_finisher_on(&game));
+    seat.claim_diplo_wonder(&mut game, 0, &plan);
+    assert_eq!(game.cities[&city].queue.first(), Some(&temple));
+    assert!(seat.diplo_wonder_holds(&game, 0, city, &plan, &temple));
+}
+
 /// The Mahabodhi board with the wonder raised to the Statue of Liberty's four
 /// points and all but a sliver of its cost in: a finisher at its last turn.
 fn finisher_board() -> (Game, u32, Item) {

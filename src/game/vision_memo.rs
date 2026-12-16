@@ -76,10 +76,13 @@ impl Game {
                 return Self::map_geometry_stamp(geometry);
             }
             if geometry.tiles.len() == grid.len() {
-                if let Some(written) = grid.writes_since(geometry.chain) {
+                if let Some(written) = grid.single_writes_since_chain(geometry.chain) {
                     let tiles = grid.values().as_slice();
                     let mut changed = Vec::new();
-                    for position in written {
+                    for &(_, _, pos_opt) in written {
+                        let Some(position) = pos_opt else {
+                            continue;
+                        };
                         let Some(index) = grid.index_of(position) else {
                             continue;
                         };
@@ -102,12 +105,12 @@ impl Game {
                 }
             }
         }
-        // Check a 16-slot MRU TLS cache before rehashing all ~4,000 tiles.
+        // Check a 24-slot MRU TLS cache before rehashing all ~4,000 tiles.
         // Fresh `player_decision_view` boards start with `vision_frames.map_geometry == None`
         // even when their `TileGrid` is unchanged or delta-patched from the prior view's
-        // state. A 4-slot ring thrashed on every turn of a 6+ player game; 16 slots retain
+        // state. A 4-slot ring thrashed on every turn of a 6+ player game; 24 slots retain
         // the world grid plus every major/minor decision view across turns so delta updates
-        // hit in O(writes) instead of rescanning the entire map.
+        // hit in O(writes) with zero heap allocation instead of rescanning the entire map.
         struct TlsMapGeometryEntry {
             state_id: u64,
             grid: crate::world::TileGridWeak,
@@ -115,8 +118,8 @@ impl Game {
             stamp: u64,
         }
         thread_local! {
-            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 16]> =
-                const { std::cell::RefCell::new([const { None }; 16]) };
+            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 24]> =
+                const { std::cell::RefCell::new([const { None }; 24]) };
         }
         let state_id = grid.state_id();
         let tls_hit = TLS_MAP_GEOMETRY.with(|cell| {
@@ -135,48 +138,80 @@ impl Game {
                 return slots[0].as_ref().map(|e| (e.geometry.clone(), e.stamp));
             }
             if state_id != 0 {
-                let mut found: Option<(usize, Vec<Pos>)> = None;
+                let mut found_pos: Option<usize> = None;
                 for (pos, slot) in slots.iter().enumerate() {
                     if let Some(e) = slot.as_ref() {
-                        if e.state_id != 0 && e.geometry.tiles.len() == grid.len() {
-                            if let Some(written) = grid.writes_since_state(e.state_id) {
-                                found = Some((pos, written));
-                                break;
-                            }
+                        if e.state_id != 0
+                            && e.geometry.tiles.len() == grid.len()
+                            && grid.single_writes_since_state(e.state_id).is_some()
+                        {
+                            found_pos = Some(pos);
+                            break;
                         }
                     }
                 }
-                if let Some((pos, written)) = found {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                    let entry = slots[0].as_mut().expect("matched TLS map geometry slot");
+                if let Some(pos) = found_pos {
+                    let same_grid = slots[pos].as_ref().is_some_and(|e| e.grid.matches(grid));
+                    let mut forked_geometry = if same_grid {
+                        if pos != 0 {
+                            slots[..=pos].rotate_right(1);
+                        }
+                        None
+                    } else {
+                        let e = slots[pos].as_ref().expect("matched TLS map geometry slot");
+                        Some((e.geometry.clone(), e.state_id))
+                    };
+                    let (geometry, old_state_id) = match forked_geometry.as_mut() {
+                        Some((g, sid)) => (g, *sid),
+                        None => {
+                            let entry = slots[0].as_mut().expect("matched TLS map geometry slot");
+                            (&mut entry.geometry, entry.state_id)
+                        }
+                    };
+                    let written = grid
+                        .single_writes_since_state(old_state_id)
+                        .expect("matched single_writes_since_state");
                     let tiles = grid.values().as_slice();
                     let mut changed = Vec::new();
-                    for position in written {
+                    for &(_, _, pos_opt) in written {
+                        let Some(position) = pos_opt else {
+                            continue;
+                        };
                         let Some(index) = grid.index_of(position) else {
                             continue;
                         };
                         let fresh = Self::tile_geometry_key(&tiles[index]);
-                        let prev = entry.geometry.tiles[index];
+                        let prev = geometry.tiles[index];
                         if fresh == prev {
                             continue;
                         }
-                        let keys = Arc::make_mut(&mut entry.geometry.tiles);
-                        entry.geometry.sum =
-                            entry.geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
+                        let keys = Arc::make_mut(&mut geometry.tiles);
+                        geometry.sum = geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
                         keys[index] = fresh;
-                        changed.push((entry.geometry.sum, position));
+                        changed.push((geometry.sum, position));
                     }
                     for (sum, position) in changed {
-                        entry.geometry.note_change(sum, position);
+                        geometry.note_change(sum, position);
                     }
-                    entry.geometry.epoch = epoch;
-                    entry.geometry.chain = chain;
-                    entry.state_id = state_id;
-                    entry.grid = grid.weak_token();
-                    entry.stamp = Self::map_geometry_stamp(&entry.geometry);
-                    return Some((entry.geometry.clone(), entry.stamp));
+                    geometry.epoch = epoch;
+                    geometry.chain = chain;
+                    let stamp = Self::map_geometry_stamp(geometry);
+                    if let Some((geometry, _)) = forked_geometry {
+                        slots.rotate_right(1);
+                        slots[0] = Some(TlsMapGeometryEntry {
+                            state_id,
+                            grid: grid.weak_token(),
+                            geometry: geometry.clone(),
+                            stamp,
+                        });
+                        return Some((geometry, stamp));
+                    } else {
+                        let entry = slots[0].as_mut().expect("matched TLS map geometry slot");
+                        entry.state_id = state_id;
+                        entry.grid = grid.weak_token();
+                        entry.stamp = stamp;
+                        return Some((entry.geometry.clone(), stamp));
+                    }
                 }
             }
             None
@@ -424,7 +459,6 @@ impl Game {
     fn base_vision_input_stamp(
         &self,
         viewer: usize,
-        suzerains: &BTreeMap<usize, Option<usize>>,
         unit_stamp: u64,
         city_stamps: &CityVisionStamps,
     ) -> u64 {
@@ -437,12 +471,27 @@ impl Game {
         // A suzerain's city-state ring is a sight source.  Hash only the
         // relationships that actually reveal ground; changes to envoys that
         // leave the same city-state under the same suzerain do not force a
-        // ray walk.  Minor civs and barbarians can never be a suzerain.
+        // ray walk.  Minor civs, barbarians, and dead seats can never be a
+        // suzerain, and reading `suzerain_of` directly hits the flat
+        // `suzerain_stable` memo without allocating or cloning a `BTreeMap`.
         let viewer_seat = &self.players[viewer];
-        if !viewer_seat.is_minor && !viewer_seat.is_barbarian {
-            for (&minor_id, &suzerain) in suzerains {
-                if suzerain == Some(viewer) && self.players[minor_id].alive {
-                    stamp = vision_key(&[stamp, 4, minor_id as u64, city_stamps.centres(minor_id)]);
+        if !viewer_seat.is_minor && !viewer_seat.is_barbarian && viewer_seat.alive {
+            let may_be_suzerain = viewer_seat.envoys.iter().any(|&(_, n)| n >= 3)
+                || (!viewer_seat.governor_roster.is_empty()
+                    && viewer_seat
+                        .governor_roster
+                        .get_interned(crate::name!("amani"))
+                        .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until));
+            if may_be_suzerain {
+                for minor in self.players.iter() {
+                    if minor.is_minor
+                        && !minor.is_barbarian
+                        && minor.alive
+                        && self.suzerain_of(minor.id) == Some(viewer)
+                    {
+                        stamp =
+                            vision_key(&[stamp, 4, minor.id as u64, city_stamps.centres(minor.id)]);
+                    }
                 }
             }
         }
@@ -577,6 +626,7 @@ impl Game {
     /// derivation reads.  The viewer set is included because shared vision is
     /// itself a sight input (teams, alliances, and emergencies can add or
     /// remove a live viewer without moving a unit).
+    #[cfg(test)]
     pub(super) fn suzerain_input_map(&self) -> BTreeMap<usize, Option<usize>> {
         self.players
             .iter()
@@ -760,19 +810,11 @@ impl Game {
             |k| k.diplomacy,
         );
         self.prepare_unit_vision_input_stamps();
-        self.with_suzerain_input_map_at(diplomacy, |suzerains| {
-            let stamp = self.vision_input_stamp_with_geometry(
-                pid,
-                geometry,
-                diplomacy,
-                suzerains,
-                &city_stamps,
-            );
-            if let Some(key) = key {
-                self.store_vision_input_stamp(pid, key, stamp);
-            }
-            read(stamp, geometry)
-        })
+        let stamp = self.vision_input_stamp_with_geometry(pid, geometry, diplomacy, &city_stamps);
+        if let Some(key) = key {
+            self.store_vision_input_stamp(pid, key, stamp);
+        }
+        read(stamp, geometry)
     }
 
     pub(super) fn with_vision_input_stamp<R>(&self, pid: usize, read: impl FnOnce(u64) -> R) -> R {
@@ -792,6 +834,7 @@ impl Game {
         self.with_suzerain_input_map_at(self.diplomacy_epoch(), read)
     }
 
+    #[cfg(test)]
     fn with_suzerain_input_map_at<R>(
         &self,
         epoch: u64,
@@ -817,7 +860,6 @@ impl Game {
         pid: usize,
         geometry: u64,
         diplomacy: u64,
-        suzerains: &BTreeMap<usize, Option<usize>>,
         city_stamps: &CityVisionStamps,
     ) -> u64 {
         let stamp = vision_key(&[
@@ -837,7 +879,7 @@ impl Game {
                 stamp = vision_key(&[
                     stamp,
                     viewer as u64,
-                    self.base_vision_input_stamp(viewer, suzerains, unit_stamp, city_stamps),
+                    self.base_vision_input_stamp(viewer, unit_stamp, city_stamps),
                 ]);
             }
             stamp
@@ -906,13 +948,13 @@ impl Game {
                 };
             }
             thread_local! {
-                static VISION_FRAME_TLS: std::cell::RefCell<[TlsVisionFrameSet; 16]> =
-                    const { std::cell::RefCell::new([TlsVisionFrameSet::EMPTY; 16]) };
+                static VISION_FRAME_TLS: std::cell::RefCell<[TlsVisionFrameSet; 64]> =
+                    const { std::cell::RefCell::new([TlsVisionFrameSet::EMPTY; 64]) };
             }
             let rules_ptr = Arc::as_ptr(&self.rules) as usize;
             let grid = &self.map.tiles;
             let tiles_len = grid.len();
-            let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 15;
+            let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 63;
             let tls_hit = VISION_FRAME_TLS.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];

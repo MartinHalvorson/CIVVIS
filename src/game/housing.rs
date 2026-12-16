@@ -230,7 +230,6 @@ fn housing_cache_audit_enabled() -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct CityHousingBoardKey {
     rules_ptr: usize,
-    tiles_state_id: u64,
     city_id: u32,
     owner: usize,
     city_pos: Pos,
@@ -243,6 +242,7 @@ struct CityHousingBoardKey {
 struct CityHousingBoardSlot {
     key: CityHousingBoardKey,
     rules_weak: Weak<Rules>,
+    tiles_state_id: u64,
     sources: HousingSources,
 }
 
@@ -260,15 +260,12 @@ impl CityHousingBoardSet {
 
 #[inline]
 fn housing_board_set_index(key: &CityHousingBoardKey) -> usize {
-    ((key.city_id as usize).wrapping_mul(0x9E37_79B9)
-        ^ (key.tiles_state_id as usize)
-        ^ (key.city_sig as usize))
-        & 31
+    ((key.city_id as usize).wrapping_mul(0x9E37_79B9) ^ key.owner.wrapping_mul(0x517C_C1B7)) & 63
 }
 
 thread_local! {
-    static CITY_HOUSING_BOARD_CACHE: RefCell<[CityHousingBoardSet; 32]> =
-        const { RefCell::new([CityHousingBoardSet::EMPTY; 32]) };
+    static CITY_HOUSING_BOARD_CACHE: RefCell<[CityHousingBoardSet; 64]> =
+        const { RefCell::new([CityHousingBoardSet::EMPTY; 64]) };
 }
 
 struct HousingNames {
@@ -546,7 +543,7 @@ impl Game {
             && self.rules.techs.len() <= 128
             && self.rules.civics.len() <= 128;
         let board_key = if can_board_cache {
-            self.city_housing_board_key(city, tiles_state_id)
+            self.city_housing_board_key(city)
         } else {
             None
         };
@@ -555,11 +552,34 @@ impl Game {
             let hit = CITY_HOUSING_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for (w, slot) in set.ways.iter().enumerate() {
-                    if let Some(s) = slot {
-                        if s.key == key && s.rules_weak.strong_count() > 0 {
-                            set.mru = w as u8;
-                            return Some(s.sources);
+                for (w, slot) in set.ways.iter_mut().enumerate() {
+                    let Some(s) = slot.as_mut() else {
+                        continue;
+                    };
+                    if s.key != key || s.rules_weak.strong_count() == 0 {
+                        continue;
+                    }
+                    if s.tiles_state_id == tiles_state_id {
+                        set.mru = w as u8;
+                        return Some(s.sources);
+                    }
+                    if let Some(written) =
+                        self.map.tiles.single_writes_since_state(s.tiles_state_id)
+                    {
+                        if written.len() <= 64 {
+                            let clean = written.iter().all(|&(_, _, pos_opt)| {
+                                let Some(wp) = pos_opt else {
+                                    return false;
+                                };
+                                self.wdist_capped(city.pos, wp, 4) > 3
+                                    && (city.districts.is_empty()
+                                        || !city.districts.iter().any(|(_, &dp)| dp == wp))
+                            });
+                            if clean {
+                                s.tiles_state_id = tiles_state_id;
+                                set.mru = w as u8;
+                                return Some(s.sources);
+                            }
                         }
                     }
                 }
@@ -587,10 +607,19 @@ impl Game {
             CITY_HOUSING_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                let victim = usize::from(set.mru ^ 1);
+                let victim = set
+                    .ways
+                    .iter()
+                    .position(|s| {
+                        s.as_ref().is_some_and(|e| {
+                            e.key.city_id == key.city_id && e.key.owner == key.owner
+                        })
+                    })
+                    .unwrap_or_else(|| usize::from(set.mru ^ 1));
                 set.ways[victim] = Some(CityHousingBoardSlot {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
+                    tiles_state_id,
                     sources,
                 });
                 set.mru = victim as u8;
@@ -603,17 +632,16 @@ impl Game {
         sources
     }
 
-    fn city_housing_board_key(
-        &self,
-        city: &City,
-        tiles_state_id: u64,
-    ) -> Option<CityHousingBoardKey> {
+    fn city_housing_board_key(&self, city: &City) -> Option<CityHousingBoardKey> {
         let owner = city.owner;
         let (tech_bits, civic_bits) = self.player_tech_civic_bits(owner)?;
         let names = HousingNames::get();
+        let player = &self.players[owner];
         let mut has_appeal_district = false;
         let mut has_shrine_or_temple = false;
         let check_rel = !city.pressure.is_empty() && !city.buildings.is_empty();
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut housing_policy_sig = 0u64;
         with_housing_rule_tables(&self.rules, |htables| {
             for (&d, _) in city.districts.iter() {
                 if htables
@@ -626,12 +654,26 @@ impl Game {
                     break;
                 }
             }
-            if !has_appeal_district && check_rel {
-                for &b in &city.buildings {
-                    let row = htables.building(b);
-                    if row.is_shrine_family || row.is_temple_family {
-                        has_shrine_or_temple = true;
-                        break;
+            if !has_appeal_district {
+                if check_rel {
+                    for &b in &city.buildings {
+                        let row = htables.building(b);
+                        if row.is_shrine_family || row.is_temple_family {
+                            has_shrine_or_temple = true;
+                            break;
+                        }
+                    }
+                }
+                // Hash only policy cards that carry a housing effect so toggling
+                // unrelated policy cards during deck evaluation stays a cache hit.
+                if player.anarchy_turns == 0 && !player.policies.is_empty() {
+                    let p_has = &htables.policy_has_housing;
+                    for &card in &player.policies {
+                        let cid = card.id() as usize;
+                        if cid < p_has.len() && p_has[cid] {
+                            housing_policy_sig =
+                                (housing_policy_sig ^ u64::from(card.id())).wrapping_mul(MUL);
+                        }
                     }
                 }
             }
@@ -639,11 +681,14 @@ impl Game {
         if has_appeal_district {
             return None;
         }
-        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-        let player = &self.players[owner];
+        let center_has_river = self
+            .map
+            .get(city.pos)
+            .is_some_and(crate::world::Tile::has_river);
+        let mohenjo_daro = !center_has_river && self.mohenjo_daro_waters_every_city(owner);
         let mut csig = u64::from(city.encampment_pillaged)
             | (u64::from(self.city_has_palace(city)) << 1)
-            | (u64::from(self.mohenjo_daro_waters_every_city(owner)) << 2);
+            | (u64::from(mohenjo_daro) << 2);
         csig = (csig ^ (city.owned_tiles.len() as u64)).wrapping_mul(MUL);
         for &p in &city.owned_tiles {
             csig = (csig ^ (((p.0 as u32 as u64) << 32) | (p.1 as u32 as u64))).wrapping_mul(MUL);
@@ -702,23 +747,21 @@ impl Game {
         esig = (esig ^ government.wall_level_housing.to_bits()).wrapping_mul(MUL);
         esig = (esig ^ emp_wonder.to_bits()).wrapping_mul(MUL);
         if let Some(pantheon) = player.pantheon.as_deref() {
-            let mut ph = 0xcbf2_9ce4_8422_2325u64;
-            for &byte in pantheon.as_bytes() {
-                ph = (ph ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-            }
-            esig = (esig ^ ph).wrapping_mul(MUL);
-        }
-        if player.anarchy_turns == 0 && !player.policies.is_empty() {
-            esig = (esig ^ (player.policies.len() as u64)).wrapping_mul(MUL);
-            for &card in &player.policies {
-                esig = (esig ^ u64::from(card.id())).wrapping_mul(MUL);
+            if let Some((_, Some(p_idx))) = self.player_civ_and_pantheon_idx(owner) {
+                esig = (esig ^ ((p_idx as u64).wrapping_add(1))).wrapping_mul(MUL);
+            } else {
+                let mut ph = 0xcbf2_9ce4_8422_2325u64;
+                for &byte in pantheon.as_bytes() {
+                    ph = (ph ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+                }
+                esig = (esig ^ ph).wrapping_mul(MUL);
             }
         }
+        esig = (esig ^ housing_policy_sig).wrapping_mul(MUL);
         esig ^= esig >> 29;
 
         Some(CityHousingBoardKey {
             rules_ptr: Arc::as_ptr(&self.rules) as usize,
-            tiles_state_id,
             city_id: city.id,
             owner,
             city_pos: city.pos,

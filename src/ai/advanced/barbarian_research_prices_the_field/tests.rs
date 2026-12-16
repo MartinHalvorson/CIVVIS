@@ -3,7 +3,11 @@ use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::game::HostResearchQuote;
 
 fn board() -> (Game, AdvancedAi, u32, u32, u32) {
-    let mut g = Game::new_full(1, 24, 16, 96_170, 250, 0, true);
+    field(1)
+}
+
+fn field(majors: usize) -> (Game, AdvancedAi, u32, u32, u32) {
+    let mut g = Game::new_full(majors, 24, 16, 96_170, 250, 0, true);
     let units: Vec<_> = g.units.keys().copied().collect();
     for unit in units {
         g.remove_unit(unit);
@@ -247,4 +251,56 @@ fn a_damaged_city_still_under_fire_can_use_a_medium_native_reply() {
     g.relocate(raider, (6, 5));
     native_quote(&mut g, "machinery", 21.0 * rate, 0.0);
     assert!(ai.barbarian_research_upgrade_goal(&g, 0).is_none());
+}
+
+#[test]
+fn a_ready_religious_crossing_waits_only_for_a_direct_raider_threat() {
+    let (mut g, _, _, _, raider) = field(2);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_barbarian_research_prices_the_field();
+    ai.enable_religion_seat_charts_the_rivals();
+    g.players[0].met.remove(&1);
+    g.players[1].met.remove(&0);
+    g.players[0].religion = Some("Buddhism".into());
+    let ocean = (4, 5);
+    g.map.tiles.get_mut(&ocean).unwrap().terrain = crate::name!("ocean");
+    g.players[0].explored.insert(ocean);
+    for site in [(5, 6), (6, 6)] {
+        let uid = g.spawn_test_unit("missionary", 0, site);
+        let spreader = g.units.get_mut(&uid).unwrap();
+        spreader.religion = Some("Buddhism".into());
+        spreader.charges = 3;
+    }
+    native_quote(&mut g, "machinery", 1.0, 0.0);
+    g.board_written();
+    let choose = |game: &Game| {
+        let mut turn = game.clone();
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Religion,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 1,
+            assessed_turn: game.turn,
+            rush: false,
+        };
+        ai.advanced_research(&mut turn, 0, &plan);
+        turn.players[0].research.clone()
+    };
+    assert!(ai.religion_corps_needs_ocean(&g, 0));
+    g.relocate(raider, (10, 5));
+    g.spawn_test_unit("scout", 0, (10, 6));
+    assert_eq!(choose(&g).as_deref(), Some("machinery"));
+    g.players[0].techs.insert(crate::name!("buttress"));
+    g.board_written();
+    assert!(g.available_techs(0).contains(&crate::name!("cartography")));
+    assert!(AdvancedAi::barbarian_field_quality_gap(&g, 0));
+    assert!(!AdvancedAi::barbarian_field_attack_is_imminent(&g, 0));
+    assert_eq!(choose(&g).as_deref(), Some("cartography"));
+    let mut known = g.clone();
+    known.players[0].met.insert(1);
+    assert_eq!(choose(&known).as_deref(), Some("machinery"));
+    g.relocate(raider, (6, 5));
+    assert!(AdvancedAi::barbarian_field_attack_is_imminent(&g, 0));
+    assert_eq!(choose(&g).as_deref(), Some("machinery"));
 }

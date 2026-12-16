@@ -360,12 +360,19 @@ impl BuildingYieldTable {
     }
 
     #[inline]
+    pub(crate) fn get(rules: &crate::rules::Rules) -> &Self {
+        rules
+            .building_yield_table
+            .get_or_init(|| BuildingYieldTable::build(rules))
+    }
+
+    #[inline]
     fn entry(&self, b: Name) -> Option<&BuildingYieldEntry> {
         self.buildings.get(b.id() as usize).filter(|e| e.present)
     }
 
     #[inline]
-    fn district_family_of(&self, d: Name) -> Name {
+    pub(crate) fn district_family_of(&self, d: Name) -> Name {
         self.district_family
             .get(d.id() as usize)
             .copied()
@@ -1365,6 +1372,7 @@ impl Game {
                         1.0
                     };
                 if route_multiplier > 1.0 {
+                    let by_table = BuildingYieldTable::get(&self.rules);
                     let district_gold = dc
                         .districts
                         .iter()
@@ -1372,7 +1380,7 @@ impl Game {
                             self.district_is_active(dc, district, **position)
                         })
                         .map(|(district, _)| {
-                            let fam = self.district_family(*district);
+                            let fam = by_table.district_family_of(*district);
                             if fam == names.commercial_hub || fam == names.harbor {
                                 3.0
                             } else if fam == names.government_plaza {
@@ -1460,7 +1468,7 @@ impl Game {
                             .count() as f64;
                     }
                     rys.gold += *trading_dome_gold
-                        .get_or_insert_with(|| self.trading_dome_origin_route_gold(cid));
+                        .get_or_insert_with(|| self.trading_dome_origin_route_gold_for_city(city));
                     // E-Commerce pays only on international routes.
                     let [ig, ip, ic, is, luxury, strategic] = *intl_pol.get_or_insert_with(|| {
                         if skip_policies {
@@ -1659,12 +1667,18 @@ impl Game {
                             rys.gold += per_resource
                                 * dc.owned_tiles
                                     .iter()
-                                    .filter(|position| {
-                                        self.map.tiles[position].resource.as_ref().is_some_and(
-                                            |resource| {
-                                                self.rules.resources[resource].class == "luxury"
-                                            },
-                                        )
+                                    .filter(|&&position| {
+                                        let tile = match self.map.tiles.index_of(position) {
+                                            Some(idx) => &map_tiles[idx],
+                                            None => &self.map.tiles[&position],
+                                        };
+                                        tile.resource.is_some_and(|resource| {
+                                            res_classes
+                                                .get(resource.id() as usize)
+                                                .copied()
+                                                .unwrap_or(0)
+                                                == 1
+                                        })
                                     })
                                     .count() as f64;
                         }
