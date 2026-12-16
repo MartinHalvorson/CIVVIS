@@ -772,11 +772,6 @@ impl AdvancedAi {
                 {
                     Some("horseback_riding")
                 }
-                // A nearby barbarian with a materially stronger unit is an
-                // immediate modernization problem, even when the empire is
-                // pursuing Science or another peaceful victory. The goal is
-                // the strongest upgrade supported by the army already in the
-                // field; `goal_pick` below walks its prerequisites.
                 // Sweden t85 had Cartography available, three rivals
                 // unmet and two charged spreaders. A remote raider and
                 // then a tile improvement put the crossing off until t104.
@@ -785,11 +780,17 @@ impl AdvancedAi {
                 _ if religious_crossing
                     && pid == crate::game::MIRRORED_SEAT
                     && !g.host_observed.is_empty()
-                    && g.available_techs(pid).contains(&crate::name!("cartography"))
+                    && g.available_techs(pid)
+                        .contains(&crate::name!("cartography"))
                     && !Self::barbarian_field_attack_is_imminent(g, pid) =>
                 {
                     Some("cartography")
                 }
+                // A nearby barbarian with a materially stronger unit is an
+                // immediate modernization problem, even when the empire is
+                // pursuing Science or another peaceful victory. The goal is
+                // the strongest upgrade supported by the army already in the
+                // field; `goal_pick` below walks its prerequisites.
                 _ if barbarian_military_goal.is_some() => barbarian_military_goal.as_deref(),
                 // A committed launch chain has already paid for its Spaceport
                 // and serial projects. Finish the next science rung before an
