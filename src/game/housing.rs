@@ -592,30 +592,44 @@ impl Game {
                     }
                 }
                 // Pass 2: Tier-2 distant-write reconciliation on the same board chain.
-                for w in 0..set.ways.len() {
-                    let prev_state_id = match set.ways[w].as_ref() {
-                        Some(s) if s.key == key && s.rules_weak.strong_count() > 0 => {
-                            s.tiles_state_id
-                        }
-                        _ => continue,
+                // Test only the most recently used matching way whose write log connects
+                // to `self.map.tiles`; any older same-chain entry has a superset of writes.
+                let mut best_candidate: Option<(usize, u32, u64)> = None;
+                for (w, slot_opt) in set.ways.iter().enumerate() {
+                    let Some(s) = slot_opt.as_ref() else {
+                        continue;
                     };
+                    if s.key != key || s.rules_weak.strong_count() == 0 {
+                        continue;
+                    }
+                    if best_candidate.is_some_and(|(_, lu, _)| s.last_use <= lu) {
+                        continue;
+                    }
+                    if self
+                        .map
+                        .tiles
+                        .single_writes_since_state(s.tiles_state_id)
+                        .is_some_and(|ws| ws.len() <= 256)
+                    {
+                        best_candidate = Some((w, s.last_use, s.tiles_state_id));
+                    }
+                }
+                if let Some((w, _, prev_state_id)) = best_candidate {
                     if let Some(written) = self.map.tiles.single_writes_since_state(prev_state_id) {
-                        if written.len() <= 256 {
-                            let clean = written.iter().all(|&(_, _, pos_opt)| {
-                                let Some(wp) = pos_opt else {
-                                    return false;
-                                };
-                                self.wdist_capped(city.pos, wp, 4) > 3
-                                    && (city.districts.is_empty()
-                                        || !city.districts.iter().any(|(_, &dp)| dp == wp))
-                            });
-                            if clean {
-                                let stamp = set.tick();
-                                let slot = set.ways[w].as_mut().expect("matched housing slot");
-                                slot.tiles_state_id = tiles_state_id;
-                                slot.last_use = stamp;
-                                return Some(slot.sources);
-                            }
+                        let clean = written.iter().all(|&(_, _, pos_opt)| {
+                            let Some(wp) = pos_opt else {
+                                return false;
+                            };
+                            self.wdist_capped(city.pos, wp, 4) > 3
+                                && (city.districts.is_empty()
+                                    || !city.districts.iter().any(|(_, &dp)| dp == wp))
+                        });
+                        if clean {
+                            let stamp = set.tick();
+                            let slot = set.ways[w].as_mut().expect("matched housing slot");
+                            slot.tiles_state_id = tiles_state_id;
+                            slot.last_use = stamp;
+                            return Some(slot.sources);
                         }
                     }
                 }
