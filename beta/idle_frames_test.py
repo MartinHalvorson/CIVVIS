@@ -33,10 +33,11 @@ import unittest
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets"
 
 
-def cut(script: str, begin: str, end: str) -> str:
+def cut(script: str, begin: str, end: str, *, include_end: bool = False) -> str:
     text = (ASSETS / script).read_text(encoding="utf-8")
     start = text.index(begin)
-    return text[start:text.index(end, start)]
+    stop = text.index(end, start)
+    return text[start:stop + len(end) if include_end else stop]
 
 
 def node(script: str):
@@ -45,8 +46,10 @@ def node(script: str):
 
 
 def moves_section() -> str:
+    # Stop at the wrapper's unindented closing brace. Unrelated browser
+    # setup between section headings can require the full page at load time.
     return cut("app_setup.js", "// ---- A finished move is let go of, drawn or not",
-               "// ---- A page that cannot hold its frame rate sheds what the reader barely sees")
+               "\n}", include_end=True)
 
 
 def box_section() -> str:
