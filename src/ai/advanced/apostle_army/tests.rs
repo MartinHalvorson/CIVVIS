@@ -431,6 +431,30 @@ fn a_last_charge_missionary_scouts_instead_of_spreading() {
     );
 }
 
+#[test]
+fn a_remapped_scout_keeps_its_course_when_the_same_policy_is_reapplied() {
+    let local = AdvancedAi::enable_missionary_last_charge_explores as fn(&mut AdvancedAi);
+    let expedition = AdvancedAi::enable_missionary_last_charge_explores_2 as fn(&mut AdvancedAi);
+    for (enable, switch) in [(local, expedition), (expedition, local)] {
+        let (mut g, _, _, _) = field();
+        let scout = spawn(&mut g, "missionary", 0, (15, 8), 100, 1);
+        let mut ai = army();
+        enable(&mut ai);
+        ai.scout_missionary_step(&mut g, 0, scout);
+        ai.set_missionary_explore_turns(scout, 4);
+        let course = ai.missionary_explore_memory(scout);
+        assert!(matches!(course, Some((Some(_), 4))));
+
+        let next = scout + 100;
+        ai.remap_unit_memory(&std::collections::BTreeMap::from([(scout, next)]));
+        enable(&mut ai);
+        assert_eq!(ai.missionary_explore_memory(scout), None);
+        assert_eq!(ai.missionary_explore_memory(next), course);
+        switch(&mut ai);
+        assert_eq!(ai.missionary_explore_memory(next), None);
+    }
+}
+
 /// The tiles `soldier` can stand on before our next move, its own included.
 fn soldier_reach(g: &Game, soldier: u32) -> Vec<Pos> {
     let mut reach = g.threat_reach(soldier);
