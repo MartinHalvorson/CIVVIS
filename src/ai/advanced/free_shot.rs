@@ -61,6 +61,7 @@ struct PricedShot {
     action: Action,
     target: Pos,
     kills: usize,
+    wall_siege: bool,
     damage: i32,
     /// The board after the shot, for the reply on the shooter's tile.
     after: Game,
@@ -119,10 +120,19 @@ impl AdvancedAi {
         })
     }
 
-    /// The best shot on offer: most kills, then most damage, then the lowest
-    /// tile so the choice does not turn on enumeration order.
+    /// The best shot on offer: most kills, then siege engines pressing our
+    /// walled cities, then most damage, then the lowest tile so the choice
+    /// does not turn on enumeration order.
     fn best_free_shot(g: &Game, pid: usize, shots: Vec<Action>) -> Option<PricedShot> {
         let mut best: Option<PricedShot> = None;
+        let walled_cities: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                let city = &g.cities[&cid];
+                (city.wall_hp > 0).then_some(city.pos)
+            })
+            .collect();
         for action in shots {
             let Action::Ranged { target, .. } = action else {
                 continue;
@@ -130,8 +140,15 @@ impl AdvancedAi {
             let mut before_stack = [(0u32, 0i32); 8];
             let mut before_len = 0usize;
             let mut before_overflow: Vec<(u32, i32)> = Vec::new();
+            let mut wall_siege = false;
             for other in Self::at_war_units_at(g, pid, target) {
-                let entry = (other, g.units[&other].hp);
+                let unit = &g.units[&other];
+                if g.rules.units[unit.kind].siege
+                    && walled_cities.iter().any(|&pos| g.wdist(pos, unit.pos) <= 3)
+                {
+                    wall_siege = true;
+                }
+                let entry = (other, unit.hp);
                 if before_overflow.is_empty() && before_len < before_stack.len() {
                     before_stack[before_len] = entry;
                     before_len += 1;
@@ -169,6 +186,7 @@ impl AdvancedAi {
                 action,
                 target,
                 kills,
+                wall_siege,
                 damage,
                 after,
             };
@@ -176,6 +194,7 @@ impl AdvancedAi {
                 candidate
                     .kills
                     .cmp(&cur.kills)
+                    .then_with(|| candidate.wall_siege.cmp(&cur.wall_siege))
                     .then_with(|| candidate.damage.cmp(&cur.damage))
                     .then_with(|| cur.target.cmp(&candidate.target))
                     .is_gt()

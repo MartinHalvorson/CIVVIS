@@ -5109,7 +5109,7 @@ impl BasicAi {
         )
     }
 
-    fn incoming_damage_from(
+    pub(crate) fn incoming_damage_from(
         g: &Game,
         pid: usize,
         uid: u32,
@@ -5151,8 +5151,16 @@ impl BasicAi {
                     } else {
                         g.unit_strength(enemy, false)
                     } + Self::class_matchup_strength(g, enemy_id, uid);
+                    let river_defense = if !spec.has_ranged_attack()
+                        && g.wdist(enemy.pos, position) == 1
+                        && g.map.has_river_edge(enemy.pos, position)
+                    {
+                        5.0
+                    } else {
+                        0.0
+                    };
                     let defender_strength =
-                        *defense + Self::class_matchup_strength(g, uid, enemy_id);
+                        *defense + river_defense + Self::class_matchup_strength(g, uid, enemy_id);
                     (30.0
                         * ((effective_strength(attack, enemy.hp) - defender_strength) / 25.0).exp())
                     .clamp(1.0, 100.0)

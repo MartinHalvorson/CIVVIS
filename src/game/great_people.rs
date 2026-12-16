@@ -1315,6 +1315,41 @@ impl Game {
         // Wonder, Campus, or Industrial Zone gate. Native/older boards keep
         // the complete local activation model.
         let live_named_offer = self.live_great_person_offer_individual(pid, kind).is_some();
+        let mut has_wonder_prod = false;
+        let mut has_campus_tourism = false;
+        let mut has_iz_tourism = false;
+        let mut has_trade_city_req = false;
+        let mut has_land_promo = false;
+        let mut land_formation: Option<f64> = None;
+        let mut naval_formation: Option<f64> = None;
+        let mut gw_writing = 0usize;
+        let mut gw_art = 0usize;
+        let mut gw_music = 0usize;
+        if !live_named_offer && !spec.effects.is_empty() {
+            for (k, &v) in &spec.effects {
+                let s = k.as_str();
+                match (s.len(), s.as_bytes()[0]) {
+                    (17, b'w') if s == "wonder_production" => has_wonder_prod = true,
+                    (14, b'c') if s == "campus_tourism" => has_campus_tourism = true,
+                    (23, b'i') if s == "industrial_zone_tourism" => has_iz_tourism = true,
+                    (11, b'f') if s == "free_trader" => has_trade_city_req = true,
+                    (15, b'f') if s == "free_quadrireme" || s == "free_lighthouse" => {
+                        has_trade_city_req = true;
+                    }
+                    (13, b'f') if s == "free_shipyard" => has_trade_city_req = true,
+                    (30, b'd') if s == "destination_foreign_trade_gold" => {
+                        has_trade_city_req = true;
+                    }
+                    (25, b'l') if s == "land_unit_promotion_level" => has_land_promo = true,
+                    (19, b'l') if s == "land_unit_formation" => land_formation = Some(v),
+                    (20, b'n') if s == "naval_unit_formation" => naval_formation = Some(v),
+                    (18, b'g') if s == "great_work_writing" => gw_writing = v.round() as usize,
+                    (14, b'g') if s == "great_work_art" => gw_art = v.round() as usize,
+                    (16, b'g') if s == "great_work_music" => gw_music = v.round() as usize,
+                    _ => {}
+                }
+            }
+        }
         if !live_named_offer
             && kind == "scientist"
             && !self.has_great_person_district(pid, crate::name!("campus"))
@@ -1323,24 +1358,19 @@ impl Game {
         }
         if !live_named_offer
             && kind == "engineer"
-            && !spec.effects.contains_key("wonder_production")
+            && !has_wonder_prod
             && !self.has_great_person_district(pid, crate::name!("industrial_zone"))
         {
             return Err("this Great Engineer requires an active Industrial Zone".into());
         }
         if !live_named_offer && kind == "merchant" {
-            for (effect, family, district) in [
-                ("campus_tourism", crate::name!("campus"), "Campus"),
-                (
-                    "industrial_zone_tourism",
-                    crate::name!("industrial_zone"),
-                    "Industrial Zone",
-                ),
-            ] {
-                if spec.effects.contains_key(effect) && !self.has_great_person_district(pid, family)
-                {
-                    return Err(format!("this Great Merchant requires an active {district}"));
-                }
+            if has_campus_tourism && !self.has_great_person_district(pid, crate::name!("campus")) {
+                return Err("this Great Merchant requires an active Campus".into());
+            }
+            if has_iz_tourism
+                && !self.has_great_person_district(pid, crate::name!("industrial_zone"))
+            {
+                return Err("this Great Merchant requires an active Industrial Zone".into());
             }
         }
         if kind == "prophet" {
@@ -1357,25 +1387,20 @@ impl Game {
                 return Err("all available religions already have Great Prophets".into());
             }
             let has_site = self.has_great_person_district(pid, crate::name!("holy_site"))
-                || self.cities.values().any(|city| {
-                    city.owner == pid && city.wonders.contains_key(&crate::name!("stonehenge"))
+                || self.cities.with_ids_for_owner(pid, |cids| {
+                    let stonehenge = crate::name!("stonehenge");
+                    cids.iter()
+                        .any(|cid| self.cities[cid].wonders.contains_key(&stonehenge))
                 });
             if !has_site {
                 return Err("this Great Prophet requires an active Holy Site or Stonehenge".into());
             }
         }
-        if !live_named_offer
-            && spec.effects.contains_key("wonder_production")
-            && !self.has_queued_wonder(pid)
-        {
+        if !live_named_offer && has_wonder_prod && !self.has_queued_wonder(pid) {
             return Err("this Great Engineer requires a Wonder under construction".into());
         }
         if !live_named_offer
-            && (spec.effects.contains_key("free_trader")
-                || spec.effects.contains_key("destination_foreign_trade_gold")
-                || spec.effects.contains_key("free_quadrireme")
-                || spec.effects.contains_key("free_lighthouse")
-                || spec.effects.contains_key("free_shipyard"))
+            && has_trade_city_req
             && self.great_person_trade_city(pid, kind).is_none()
         {
             return Err(format!(
@@ -1392,36 +1417,33 @@ impl Game {
                 }
             ));
         }
-        if !live_named_offer
-            && spec.effects.contains_key("land_unit_promotion_level")
-            && self.great_person_promotion_unit(pid).is_none()
-        {
+        if !live_named_offer && has_land_promo && self.great_person_promotion_unit(pid).is_none() {
             return Err("this Great General requires a promotable military land unit".into());
         }
         if !live_named_offer {
-            for (effect, domain, title) in [
-                ("land_unit_formation", "land", "General"),
-                ("naval_unit_formation", "sea", "Admiral"),
-            ] {
-                if let Some(formation) = spec.effects.get(effect) {
-                    if self
-                        .great_person_formation_unit(pid, *formation as u8, domain)
-                        .is_none()
-                    {
-                        return Err(format!(
-                            "this Great {title} requires a military {domain} unit"
-                        ));
-                    }
+            if let Some(formation) = land_formation {
+                if self
+                    .great_person_formation_unit(pid, formation as u8, "land")
+                    .is_none()
+                {
+                    return Err("this Great General requires a military land unit".into());
+                }
+            }
+            if let Some(formation) = naval_formation {
+                if self
+                    .great_person_formation_unit(pid, formation as u8, "sea")
+                    .is_none()
+                {
+                    return Err("this Great Admiral requires a military sea unit".into());
                 }
             }
         }
         if !live_named_offer {
-            for (effect, work) in [
-                ("great_work_writing", "writing"),
-                ("great_work_art", "art"),
-                ("great_work_music", "music"),
+            for (count, work) in [
+                (gw_writing, "writing"),
+                (gw_art, "art"),
+                (gw_music, "music"),
             ] {
-                let count = spec.effects.get(effect).copied().unwrap_or(0.0).round() as usize;
                 if count > 0 && !self.can_house_great_works(pid, work, count) {
                     return Err(format!(
                         "this Great Person requires {count} open {work} Great Work slots"

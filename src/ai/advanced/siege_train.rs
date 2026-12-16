@@ -1816,28 +1816,50 @@ fn siege_posts(
 /// goal, every occupied tile, less the asker's own tile), which is exactly
 /// what [`RouteReach`] needs to answer them all from one search.
 struct SiegeRoutes {
-    ring: BTreeSet<Pos>,
-    occupied: BTreeSet<Pos>,
-    units: BTreeMap<u32, Option<(RouteReach, Pos, bool)>>,
+    occupied_bits: crate::world::TileBits,
+    ring_and_occ_bits: crate::world::TileBits,
+    ring_occ_or_water_bits: Option<crate::world::TileBits>,
+    offgrid_ring: Vec<Pos>,
+    offgrid_occupied: Vec<Pos>,
+    units: crate::fast_map::FastMap<u32, Option<(RouteReach, Pos, bool)>>,
 }
 
 impl SiegeRoutes {
     fn new(g: &Game, pid: usize, city: Pos) -> Self {
+        let len = g.map.tiles.len();
+        let mut occupied_bits = crate::world::TileBits::with_capacity(len);
+        let mut ring_and_occ_bits = crate::world::TileBits::with_capacity(len);
+        let mut offgrid_occupied = Vec::new();
+        let mut offgrid_ring = Vec::new();
         // `siege_route_step`'s avoided units, the asker included: its own
         // tile is taken back out below, as `siege_route_step` takes it out.
-        let occupied = g
-            .units
-            .values()
-            .filter(|other| {
-                g.rules.units[other.kind].domain.as_deref() != Some("air")
-                    && (other.owner != pid || g.rules.units[other.kind].class == "military")
-            })
-            .map(|other| other.pos)
-            .collect();
+        for other in g.units.values() {
+            let spec = &g.rules.units[other.kind];
+            if spec.domain.as_deref() != Some("air")
+                && (other.owner != pid || spec.class == "military")
+            {
+                if let Some(idx) = g.map.tiles.index_of(other.pos) {
+                    occupied_bits.insert(idx);
+                    ring_and_occ_bits.insert(idx);
+                } else if !offgrid_occupied.contains(&other.pos) {
+                    offgrid_occupied.push(other.pos);
+                }
+            }
+        }
+        g.map.for_each_disk(city, 1, |pos| {
+            if let Some(idx) = g.map.tiles.index_of(pos) {
+                ring_and_occ_bits.insert(idx);
+            } else if !offgrid_ring.contains(&pos) {
+                offgrid_ring.push(pos);
+            }
+        });
         SiegeRoutes {
-            ring: g.wdisk(city, 1).into_iter().collect(),
-            occupied,
-            units: BTreeMap::new(),
+            occupied_bits,
+            ring_and_occ_bits,
+            ring_occ_or_water_bits: None,
+            offgrid_ring,
+            offgrid_occupied,
+            units: crate::fast_map::FastMap::default(),
         }
     }
 
@@ -1845,8 +1867,11 @@ impl SiegeRoutes {
     /// and `city` this was built with, on the same unchanged board.
     fn reaches(&mut self, g: &Game, uid: u32, goal: Pos) -> bool {
         let SiegeRoutes {
-            ring,
-            occupied,
+            occupied_bits,
+            ring_and_occ_bits,
+            ring_occ_or_water_bits,
+            offgrid_ring,
+            offgrid_occupied,
             units,
         } = self;
         let Some((reach, start, land)) = units
@@ -1863,11 +1888,53 @@ impl SiegeRoutes {
         };
         let (start, land) = (*start, *land);
         // The goal leaves the ring's avoided tiles but not the occupied ones.
-        let target_blocked = goal != start && occupied.contains(&goal);
-        reach.reaches(g, goal, target_blocked, |pos| {
-            (pos != start && (ring.contains(&pos) || occupied.contains(&pos)))
-                || (land && g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)))
-        })
+        let target_blocked = goal != start
+            && match g.map.tiles.index_of(goal) {
+                Some(idx) => occupied_bits.contains(idx),
+                None => offgrid_occupied.contains(&goal),
+            };
+        let has_offgrid = !offgrid_ring.is_empty() || !offgrid_occupied.is_empty();
+        if land {
+            let blocked_land = ring_occ_or_water_bits.get_or_insert_with(|| {
+                let mut bits = ring_and_occ_bits.clone();
+                let tables = g.movement_tables();
+                for (idx, tile) in g.map.tiles.values().as_slice().iter().enumerate() {
+                    if tables.is_water(tile) {
+                        bits.insert(idx);
+                    }
+                }
+                bits
+            });
+            let start_water = g.map.tiles.index_of(start).is_some_and(|idx| {
+                g.movement_tables()
+                    .is_water(&g.map.tiles.values().as_slice()[idx])
+            });
+            reach.reaches(g, goal, target_blocked, |pos| {
+                if pos == start {
+                    return start_water;
+                }
+                match g.map.tiles.index_of(pos) {
+                    Some(idx) => blocked_land.contains(idx),
+                    None => {
+                        has_offgrid
+                            && (offgrid_ring.contains(&pos) || offgrid_occupied.contains(&pos))
+                    }
+                }
+            })
+        } else {
+            reach.reaches(g, goal, target_blocked, |pos| {
+                if pos == start {
+                    return false;
+                }
+                match g.map.tiles.index_of(pos) {
+                    Some(idx) => ring_and_occ_bits.contains(idx),
+                    None => {
+                        has_offgrid
+                            && (offgrid_ring.contains(&pos) || offgrid_occupied.contains(&pos))
+                    }
+                }
+            })
+        }
     }
 }
 
@@ -2233,6 +2300,74 @@ impl AdvancedAi {
         self.reserved_units.contains(&uid)
     }
 
+    /// Whether an active enemy field/relief army contests the approaches to
+    /// `city`: fighting the field army as one combined-arms force via
+    /// `battle_planner` must precede locking into rigid siege ring posts and
+    /// taker reservations. Never yields when the city is unwalled and about to
+    /// fall immediately, nor for tiny forces (`< 3` units).
+    fn relief_army_contests(&self, g: &Game, pid: usize, city: &CityView, force: &[u32]) -> bool {
+        if force.len() < 3 {
+            return false;
+        }
+        if city.wall_hp <= 0 {
+            if city.hp <= 60 {
+                return false;
+            }
+            let can_capture_now = force.iter().any(|&uid| {
+                g.units.get(&uid).is_some_and(|unit| {
+                    arm_of(g, uid) == Arm::Melee
+                        && unit.attacks_left > 0
+                        && unit.moves_left > 0.0
+                        && g.wdist(unit.pos, city.pos) <= 1
+                        && g.melee_order_is_legal(pid, uid, city.pos)
+                        && f64::from(city.hp) <= taker_blow(g, pid, uid, city.id)
+                })
+            });
+            if can_capture_now {
+                return false;
+            }
+        }
+        let our_power: f64 = force.iter().map(|uid| unit_power(g, *uid)).sum();
+        let mut enemy_count = 0usize;
+        let mut enemy_power = 0.0;
+        for unit in g.units.values() {
+            if unit.owner == pid || unit.hp <= 0 || !g.is_at_war(pid, unit.owner) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
+                continue;
+            }
+            if g.wdist(unit.pos, city.pos) <= STAGING_FAR + 1 && g.unit_visible_to(unit.id, pid) {
+                enemy_count += 1;
+                enemy_power += unit_power(g, unit.id);
+            }
+        }
+        enemy_count >= 4 && enemy_power >= 0.50 * our_power.max(1.0)
+    }
+
+    /// Stateless wrapper around [`Self::relief_army_contests`] using the land
+    /// force groups assigned to `cid`.
+    fn city_contested_by_relief(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let Some(city) = CityView::of(g, cid) else {
+            return false;
+        };
+        let force: Vec<u32> = self
+            .force_groups
+            .iter()
+            .filter(|group| {
+                group.domain == ForceDomain::Land && g.city_at(group.objective) == Some(cid)
+            })
+            .flat_map(|group| group.units.iter().copied())
+            .filter(|uid| {
+                g.units.get(uid).is_some_and(|unit| unit.owner == pid)
+                    && arm_of(g, *uid) != Arm::Other
+                    && !self.guard_is_reserved_for_civilian(*uid)
+            })
+            .collect();
+        self.relief_army_contests(g, pid, &city, &force)
+    }
+
     /// Whether a Domination siege that has cleared its entry gate — Invest,
     /// Reduce or Take — owns this land unit's turn. The train priced the
     /// assault as a whole (the bill with its margin, the damage budget
@@ -2250,6 +2385,7 @@ impl AdvancedAi {
                         let owner = g.cities[&cid].owner;
                         owner != pid
                             && g.is_at_war(pid, owner)
+                            && !self.city_contested_by_relief(g, pid, cid)
                             && self.sieges.get(&cid).is_some_and(|siege| {
                                 matches!(
                                     siege.stage,
@@ -2278,6 +2414,7 @@ impl AdvancedAi {
                         let owner = g.cities[&cid].owner;
                         owner != pid
                             && g.is_at_war(pid, owner)
+                            && !self.city_contested_by_relief(g, pid, cid)
                             && self
                                 .sieges
                                 .get(&cid)
@@ -3679,10 +3816,22 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         group: &ForceGroup,
     ) -> Option<bool> {
+        let city = CityView::of(g, cid)?;
+        if city.owner == pid {
+            return None;
+        }
+        let force = self.siege_force(g, pid, &city, plan, group);
+        if self.relief_army_contests(g, pid, &city, &force) {
+            if let Some(siege) = self.sieges.get_mut(&cid) {
+                if let Some(taker) = siege.taker.take() {
+                    self.reserved_units.remove(&taker);
+                }
+            }
+            return None;
+        }
         self.assess_siege(g, pid, cid, plan, group);
         let siege = self.sieges.get(&cid)?.clone();
-        let city = CityView::of(g, cid)?;
-        if city.owner == pid || siege.stage == SiegeStage::Hold {
+        if siege.stage == SiegeStage::Hold {
             return None;
         }
         // `breach-assault` runs before the Stage return: a siege whose counted
@@ -4618,12 +4767,14 @@ impl AdvancedAi {
         let distance = g.wdist(unit.pos, city.pos);
         let can_fire =
             unit.moves_left > 0.0 && !(unit.moved && !g.siege_may_attack_after_moving(&unit));
-        if distance <= range && can_fire {
+        if can_fire {
             if let Some(acted) = self.reliever_kill_shot(g, pid, uid, city) {
                 return acted;
             }
-            if let Some(acted) = self.city_shot(g, pid, uid, city) {
-                return acted;
+            if distance <= range {
+                if let Some(acted) = self.city_shot(g, pid, uid, city) {
+                    return acted;
+                }
             }
         }
         if let Some(acted) = self.post_step(g, pid, uid, city) {
@@ -4776,6 +4927,11 @@ impl AdvancedAi {
                 }
             }
         }
+        if distance > range && unit.moves_left > 0.0 {
+            if let Some(acted) = self.reliever_kill_shot(g, pid, uid, city) {
+                return acted;
+            }
+        }
         if let Some(acted) = self.post_step(g, pid, uid, city) {
             return acted;
         }
@@ -4888,11 +5044,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         group: &ForceGroup,
     ) -> Option<bool> {
-        // `score-seat-takes-what-pays`: or a Score seat's paying city.
-        if !self.conquest_gates_open(g)
-            || city.hp <= 0
-            || (city.wall_hp > 0 && !melee_wall_attack_allowed(g, pid, uid, city.id))
-        {
+        if city.hp <= 0 || (city.wall_hp > 0 && !melee_wall_attack_allowed(g, pid, uid, city.id)) {
             return None;
         }
         let unit = g.units.get(&uid)?.clone();
