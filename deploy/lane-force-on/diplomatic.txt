@@ -26,6 +26,9 @@ diplo-seat-statue-civic-first
 diplo-seat-statue-is-the-finisher
 diplo-wonder-takes-skyscrapers
 diplo-wonder-takes-the-chops
+# Mendes started the Statue with spare Food but no Production focus in
+# civvis-t12-20261215T093620Z. The host verifies the focus after the order.
+diplo-wonder-leans-on-production
 statue-claim-counts-to-twenty
 
 # Coordinated World Congress anti-religion voting.
