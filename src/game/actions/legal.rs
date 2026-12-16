@@ -58,6 +58,8 @@ struct PurchaseNames {
     religious_unit_faith_discount_pct: Name,
     guru_purchase_discount_pct: Name,
     no_settling: Name,
+    tagma: Name,
+    knight: Name,
 }
 
 impl PurchaseNames {
@@ -105,6 +107,8 @@ impl PurchaseNames {
             religious_unit_faith_discount_pct: crate::name!("religious_unit_faith_discount_pct"),
             guru_purchase_discount_pct: crate::name!("guru_purchase_discount_pct"),
             no_settling: crate::name!("no_settling"),
+            tagma: crate::name!("tagma"),
+            knight: crate::name!("knight"),
         })
     }
 }
@@ -1030,11 +1034,57 @@ impl Game {
             && self.host_buildable.is_empty();
         let tracing_policies = self.query_memo.policy_reads_on.get();
         let minor_or_barb = p.is_minor || p.is_barbarian;
+        let uses_civ6 = !minor_or_barb && self.uses_civ6_content(pid);
         let has_no_settling = if !tracing_policies && !p.is_minor {
             (!p.policies.is_empty() || !p.attached_modifiers.is_empty())
                 && self.policy_effect(pid, names.no_settling) > 0.0
         } else {
             false
+        };
+        let mut unit_repl_pairs: [(Name, Name); 4] = [(names.spy, names.spy); 4];
+        let mut unit_repl_len = 0usize;
+        let mut unit_repl_overflow: Vec<(Name, Name)> = Vec::new();
+        if fast_unit_production_gate && !minor_or_barb && uses_civ6 {
+            let non_basil_byz = p.civ == "Byzantium" && !self.byzantium_uses_basil_kit(pid);
+            let mut push_pair = |from: Name, to: Name| {
+                if !unit_repl_overflow.is_empty() {
+                    unit_repl_overflow.push((from, to));
+                } else if unit_repl_len < unit_repl_pairs.len() {
+                    unit_repl_pairs[unit_repl_len] = (from, to);
+                    unit_repl_len += 1;
+                } else {
+                    unit_repl_overflow.extend_from_slice(&unit_repl_pairs);
+                    unit_repl_overflow.push((from, to));
+                }
+            };
+            if non_basil_byz {
+                push_pair(names.tagma, names.knight);
+            }
+            for (&base, candidates) in &self.rules.unit_replacements {
+                if non_basil_byz && base == names.knight {
+                    continue;
+                }
+                if let Some(&cand) = candidates.iter().find(|&&cand| {
+                    self.rules.units[cand].unique_to.as_deref() == Some(p.civ.as_str())
+                }) {
+                    if cand != base {
+                        push_pair(base, cand);
+                    }
+                }
+            }
+        }
+        let unit_repl_slice: &[(Name, Name)] = if unit_repl_overflow.is_empty() {
+            &unit_repl_pairs[..unit_repl_len]
+        } else {
+            unit_repl_overflow.as_slice()
+        };
+        let resolve_unit_repl = |u: Name| -> Name {
+            for &(from, to) in unit_repl_slice {
+                if from == u {
+                    return to;
+                }
+            }
+            u
         };
         let mut units = Vec::with_capacity(24);
         with_purchase_rule_tables(&self.rules, |rt| {
@@ -1139,13 +1189,13 @@ impl Game {
                             && spec
                                 .unique_to
                                 .as_deref()
-                                .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
+                                .is_some_and(|civ| !(uses_civ6 && civ == p.civ.as_str()))
                         {
                             continue;
                         }
                         if !minor_or_barb
                             && (flags & PU_HAS_REPLACEMENT_OR_TAGMA) != 0
-                            && self.player_unit_replacement(pid, row.unit) != row.unit
+                            && resolve_unit_repl(row.unit) != row.unit
                         {
                             continue;
                         }
@@ -1153,7 +1203,7 @@ impl Game {
                             let target = if minor_or_barb {
                                 base
                             } else {
-                                self.player_unit_replacement(pid, base)
+                                resolve_unit_repl(base)
                             };
                             if let Some(target_spec) = self.rules.units.get_interned(target) {
                                 if target_spec.buildable
@@ -1266,6 +1316,7 @@ impl Game {
         // and Holy Site checks avoid repeated BTreeMap walks over districts.
         let mut district_stack = [names.city_center; 16];
         let mut district_heap: Vec<Name> = Vec::new();
+        let mut city_district_mask = 0u64;
         let city_district_families: &[Name] =
             super::city::with_district_adj_cache(&self.rules, |dcache| {
                 let dist_family = |d: Name| -> Name {
@@ -1275,13 +1326,17 @@ impl Game {
                 };
                 if city.districts.len() <= district_stack.len() {
                     for (slot, &district) in district_stack.iter_mut().zip(city.districts.keys()) {
-                        *slot = dist_family(district);
+                        let fam = dist_family(district);
+                        city_district_mask |= 1u64 << (fam.id() & 63);
+                        *slot = fam;
                     }
                     &district_stack[..city.districts.len()]
                 } else {
                     district_heap.reserve(city.districts.len());
                     for &district in city.districts.keys() {
-                        district_heap.push(dist_family(district));
+                        let fam = dist_family(district);
+                        city_district_mask |= 1u64 << (fam.id() & 63);
+                        district_heap.push(fam);
                     }
                     district_heap.as_slice()
                 }
@@ -1292,8 +1347,14 @@ impl Game {
         let mut built_stack = [names.city_center; 32];
         let mut built_len = 0usize;
         let mut built_heap: Vec<Name> = Vec::new();
-        if !host_menu && (!prefilter.gold_buildings.is_empty() || !prefilter.units.is_empty()) {
+        let mut city_buildings_mask = 0u64;
+        let mut built_building_mask = 0u64;
+        if !host_menu
+            && !city.buildings.is_empty()
+            && (!prefilter.gold_buildings.is_empty() || !prefilter.units.is_empty())
+        {
             let mut push_built = |name: Name| {
+                built_building_mask |= 1u64 << (name.id() & 63);
                 if !built_heap.is_empty() {
                     built_heap.push(name);
                 } else if built_len < built_stack.len() {
@@ -1306,6 +1367,7 @@ impl Game {
                 }
             };
             for &built in &city.buildings {
+                city_buildings_mask |= 1u64 << (built.id() & 63);
                 push_built(built);
                 if let Some(replaces) = self
                     .rules
@@ -1322,32 +1384,33 @@ impl Game {
         } else {
             built_heap.as_slice()
         };
+        let has_district_family = |family: Name| -> bool {
+            (city_district_mask & (1u64 << (family.id() & 63))) != 0
+                && city_district_families.contains(&family)
+        };
+        let has_built_family = |family: Name| -> bool {
+            (built_building_mask & (1u64 << (family.id() & 63))) != 0
+                && built_building_families.contains(&family)
+        };
         if !host_menu {
             if !prefilter.gold_buildings.is_empty() {
                 for entry in &prefilter.gold_buildings {
                     if let Some(family) = entry.req_family {
-                        if !city_district_families.contains(&family) {
+                        if !has_district_family(family) {
                             continue;
                         }
                     }
                     let building = entry.building;
-                    if city.buildings.contains(&building) {
+                    if (city_buildings_mask & (1u64 << (building.id() & 63))) != 0
+                        && city.buildings.contains(&building)
+                    {
                         continue;
                     }
                     let spec = entry.spec;
-                    if !spec
-                        .requires
-                        .iter()
-                        .all(|req| built_building_families.contains(req))
+                    if !spec.requires.iter().all(|req| has_built_family(*req))
                         || (!spec.requires_any.is_empty()
-                            && !spec
-                                .requires_any
-                                .iter()
-                                .any(|req| built_building_families.contains(req)))
-                        || spec
-                            .excludes
-                            .iter()
-                            .any(|ex| built_building_families.contains(ex))
+                            && !spec.requires_any.iter().any(|req| has_built_family(*req)))
+                        || spec.excludes.iter().any(|ex| has_built_family(*ex))
                     {
                         continue;
                     }
@@ -1536,12 +1599,10 @@ impl Game {
                                 let sea_ok = !entry.is_sea
                                     || *coastal_cache
                                         .get_or_insert_with(|| self.city_is_coastal(city));
-                                let building_ok = spec
-                                    .requires_building
-                                    .is_none_or(|b| built_building_families.contains(&b));
-                                let district_ok = entry
-                                    .req_district_family
-                                    .is_none_or(|f| city_district_families.contains(&f));
+                                let building_ok =
+                                    spec.requires_building.is_none_or(has_built_family);
+                                let district_ok =
+                                    entry.req_district_family.is_none_or(has_district_family);
                                 settler_ok
                                     && sea_ok
                                     && building_ok

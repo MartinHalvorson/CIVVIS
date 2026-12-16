@@ -865,6 +865,154 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
         (self.tmp / "tools" / "other.rs").write_bytes(b"#[test]\nfn not_the_librarys() {}\n")
         self.assert_nothing_to_build("no file of the library differs")
 
+    # What reads a file outside the library. `src/server.rs` takes the site's
+    # script in and holds no test: its tests are beside it.
+    READERS = {
+        "web/app.js": b"let a;\n",
+        "web/other.js": b"let b;\n",
+        "src/server.rs": b'pub const APP: &str = include_str!("../web/app.js");\n',
+        "src/server/tests.rs": b'const APP: &[u8] = include_bytes!(\n    "../../web/app.js"\n);\n'
+                               b"#[test]\nfn page() {}\n#[test]\nfn page_two() {}\n",
+        "src/server/deep/more.rs": b"#[test]\nfn deeper() {}\n",
+        "src/game/page_tests.rs": b'const APP: &str = include_str!("../../web/app.js");\n#[test]\nfn pinned() {}\n',
+        "src/game/opens.rs": b'#[test]\nfn opens() { std::fs::read("web/data.json").unwrap(); }\n',
+        "src/game/manifest.rs": b'#[test]\nfn whole() { let _ = concat!(env!("CARGO_MANIFEST_DIR"), "/web/data.json"); }\n',
+        # Not readers: the last part of the name alone, a path from the wrong
+        # directory, and the same name somewhere else.
+        "src/game/says_the_name.rs": b'#[test]\nfn names() { let _ = ("app.js", "../web/app.js", "docs/app.js"); }\n',
+    }
+
+    def with_readers_on_main(self, more: dict | None = None):
+        """`READERS`, and `more`, committed where the branch leaves main."""
+        self.git("checkout", "-q", "main")
+        for name, data in {**self.READERS, **(more or {})}.items():
+            path = self.tmp / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "main has files that read the site's")
+        self.git("checkout", "-q", "-B", "work")
+
+    def test_a_file_changed_outside_the_library_brings_the_tests_that_read_it(self):
+        """A change to the site's script touches no file of the library, and
+        the library has tests of it. To `--changed` such a branch used to be
+        'nothing to build'; the gate said otherwise ten minutes later."""
+        self.with_readers_on_main()
+        self.assert_nothing_to_build("no file of the library differs from where this branch left main")
+        self.edit("web/app.js")
+        # `src/game/page_tests.rs`, and beside `src/server.rs` three: each once,
+        # though `src/server/tests.rs` reads the file too.
+        self.assertEqual(self.built(), 1 + 3)
+        said = self.changed().stdout.splitlines()
+        base = self.git("rev-parse", "main")[:10]
+        self.assertEqual(said[0], f"changed: no file of the library differs from where this branch left main ({base})")
+        self.assertEqual(said[1], "changed: and what reads a file this branch changed outside the library "
+                                  "(web/app.js), with its tests: src/game/page_tests.rs src/server.rs src/server")
+        # Committed, it is still this branch's change.
+        self.git("commit", "-q", "-am", "the site's script")
+        self.assertEqual(self.built(), 1 + 3)
+        # A file nothing reads brings nothing.
+        self.edit("web/other.js")
+        self.assertEqual(self.built(), 1 + 3)
+
+    def test_a_file_is_read_by_its_path_from_the_root_too_new_or_gone(self):
+        self.with_readers_on_main()
+        # New, and named from the root by a test that opens it.
+        (self.tmp / "web" / "data.json").write_text("{}\n")
+        self.assertEqual(self.built(), 2)
+        self.assertIn("(web/data.json), with its tests: src/game/manifest.rs src/game/opens.rs", self.changed().stdout)
+        # Gone: what took it in no longer builds, which is worth knowing.
+        (self.tmp / "web" / "data.json").unlink()
+        self.git("rm", "-q", "web/app.js")
+        self.assertEqual(self.built(), 1 + 3)
+
+    def test_a_change_inside_the_library_and_one_outside_are_built_together_each_once(self):
+        self.with_readers_on_main()
+        self.edit("src/game/city.rs", "web/app.js")
+        self.assertEqual(self.built(), self.BESIDE_THE_CITY + 1 + 3)
+        said = self.changed().stdout.splitlines()
+        self.assertTrue(said[0].startswith("changed: 1 of the library's files differ from where this branch left main"))
+        self.assertTrue(said[1].startswith("changed: and the small test modules beside them: "))
+        self.assertTrue(said[2].endswith("with its tests: src/game/page_tests.rs src/server.rs src/server"), said[2])
+        # A reader that is itself changed is a changed file, and is named once.
+        self.git("checkout", "-q", "--", "src/game/city.rs")
+        self.edit("src/game/page_tests.rs")
+        beside_the_page_tests = 1 + 2 + 1
+        self.assertEqual(self.built(), beside_the_page_tests + 3)
+        self.assertIn("with its tests: src/server.rs src/server\n", self.changed().stdout)
+        # And one whose tests are beside a changed file already is not named again.
+        self.git("checkout", "-q", "--", "src/game/page_tests.rs")
+        self.edit("src/server.rs")
+        self.assertEqual(self.built(), 3 + 1)
+        said = self.changed().stdout
+        self.assertIn("changed: and the small test modules beside them: src/server\n", said)
+        self.assertIn("with its tests: src/game/page_tests.rs\n", said)
+
+    def test_a_reader_that_is_beside_a_changed_file_is_named_once(self):
+        self.with_readers_on_main({"src/game/city_tests.rs": b'const A: &str = include_str!("../../web/app.js");\n'
+                                                             b"#[test]\nfn by_name() {}\n"})
+        self.edit("src/game/city.rs", "web/app.js")
+        self.assertEqual(self.built(), self.BESIDE_THE_CITY + 1 + 3)
+        said = self.changed().stdout.splitlines()
+        self.assertIn(" src/game/city_tests.rs ", said[1] + " ")
+        self.assertTrue(said[2].endswith("(web/app.js), with its tests: src/game/page_tests.rs src/server.rs src/server"),
+                        said[2])
+
+    def test_what_was_changed_outside_is_what_is_not_the_librarys(self):
+        self.with_readers_on_main()
+        base = self.git("rev-parse", "main")
+        self.assertEqual(share.changed_outside(self.tmp, base), [])
+        self.edit("src/game/city.rs", "src/main.rs", "web/app.js", "cargo-stand-in")
+        (self.tmp / "web" / "new.js").write_text("let c;\n")
+        (self.tmp / "seen.txt").write_text("ignored\n")
+        self.git("rm", "-q", "web/other.js")
+        self.assertEqual(share.changed_outside(self.tmp, base),
+                         ["cargo-stand-in", "web/app.js", "web/new.js", "web/other.js"])
+
+    def test_four_changed_files_are_named_and_more_are_counted_on(self):
+        names = ("five", "four", "one", "three", "two")
+        self.with_readers_on_main({
+            **{f"web/{name}.js": b"let x;\n" for name in names},
+            "src/game/takes_five.rs": b"".join(b'const %s: &str = include_str!("../../web/%s.js");\n'
+                                               % (name.upper().encode(), name.encode()) for name in names)
+                                      + b"#[test]\nfn five() {}\n"})
+        self.edit(*(f"web/{name}.js" for name in names[:4]))
+        self.assertIn("outside the library (web/five.js, web/four.js, web/one.js, web/three.js), with its tests: "
+                      "src/game/takes_five.rs\n", self.changed().stdout)
+        self.edit("web/two.js")
+        self.assertIn("outside the library (web/five.js, web/four.js, web/one.js, web/three.js, ...), with its tests: "
+                      "src/game/takes_five.rs\n", self.changed().stdout)
+        self.assertEqual(self.built(), 1)
+
+    def test_what_reads_a_file_and_where_its_tests_are(self):
+        self.with_readers_on_main()
+        root = self.tmp
+
+        def reading(*outside: str, but=()) -> dict:
+            return {str(path.relative_to(root)): names
+                    for path, names in share.reading(root, list(outside), but=but).items()}
+
+        self.assertEqual(reading("web/app.js", "web/data.json", "web/other.js", "docs/app.js", "app.js"), {
+            "src/game/manifest.rs": ["web/data.json"], "src/game/opens.rs": ["web/data.json"],
+            "src/game/page_tests.rs": ["web/app.js"], "src/server.rs": ["web/app.js"],
+            "src/server/tests.rs": ["web/app.js"],
+            # Named whole, they are read; no file here is at those paths, and none was asked about.
+            "src/game/says_the_name.rs": ["docs/app.js", "app.js"]})
+        self.assertEqual(reading("web/app.js", but=[root / "src/server.rs"]),
+                         {"src/game/page_tests.rs": ["web/app.js"], "src/server/tests.rs": ["web/app.js"]})
+        self.assertEqual(reading(), {})
+        self.assertEqual(reading("web/other.js", "cargo-stand-in"), {})
+        # The binaries are not the library.
+        (root / "src/bin/tool.rs").write_bytes(b'const A: &str = include_str!("../../web/app.js");\n')
+        self.assertNotIn("src/bin/tool.rs", reading("web/app.js"))
+        # Where the tests are: the file, the module beside it, its tests by name; a file under a directory once.
+        (root / "src/server_tests.rs").write_bytes(b"#[test]\nfn by_name() {}\n")
+        (root / "src/game/opens").mkdir()
+        (root / "src/game/opens/none.rs").write_bytes(b"pub fn no_test() {}\n")
+        found = share.with_their_tests([root / "src/server.rs", root / "src/server/tests.rs", root / "src/game/opens.rs"])
+        self.assertEqual([str(path.relative_to(root)) for path in found],
+                         ["src/server.rs", "src/server", "src/server_tests.rs", "src/game/opens.rs"])
+
     def test_what_main_did_since_the_branch_left_it_is_not_this_branchs_change(self):
         self.git("checkout", "-q", "main")
         self.edit("src/ai/mod.rs")

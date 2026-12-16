@@ -102,18 +102,21 @@ impl Game {
                 }
             }
         }
-        // Check a small 4-slot MRU TLS cache before rehashing all ~4,000 tiles.
+        // Check a 16-slot MRU TLS cache before rehashing all ~4,000 tiles.
         // Fresh `player_decision_view` boards start with `vision_frames.map_geometry == None`
         // even when their `TileGrid` is unchanged or delta-patched from the prior view's
-        // state, so reusing or incrementally advancing the TLS entry avoids full scans.
+        // state. A 4-slot ring thrashed on every turn of a 6+ player game; 16 slots retain
+        // the world grid plus every major/minor decision view across turns so delta updates
+        // hit in O(writes) instead of rescanning the entire map.
         struct TlsMapGeometryEntry {
             state_id: u64,
             grid: crate::world::TileGridWeak,
             geometry: MapGeometry,
+            stamp: u64,
         }
         thread_local! {
-            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 4]> =
-                const { std::cell::RefCell::new([None, None, None, None]) };
+            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 16]> =
+                const { std::cell::RefCell::new([const { None }; 16]) };
         }
         let state_id = grid.state_id();
         let tls_hit = TLS_MAP_GEOMETRY.with(|cell| {
@@ -129,7 +132,7 @@ impl Game {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
                 }
-                return slots[0].as_ref().map(|e| e.geometry.clone());
+                return slots[0].as_ref().map(|e| (e.geometry.clone(), e.stamp));
             }
             if state_id != 0 {
                 let mut found: Option<(usize, Vec<Pos>)> = None;
@@ -172,13 +175,13 @@ impl Game {
                     entry.geometry.chain = chain;
                     entry.state_id = state_id;
                     entry.grid = grid.weak_token();
-                    return Some(entry.geometry.clone());
+                    entry.stamp = Self::map_geometry_stamp(&entry.geometry);
+                    return Some((entry.geometry.clone(), entry.stamp));
                 }
             }
             None
         });
-        if let Some(geometry) = tls_hit {
-            let stamp = Self::map_geometry_stamp(&geometry);
+        if let Some((geometry, stamp)) = tls_hit {
             *kept = Some(geometry);
             return stamp;
         }
@@ -206,6 +209,7 @@ impl Game {
                 state_id,
                 grid: grid.weak_token(),
                 geometry: geometry.clone(),
+                stamp,
             });
         });
         *kept = Some(geometry);

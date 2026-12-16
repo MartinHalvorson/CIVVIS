@@ -2115,9 +2115,10 @@ struct KeptThreatReach {
     units_epoch: u64,
     /// `u`, then the unit linked to it if any, as the flood read them.
     movers: Vec<Arc<Unit>>,
-    /// Every tile within two of `u`'s tile or of a tile the flood reached,
-    /// in map order.
-    region: Box<[Pos]>,
+    /// Every tile index within two of `u`'s tile or of a tile the flood
+    /// reached, stored as dense `TileGrid` indices (valid under the matching
+    /// `ThreatReachStamp::tiles` epoch/chain).
+    region: Box<[u32]>,
     /// The occupants of `region`, tile by tile in its order.
     occupants: Vec<Arc<Unit>>,
     patrols: AirPatrols,
@@ -2147,8 +2148,8 @@ impl KeptThreatReach {
             return false;
         }
         let mut kept = self.occupants.iter();
-        for position in self.region.iter() {
-            for id in g.unit_ids_at(*position) {
+        for &idx in self.region.iter() {
+            for id in g.occ.get_index(idx as usize) {
                 let Some(now) = g.units.get_shared(id) else {
                     return false;
                 };
@@ -4484,7 +4485,7 @@ impl Units {
     /// Borrow `pid`'s cached ascending unit-id slice without bumping the `Arc`
     /// refcount when the per-owner index is already populated.
     #[inline]
-    pub(super) fn with_owner_ids<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
+    pub(crate) fn with_owner_ids<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
         if self.5.borrow().is_none() {
             let mut by_owner: Vec<Vec<u32>> = Vec::new();
             for unit in self.0.values() {
@@ -5355,26 +5356,27 @@ mod city_roster {
         }
 
         /// Borrow the cached ascending city ids owned by `pid` without copying
-        /// into a fresh `Vec`. Releases the internal borrow before invoking `f`.
+        /// into a fresh `Vec` or bumping the `Arc` refcount on hits. Nested
+        /// shared calls inside `f` remain safe because `ids_by_owner` is
+        /// populated before taking the shared `RefCell` borrow.
         #[inline]
         pub(super) fn with_ids_for_owner<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
-            let cached = self.ids_by_owner.borrow().as_ref().map(Arc::clone);
-            let arc = match cached {
-                Some(arc) => arc,
-                None => {
-                    let mut by_owner: Vec<Vec<u32>> = Vec::new();
-                    for city in self.map.values() {
-                        if city.owner >= by_owner.len() {
-                            by_owner.resize_with(city.owner + 1, Vec::new);
-                        }
-                        by_owner[city.owner].push(city.id);
+            if self.ids_by_owner.borrow().is_none() {
+                let mut by_owner: Vec<Vec<u32>> = Vec::new();
+                for city in self.map.values() {
+                    if city.owner >= by_owner.len() {
+                        by_owner.resize_with(city.owner + 1, Vec::new);
                     }
-                    let built = Arc::new(by_owner);
-                    *self.ids_by_owner.borrow_mut() = Some(Arc::clone(&built));
-                    built
+                    by_owner[city.owner].push(city.id);
                 }
-            };
-            let slice = arc.get(pid).map(Vec::as_slice).unwrap_or(&[]);
+                *self.ids_by_owner.borrow_mut() = Some(Arc::new(by_owner));
+            }
+            let borrow = self.ids_by_owner.borrow();
+            let slice = borrow
+                .as_ref()
+                .and_then(|v| v.get(pid))
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             f(slice)
         }
 
