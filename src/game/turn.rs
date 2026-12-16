@@ -83,19 +83,45 @@ impl BeginTurnCityMemo {
             return;
         }
         self.valid = false;
-        self.lux_alloc.clear();
-        self.lux_names.clear();
-        self.national_parks.clear();
-        self.regional_slots.clear();
-        self.powered.clear();
-        self.regional.clear();
-        self.amenities.clear();
-        self.wonder_effects.clear();
-        self.tree_effects.clear();
-        self.housed_works.clear();
-        self.housed_pieces.clear();
-        self.appeal.clear();
-        self.suzerain.clear();
+        if !self.lux_alloc.is_empty() {
+            self.lux_alloc.clear();
+        }
+        if !self.lux_names.is_empty() {
+            self.lux_names.clear();
+        }
+        if !self.national_parks.is_empty() {
+            self.national_parks.clear();
+        }
+        if !self.regional_slots.is_empty() {
+            self.regional_slots.clear();
+        }
+        if !self.powered.is_empty() {
+            self.powered.clear();
+        }
+        if !self.regional.is_empty() {
+            self.regional.clear();
+        }
+        if !self.amenities.is_empty() {
+            self.amenities.clear();
+        }
+        if !self.wonder_effects.is_empty() {
+            self.wonder_effects.clear();
+        }
+        if !self.tree_effects.is_empty() {
+            self.tree_effects.clear();
+        }
+        if !self.housed_works.is_empty() {
+            self.housed_works.clear();
+        }
+        if !self.housed_pieces.is_empty() {
+            self.housed_pieces.clear();
+        }
+        if !self.appeal.is_empty() {
+            self.appeal.clear();
+        }
+        if !self.suzerain.is_empty() {
+            self.suzerain.clear();
+        }
     }
 
     fn swap_with(&mut self, memo: &QueryCache) {
@@ -809,7 +835,7 @@ impl Game {
         let (ys, surplus) = if let Some(saved) = city_memo.as_deref_mut() {
             let reused = saved.valid;
             let (ys, surplus) = {
-                let _memo = self.query_memo();
+                let _memo = self.city_yields_query_memo();
                 if reused {
                     saved.swap_with(&self.query_memo);
                 }
