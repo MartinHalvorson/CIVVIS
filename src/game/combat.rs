@@ -24,10 +24,219 @@ use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
 
+const CU_MILITARY: u8 = 1 << 0;
+const CU_MELEE: u8 = 1 << 1;
+const CU_RANGED: u8 = 1 << 2;
+const CU_AIR: u8 = 1 << 3;
+const CU_SEA: u8 = 1 << 4;
+const CU_SIEGE: u8 = 1 << 5;
+const CU_SIEGE_PROMO: u8 = 1 << 6;
+const CU_GDR: u8 = 1 << 7;
+
+#[derive(Clone, Copy, Default)]
+struct UnitCombatMeta {
+    flags: u8,
+    base_range: i32,
+    see_through_woods: f64,
+}
+
+struct CombatRuleTables {
+    unit_meta: Vec<UnitCombatMeta>,
+    promo_see_through_woods: Vec<f64>,
+    promo_range: Vec<f64>,
+}
+
+impl CombatRuleTables {
+    fn build(rules: &Rules) -> Self {
+        let stw = crate::name!("see_through_woods");
+        let range_eff = crate::name!("range");
+        let gdr = crate::name!("giant_death_robot");
+        let mut unit_meta = Vec::new();
+        for (&name, spec) in &rules.units {
+            let id = name.id() as usize;
+            if id >= unit_meta.len() {
+                unit_meta.resize(id + 1, UnitCombatMeta::default());
+            }
+            let mut flags = 0u8;
+            if spec.class == "military" {
+                flags |= CU_MILITARY;
+            }
+            if spec.is_melee_capable() {
+                flags |= CU_MELEE;
+            }
+            if spec.has_ranged_attack() {
+                flags |= CU_RANGED;
+            }
+            if spec.domain.as_deref() == Some("air") {
+                flags |= CU_AIR;
+            } else if spec.domain.as_deref() == Some("sea") {
+                flags |= CU_SEA;
+            }
+            if spec.siege {
+                flags |= CU_SIEGE;
+            }
+            if spec.promotion_class == "siege" {
+                flags |= CU_SIEGE_PROMO;
+            }
+            if name == gdr {
+                flags |= CU_GDR;
+            }
+            let see_through_woods = if spec.effects.is_empty() {
+                0.0
+            } else {
+                spec.effects.get_name(stw).unwrap_or(0.0)
+            };
+            unit_meta[id] = UnitCombatMeta {
+                flags,
+                base_range: spec.range.max(1),
+                see_through_woods,
+            };
+        }
+        let mut promo_see_through_woods = Vec::new();
+        let mut promo_range = Vec::new();
+        for (&name, spec) in &rules.promotions {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            let id = name.id() as usize;
+            let val = spec.effects.get_name(stw).unwrap_or(0.0);
+            if val != 0.0 {
+                if id >= promo_see_through_woods.len() {
+                    promo_see_through_woods.resize(id + 1, 0.0);
+                }
+                promo_see_through_woods[id] = val;
+            }
+            let rval = spec.effects.get_name(range_eff).unwrap_or(0.0);
+            if rval != 0.0 {
+                if id >= promo_range.len() {
+                    promo_range.resize(id + 1, 0.0);
+                }
+                promo_range[id] = rval;
+            }
+        }
+        Self {
+            unit_meta,
+            promo_see_through_woods,
+            promo_range,
+        }
+    }
+
+    #[inline]
+    fn meta_of(&self, kind: Name) -> Option<UnitCombatMeta> {
+        self.unit_meta
+            .get(kind.id() as usize)
+            .copied()
+            .filter(|m| m.base_range > 0)
+    }
+
+    #[inline]
+    fn unit_has_see_through_woods(&self, unit: &Unit, base_stw: f64) -> bool {
+        let mut total = base_stw;
+        if !unit.promotions.is_empty() && !self.promo_see_through_woods.is_empty() {
+            for &promo in &unit.promotions {
+                total += self
+                    .promo_see_through_woods
+                    .get(promo.id() as usize)
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+        }
+        total > 0.0
+    }
+
+    #[inline]
+    fn promo_range_bonus(&self, unit: &Unit) -> i32 {
+        if unit.promotions.is_empty() || self.promo_range.is_empty() {
+            return 0;
+        }
+        let mut total = 0.0;
+        for &promo in &unit.promotions {
+            total += self
+                .promo_range
+                .get(promo.id() as usize)
+                .copied()
+                .unwrap_or(0.0);
+        }
+        total as i32
+    }
+}
+
+struct CachedCombatTables {
+    rules_ptr: usize,
+    rules_weak: std::sync::Weak<Rules>,
+    tables: CombatRuleTables,
+}
+
+#[derive(Default)]
+struct AttackHeightCache {
+    gen: u32,
+    blocker_gen: Vec<u32>,
+    blocker_val: Vec<i8>,
+    target_gen: Vec<u32>,
+    target_val: Vec<i8>,
+}
+
+impl AttackHeightCache {
+    #[inline]
+    fn begin(&mut self, len: usize) -> u32 {
+        self.gen = self.gen.wrapping_add(1);
+        if self.gen == 0 {
+            self.blocker_gen.fill(0);
+            self.target_gen.fill(0);
+            self.gen = 1;
+        }
+        if self.blocker_gen.len() < len {
+            self.blocker_gen.resize(len, 0);
+            self.blocker_val.resize(len, 0);
+            self.target_gen.resize(len, 0);
+            self.target_val.resize(len, 0);
+        }
+        self.gen
+    }
+}
+
+#[derive(Default)]
+struct AttackReachScratch {
+    flood: Vec<(usize, Pos, f64)>,
+    words: Vec<u64>,
+    height_cache: AttackHeightCache,
+}
+
 thread_local! {
-    static ATTACK_REACH_WORDS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
-    static ATTACK_FLOOD_SCRATCH: RefCell<Vec<(usize, Pos, f64)>> =
-        const { RefCell::new(Vec::new()) };
+    static ATTACK_REACH_SCRATCH: RefCell<AttackReachScratch> =
+        RefCell::new(AttackReachScratch::default());
+    static COMBAT_TABLES_CACHE: RefCell<[Option<CachedCombatTables>; 2]> =
+        const { RefCell::new([const { None }; 2]) };
+}
+
+#[inline]
+fn with_combat_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&CombatRuleTables) -> R) -> R {
+    let ptr = Arc::as_ptr(rules) as usize;
+    COMBAT_TABLES_CACHE.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        // Holding `rules_weak` keeps the old `ArcInner` allocation pinned at
+        // `rules_ptr` until `rules_weak` is dropped, so a matching pointer with
+        // `strong_count() > 0` guarantees identity without atomic RMWs.
+        if let Some(slot) = slots[0].as_ref() {
+            if slot.rules_ptr == ptr && slot.rules_weak.strong_count() > 0 {
+                return f(&slot.tables);
+            }
+        }
+        if let Some(slot) = slots[1].as_ref() {
+            if slot.rules_ptr == ptr && slot.rules_weak.strong_count() > 0 {
+                slots.swap(0, 1);
+                return f(&slots[0].as_ref().unwrap().tables);
+            }
+        }
+        let tables = CombatRuleTables::build(rules);
+        slots[1] = slots[0].take();
+        slots[0] = Some(CachedCombatTables {
+            rules_ptr: ptr,
+            rules_weak: Arc::downgrade(rules),
+            tables,
+        });
+        f(&slots[0].as_ref().unwrap().tables)
+    })
 }
 
 #[cfg(test)]
@@ -556,14 +765,38 @@ impl Game {
 
     pub fn unit_attack_range(&self, uid: u32) -> i32 {
         let unit = &self.units[&uid];
-        let spec = &self.rules.units[unit.kind];
-        self.unit_attack_range_for(unit, spec)
+        if let Some((base_range, is_siege_promo, promo_bonus)) =
+            with_combat_tables(&self.rules, |ct| {
+                ct.meta_of(unit.kind).map(|m| {
+                    (
+                        m.base_range,
+                        (m.flags & CU_SIEGE_PROMO) != 0,
+                        ct.promo_range_bonus(unit),
+                    )
+                })
+            })
+        {
+            base_range
+                + promo_bonus
+                + if is_siege_promo {
+                    self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                } else {
+                    0
+                }
+        } else {
+            let spec = &self.rules.units[unit.kind];
+            self.unit_attack_range_for(unit, spec)
+        }
     }
 
     #[inline]
     fn unit_attack_range_for(&self, unit: &Unit, spec: &crate::rules::UnitSpec) -> i32 {
         spec.range.max(1)
-            + self.promotion_effect(unit, crate::name!("range")) as i32
+            + if unit.promotions.is_empty() {
+                0
+            } else {
+                self.promotion_effect(unit, crate::name!("range")) as i32
+            }
             // CLASS_FORWARD_OBSERVER belongs to ground siege. `siege` also
             // marks Bombers for city-targeting, but they receive no Balloon
             // or Drone range bonus (Base Units.xml:611-623).
@@ -656,13 +889,62 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return (vec![], vec![]);
         };
-        let spec = &self.rules.units[unit.kind];
-        if spec.class != "military" || (!spec.is_melee_capable() && !spec.has_ranged_attack()) {
-            return (vec![], vec![]);
-        }
+        let (meta_flags, attack_range, see_through_woods) =
+            if let Some((flags, base_range, promo_range, stw)) =
+                with_combat_tables(&self.rules, |ct| {
+                    ct.meta_of(unit.kind).map(|m| {
+                        let range_bonus = ct.promo_range_bonus(unit);
+                        let stw = (m.flags & CU_RANGED) != 0
+                            && (m.base_range + range_bonus >= 2 || (m.flags & CU_SIEGE_PROMO) != 0)
+                            && ct.unit_has_see_through_woods(unit, m.see_through_woods);
+                        (m.flags, m.base_range, range_bonus, stw)
+                    })
+                })
+            {
+                if (flags & CU_MILITARY) == 0 || (flags & (CU_MELEE | CU_RANGED)) == 0 {
+                    return (vec![], vec![]);
+                }
+                let range = base_range
+                    + promo_range
+                    + if (flags & CU_SIEGE_PROMO) != 0 {
+                        self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                    } else {
+                        0
+                    };
+                (flags, range, (flags & CU_RANGED) != 0 && range >= 2 && stw)
+            } else {
+                let spec = &self.rules.units[unit.kind];
+                if spec.class != "military"
+                    || (!spec.is_melee_capable() && !spec.has_ranged_attack())
+                {
+                    return (vec![], vec![]);
+                }
+                let mut flags = CU_MILITARY;
+                if spec.is_melee_capable() {
+                    flags |= CU_MELEE;
+                }
+                if spec.has_ranged_attack() {
+                    flags |= CU_RANGED;
+                }
+                if spec.domain.as_deref() == Some("air") {
+                    flags |= CU_AIR;
+                } else if spec.domain.as_deref() == Some("sea") {
+                    flags |= CU_SEA;
+                }
+                if spec.siege {
+                    flags |= CU_SIEGE;
+                }
+                if unit.kind == "giant_death_robot" {
+                    flags |= CU_GDR;
+                }
+                let range = self.unit_attack_range_for(unit, spec);
+                let stw = (flags & CU_RANGED) != 0
+                    && range >= 2
+                    && self.unit_effect(unit, "see_through_woods") > 0.0;
+                (flags, range, stw)
+            };
 
-        let attack_range = self.unit_attack_range_for(unit, spec);
-        if spec.domain.as_deref() == Some("air") {
+        if (meta_flags & CU_AIR) != 0 {
             let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
             let mut targets = Vec::new();
             self.map.for_each_disk(origin, attack_range, |target| {
@@ -678,87 +960,82 @@ impl Game {
         let _memo = self.movement_query_memo();
         let start = unit.pos;
         let max_moves = self.unit_max_moves_for(unit);
-        let has_ranged = spec.has_ranged_attack();
-        let is_melee = spec.is_melee_capable();
-        let siege_after_move = !spec.siege || self.siege_may_attack_after_moving(unit);
+        let has_ranged = (meta_flags & CU_RANGED) != 0;
+        let is_melee = (meta_flags & CU_MELEE) != 0;
+        let siege_after_move =
+            (meta_flags & CU_SIEGE) == 0 || self.siege_may_attack_after_moving(unit);
         // `targets` is sorted below and the sensitivity cache turns `flood`
         // into a set, so neither consumer observes the ordered-map contract of
-        // `flow_past`. Reuse a TLS scratch buffer across calls to avoid
-        // repeated Vec allocations and growths.
-        let mut scratch_buf =
-            ATTACK_FLOOD_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-        scratch_buf.clear();
-        let positions = if !for_cache && !need_flood && !is_melee && has_ranged && !siege_after_move
-        {
-            // A siege unit that cannot attack after moving can only fire from
-            // `start`; skip the full movement flood when the caller does not
-            // ask for the footprint.
-            if max_moves > 0.0 && !self.formation_movement_locked_by_zoc(uid) {
-                scratch_buf.push((
-                    self.map.tiles.index_of(start).unwrap_or(usize::MAX),
-                    start,
-                    max_moves,
-                ));
-            }
-            scratch_buf
-        } else if for_cache || !need_flood {
-            // `AttackFootprintIndexed` sets `NEEDS_MOVEMENT_LEFT = true`,
-            // pruning terrain-exhausted `remaining == 0.0` tiles inside the
-            // Dijkstra core that the attack loop below immediately skips.
-            let mut footprint = AttackFootprintIndexed(scratch_buf);
-            self.flow_past_into(uid, start, max_moves, true, &mut footprint);
-            footprint.0
-        } else {
-            let mut flood = IndexedFlood(scratch_buf);
-            self.flow_past_into(uid, start, max_moves, true, &mut flood);
-            flood.0
-        };
-        let flood: Vec<Pos> = if need_flood {
-            positions.iter().map(|(_, position, _)| *position).collect()
-        } else {
-            Vec::new()
-        };
-        if positions.is_empty() {
-            ATTACK_FLOOD_SCRATCH.with(|cell| {
-                let mut slot = cell.borrow_mut();
-                if positions.capacity() > slot.capacity() {
-                    *slot = positions;
-                }
-            });
-            return (Vec::new(), flood);
-        }
-        // Adjacent firing positions offer many of the same targets. Mark a
-        // tile only after a legal hit so a blocked line or costly step from
-        // one position never rules it out from another. TileGrid indices
-        // already have the ascending Pos order the envelope promises.
-        let embarked_test = has_ranged.then(|| self.embarkation_test(unit));
-        let see_through_woods =
-            has_ranged && attack_range >= 2 && self.unit_effect(unit, "see_through_woods") > 0.0;
-        let tables = movement::movement_tables(&self.rules);
-        let min_non_road = tables.min_non_road_step_cost;
-        let min_road = tables.min_road_step_cost;
-        let city_slots = self.city_by_pos.slots().as_slice();
-        // Each melee edge is priced for the same unit on the same board.
-        // Share its movement terms and attack domain across the whole flood.
-        let melee = is_melee.then(|| {
-            let land_only =
-                spec.domain.as_deref() != Some("sea") && unit.kind != "giant_death_robot";
-            let traversal = if land_only {
-                None
+        // `flow_past`. Borrow one TLS scratch struct for flood, target bitset,
+        // and ranged height cache across the whole invocation.
+        ATTACK_REACH_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            let scratch = &mut *scratch;
+            scratch.flood.clear();
+            let positions_buf = std::mem::take(&mut scratch.flood);
+            let positions =
+                if !for_cache && !need_flood && !is_melee && has_ranged && !siege_after_move {
+                    // A siege unit that cannot attack after moving can only fire from
+                    // `start`; skip the full movement flood when the caller does not
+                    // ask for the footprint.
+                    let mut buf = positions_buf;
+                    if max_moves > 0.0 && !self.formation_movement_locked_by_zoc(uid) {
+                        buf.push((
+                            self.map.tiles.index_of(start).unwrap_or(usize::MAX),
+                            start,
+                            max_moves,
+                        ));
+                    }
+                    buf
+                } else if for_cache || !need_flood {
+                    // `AttackFootprintIndexed` sets `NEEDS_MOVEMENT_LEFT = true`,
+                    // pruning terrain-exhausted `remaining == 0.0` tiles inside the
+                    // Dijkstra core that the attack loop below immediately skips.
+                    let mut footprint = AttackFootprintIndexed(positions_buf);
+                    self.flow_past_into(uid, start, max_moves, true, &mut footprint);
+                    footprint.0
+                } else {
+                    let mut flood = IndexedFlood(positions_buf);
+                    self.flow_past_into(uid, start, max_moves, true, &mut flood);
+                    flood.0
+                };
+            let flood: Vec<Pos> = if need_flood {
+                positions.iter().map(|(_, position, _)| *position).collect()
             } else {
-                self.unit_traversal(unit.id)
+                Vec::new()
             };
-            (
-                land_only,
-                traversal,
-                self.step_terms(unit),
-                self.step_on_tile(unit),
-            )
-        });
-        let tiles = self.map.tiles.values().as_slice();
-        let word_count = tiles.len().div_ceil(64);
-        let targets = ATTACK_REACH_WORDS.with(|cell| {
-            let mut words = cell.borrow_mut();
+            if positions.is_empty() {
+                scratch.flood = positions;
+                return (Vec::new(), flood);
+            }
+            // Adjacent firing positions offer many of the same targets. Mark a
+            // tile only after a legal hit so a blocked line or costly step from
+            // one position never rules it out from another. TileGrid indices
+            // already have the ascending Pos order the envelope promises.
+            let embarked_test = has_ranged.then(|| self.embarkation_test(unit));
+            let tables = movement::movement_tables(&self.rules);
+            let min_non_road = tables.min_non_road_step_cost;
+            let min_road = tables.min_road_step_cost;
+            let city_slots = self.city_by_pos.slots().as_slice();
+            // Each melee edge is priced for the same unit on the same board.
+            // Share its movement terms and attack domain across the whole flood.
+            let melee = is_melee.then(|| {
+                let land_only = (meta_flags & (CU_SEA | CU_GDR)) == 0;
+                let traversal = if land_only {
+                    None
+                } else {
+                    self.unit_traversal(unit.id)
+                };
+                (
+                    land_only,
+                    traversal,
+                    self.step_terms(unit),
+                    self.step_on_tile(unit),
+                )
+            });
+            let tiles = self.map.tiles.values().as_slice();
+            let word_count = tiles.len().div_ceil(64);
+            let words = &mut scratch.words;
             if words.len() < word_count {
                 words.resize(word_count, 0);
             }
@@ -773,12 +1050,8 @@ impl Game {
             ) {
                 let w = idx >> 6;
                 words[w] |= 1u64 << (idx & 63);
-                if w < *min_word {
-                    *min_word = w;
-                }
-                if w > *max_word {
-                    *max_word = w;
-                }
+                *min_word = (*min_word).min(w);
+                *max_word = (*max_word).max(w);
             }
             let flat_ring2_map = self.map.topology.wraps_east_west()
                 && self.map.sphere().is_none()
@@ -825,17 +1098,20 @@ impl Game {
                             && raw_idx != usize::MAX
                             && !tables.is_water(&tiles[raw_idx])
                         {
-                            mark_word(&mut words, &mut min_word, &mut max_word, raw_idx);
+                            mark_word(words, &mut min_word, &mut max_word, raw_idx);
                         }
                     }
                 } else {
                     for &(raw_idx, pos, remaining) in &positions {
                         if remaining > 0.0 && pos != start && raw_idx != usize::MAX {
-                            mark_word(&mut words, &mut min_word, &mut max_word, raw_idx);
+                            mark_word(words, &mut min_word, &mut max_word, raw_idx);
                         }
                     }
                 }
             }
+            let use_height_cache = has_ranged && attack_range >= 2 && positions.len() > 1;
+            let mut height_gen = 0u32;
+            let height_cache = &mut scratch.height_cache;
             for &(raw_idx, from, remaining) in &positions {
                 if remaining <= 0.0 {
                     continue;
@@ -860,12 +1136,7 @@ impl Game {
                                     }
                                 };
                                 for &nb in nbr_slice {
-                                    mark_word(
-                                        &mut words,
-                                        &mut min_word,
-                                        &mut max_word,
-                                        nb as usize,
-                                    );
+                                    mark_word(words, &mut min_word, &mut max_word, nb as usize);
                                 }
                             }
                         } else if attack_range >= 2 {
@@ -905,7 +1176,7 @@ impl Game {
                                         slots[row_p1 + c_p1 as usize] as usize,
                                     ];
                                     for &idx in &ring1_idx {
-                                        mark_word(&mut words, &mut min_word, &mut max_word, idx);
+                                        mark_word(words, &mut min_word, &mut max_word, idx);
                                     }
                                     let ring2_coords: [(usize, u8, u8); 12] = [
                                         (slots[row_0 + (c_0 + 2) as usize] as usize, 0, 0),
@@ -933,12 +1204,7 @@ impl Game {
                                     {
                                         if let Some(idx) = ring_idx_at(from.0 + dq, from.1 + dr) {
                                             ring1_idx[k] = idx;
-                                            mark_word(
-                                                &mut words,
-                                                &mut min_word,
-                                                &mut max_word,
-                                                idx,
-                                            );
+                                            mark_word(words, &mut min_word, &mut max_word, idx);
                                         }
                                     }
                                     // Ring 2: collect only unmarked tiles first so we skip
@@ -970,40 +1236,93 @@ impl Game {
                                 if ring2_len > 0 {
                                     let attacker_height =
                                         self.see_from_level_at(from_i, &tiles[from_i]);
-                                    let mut ring1_blocker = [i32::MIN; 6];
-                                    let mut blocker_for = |k: usize| -> i32 {
-                                        let cached = ring1_blocker[k];
-                                        if cached != i32::MIN {
-                                            return cached;
+                                    if use_height_cache {
+                                        if height_gen == 0 {
+                                            height_gen = height_cache.begin(tiles.len());
                                         }
-                                        let idx = ring1_idx[k];
-                                        let h = if idx == usize::MAX {
-                                            0
-                                        } else {
-                                            self.blocker_height_at(
-                                                idx,
-                                                &tiles[idx],
-                                                see_through_woods,
-                                            )
+                                        let mut ring1_blocker = [i32::MIN; 6];
+                                        let mut blocker_for = |k: usize| -> i32 {
+                                            let cached = ring1_blocker[k];
+                                            if cached != i32::MIN {
+                                                return cached;
+                                            }
+                                            let idx = ring1_idx[k];
+                                            let h = if idx == usize::MAX {
+                                                0
+                                            } else if height_cache.blocker_gen[idx] == height_gen {
+                                                i32::from(height_cache.blocker_val[idx])
+                                            } else {
+                                                let computed = self.blocker_height_at(
+                                                    idx,
+                                                    &tiles[idx],
+                                                    see_through_woods,
+                                                );
+                                                height_cache.blocker_gen[idx] = height_gen;
+                                                height_cache.blocker_val[idx] = computed as i8;
+                                                computed
+                                            };
+                                            ring1_blocker[k] = h;
+                                            h
                                         };
-                                        ring1_blocker[k] = h;
-                                        h
-                                    };
-                                    for &(idx, k1, k2) in &ring2_unmarked[..ring2_len] {
-                                        let b = if k1 == k2 {
-                                            blocker_for(k1 as usize)
-                                        } else {
-                                            blocker_for(k1 as usize).min(blocker_for(k2 as usize))
+                                        for &(idx, k1, k2) in &ring2_unmarked[..ring2_len] {
+                                            let b = if k1 == k2 {
+                                                blocker_for(k1 as usize)
+                                            } else {
+                                                blocker_for(k1 as usize)
+                                                    .min(blocker_for(k2 as usize))
+                                            };
+                                            let hit = if b <= attacker_height {
+                                                true
+                                            } else {
+                                                let th = if height_cache.target_gen[idx]
+                                                    == height_gen
+                                                {
+                                                    i32::from(height_cache.target_val[idx])
+                                                } else {
+                                                    let computed =
+                                                        self.strike_target_height_at(&tiles[idx]);
+                                                    height_cache.target_gen[idx] = height_gen;
+                                                    height_cache.target_val[idx] = computed as i8;
+                                                    computed
+                                                };
+                                                b < th
+                                            };
+                                            if hit {
+                                                mark_word(words, &mut min_word, &mut max_word, idx);
+                                            }
+                                        }
+                                    } else {
+                                        let mut ring1_blocker = [i32::MIN; 6];
+                                        let mut blocker_for = |k: usize| -> i32 {
+                                            let cached = ring1_blocker[k];
+                                            if cached != i32::MIN {
+                                                return cached;
+                                            }
+                                            let idx = ring1_idx[k];
+                                            let h = if idx == usize::MAX {
+                                                0
+                                            } else {
+                                                self.blocker_height_at(
+                                                    idx,
+                                                    &tiles[idx],
+                                                    see_through_woods,
+                                                )
+                                            };
+                                            ring1_blocker[k] = h;
+                                            h
                                         };
-                                        if b <= attacker_height
-                                            || b < self.strike_target_height_at(&tiles[idx])
-                                        {
-                                            mark_word(
-                                                &mut words,
-                                                &mut min_word,
-                                                &mut max_word,
-                                                idx,
-                                            );
+                                        for &(idx, k1, k2) in &ring2_unmarked[..ring2_len] {
+                                            let b = if k1 == k2 {
+                                                blocker_for(k1 as usize)
+                                            } else {
+                                                blocker_for(k1 as usize)
+                                                    .min(blocker_for(k2 as usize))
+                                            };
+                                            if b <= attacker_height
+                                                || b < self.strike_target_height_at(&tiles[idx])
+                                            {
+                                                mark_word(words, &mut min_word, &mut max_word, idx);
+                                            }
                                         }
                                     }
                                 }
@@ -1031,7 +1350,7 @@ impl Game {
                                                 }
                                                 let index = slots[row_base + col as usize] as usize;
                                                 mark_word(
-                                                    &mut words,
+                                                    words,
                                                     &mut min_word,
                                                     &mut max_word,
                                                     index,
@@ -1051,7 +1370,7 @@ impl Game {
                                                     ring_idx_at(from.0 + dq, from.1 + dr)
                                                 {
                                                     mark_word(
-                                                        &mut words,
+                                                        words,
                                                         &mut min_word,
                                                         &mut max_word,
                                                         index,
@@ -1069,7 +1388,7 @@ impl Game {
                                                     && self.wdist_capped(from, target, 2) >= 3
                                                 {
                                                     mark_word(
-                                                        &mut words,
+                                                        words,
                                                         &mut min_word,
                                                         &mut max_word,
                                                         index,
@@ -1094,7 +1413,7 @@ impl Game {
                                             };
                                             if has_los {
                                                 mark_word(
-                                                    &mut words,
+                                                    words,
                                                     &mut min_word,
                                                     &mut max_word,
                                                     index,
@@ -1140,26 +1459,43 @@ impl Game {
                         continue;
                     }
                     let origin = &tiles[i];
-                    let cur_road = origin.road;
-                    if !fresh {
-                        let min_out = if cur_road > 0 { min_road } else { min_non_road };
-                        if min_out > 0.0 && remaining < min_out {
-                            continue;
-                        }
-                    }
                     let origin_has_cliff = origin.cliff_edges != [false; 6];
+                    if fresh {
+                        for &index in &unmarked[..unmarked_len] {
+                            let tile = &tiles[index];
+                            if *land_only {
+                                if tables.is_water(tile) {
+                                    continue;
+                                }
+                            } else if !traversal.is_some_and(|class| {
+                                tables.can_traverse_indexed(class, index, tile, city_slots)
+                            }) {
+                                continue;
+                            }
+                            if origin_has_cliff
+                                && tile.cliff_edges != [false; 6]
+                                && !self.unit_can_cross_cliff_between(uid, origin, tile)
+                            {
+                                continue;
+                            }
+                            mark_word(words, &mut min_word, &mut max_word, index);
+                        }
+                        continue;
+                    }
+                    let cur_road = origin.road;
+                    let min_out = if cur_road > 0 { min_road } else { min_non_road };
+                    if min_out > 0.0 && remaining < min_out {
+                        continue;
+                    }
+                    let need_road_on_dest =
+                        cur_road > 0 && min_non_road > 0.0 && remaining < min_non_road;
                     let mut source_opt = None;
                     let mut cur_river_check = false;
                     let mut cur_is_ggb = false;
                     let mut cur_embark_fac: Option<bool> = None;
                     for &index in &unmarked[..unmarked_len] {
                         let tile = &tiles[index];
-                        if !fresh
-                            && cur_road > 0
-                            && tile.road == 0
-                            && min_non_road > 0.0
-                            && remaining < min_non_road
-                        {
+                        if need_road_on_dest && tile.road == 0 {
                             continue;
                         }
                         if *land_only {
@@ -1175,10 +1511,6 @@ impl Game {
                             && tile.cliff_edges != [false; 6]
                             && !self.unit_can_cross_cliff_between(uid, origin, tile)
                         {
-                            continue;
-                        }
-                        if fresh {
-                            mark_word(&mut words, &mut min_word, &mut max_word, index);
                             continue;
                         }
                         let source = *source_opt.get_or_insert_with(|| {
@@ -1205,13 +1537,14 @@ impl Game {
                                 city_slots,
                             )
                         {
-                            mark_word(&mut words, &mut min_word, &mut max_word, index);
+                            mark_word(words, &mut min_word, &mut max_word, index);
                         }
                     }
                 }
             }
+            scratch.flood = positions;
             if min_word > max_word {
-                return Vec::new();
+                return (Vec::new(), flood);
             }
             let total_bits: usize = words[min_word..=max_word]
                 .iter()
@@ -1236,15 +1569,8 @@ impl Game {
                     bits &= bits - 1;
                 }
             }
-            out
-        });
-        ATTACK_FLOOD_SCRATCH.with(|cell| {
-            let mut slot = cell.borrow_mut();
-            if positions.capacity() > slot.capacity() {
-                *slot = positions;
-            }
-        });
-        (targets, flood)
+            (out, flood)
+        })
     }
 
     /// The movement flood in traversal-discovery order. This is private to the
