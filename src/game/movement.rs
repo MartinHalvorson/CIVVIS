@@ -3029,7 +3029,11 @@ impl Game {
         let unit = self.units.get(&uid);
         let traversal = self.unit_traversal(uid);
         let patrols = self.non_empty_air_patrols();
-        let war_mask = unit.and_then(|u| self.war_mask_cached(u.owner));
+        let war_mask = if through_units && patrols.is_none() {
+            None
+        } else {
+            unit.and_then(|u| self.war_mask_cached(u.owner))
+        };
         let has_enemy_patrols = patrols.as_ref().is_some_and(|patrols| {
             unit.is_some_and(|u| {
                 patrols.iter().any(|&(owner, _)| {
@@ -3077,8 +3081,12 @@ impl Game {
             && unit.is_some_and(|u| !self.unit_ignores_closed_borders(u));
         let city_slots = self.city_by_pos.slots().as_slice();
         let city_owners = self.cities.dense_owners();
-        let has_great_person_plots = !self.great_person_plots.is_empty();
-        let uflags = unit.map_or(0, |u| tables.unit_flags(u.kind));
+        let has_great_person_plots = !through_units && !self.great_person_plots.is_empty();
+        let uflags = if through_units {
+            0
+        } else {
+            unit.map_or(0, |u| tables.unit_flags(u.kind))
+        };
         let unit_is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
         let unit_is_military = (uflags & MOV_U_MILITARY) != 0;
         move |_from_index, to_index, from_tile, to_tile| {

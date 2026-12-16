@@ -238,18 +238,15 @@ fn hash_traversable(bytes: &[u8]) -> u64 {
 }
 
 const ZONE_CACHE_CAPACITY: usize = 128;
-const UNREACHABLE_COMPONENT_CACHE_CAP: usize = 32;
+const UNREACHABLE_COMPONENT_CACHE_CAP: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct UnreachableComponentKey {
     rules_ptr: usize,
     slot_ptr: usize,
-    tiles_ptr: usize,
     tile_len: usize,
     city_slots_ptr: usize,
     zones_ptr: usize,
-    write_chain: u64,
-    epoch: u64,
     cities_loc_stamp: u64,
     owner: usize,
     class: TraversalClass,
@@ -651,12 +648,9 @@ impl Game {
             .then(|| UnreachableComponentKey {
                 rules_ptr: Arc::as_ptr(&self.rules) as usize,
                 slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,
-                tiles_ptr: map_tiles.as_ptr() as usize,
                 tile_len: map_tiles.len(),
                 city_slots_ptr: Arc::as_ptr(self.city_by_pos.slots()) as usize,
                 zones_ptr: Arc::as_ptr(&traversal_zones) as usize,
-                write_chain: self.map.tiles.write_chain(),
-                epoch: self.map.tiles.epoch(),
                 cities_loc_stamp: self.cities.location_stamp(),
                 owner: unit.owner,
                 class,
@@ -907,61 +901,48 @@ impl Game {
                     } else {
                         let mut reconciled = false;
                         if grid_state_id != 0 {
-                            let mut delta_pos = None;
-                            for (pos, e) in cache.iter().enumerate() {
-                                if e.state_id != 0
-                                    && e.fits_i16
-                                    && e.meta.len() == tile_count
-                                    && e.grid.same_shape(grid)
-                                {
-                                    if let Some(writes) =
-                                        grid.single_writes_since_state(e.state_id)
-                                    {
-                                        if writes.len() <= 256
-                                            && writes.iter().all(|&(_, _, p)| {
-                                                p.and_then(|pos| grid.index_of(pos)).is_some()
-                                            })
-                                        {
-                                            delta_pos = Some(pos);
-                                            break;
-                                        }
-                                    }
+                            for pos in 0..cache.len() {
+                                let (e_state_id, eligible) = {
+                                    let e = &cache[pos];
+                                    (
+                                        e.state_id,
+                                        e.state_id != 0
+                                            && e.fits_i16
+                                            && e.meta.len() == tile_count
+                                            && e.grid.same_shape(grid),
+                                    )
+                                };
+                                if !eligible {
+                                    continue;
                                 }
-                            }
-                            if let Some(pos) = delta_pos {
+                                let Some(writes) = grid.single_writes_since_state(e_state_id)
+                                else {
+                                    continue;
+                                };
+                                if writes.len() > 256
+                                    || !writes.iter().all(|&(_, _, p)| {
+                                        p.and_then(|pos| grid.index_of(pos)).is_some()
+                                    })
+                                {
+                                    continue;
+                                }
                                 if pos != 0 {
                                     cache[..=pos].rotate_right(1);
                                 }
                                 let e = &mut cache[0];
-                                let writes = grid
-                                    .single_writes_since_state(e.state_id)
-                                    .expect("validated single_writes_since_state");
-                                let mut fits = true;
                                 for &(_, _, pos_opt) in writes {
                                     let idx = pos_opt
                                         .and_then(|p| grid.index_of(p))
                                         .expect("validated tile index");
-                                    let t = &map_tiles[idx];
-                                    if let (Ok(q), Ok(r)) =
-                                        (i16::try_from(t.pos.0), i16::try_from(t.pos.1))
-                                    {
-                                        e.meta[idx] = AStarTileMeta {
-                                            q,
-                                            r,
-                                            owner_city: t.owner_city.unwrap_or(u32::MAX),
-                                        };
-                                    } else {
-                                        fits = false;
-                                        break;
-                                    }
+                                    e.meta[idx].owner_city =
+                                        map_tiles[idx].owner_city.unwrap_or(u32::MAX);
                                 }
-                                if fits {
-                                    e.grid = grid.weak_token();
-                                    e.epoch = grid_epoch;
-                                    e.chain = grid_chain;
-                                    e.state_id = grid_state_id;
-                                    reconciled = true;
-                                }
+                                e.grid = grid.weak_token();
+                                e.epoch = grid_epoch;
+                                e.chain = grid_chain;
+                                e.state_id = grid_state_id;
+                                reconciled = true;
+                                break;
                             }
                         }
                         if !reconciled {
@@ -982,7 +963,7 @@ impl Game {
                                     break;
                                 }
                             }
-                            const MAX_META_SLOTS: usize = 16;
+                            const MAX_META_SLOTS: usize = 32;
                             if cache.len() >= MAX_META_SLOTS {
                                 cache.pop();
                             }
@@ -1069,20 +1050,6 @@ impl Game {
                                 if slot.gen == cur_gen && next_distance_u16 >= slot.dist {
                                     continue;
                                 }
-                                let m = ms[index];
-                                if any_territory_denied && m.owner_city != u32::MAX {
-                                    let c = m.owner_city as usize;
-                                    if c < ROUTE_CITY_MASK_LIMIT
-                                        && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
-                                    {
-                                        nodes[index] = AStarNode {
-                                            gen: cur_gen,
-                                            dist: 0,
-                                            parent: NO_PARENT_16,
-                                        };
-                                        continue;
-                                    }
-                                }
                                 let blocked_foreign_city = if let Some(ftb) = foreign_tile_slice {
                                     (ftb[w] & bit) != 0
                                 } else {
@@ -1100,6 +1067,20 @@ impl Game {
                                         parent: NO_PARENT_16,
                                     };
                                     continue;
+                                }
+                                let m = ms[index];
+                                if any_territory_denied && m.owner_city != u32::MAX {
+                                    let c = m.owner_city as usize;
+                                    if c < ROUTE_CITY_MASK_LIMIT
+                                        && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                                    {
+                                        nodes[index] = AStarNode {
+                                            gen: cur_gen,
+                                            dist: 0,
+                                            parent: NO_PARENT_16,
+                                        };
+                                        continue;
+                                    }
                                 }
                                 nodes[index] = AStarNode {
                                     gen: cur_gen,
