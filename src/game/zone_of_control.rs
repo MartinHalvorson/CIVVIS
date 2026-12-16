@@ -598,21 +598,6 @@ impl Game {
         let tiles = self.map.tiles.values().as_slice();
         let gdr = names.giant_death_robot;
         let city_slots = self.city_by_pos.slots().as_slice();
-        let city_owners = if mover.enemy_has_cities {
-            self.cities.dense_owners()
-        } else {
-            None
-        };
-        let owner_of = |cid: u32| -> Option<usize> {
-            match city_owners.as_deref() {
-                Some(table) => table
-                    .get(cid as usize)
-                    .copied()
-                    .filter(|&o| o != u16::MAX)
-                    .map(usize::from),
-                None => self.cities.owner_of(cid),
-            }
-        };
         let mut target_water: Option<bool> = None;
         let neighbors = self.map.neighbor_indices(index);
         if let Some(religion) = mover.religion {
@@ -675,7 +660,7 @@ impl Game {
                     let slot = city_slots.get(n);
                     if pos_map::CityIndex::names_a_city(slot) {
                         let cid = *slot.unwrap();
-                        if owner_of(cid).is_some_and(|owner| {
+                        if self.cities.owner_of(cid).is_some_and(|owner| {
                             owner != mover.owner && self.zoc_mover_is_at_war(mover, owner)
                         }) {
                             return true;
@@ -753,7 +738,7 @@ impl Game {
                     let slot = city_slots.get(n);
                     if pos_map::CityIndex::names_a_city(slot) {
                         let cid = *slot.unwrap();
-                        if owner_of(cid).is_some_and(|owner| {
+                        if self.cities.owner_of(cid).is_some_and(|owner| {
                             owner != mover.owner && self.zoc_mover_is_at_war(mover, owner)
                         }) {
                             return true;
