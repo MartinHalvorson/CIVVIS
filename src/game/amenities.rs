@@ -10,8 +10,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
-use std::cell::Cell;
-use std::sync::OnceLock;
+use std::cell::{Cell, RefCell};
+use std::sync::{Arc, OnceLock, Weak};
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -64,6 +64,8 @@ pub(crate) struct AmenityRuleTables {
     palace_amenity: f64,
     district_specialty: Vec<bool>,
     district_family: Vec<Option<Name>>,
+    /// `(base_amenity, geothermal_amenity)` indexed by district `Name::id()`.
+    district_amenity: Vec<(f64, f64)>,
     wonder_local_amenity: Vec<f64>,
     wonder_has_special_amenity: Vec<bool>,
     unit_is_military: Vec<bool>,
@@ -284,9 +286,20 @@ impl AmenityRuleTables {
         }
         let mut district_specialty = vec![false; max_dist + 1];
         let mut district_family = vec![None; max_dist + 1];
+        let mut district_amenity = vec![(0.0, 0.0); max_dist + 1];
         for (&name, spec) in &rules.districts {
-            district_specialty[name.id() as usize] = spec.specialty;
-            district_family[name.id() as usize] = Some(spec.replaces.unwrap_or(name));
+            let idx = name.id() as usize;
+            district_specialty[idx] = spec.specialty;
+            district_family[idx] = Some(spec.replaces.unwrap_or(name));
+            let geo_am = if spec.effects.is_empty() {
+                0.0
+            } else {
+                spec.effects
+                    .get("geothermal_amenity")
+                    .copied()
+                    .unwrap_or(0.0)
+            };
+            district_amenity[idx] = (spec.amenity, geo_am);
         }
         let mut max_wonder = 0usize;
         for &name in rules.wonders.keys() {
@@ -414,6 +427,7 @@ impl AmenityRuleTables {
             palace_amenity,
             district_specialty,
             district_family,
+            district_amenity,
             wonder_local_amenity,
             wonder_has_special_amenity,
             unit_is_military,
@@ -455,6 +469,7 @@ struct AmenityNames {
     dam: Name,
     canal_dam_amenity: Name,
     commercial_hub: Name,
+    holy_site: Name,
     stadium: Name,
     stadium_amenity: Name,
     powered_amenity: Name,
@@ -500,6 +515,7 @@ impl AmenityNames {
             dam: Name::new("dam"),
             canal_dam_amenity: Name::new("canal_dam_amenity"),
             commercial_hub: Name::new("commercial_hub"),
+            holy_site: Name::new("holy_site"),
             stadium: Name::new("stadium"),
             stadium_amenity: Name::new("stadium_amenity"),
             powered_amenity: Name::new("powered_amenity"),
@@ -534,6 +550,40 @@ impl AmenityNames {
             plantation: Name::new("plantation"),
         })
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LuxuryAllocBoardKey {
+    rules_ptr: usize,
+    pid: usize,
+    tiles_state_id: u64,
+    cities_gen: u64,
+    cities_loc_stamp: u64,
+    cities_len: usize,
+    players_epoch: u64,
+    turn: u32,
+    war_deals_pol_sig: u64,
+    owner_cities_sig: u64,
+    garrison_sig: u64,
+}
+
+struct LuxuryAllocBoardSlot {
+    key: LuxuryAllocBoardKey,
+    rules_weak: Weak<crate::rules::Rules>,
+    alloc: BTreeMap<u32, i64>,
+    local_amenities: Vec<(u32, i64)>,
+    no_national_parks: bool,
+}
+
+thread_local! {
+    static LUXURY_ALLOC_BOARD_CACHE: RefCell<[Option<LuxuryAllocBoardSlot>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
+}
+
+#[inline]
+fn amenity_cache_audit_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_AMENITY_CACHE_AUDIT").is_some())
 }
 
 struct EmpireLocalAmenityCtx {
@@ -1479,7 +1529,16 @@ impl Game {
                         .copied()
                         .unwrap_or_else(|| self.rules.districts[district].specialty),
                 );
-                supply += self.district_amenity_for_family(*district, family, *position);
+                let (base_am, geo_am) = tables
+                    .district_amenity
+                    .get(did)
+                    .copied()
+                    .unwrap_or((0.0, 0.0));
+                if family != names.holy_site && geo_am <= 0.0 {
+                    supply += base_am;
+                } else {
+                    supply += self.district_amenity_for_family(*district, family, *position);
+                }
                 if has_governor_roster && (family == names.canal || family == names.dam) {
                     supply += self.governor_effect(pid, city.id, names.canal_dam_amenity);
                 }
@@ -1940,6 +1999,135 @@ impl Game {
         amenities
     }
 
+    fn luxury_alloc_board_key(
+        &self,
+        pid: usize,
+        cities: &[&City],
+        tables: &AmenityRuleTables,
+    ) -> LuxuryAllocBoardKey {
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let player = &self.players[pid];
+        let mut wdp = (self.wars.len() as u64)
+            .wrapping_mul(MUL)
+            .wrapping_add(self.at_war.len() as u64);
+        for &(a, b) in &self.at_war {
+            wdp = (wdp ^ (((a as u64) << 32) | (b as u64))).wrapping_mul(MUL);
+        }
+        wdp = (wdp ^ (self.active_trade_deals.len() as u64)).wrapping_mul(MUL);
+        for deal in &self.active_trade_deals {
+            if deal.ends > self.turn {
+                let mut d =
+                    (u64::from(deal.ends) << 32) ^ ((deal.from as u64) << 16) ^ (deal.to as u64);
+                for (res, &amt) in &deal.offer.resources {
+                    let mut rh = 0xcbf2_9ce4_8422_2325u64;
+                    for &b in res.as_bytes() {
+                        rh = (rh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                    }
+                    d = (d ^ rh ^ (amt as u64)).wrapping_mul(MUL);
+                }
+                for (res, &amt) in &deal.request.resources {
+                    let mut rh = 0xcbf2_9ce4_8422_2325u64;
+                    for &b in res.as_bytes() {
+                        rh = (rh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                    }
+                    d = (d ^ rh ^ ((amt as u64).rotate_left(17))).wrapping_mul(MUL);
+                }
+                wdp = (wdp ^ d).wrapping_mul(MUL);
+            }
+        }
+        wdp = (wdp ^ u64::from(player.anarchy_turns)).wrapping_mul(MUL);
+        wdp = (wdp ^ (self.war_weariness_amenity_loss(pid) as u64)).wrapping_mul(MUL);
+        wdp = (wdp ^ (player.policies.len() as u64)).wrapping_mul(MUL);
+        let mut has_garrison_policy = false;
+        for &p in &player.policies {
+            let pid_u = p.id() as usize;
+            wdp = (wdp ^ (pid_u as u64)).wrapping_mul(MUL);
+            if player.anarchy_turns == 0
+                && tables
+                    .policy_amenities
+                    .get(pid_u)
+                    .is_some_and(|row| row[4] != 0.0)
+            {
+                has_garrison_policy = true;
+            }
+        }
+        wdp ^= wdp >> 29;
+
+        let mut oc = cities.len() as u64;
+        for &c in cities {
+            oc = (oc
+                ^ ((u64::from(c.id) << 32)
+                    | (u64::from(c.pop as u32) << 16)
+                    | (c.owned_tiles.len() as u64)))
+                .wrapping_mul(MUL);
+            oc = (oc
+                ^ (((c.pos.0 as i64 as u64) << 32)
+                    | (c.pos.1 as u32 as u64)
+                    | (u64::from(c.encampment_pillaged) << 63)))
+                .wrapping_mul(MUL);
+            oc = (oc ^ (c.districts.len() as u64)).wrapping_mul(MUL);
+            for (d, p) in c.districts.iter() {
+                oc = (oc ^ (u64::from(d.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
+                    .wrapping_mul(MUL);
+            }
+            oc = (oc ^ (c.buildings.len() as u64)).wrapping_mul(MUL);
+            for &b in &c.buildings {
+                oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+            }
+            oc = (oc ^ (c.pillaged_buildings.len() as u64)).wrapping_mul(MUL);
+            for &b in &c.pillaged_buildings {
+                oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+            }
+            oc = (oc ^ (c.wonders.len() as u64)).wrapping_mul(MUL);
+            for (&w, p) in &c.wonders {
+                oc = (oc ^ (u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
+                    .wrapping_mul(MUL);
+            }
+            oc = (oc ^ (c.pressure.len() as u64)).wrapping_mul(MUL);
+            for (rel, val) in &c.pressure {
+                let mut rh = 0u64;
+                for &byte in rel.as_bytes() {
+                    rh = (rh ^ u64::from(byte)).wrapping_mul(MUL);
+                }
+                oc = (oc ^ rh ^ val.to_bits()).wrapping_mul(MUL);
+            }
+        }
+        oc ^= oc >> 29;
+
+        let garrison_sig = if has_garrison_policy {
+            let unit_is_military = &tables.unit_is_military;
+            let mut gsig = 1u64;
+            for &c in cities {
+                let garrison = self.unit_ids_at(c.pos).iter().any(|id| {
+                    let o = &self.units[id];
+                    o.owner == pid
+                        && unit_is_military
+                            .get(o.kind.id() as usize)
+                            .copied()
+                            .unwrap_or_else(|| self.rules.units[o.kind].class == "military")
+                });
+                gsig = (gsig ^ ((u64::from(c.id) << 1) | u64::from(garrison))).wrapping_mul(MUL);
+            }
+            gsig
+        } else {
+            0
+        };
+
+        LuxuryAllocBoardKey {
+            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            pid,
+            tiles_state_id: self.map.tiles.state_id(),
+            cities_gen: self.cities.generation(),
+            cities_loc_stamp: self.cities.location_stamp(),
+            cities_len: self.cities.len(),
+            players_epoch: self.players.epoch_beyond_sight(),
+            turn: self.turn,
+            war_deals_pol_sig: wdp,
+            owner_cities_sig: oc,
+            garrison_sig,
+        }
+    }
+
     pub(in crate::game) fn luxury_amenity_allocations_uncached(
         &self,
         pid: usize,
@@ -1966,6 +2154,85 @@ impl Game {
             let count = self.with_empire_luxury_names(pid, |set| set.len() as i64);
             return cities.iter().map(|city| (city.id, count)).collect();
         }
+        let can_board_cache = !has_congress
+            && !self.query_memo.policy_reads_on.get()
+            && self.players[pid].attached_modifiers.is_empty()
+            && self.observed_city_palaces.is_empty()
+            && self.map.tiles.state_id() != 0;
+        let board_key = can_board_cache.then(|| {
+            let tables = self
+                .rules
+                .amenity_rule_tables
+                .get_or_init(|| AmenityRuleTables::build(&self.rules));
+            self.luxury_alloc_board_key(pid, &cities, tables)
+        });
+        if let Some(key) = board_key {
+            let cached = LUXURY_ALLOC_BOARD_CACHE.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                let pos = slots.iter().position(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|s| s.key == key && s.rules_weak.strong_count() > 0)
+                })?;
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                let s = slots[0].as_ref().unwrap();
+                Some((
+                    s.alloc.clone(),
+                    s.local_amenities.clone(),
+                    s.no_national_parks,
+                ))
+            });
+            if let Some((alloc, local_amenities, no_national_parks)) = cached {
+                if amenity_cache_audit_enabled() {
+                    let (fresh, _, _) =
+                        self.luxury_amenity_allocations_compute(pid, &cities, has_congress);
+                    assert_eq!(
+                        alloc, fresh,
+                        "CIVVIS_AMENITY_CACHE_AUDIT: stale luxury allocation for seat {pid} on turn {}",
+                        self.turn
+                    );
+                }
+                if no_national_parks {
+                    if let Some(memo) = self.query_memo.national_parks.borrow_mut().as_mut() {
+                        memo.entry(pid).or_default();
+                    }
+                }
+                if !local_amenities.is_empty() {
+                    if let Some(memo) = self.query_memo.amenities.borrow_mut().as_mut() {
+                        for &(cid, val) in &local_amenities {
+                            memo.insert(cid, val);
+                        }
+                    }
+                    self.keep_local_amenities_batch(pid, &local_amenities);
+                }
+                return alloc;
+            }
+        }
+        let (alloc, local_amenities, no_national_parks) =
+            self.luxury_amenity_allocations_compute(pid, &cities, has_congress);
+        if let Some(key) = board_key {
+            LUXURY_ALLOC_BOARD_CACHE.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                slots.rotate_right(1);
+                slots[0] = Some(LuxuryAllocBoardSlot {
+                    key,
+                    rules_weak: Arc::downgrade(&self.rules),
+                    alloc: alloc.clone(),
+                    local_amenities,
+                    no_national_parks,
+                });
+            });
+        }
+        alloc
+    }
+
+    fn luxury_amenity_allocations_compute(
+        &self,
+        pid: usize,
+        cities: &[&City],
+        has_congress: bool,
+    ) -> (BTreeMap<u32, i64>, Vec<(u32, i64)>, bool) {
         let names = AmenityNames::get();
         let mut reaches_stack = [0usize; 32];
         let mut reaches_len = 0usize;
@@ -2014,12 +2281,16 @@ impl Game {
         // need cannot affect the answer. Avoid valuing the whole empire just
         // to discover that every city receives the same supply.
         if reaches.iter().all(|reach| *reach >= cities.len()) {
-            return cities
-                .iter()
-                .map(|city| (city.id, reaches.len() as i64))
-                .collect();
+            return (
+                cities
+                    .iter()
+                    .map(|city| (city.id, reaches.len() as i64))
+                    .collect(),
+                Vec::new(),
+                false,
+            );
         }
-        let ctx = self.build_empire_local_amenity_ctx(pid, &cities);
+        let ctx = self.build_empire_local_amenity_ctx(pid, cities);
         let cached_parks = self
             .query_memo
             .national_parks
@@ -2029,8 +2300,11 @@ impl Game {
         let mut saw_national_park = false;
         let mut city_surpluses: Vec<(u32, i64)> = Vec::with_capacity(cities.len());
         let mut computed_local: Vec<(u32, i64)> = Vec::with_capacity(cities.len());
+        let mut all_local_for_cache: Vec<(u32, i64)> = Vec::with_capacity(cities.len());
+        let mut no_national_parks = false;
         if let Some(parks) = cached_parks.as_deref() {
-            for &city in &cities {
+            no_national_parks = parks.is_empty();
+            for &city in cities {
                 let local = crate::game::remembered(&self.query_memo.amenities, city.id, || {
                     self.city_local_amenities_inner(
                         city,
@@ -2039,6 +2313,7 @@ impl Game {
                         &mut saw_national_park,
                     )
                 });
+                all_local_for_cache.push((city.id, local));
                 city_surpluses.push((city.id, local - Self::city_amenities_required(city)));
             }
         } else {
@@ -2054,7 +2329,7 @@ impl Game {
                 .borrow()
                 .as_ref()
                 .is_some_and(|m| !m.is_empty());
-            for &city in &cities {
+            for &city in cities {
                 let pre = if has_amenities_memo {
                     self.query_memo
                         .amenities
@@ -2077,13 +2352,15 @@ impl Game {
                     computed_local.push((city.id, val));
                     val
                 };
+                all_local_for_cache.push((city.id, local));
                 city_surpluses.push((city.id, local - Self::city_amenities_required(city)));
             }
             if saw_national_park || any_pre_cached {
                 let parks = self.established_national_parks(pid);
                 if !parks.is_empty() {
                     city_surpluses.clear();
-                    for &city in &cities {
+                    all_local_for_cache.clear();
+                    for &city in cities {
                         let local =
                             crate::game::remembered(&self.query_memo.amenities, city.id, || {
                                 self.city_local_amenities_inner(
@@ -2093,9 +2370,11 @@ impl Game {
                                     &mut saw_national_park,
                                 )
                             });
+                        all_local_for_cache.push((city.id, local));
                         city_surpluses.push((city.id, local - Self::city_amenities_required(city)));
                     }
                 } else {
+                    no_national_parks = true;
                     if let Some(memo) = self.query_memo.amenities.borrow_mut().as_mut() {
                         for &(cid, val) in &computed_local {
                             memo.insert(cid, val);
@@ -2104,6 +2383,7 @@ impl Game {
                     self.keep_local_amenities_batch(pid, &computed_local);
                 }
             } else {
+                no_national_parks = true;
                 if let Some(memo) = self.query_memo.national_parks.borrow_mut().as_mut() {
                     memo.insert(pid, Vec::new());
                 }
@@ -2115,7 +2395,11 @@ impl Game {
                 self.keep_local_amenities_batch(pid, &computed_local);
             }
         }
-        split_luxuries(city_surpluses.into_iter(), reaches)
+        (
+            split_luxuries(city_surpluses.into_iter(), reaches),
+            all_local_for_cache,
+            no_national_parks,
+        )
     }
 
     /// Amenities supplied to this city before subtracting its population need

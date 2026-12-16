@@ -429,6 +429,15 @@ times; in 39 of them a failing test was in a file the pull request itself
 had changed, a test nobody had run. `--changed` would have built it, and a
 median of 68 tests with it. `--only` is for the files you name.
 
+It is the one to run before a push of the site's files too. The library
+takes `web/assets/app*.js`, `web/index.html` and a dozen files of `beta/` in
+whole (`include_str!`) and has tests that hold their text to things, so a
+change to the site's script can fail a Rust test with no Rust in it: three
+pull requests did on 12-15, each learning it from the gate ten minutes after
+the push. `--changed` builds every file of the library that reads a file
+your branch changed outside `src/`, with the tests beside it (for the site's
+script, the 385 beside `src/server.rs`: about three minutes from nothing).
+
 `cargo test` builds all eleven thousand unit tests into one binary before it
 runs the one you asked for, and a test harness is compiled like a program:
 what its tests do not reach is not built. `--only` switches every other test
@@ -697,6 +706,21 @@ says which it found:
 not held against this change: published-build: failed here and on the main this was tested with, …
 the gate does not pass: published-build: failure, and it did not fail on the main this was tested with: …
 ```
+
+The way out is as wide as what `main` fails and no wider. The job is some
+thirty test scripts and the steps around them: a step that failed here and
+not on that `main`, or a test script that failed here and not there, is the
+pull request's, and is held against it.
+
+```text
+the gate does not pass: published-build: it failed on the main this was tested with too, but not only as it failed there: idle_frames_test.py failed here and did not fail there. …
+```
+
+(`beta/run_tests.py` leaves the names of the scripts that failed on the job
+as an annotation, and the step reads them back from both runs.) Until
+2026-12-15 one failure on `main` excused the whole job: `main` failed one
+script for 36 minutes that day, a README edited by hand, and a pull request
+that broke a different script merged in them, which left `main` red again.
 
 So a red site on `main` stops nobody, and a pull request that breaks a page
 or a page's test does not merge. It was advisory until 2026-12-14, and in

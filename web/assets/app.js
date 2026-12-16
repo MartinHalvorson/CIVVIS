@@ -5370,6 +5370,10 @@ function framedHexBounds(margin = 2) {
 }
 function elev() { return 0; }
 function corner(x, y, s, i) {
+  if (i >= 0 && i < 6) {
+    if (hexUnitRot !== cam.rot || hexUnitYS !== YS) syncHexUnit();
+    return [x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]];
+  }
   const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
   return [x + s * Math.cos(a), y + s * Math.sin(a) * YS];
 }
@@ -8561,7 +8565,7 @@ const SERVER_EVENT_VALUES = {
   Nuclear: 6, General: 4, War: 3, Cities: 3, Faith: 3, People: 2, Diplomacy: 2,
   Science: 1, Culture: 1,
 };
-let seenServerEvents = new Set();
+let seenServerEvents = new Set(), seenServerEventsPrev = new Set();
 function civilizationEventText(text, next) {
   const viewer = eventViewPlayer(next);
   const civilization = viewer === null || viewer === undefined
@@ -8590,12 +8594,12 @@ function chronicleServer(next, foundingsFromDiff = false) {
   const events = Array.isArray(next.events) ? next.events : [];
   const viewKey = eventViewKey(next);
   for (const event of events) {
+    const rawKey = `${viewKey}|${event.turn}|${event.category}|${event.text}`;
+    if (seenServerEvents.has(rawKey) || seenServerEventsPrev.has(rawKey)) continue;
+    seenServerEvents.add(rawKey);
     const text = civilizationEventText(event.text, next);
     if (foundingsFromDiff && event.category === "Cities" && SERVER_FOUNDING.test(text))
       continue;
-    const key = `${viewKey}|${event.turn}|${event.category}|${text}`;
-    if (seenServerEvents.has(key)) continue;
-    seenServerEvents.add(key);
     if (!includeServerEventInGameLog(event, text)) continue;
     // The engine marks the handful of events that must not scroll past, which
     // category alone cannot say: a detonation and a unit upgrade were both War.
@@ -8609,7 +8613,10 @@ function chronicleServer(next, foundingsFromDiff = false) {
       event.category === "Nuclear" ? "nuclear" : "",
       event.category, [event.player ?? eventViewPlayer(next)]);
   }
-  if (seenServerEvents.size > 1200) seenServerEvents = new Set();
+  if (seenServerEvents.size > 1200) {
+    seenServerEventsPrev = seenServerEvents;
+    seenServerEvents = new Set();
+  }
 }
 
 // [icon, text, value, category, subjects] — value ranks what survives when the
@@ -8701,7 +8708,7 @@ function chronicle(prev, next) {
   if (!prev || prev.seed !== next.seed) {
     eventLogs = new Map();
     lastLeaderByView = new Map();
-    seenServerEvents = new Set();
+    seenServerEvents = new Set(); seenServerEventsPrev = new Set();
     // A world begins on turn 1, whatever turn the viewer arrived on. Stamping
     // this with the turn of the first frame dated the founding of the world to
     // the moment the browser connected, which put it below entries from turns
@@ -9287,14 +9294,15 @@ function drawCaptureChoice() {
 // ---------------------------------------------------------------- renderer
 const HEX_UNIT_X = new Float64Array(6), HEX_UNIT_Y = new Float64Array(6);
 let hexUnitRot = NaN, hexUnitYS = NaN;
-function appendHexPath(x, y, s) {
-  if (hexUnitRot !== cam.rot || hexUnitYS !== YS) {
-    hexUnitRot = cam.rot; hexUnitYS = YS;
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
-      HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
-    }
+function syncHexUnit() {
+  hexUnitRot = cam.rot; hexUnitYS = YS;
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 180 * (60 * i - 30) + cam.rot;
+    HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
   }
+}
+function appendHexPath(x, y, s) {
+  if (hexUnitRot !== cam.rot || hexUnitYS !== YS) syncHexUnit();
   cx.moveTo(x + s * HEX_UNIT_X[0], y + s * HEX_UNIT_Y[0]);
   for (let i = 1; i < 6; i++) cx.lineTo(x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]);
   cx.closePath();
@@ -9348,6 +9356,9 @@ function hiddenMapViewport(halfWidth, top, bottom) {
   // A veiled sheet is covered out to the frame on every side, not out to a
   // fixed margin: a margin has an end and the end can be zoomed out to.
   const veiled = !open && mapEdgeVeiled();
+  if (!open && !veiled && state.map.width > 0 && state.map.height > 0 &&
+      TMAP.size >= state.map.width * state.map.height)
+    return {open:false, solid:false, cells:[], monsterCells:[], test:hiddenMapCellAt};
   const span = open || veiled ? framedHexBounds(12)
     : {left:0, right:state.map.width - 1, top:0, bottom:state.map.height - 1};
   const test = veiled ? (q, r) => !veilDrawsGroundAt(q, r)
@@ -17471,20 +17482,7 @@ function planetCellGeometry(tile, camera, scale, centerX, centerY, behind = -Inf
   if (camera.chart && center.z < planetChartAntipodeFloor()) return null;
   // The far side of the world is half of every frame; it never needed corners.
   if (center.z <= behind) return null;
-  const points = cell.ids.map(id => planetProject(
-    [PLANET.corners[3 * id], PLANET.corners[3 * id + 1], PLANET.corners[3 * id + 2]],
-    camera, scale, centerX, centerY));
-  // A tile straddling the limb has corners behind the horizon. Pushing those
-  // out to the limb itself keeps the silhouette a clean circle instead of
-  // letting the last ring of tiles fold back over the globe. A chart has no
-  // limb to fold over: every corner is somewhere on the sheet already.
-  if (!camera.chart) for (const point of points) {
-    if (point.z >= 0) continue;
-    const dx = point.x - centerX, dy = point.y - centerY;
-    const length = Math.hypot(dx, dy) || 1;
-    point.x = centerX + dx * radius / length;
-    point.y = centerY + dy * radius / length;
-  }
+  const points = planetCellCornerPoints(cell, camera, scale, centerX, centerY, radius);
   return {cell, points, center};
 }
 // How far round the world a chart of this scale still reaches, given as the
@@ -25883,12 +25881,13 @@ function drawScene() {
   drawHiddenMapParchment(hiddenMap);
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
-  const onscreen = [];
-  for (const t of mobiusSheetTiles(state.map.tiles)) {
-    const [x, y] = hexXY(t.pos[0], t.pos[1]);
-    if (x < -halfW || x > halfW || y < topY || y > botY) continue;
-    onscreen.push([y, x, t]);
-  }
+  const onscreen = typeof collectFlatOnscreenTiles === "function"
+    ? collectFlatOnscreenTiles(halfW, topY, botY, () => mobiusSheetTiles(state.map.tiles))
+    : mobiusSheetTiles(state.map.tiles).reduce((acc, t) => {
+        const [x, y] = hexXY(t.pos[0], t.pos[1]);
+        if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
+        return acc;
+      }, []);
   onscreen.sort((a, b) => a[0] - b[0]);
   const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
@@ -25908,11 +25907,11 @@ function drawScene() {
         hl[key(a.target)] = 2;
   }
   // --- strategic terrain, painted back-to-front
-  for (const [y0, x, t] of onscreen) {
+  if (typeof drawFlatTerrainBatch === "function") drawFlatTerrainBatch(onscreen);
+  else for (const [y0, x, t] of onscreen) {
     const base = tileGroundColor(t);
     hexPath(x, y0 - elev(t), S + 0.6);
-    cx.fillStyle = base;
-    cx.fill();
+    cx.fillStyle = base; cx.fill();
   }
   // Volcanic Soil is part of the ground: it sits over the terrain color but
   // under outlines, borders, roads, landforms, features, improvements,
@@ -25976,9 +25975,8 @@ function drawScene() {
   // nbrTile builds a string key, so asking it again per corner would be the
   // most expensive thing in this layer by a wide margin.
   const ourSide = [false, false, false, false, false, false];
-  for (const t of tiles) {
+  for (const [yy, x, t] of onscreen) {
     if (t.owner === null || t.owner === undefined) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     const y = yy - elev(t);
     for (let i = 0; i < 6; i++) {
       const n = nbrTile(t.pos, DIRS[i]);
@@ -26054,9 +26052,8 @@ function drawScene() {
   // falls into water even if an old state snapshot carried a stale edge bit.
   const cliffDone = new Set();
   const cliffEscarpments = [];
-  for (const t of tiles) {
+  for (const [yy, x, t] of onscreen) {
     if (!t.cliff_edges || !t.cliff_edges.some(Boolean)) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     const y = yy - elev(t);
     for (let i = 0; i < 6; i++) {
       if (!t.cliff_edges[i]) continue;
@@ -26081,9 +26078,8 @@ function drawScene() {
   const riverDrawn = new Set();
   const riverSegments = [];
   cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const t of tiles) {
+  for (const [yy, x, t] of onscreen) {
     if (!t.river_edges || !t.river_edges.some(Boolean)) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     for (let i = 0; i < 6; i++) {
       if (!t.river_edges[i]) continue;
       const n = nbrTile(t.pos, DIRS[i]);
@@ -26135,8 +26131,7 @@ function drawScene() {
   const drawnUnits = mapLens === "empire" ? [] : state.units;
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
-  for (const t of tiles) {
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
+  for (const [yy, x, t] of onscreen) {
     const y = yy - elev(t);
     const k = key(t.pos);
     if (isNaturalWonder(t.feature)) {
@@ -26265,15 +26260,10 @@ function drawScene() {
     else { cx.strokeStyle = "#ff5050c4"; cx.lineWidth = 3; cx.stroke(); }
   }
   // --- fog: parchment wash over explored tiles not seen this player turn
-  for (const t of tiles) {
+  if (typeof drawFlatFogBatch === "function") drawFlatFogBatch(onscreen, visSet);
+  else if (visSet !== TMAP) for (const [yy, x, t] of onscreen) {
     if (visSet.has(key(t.pos))) continue;
-    const [x, yy] = hexXY(t.pos[0], t.pos[1]);
     const y = yy - elev(t);
-    // A fogged tile that still touches this turn's seen region gets a lighter
-    // wash, so knowledge
-    // falls off over two steps rather than one hard hex cut. The penumbra is
-    // put on the fogged side only — bleeding haze onto a visible tile would
-    // make it ambiguous which tiles the player can actually see.
     let edge = false;
     for (let i = 0; i < 6 && !edge; i++) {
       const n = nbrTile(t.pos, DIRS[i]);
@@ -33546,10 +33536,11 @@ function drawReasoning() {
     if (more.hidden !== !hasMore) more.hidden = !hasMore;
     if (more.textContent !== "Show earlier factors") more.textContent = "Show earlier factors";
   }
-  const signature = `${reasoningLog.cursor}|${player}|${reasonFilters.level}|${reasonFilters.topic}|` +
-    `${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}`;
-  if (el.dataset.signature === signature) return;
-  el.dataset.signature = signature;
+  const last = thoughts.length ? thoughts[thoughts.length - 1] : null;
+  const signature = `${newest ? newest.id : 0}|${last ? last.id : 0}|${player}|${civ ? civ.civ : (state?.spectate ? 1 : 0)}|` +
+    `${reasonFilters.level}|${reasonFilters.topic}|${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}|${reasoningLog.truncatedTurns}`;
+  if (el._sig === signature) return;
+  el._sig = signature;
   if (!thoughts.length) {
     el.innerHTML = `<div class="empty-state">${civ
       ? `No decision factors recorded for ${reasonEscape(civ.civ)} yet.`
@@ -33592,13 +33583,13 @@ function applyLogFilter(filters, storageKey, field, value, listId, redraw) {
   try { localStorage.setItem(storageKey, JSON.stringify(filters)); }
   catch (e) { /* a browser refusing storage still gets a working filter */ }
   const el = document.getElementById(listId);
-  if (el) delete el.dataset.signature;
+  if (el) { delete el.dataset.signature; el._sig = null; }
   if (state) redraw();
 }
 function resetReasoningWindow() {
   reasonRenderLimit = REASON_RENDER_PAGE;
   const el = document.getElementById("reasoning");
-  if (el) delete el.dataset.signature;
+  if (el) { delete el.dataset.signature; el._sig = null; }
 }
 function setReasonFilter(field, value) {
   resetReasoningWindow();
@@ -33607,7 +33598,7 @@ function setReasonFilter(field, value) {
 function showMoreReasoning() {
   reasonRenderLimit = Math.min(REASON_KEEP, reasonRenderLimit + REASON_RENDER_PAGE);
   const el = document.getElementById("reasoning");
-  if (el) delete el.dataset.signature;
+  if (el) { delete el.dataset.signature; el._sig = null; }
   if (state) drawReasoning();
 }
 function setEventFilter(field, value) {
@@ -33659,8 +33650,8 @@ function drawEvents() {
   if (scope.title !== nextTitle) scope.title = nextTitle;
   if (inClosedSidebarSection(el)) return;
   const signature = `${eventViewKey(state)}|${eventFilters.player}|${eventFilters.kind}|` +
-    events.map(e => `${e.turn}:${e.icon}:${e.text}`).join("|");
-  if (el.dataset.signature === signature) return;
+    (events.length ? events.map(e => e.id).join(",") : `0:${held.length ? 1 : 0}`);
+  if (el._sig === signature) return;
   const keepViewport = el.scrollTop > 1;
   let oldScrollHeight = 0, anchors = [];
   if (keepViewport) {
@@ -33670,7 +33661,7 @@ function drawEvents() {
       .filter(item => item.getBoundingClientRect().bottom > elTop)
       .map(item => ({id: item.dataset.eventId, offset: item.getBoundingClientRect().top - elTop}));
   }
-  el.dataset.signature = signature;
+  el._sig = signature;
   if (!events.length) {
     el.innerHTML = `<div class="empty-state">${held.length
       ? "Nothing in this log matches that filter."
@@ -34380,9 +34371,9 @@ function drawWorldPolitics() {
   const civs = state.players
     .filter(p => !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p))
     .sort((a, b) => a.civ.localeCompare(b.civ) || a.id - b.id);
-  const signature = `${state.seed}|${state.turn}|${civs.map(p => p.id)}|${JSON.stringify(politics)}`;
-  if (list.dataset.signature === signature) return;
-  list.dataset.signature = signature;
+  const signature = `${state.seed}|${civs.map(p => p.id)}|${JSON.stringify(politics)}`;
+  if (list._sig === signature) return;
+  list._sig = signature;
   // Patched rather than replaced, so a turn arriving mid-scroll keeps the
   // reader's place in a table wider than the deck.
   const met = civs.length >= 2;
@@ -34391,9 +34382,11 @@ function drawWorldPolitics() {
     : `<div class="politics-none">No other civilizations met yet.</div>`);
   markPoliticsColumn(politicsColumn);
   const key = document.getElementById("politicskey");
-  key.hidden = !met;
-  key.innerHTML = met ? worldPoliticsKey(bonds) : "";
-  document.getElementById("politicscaveat").hidden = !politics.partial;
+  if (key.hidden !== !met) key.hidden = !met;
+  const nextKey = met ? worldPoliticsKey(bonds) : "";
+  if (key._html !== nextKey) { key._html = nextKey; key.innerHTML = nextKey; }
+  const caveat = document.getElementById("politicscaveat");
+  if (caveat.hidden !== !politics.partial) caveat.hidden = !politics.partial;
 }
 
 function drawWarLog() {
@@ -34416,13 +34409,13 @@ function drawWarLog() {
   // Conflict numbering restarts with the world, so a watch cannot outlive the
   // game it was placed in — it would hold a stranger's card.
   if (watchedWar && watchedWar.seed !== state.seed) watchedWar = null;
-  const signature = JSON.stringify(wars) + `|${state.turn}|${watchedWar ? watchedWar.key : ""}`;
-  if (el.dataset.signature === signature) return;
+  const signature = JSON.stringify(wars) + `|${ongoing.length ? state.turn : ""}|${watchedWar ? watchedWar.key : ""}`;
+  if (el._sig === signature) return;
   // Read where the held card is sitting right now — including wherever the
   // viewer has scrolled it to since the last repaint — before the list is
   // rebuilt underneath it.
   measureWatchedWar(el);
-  el.dataset.signature = signature;
+  el._sig = signature;
   if (!wars.length) {
     el.innerHTML = `<div class="empty-state">${rawWars.length
       ? "No conflict matches that filter."
