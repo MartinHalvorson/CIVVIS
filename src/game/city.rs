@@ -101,12 +101,12 @@ fn city_yields_set_index(key: &CityYieldsBoardKey) -> usize {
     ((key.cid as usize).wrapping_mul(0x9E37_79B9)
         ^ (key.city_sig as usize)
         ^ (key.owner_sig as usize))
-        & 255
+        & 511
 }
 
 thread_local! {
-    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<[CityYieldsBoardSet; 256]> =
-        const { std::cell::RefCell::new([CityYieldsBoardSet::EMPTY; 256]) };
+    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<[CityYieldsBoardSet; 512]> =
+        const { std::cell::RefCell::new([CityYieldsBoardSet::EMPTY; 512]) };
 }
 
 #[inline]
@@ -5414,7 +5414,21 @@ impl Game {
             &mut city_sig,
             city.great_person_foreign_route_gold.to_bits(),
         );
-        mix(&mut city_sig, city.atheist_pressure.to_bits());
+        if !city.pressure.is_empty() {
+            if let Some(rel) = self.city_religion(city) {
+                mix_str(&mut city_sig, rel);
+            }
+            if !player.alliances.is_empty() {
+                if let Some(partner) = self.alliance_partner(owner, "religious", 3) {
+                    if let Some(religion) = self.players[partner].religion.as_deref() {
+                        mix(
+                            &mut city_sig,
+                            self.religious_followers_in_city(city, religion).to_bits() ^ 0x51A1,
+                        );
+                    }
+                }
+            }
+        }
         if let Some(head) = city.queue.first() {
             match head {
                 Item::Unit { unit } => {
@@ -5661,7 +5675,7 @@ impl Game {
         }
         owner_sig ^= owner_sig >> 29;
 
-        let cities_gen = self.cities.generation();
+        let cities_gen = self.cities.owner_generation(owner);
         let garrison_units_epoch = if has_garrison_policy {
             self.units.sight_epoch().wrapping_add(1).max(1)
         } else {
@@ -5725,10 +5739,10 @@ impl Game {
                                 u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64),
                             );
                         }
-                        mix(&mut sig, c.pressure.len() as u64);
-                        for (rel, val) in &c.pressure {
-                            mix_str(&mut sig, rel.as_str());
-                            mix(&mut sig, val.to_bits());
+                        if !c.pressure.is_empty() {
+                            if let Some(rel) = self.city_religion(c) {
+                                mix_str(&mut sig, rel);
+                            }
                         }
                         if has_garrison_policy {
                             let has_mil = self.unit_ids_at(c.pos).iter().any(|&uid| {
@@ -5770,15 +5784,13 @@ impl Game {
                 c_pe == players_epoch
                     && c_cl == cities_loc_stamp
                     && c_turn == self.turn
-                    && c_wl == self.wars.len()
+                    && c_wl == 0
                     && c_csig == congress_sig
             },
         ) {
             Some((_, _, _, _, _, c_wsig)) => c_wsig,
             None => {
-                let mut ws = (self.cities.len() as u64)
-                    ^ ((self.players.len() as u64) << 24)
-                    ^ ((self.wars.len() as u64) << 40);
+                let mut ws = (self.cities.len() as u64) ^ ((self.players.len() as u64) << 24);
                 mix(&mut ws, cities_loc_stamp);
                 mix(&mut ws, congress_sig);
                 for m in &self.players {
@@ -5809,7 +5821,7 @@ impl Game {
                     players_epoch,
                     cities_loc_stamp,
                     self.turn,
-                    self.wars.len(),
+                    0,
                     congress_sig,
                     ws,
                 )));
@@ -5891,11 +5903,6 @@ impl Game {
                             ((dc.pos.0 as i64 as u64) << 32) | (dc.pos.1 as u32 as u64),
                         );
                         mix(&mut world_sig, dc.great_person_foreign_route_gold.to_bits());
-                        mix(&mut world_sig, dc.atheist_pressure.to_bits());
-                        for (rel, val) in &dc.pressure {
-                            mix_str(&mut world_sig, rel.as_str());
-                            mix(&mut world_sig, val.to_bits());
-                        }
                         for (d, p) in dc.districts.iter() {
                             mix(
                                 &mut world_sig,
@@ -5917,6 +5924,22 @@ impl Game {
                         }
                     }
                 }
+            }
+        }
+        if has_outgoing_route
+            && !city.pressure.is_empty()
+            && self.player_can_have_cs_bonus(owner)
+            && self.grants_city_state_unique_bonus(owner, "Chinguetti")
+        {
+            if let Some(religion) = player
+                .religion
+                .as_deref()
+                .or_else(|| self.city_religion(city))
+            {
+                mix(
+                    &mut world_sig,
+                    self.religious_followers_in_city(city, religion).to_bits() ^ 0xC419,
+                );
             }
         }
         world_sig ^= world_sig >> 29;
@@ -5982,11 +6005,66 @@ impl Game {
         else {
             return false;
         };
-        if writes.len() > 16 {
+        if writes.len() > 128 {
             return false;
         }
         let tiles = self.map.tiles.values().as_slice();
         let adj = self.map.cached_neighbor_indices();
+
+        // Hoist `owner`'s city centers (and any rare past-ring-3 district or
+        // wonder anchors) plus outgoing route destinations once outside the
+        // write loop so validating up to 128 writes does zero repeated
+        // BTreeMap lookups.
+        let mut centers_stack = [(0i32, 0i32); 32];
+        let mut centers_len = 0usize;
+        let mut centers_overflow: Vec<Pos> = Vec::new();
+        let mut extra_anchors: Vec<Pos> = Vec::new();
+        self.cities.with_ids_for_owner(owner, |cids| {
+            for &ecid in cids {
+                let Some(c) = self.cities.get(&ecid) else {
+                    continue;
+                };
+                if centers_len < centers_stack.len() {
+                    centers_stack[centers_len] = c.pos;
+                    centers_len += 1;
+                } else {
+                    centers_overflow.push(c.pos);
+                }
+                for (_, &dpos) in c.districts.iter() {
+                    if self.wdist_capped(c.pos, dpos, 4) > 3 {
+                        extra_anchors.push(dpos);
+                    }
+                }
+                for &wp in c.wonders.values() {
+                    if self.wdist_capped(c.pos, wp, 4) > 3 {
+                        extra_anchors.push(wp);
+                    }
+                }
+            }
+        });
+        let centers = &centers_stack[..centers_len];
+
+        let mut route_dests_stack = [0u32; 16];
+        let mut route_dests_len = 0usize;
+        let mut route_dests_overflow: Vec<u32> = Vec::new();
+        if has_outgoing_route {
+            for r in &self.routes {
+                if r.origin == cid {
+                    if route_dests_len < route_dests_stack.len() {
+                        route_dests_stack[route_dests_len] = r.dest;
+                        route_dests_len += 1;
+                    } else {
+                        route_dests_overflow.push(r.dest);
+                    }
+                }
+            }
+        }
+        let route_dests = &route_dests_stack[..route_dests_len];
+        let is_owner_or_suzerained = |towner: usize| -> bool {
+            towner == owner
+                || (self.players[towner].is_minor && self.suzerain_of(towner) == Some(owner))
+        };
+
         for &(_, _, pos_opt) in writes {
             let Some(wpos) = pos_opt else {
                 return false;
@@ -6000,15 +6078,14 @@ impl Game {
             }
             if let Some(ocid) = tile.owner_city {
                 if has_outgoing_route
-                    && self
-                        .routes
-                        .iter()
-                        .any(|r| r.origin == cid && r.dest == ocid)
+                    && (route_dests.contains(&ocid)
+                        || (!route_dests_overflow.is_empty()
+                            && route_dests_overflow.contains(&ocid)))
                 {
                     return false;
                 }
                 if let Some(towner) = self.cities.owner_of(ocid) {
-                    if towner == owner || self.suzerain_of(towner) == Some(owner) {
+                    if is_owner_or_suzerained(towner) {
                         return false;
                     }
                 }
@@ -6028,26 +6105,19 @@ impl Game {
                 tiles[nidx as usize]
                     .owner_city
                     .and_then(|ocid| self.cities.owner_of(ocid))
-                    .is_some_and(|towner| {
-                        towner == owner || self.suzerain_of(towner) == Some(owner)
-                    })
+                    .is_some_and(is_owner_or_suzerained)
             });
             if adj_to_owner {
                 return false;
             }
-            let near_owner_city = self.cities.with_ids_for_owner(owner, |cids| {
-                cids.iter().any(|&ecid| {
-                    self.cities.get(&ecid).is_some_and(|c| {
-                        self.wdist_capped(wpos, c.pos, 5) <= 4
-                            || c.districts
-                                .iter()
-                                .any(|(_, &dpos)| self.wdist_capped(wpos, dpos, 2) <= 1)
-                            || c.wonders
-                                .values()
-                                .any(|&wp| self.wdist_capped(wpos, wp, 2) <= 1)
-                    })
-                })
-            });
+            let near_owner_city = centers
+                .iter()
+                .chain(centers_overflow.iter())
+                .any(|&cpos| self.wdist_capped(wpos, cpos, 5) <= 4)
+                || (!extra_anchors.is_empty()
+                    && extra_anchors
+                        .iter()
+                        .any(|&apos| self.wdist_capped(wpos, apos, 2) <= 1));
             if near_owner_city {
                 return false;
             }
@@ -6216,8 +6286,18 @@ impl Game {
             CITY_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                let slot_idx =
-                    matched_way_missing_extras.unwrap_or_else(|| usize::from(set.mru ^ 1));
+                let slot_idx = matched_way_missing_extras
+                    .or_else(|| {
+                        set.ways.iter().position(|s| {
+                            s.as_ref().is_some_and(|e| {
+                                e.key.cid == key.cid
+                                    && e.key.owner == key.owner
+                                    && e.key.city_sig == key.city_sig
+                                    && e.key.owner_sig == key.owner_sig
+                            })
+                        })
+                    })
+                    .unwrap_or_else(|| usize::from(set.mru ^ 1));
                 set.ways[slot_idx] = Some(CityYieldsBoardEntry {
                     key,
                     rules_weak,
@@ -7187,7 +7267,8 @@ impl Game {
         if !city.districts.is_empty() {
             let map_tiles = self.map.tiles.values().as_slice();
             for (dname, dpos) in &city.districts {
-                let tile = match self.map.tiles.index_of(*dpos) {
+                let idx_opt = self.map.tiles.index_of(*dpos);
+                let tile = match idx_opt {
                     Some(index) => &map_tiles[index],
                     None => &self.map.tiles[dpos],
                 };
@@ -7197,7 +7278,7 @@ impl Game {
                 {
                     continue;
                 }
-                ys.add(self.district_yields(dname, *dpos));
+                ys.add(self.district_yields_for_city(city, *dname, *dpos, idx_opt));
             }
         }
         // Nan Madol's `MODIFIER_PLAYER_DISTRICTS_ADJUST_YIELD_CHANGE` reaches
@@ -7792,7 +7873,8 @@ impl Game {
                                         && self.district_is_active(city, district, **position)
                                 })
                                 .map(|(district, position)| {
-                                    self.district_yields(district, *position).faith
+                                    self.district_yields_for_city(city, *district, *position, None)
+                                        .faith
                                 })
                                 .sum::<f64>()
                                 * work_ethic;
