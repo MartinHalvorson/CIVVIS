@@ -1424,6 +1424,17 @@ impl Game {
                 self.do_request_promise(pid, *player, promise)
             }
             Action::DemandGold { player, gold } => self.do_demand_gold(pid, *player, *gold),
+            // A private projection can price the same offer as profitable
+            // again after the real board just refused it. Do not budget its
+            // proceeds or its access on a later pass of this seat's turn.
+            Action::ProposeDeal { .. } | Action::Trade { .. }
+                if self.planning_role == PlanningRole::Seat
+                    && self.declined_offers.as_ref().is_some_and(|seen| {
+                        seen.player == pid && seen.turn == self.turn && seen.terms.contains(action)
+                    }) =>
+            {
+                Err("already declined this turn".into())
+            }
             Action::ProposeDeal {
                 player,
                 give_gold,
