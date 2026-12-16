@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import gzip
+import hashlib
 import http.client
 import inspect
 import io
@@ -25,6 +26,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 from pathlib import Path
@@ -35,7 +37,8 @@ sys.path.insert(0, str(HERE))
 
 import live_check  # noqa: E402
 from live_check import (  # noqa: E402
-    Unlearned, asked, brotli_decoded, check, fetch, judged, lane_of, requests_for, shows)
+    Unlearned, asked, brotli_decoded, check, fetch, files_of, judged, judged_file, judged_other, keeping, lane_of,
+    not_held, requests_for, shows)
 
 BASE = "https://site.example"
 
@@ -141,7 +144,7 @@ class Checked(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             original = live_check.check
-            live_check.check = check or (lambda site, url, wait: self.check(**more))
+            live_check.check = check or (lambda site, url, wait, files=False: self.check(files=files, **more))
             try:
                 code = live_check.main([str(self.site.root), "--url", BASE] + (argv or []))
             finally:
@@ -221,6 +224,16 @@ class ASiteThatServesWhatWasBuilt(Checked):
         self.assertTrue(wrong.startswith("x: sent "), wrong)
         self.assertIsNone(unknown)
 
+    def test_an_empty_answer_is_not_the_engine(self):
+        # As it is, or brotli that reads as nothing: no bytes are other bytes.
+        lane = lane_of(self.site.root, "")
+        for headers, decoder in (({"content-type": "application/wasm"}, unbrotli),
+                                 ({"content-type": "application/wasm", "content-encoding": "br"}, lambda data: b"")):
+            with self.subTest(headers=headers):
+                wrong, unknown = judged(lane, "x", (200, headers, b""), decoder)
+                self.assertTrue((wrong or "").startswith("x: sent 0 bytes (sha256 "), wrong)
+                self.assertIsNone(unknown)
+
     def test_an_encoding_is_read_whatever_its_case_and_spacing(self):
         lane = lane_of(self.site.root, "")
         engine = self.site.engines[""]
@@ -256,7 +269,7 @@ class ASiteThatServesWhatWasBuilt(Checked):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             original = live_check.check
-            live_check.check = lambda site, url, wait: self.check()
+            live_check.check = lambda site, url, wait, files=False: self.check(files=files)
             try:
                 code = live_check.main([str(self.site.root), "--url", BASE])
             finally:
@@ -375,7 +388,7 @@ class ASiteThatServesSomethingElse(Checked):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             original = live_check.check
-            live_check.check = lambda site, url, wait: self.check()
+            live_check.check = lambda site, url, wait, files=False: self.check(files=files)
             try:
                 code = live_check.main([str(self.site.root), "--url", BASE])
             finally:
@@ -708,7 +721,7 @@ class WhatCouldNotBeLearnedIsNeverAFailure(Checked):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             original = live_check.check
-            live_check.check = lambda site, url, wait: ([], ["the site\ndoes not show this run's builds"], [])
+            live_check.check = lambda site, url, wait, files=False: ([], ["the site\ndoes not show this run's builds"], [])
             try:
                 code = live_check.main([str(self.site.root)])
             finally:
@@ -723,7 +736,7 @@ class WhatCouldNotBeLearnedIsNeverAFailure(Checked):
         with contextlib.redirect_stdout(out):
             original = live_check.check
 
-            def broken(site, url, wait):
+            def broken(site, url, wait, files=False):
                 raise KeyError("a stamp with\nno commit")
 
             live_check.check = broken
@@ -739,7 +752,7 @@ class WhatCouldNotBeLearnedIsNeverAFailure(Checked):
     def test_any_fault_of_the_script_s_own_is_a_warning(self):
         for fault in (http.client.IncompleteRead(b"half", 10), RuntimeError("odd"), zlib.error("bad")):
             with self.subTest(fault=type(fault).__name__):
-                def broken(site, url, wait, fault=fault):
+                def broken(site, url, wait, files=False, fault=fault):
                     raise fault
 
                 code, out, err = self.command(check=broken)
@@ -750,7 +763,7 @@ class WhatCouldNotBeLearnedIsNeverAFailure(Checked):
     def test_the_command_gives_the_site_the_wait_it_is_told_to(self):
         waits = []
 
-        def spy(site, url, wait):
+        def spy(site, url, wait, files=False):
             waits.append(wait)
             return [], [], []
 
@@ -897,6 +910,653 @@ class HowLong(unittest.TestCase):
         self.assertEqual(inspect.signature(asked).parameters["tries"].default, live_check.TRIES)
         waiting = inspect.signature(shows).parameters
         self.assertEqual((waiting["wait"].default, waiting["every"].default), (live_check.WAIT_SECONDS, live_check.ASK_EVERY))
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+KEPT = "public, max-age=31536000, immutable"
+ASKED_AGAIN = "public, max-age=0, must-revalidate"
+FOUR_HOURS = "public, max-age=14400, must-revalidate"
+DELTA = "assets/engine-deltas/0f1e2d3c4b5a6978.bin.gz"
+
+
+class Held(Site):
+    """The same tree, with lanes that say what they hold by version
+    (`versions.json`), a page and a script in each that ask for four files
+    by it, and a site whose Worker keeps the rule of `versionHeld`: for a
+    year when the version asked for is the version of the file it sends,
+    and for no cache when it is not. One of the four is gzip already, a
+    difference between two engines, named by sixteen digits as the shim
+    names it: the site sends that as it is, whatever the request reads."""
+
+    def __init__(self, root: Path):
+        super().__init__(root)
+        self.files = {}
+        for at in self.engines:
+            lane, who = self.lane(at), (at or "stable").encode()
+            atlas = b"RIFF an atlas of " + who
+            delta = gzip.compress(b"what changed in the engine of " + who, mtime=0)
+            app = (f'const ATLAS = "assets/atlas.webp?v={sha(atlas)}";\n'
+                   f'const ENGINE_DELTAS = {{"0f1e2d3c": "%s?v={sha(delta)[:16]}"}};\n' % DELTA).encode()
+            shim = (lane / "shim.js").read_bytes()
+            files = {"assets/app.js": app, "assets/atlas.webp": atlas, DELTA: delta, "shim.js": shim}
+            for name, data in files.items():
+                (lane / name).parent.mkdir(parents=True, exist_ok=True)
+                (lane / name).write_bytes(data)
+            (lane / "index.html").write_text(
+                f'<script src="shim.js?v={sha(shim)}"></script>\n<script src="assets/app.js?v={sha(app)}"></script>\n',
+                encoding="utf-8")
+            self.files[at] = files
+            self.list(at, {**{name: sha(data) for name, data in files.items()}, "civvis.wasm": sha(self.engines[at])})
+        self.other = {}  # address → bytes sent in the file's place, as a deployment that holds those would; a list is one answer each
+        self.told = {}  # address → what the answer is told, whatever the rule says
+        self.rule = True  # off: a Worker from before the rule, which says "for a year" of every versioned answer
+
+    def list(self, at: str, listed) -> None:
+        text = listed if isinstance(listed, str) else json.dumps(listed, sort_keys=True)
+        (self.lane(at) / "versions.json").write_text(text, encoding="utf-8")
+
+    def address(self, at: str, name: str, digits: int = 64) -> str:
+        return f"{at}/{name}?v={sha(self.files[at][name])[:digits]}"
+
+    def addresses(self, at: str):
+        return [self.address(at, "assets/app.js"), self.address(at, "assets/atlas.webp"),
+                self.address(at, DELTA, 16), self.address(at, "shim.js")]
+
+    def probe(self, at: str) -> str:
+        name, version = not_held(lane_of(self.root, at.strip("/")), json.loads((self.lane(at) / "versions.json").read_text()))
+        return f"{at}/{urllib.parse.quote(name)}?v={version}"
+
+    def fetch(self, url: str, accepts):
+        address = url[len(BASE):]
+        path, _, query = address.partition("?")
+        at = "/test" if path.startswith("/test/") else ""
+        name = urllib.parse.unquote(path[len(at) + 1:])
+        if name not in self.files[at]:
+            return super().fetch(url, accepts)
+        self.asked.append((address, accepts))
+        if (address, accepts) in self.status:
+            return self.status[(address, accepts)], {"content-type": "text/html"}, b"<!doctype html>"
+        data = self.files[at][name]
+        other = self.other.get(address)
+        if isinstance(other, list):
+            other = other.pop(0) if other else None
+        if other is not None:
+            data = other
+        version = query[2:] if query.startswith("v=") else ""
+        if not version:
+            told = ASKED_AGAIN
+        elif not self.rule or sha(data).startswith(version):
+            told = KEPT
+        else:
+            told = "no-store"
+        headers = {"content-type": "text/javascript", "cache-control": self.told.get(address, told)}
+        if accepts == "br" and not name.endswith(".gz"):
+            return 200, {**headers, "content-encoding": "br"}, brotli_of(data)
+        return 200, headers, data
+
+
+class EveryFileAPageAsksForByItsVersion(Checked):
+    """The engines are two of some fifty files a visit asks for by version.
+    Each is asked for as a page asks for it, and held to being the bytes its
+    version names and to being kept for a year."""
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.site = Held(Path(self.scratch.name))
+
+    def check(self, base=BASE, **more):
+        more.setdefault("files", True)
+        return super().check(base, **more)
+
+    def file_requests(self):
+        return [one for one in self.site.asked if "civvis.wasm" not in one[0] and "build.json" not in one[0]]
+
+    def test_each_is_asked_for_once_as_a_browser_asks_after_the_engines(self):
+        right, unlearned, wrong = self.check()
+        self.assertEqual((unlearned, wrong), ([], []))
+        expected = []
+        for at in ("", "/test"):
+            # Brotli, as a browser asks; the file that is gzip already, as it is.
+            expected += [(address, None if ".gz?" in address else "br") for address in self.site.addresses(at)]
+            expected.append((self.site.probe(at), "br"))
+        self.assertEqual(self.file_requests(), expected)
+        self.assertEqual([accepts for _, accepts in expected[:5]], ["br", "br", None, "br", "br"])
+        delta = self.site.address("", DELTA, 16)
+        self.assertIn(f"{delta} asked for no encoding: the file, kept for a year "
+                      f"({len(self.site.files[''][DELTA]):,} bytes sent, as it is)", right)
+        self.assertEqual(self.site.asked[-len(expected):], expected)
+        self.assertEqual(len(self.engine_requests()), 8)
+        self.assertEqual(len(right), 18)
+        of_files = [line for line in right if isinstance(line, live_check.Said)]
+        self.assertEqual(len(of_files), 10)
+        address = self.site.address("/test", "assets/app.js")
+        size = len(brotli_of(self.site.files["/test"]["assets/app.js"]))
+        self.assertIn(f"{address} asked for br: the file, kept for a year ({size:,} bytes sent, br)", right)
+        self.assertIn(f"{self.site.probe('')} asked for br: a version this lane does not hold, sent for no cache", right)
+
+    def test_only_when_it_is_told_to(self):
+        right, unlearned, wrong = check(self.site.root, BASE, fetcher=self.site.fetch, wait=0, every=0, pause=0, confirm=0,
+                                        decode_brotli=unbrotli, sleep=lambda seconds: None)
+        self.assertEqual((len(right), unlearned, wrong), (8, [], []))
+        self.assertEqual(self.file_requests(), [])
+        self.assertIn("files=True", inspect.getsource(live_check.main))
+
+    def test_a_lane_that_does_not_say_what_it_holds_is_asked_for_its_engine_alone(self):
+        (self.site.root / "versions.json").unlink()
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned, wrong), (13, [], []))
+        self.assertEqual([address for address, _ in self.file_requests()],
+                         self.site.addresses("/test") + [self.site.probe("/test")])
+        (self.site.root / "test" / "versions.json").unlink()
+        self.site.asked.clear()
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned, wrong), (8, [], []))
+        self.assertEqual(self.file_requests(), [])
+
+    def test_the_engine_is_not_asked_for_again(self):
+        # The engine is a file a page asks for by version, and the lane's
+        # list names it; it has been asked for four ways by then.
+        engine = self.site.engines[""]
+        (self.site.root / "shim.js").write_text(f'const ENGINE="civvis.wasm?v={sha(engine)}";', encoding="utf-8")
+        self.site.files[""]["shim.js"] = (self.site.root / "shim.js").read_bytes()
+        self.site.list("", {**{name: sha(data) for name, data in self.site.files[""].items()}, "civvis.wasm": sha(engine)})
+        (self.site.root / "index.html").write_text(f'<script src="shim.js?v={sha(self.site.files[""]["shim.js"])}"></script>'
+                                                   f'<script src="assets/app.js?v={sha(self.site.files[""]["assets/app.js"])}"></script>',
+                                                   encoding="utf-8")
+        self.assertIn(("civvis.wasm", sha(engine)), live_check.asked_for(self.site.root, files_of(self.site.root, "")["holds"], ["test"]))
+        self.assertNotIn("civvis.wasm", [address for address, _ in files_of(self.site.root, "")["asks"]])
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned, wrong), (18, [], []))
+        self.assertEqual(len(self.engine_requests()), 8)
+
+    def test_the_head_lane_s_pages_are_not_the_stable_lane_s(self):
+        # In the tree that is uploaded the head lane is a folder of the
+        # stable one. A file both lanes hold alike, which only a page of the
+        # head lane asks for, is asked for of the head lane.
+        for at in ("", "/test"):
+            (self.site.lane(at) / "assets" / "new.js").write_bytes(b"new")
+            self.site.files[at]["assets/new.js"] = b"new"
+            self.site.list(at, {name: sha(data) for name, data in self.site.files[at].items()})
+        with (self.site.root / "test" / "index.html").open("a", encoding="utf-8") as page:
+            page.write(f'<script src="assets/new.js?v={sha(b"new")}"></script>\n')
+        self.assertNotIn("assets/new.js", [address for address, _ in files_of(self.site.root, "")["asks"]])
+        self.assertIn(("assets/new.js", sha(b"new")), files_of(self.site.root, "test")["asks"])
+        self.assertEqual([address for address, _ in files_of(self.site.root, "")["asks"] if address.startswith("test/")], [])
+        self.check()
+        self.assertEqual([address for address, _ in self.file_requests() if "new.js" in address],
+                         [f"/test/assets/new.js?v={sha(b'new')}"])
+
+    # --- bytes that are not the version asked for
+
+    def test_other_bytes_twice_are_wrong_and_named(self):
+        address = self.site.address("/test", "assets/app.js")
+        self.site.other[address] = b"an older app"
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned), (17, []))
+        self.assertEqual(wrong, [f"{address} asked for br: sent 12 bytes (sha256 {sha(b'an older app')[:12]}) where the "
+                                 f"version asked for is {sha(self.site.files['/test']['assets/app.js'])[:12]}"])
+        self.assertEqual(wrong[0].under, live_check.NOT_THE_FILE)
+        self.assertEqual([one for one in self.file_requests() if one[0] == address], [(address, "br")] * 2)
+
+    def test_and_told_to_be_kept_for_a_year_they_are_in_a_cache(self):
+        address = self.site.address("", "assets/atlas.webp")
+        self.site.other[address] = b"an older atlas"
+        self.site.told[address] = KEPT
+        _, _, wrong = self.check()
+        self.assertEqual(len(wrong), 1)
+        self.assertTrue(wrong[0].endswith(f"where the version asked for is {sha(self.site.files['']['assets/atlas.webp'])[:12]}, and told "
+                                          "to keep it for a year: a cache that took this answer holds it until it is emptied"), wrong[0])
+
+    def test_the_deployment_before_may_answer_once(self):
+        # Seconds after a deploy: two files answered by the deployment
+        # before, which says rightly that they are for no cache, and by this
+        # one when asked again. One pause for both.
+        first, second = self.site.address("", "assets/app.js"), self.site.address("/test", "shim.js")
+        self.site.other[first] = [b"an older app"]
+        self.site.other[second] = [b"an older shim"]
+        slept = []
+        right, unlearned, wrong = self.check(confirm=20, sleep=slept.append)
+        self.assertEqual((len(right), unlearned, wrong), (18, [], []))
+        self.assertEqual(slept, [20])
+        size = len(brotli_of(self.site.files[""]["assets/app.js"]))
+        self.assertEqual(right[-2], f"{first} asked for br: the file, kept for a year ({size:,} bytes sent, br) at the second "
+                                    f"asking, 20 s after an answer that was not (sent 12 bytes (sha256 {sha(b'an older app')[:12]}) "
+                                    f"where the version asked for is {sha(self.site.files['']['assets/app.js'])[:12]})")
+        self.assertTrue(right[-1].startswith(f"{second} asked for br: the file, kept for a year ("), right[-1])
+        self.assertIsInstance(right[-1], live_check.Said)
+
+    def test_nothing_is_waited_for_when_nothing_is_doubted(self):
+        slept = []
+        self.check(confirm=20, sleep=slept.append)
+        self.assertEqual(slept, [])
+
+    def test_no_file_is_wrong(self):
+        address = self.site.address("", DELTA, 16)
+        self.site.status[(address, None)] = 404
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned), (17, []))
+        self.assertEqual(wrong, [f"{address} asked for no encoding: answered 404, not the file"])
+        self.assertEqual([one for one in self.file_requests() if one[0] == address], [(address, None)] * 2)
+        self.assertEqual(wrong[0].under, live_check.NOT_THE_FILE)
+
+    def test_a_status_that_says_nothing_of_the_file_is_not_a_failure(self):
+        address = self.site.address("", "shim.js")
+        self.site.status[(address, "br")] = 403
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), wrong), (17, []))
+        self.assertEqual(unlearned, [f"{address} asked for br: answered 403, which says nothing of the file"])
+        self.assertNotIsInstance(unlearned[0], live_check.Said)
+
+    def test_with_no_brotli_here_the_files_are_not_judged_and_the_rule_still_is(self):
+        right, unlearned, wrong = self.check(decode_brotli=lambda data: None)
+        self.assertEqual(wrong, [])
+        of_files = [line for line in unlearned if "civvis.wasm" not in line]
+        # Three a lane: the fourth is gzip, asked for as it is, and judged.
+        self.assertEqual(len(of_files), 6)
+        self.assertEqual(len([line for line in right if ".bin.gz?" in line]), 2)
+        self.assertTrue(all(line.endswith("bytes of brotli and no brotli here to read them with") for line in of_files), of_files)
+        self.assertEqual([line for line in right if "does not hold" in line],
+                         [f"{self.site.probe(at)} asked for br: a version this lane does not hold, sent for no cache" for at in ("", "/test")])
+
+    def test_brotli_that_is_not_is_wrong(self):
+        address = self.site.address("", "assets/app.js")
+
+        def fetcher(url, accepts):
+            status, headers, body = self.site.fetch(url, accepts)
+            return (status, headers, b"not brotli") if url == BASE + address else (status, headers, body)
+
+        _, unlearned, wrong = self.check(fetcher=fetcher)
+        self.assertEqual((unlearned, wrong), ([], [f"{address} asked for br: said to be brotli and is not (10 bytes)"]))
+
+    # --- what the file is told
+
+    def test_the_file_told_less_than_a_year_is_slow_and_no_failure(self):
+        address = self.site.address("/test", "assets/atlas.webp")
+        self.site.told[address] = FOUR_HOURS
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), wrong), (17, []))
+        self.assertEqual(unlearned, [f"{address} asked for br: the file, told `{FOUR_HOURS}` where the version asked for is "
+                                     "kept for a year"])
+        self.assertEqual(unlearned[0].under, live_check.NOT_KEPT)
+        self.assertEqual([one for one in self.file_requests() if one[0] == address], [(address, "br")])
+
+    def test_what_keeping_reads(self):
+        for told, expected in (
+            (KEPT, (True, False)),
+            ("PUBLIC, Max-Age=31536000,  IMMUTABLE", (True, False)),
+            ("immutable,max-age=31536000", (True, False)),
+            ("public, max-age=31536000", (False, False)),
+            ("public, immutable", (False, False)),
+            ("public, max-age=31535999, immutable", (False, False)),
+            ("public, max-age=63072000, immutable", (True, False)),
+            ("public, max-age=31536000, max-age=0, immutable", (False, False)),
+            ("public, max-age=soon, immutable", (False, False)),
+            ("public, s-maxage=31536000, immutable", (False, False)),
+            ("public, max-age=31536000, not-immutable", (False, False)),
+            ("no-store", (False, True)),
+            ("private, No-Store", (False, True)),
+            ("public, max-age=0, must-revalidate", (False, False)),
+            ("no-storefront", (False, False)),
+            ("", (False, False)),
+        ):
+            with self.subTest(told=told):
+                self.assertEqual(keeping({"cache-control": told})[:2], expected)
+        self.assertEqual(keeping({})[2], "nothing")
+        self.assertEqual(keeping({"cache-control": "Public,  Max-Age=0"})[2], "public, max-age=0")
+
+    # --- a version the lane does not hold
+
+    def test_the_version_not_held_is_this_run_s_own(self):
+        probes = {at: self.site.probe(at) for at in ("", "/test")}
+        self.assertTrue(probes[""].startswith("/shim.js?v="), probes)
+        self.assertTrue(probes["/test"].startswith("/test/shim.js?v="), probes)
+        versions = {at: probe.split("?v=")[1] for at, probe in probes.items()}
+        for at, version in versions.items():
+            self.assertRegex(version, r"^[0-9a-f]{64}$")
+            self.assertNotEqual(version[:16], sha(self.site.files[at]["shim.js"])[:16])
+        self.assertNotEqual(versions[""], versions["/test"])
+        stamp = json.loads((self.site.root / "build.json").read_text())
+        (self.site.root / "build.json").write_text(json.dumps({**stamp, "built_at": "2026-12-15T10:54:01Z"}), encoding="utf-8")
+        self.assertNotEqual(self.site.probe("").split("?v=")[1], versions[""])
+        self.assertEqual(self.site.probe("/test").split("?v=")[1], versions["/test"])
+
+    def test_one_that_happens_to_be_held_is_not_asked(self):
+        lane = lane_of(self.site.root, "")
+        name, version = not_held(lane, {"shim.js": "0" * 64})
+        self.assertEqual(not_held(lane, {"shim.js": version}), ("shim.js", version[::-1]))
+        self.assertEqual(not_held(lane, {"shim.js": version[:16] + "0" * 48}), ("shim.js", version[::-1]))
+
+    def test_it_is_asked_of_the_shim_or_of_the_first_file_listed(self):
+        lane = lane_of(self.site.root, "")
+        self.assertEqual(not_held(lane, {"civvis.wasm": "1" * 64, "worker.js": "2" * 64, "assets/a b.js": "3" * 64})[0], "assets/a b.js")
+        self.assertEqual(not_held(lane, {"worker.js": "2" * 64, "shim.js": "3" * 64, "assets/app.js": "4" * 64})[0], "shim.js")
+        self.assertIsNone(not_held(lane, {"civvis.wasm": "1" * 64}))
+        self.assertIsNone(not_held(lane, {}))
+        self.assertEqual(not_held(lane, {"assets/app.js": 7, "worker.js": "2" * 64})[0], "worker.js")
+        self.site.list("", {"assets/a b.js": "3" * 64})
+        self.site.files[""]["assets/a b.js"] = b"a b"
+        self.check()
+        self.assertEqual([address.split("?")[0] for address, _ in self.file_requests() if not address.startswith("/test/")],
+                         ["/assets/a%20b.js"])
+
+    def test_a_lane_that_lists_only_its_engine_is_asked_nothing_more(self):
+        self.site.list("", {"civvis.wasm": sha(self.site.engines[""])})
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned, wrong), (13, [], []))
+        self.assertEqual([address for address, _ in self.file_requests() if not address.startswith("/test/")], [])
+
+    def test_told_to_be_kept_for_a_year_the_rule_is_not_in_force(self):
+        self.site.rule = False
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned), (16, []))
+        self.assertEqual(wrong, [f"{self.site.probe(at)} asked for br: a version this lane does not hold, and the answer is told "
+                                 f"`{KEPT}`: a browser keeps for a year a file that is not the one its address names"
+                                 for at in ("", "/test")])
+        self.assertEqual([line.under for line in wrong], [live_check.KEPT_WRONGLY] * 2)
+
+    def test_told_to_be_kept_a_while_it_is_slow(self):
+        self.site.told[self.site.probe("")] = FOUR_HOURS
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), wrong), (17, []))
+        self.assertEqual(unlearned, [f"{self.site.probe('')} asked for br: a version this lane does not hold, told `{FOUR_HOURS}` "
+                                     "where such an answer is for no cache"])
+        self.assertEqual(unlearned[0].under, live_check.NOT_KEPT)
+
+    def test_not_answered_it_says_nothing(self):
+        for status in (404, 403):
+            with self.subTest(status=status):
+                self.site.status = {(self.site.probe("/test"), "br"): status}
+                right, unlearned, wrong = self.check()
+                self.assertEqual((len(right), wrong), (17, []))
+                self.assertEqual(unlearned, [f"{self.site.probe('/test')} asked for br: answered {status}, which says nothing of "
+                                             "what a browser is told to keep"])
+                self.assertNotIsInstance(unlearned[0], live_check.Said)
+
+    def test_the_judgments_by_themselves(self):
+        data = b"the file"
+        answer = (200, {"cache-control": KEPT}, data)
+        self.assertEqual(judged_file(sha(data), "x", answer), ("right", "x: the file, kept for a year (8 bytes sent, as it is)"))
+        self.assertEqual(judged_file(sha(data)[:16], "x", answer)[0], "right")
+        self.assertEqual(judged_file(sha(data)[1:17], "x", answer)[0], "wrong")
+        self.assertEqual(judged_file(sha(data)[:16] + "0" * 48, "x", answer)[0], "wrong")
+        self.assertEqual(judged_file("0" * 16, "x", (200, {"cache-control": "no-store"}, b""))[0], "wrong")
+        self.assertEqual(judged_file(sha(b""), "x", (200, {"cache-control": KEPT}, b""))[0], "right")
+        self.assertEqual(judged_file(sha(data), "x", (200, {"cache-control": KEPT, "content-encoding": "gzip"}, gzip.compress(data))),
+                         ("right", f"x: the file, kept for a year ({len(gzip.compress(data))} bytes sent, gzip)"))
+        self.assertEqual(judged_file(sha(data), "x", (200, {"content-encoding": "zstd"}, data)),
+                         ("unlearned", "x: sent as zstd, which this does not read"))
+        self.assertEqual(judged_file(sha(data), "x", (410, {}, b"")), ("wrong", "x: answered 410, not the file"))
+        self.assertEqual(judged_file(sha(data), "x", (200, {}, data)),
+                         ("slow", "x: the file, told `nothing` where the version asked for is kept for a year"))
+        self.assertEqual(judged_other("x", (200, {"cache-control": "no-store"}, b"")),
+                         ("right", "x: a version this lane does not hold, sent for no cache"))
+        self.assertEqual(judged_other("x", (200, {}, b""))[0], "slow")
+        self.assertEqual(judged_other("x", (200, {"cache-control": "no-store, max-age=31536000, immutable"}, b""))[0], "wrong")
+        self.assertEqual(judged_other("x", (304, {"cache-control": "no-store"}, b""))[0], "unlearned")
+
+    # --- what could not be learned
+
+    def test_a_list_that_cannot_be_read_costs_that_lane_s_files_alone(self):
+        for text, fault in (("{", "JSONDecodeError: "), ("[]", "ValueError: versions.json is no list of files by version"),
+                            ('"shim.js"', "ValueError: versions.json is no list of files by version")):
+            with self.subTest(text=text):
+                self.site.asked.clear()
+                self.site.list("", text)
+                right, unlearned, wrong = self.check()
+                self.assertEqual((len(right), wrong), (13, []))
+                self.assertEqual(len(unlearned), 1)
+                self.assertTrue(unlearned[0].startswith(
+                    f"/: what the tree says this lane holds by version could not be read ({fault}"), unlearned[0])
+                self.assertEqual(len(self.file_requests()), 5)
+        self.site.list("", json.dumps({name: sha(data) for name, data in self.site.files[""].items()}))
+        self.site.list("/test", "{")
+        _, unlearned, _ = self.check()
+        self.assertTrue(unlearned[0].startswith("/test: what the tree says this lane holds by version could not be read ("))
+
+    def test_a_list_whose_names_cannot_be_asked_for_costs_that_lane_s_files_alone(self):
+        # A name no address can be made of (a lone surrogate, as json.dumps
+        # writes an undecodable file name): the engines' answers stand.
+        self.site.list("", json.dumps({"assets/\udcff.js": "3" * 64}))
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), wrong, len(unlearned)), (13, [], 1))
+        self.assertTrue(unlearned[0].startswith(
+            "/: what the tree says this lane holds by version could not be read (UnicodeEncodeError: "), unlearned[0])
+
+    def test_a_request_that_breaks_the_judging_hides_no_other(self):
+        address = self.site.address("", "assets/atlas.webp")
+
+        def fetcher(url, accepts):
+            if url == BASE + address:
+                raise RuntimeError("odd")
+            return self.site.fetch(url, accepts)
+
+        right, unlearned, wrong = self.check(fetcher=fetcher)
+        self.assertEqual((len(right), wrong), (17, []))
+        self.assertEqual(unlearned, [f"{address} asked for br: could not be judged (RuntimeError: odd)"])
+
+    def test_a_request_that_keeps_failing_is_not_a_failure(self):
+        address = self.site.address("/test", "shim.js")
+
+        def fetcher(url, accepts):
+            if url == BASE + address:
+                raise OSError("connection reset")
+            return self.site.fetch(url, accepts)
+
+        right, unlearned, wrong = self.check(fetcher=fetcher)
+        self.assertEqual((len(right), wrong), (17, []))
+        self.assertEqual(unlearned, [f"{BASE}{address} (br) could not be read: connection reset"])
+
+    def test_with_its_time_used_an_answer_that_was_not_is_neither_asked_again_nor_believed(self):
+        address = self.site.address("/test", "shim.js")
+        self.site.other[address] = b"an older shim"
+        ticks = itertools.count()
+        # Every address is asked once by the clock's nineteenth reading; the
+        # twentieth, before the second asking, is past the budget.
+        right, unlearned, wrong = self.check(budget=19, clock=lambda: float(next(ticks)))
+        self.assertEqual((len(right), wrong), (17, []))
+        self.assertEqual(unlearned, [f"{address} asked for br: not asked for again: the check had used its 19 s, after an "
+                                     f"answer that was not (sent 13 bytes (sha256 {sha(b'an older shim')[:12]}) where the "
+                                     f"version asked for is {sha(self.site.files['/test']['shim.js'])[:12]})"])
+        self.assertEqual([one for one in self.file_requests() if one[0] == address], [(address, "br")])
+
+    def test_one_that_breaks_at_the_second_asking_is_not_a_failure_either(self):
+        address = self.site.address("", "shim.js")
+        self.site.other[address] = [b"an older shim"]
+        seen = []
+
+        def fetcher(url, accepts):
+            if url == BASE + address:
+                seen.append(url)
+                if len(seen) == 2:
+                    raise RuntimeError("odd")
+            return self.site.fetch(url, accepts)
+
+        right, unlearned, wrong = self.check(fetcher=fetcher)
+        self.assertEqual((len(right), wrong), (17, []))
+        self.assertEqual(unlearned, [f"{address} asked for br: could not be judged (RuntimeError: odd)"])
+
+    def test_with_its_time_used_the_rest_is_one_line_a_lane(self):
+        ticks = itertools.count()
+        # `shows` reads the clock once, `check` once for its budget, and
+        # once before each request: the engines' eight and two files.
+        right, unlearned, wrong = self.check(budget=11, clock=lambda: float(next(ticks)))
+        self.assertEqual(wrong, [])
+        self.assertEqual(len(right), 10)
+        self.assertEqual(unlearned, ["/: 3 of its 5 versioned addresses were not asked for: the check had used its 11 s",
+                                     "/test: 5 of its 5 versioned addresses were not asked for: the check had used its 11 s"])
+        self.assertEqual(len(self.file_requests()), 2)
+
+    def test_one_address_left_unasked_is_said_too(self):
+        ticks = itertools.count()
+        right, unlearned, wrong = self.check(budget=18, clock=lambda: float(next(ticks)))
+        self.assertEqual((len(right), wrong), (17, []))
+        self.assertEqual(unlearned, ["/test: 1 of its 5 versioned addresses were not asked for: the check had used its 18 s"])
+
+    def test_a_request_that_fails_for_a_moment_is_asked_again_after_a_pause(self):
+        address = self.site.address("", "assets/app.js")
+        failures = [503, 503]
+
+        def fetcher(url, accepts):
+            if url == BASE + address and failures:
+                return failures.pop(0), {}, b""
+            return self.site.fetch(url, accepts)
+
+        slept = []
+        right, unlearned, wrong = self.check(fetcher=fetcher, pause=3, sleep=slept.append)
+        self.assertEqual((len(right), unlearned, wrong), (18, [], []))
+        self.assertEqual(slept, [3, 3])
+
+    def test_a_request_that_breaks_the_judging_is_not_asked_again(self):
+        address = self.site.address("", "assets/atlas.webp")
+        seen = []
+
+        def fetcher(url, accepts):
+            if url == BASE + address:
+                seen.append(url)
+                raise RuntimeError("odd")
+            return self.site.fetch(url, accepts)
+
+        slept = []
+        _, unlearned, wrong = self.check(fetcher=fetcher, confirm=20, sleep=slept.append)
+        self.assertEqual((len(seen), slept, wrong), (1, [], []))
+        self.assertEqual(unlearned, [f"{address} asked for br: could not be judged (RuntimeError: odd)"])
+
+    def test_the_file_at_the_second_asking_and_slow_says_what_came_first(self):
+        address = self.site.address("/test", "assets/atlas.webp")
+        self.site.other[address] = [b"an older atlas"]
+        self.site.told[address] = FOUR_HOURS
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), wrong, len(unlearned)), (17, [], 1))
+        self.assertEqual(unlearned[0].under, live_check.NOT_KEPT)
+        self.assertTrue(unlearned[0].startswith(
+            f"{address} asked for br: the file, told `{FOUR_HOURS}` where the version asked for is kept for a year at the "
+            f"second asking, 0 s after an answer that was not (sent 14 bytes (sha256 {sha(b'an older atlas')[:12]})"), unlearned[0])
+
+    def test_a_deployment_that_came_while_it_was_asked_is_not_this_run_s_fault(self):
+        later = {"commit": "9" * 40, "short": "later99", "built_at": "2026-12-15T11:00:00Z"}
+        address = self.site.address("/test", "assets/app.js")
+        self.site.other[address] = b"the app after"
+
+        def fetcher(url, accepts):
+            answer = self.site.fetch(url, accepts)
+            if url == BASE + address:
+                self.site.stamps = {"/test": later}
+            return answer
+
+        right, unlearned, wrong = self.check(fetcher=fetcher)
+        self.assertEqual((len(right), wrong), (17, []))
+        self.assertEqual(len(unlearned), 1)
+        self.assertIn(f"): 1 answer was not what this run built, the first: {address} asked for br: sent 13 bytes", unlearned[0])
+        self.assertNotIsInstance(unlearned[0], live_check.Said)
+
+    def test_with_an_engine_among_them_it_is_still_what_this_run_built(self):
+        later = {"commit": "9" * 40, "short": "later99", "built_at": "2026-12-15T11:00:00Z"}
+        address = self.site.address("/test", "assets/app.js")
+        self.site.other[address] = b"the app after"
+        self.site.stale[("/test/civvis.wasm", None)] = engine_of("the deployment after")
+
+        def fetcher(url, accepts):
+            answer = self.site.fetch(url, accepts)
+            if url == BASE + address:
+                self.site.stamps = {"/test": later}
+            return answer
+
+        right, unlearned, wrong = self.check(fetcher=fetcher)
+        self.assertEqual((len(right), wrong, len(unlearned)), (16, [], 1))
+        self.assertIn("): 2 answers were not what this run built, the first: /test/civvis.wasm asked for no encoding: sent ", unlearned[0])
+
+    # --- the command
+
+    def test_the_command_says_how_many_and_passes(self):
+        code, out, err = self.command()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.count("    ok  "), 18)
+        self.assertNotIn("::", out)
+        self.assertTrue(out.endswith(f"{BASE} serves the engines this run built, every way they were asked for, and the 10 other "
+                                     "addresses its pages ask for by version.\n"), out)
+
+    def test_the_command_fails_for_a_file_and_names_it(self):
+        address = self.site.address("", "assets/app.js")
+        self.site.other[address] = b"an older app"
+        code, out, err = self.command()
+        self.assertEqual(code, 1)
+        self.assertEqual(err.count("::error title=The live site does not serve a file that was built::"), 1)
+        self.assertIn(f"::error title=The live site does not serve a file that was built::{address} asked for br: sent 12 bytes", err)
+        self.assertIn(f"{BASE} is serving what this run did not build, at 1 of the requests above. The deploy has happened", err)
+        self.assertNotIn("serves the engines this run built", out)
+        self.assertEqual(out.count("    ok  "), 17)
+
+    def test_the_command_fails_where_the_rule_is_not_in_force(self):
+        self.site.rule = False
+        code, out, err = self.command()
+        self.assertEqual(code, 1)
+        self.assertEqual(err.count("::error title=The live site tells a browser to keep a file that is not the one asked for::"), 2)
+        # The files are the ones that were built: what is wrong is what is said of them.
+        self.assertIn(f"{BASE} tells a browser to keep for a year a file that is not the one it asked for, at 2 of the requests "
+                      "above. The deploy has happened", err)
+        self.assertNotIn("is serving", err)
+        # With a file that is not what was built among them, that is the word.
+        self.site.other[self.site.address("", "assets/app.js")] = b"an older app"
+        code, out, err = self.command()
+        self.assertIn(f"{BASE} is serving what this run did not build, at 3 of the requests above", err)
+
+    def test_an_engine_and_a_file_are_what_this_run_did_not_build(self):
+        self.site.stale[("/test/civvis.wasm", None)] = engine_of("another")
+        self.site.other[self.site.address("", "assets/app.js")] = b"an older app"
+        code, out, err = self.command()
+        self.assertEqual(code, 1)
+        self.assertIn(f"{BASE} is serving what this run did not build, at 2 of the requests above", err)
+
+    def test_what_was_not_learned_is_a_warning_each_however_many(self):
+        # With no brotli here, six files and four engine requests.
+        code, out, err = self.command(decode_brotli=lambda data: None)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.count("::warning title=The live site was not checked::"), 10)
+        self.assertNotIn("    slow  ", out)
+        self.assertNotIn("more, in the lines", out)
+
+    def test_an_engine_alone_is_still_called_an_engine(self):
+        self.site.stale[("/test/civvis.wasm", None)] = engine_of("another")
+        code, out, err = self.command()
+        self.assertEqual(code, 1)
+        self.assertEqual(err.count("::error title=The live site does not serve the engine that was built::"), 1)
+        self.assertIn("is serving an engine this run did not build, at 1 of the requests above", err)
+
+    def test_a_slow_file_is_a_warning_under_its_own_name_and_passes(self):
+        address = self.site.address("", "assets/app.js")
+        self.site.told[address] = FOUR_HOURS
+        code, out, err = self.command()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"::warning title=A file the live site serves is not kept as it should be::{address} asked for br: the file, "
+                      f"told `{FOUR_HOURS}`", out)
+        self.assertEqual(out.count("::warning "), 1)
+        self.assertNotIn("serves the engines this run built", out)
+
+    def test_slow_files_by_the_dozen_are_five_warnings_and_a_count(self):
+        for at in ("", "/test"):
+            for address in self.site.addresses(at):
+                self.site.told[address] = FOUR_HOURS
+        self.site.status[("/test/civvis.wasm", None)] = 403
+        code, out, err = self.command()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.count("::warning title=A file the live site serves is not kept as it should be::"), 6)
+        self.assertEqual(out.count("\n    slow  "), 3)
+        self.assertIn("::warning title=A file the live site serves is not kept as it should be::and 3 more, in the lines of this "
+                      "step marked slow\n", out)
+        self.assertEqual(out.count("::warning title=The live site was not checked::"), 1)
+        lines = out.splitlines()
+        self.assertTrue(lines[-1].startswith("::warning title=A file the live site serves is not kept as it should be::and 3 more"))
+        # At the limit, each is shown and nothing is counted.
+        self.site.told = {address: FOUR_HOURS for address in self.site.addresses("")}
+        self.site.told[self.site.address("/test", "shim.js")] = FOUR_HOURS
+        code, out, err = self.command()
+        self.assertEqual(out.count("::warning title=A file the live site serves is not kept as it should be::"), 5)
+        self.assertNotIn("    slow  ", out)
+        self.assertNotIn("more, in the lines", out)
 
 
 class WhereItRuns(unittest.TestCase):
