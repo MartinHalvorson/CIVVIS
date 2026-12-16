@@ -34,6 +34,39 @@
 //! `Action::DeclareWar`, which the engine may refuse (unmet, a peace treaty
 //! still running). After that the rival chair's own AI fights the war.
 //!
+//! **The Deity opening (2026-12-15).** The fit came from Immortal games and
+//! misses the Deity AI's early rush. In the live 6-player Continents Deity
+//! ladder (12-08..15, 178 games; first turn a major rival is `at_war` with
+//! us on the export), a rival was at war with our seat by turn 30 in 7% of
+//! games, by 45 in 21%, by 60 in 26%, by 100 in 42% and by 150 in 57%. The
+//! calibrated Deity proxy at PCT 100 (150 games) stood at 1%, 3%, 9%, 29%
+//! and 49%. Its cumulative hazard trails by 0.21 at turn 45. From there to
+//! turn 150 it grows as fast as the live one. Those early wars carry the
+//! eliminations: live seats with three or fewer cities at turn 60 were
+//! invaded at a median turn 40, won 0 of 25 and were eliminated in 11. So at
+//! Deity ([`Pace::opening`]), through raw turn [`OPENING_RAW_TURN`], the
+//! logit gains [`OPENING`]. That is the odds of an opening war, sized from
+//! the census, and later turns are untouched. Off Deity nothing changes.
+//!
+//! **War footing (2026-12-16).** A war the knob declares is one the chair's
+//! own AI never chose. A faithful chair keeps its drawn Science, Culture or
+//! Religion lane at war, and the assessment hands a lane its plan ahead of
+//! the "already at war" Conquest branch, so the chair's army stays home.
+//! The live Firaxis AI declares in order to attack. In the live 6-player
+//! Deity ladder our seat lost 1.54 cities a game in the all-victories lane
+//! (0.54 by turn 100) and was eliminated in 24% of games. The proxy with the
+//! opening above lost 0.17 cities a game and was never eliminated, though
+//! its wars now start on time and its chairs field 3.0x our military at
+//! turn 50 and 2.0x at 100, close to the live 2.8x at 60 and 2.4x at 100.
+//! (Lifting `--rival-host-tactics` takes fewer cities, not more: 0.05 a game
+//! against 0.38 over 21 paired games.) So at Deity a knob declaration
+//! puts the chair on a war footing: it drops its lane (`AdvancedAi::adapt`),
+//! so the assessment's at-war branch takes Conquest, for
+//! [`WAR_FOOTING_TURNS`] raw turns or until it is at peace with every seat
+//! it declared on. Then the drawn lane returns (`AdvancedAi::retarget`). A
+//! chair with no lane (own choice) already fought its wars. Off Deity
+//! nothing changes.
+//!
 //! **No friendships.** A chair turns down a measured seat's friendship,
 //! alliance or defensive pact, and its own such offers to one are withdrawn.
 //! The live Immortal AI almost never befriends our seat (91% of rivals were
@@ -41,7 +74,7 @@
 //! the seat's friendship offers bought peace from every chair, and a
 //! friendship blocks any declaration until it expires.
 
-use civvis::ai::{AdvancedAi, Ai, ExpansionCensus, PlanReport};
+use civvis::ai::{AdvancedAi, Ai, ExpansionCensus, PlanReport, VictoryTarget};
 use civvis::game::{Action, DiplomaticDeal, Game, Item};
 use civvis::reasoning::Journal;
 
@@ -63,6 +96,16 @@ const LATE: f64 = 0.79;
 const LATE_STANDARD_TURN: u32 = 320;
 /// The fitted window, in turns.
 const WINDOW: f64 = 10.0;
+/// The Deity opening's extra log-odds (see the module): about eight times
+/// the fitted odds, which lifts the proxy's wars by turn 45 from 3% of games
+/// toward the live 21%.
+pub const OPENING: f64 = 2.1;
+/// The last raw turn of the Deity opening. Live wars by turn 45 are 21% of
+/// games and by turn 60 26%; the proxy's own hazard keeps pace from here.
+pub const OPENING_RAW_TURN: u32 = 45;
+/// How long a Deity chair stays on its war footing after a knob
+/// declaration, in raw turns (see the module).
+pub const WAR_FOOTING_TURNS: u32 = 30;
 
 /// One declaration the knob made: `(turn, rival, target)`.
 pub type Declaration = (u32, usize, usize);
@@ -79,6 +122,10 @@ pub struct Pace {
     pub seed: u64,
     /// The measured seats this chair may declare on.
     pub targets: Vec<usize>,
+    /// The game is at Deity: through [`OPENING_RAW_TURN`] the logit gains
+    /// [`OPENING`], and a declaration puts the chair on its war footing. See
+    /// the module.
+    pub opening: bool,
 }
 
 /// A seat's AI, with the knob's roll ahead of its turn when `pace` is set.
@@ -90,6 +137,9 @@ pub struct PacedSeat {
     pub refused: u32,
     /// Wall builds `--rival-walls` turned into a soldier.
     pub vetoed_walls: u32,
+    /// The war footing in force: the lane to return to and the last raw turn
+    /// of the footing. See the module.
+    pub footing: Option<(Option<VictoryTarget>, u32)>,
 }
 
 impl PacedSeat {
@@ -100,6 +150,7 @@ impl PacedSeat {
             declared: Vec::new(),
             refused: 0,
             vetoed_walls: 0,
+            footing: None,
         }
     }
 }
@@ -138,11 +189,26 @@ impl Ai for PacedSeat {
             if let Some(walls_pct) = pace.walls_pct {
                 self.vetoed_walls += veto_walls(g, pid, pace.seed, walls_pct);
             }
+            // The war footing ends on its clock or at peace with every seat
+            // the knob declared on; the drawn lane returns.
+            if let Some((lane, until)) = self.footing {
+                let still_at_war = self
+                    .declared
+                    .iter()
+                    .any(|&(_, _, target)| g.is_at_war(pid, target));
+                if footing_ends(g.turn, until, still_at_war) {
+                    match lane {
+                        Some(lane) => self.ai.retarget(lane),
+                        None => self.ai.adapt(),
+                    }
+                    self.footing = None;
+                }
+            }
             for &target in pace.targets.iter().filter(|_| pace.pct > 0) {
                 if g.winner.is_some() {
                     break;
                 }
-                let Some(chance) = turn_chance(g, pid, target, pace.pct) else {
+                let Some(chance) = turn_chance(g, pid, target, pace.pct, pace.opening) else {
                     continue;
                 };
                 if roll(pace.seed, g.turn, pid, target) < chance
@@ -150,6 +216,10 @@ impl Ai for PacedSeat {
                     && g.is_at_war(pid, target)
                 {
                     self.declared.push((g.turn, pid, target));
+                    if pace.opening && self.footing.is_none() {
+                        self.footing = Some((self.ai.victory_target(), g.turn + WAR_FOOTING_TURNS));
+                        self.ai.adapt();
+                    }
                 }
             }
         }
@@ -269,7 +339,8 @@ fn binds(deal: &DiplomaticDeal) -> bool {
 
 /// This turn's chance that `rival` declares on `target`, or `None` when a
 /// declaration is not on the table at all (same seat, dead, unmet, at war).
-pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32) -> Option<f64> {
+/// `opening`: the game is at Deity (see [`opening_logit`]).
+pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: bool) -> Option<f64> {
     if rival == target || pct == 0 {
         return None;
     }
@@ -324,8 +395,26 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32) -> Option<f6
         g.are_friends(rival, target),
         ratio,
         g.turn >= g.standard_duration(LATE_STANDARD_TURN),
-    ) + (pct as f64 / 100.0).ln();
+    ) + opening_logit(opening, g.turn)
+        + (pct as f64 / 100.0).ln();
     Some(per_turn(logit))
+}
+
+/// Whether a war footing that runs through raw turn `until` ends on `turn`:
+/// on its clock, or once the chair is at peace with every seat it declared
+/// on.
+pub fn footing_ends(turn: u32, until: u32, still_at_war: bool) -> bool {
+    turn > until || !still_at_war
+}
+
+/// The Deity opening's extra log-odds on raw `turn`: [`OPENING`] through
+/// [`OPENING_RAW_TURN`] at Deity, else nothing. See the module.
+pub fn opening_logit(opening: bool, turn: u32) -> f64 {
+    if opening && turn <= OPENING_RAW_TURN {
+        OPENING
+    } else {
+        0.0
+    }
 }
 
 /// The fitted 10-turn logit for one rival and one target.
@@ -397,6 +486,54 @@ mod tests {
         // Friendship cuts it by about four.
         let friends = per_turn(hazard_logit(Some(6), 4, false, true, 0.0, false));
         assert!(friends < crowded / 3.0, "{friends} against {crowded}");
+    }
+
+    #[test]
+    fn the_deity_opening_lifts_only_the_first_turns() {
+        let base = hazard_logit(Some(12), 0, false, false, 0.0, false);
+        let plain = per_turn(base + opening_logit(false, 30));
+        let deity = per_turn(base + opening_logit(true, 30));
+        assert!(
+            deity > 7.0 * plain && deity < 9.0 * plain,
+            "{deity} vs {plain}"
+        );
+        assert_eq!(opening_logit(true, OPENING_RAW_TURN), OPENING);
+        assert_eq!(opening_logit(true, OPENING_RAW_TURN + 1), 0.0);
+        assert_eq!(opening_logit(false, 1), 0.0);
+        // One met neighbour through the opening at the bare baseline: about
+        // one game in five sees its war, against one in thirty without it.
+        let over = |p: f64| 1.0 - (1.0 - p).powi(OPENING_RAW_TURN as i32);
+        let with = over(per_turn(
+            hazard_logit(None, 0, false, false, 0.0, false) + OPENING,
+        ));
+        let without = over(per_turn(hazard_logit(None, 0, false, false, 0.0, false)));
+        assert!((0.15..0.30).contains(&with), "{with}");
+        assert!((0.02..0.05).contains(&without), "{without}");
+    }
+
+    #[test]
+    fn the_war_footing_ends_on_its_clock_or_at_peace() {
+        let until = 40 + WAR_FOOTING_TURNS;
+        assert!(!footing_ends(41, until, true));
+        assert!(!footing_ends(until, until, true));
+        assert!(footing_ends(until + 1, until, true));
+        assert!(footing_ends(41, until, false));
+    }
+
+    #[test]
+    fn a_footing_drops_the_lane_and_the_lane_returns() {
+        // The calls the footing makes on the chair: `adapt` clears the lane
+        // so the at-war branch plans Conquest; `retarget` restores it.
+        let mut ai = AdvancedAi::new();
+        ai.retarget(VictoryTarget::Science);
+        let saved = ai.victory_target();
+        ai.adapt();
+        assert_eq!(ai.victory_target(), None);
+        match saved {
+            Some(lane) => ai.retarget(lane),
+            None => ai.adapt(),
+        }
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
     }
 
     #[test]

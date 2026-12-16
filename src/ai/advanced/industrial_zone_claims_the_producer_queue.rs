@@ -52,6 +52,46 @@ use super::*;
 const PRODUCER_CLAIM_MIN_CITIES: usize = 3;
 
 impl AdvancedAi {
+    /// A foundation spends one of the producers' district slots. A paused one
+    /// neither supplies a Workshop nor competes for the ordinary new-zone
+    /// claim. Korea had 32/92 banked on turn 80 and still waited on turn 125.
+    /// Reuse its exact site and only the short, host-confirmed remaining work.
+    fn paused_first_producer_zone(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        if g.host_buildable.is_empty()
+            || !g.victory_conditions.science
+            || g.victory_conditions.diplomatic
+            || g.victory_conditions.religious
+        {
+            return None;
+        }
+        let city = &g.cities[&cid];
+        if city.production_progress.is_empty() {
+            return None;
+        }
+        let zone = crate::name!("industrial_zone");
+        let item = city.owned_tiles.iter().find_map(|&pos| {
+            let district = g
+                .map
+                .tiles
+                .get(&pos)?
+                .district_foundation
+                .as_ref()?
+                .district;
+            (g.district_family(district) == zone).then_some(Item::District { district, pos })
+        })?;
+        let turns = g.host_production_turns(cid, &item)?;
+        if !(turns > 0.0 && turns <= 7.0)
+            || city.queue.first() == Some(&item)
+            || g.item_invested_production(cid, &item) <= 0.0
+            || g.player_city_ids(pid)
+                .iter()
+                .any(|id| g.city_has_district_family(&g.cities[id], zone))
+        {
+            return None;
+        }
+        Some(item)
+    }
+
     /// The ordinary governor's treasury-recovery condition. An industrial
     /// reservation must not take the queue while that recovery is due.
     fn producer_zone_recovery_due(g: &Game, pid: usize, n_cities: usize) -> bool {
@@ -109,6 +149,12 @@ impl AdvancedAi {
         }
         let threatened = plan.threatened_city;
         let item = BasicAi::producer_workshop_item(g, pid, cid, n_cities, threatened)
+            .or_else(|| {
+                // Leave the one claim for another producer if the Campus
+                // will immediately take this queue back (Jinju, t81).
+                Self::paused_first_producer_zone(g, pid, cid)
+                    .filter(|_| self.campus_building_claim_item(g, pid, cid, plan).is_none())
+            })
             .or_else(|| BasicAi::producer_zone_item(g, pid, cid, n_cities, threatened))?;
         if !g.can_produce(pid, cid, &item) {
             return None;
