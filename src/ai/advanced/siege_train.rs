@@ -2233,6 +2233,74 @@ impl AdvancedAi {
         self.reserved_units.contains(&uid)
     }
 
+    /// Whether an active enemy field/relief army contests the approaches to
+    /// `city`: fighting the field army as one combined-arms force via
+    /// `battle_planner` must precede locking into rigid siege ring posts and
+    /// taker reservations. Never yields when the city is unwalled and about to
+    /// fall immediately, nor for tiny forces (`< 3` units).
+    fn relief_army_contests(&self, g: &Game, pid: usize, city: &CityView, force: &[u32]) -> bool {
+        if force.len() < 3 {
+            return false;
+        }
+        if city.wall_hp <= 0 {
+            if city.hp <= 60 {
+                return false;
+            }
+            let can_capture_now = force.iter().any(|&uid| {
+                g.units.get(&uid).is_some_and(|unit| {
+                    arm_of(g, uid) == Arm::Melee
+                        && unit.attacks_left > 0
+                        && unit.moves_left > 0.0
+                        && g.wdist(unit.pos, city.pos) <= 1
+                        && g.melee_order_is_legal(pid, uid, city.pos)
+                        && f64::from(city.hp) <= taker_blow(g, pid, uid, city.id)
+                })
+            });
+            if can_capture_now {
+                return false;
+            }
+        }
+        let our_power: f64 = force.iter().map(|uid| unit_power(g, *uid)).sum();
+        let mut enemy_count = 0usize;
+        let mut enemy_power = 0.0;
+        for unit in g.units.values() {
+            if unit.owner == pid || unit.hp <= 0 || !g.is_at_war(pid, unit.owner) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
+                continue;
+            }
+            if g.wdist(unit.pos, city.pos) <= STAGING_FAR + 1 && g.unit_visible_to(unit.id, pid) {
+                enemy_count += 1;
+                enemy_power += unit_power(g, unit.id);
+            }
+        }
+        enemy_count >= 4 && enemy_power >= 0.50 * our_power.max(1.0)
+    }
+
+    /// Stateless wrapper around [`Self::relief_army_contests`] using the land
+    /// force groups assigned to `cid`.
+    fn city_contested_by_relief(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let Some(city) = CityView::of(g, cid) else {
+            return false;
+        };
+        let force: Vec<u32> = self
+            .force_groups
+            .iter()
+            .filter(|group| {
+                group.domain == ForceDomain::Land && g.city_at(group.objective) == Some(cid)
+            })
+            .flat_map(|group| group.units.iter().copied())
+            .filter(|uid| {
+                g.units.get(uid).is_some_and(|unit| unit.owner == pid)
+                    && arm_of(g, *uid) != Arm::Other
+                    && !self.guard_is_reserved_for_civilian(*uid)
+            })
+            .collect();
+        self.relief_army_contests(g, pid, &city, &force)
+    }
+
     /// Whether a Domination siege that has cleared its entry gate — Invest,
     /// Reduce or Take — owns this land unit's turn. The train priced the
     /// assault as a whole (the bill with its margin, the damage budget
@@ -2250,6 +2318,7 @@ impl AdvancedAi {
                         let owner = g.cities[&cid].owner;
                         owner != pid
                             && g.is_at_war(pid, owner)
+                            && !self.city_contested_by_relief(g, pid, cid)
                             && self.sieges.get(&cid).is_some_and(|siege| {
                                 matches!(
                                     siege.stage,
@@ -2278,6 +2347,7 @@ impl AdvancedAi {
                         let owner = g.cities[&cid].owner;
                         owner != pid
                             && g.is_at_war(pid, owner)
+                            && !self.city_contested_by_relief(g, pid, cid)
                             && self
                                 .sieges
                                 .get(&cid)
@@ -3679,10 +3749,22 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         group: &ForceGroup,
     ) -> Option<bool> {
+        let city = CityView::of(g, cid)?;
+        if city.owner == pid {
+            return None;
+        }
+        let force = self.siege_force(g, pid, &city, plan, group);
+        if self.relief_army_contests(g, pid, &city, &force) {
+            if let Some(siege) = self.sieges.get_mut(&cid) {
+                if let Some(taker) = siege.taker.take() {
+                    self.reserved_units.remove(&taker);
+                }
+            }
+            return None;
+        }
         self.assess_siege(g, pid, cid, plan, group);
         let siege = self.sieges.get(&cid)?.clone();
-        let city = CityView::of(g, cid)?;
-        if city.owner == pid || siege.stage == SiegeStage::Hold {
+        if siege.stage == SiegeStage::Hold {
             return None;
         }
         // `breach-assault` runs before the Stage return: a siege whose counted
@@ -4618,12 +4700,14 @@ impl AdvancedAi {
         let distance = g.wdist(unit.pos, city.pos);
         let can_fire =
             unit.moves_left > 0.0 && !(unit.moved && !g.siege_may_attack_after_moving(&unit));
-        if distance <= range && can_fire {
+        if can_fire {
             if let Some(acted) = self.reliever_kill_shot(g, pid, uid, city) {
                 return acted;
             }
-            if let Some(acted) = self.city_shot(g, pid, uid, city) {
-                return acted;
+            if distance <= range {
+                if let Some(acted) = self.city_shot(g, pid, uid, city) {
+                    return acted;
+                }
             }
         }
         if let Some(acted) = self.post_step(g, pid, uid, city) {
@@ -4776,6 +4860,11 @@ impl AdvancedAi {
                 }
             }
         }
+        if distance > range && unit.moves_left > 0.0 {
+            if let Some(acted) = self.reliever_kill_shot(g, pid, uid, city) {
+                return acted;
+            }
+        }
         if let Some(acted) = self.post_step(g, pid, uid, city) {
             return acted;
         }
@@ -4888,11 +4977,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         group: &ForceGroup,
     ) -> Option<bool> {
-        // `score-seat-takes-what-pays`: or a Score seat's paying city.
-        if !self.conquest_gates_open(g)
-            || city.hp <= 0
-            || (city.wall_hp > 0 && !melee_wall_attack_allowed(g, pid, uid, city.id))
-        {
+        if city.hp <= 0 || (city.wall_hp > 0 && !melee_wall_attack_allowed(g, pid, uid, city.id)) {
             return None;
         }
         let unit = g.units.get(&uid)?.clone();
