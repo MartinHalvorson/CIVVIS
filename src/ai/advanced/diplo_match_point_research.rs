@@ -66,12 +66,14 @@ impl AdvancedAi {
     }
 
     /// The civic goal at a Diplomatic match point: Global Warming Mitigation
-    /// until adopted.
+    /// until adopted. With `statue-civic-before-the-match-point` it waits
+    /// while the Statue of Liberty's Civil Engineering goal stands.
     pub(super) fn diplo_match_point_civic(&self, g: &Game, pid: usize) -> Option<&'static str> {
         (self.diplo_match_point(g, pid)
             && !g.players[pid]
                 .civics
-                .contains(&crate::name!("global_warming_mitigation")))
+                .contains(&crate::name!("global_warming_mitigation"))
+            && !self.statue_civic_goes_first(g, pid))
         .then_some("global_warming_mitigation")
     }
 }

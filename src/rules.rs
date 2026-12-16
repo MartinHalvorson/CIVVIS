@@ -1799,6 +1799,11 @@ impl<T> DerivedRuleCache<T> {
     pub(crate) fn get_or_init(&self, init: impl FnOnce() -> T) -> &T {
         self.0.get_or_init(init)
     }
+
+    #[inline]
+    pub(crate) fn clear(&mut self) {
+        self.0 = std::sync::OnceLock::new();
+    }
 }
 
 #[derive(Clone)]
@@ -1908,6 +1913,16 @@ pub struct Rules {
     pub(crate) unit_vision_table: DerivedRuleCache<crate::game::UnitVisionTable>,
     pub(crate) governor_effect_table: DerivedRuleCache<crate::game::GovernorEffectTable>,
     pub(crate) unit_power_table: DerivedRuleCache<crate::game::UnitPowerTable>,
+    pub(crate) building_yield_table: DerivedRuleCache<crate::game::BuildingYieldTable>,
+    pub(crate) citizen_rule_tables: DerivedRuleCache<crate::game::CitizenRuleTables>,
+    pub(crate) policy_catalog: DerivedRuleCache<crate::game::PolicyCatalog>,
+    pub(crate) belief_effect_table: DerivedRuleCache<crate::game::BeliefEffectTable>,
+    pub(crate) tourism_rule_tables: DerivedRuleCache<crate::game::TourismRuleTables>,
+    pub(crate) purchase_rule_tables: DerivedRuleCache<crate::game::PurchaseRuleTables>,
+    pub(crate) building_district_lookup: DerivedRuleCache<crate::game::BuildingDistrictLookup>,
+    pub(crate) production_rule_tables: DerivedRuleCache<crate::game::ProductionRuleTables>,
+    pub(crate) imp_fortification_table: DerivedRuleCache<crate::game::ImpFortificationTable>,
+    pub(crate) turn_unit_land_military: DerivedRuleCache<crate::game::TurnUnitLandMilitary>,
 }
 
 /// What a district adjacency key (`DistrictSpec::adjacency`) counts among
@@ -3236,6 +3251,16 @@ impl Rules {
             unit_vision_table: DerivedRuleCache::default(),
             governor_effect_table: DerivedRuleCache::default(),
             unit_power_table: DerivedRuleCache::default(),
+            building_yield_table: DerivedRuleCache::default(),
+            citizen_rule_tables: DerivedRuleCache::default(),
+            policy_catalog: DerivedRuleCache::default(),
+            belief_effect_table: DerivedRuleCache::default(),
+            tourism_rule_tables: DerivedRuleCache::default(),
+            purchase_rule_tables: DerivedRuleCache::default(),
+            building_district_lookup: DerivedRuleCache::default(),
+            production_rule_tables: DerivedRuleCache::default(),
+            imp_fortification_table: DerivedRuleCache::default(),
+            turn_unit_land_military: DerivedRuleCache::default(),
         };
         let effects: TreeEffectsData = take(&mut files, "tree_effects")?;
         for (node, values) in effects.techs {
@@ -3673,6 +3698,10 @@ impl Rules {
                 defense: 0.0,
             },
         );
+        self.movement_tables.clear();
+        self.zoc_tables.clear();
+        self.terrain_flags_table.clear();
+        self.citizen_rule_tables.clear();
     }
 
     #[inline]
