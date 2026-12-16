@@ -1223,6 +1223,10 @@ impl StateGreatPerson {
 /// shape and keeps the bridge's empty-map `nil` convention intact.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateGreatPersonOffer {
+    /// GetPatronizeCost and CanPatronizePerson are independent on each
+    /// currency. Older bridges sent neither.
+    #[serde(flatten)]
+    pub patronage: crate::game::LiveGreatPersonPatronage,
     /// Firaxis's named individual, retained for a readable blocker and for
     /// telemetry. It may be absent on an older control mod.
     #[serde(default)]

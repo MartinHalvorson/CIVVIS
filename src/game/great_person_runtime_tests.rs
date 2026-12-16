@@ -970,6 +970,31 @@ fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
     assert_eq!(patronage.players[0].gold, 0.0);
 }
 
+#[test]
+fn fractional_great_person_points_do_not_pay_for_a_whole_point() {
+    let (mut g, _, _) = scientist_game(95_009);
+    let cost = g.gp_cost(0, "scientist");
+    for (short, gold, faith) in [
+        (10.00390625, 365.0, 260.0),
+        (10.0, 350.0, 250.0),
+        (0.25, 215.0, 160.0),
+    ] {
+        g.players[0].gpp.insert("scientist".into(), cost - short);
+        assert_eq!(
+            g.great_person_patronage_price(0, "scientist", "gold"),
+            Some(gold)
+        );
+        assert_eq!(
+            g.great_person_patronage_price(0, "scientist", "faith"),
+            Some(faith)
+        );
+    }
+    g.players[0].gold = 214.0;
+    assert!(g.claim_great_person(0, "scientist", Some("gold")).is_err());
+    g.players[0].gpp.insert("scientist".into(), cost);
+    assert_eq!(g.great_person_patronage_price(0, "scientist", "gold"), None);
+}
+
 /// Every effect key the roster spells is one the engine actually reads.
 ///
 /// ★★★★ A GREAT PERSON WHOSE EFFECT NEVER FIRES IS WORSE THAN AN ABSENT ONE.

@@ -246,10 +246,12 @@ fn apply_live_great_person_offer_blockers(
         // refusal alive when the current host frame no longer knows it.
         game.players[0].live_great_person_offers = None;
         game.players[0].live_great_person_offer_individuals.clear();
+        game.players[0].live_great_person_patronage.clear();
         game.players[0].live_great_person_offer_blockers.clear();
         return;
     };
     let mut offered_classes = BTreeSet::new();
+    let mut patronage = BTreeMap::new();
 
     for (class, offer) in offers {
         let Some(kind) = class
@@ -264,6 +266,9 @@ fn apply_live_great_person_offer_blockers(
             continue;
         };
         offered_classes.insert(kind.clone());
+        if offer.patronage != Default::default() {
+            patronage.insert(kind.clone(), offer.patronage);
+        }
         if let Some(individual) = offer
             .individual
             .as_deref()
@@ -401,6 +406,7 @@ fn apply_live_great_person_offer_blockers(
     }
     game.players[0].live_great_person_offers = Some(offered_classes);
     game.players[0].live_great_person_offer_individuals = individuals;
+    game.players[0].live_great_person_patronage = patronage;
     game.players[0].live_great_person_offer_blockers = blockers;
 }
 

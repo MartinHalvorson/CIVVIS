@@ -103,6 +103,33 @@ fn native_gp_patronage_deducts_currency_without_an_activation_reward() {
 }
 
 #[test]
+fn a_quoted_patronage_price_and_a_refusal_both_reach_payment() {
+    let mut game = native_offer("merchant", "masaru_ibuka");
+    let cost = game.gp_cost(0, "merchant");
+    game.players[0].gpp.insert("merchant".into(), cost - 30.0);
+    game.players[0].gold = 521.0;
+    game.players[0].faith = 900.0;
+    game.players[0].live_great_person_patronage.insert(
+        "merchant".into(),
+        LiveGreatPersonPatronage {
+            patron_gold: Some(521.0),
+            patron_faith: Some(450.0),
+            can_patron_gold: Some(true),
+            can_patron_faith: Some(false),
+        },
+    );
+    let buy = |currency: &str| Action::PatronizeGreatPerson {
+        kind: "merchant".into(),
+        currency: currency.into(),
+    };
+    assert!(game.apply(0, &buy("faith")).is_err());
+    assert_eq!(game.players[0].faith, 900.0);
+    game.apply(0, &buy("gold")).unwrap();
+    assert_eq!(game.players[0].gold, 0.0);
+    assert!(game.apply(0, &buy("gold")).is_err());
+}
+
+#[test]
 fn native_gp_consumed_offer_cannot_be_bought_again_in_the_same_plan() {
     let mut game = native_offer("merchant", "masaru_ibuka");
     game.players[0].gold = 50_000.0;

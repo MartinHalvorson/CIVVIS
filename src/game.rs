@@ -7988,6 +7988,16 @@ pub struct QuickDeal {
     pub partner_value: f64,
 }
 
+/// Current offer on the host's Great People screen. The two currencies
+/// can have different discounts and different purchase permissions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LiveGreatPersonPatronage {
+    pub patron_gold: Option<f64>,
+    pub patron_faith: Option<f64>,
+    pub can_patron_gold: Option<bool>,
+    pub can_patron_faith: Option<bool>,
+}
+
 /// A physical Firaxis Great Person that the live bridge cannot currently use.
 ///
 /// Headless CIVVIS games retire Great People immediately and therefore leave
@@ -8144,6 +8154,9 @@ pub struct PlayerAside {
     /// victory plan. Empty on native boards and older exports.
     #[serde(default)]
     pub live_great_person_offer_individuals: BTreeMap<String, String>,
+    /// Replaced as a unit with the offered classes on each observation.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub live_great_person_patronage: BTreeMap<String, LiveGreatPersonPatronage>,
     /// Hard activation prerequisites of the *live* named offer, keyed by
     /// Great Person class. Headless games leave this empty; the Firaxis mirror
     /// fills it only when an offered individual names a completed district the

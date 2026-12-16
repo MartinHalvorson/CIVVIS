@@ -743,6 +743,52 @@ fn live_recruit_costs_reprice_the_current_great_person() {
 }
 
 #[test]
+fn patronage_keeps_each_currency_separate_only_for_the_current_host_offer() {
+    let mut game = crate::game::Game::new_full(1, 20, 14, 95_109, 80, 0, false);
+    let initial = game.great_person_patronage_price(0, "scientist", "gold");
+    assert!(initial.is_some());
+    let mut unmapped = Vec::new();
+    for (wire, gold, faith) in [
+        (
+            r#"{"turn":156,"great_person_costs":{"GREAT_PERSON_CLASS_SCIENTIST":855},
+                "great_person_points":{"GREAT_PERSON_CLASS_SCIENTIST":772.758},
+                "great_person_offers":{"GREAT_PERSON_CLASS_SCIENTIST":{
+                "individual":"GREAT_PERSON_INDIVIDUAL_CARL_SAGAN",
+                "patron_gold":1445,"can_patron_gold":false,
+                "patron_faith":980,"can_patron_faith":true}}}"#,
+            None,
+            Some(980.0),
+        ),
+        (
+            r#"{"turn":157,"great_person_offers":{"GREAT_PERSON_CLASS_SCIENTIST":{
+                "patron_gold":521,"patron_faith":2147483647}}}"#,
+            Some(521.0),
+            None,
+        ),
+        (
+            r#"{"turn":158,"great_person_costs":{"GREAT_PERSON_CLASS_SCIENTIST":855},
+                "great_person_points":{"GREAT_PERSON_CLASS_SCIENTIST":772.758},
+                "great_person_offers":{"GREAT_PERSON_CLASS_SCIENTIST":{}}}"#,
+            Some(1445.0),
+            Some(980.0),
+        ),
+    ] {
+        let state: StateSnapshot = serde_json::from_str(wire).unwrap();
+        apply_great_person_points(&mut game, &state, &mut unmapped);
+        assert_eq!(
+            game.great_person_patronage_price(0, "scientist", "gold"),
+            gold
+        );
+        assert_eq!(
+            game.great_person_patronage_price(0, "scientist", "faith"),
+            faith
+        );
+    }
+    assert!(unmapped.is_empty());
+    assert!(game.players[0].live_great_person_patronage.is_empty());
+}
+
+#[test]
 fn physical_great_people_without_activation_plots_reach_production_planning() {
     let mut game = crate::game::Game::new_full(1, 20, 14, 95_104, 80, 0, false);
     let mut state = StateSnapshot {
@@ -1110,6 +1156,7 @@ fn live_offer_district_blocker_prevents_an_unusable_scientist_race() {
             required_district: Some("DISTRICT_HOLY_SITE".to_string()),
             required_missing_building: None,
             required_great_work: None,
+            ..Default::default()
         },
     );
     let campus_only = StateSnapshot {
@@ -1246,6 +1293,7 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
             required_district: Some("DISTRICT_THEATER".to_string()),
             required_missing_building: None,
             required_great_work: Some("GREATWORKOBJECT_ARTIFACT".to_string()),
+            ..Default::default()
         },
     );
     let theater_only = StateSnapshot {
@@ -1293,6 +1341,7 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
         required_district: Some("DISTRICT_CITY_CENTER".to_string()),
         required_missing_building: Some("BUILDING_CASTLE".to_string()),
         required_great_work: None,
+        ..Default::default()
     };
     let mut james_offers = BTreeMap::new();
     james_offers.insert("GREAT_PERSON_CLASS_ENGINEER".to_string(), james_offer);
