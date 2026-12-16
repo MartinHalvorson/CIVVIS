@@ -293,9 +293,64 @@ struct ProducibleBoardSlot {
     entries: ProducibleEntries,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ProducibleFastKey {
+    rules_ptr: usize,
+    slot_ptr: usize,
+    pid: usize,
+    cid: u32,
+    planning_role: PlanningRole,
+    topology: crate::world::Topology,
+    has_sphere: bool,
+    victory_science: bool,
+    game_speed: u8,
+    turn: u32,
+    tiles_state_id: u64,
+    cities_owners_ptr: usize,
+    owner_policies_sig: u64,
+    war_mask: u64,
+    enemy_district_mask: u64,
+    spy_existing: usize,
+    unavailable_wonders_sig: u64,
+}
+
+struct ProducibleFastEntry {
+    key: ProducibleFastKey,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    cities_owners_weak: std::sync::Weak<Vec<u16>>,
+    players: Vec<(std::sync::Weak<crate::game::Player>, usize, u64)>,
+    items: std::sync::Arc<[Item]>,
+}
+
+const PRODUCIBLE_FAST_CAP: usize = 32;
+
+struct TileWondersSlot {
+    slot_ptr: usize,
+    slot_weak: std::sync::Weak<Vec<u32>>,
+    tiles_len: usize,
+    state_id: u64,
+    wonders: Vec<(usize, Name)>,
+}
+
+const TILE_WONDERS_CAP: usize = 16;
+
+#[inline]
+fn hash_prod_policies(policies: &std::collections::BTreeSet<Name>) -> u64 {
+    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut h = policies.len() as u64;
+    for &p in policies {
+        h = (h ^ u64::from(p.id())).wrapping_mul(MUL);
+    }
+    h ^ (h >> 29)
+}
+
 thread_local! {
-    static PRODUCIBLE_ITEMS_BOARD_CACHE: RefCell<[Option<ProducibleBoardSlot>; 16]> =
-        const { RefCell::new([const { None }; 16]) };
+    static PRODUCIBLE_ITEMS_BOARD_CACHE: RefCell<Box<[Option<ProducibleBoardSlot>]>> =
+        RefCell::new((0..32).map(|_| None).collect::<Vec<_>>().into_boxed_slice());
+    static PRODUCIBLE_FAST_CACHE: RefCell<Vec<ProducibleFastEntry>> =
+        RefCell::new(Vec::with_capacity(PRODUCIBLE_FAST_CAP));
+    static TILE_WONDERS_CACHE: RefCell<Vec<TileWondersSlot>> =
+        RefCell::new(Vec::with_capacity(TILE_WONDERS_CAP));
 }
 
 #[inline]
@@ -1387,6 +1442,21 @@ impl Game {
         let Some(city) = self.cities.get(&cid).filter(|city| city.owner == pid) else {
             return false;
         };
+        let tables = ProductionRuleTables::get(&self.rules);
+        if let Some(meta) = tables.unit_by_id.get(unit.id() as usize).copied().flatten() {
+            return self.can_produce_unit_fast(
+                pid,
+                cid,
+                city,
+                unit,
+                meta,
+                tables,
+                check_obsolete,
+                resource_credit,
+                None,
+                None,
+            );
+        }
         let Some(spec) = self.rules.units.get_interned(unit) else {
             return false;
         };
@@ -1414,13 +1484,250 @@ impl Game {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn can_produce_unit_fast(
+        &self,
+        pid: usize,
+        cid: u32,
+        city: &City,
+        unit: Name,
+        m: UnitFastMeta,
+        t: &ProductionRuleTables,
+        check_obsolete: bool,
+        resource_credit: f64,
+        coastal_hint: Option<bool>,
+        bits_hint: Option<Option<(u128, u128)>>,
+    ) -> bool {
+        if (m.flags & (U_BUILDABLE | U_RELIGIOUS | U_ROCK_OR_NAT)) != U_BUILDABLE {
+            return false;
+        }
+        let player = &self.players[pid];
+        if let Some(civ) = m.unique_to {
+            if civ.as_str() != player.civ.as_str() {
+                return false;
+            }
+        }
+        let tech_civic_bits = bits_hint.unwrap_or_else(|| self.player_tech_civic_bits(pid));
+        let unlocked =
+            bit_unlocked(tech_civic_bits, m.tech_bit, m.civic_bit).unwrap_or_else(|| {
+                let spec = &self.rules.units[unit];
+                self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
+            });
+        if !unlocked {
+            return false;
+        }
+        if m.unique_to.is_some() && !self.uses_civ6_content(pid) {
+            return false;
+        }
+        let names = ProductionNames::get();
+        if unit == names.settler
+            && (player.is_minor
+                || city.pop < 2
+                || ((!player.policies.is_empty()
+                    || !player.attached_modifiers.is_empty()
+                    || self.query_memo.policy_reads_on.get())
+                    && self.policy_effect(pid, names.no_settling) > 0.0))
+        {
+            return false;
+        }
+        if (m.flags & U_SEA) != 0 {
+            let coastal = coastal_hint.unwrap_or_else(|| self.city_is_coastal(city));
+            if !coastal {
+                return false;
+            }
+        }
+        if let Some(building) = m.requires_building {
+            let has_b = city.buildings.iter().any(|&built| {
+                built == building
+                    || t.building_replaces
+                        .get(built.id() as usize)
+                        .copied()
+                        .flatten()
+                        == Some(building)
+            });
+            if !has_b {
+                return false;
+            }
+        }
+        if let Some(req_fam) = m.requires_district_fam {
+            let has_d = req_fam == names.city_center
+                || city.districts.keys().any(|&built| {
+                    t.district_family_of(built)
+                        .unwrap_or_else(|| self.district_family(built))
+                        == req_fam
+                });
+            if !has_d {
+                return false;
+            }
+        }
+        let minor_or_barb = player.is_minor || player.is_barbarian;
+        let resolve_repl = |u: Name| -> Name {
+            if minor_or_barb {
+                return u;
+            }
+            if let Some((Some(civ_idx), _)) = self.player_civ_and_pantheon_idx(pid) {
+                if let Some(pairs) = t.civ_unit_repls.get(civ_idx) {
+                    let is_byz = player.civ == "Byzantium";
+                    if pairs.is_empty() && !is_byz {
+                        return u;
+                    }
+                    if !self.uses_civ6_content(pid) {
+                        return u;
+                    }
+                    if is_byz && !self.byzantium_uses_basil_kit(pid) {
+                        if u == names.tagma {
+                            return names.knight;
+                        }
+                        if u == names.knight {
+                            return u;
+                        }
+                    }
+                    for &(from, to) in pairs.iter() {
+                        if from == u {
+                            return to;
+                        }
+                    }
+                    return u;
+                }
+            }
+            self.player_unit_replacement(pid, u)
+        };
+        if !minor_or_barb && m.has_replacement && resolve_repl(unit) != unit {
+            return false;
+        }
+        if check_obsolete {
+            let obsolete =
+                bit_has_tech(tech_civic_bits, m.obsolete_tech_bit).unwrap_or_else(|| {
+                    self.rules.units[unit]
+                        .obsolete_tech
+                        .is_some_and(|tech| self.has_tech_with_bits(pid, tech_civic_bits, tech))
+                });
+            if obsolete {
+                return false;
+            }
+            if let Some(base) = m.upgrade_to {
+                if minor_or_barb || !m.upgrade_to_has_repl {
+                    if m.upgrade_to_buildable {
+                        let target_unlocked = bit_unlocked(
+                            tech_civic_bits,
+                            m.upgrade_to_tech_bit,
+                            m.upgrade_to_civic_bit,
+                        )
+                        .unwrap_or_else(|| {
+                            self.rules.units.get_interned(base).is_some_and(|ts| {
+                                self.unlocked_with_bits(pid, tech_civic_bits, &ts.tech, &ts.civic)
+                            })
+                        });
+                        if target_unlocked
+                            && m.upgrade_to_req_res.is_none_or(|resource| {
+                                self.strategic_stockpile(pid, resource) > 0.0
+                            })
+                        {
+                            return false;
+                        }
+                    }
+                } else {
+                    let target = resolve_repl(base);
+                    if let Some(tmeta) = t.unit_by_id.get(target.id() as usize).copied().flatten() {
+                        if (tmeta.flags & U_BUILDABLE) != 0 {
+                            let target_unlocked =
+                                bit_unlocked(tech_civic_bits, tmeta.tech_bit, tmeta.civic_bit)
+                                    .unwrap_or_else(|| {
+                                        self.rules.units.get_interned(target).is_some_and(|ts| {
+                                            self.unlocked_with_bits(
+                                                pid,
+                                                tech_civic_bits,
+                                                &ts.tech,
+                                                &ts.civic,
+                                            )
+                                        })
+                                    });
+                            if target_unlocked
+                                && tmeta.requires_resource.is_none_or(|resource| {
+                                    self.strategic_stockpile(pid, resource) > 0.0
+                                })
+                            {
+                                return false;
+                            }
+                        }
+                    } else if let Some(target_spec) = self.rules.units.get_interned(target) {
+                        if target_spec.buildable
+                            && self.unlocked_with_bits(
+                                pid,
+                                tech_civic_bits,
+                                &target_spec.tech,
+                                &target_spec.civic,
+                            )
+                            && target_spec.requires_resource.is_none_or(|resource| {
+                                self.strategic_stockpile(pid, resource) > 0.0
+                            })
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        if unit == names.spy {
+            let capacity = self.spy_capacity(pid).max(0) as usize;
+            if capacity == 0 {
+                return false;
+            }
+            let existing = self.spy_agents(pid);
+            if existing >= capacity {
+                return false;
+            }
+            let mut queued = 0usize;
+            self.cities.with_ids_for_owner(pid, |cids| {
+                for &other_cid in cids {
+                    if other_cid != cid
+                        && self.cities[&other_cid]
+                            .queue
+                            .iter()
+                            .any(|q| matches!(q, Item::Unit { unit } if *unit == names.spy))
+                    {
+                        queued += 1;
+                    }
+                }
+            });
+            if existing + queued >= capacity {
+                return false;
+            }
+        }
+        if let Some(resource) = m.requires_resource {
+            let item = Item::Unit { unit };
+            let resource_cost = self.unit_resource_cost(cid, &item);
+            if resource_cost > 0.0
+                && !(!city.strategic_resource_commitments.is_empty()
+                    && self.unit_resource_is_committed(cid, &item))
+                && self.strategic_stockpile(pid, resource) + resource_credit + f64::EPSILON
+                    < resource_cost
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     #[inline]
     pub(in crate::game) fn city_is_coastal(&self, city: &City) -> bool {
-        self.nbrs(city.pos).iter().any(|position| {
-            self.map
-                .get(*position)
-                .is_some_and(|tile| self.rules.is_water(tile))
-        })
+        let Some(index) = self.map.tiles.index_of(city.pos) else {
+            return false;
+        };
+        let tiles = self.map.tiles.values().as_slice();
+        let mtables = crate::game::movement::movement_tables(&self.rules);
+        match self.map.cached_neighbor_indices() {
+            Some(adj) => adj[index]
+                .as_slice()
+                .iter()
+                .any(|&nb| mtables.is_water(&tiles[nb as usize])),
+            None => self
+                .map
+                .neighbor_indices(index)
+                .as_slice()
+                .iter()
+                .any(|&nb| mtables.is_water(&tiles[nb as usize])),
+        }
     }
 
     #[inline]
@@ -2015,7 +2322,18 @@ impl Game {
                 }
                 let committed = !city.strategic_resource_commitments.is_empty()
                     && self.unit_resource_is_committed(cid, item);
-                if !self.can_produce(pid, cid, &Item::Unit { unit: *unit }) {
+                let base_unit_ok = if !self.is_arena()
+                    && self.blocked_production.is_empty()
+                    && self.host_buildable.is_empty()
+                {
+                    city.owner == pid
+                        && self.can_produce_unit_fast(
+                            pid, cid, city, *unit, meta, tables, true, 0.0, None, None,
+                        )
+                } else {
+                    self.can_produce(pid, cid, &Item::Unit { unit: *unit })
+                };
+                if !base_unit_ok {
                     if !committed || (meta.flags & U_BUILDABLE) == 0 {
                         return false;
                     }
@@ -2186,12 +2504,29 @@ impl Game {
                     return false;
                 }
                 if (flags & B_REQUIRES_FRESH_WATER_CITY) != 0 {
-                    let fresh = self.map.tiles[&city.pos].has_river()
-                        || self.nbrs(city.pos).iter().any(|neighbor| {
-                            self.map.get(*neighbor).is_some_and(|tile| {
-                                tile.terrain == "lake" || tile.feature.as_deref() == Some("oasis")
-                            })
-                        });
+                    let fresh = self.map.tiles.index_of(city.pos).is_some_and(|index| {
+                        let tiles = self.map.tiles.values().as_slice();
+                        if tiles[index].has_river() {
+                            return true;
+                        }
+                        let lake = crate::name!("lake");
+                        let oasis = crate::name!("oasis");
+                        match self.map.cached_neighbor_indices() {
+                            Some(adj) => adj[index].as_slice().iter().any(|&nb| {
+                                let tile = &tiles[nb as usize];
+                                tile.terrain == lake || tile.feature == Some(oasis)
+                            }),
+                            None => self
+                                .map
+                                .neighbor_indices(index)
+                                .as_slice()
+                                .iter()
+                                .any(|&nb| {
+                                    let tile = &tiles[nb as usize];
+                                    tile.terrain == lake || tile.feature == Some(oasis)
+                                }),
+                        }
+                    });
                     if !fresh {
                         return false;
                     }
@@ -3088,6 +3423,298 @@ impl Game {
         Some(h)
     }
 
+    fn producible_fast_key(
+        &self,
+        pid: usize,
+        cid: u32,
+    ) -> Option<(ProducibleFastKey, Arc<Vec<u16>>)> {
+        let tiles_state_id = self.map.tiles.state_id();
+        if tiles_state_id == 0
+            || !self.blocked_production.is_empty()
+            || !self.blocked_districts.is_empty()
+            || !self.blocked_wonders.is_empty()
+            || !self.host_buildable.is_empty()
+            || !self.host_unit_resource_prices.is_empty()
+            || !self.host_wonder_sites.is_empty()
+            || !self.host_district_sites.is_empty()
+            || !self.host_district_plots.is_empty()
+            || !self.host_district_capacity.is_empty()
+            || !self.host_observed.is_empty()
+            || !self.host_competitions.is_empty()
+            || self.ai_space_tech_floor.is_some()
+            || !self.game_modes.is_empty()
+            || !self.active_congress_effects.is_empty()
+            || self.competition.is_some()
+            || !self.observed_city_max_wall_hp.is_empty()
+            || !self.observed_leader_types.is_empty()
+            || self.query_memo.policy_reads_on.get()
+        {
+            return None;
+        }
+        let city = self.cities.get(&cid)?;
+        if !city.strategic_resource_commitments.is_empty() {
+            return None;
+        }
+        let player = self.players.get(pid)?;
+        if !player.attached_modifiers.is_empty() {
+            return None;
+        }
+        let war_mask = self.war_mask_cached(pid)?;
+        let cities_owners_arc = self.cities.dense_owners()?;
+        let mut enemy_district_mask = 0u64;
+        if war_mask != 0 && !city.districts.is_empty() {
+            if city.districts.len() > 64 {
+                return None;
+            }
+            for (bit_i, (_, pos)) in city.districts.iter().enumerate() {
+                let occupied = self.unit_ids_at(*pos).iter().any(|uid| {
+                    let owner = self.units[uid].owner;
+                    owner != pid && owner < 64 && ((war_mask >> owner) & 1) != 0
+                });
+                if occupied {
+                    enemy_district_mask |= 1u64 << bit_i;
+                }
+            }
+        }
+        let spy_existing = if !player.is_minor && !player.is_barbarian && self.spy_capacity(pid) > 0
+        {
+            self.spy_agents(pid)
+        } else {
+            0
+        };
+        let unavailable_wonders_sig = if self.host_unavailable_wonders.is_empty() {
+            0
+        } else {
+            const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+            let mut h = self.host_unavailable_wonders.len() as u64;
+            for &w in self.host_unavailable_wonders.iter() {
+                h = (h ^ u64::from(w.id())).wrapping_mul(MUL);
+            }
+            (h ^ (h >> 29)) | 1
+        };
+        let key = ProducibleFastKey {
+            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,
+            pid,
+            cid,
+            planning_role: self.planning_role,
+            topology: self.map.topology,
+            has_sphere: self.map.sphere().is_some(),
+            victory_science: self.victory_conditions.science,
+            game_speed: self.game_speed as u8,
+            turn: self.turn,
+            tiles_state_id,
+            cities_owners_ptr: Arc::as_ptr(&cities_owners_arc) as usize,
+            owner_policies_sig: hash_prod_policies(&player.policies),
+            war_mask,
+            enemy_district_mask,
+            spy_existing,
+            unavailable_wonders_sig,
+        };
+        Some((key, cities_owners_arc))
+    }
+
+    fn producible_fast_lookup(&self, key: ProducibleFastKey) -> Option<Vec<Item>> {
+        let players_slice = self.players.0.as_slice();
+        PRODUCIBLE_FAST_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            let pos = cache.iter().position(|e| {
+                e.key == key
+                    && e.rules_weak.strong_count() > 0
+                    && e.cities_owners_weak.strong_count() > 0
+                    && e.players.len() == players_slice.len()
+                    && e.players.iter().zip(players_slice.iter()).all(
+                        |((wk, ptr, ep), (arc, cur_ep))| {
+                            Arc::as_ptr(arc) as usize == *ptr
+                                && *cur_ep == *ep
+                                && wk.strong_count() > 0
+                        },
+                    )
+            })?;
+            if pos != 0 {
+                cache[..=pos].rotate_right(1);
+            }
+            Some(cache[0].items.to_vec())
+        })
+    }
+
+    fn producible_fast_store(
+        &self,
+        key: ProducibleFastKey,
+        cities_owners_arc: &Arc<Vec<u16>>,
+        items: std::sync::Arc<[Item]>,
+    ) {
+        let players: Vec<(std::sync::Weak<crate::game::Player>, usize, u64)> = self
+            .players
+            .0
+            .iter()
+            .map(|(arc, ep)| (Arc::downgrade(arc), Arc::as_ptr(arc) as usize, *ep))
+            .collect();
+        let entry = ProducibleFastEntry {
+            key,
+            rules_weak: Arc::downgrade(&self.rules),
+            cities_owners_weak: Arc::downgrade(cities_owners_arc),
+            players,
+            items,
+        };
+        PRODUCIBLE_FAST_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if let Some(pos) = cache.iter().position(|e| {
+                e.key == key
+                    || e.rules_weak.strong_count() == 0
+                    || e.cities_owners_weak.strong_count() == 0
+            }) {
+                cache[pos] = entry;
+                if pos != 0 {
+                    cache[..=pos].rotate_right(1);
+                }
+            } else {
+                if cache.len() >= PRODUCIBLE_FAST_CAP {
+                    cache.pop();
+                }
+                cache.insert(0, entry);
+            }
+        });
+    }
+
+    fn collect_built_wonders_into(&self, mask: &mut u64, out: &mut Vec<Name>) {
+        for city in self.cities.values() {
+            for &w in city.wonders.keys() {
+                *mask |= 1u64 << (w.id() & 63);
+                out.push(w);
+            }
+        }
+        let state_id = self.map.tiles.state_id();
+        let tiles = self.map.tiles.values().as_slice();
+        if state_id == 0 {
+            for tile in tiles {
+                if let Some(w) = tile.wonder {
+                    *mask |= 1u64 << (w.id() & 63);
+                    out.push(w);
+                }
+            }
+            return;
+        }
+        let slot_arc = self.map.tiles.slot_arc();
+        let slot_ptr = Arc::as_ptr(slot_arc) as usize;
+        let tiles_len = tiles.len();
+        TILE_WONDERS_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if let Some(pos) = cache.iter().position(|s| {
+                s.state_id == state_id
+                    && s.slot_ptr == slot_ptr
+                    && s.tiles_len == tiles_len
+                    && s.slot_weak.strong_count() > 0
+            }) {
+                if pos != 0 {
+                    cache[..=pos].rotate_right(1);
+                }
+                for &(_, w) in &cache[0].wonders {
+                    *mask |= 1u64 << (w.id() & 63);
+                    out.push(w);
+                }
+                return;
+            }
+            let mut best_delta: Option<(usize, usize)> = None;
+            for (i, s) in cache.iter().enumerate() {
+                if s.slot_ptr != slot_ptr
+                    || s.tiles_len != tiles_len
+                    || s.slot_weak.strong_count() == 0
+                {
+                    continue;
+                }
+                if let Some(ws) = self.map.tiles.single_writes_since_state(s.state_id) {
+                    if ws.len() <= 256 && best_delta.is_none_or(|(_, blen)| ws.len() < blen) {
+                        best_delta = Some((i, ws.len()));
+                    }
+                }
+            }
+            if let Some((pos, _)) = best_delta {
+                let prev_state_id = cache[pos].state_id;
+                if let Some(written) = self.map.tiles.single_writes_since_state(prev_state_id) {
+                    let mut all_indexed = true;
+                    for &(_, _, pos_opt) in written {
+                        if pos_opt.and_then(|wp| self.map.tiles.index_of(wp)).is_none() {
+                            all_indexed = false;
+                            break;
+                        }
+                    }
+                    if all_indexed {
+                        let mut updated = cache[pos].wonders.clone();
+                        for &(_, _, pos_opt) in written {
+                            let wi = self
+                                .map
+                                .tiles
+                                .index_of(pos_opt.expect("checked"))
+                                .expect("checked");
+                            let cur_w = tiles[wi].wonder;
+                            if let Some(existing) = updated.iter().position(|&(idx, _)| idx == wi) {
+                                if let Some(w) = cur_w {
+                                    updated[existing].1 = w;
+                                } else {
+                                    updated.swap_remove(existing);
+                                }
+                            } else if let Some(w) = cur_w {
+                                updated.push((wi, w));
+                            }
+                        }
+                        for &(_, w) in &updated {
+                            *mask |= 1u64 << (w.id() & 63);
+                            out.push(w);
+                        }
+                        let slot = TileWondersSlot {
+                            slot_ptr,
+                            slot_weak: Arc::downgrade(slot_arc),
+                            tiles_len,
+                            state_id,
+                            wonders: updated,
+                        };
+                        if let Some(dead) =
+                            cache.iter().position(|s| s.slot_weak.strong_count() == 0)
+                        {
+                            cache[dead] = slot;
+                            if dead != 0 {
+                                cache[..=dead].rotate_right(1);
+                            }
+                        } else {
+                            if cache.len() >= TILE_WONDERS_CAP {
+                                cache.pop();
+                            }
+                            cache.insert(0, slot);
+                        }
+                        return;
+                    }
+                }
+            }
+            let mut wonders = Vec::new();
+            for (wi, tile) in tiles.iter().enumerate() {
+                if let Some(w) = tile.wonder {
+                    wonders.push((wi, w));
+                    *mask |= 1u64 << (w.id() & 63);
+                    out.push(w);
+                }
+            }
+            let slot = TileWondersSlot {
+                slot_ptr,
+                slot_weak: Arc::downgrade(slot_arc),
+                tiles_len,
+                state_id,
+                wonders,
+            };
+            if let Some(dead) = cache.iter().position(|s| s.slot_weak.strong_count() == 0) {
+                cache[dead] = slot;
+                if dead != 0 {
+                    cache[..=dead].rotate_right(1);
+                }
+            } else {
+                if cache.len() >= TILE_WONDERS_CAP {
+                    cache.pop();
+                }
+                cache.insert(0, slot);
+            }
+        });
+    }
+
     pub fn producible_items(&self, pid: usize, cid: u32) -> Vec<Item> {
         if let Some(items) = self
             .query_memo
@@ -3105,6 +3732,30 @@ impl Game {
                 .borrow_mut()
                 .insert((pid, cid), Vec::new());
             return Vec::new();
+        }
+        let fast_key = if !is_arena {
+            self.producible_fast_key(pid, cid)
+        } else {
+            None
+        };
+        if let Some((fkey, _)) = fast_key.as_ref() {
+            if let Some(cached) = self.producible_fast_lookup(*fkey) {
+                if producible_cache_audit() {
+                    let fresh = with_production_rule_tables(&self.rules, |tables| {
+                        self.producible_items_with_tables(pid, cid, is_arena, tables)
+                    });
+                    assert_eq!(
+                        fresh, cached,
+                        "producible_items fast TLS cache mismatch for pid={pid} cid={cid} turn={}",
+                        self.turn
+                    );
+                }
+                self.query_memo
+                    .producible
+                    .borrow_mut()
+                    .insert((pid, cid), cached.clone());
+                return cached;
+            }
         }
         let cache_keys = if !is_arena {
             self.producible_board_cache_keys(pid, cid)
@@ -3131,7 +3782,7 @@ impl Game {
                 if entry.verified_state_id == cur_state_id
                     && entry.verified_cities_stamp == cur_cities_stamp
                 {
-                    return Some(entry.items.to_vec());
+                    return Some(std::sync::Arc::clone(&entry.items));
                 }
                 if entry.verified_cities_stamp == cur_cities_stamp {
                     if let Some(written) = self
@@ -3157,7 +3808,7 @@ impl Game {
                             });
                             if safe {
                                 entry.verified_state_id = cur_state_id;
-                                return Some(entry.items.to_vec());
+                                return Some(std::sync::Arc::clone(&entry.items));
                             }
                         }
                     }
@@ -3168,12 +3819,13 @@ impl Game {
                     if cur_local == Some(saved_local) {
                         entry.verified_state_id = cur_state_id;
                         entry.verified_cities_stamp = cur_cities_stamp;
-                        return Some(entry.items.to_vec());
+                        return Some(std::sync::Arc::clone(&entry.items));
                     }
                 }
                 None
             });
-            if let Some(cached) = hit {
+            if let Some(cached_arc) = hit {
+                let cached = cached_arc.to_vec();
                 if producible_cache_audit() {
                     let fresh = with_production_rule_tables(&self.rules, |tables| {
                         self.producible_items_with_tables(pid, cid, is_arena, tables)
@@ -3183,6 +3835,9 @@ impl Game {
                         "producible_items TLS cache mismatch for pid={pid} cid={cid} turn={}",
                         self.turn
                     );
+                }
+                if let Some((fkey, co_arc)) = fast_key.as_ref() {
+                    self.producible_fast_store(*fkey, co_arc, cached_arc);
                 }
                 self.query_memo
                     .producible
@@ -3194,6 +3849,16 @@ impl Game {
         let items = with_production_rule_tables(&self.rules, |tables| {
             self.producible_items_with_tables(pid, cid, is_arena, tables)
         });
+        let arc_items_for_fast = if cache_keys.is_some() || fast_key.is_some() {
+            Some(std::sync::Arc::<[Item]>::from(items.as_slice()))
+        } else {
+            None
+        };
+        if let (Some((fkey, co_arc)), Some(arc_items)) =
+            (fast_key.as_ref(), arc_items_for_fast.as_ref())
+        {
+            self.producible_fast_store(*fkey, co_arc, std::sync::Arc::clone(arc_items));
+        }
         if let Some((board_key, cur_state_id, cur_cities_stamp, entry_sig, city_pos)) = cache_keys {
             let inv_radius = self.cities.get(&cid).map_or(4u8, |city| {
                 city.owned_tiles
@@ -3207,7 +3872,8 @@ impl Game {
             });
             let local_sig =
                 computed_local_sig.unwrap_or_else(|| self.producible_local_tile_sig(pid, cid));
-            let arc_items: std::sync::Arc<[Item]> = std::sync::Arc::from(items.as_slice());
+            let arc_items: std::sync::Arc<[Item]> =
+                arc_items_for_fast.unwrap_or_else(|| std::sync::Arc::from(items.as_slice()));
             let new_entry = CachedProducibleEntry {
                 entry_sig,
                 city_pos,
@@ -3253,7 +3919,7 @@ impl Game {
         // Every unit, building, district and wonder in the ruleset is offered
         // to the same city in turn, and each offer re-asks that city the same
         // things.
-        let _memo = self.query_memo();
+        let _memo = self.city_yields_query_memo();
         let mut items = Vec::new();
         let city = &self.cities[&cid];
         let player = &self.players[pid];
@@ -4381,24 +5047,10 @@ impl Game {
                     }
                     if !built_wonders_loaded {
                         built_wonders_loaded = true;
-                        let stamp = self.world_stamp();
-                        let mut cache = self.vision.borrow_mut();
-                        let built = cache.wonders(stamp, || {
-                            let mut built: BTreeSet<Name> = BTreeSet::new();
-                            for city in self.cities.values() {
-                                built.extend(city.wonders.keys().cloned());
-                            }
-                            for tile in self.map.tiles.values() {
-                                if let Some(wonder) = &tile.wonder {
-                                    built.insert(*wonder);
-                                }
-                            }
-                            built
-                        });
-                        for &w in built.iter() {
-                            built_wonders_mask |= 1u64 << (w.id() & 63);
-                            scratch.built_wonders.push(w);
-                        }
+                        self.collect_built_wonders_into(
+                            &mut built_wonders_mask,
+                            &mut scratch.built_wonders,
+                        );
                     }
                     if (built_wonders_mask & (1u64 << (meta.name.id() & 63))) != 0
                         && scratch.built_wonders.contains(&meta.name)
