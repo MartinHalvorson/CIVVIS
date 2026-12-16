@@ -670,10 +670,10 @@ fn assault(
     host: &HostTactics,
     ours: &[u32],
     victim_plots: &[Pos],
-    foes: &[usize],
     share: ReachShare,
     counts: &mut GateCounts,
 ) -> BTreeSet<u32> {
+    let foes = foes(g, pid, &host.victims);
     let in_reach: Vec<(u32, bool, bool, Pos)> = ours
         .iter()
         .filter_map(|&uid| {
@@ -681,7 +681,7 @@ fn assault(
             if gap(g, unit.pos, victim_plots) > MAX_GAP {
                 return None;
             }
-            let (_, city, still) = city_in_reach(g, uid, foes)?;
+            let (_, city, still) = city_in_reach(g, uid, &foes)?;
             Some((uid, shooter(g, unit), still, city))
         })
         .collect();
@@ -1002,7 +1002,7 @@ fn govern(
         .filter(|uid| land_fighter(g, &g.units[uid]))
         .collect();
     ours.sort_by_key_shared(|uid| (!shooter(g, &g.units[uid]), *uid));
-    let strikers = assault(g, pid, host, &ours, &victim_plots, &foes, *share, counts);
+    let strikers = assault(g, pid, host, &ours, &victim_plots, *share, counts);
     for uid in ours {
         let Some(unit) = g.units.get(&uid).cloned() else {
             continue;
