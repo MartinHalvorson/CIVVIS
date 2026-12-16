@@ -3325,6 +3325,32 @@ impl AdvancedAi {
                 } else {
                     0.0
                 };
+                let hostage = self.taken_civilian_value_at(g, pid, pos);
+                // Killing an enemy escort stacked on a rival Settler or Builder
+                // exposes that civilian for immediate capture. Keep the bonus
+                // kill-only (inside `kill_value`, not `hostage`) so we focus-fire
+                // to finish escorts without taking losing non-killing pokes.
+                let escort_kill_prize = if hostage == 0.0 && !self.base.minor {
+                    g.unit_ids_at(pos)
+                        .iter()
+                        .filter_map(|&oid| {
+                            let stacked = g.units.get(&oid)?;
+                            if stacked.owner == pid
+                                || !war.at_war_with(stacked.owner)
+                                || !g.unit_detected_by(stacked, pid)
+                            {
+                                return None;
+                            }
+                            match stacked.kind.as_str() {
+                                "settler" => Some(220.0),
+                                "builder" => Some(75.0),
+                                _ => None,
+                            }
+                        })
+                        .fold(0.0_f64, f64::max)
+                } else {
+                    0.0
+                };
                 Target {
                     uid,
                     pos,
@@ -3337,14 +3363,15 @@ impl AdvancedAi {
                         spec.is_melee_capable(),
                         spec.has_ranged_attack(),
                     ) + super::siege_at_the_walls_dies_first::WALL_THREAT_KILL_PREMIUM
-                        * wall_threat,
+                        * wall_threat
+                        + escort_kill_prize,
                     siege: spec.siege,
                     captures: spec.is_melee_capable(),
                     ranged: spec.has_ranged_attack(),
                     wall_threat,
                     // `taken-settler-is-retaken`: see
                     // `advanced/taken_settler_is_retaken.rs`.
-                    hostage: self.taken_civilian_value_at(g, pid, pos),
+                    hostage,
                 }
             })
             .collect();
