@@ -372,6 +372,112 @@ fn bump_housed_work(housed: &mut BTreeMap<u32, BTreeMap<String, usize>>, city: u
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GwSlotsBoardKey {
+    rules_ptr: usize,
+    tiles_state_id: u64,
+    pid: usize,
+    palace_cid: u32,
+    sig: u64,
+}
+
+struct GwSlotsBoardEntry {
+    key: GwSlotsBoardKey,
+    rules_weak: std::sync::Weak<Rules>,
+    slots: Arc<Vec<(u32, String)>>,
+}
+
+struct GwSlotsBoardSet {
+    ways: [Option<GwSlotsBoardEntry>; 2],
+    mru: u8,
+}
+
+impl GwSlotsBoardSet {
+    const fn empty() -> Self {
+        Self {
+            ways: [None, None],
+            mru: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct HousedGwBoardKey {
+    slots_key: GwSlotsBoardKey,
+    cities_gen: u64,
+    counts: [usize; 6],
+    legacy_artists: i64,
+    tech_bits: u128,
+    civic_bits: u128,
+    world_era_modern: bool,
+    extra_sig: u64,
+}
+
+struct HousedGwBoardEntry {
+    key: HousedGwBoardKey,
+    rules_weak: std::sync::Weak<Rules>,
+    housed: Arc<GreatWorksByCity>,
+}
+
+struct HousedGwBoardSet {
+    ways: [Option<HousedGwBoardEntry>; 2],
+    mru: u8,
+}
+
+impl HousedGwBoardSet {
+    const fn empty() -> Self {
+        Self {
+            ways: [None, None],
+            mru: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct HousedGwPiecesBoardKey {
+    housed_key: HousedGwBoardKey,
+    pieces_len: usize,
+    pieces_sig: u64,
+}
+
+struct HousedGwPiecesBoardEntry {
+    key: HousedGwPiecesBoardKey,
+    rules_weak: std::sync::Weak<Rules>,
+    pieces: Arc<GreatWorkPiecesByCity>,
+}
+
+struct HousedGwPiecesBoardSet {
+    ways: [Option<HousedGwPiecesBoardEntry>; 2],
+    mru: u8,
+}
+
+impl HousedGwPiecesBoardSet {
+    const fn empty() -> Self {
+        Self {
+            ways: [None, None],
+            mru: 0,
+        }
+    }
+}
+
+#[inline]
+fn gw_cache_audit_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_GW_CACHE_AUDIT").is_some())
+}
+
+#[inline]
+fn empty_housed_works_arc() -> Arc<GreatWorksByCity> {
+    static EMPTY: OnceLock<Arc<GreatWorksByCity>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(BTreeMap::new())))
+}
+
+#[inline]
+fn empty_housed_pieces_arc() -> Arc<GreatWorkPiecesByCity> {
+    static EMPTY: OnceLock<Arc<GreatWorkPiecesByCity>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(BTreeMap::new())))
+}
+
 #[derive(Default)]
 struct GreatWorkScratch {
     tags: Vec<u8>,
@@ -383,6 +489,12 @@ struct GreatWorkScratch {
 
 thread_local! {
     static GW_SCRATCH: RefCell<GreatWorkScratch> = RefCell::new(GreatWorkScratch::default());
+    static GW_SLOTS_BOARD_CACHE: RefCell<[GwSlotsBoardSet; 8]> =
+        const { RefCell::new([const { GwSlotsBoardSet::empty() }; 8]) };
+    static HOUSED_GW_BOARD_CACHE: RefCell<[HousedGwBoardSet; 8]> =
+        const { RefCell::new([const { HousedGwBoardSet::empty() }; 8]) };
+    static HOUSED_GW_PIECES_BOARD_CACHE: RefCell<[HousedGwPiecesBoardSet; 8]> =
+        const { RefCell::new([const { HousedGwPiecesBoardSet::empty() }; 8]) };
 }
 
 impl Game {
@@ -609,10 +721,232 @@ impl Game {
         multiplier
     }
 
+    #[inline]
+    fn gw_slots_board_key(&self, pid: usize) -> Option<GwSlotsBoardKey> {
+        if Arc::strong_count(&self.rules) <= 1
+            || !self.observed_leader_types.is_empty()
+            || !self.observed_city_palaces.is_empty()
+        {
+            return None;
+        }
+        let tiles_state_id = self.map.tiles.state_id();
+        if tiles_state_id == 0 {
+            return None;
+        }
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let palace_cid = self.cities.palace_city_id(pid).unwrap_or(u32::MAX);
+        let mut sig = (pid as u64).wrapping_mul(MUL) ^ u64::from(palace_cid);
+        with_tourism_tables(&self.rules, |tables| {
+            self.cities.with_ids_for_owner(pid, |cids| {
+                sig = (sig ^ (cids.len() as u64)).wrapping_mul(MUL);
+                for &cid in cids {
+                    let city = &self.cities[&cid];
+                    let flags = u64::from(city.is_capital)
+                        | (u64::from(city.encampment_pillaged) << 1)
+                        | ((city.original_owner as u64) << 8);
+                    sig = (sig ^ (u64::from(cid) << 32) ^ flags).wrapping_mul(MUL);
+                    if !city.buildings.is_empty() {
+                        let mut has_gw_building = false;
+                        for &b in city.buildings.iter() {
+                            if tables.building(b).has_gw_slots {
+                                has_gw_building = true;
+                                sig = (sig ^ (1u64 << 48) ^ u64::from(b.id())).wrapping_mul(MUL);
+                            }
+                        }
+                        if has_gw_building {
+                            if !city.pillaged_buildings.is_empty() {
+                                for &b in city.pillaged_buildings.iter() {
+                                    if tables.building(b).has_gw_slots {
+                                        sig = (sig ^ (2u64 << 48) ^ u64::from(b.id()))
+                                            .wrapping_mul(MUL);
+                                    }
+                                }
+                            }
+                            for (d, pos) in city.districts.iter() {
+                                let pword = ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64);
+                                sig = (sig ^ (3u64 << 48) ^ u64::from(d.id())).wrapping_mul(MUL);
+                                sig = (sig ^ pword).wrapping_mul(MUL);
+                            }
+                        }
+                    }
+                    if !city.wonders.is_empty() {
+                        for &w in city.wonders.keys() {
+                            if tables.wonder_slots(w) {
+                                sig = (sig ^ (4u64 << 48) ^ u64::from(w.id())).wrapping_mul(MUL);
+                            }
+                        }
+                    }
+                }
+            });
+        });
+        sig ^= sig >> 29;
+        Some(GwSlotsBoardKey {
+            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            tiles_state_id,
+            pid,
+            palace_cid,
+            sig,
+        })
+    }
+
+    #[inline]
+    fn housed_gw_board_key(
+        &self,
+        pid: usize,
+        counts: [usize; 6],
+        legacy_artists: i64,
+    ) -> Option<HousedGwBoardKey> {
+        if (pid == 0 && self.observed_great_work_housing.is_some())
+            || self.query_memo.policy_reads_on.get()
+        {
+            return None;
+        }
+        let player = self.players.get(pid)?;
+        if !player.attached_modifiers.is_empty() {
+            return None;
+        }
+        let slots_key = self.gw_slots_board_key(pid)?;
+        let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
+        let world_era_modern = self.world_era >= 5;
+        let names = TourismNames::get();
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut extra_sig = (player.policies.len() as u64).wrapping_mul(MUL);
+        for &pol in &player.policies {
+            extra_sig = (extra_sig ^ u64::from(pol.id())).wrapping_mul(MUL);
+        }
+        if let Some(gov) = player.government.as_deref() {
+            let mut gh = 0xcbf2_9ce4_8422_2325u64 ^ (gov.len() as u64);
+            for &b in gov.as_bytes() {
+                gh = (gh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+            }
+            extra_sig = (extra_sig ^ gh).wrapping_mul(MUL);
+        }
+        if !self.active_congress_effects.is_empty() {
+            for eff in &self.active_congress_effects {
+                if eff.expires > self.turn && eff.resolution == "heritage_organization" {
+                    let opt = if eff.outcome == "A" {
+                        1u64
+                    } else if eff.outcome == "B" {
+                        2u64
+                    } else {
+                        3u64
+                    };
+                    let mut th = opt.wrapping_mul(MUL);
+                    for &b in eff.target.as_bytes() {
+                        th = (th ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                    }
+                    extra_sig = (extra_sig ^ th).wrapping_mul(MUL);
+                }
+            }
+        }
+        let check_relics = counts[3] > 0 || legacy_artists > 0;
+        if world_era_modern || check_relics {
+            with_tourism_tables(&self.rules, |tables| {
+                self.cities.with_ids_for_owner(pid, |cids| {
+                    for &cid in cids {
+                        let city = &self.cities[&cid];
+                        if world_era_modern && !city.buildings.is_empty() {
+                            let mut has_modern = false;
+                            for &b in city.buildings.iter() {
+                                if tables.building(b).modern_civ_tourism_pct != 0.0 {
+                                    has_modern = true;
+                                    let pill = u64::from(city.pillaged_buildings.contains(&b));
+                                    extra_sig = (extra_sig
+                                        ^ (u64::from(cid) << 32)
+                                        ^ (u64::from(b.id()) << 1)
+                                        ^ pill)
+                                        .wrapping_mul(MUL);
+                                }
+                            }
+                            if has_modern {
+                                for (d, pos) in city.districts.iter() {
+                                    let pword =
+                                        ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64);
+                                    extra_sig = (extra_sig ^ (5u64 << 48) ^ u64::from(d.id()))
+                                        .wrapping_mul(MUL);
+                                    extra_sig = (extra_sig ^ pword).wrapping_mul(MUL);
+                                }
+                            }
+                        }
+                        if check_relics {
+                            let has_st_basil =
+                                city.wonders.contains_key(&names.st_basils_cathedral);
+                            let relic_pct =
+                                self.city_religion_belief_effect(city, names.relic_tourism_pct);
+                            extra_sig = (extra_sig
+                                ^ (u64::from(cid) << 32)
+                                ^ u64::from(has_st_basil)
+                                ^ relic_pct.to_bits())
+                            .wrapping_mul(MUL);
+                        }
+                    }
+                });
+            });
+        }
+        extra_sig ^= extra_sig >> 29;
+        Some(HousedGwBoardKey {
+            slots_key,
+            cities_gen: self.cities.generation(),
+            counts,
+            legacy_artists,
+            tech_bits,
+            civic_bits,
+            world_era_modern,
+            extra_sig,
+        })
+    }
+
     pub(super) fn great_work_slots(&self, pid: usize) -> Vec<(u32, String)> {
         crate::game::remembered(&self.query_memo.gw_slots, pid, || {
-            self.great_work_slots_uncached(pid)
+            self.great_work_slots_arc(pid).as_ref().clone()
         })
+    }
+
+    fn great_work_slots_arc(&self, pid: usize) -> Arc<Vec<(u32, String)>> {
+        if let Some(key) = self.gw_slots_board_key(pid) {
+            let set_idx = (key.pid.wrapping_mul(0x9E37_79B9)
+                ^ (key.tiles_state_id as usize)
+                ^ (key.sig as usize))
+                & 7;
+            let hit = GW_SLOTS_BOARD_CACHE.with(|cell| {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(entry) = slot {
+                        if entry.key == key && entry.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some(Arc::clone(&entry.slots));
+                        }
+                    }
+                }
+                None
+            });
+            if let Some(cached) = hit {
+                if gw_cache_audit_enabled() {
+                    let fresh = self.great_work_slots_uncached(pid);
+                    assert_eq!(
+                        *cached, fresh,
+                        "CIVVIS_GW_CACHE_AUDIT: stale great_work_slots for seat {pid} on turn {}",
+                        self.turn
+                    );
+                }
+                return cached;
+            }
+            let built = Arc::new(self.great_work_slots_uncached(pid));
+            GW_SLOTS_BOARD_CACHE.with(|cell| {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(GwSlotsBoardEntry {
+                    key,
+                    rules_weak: Arc::downgrade(&self.rules),
+                    slots: Arc::clone(&built),
+                });
+                set.mru = victim as u8;
+            });
+            return built;
+        }
+        Arc::new(self.great_work_slots_uncached(pid))
     }
 
     /// Borrow a player's memoized Great Work slots without cloning the `Vec` or
@@ -623,24 +957,9 @@ impl Game {
                 if let Some(slots) = map.get(&pid) {
                     return f(slots);
                 }
-            } else {
-                drop(guard);
-                let slots = self.great_work_slots_uncached(pid);
-                return f(&slots);
             }
         }
-        let slots = self.great_work_slots_uncached(pid);
-        if let Ok(mut guard) = self.query_memo.gw_slots.try_borrow_mut() {
-            if let Some(map) = guard.as_mut() {
-                map.insert(pid, slots);
-                drop(guard);
-                let guard = self.query_memo.gw_slots.borrow();
-                if let Some(slots) = guard.as_ref().and_then(|map| map.get(&pid)) {
-                    return f(slots);
-                }
-                return f(&[]);
-            }
-        }
+        let slots = self.great_work_slots_arc(pid);
         f(&slots)
     }
 
@@ -1160,11 +1479,77 @@ impl Game {
     /// each city. An escaped snapshot stays immutable after the query ends.
     pub(crate) fn housed_great_works(&self, pid: usize) -> Arc<GreatWorksByCity> {
         crate::game::remembered(&self.query_memo.housed_works, pid, || {
+            let player = &self.players[pid];
+            if !(pid == 0 && self.observed_great_work_housing.is_some()) {
+                let (counts, named_total) = Self::standard_great_work_counts(player);
+                let legacy_artists = if named_total == 0 {
+                    player.gp_claimed.get("artist").copied().unwrap_or(0).max(0)
+                } else {
+                    0
+                };
+                if named_total == 0 && legacy_artists <= 0 {
+                    return empty_housed_works_arc();
+                }
+                if let Some(key) = self.housed_gw_board_key(pid, counts, legacy_artists) {
+                    let set_idx = (key.slots_key.pid.wrapping_mul(0x9E37_79B9)
+                        ^ (key.slots_key.sig as usize)
+                        ^ (key.extra_sig as usize))
+                        & 7;
+                    let hit = HOUSED_GW_BOARD_CACHE.with(|cell| {
+                        let mut sets = cell.borrow_mut();
+                        let set = &mut sets[set_idx];
+                        for (w, slot) in set.ways.iter().enumerate() {
+                            if let Some(entry) = slot {
+                                if entry.key == key && entry.rules_weak.strong_count() > 0 {
+                                    set.mru = w as u8;
+                                    return Some(Arc::clone(&entry.housed));
+                                }
+                            }
+                        }
+                        None
+                    });
+                    if let Some(cached) = hit {
+                        if gw_cache_audit_enabled() {
+                            let fresh = self.housed_great_works_uncached(pid);
+                            assert_eq!(
+                                *cached, fresh,
+                                "CIVVIS_GW_CACHE_AUDIT: stale housed_great_works for seat {pid} on turn {}",
+                                self.turn
+                            );
+                        }
+                        return cached;
+                    }
+                    let allocation =
+                        self.housed_great_works_with_counts(pid, counts, named_total, None);
+                    let built = if allocation.is_empty() {
+                        empty_housed_works_arc()
+                    } else {
+                        Arc::new(allocation)
+                    };
+                    HOUSED_GW_BOARD_CACHE.with(|cell| {
+                        let mut sets = cell.borrow_mut();
+                        let set = &mut sets[set_idx];
+                        let victim = usize::from(set.mru ^ 1);
+                        set.ways[victim] = Some(HousedGwBoardEntry {
+                            key,
+                            rules_weak: Arc::downgrade(&self.rules),
+                            housed: Arc::clone(&built),
+                        });
+                        set.mru = victim as u8;
+                    });
+                    return built;
+                }
+                let allocation =
+                    self.housed_great_works_with_counts(pid, counts, named_total, None);
+                return if allocation.is_empty() {
+                    empty_housed_works_arc()
+                } else {
+                    Arc::new(allocation)
+                };
+            }
             let allocation = self.housed_great_works_uncached(pid);
             if allocation.is_empty() {
-                static EMPTY: std::sync::OnceLock<Arc<GreatWorksByCity>> =
-                    std::sync::OnceLock::new();
-                Arc::clone(EMPTY.get_or_init(|| Arc::new(BTreeMap::new())))
+                empty_housed_works_arc()
             } else {
                 Arc::new(allocation)
             }
@@ -1839,11 +2224,90 @@ impl Game {
     /// those holdings in creation order.
     pub(super) fn housed_great_work_pieces(&self, pid: usize) -> Arc<GreatWorkPiecesByCity> {
         crate::game::remembered(&self.query_memo.housed_pieces, pid, || {
+            let player = &self.players[pid];
+            if !(pid == 0 && self.observed_great_work_housing.is_some()) {
+                let (counts, named_total) = Self::standard_great_work_counts(player);
+                let legacy_artists = if named_total == 0 {
+                    player.gp_claimed.get("artist").copied().unwrap_or(0).max(0)
+                } else {
+                    0
+                };
+                if named_total == 0 && legacy_artists <= 0 {
+                    return empty_housed_pieces_arc();
+                }
+                if let Some(housed_key) = self.housed_gw_board_key(pid, counts, legacy_artists) {
+                    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+                    let mut pieces_sig = (player.great_work_pieces.len() as u64).wrapping_mul(MUL);
+                    for piece in &player.great_work_pieces {
+                        pieces_sig = (pieces_sig ^ (piece.era as u64)).wrapping_mul(MUL);
+                        let mut kh = 0xcbf2_9ce4_8422_2325u64 ^ (piece.kind.len() as u64);
+                        for &b in piece.kind.as_bytes() {
+                            kh = (kh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                        }
+                        pieces_sig = (pieces_sig ^ kh).wrapping_mul(MUL);
+                        let mut ch = 0xcbf2_9ce4_8422_2325u64 ^ (piece.creator.len() as u64);
+                        for &b in piece.creator.as_bytes() {
+                            ch = (ch ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                        }
+                        pieces_sig = (pieces_sig ^ ch).wrapping_mul(MUL);
+                    }
+                    pieces_sig ^= pieces_sig >> 29;
+                    let key = HousedGwPiecesBoardKey {
+                        housed_key,
+                        pieces_len: player.great_work_pieces.len(),
+                        pieces_sig,
+                    };
+                    let set_idx = (key.housed_key.slots_key.pid.wrapping_mul(0x9E37_79B9)
+                        ^ (key.pieces_sig as usize)
+                        ^ (key.housed_key.slots_key.sig as usize))
+                        & 7;
+                    let hit = HOUSED_GW_PIECES_BOARD_CACHE.with(|cell| {
+                        let mut sets = cell.borrow_mut();
+                        let set = &mut sets[set_idx];
+                        for (w, slot) in set.ways.iter().enumerate() {
+                            if let Some(entry) = slot {
+                                if entry.key == key && entry.rules_weak.strong_count() > 0 {
+                                    set.mru = w as u8;
+                                    return Some(Arc::clone(&entry.pieces));
+                                }
+                            }
+                        }
+                        None
+                    });
+                    if let Some(cached) = hit {
+                        if gw_cache_audit_enabled() {
+                            let fresh = self.housed_great_work_pieces_uncached(pid);
+                            assert_eq!(
+                                *cached, fresh,
+                                "CIVVIS_GW_CACHE_AUDIT: stale housed_great_work_pieces for seat {pid} on turn {}",
+                                self.turn
+                            );
+                        }
+                        return cached;
+                    }
+                    let allocation = self.housed_great_work_pieces_uncached(pid);
+                    let built = if allocation.is_empty() {
+                        empty_housed_pieces_arc()
+                    } else {
+                        Arc::new(allocation)
+                    };
+                    HOUSED_GW_PIECES_BOARD_CACHE.with(|cell| {
+                        let mut sets = cell.borrow_mut();
+                        let set = &mut sets[set_idx];
+                        let victim = usize::from(set.mru ^ 1);
+                        set.ways[victim] = Some(HousedGwPiecesBoardEntry {
+                            key,
+                            rules_weak: Arc::downgrade(&self.rules),
+                            pieces: Arc::clone(&built),
+                        });
+                        set.mru = victim as u8;
+                    });
+                    return built;
+                }
+            }
             let allocation = self.housed_great_work_pieces_uncached(pid);
             if allocation.is_empty() {
-                static EMPTY: std::sync::OnceLock<Arc<GreatWorkPiecesByCity>> =
-                    std::sync::OnceLock::new();
-                Arc::clone(EMPTY.get_or_init(|| Arc::new(BTreeMap::new())))
+                empty_housed_pieces_arc()
             } else {
                 Arc::new(allocation)
             }
