@@ -166,7 +166,7 @@ impl AdvancedAi {
                     && g.resource_visible_to(pid, resource.as_str())
                     && g.rules
                         .resources
-                        .get(&resource)
+                        .get(resource)
                         .is_some_and(|spec| spec.class == "luxury")
                     && g.resource_access_count(pid, resource.as_str()) == 0
                 {
