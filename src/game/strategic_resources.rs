@@ -128,6 +128,9 @@ struct StrategicRateTlsKey {
 struct StrategicRateTlsEntry {
     key: StrategicRateTlsKey,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
+    /// Optional city-state id governed by Amani (so Tier-2 distant-tile survival
+    /// invalidates on writes to tiles owned by that city-state too).
+    amani_minor: Option<usize>,
     rates: [f64; 7],
 }
 
@@ -200,7 +203,7 @@ impl Game {
     }
 
     #[inline]
-    fn strategic_rate_tls_key(&self, pid: usize) -> Option<StrategicRateTlsKey> {
+    fn strategic_rate_tls_key(&self, pid: usize) -> Option<(StrategicRateTlsKey, Option<usize>)> {
         if self.query_memo.policy_reads_on.get() {
             return None;
         }
@@ -318,37 +321,43 @@ impl Game {
         if let Some(m) = amani_minor {
             mix(&mut cities_sig, (m as u64) ^ 0xA11A_11A1);
         }
-        for minor in &self.players {
-            if minor.is_minor && !minor.is_barbarian {
-                let suz = self.suzerain_of(minor.id);
-                let env = self.raw_envoys_at(pid, minor.id);
-                mix(
-                    &mut cities_sig,
-                    ((minor.id as u64) << 48)
-                        ^ (u64::from(minor.alive) << 40)
-                        ^ ((suz.unwrap_or(usize::MAX) as u64) << 16)
-                        ^ (env as u64),
-                );
-                mix_str(&mut cities_sig, minor.civ.as_str());
-                if minor.alive && (suz == Some(pid) || amani_minor == Some(minor.id)) {
-                    self.cities.with_ids_for_owner(minor.id, |cids| {
-                        mix(&mut cities_sig, cids.len() as u64);
-                        for &cid in cids {
-                            if let Some(mc) = self.cities.get(&cid) {
-                                mix(&mut cities_sig, u64::from(mc.id));
-                                mix(
-                                    &mut cities_sig,
-                                    ((mc.pos.0 as i64 as u64) << 32) | (mc.pos.1 as u32 as u64),
-                                );
-                                for &pos in &mc.owned_tiles {
+        let may_have_cs = !player.is_minor
+            && player.alive
+            && (!player.envoys.is_empty() || amani_minor.is_some() || !player.alliances.is_empty());
+        if may_have_cs {
+            for minor in &self.players {
+                if minor.is_minor && !minor.is_barbarian {
+                    let suz = self.suzerain_of(minor.id);
+                    let env = self.raw_envoys_at(pid, minor.id);
+                    let linked = minor.alive && (suz == Some(pid) || amani_minor == Some(minor.id));
+                    mix(
+                        &mut cities_sig,
+                        ((minor.id as u64) << 48)
+                            ^ (u64::from(minor.alive) << 40)
+                            ^ ((suz.unwrap_or(usize::MAX) as u64) << 16)
+                            ^ (env as u64),
+                    );
+                    if linked {
+                        mix_str(&mut cities_sig, minor.civ.as_str());
+                        self.cities.with_ids_for_owner(minor.id, |cids| {
+                            mix(&mut cities_sig, cids.len() as u64);
+                            for &cid in cids {
+                                if let Some(mc) = self.cities.get(&cid) {
+                                    mix(&mut cities_sig, u64::from(mc.id));
                                     mix(
                                         &mut cities_sig,
-                                        ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64),
+                                        ((mc.pos.0 as i64 as u64) << 32) | (mc.pos.1 as u32 as u64),
                                     );
+                                    for &pos in &mc.owned_tiles {
+                                        mix(
+                                            &mut cities_sig,
+                                            ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64),
+                                        );
+                                    }
                                 }
                             }
-                        }
-                    });
+                        });
+                    }
                 }
             }
         }
@@ -363,35 +372,113 @@ impl Game {
         }
         cities_sig ^= cities_sig >> 29;
 
-        Some(StrategicRateTlsKey {
-            rules_ptr: std::sync::Arc::as_ptr(&self.rules) as usize,
-            pid: pid as u16,
-            turn: self.turn,
-            tiles_state_id,
-            tiles_len: self.map.tiles.len() as u32,
-            tech_bits,
-            civic_bits,
-            player_sig,
-            cities_sig,
-        })
+        Some((
+            StrategicRateTlsKey {
+                rules_ptr: std::sync::Arc::as_ptr(&self.rules) as usize,
+                pid: pid as u16,
+                turn: self.turn,
+                tiles_state_id,
+                tiles_len: self.map.tiles.len() as u32,
+                tech_bits,
+                civic_bits,
+                player_sig,
+                cities_sig,
+            },
+            amani_minor,
+        ))
+    }
+
+    #[inline]
+    fn strategic_key_matches_ignoring_tiles(
+        a: &StrategicRateTlsKey,
+        b: &StrategicRateTlsKey,
+    ) -> bool {
+        a.rules_ptr == b.rules_ptr
+            && a.pid == b.pid
+            && a.turn == b.turn
+            && a.tiles_len == b.tiles_len
+            && a.tech_bits == b.tech_bits
+            && a.civic_bits == b.civic_bits
+            && a.player_sig == b.player_sig
+            && a.cities_sig == b.cities_sig
+    }
+
+    fn distant_tile_writes_leave_strategic_rates_unchanged(
+        &self,
+        pid: usize,
+        amani_minor: Option<usize>,
+        prev_tiles_state_id: u64,
+    ) -> bool {
+        let Some(writes) = self
+            .map
+            .tiles
+            .single_writes_since_state(prev_tiles_state_id)
+        else {
+            return false;
+        };
+        if writes.len() > 32 {
+            return false;
+        }
+        for &(_, _, pos_opt) in writes {
+            let Some(wpos) = pos_opt else {
+                return false;
+            };
+            let Some(tile) = self.map.get(wpos) else {
+                return false;
+            };
+            if let Some(towner) = tile.owner_city.and_then(|ocid| self.cities.owner_of(ocid)) {
+                if towner == pid
+                    || amani_minor == Some(towner)
+                    || self.suzerain_of(towner) == Some(pid)
+                {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     fn modeled_standard_strategic_rates_cached(&self, pid: usize) -> Option<[f64; 7]> {
-        let key = self.strategic_rate_tls_key(pid)?;
+        if self.query_memo.policy_reads_on.get() {
+            return None;
+        }
+        let tiles_state_id = self.map.tiles.state_id();
+        if tiles_state_id == 0 {
+            return None;
+        }
+        let player = self.players.get(pid)?;
+        if !player.attached_modifiers.is_empty() {
+            return None;
+        }
+        let (key, amani_minor) = self.strategic_rate_tls_key(pid)?;
         let hit = STRATEGIC_RATE_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|e| e.key == key && e.rules_weak.strong_count() > 0)
-            }) {
-                let val = slots[pos].as_ref().unwrap().rates;
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
+            for (pos, slot) in slots.iter_mut().enumerate() {
+                let Some(e) = slot.as_mut() else {
+                    continue;
+                };
+                if e.rules_weak.strong_count() == 0 {
+                    continue;
                 }
-                Some(val)
-            } else {
-                None
+                let exact = e.key == key;
+                let tier2 = !exact
+                    && Self::strategic_key_matches_ignoring_tiles(&e.key, &key)
+                    && e.amani_minor == amani_minor
+                    && self.distant_tile_writes_leave_strategic_rates_unchanged(
+                        pid,
+                        amani_minor,
+                        e.key.tiles_state_id,
+                    );
+                if exact || tier2 {
+                    e.key.tiles_state_id = key.tiles_state_id;
+                    let val = e.rates;
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                    return Some(val);
+                }
             }
+            None
         });
         if let Some(rates) = hit {
             return Some(rates);
@@ -409,6 +496,7 @@ impl Game {
             slots[0] = Some(StrategicRateTlsEntry {
                 key,
                 rules_weak,
+                amani_minor,
                 rates,
             });
         });
