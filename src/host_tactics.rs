@@ -736,7 +736,7 @@ fn city_in_reach(g: &Game, uid: u32, foes: &[usize]) -> Option<(Pos, Pos, bool)>
     if cities.is_empty() {
         return None;
     }
-    cities.sort_by_key(|pos| (g.wdist(unit.pos, *pos), *pos));
+    cities.sort_by_key_shared(|pos| (g.wdist(unit.pos, *pos), *pos));
     let arrivals: Vec<Pos> = if unit.moves_left > 0.0 {
         g.approach_arrivals(uid)
             .into_iter()
