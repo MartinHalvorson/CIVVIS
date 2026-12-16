@@ -13754,12 +13754,12 @@ mod statue_civic_before_the_match_point;
 /// `statue-civic-before-the-spy-civics`; see
 /// `advanced/statue_civic_before_the_spy_civics.rs`.
 mod statue_civic_before_the_spy_civics;
-/// `statue-claims-run-behind-the-front`; see
-/// `advanced/statue_claims_run_behind_the_front.rs`.
-mod statue_claims_run_behind_the_front;
 /// `statue-civic-skips-the-tier-two-wait`; see
 /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
 mod statue_civic_skips_the_tier_two_wait;
+/// `statue-claims-run-behind-the-front`; see
+/// `advanced/statue_claims_run_behind_the_front.rs`.
+mod statue_claims_run_behind_the_front;
 /// `world-leader-outvotes-the-self-votes`; see
 /// `advanced/world_leader_outvotes_the_self_votes.rs`.
 mod world_leader_outvotes_the_self_votes;

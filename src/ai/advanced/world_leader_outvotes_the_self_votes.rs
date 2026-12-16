@@ -69,7 +69,7 @@ impl AdvancedAi {
             return None;
         }
         let own_a = format!("A:{pid}");
-        if !world.choices.iter().any(|choice| *choice == own_a) {
+        if !world.choices.contains(&own_a) {
             return None;
         }
         let ours = pid.to_string();
