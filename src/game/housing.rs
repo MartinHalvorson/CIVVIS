@@ -281,8 +281,12 @@ fn housing_board_set_index(key: &CityHousingBoardKey) -> usize {
 }
 
 thread_local! {
-    static CITY_HOUSING_BOARD_CACHE: RefCell<[CityHousingBoardSet; 256]> =
-        const { RefCell::new([CityHousingBoardSet::EMPTY; 256]) };
+    static CITY_HOUSING_BOARD_CACHE: RefCell<Box<[CityHousingBoardSet]>> = RefCell::new(
+        (0..256)
+            .map(|_| CityHousingBoardSet::EMPTY)
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
 }
 
 struct HousingNames {

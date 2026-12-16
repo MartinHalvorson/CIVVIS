@@ -120,8 +120,12 @@ fn district_local_tiles_hash(
 }
 
 thread_local! {
-    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<[DistrictYieldSet; 512]> =
-        const { RefCell::new([DistrictYieldSet::EMPTY; 512]) };
+    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<Box<[DistrictYieldSet]>> = RefCell::new(
+        (0..512)
+            .map(|_| DistrictYieldSet::EMPTY)
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
 }
 
 #[inline]
