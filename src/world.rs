@@ -1335,6 +1335,25 @@ impl TileGrid {
             .collect()
     }
 
+    /// Single-tile write entries since `chain` when every write in that suffix
+    /// named a specific `Pos` (no bulk write), avoiding a `Vec<Pos>` allocation
+    /// on hot visibility reconciliation paths.
+    #[inline]
+    pub(crate) fn single_writes_since_chain(&self, chain: u64) -> Option<WriteLogSlice<'_>> {
+        if chain == self.write_chain {
+            return Some(&[]);
+        }
+        let at = self
+            .writes
+            .iter()
+            .rposition(|&(seen, _, _)| seen == chain)?;
+        let slice = &self.writes[at + 1..];
+        slice
+            .iter()
+            .all(|&(_, _, tile)| tile.is_some())
+            .then_some(slice)
+    }
+
     /// An in-process cache key for the tile state, including writes on
     /// different branches at the same positions. Never persist this nonce
     /// or include it in a game decision.

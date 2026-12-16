@@ -1142,6 +1142,130 @@ impl Game {
                     && (deal.from == pid || deal.to == pid)
                     && (!deal.offer.resources.is_empty() || !deal.request.resources.is_empty())
             });
+        let zanzibar = can_cs && self.grants_city_state_unique_bonus(pid, "Zanzibar");
+        let tiles_state_id = self.map.tiles.state_id();
+        let tech_civic_bits = self.player_tech_civic_bits(pid);
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        struct EmpireLuxKey {
+            rules_ptr: usize,
+            tiles_state_id: u64,
+            tech_bits: u128,
+            civic_bits: u128,
+            owned_sig: u64,
+            flags: u8,
+        }
+        struct EmpireLuxSlot {
+            key: EmpireLuxKey,
+            rules_weak: Weak<crate::rules::Rules>,
+            luxuries: BTreeSet<Name>,
+        }
+        thread_local! {
+            static EMPIRE_LUXURY_NAMES_TLS: RefCell<[Option<EmpireLuxSlot>; 16]> =
+                const { RefCell::new([const { None }; 16]) };
+        }
+        let cache_key = if !has_resource_trade
+            && tiles_state_id != 0
+            && self.rules.techs.len() <= 128
+            && self.rules.civics.len() <= 128
+        {
+            tech_civic_bits.map(|(tech_bits, civic_bits)| {
+                const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+                let city_stamps = self.cities.vision_stamps();
+                let mut owned_sig = city_stamps.owned(pid).wrapping_mul(MUL);
+                for &minor in &clients {
+                    owned_sig = (owned_sig
+                        ^ (minor as u64).wrapping_mul(0x517c_c1b7_2722_0a95)
+                        ^ city_stamps.owned(minor))
+                    .wrapping_mul(MUL);
+                }
+                if let Some(minor) = amani_minor {
+                    if !clients.contains(&minor) {
+                        owned_sig = (owned_sig
+                            ^ (minor as u64).wrapping_mul(0x94d0_49bb_1331_11eb)
+                            ^ city_stamps.owned(minor))
+                        .wrapping_mul(MUL);
+                    }
+                }
+                owned_sig ^= owned_sig >> 29;
+                EmpireLuxKey {
+                    rules_ptr: Arc::as_ptr(&self.rules) as usize,
+                    tiles_state_id,
+                    tech_bits,
+                    civic_bits,
+                    owned_sig,
+                    flags: u8::from(bonuses) | (u8::from(zanzibar) << 1),
+                }
+            })
+        } else {
+            None
+        };
+        if let Some(key) = cache_key {
+            let hit = EMPIRE_LUXURY_NAMES_TLS.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                let pos = slots.iter().position(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|s| s.key == key && s.rules_weak.strong_count() > 0)
+                })?;
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                slots[0].as_ref().map(|s| s.luxuries.clone())
+            });
+            if let Some(cached) = hit {
+                if !amenity_cache_audit_enabled() {
+                    return cached;
+                }
+                let fresh = self.empire_luxury_names_compute(
+                    pid,
+                    &clients,
+                    amani_minor,
+                    bonuses,
+                    zanzibar,
+                    has_resource_trade,
+                    tech_civic_bits,
+                );
+                assert_eq!(
+                    cached, fresh,
+                    "CIVVIS_AMENITY_CACHE_AUDIT: stale empire_luxury_names for seat {pid} on turn {}",
+                    self.turn
+                );
+                return cached;
+            }
+        }
+        let luxuries = self.empire_luxury_names_compute(
+            pid,
+            &clients,
+            amani_minor,
+            bonuses,
+            zanzibar,
+            has_resource_trade,
+            tech_civic_bits,
+        );
+        if let Some(key) = cache_key {
+            EMPIRE_LUXURY_NAMES_TLS.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                slots.rotate_right(1);
+                slots[0] = Some(EmpireLuxSlot {
+                    key,
+                    rules_weak: Arc::downgrade(&self.rules),
+                    luxuries: luxuries.clone(),
+                });
+            });
+        }
+        luxuries
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn empire_luxury_names_compute(
+        &self,
+        pid: usize,
+        clients: &[usize],
+        amani_minor: Option<usize>,
+        bonuses: bool,
+        zanzibar: bool,
+        has_resource_trade: bool,
+        tech_civic_bits: Option<(u128, u128)>,
+    ) -> BTreeSet<Name> {
         let mut luxuries: BTreeSet<Name> = if !has_resource_trade {
             // Fast path: with no active resource trades for `pid`, every
             // connected copy held by `pid`, a suzerained city-state, or Amani's
@@ -1150,7 +1274,6 @@ impl Game {
             // maps and skips non-luxury resources and already-seen luxuries.
             let mut found = BTreeSet::new();
             let mut seen_bits = [0u64; 8];
-            let tech_civic_bits = self.player_tech_civic_bits(pid);
             let industry = crate::name!("industry");
             let corporation = crate::name!("corporation");
             let dense_flat = self.map.sphere().is_none()
@@ -1179,8 +1302,16 @@ impl Game {
                                     if dense_flat && position.1 >= 0 && position.1 < map_height {
                                         let mut col = position.0 + (position.1 >> 1);
                                         if wraps {
-                                            if col < 0 || col >= map_width {
-                                                col = col.rem_euclid(map_width);
+                                            if col < 0 {
+                                                col += map_width;
+                                                if col < 0 {
+                                                    col = col.rem_euclid(map_width);
+                                                }
+                                            } else if col >= map_width {
+                                                col -= map_width;
+                                                if col >= map_width {
+                                                    col = col.rem_euclid(map_width);
+                                                }
                                             }
                                             &map_tiles[slot_slice
                                                 [(position.1 * map_width + col) as usize]
@@ -1260,7 +1391,7 @@ impl Game {
                     });
                 };
                 collect_owner(pid);
-                for &minor in &clients {
+                for &minor in clients {
                     collect_owner(minor);
                 }
                 if let Some(minor) = amani_minor {
@@ -1314,7 +1445,7 @@ impl Game {
                 })
                 .collect()
         };
-        if can_cs && self.grants_city_state_unique_bonus(pid, "Zanzibar") {
+        if zanzibar {
             let names = AmenityNames::get();
             luxuries.insert(names.cinnamon);
             luxuries.insert(names.cloves);
