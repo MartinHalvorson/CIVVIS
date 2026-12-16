@@ -4965,23 +4965,26 @@ impl Game {
                 *q.suzerain.borrow_mut() = Some(std::mem::take(&mut spares.suzerain));
                 *q.regional.borrow_mut() = Some(std::mem::take(&mut spares.regional));
                 *q.tree_effects.borrow_mut() = Some(std::mem::take(&mut spares.tree_effects));
+                *q.builder_candidates.borrow_mut() =
+                    Some(std::mem::take(&mut spares.builder_candidates));
+                *q.purchase_price.borrow_mut() = Some(std::mem::take(&mut spares.purchase_price));
+                *q.worked_backlog.borrow_mut() = Some(std::mem::take(&mut spares.worked_backlog));
+                *q.production_backlog.borrow_mut() =
+                    Some(std::mem::take(&mut spares.production_backlog));
+                *q.housed_works.borrow_mut() = Some(std::mem::take(&mut spares.housed_works));
+                *q.housed_pieces.borrow_mut() = Some(std::mem::take(&mut spares.housed_pieces));
+                *q.gw_slots.borrow_mut() = Some(std::mem::take(&mut spares.gw_slots));
+                *q.gw_housing.borrow_mut() = Some(std::mem::take(&mut spares.gw_housing));
+                *q.powered.borrow_mut() = Some(std::mem::take(&mut spares.powered));
+                *q.national_parks.borrow_mut() = Some(std::mem::take(&mut spares.national_parks));
+                *q.regional_slots.borrow_mut() = Some(std::mem::take(&mut spares.regional_slots));
+                *q.wonder_effects.borrow_mut() = Some(std::mem::take(&mut spares.wonder_effects));
+                *q.tourism.borrow_mut() = Some(std::mem::take(&mut spares.tourism));
+                *q.domestic_tourists.borrow_mut() =
+                    Some(std::mem::take(&mut spares.domestic_tourists));
             });
             *q.air_patrols.borrow_mut() = None;
             *q.passage_improvements.borrow_mut() = None;
-            *q.builder_candidates.borrow_mut() = Some(Default::default());
-            *q.purchase_price.borrow_mut() = Some(PurchasePriceMemo::default());
-            *q.worked_backlog.borrow_mut() = Some(Default::default());
-            *q.production_backlog.borrow_mut() = Some(Default::default());
-            *q.housed_works.borrow_mut() = Some(Default::default());
-            *q.housed_pieces.borrow_mut() = Some(Default::default());
-            *q.gw_slots.borrow_mut() = Some(Default::default());
-            *q.gw_housing.borrow_mut() = Some(Default::default());
-            *q.powered.borrow_mut() = Some(Default::default());
-            *q.national_parks.borrow_mut() = Some(Default::default());
-            *q.regional_slots.borrow_mut() = Some(Default::default());
-            *q.wonder_effects.borrow_mut() = Some(Default::default());
-            *q.tourism.borrow_mut() = Some(Default::default());
-            *q.domestic_tourists.borrow_mut() = Some(Default::default());
         }
         QueryMemo {
             game: self,
@@ -5034,18 +5037,16 @@ impl Game {
             || self.query_memo.auditing_rival_yields.get()
             || !self.observed_tile_yield_adjustments.is_empty()
             || !self.observed_city_worked_tiles.is_empty()
-            || !self.observed_city_yield_adjustments.is_empty()
+            || !self.observed_city_specialists.is_empty()
+            || !self.observed_city_amenity_adjustments.is_empty()
+            || !self.observed_city_housing_adjustments.is_empty()
             || !self.observed_route_yields.is_empty()
             || !self.observed_incoming_route_deltas.is_empty()
             || !self.observed_city_palaces.is_empty()
             || self.observed_great_work_housing.is_some()
-            || !self.game_modes.is_empty()
-            || !self.active_congress_effects.is_empty()
-            || !self.active_emergencies.is_empty()
-            || !self.droughts.is_empty()
-            || !self.fires.is_empty()
-            || !self.storms.is_empty()
-            || !self.black_swans.is_empty()
+            || !self.observed_appeal.is_empty()
+            || !self.observed_fresh_water.is_empty()
+            || (!self.game_modes.is_empty() && self.game_mode("monopolies"))
         {
             return None;
         }
@@ -5511,6 +5512,17 @@ impl Game {
                 }
             }
         }
+        // Hash active World Congress effects (covers `sovereignty`,
+        // `trade_policy`, and `luxury_policy`).
+        if !self.active_congress_effects.is_empty() {
+            for eff in &self.active_congress_effects {
+                if eff.expires > self.turn {
+                    mix_str(&mut world_sig, eff.resolution.as_str());
+                    mix_str(&mut world_sig, eff.outcome.as_str());
+                    mix_str(&mut world_sig, eff.target.as_str());
+                }
+            }
+        }
         world_sig ^= world_sig >> 29;
 
         Some(CityYieldsBoardKey {
@@ -5529,19 +5541,12 @@ impl Game {
         })
     }
 
-    pub fn city_yields(&self, cid: u32) -> Yields {
-        if let Some(memo) = self.query_memo.yields.borrow().as_ref() {
-            if let Some(yields) = memo.get(&cid) {
-                return *yields;
-            }
-        }
-        let kept = self.kept_yields_for(cid);
-        if let Some(kept) = kept {
-            if let Some(yields) = self.kept_city_yields(kept, cid) {
-                return yields;
-            }
-        }
-        let board_key = if kept.is_none() {
+    /// Modeled city yields (before any additive `observed_city_yield_adjustments`),
+    /// backed by the thread-local 64-slot `CITY_YIELDS_BOARD_CACHE` so both
+    /// `city_yields_model` and `city_yields` (including redacted decision views
+    /// that carry per-city observation corrections) share one cached derivation.
+    fn city_yields_modeled_cached(&self, cid: u32, use_board_cache: bool) -> Yields {
+        let board_key = if use_board_cache {
             self.city_yields_board_key(cid)
         } else {
             None
@@ -5569,7 +5574,7 @@ impl Game {
                         if memo.outermost {
                             self.park_tile_yields_memo_to_spares();
                         }
-                        self.city_yields_uncached(cid)
+                        self.city_yields_inner(cid, None, false)
                     };
                     let bits = |y: Yields| {
                         [
@@ -5588,9 +5593,6 @@ impl Game {
                         self.turn
                     );
                 }
-                if let Some(memo) = self.query_memo.yields.borrow_mut().as_mut() {
-                    memo.insert(cid, cached);
-                }
                 return cached;
             }
         }
@@ -5604,7 +5606,7 @@ impl Game {
         if memo.outermost {
             self.park_tile_yields_memo_to_spares();
         }
-        let yields = self.city_yields_uncached(cid);
+        let yields = self.city_yields_inner(cid, None, false);
         if let Some(key) = board_key {
             let rules_weak = std::sync::Arc::downgrade(&self.rules);
             CITY_YIELDS_BOARD_CACHE.with(|cell| {
@@ -5616,6 +5618,27 @@ impl Game {
                     yields,
                 });
             });
+        }
+        yields
+    }
+
+    pub fn city_yields(&self, cid: u32) -> Yields {
+        if let Some(memo) = self.query_memo.yields.borrow().as_ref() {
+            if let Some(yields) = memo.get(&cid) {
+                return *yields;
+            }
+        }
+        let kept = self.kept_yields_for(cid);
+        if let Some(kept) = kept {
+            if let Some(yields) = self.kept_city_yields(kept, cid) {
+                return yields;
+            }
+        }
+        let mut yields = self.city_yields_modeled_cached(cid, kept.is_none());
+        if !self.is_arena() && !self.observed_city_yield_adjustments.is_empty() {
+            if let Some(adjustment) = self.observed_city_yield_adjustments.get(&cid) {
+                yields.add(*adjustment);
+            }
         }
         if let Some(memo) = self.query_memo.yields.borrow_mut().as_mut() {
             memo.insert(cid, yields);
@@ -6232,7 +6255,7 @@ impl Game {
     /// The modeled yield before a live-host correction. Mirror reconciliation
     /// uses this to derive the additive correction without reading itself.
     pub fn city_yields_model(&self, cid: u32) -> Yields {
-        self.city_yields_inner(cid, None, false)
+        self.city_yields_modeled_cached(cid, true)
     }
 
     /// The tile-level ledger behind [`Self::city_yields_model`]: the centre as
@@ -7981,9 +8004,6 @@ impl Game {
         unlock_bits: Option<(u128, u128)>,
     ) -> Option<BuilderCandsTlsKey> {
         let (tech_bits, civic_bits) = unlock_bits?;
-        if !self.active_congress_effects.is_empty() {
-            return None;
-        }
         let player = self.players.get(pid)?;
         if !player.attached_modifiers.is_empty() {
             return None;
@@ -8029,6 +8049,16 @@ impl Game {
                 };
                 if matched {
                     mix_str(&mut cs_sig, minor.civ.as_str());
+                }
+            }
+            if cs_sig != 0 && !self.active_congress_effects.is_empty() {
+                for eff in &self.active_congress_effects {
+                    if eff.expires > self.turn
+                        && eff.resolution == "sovereignty"
+                        && eff.outcome == "B"
+                    {
+                        mix_str(&mut cs_sig, eff.target.as_str());
+                    }
                 }
             }
         }
