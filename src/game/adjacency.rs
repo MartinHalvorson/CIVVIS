@@ -611,6 +611,9 @@ pub(crate) struct PlotAdjacencies {
     /// Cold `Yields` payloads parallel to `entries`, read only once per winning
     /// district at the end of `settlement_adjacency_summary_from_indexed`.
     entry_yields: Vec<Yields>,
+    /// Reusable miss scratch so `settlement_adjacency_summary_from_indexed`
+    /// never zero-initializes a 592-byte stack buffer on warm-cache hits.
+    missed: Vec<(usize, bool)>,
     #[cfg(test)]
     cached_plots: usize,
 }
@@ -1128,9 +1131,7 @@ impl Game {
         let use_slots = !plots.slots.is_empty();
         let gen = plots.gen;
 
-        let mut missed_buf = [(0usize, false); 37];
-        let mut missed_len = 0usize;
-        let mut missed_overflow: Vec<(usize, bool)> = Vec::new();
+        plots.missed.clear();
         let mut non_plain_buf = [0usize; 6];
         let mut non_plain_len = 0usize;
 
@@ -1139,88 +1140,148 @@ impl Game {
             let slots = plots.slots.as_slice();
             let slots_adj = plots.slots_adj.as_slice();
             let entries = plots.entries.as_slice();
-            for &(pos, tile_idx) in positions_indexed {
-                if pos == center {
-                    continue;
-                }
-                let adjacent_center = match cn_fixed {
-                    Some(c) => {
+            let missed = &mut plots.missed;
+            if use_slots && plain_center {
+                if let Some(c) = cn_fixed {
+                    for &(pos, tile_idx) in positions_indexed {
+                        if pos == center {
+                            continue;
+                        }
                         let t = tile_idx as u32;
-                        t == c[0] || t == c[1] || t == c[2] || t == c[3] || t == c[4] || t == c[5]
-                    }
-                    None => self.nbrs(pos).contains(&center),
-                };
-                if adjacent_center && !plain_center {
-                    if non_plain_len < non_plain_buf.len() {
-                        non_plain_buf[non_plain_len] = tile_idx;
-                        non_plain_len += 1;
-                    }
-                    continue;
-                }
-                if use_slots {
-                    let entry = if adjacent_center {
-                        slots_adj[tile_idx]
-                    } else {
-                        slots[tile_idx]
-                    };
-                    if entry.0 == gen {
-                        if entry.2 > 0 {
-                            let start = entry.1 as usize;
-                            let end = start + entry.2 as usize;
-                            for (eidx, &(index, total)) in (entry.1..).zip(&entries[start..end]) {
-                                let slot = &mut best[index as usize];
-                                if total > slot.0 {
-                                    *slot = (total, eidx);
+                        let adjacent_center = t == c[0]
+                            || t == c[1]
+                            || t == c[2]
+                            || t == c[3]
+                            || t == c[4]
+                            || t == c[5];
+                        let entry = if adjacent_center {
+                            slots_adj[tile_idx]
+                        } else {
+                            slots[tile_idx]
+                        };
+                        if entry.0 == gen {
+                            if entry.2 > 0 {
+                                let start = entry.1 as usize;
+                                let end = start + entry.2 as usize;
+                                for (eidx, &(index, total)) in (entry.1..).zip(&entries[start..end])
+                                {
+                                    let slot = &mut best[index as usize];
+                                    if total > slot.0 {
+                                        *slot = (total, eidx);
+                                    }
                                 }
                             }
+                        } else {
+                            missed.push((tile_idx, adjacent_center));
+                        }
+                    }
+                } else {
+                    for &(pos, tile_idx) in positions_indexed {
+                        if pos == center {
+                            continue;
+                        }
+                        let adjacent_center = self.nbrs(pos).contains(&center);
+                        let entry = if adjacent_center {
+                            slots_adj[tile_idx]
+                        } else {
+                            slots[tile_idx]
+                        };
+                        if entry.0 == gen {
+                            if entry.2 > 0 {
+                                let start = entry.1 as usize;
+                                let end = start + entry.2 as usize;
+                                for (eidx, &(index, total)) in (entry.1..).zip(&entries[start..end])
+                                {
+                                    let slot = &mut best[index as usize];
+                                    if total > slot.0 {
+                                        *slot = (total, eidx);
+                                    }
+                                }
+                            }
+                        } else {
+                            missed.push((tile_idx, adjacent_center));
+                        }
+                    }
+                }
+            } else {
+                for &(pos, tile_idx) in positions_indexed {
+                    if pos == center {
+                        continue;
+                    }
+                    let adjacent_center = match cn_fixed {
+                        Some(c) => {
+                            let t = tile_idx as u32;
+                            t == c[0]
+                                || t == c[1]
+                                || t == c[2]
+                                || t == c[3]
+                                || t == c[4]
+                                || t == c[5]
+                        }
+                        None => self.nbrs(pos).contains(&center),
+                    };
+                    if adjacent_center && !plain_center {
+                        if non_plain_len < non_plain_buf.len() {
+                            non_plain_buf[non_plain_len] = tile_idx;
+                            non_plain_len += 1;
                         }
                         continue;
                     }
-                } else {
-                    let first_tbl = if adjacent_center {
-                        &plots.first_center_adj
-                    } else {
-                        &plots.first_center
-                    };
-                    if let Some(&(_, start, len)) =
-                        first_tbl.iter().find(|(idx, _, _)| *idx == tile_idx)
-                    {
-                        if len > 0 {
-                            let start_u = start as usize;
-                            let end_u = start_u + len as usize;
-                            for (eidx, &(index, total)) in (start..).zip(&entries[start_u..end_u]) {
-                                let slot = &mut best[index as usize];
-                                if total > slot.0 {
-                                    *slot = (total, eidx);
+                    if use_slots {
+                        let entry = if adjacent_center {
+                            slots_adj[tile_idx]
+                        } else {
+                            slots[tile_idx]
+                        };
+                        if entry.0 == gen {
+                            if entry.2 > 0 {
+                                let start = entry.1 as usize;
+                                let end = start + entry.2 as usize;
+                                for (eidx, &(index, total)) in (entry.1..).zip(&entries[start..end])
+                                {
+                                    let slot = &mut best[index as usize];
+                                    if total > slot.0 {
+                                        *slot = (total, eidx);
+                                    }
                                 }
                             }
+                            continue;
                         }
-                        continue;
+                    } else {
+                        let first_tbl = if adjacent_center {
+                            &plots.first_center_adj
+                        } else {
+                            &plots.first_center
+                        };
+                        if let Some(&(_, start, len)) =
+                            first_tbl.iter().find(|(idx, _, _)| *idx == tile_idx)
+                        {
+                            if len > 0 {
+                                let start_u = start as usize;
+                                let end_u = start_u + len as usize;
+                                for (eidx, &(index, total)) in
+                                    (start..).zip(&entries[start_u..end_u])
+                                {
+                                    let slot = &mut best[index as usize];
+                                    if total > slot.0 {
+                                        *slot = (total, eidx);
+                                    }
+                                }
+                            }
+                            continue;
+                        }
                     }
-                }
-                if missed_overflow.is_empty() && missed_len < missed_buf.len() {
-                    missed_buf[missed_len] = (tile_idx, adjacent_center);
-                    missed_len += 1;
-                } else {
-                    if missed_overflow.is_empty() {
-                        missed_overflow.reserve(positions_indexed.len());
-                        missed_overflow.extend_from_slice(&missed_buf[..missed_len]);
-                    }
-                    missed_overflow.push((tile_idx, adjacent_center));
+                    missed.push((tile_idx, adjacent_center));
                 }
             }
         }
 
-        if missed_len > 0 || !missed_overflow.is_empty() || non_plain_len > 0 {
+        if !plots.missed.is_empty() || non_plain_len > 0 {
             let assume = PlanAssumption {
                 city_center: Some(center),
                 foundations: true,
             };
-            let missed = if missed_overflow.is_empty() {
-                &missed_buf[..missed_len]
-            } else {
-                missed_overflow.as_slice()
-            };
+            let missed = std::mem::take(&mut plots.missed);
             self.fill_settlement_adjacency_misses(
                 pid,
                 tiles,
@@ -1228,9 +1289,10 @@ impl Game {
                 use_slots,
                 gen,
                 &non_plain_buf[..non_plain_len],
-                missed,
+                &missed,
                 plots,
             );
+            plots.missed = missed;
         }
 
         let mut summary = Yields::default();

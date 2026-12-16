@@ -185,33 +185,109 @@ impl Game {
             return steps;
         };
         let access = self.unit_territory_access(unit);
-        let _memo = self.query_memo();
-        let walkable = |pos: Pos| {
-            self.map
-                .get(pos)
-                .is_some_and(|tile| !self.rules.is_water(tile))
-                && self.can_path_through_neighbor(uid, pos, &access)
-        };
-        let mut queue = VecDeque::new();
-        for pos in self.wdisk(target, range) {
-            if walkable(pos) {
-                steps.insert(pos, 0);
-                queue.push_back(pos);
+        let owner = unit.owner;
+        let class = self.traversal_class(uid);
+        let zones_arc = self.routing_zones(class);
+        let zones = zones_arc.as_slice();
+        let tables = super::movement::movement_tables(&self.rules);
+        let grid = &self.map.tiles;
+        let map_tiles = grid.values().as_slice();
+        let tile_count = map_tiles.len();
+        let city_slots = self.city_by_pos.slots().as_slice();
+        let adj = self.map.cached_neighbor_indices();
+        let any_denied = access.iter().any(|&ok| !ok);
+
+        let walkable_idx = |idx: usize| -> bool {
+            let tile = &map_tiles[idx];
+            if tables.is_water(tile) || zones[idx] == 0 {
+                return false;
             }
-        }
-        while let Some(current) = queue.pop_front() {
-            let at = steps[&current];
-            if at >= max_len {
-                continue;
-            }
-            for next in self.nbrs(current) {
-                if steps.contains_key(&next) || !walkable(next) {
-                    continue;
+            if any_denied {
+                if let Some(cid) = tile.owner_city {
+                    if self
+                        .cities
+                        .owner_of(cid)
+                        .is_some_and(|c_owner| !access[c_owner])
+                    {
+                        return false;
+                    }
                 }
-                steps.insert(next, at + 1);
-                queue.push_back(next);
             }
+            let slot = city_slots.get(idx);
+            if super::pos_map::CityIndex::names_a_city(slot) {
+                let cid = *slot.unwrap();
+                self.cities.owner_of(cid) == Some(owner)
+            } else {
+                true
+            }
+        };
+
+        struct DryRoadScratch {
+            gen: u32,
+            seen_gen: Vec<u32>,
+            queue: VecDeque<(usize, usize)>,
         }
+        thread_local! {
+            static DRY_ROAD_SCRATCH: std::cell::RefCell<DryRoadScratch> = const {
+                std::cell::RefCell::new(DryRoadScratch {
+                    gen: 0,
+                    seen_gen: Vec::new(),
+                    queue: VecDeque::new(),
+                })
+            };
+        }
+
+        DRY_ROAD_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            if scratch.seen_gen.len() < tile_count {
+                scratch.seen_gen.resize(tile_count, 0);
+            }
+            scratch.gen = scratch.gen.wrapping_add(1);
+            if scratch.gen == 0 {
+                scratch.seen_gen.fill(0);
+                scratch.gen = 1;
+            }
+            let cur_gen = scratch.gen;
+            scratch.queue.clear();
+            let DryRoadScratch {
+                seen_gen, queue, ..
+            } = &mut *scratch;
+
+            for pos in self.wdisk(target, range) {
+                let Some(idx) = grid.index_of(pos) else {
+                    continue;
+                };
+                if seen_gen[idx] != cur_gen && walkable_idx(idx) {
+                    seen_gen[idx] = cur_gen;
+                    steps.insert(pos, 0);
+                    if max_len > 0 {
+                        queue.push_back((idx, 0));
+                    }
+                }
+            }
+            while let Some((cur_idx, at)) = queue.pop_front() {
+                let next_at = at + 1;
+                let fallback_nbrs;
+                let nbrs = match adj {
+                    Some(table) => table[cur_idx].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(cur_idx);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                for &ni_u32 in nbrs {
+                    let ni = ni_u32 as usize;
+                    if seen_gen[ni] == cur_gen || !walkable_idx(ni) {
+                        continue;
+                    }
+                    seen_gen[ni] = cur_gen;
+                    steps.insert(map_tiles[ni].pos, next_at);
+                    if next_at < max_len {
+                        queue.push_back((ni, next_at));
+                    }
+                }
+            }
+        });
         steps
     }
 }
@@ -235,45 +311,124 @@ impl Game {
             return None;
         }
         let _memo = self.query_memo();
-        // Dense flags are scratch for this search only. The fallback keeps
-        // the original membership behavior for an unindexable position.
-        let mut seen = vec![false; self.map.tiles.len()];
+        let grid = &self.map.tiles;
+        let map_tiles = grid.values().as_slice();
+        let tile_count = map_tiles.len();
+        let adj = self.map.cached_neighbor_indices();
+        struct AvoidScratch {
+            gen: u32,
+            seen_gen: Vec<u32>,
+        }
+        thread_local! {
+            static ROUTE_AVOID_SCRATCH: std::cell::RefCell<AvoidScratch> = const {
+                std::cell::RefCell::new(AvoidScratch {
+                    gen: 0,
+                    seen_gen: Vec::new(),
+                })
+            };
+        }
+        // Take scratch out of TLS so `blocked` can safely re-enter pathfinding if needed.
+        let mut scratch = ROUTE_AVOID_SCRATCH.with(|cell| {
+            std::mem::replace(
+                &mut *cell.borrow_mut(),
+                AvoidScratch {
+                    gen: 0,
+                    seen_gen: Vec::new(),
+                },
+            )
+        });
+        if scratch.seen_gen.len() < tile_count {
+            scratch.seen_gen.resize(tile_count, 0);
+        }
+        scratch.gen = scratch.gen.wrapping_add(1);
+        if scratch.gen == 0 {
+            scratch.seen_gen.fill(0);
+            scratch.gen = 1;
+        }
+        let cur_gen = scratch.gen;
         let mut unindexed_seen = BTreeSet::new();
-        if let Some(index) = self.map.tiles.index_of(start) {
-            seen[index] = true;
+        let start_idx = grid.index_of(start);
+        if let Some(index) = start_idx {
+            scratch.seen_gen[index] = cur_gen;
         } else {
             unindexed_seen.insert(start);
         }
-        let mut queue = VecDeque::from([(start, start)]);
-        while let Some((current, first)) = queue.pop_front() {
-            for next in self.nbrs(current) {
-                let index = self.map.tiles.index_of(next);
-                let visited =
-                    index.map_or_else(|| unindexed_seen.contains(&next), |index| seen[index]);
-                if visited || blocked(next) {
-                    continue;
-                }
-                let allowed = if current == start {
-                    self.can_enter_neighbor(uid, current, next)
-                } else {
-                    self.can_path_through_neighbor(uid, next, &access)
+        let mut queue = VecDeque::from([(start, start_idx, start)]);
+        let mut result = None;
+        'bfs: while let Some((current, current_idx, first)) = queue.pop_front() {
+            if let Some(ci) = current_idx {
+                let fallback_nbrs;
+                let nbrs = match adj {
+                    Some(table) => table[ci].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(ci);
+                        fallback_nbrs.as_slice()
+                    }
                 };
-                if !allowed {
-                    continue;
+                for &ni_u32 in nbrs {
+                    let index = ni_u32 as usize;
+                    if scratch.seen_gen[index] == cur_gen {
+                        continue;
+                    }
+                    let next = map_tiles[index].pos;
+                    if blocked(next) {
+                        continue;
+                    }
+                    let allowed = if current == start {
+                        self.can_enter_neighbor(uid, current, next)
+                    } else {
+                        self.can_path_through_neighbor(uid, next, &access)
+                    };
+                    if !allowed {
+                        continue;
+                    }
+                    scratch.seen_gen[index] = cur_gen;
+                    let first = if current == start { next } else { first };
+                    if next == target {
+                        result = Some(first);
+                        break 'bfs;
+                    }
+                    queue.push_back((next, Some(index), first));
                 }
-                if let Some(index) = index {
-                    seen[index] = true;
-                } else {
-                    unindexed_seen.insert(next);
+            } else {
+                for next in self.nbrs(current) {
+                    let index = grid.index_of(next);
+                    let visited = index.map_or_else(
+                        || unindexed_seen.contains(&next),
+                        |index| scratch.seen_gen[index] == cur_gen,
+                    );
+                    if visited || blocked(next) {
+                        continue;
+                    }
+                    let allowed = if current == start {
+                        self.can_enter_neighbor(uid, current, next)
+                    } else {
+                        self.can_path_through_neighbor(uid, next, &access)
+                    };
+                    if !allowed {
+                        continue;
+                    }
+                    if let Some(index) = index {
+                        scratch.seen_gen[index] = cur_gen;
+                    } else {
+                        unindexed_seen.insert(next);
+                    }
+                    let first = if current == start { next } else { first };
+                    if next == target {
+                        result = Some(first);
+                        break 'bfs;
+                    }
+                    queue.push_back((next, index, first));
                 }
-                let first = if current == start { next } else { first };
-                if next == target {
-                    return Some(first);
-                }
-                queue.push_back((next, first));
             }
         }
-        None
+        ROUTE_AVOID_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if scratch.seen_gen.capacity() >= slot.seen_gen.capacity() {
+                *slot = scratch;
+            }
+        });
+        result
     }
 }
 
