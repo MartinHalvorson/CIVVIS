@@ -92,6 +92,15 @@ CIVS_SINCE = "2026-11-16"
 #: branch, so the site is built from the record of a few minutes before.
 RESULTS_REF = "refs/remotes/origin/ledger:results.jsonl"
 
+#: Games whose result measures no agent of ours, left out of every table that
+#: reads `results`: each entry names its games (the `game` of their result
+#: lines, so a game reloaded from its autosave goes whole) and why. The
+#: first: from #8076 the decider panicked on every live board at war, the
+#: seat sent no orders, and Civilization VI played on without it; 2026-12-16
+#: every live game on the host that played those builds ended so, a loss
+#: our agent never played.
+VOID_GAMES = pathlib.Path("data/void_games.json")
+
 #: A recorded run's ending, best first: a game reloaded from its autosave is
 #: several runs, and it ended the best way any of them did. The last is a
 #: harness or a person stopping the game, which is not a result.
@@ -208,8 +217,9 @@ def strategies(source: pathlib.Path, published: pathlib.Path = pathlib.Path("dat
 
 
 def results(source: pathlib.Path) -> list[dict] | None:
-    """The verification games' result lines, or `None` when this clone holds
-    no ledger (or its ledger predates the results file)."""
+    """The verification games' result lines, less the games `VOID_GAMES`
+    names, or `None` when this clone holds no ledger (or its ledger predates
+    the results file)."""
     try:
         shown = subprocess.run(
             ["git", "-C", str(source), "show", RESULTS_REF], capture_output=True, check=False
@@ -226,7 +236,25 @@ def results(source: pathlib.Path) -> list[dict] | None:
             continue
         if isinstance(row, dict):
             rows.append(row)
+    void = void_games(source)
+    rows = [row for row in rows if str(row.get("game") or row.get("tag")) not in void]
     return rows or None
+
+
+def void_games(source: pathlib.Path) -> frozenset[str]:
+    """The games `VOID_GAMES` leaves out of the record, by the `game` of their
+    result lines; none when the file is missing or unreadable."""
+    try:
+        told = json.loads((source / VOID_GAMES).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return frozenset()
+    entries = told.get("voids") if isinstance(told, dict) else None
+    return frozenset(
+        str(game)
+        for entry in entries or []
+        if isinstance(entry, dict)
+        for game in entry.get("games") or []
+    )
 
 
 def civ_name(civ: str, names: list[str]) -> str:
