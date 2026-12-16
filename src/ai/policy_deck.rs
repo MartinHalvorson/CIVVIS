@@ -852,11 +852,13 @@ impl CityReading {
 
 fn empire_terms_strength(g: &Game, pid: usize) -> f64 {
     let mut strength = 0.0;
-    for unit in g.units.values() {
-        if unit.owner == pid {
-            strength += g.unit_strength(unit, false) + g.unit_strength(unit, true);
+    g.units.with_owner_ids(pid, |uids| {
+        for &uid in uids {
+            if let Some(unit) = g.units.get(&uid) {
+                strength += g.unit_strength(unit, false) + g.unit_strength(unit, true);
+            }
         }
-    }
+    });
     strength
 }
 
