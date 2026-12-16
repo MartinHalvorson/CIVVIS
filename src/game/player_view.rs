@@ -816,7 +816,7 @@ impl Game {
                 .filter(|((a, b), _)| *a == pid || *b == pid)
                 .map(|(k, v)| (*k, *v))
                 .collect(),
-            wars: BTreeMap::new(),
+            wars: CowMap::new(),
             chronicle: Chronicle {
                 turn_stats: Arc::clone(&self.chronicle.turn_stats),
                 disasters: self.chronicle.disasters.clone(),
@@ -836,12 +836,12 @@ impl Game {
                 .copied()
                 .filter(|pos| visible.sees_tile(*pos))
                 .collect(),
-            barb_camp_guards: BTreeMap::new(),
-            barb_scout_homes: BTreeMap::new(),
-            barb_raider_homes: BTreeMap::new(),
-            barb_scout_targets: BTreeMap::new(),
-            barb_camp_targets: BTreeMap::new(),
-            barb_alerted_until: BTreeMap::new(),
+            barb_camp_guards: CowMap::new(),
+            barb_scout_homes: CowMap::new(),
+            barb_raider_homes: CowMap::new(),
+            barb_scout_targets: CowMap::new(),
+            barb_camp_targets: CowMap::new(),
+            barb_alerted_until: CowMap::new(),
             routes: self
                 .routes
                 .iter()

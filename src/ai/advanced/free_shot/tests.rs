@@ -282,3 +282,49 @@ fn the_verdict_reads_the_three_cases() {
         ..base
     }));
 }
+
+#[test]
+fn best_free_shot_prioritizes_siege_engine_pressing_our_walled_city() {
+    let (mut g, front, refuge, barbarian) = field();
+    let cid = g.city_at(refuge).expect("our city");
+    g.cities.get_mut(&cid).unwrap().wall_hp = 100;
+    let archer = g.spawn_test_unit("archer", 0, front);
+    // Place an enemy Warrior and an enemy Catapult both within range 2 of the
+    // Archer and within 3 tiles of our walled city. Neither dies in one shot.
+    let mut ring2: Vec<Pos> = g
+        .wring(front, 2)
+        .into_iter()
+        .filter(|pos| {
+            *pos != refuge && g.wdist(*pos, refuge) <= 3 && g.line_of_sight_from(front, *pos)
+        })
+        .collect();
+    ring2.sort();
+    assert!(ring2.len() >= 2);
+    let _warrior = g.spawn_test_unit("warrior", barbarian, ring2[0]);
+    let catapult = g.spawn_test_unit("catapult", barbarian, ring2[1]);
+    let shots = AdvancedAi::free_shots_on_offer(&g, 0, archer);
+    let best = AdvancedAi::best_free_shot(&g, 0, shots).expect("best free shot");
+    assert_eq!(
+        best.target, g.units[&catapult].pos,
+        "free shot should prioritize enemy siege engine threatening our walled city"
+    );
+}
+
+#[test]
+fn incoming_damage_from_accounts_for_river_crossing_defense() {
+    let (mut g, front, _, barbarian) = field();
+    let defender = g.spawn_test_unit("warrior", 0, front);
+    let adj = g.nbrs(front)[0];
+    let attacker = g.spawn_test_unit("warrior", barbarian, adj);
+    let open_damage =
+        crate::ai::BasicAi::incoming_damage_from(&g, 0, defender, front, std::iter::once(attacker))
+            .total;
+    let _ = g.map.set_river_edge(adj, front, true);
+    let river_damage =
+        crate::ai::BasicAi::incoming_damage_from(&g, 0, defender, front, std::iter::once(attacker))
+            .total;
+    assert!(
+        river_damage < open_damage - 2.0,
+        "melee threat across a river edge should be priced lower than open ground: open={open_damage:.1}, river={river_damage:.1}"
+    );
+}

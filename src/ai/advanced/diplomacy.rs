@@ -2377,12 +2377,23 @@ impl AdvancedAi {
                 // India unilaterally ended Byzantium's active invasion twice.
                 // Keep the war, defensive planning and history intact until
                 // the other side accepts a deal, as in the live bridge.
+                // When offering peace from clear military superiority on an
+                // even turn, extract gold reparations from the defeated
+                // rival's treasury; odd turns fall back to white peace so
+                // wars never stall if reparations are declined.
+                let request_gold = self.peace_reparations_ask(
+                    g,
+                    pid,
+                    *other,
+                    unchosen_peace.is_some(),
+                    home_front_truce.is_some(),
+                );
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: *other,
                         give_gold: 0.0,
-                        request_gold: 0.0,
+                        request_gold,
                         open_borders: false,
                         friendship: false,
                         peace: true,
@@ -4570,5 +4581,35 @@ impl AdvancedAi {
             }
         }
         self.note_spy_order_turns(g, &patience_before);
+    }
+
+    /// Gold reparations requested when offering peace to `other` from clear
+    /// military superiority. Returns `0.0` when routed, exiting an unchosen
+    /// war or home-front truce, on odd turns (so a declined reparations offer
+    /// falls back cleanly to white peace on the very next turn), or when the
+    /// rival's treasury cannot yield at least 25 Gold.
+    pub(crate) fn peace_reparations_ask(
+        &self,
+        g: &Game,
+        pid: usize,
+        other: usize,
+        unchosen: bool,
+        home_truce: bool,
+    ) -> f64 {
+        if self.peace_routed.contains(&other) || unchosen || home_truce || !g.turn.is_multiple_of(2)
+        {
+            return 0.0;
+        }
+        let my_power = g.military_power(pid);
+        let their_power = g.military_power(other);
+        if my_power < their_power * 1.25 {
+            return 0.0;
+        }
+        let ask = (g.players[other].gold * 0.60).min(240.0).floor();
+        if ask >= 25.0 {
+            ask
+        } else {
+            0.0
+        }
     }
 }
