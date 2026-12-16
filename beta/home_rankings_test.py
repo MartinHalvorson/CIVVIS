@@ -315,6 +315,39 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual([home_rankings.level(f"DIFFICULTY_{rung.upper()}") for rung in ("settler", "king", "deity")], [1, 5, 8])
         self.assertIsNone(home_rankings.level(None))
 
+    def test_a_void_game_is_left_out_of_the_results_whole(self):
+        # 2026-12-16: from #8076 the decider panicked on every live board at
+        # war and the seat played on without it. Those games are named in
+        # `data/void_games.json`, and every segment of a reloaded one goes.
+        rows = [
+            run("g1", "win", "GREECE"),
+            run("g2", "unfinished", "GREECE"),
+            run("g2-cont1", "rival_victory", "GREECE"),
+            run("g3", "defeat", "GREECE"),
+        ]
+        with tempfile.TemporaryDirectory() as scratch:
+            clone = pathlib.Path(scratch) / "clone"
+            (clone / "data").mkdir(parents=True)
+            with_ledger(clone, rows)
+            self.assertEqual(home_rankings.results(clone), rows)
+            (clone / home_rankings.VOID_GAMES).write_text(
+                json.dumps({"voids": [{"why": "decider panic", "games": ["g2"]}, {"games": ["g3"]}]}),
+                encoding="utf-8",
+            )
+            self.assertEqual(home_rankings.results(clone), rows[:1])
+            # A file this reader cannot read leaves out nothing.
+            (clone / home_rankings.VOID_GAMES).write_text("not json", encoding="utf-8")
+            self.assertEqual(home_rankings.results(clone), rows)
+
+    def test_the_void_games_file_names_each_game_once_and_says_why(self):
+        told = json.loads((ROOT / home_rankings.VOID_GAMES).read_text(encoding="utf-8"))
+        named = [game for entry in told["voids"] for game in entry["games"]]
+        self.assertEqual(len(named), len(set(named)))
+        for entry in told["voids"]:
+            self.assertTrue(entry.get("why"))
+            for game in entry["games"]:
+                self.assertRegex(game, r"^civvis-t\d+-\d{8}T\d{6}Z$")
+
     def test_the_results_are_read_off_the_fetched_ledger_branch(self):
         rows = [
             run("g1", "win", "GREECE", victory="VICTORY_CULTURE"),
