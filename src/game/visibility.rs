@@ -2216,13 +2216,13 @@ impl Game {
                 }
                 // Check `whole` first and, on miss, probe all 16 buckets inside
                 // a single `UNIT_VISION_BUCKETS` borrow without `Arc::clone`
-                // refcount churn on bucket misses. When all non-empty buckets
-                // hit, synthesize and store `whole` in the same borrow.
+                // refcount churn on bucket misses. Build `whole_bits` ONCE from
+                // hit + missed buckets and OR the finished `whole` into `into`
+                // once (17 bitset ORs instead of 32).
                 let mut bucket_sigs_opt: Option<[Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT]> =
                     None;
+                let mut whole_bits_opt: Option<TileBits> = None;
                 let mut bucket_hashes = [0x517c_c1b7_2722_0a95u64; UNIT_VISION_BUCKET_COUNT];
-                let mut hit_way: [u8; UNIT_VISION_BUCKET_COUNT] =
-                    [u8::MAX; UNIT_VISION_BUCKET_COUNT];
                 let mut missed_mask = 0u16;
                 let resolved = UNIT_VISION_BUCKETS.with(|cell| {
                     let mut slots = cell.borrow_mut();
@@ -2270,6 +2270,7 @@ impl Game {
                         bucket_hashes[b] = hash_unit_vision_sig(bucket_hashes[b], sig);
                         bucket_sigs[b].push(sig);
                     }
+                    let mut whole_bits = TileBits::with_capacity(tiles_len);
                     for b in 0..UNIT_VISION_BUCKET_COUNT {
                         let sigs = &bucket_sigs[b];
                         if sigs.is_empty() {
@@ -2285,25 +2286,15 @@ impl Game {
                                 && slot.sight.is_some()
                         }) {
                             if let Some(sight) = pair.ways[w].sight.as_ref() {
-                                sight.add_to(into);
+                                sight.add_to(&mut whole_bits);
                             }
-                            hit_way[b] = w as u8;
                         } else {
                             missed_mask |= 1u16 << b;
                         }
                     }
                     if missed_mask == 0 {
-                        let mut whole_bits = TileBits::with_capacity(tiles_len);
-                        for (b, &w) in hit_way.iter().enumerate() {
-                            if w != u8::MAX {
-                                if let Some(sight) =
-                                    seat_cache.buckets[b].ways[w as usize].sight.as_ref()
-                                {
-                                    sight.add_to(&mut whole_bits);
-                                }
-                            }
-                        }
                         let shared = SharedSight::new(Arc::new(whole_bits));
+                        shared.add_to(into);
                         let way = usize::from(seat_cache.whole_next) % UNIT_VISION_WHOLE_WAYS;
                         seat_cache.whole_next = seat_cache.whole_next.wrapping_add(1);
                         let slot = &mut seat_cache.whole[way];
@@ -2318,6 +2309,7 @@ impl Game {
                         });
                         return true;
                     }
+                    whole_bits_opt = Some(whole_bits);
                     bucket_sigs_opt = Some(bucket_sigs);
                     false
                 });
@@ -2329,6 +2321,7 @@ impl Game {
                 }
                 let dense_slot = dense_slot();
                 let bucket_sigs = bucket_sigs_opt.expect("populated on miss");
+                let mut whole_bits = whole_bits_opt.expect("populated on miss");
                 let mut built: [Option<SharedSight>; UNIT_VISION_BUCKET_COUNT] =
                     std::array::from_fn(|_| None);
                 let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
@@ -2352,10 +2345,12 @@ impl Game {
                         );
                     }
                     let shared = SharedSight::new(Arc::new(b_bits));
-                    shared.add_to(into);
+                    shared.add_to(&mut whole_bits);
                     built[b] = Some(shared);
                 }
                 drop(cache);
+                let shared_whole = SharedSight::new(Arc::new(whole_bits));
+                shared_whole.add_to(into);
                 UNIT_VISION_BUCKETS.with(|cell| {
                     let mut slots = cell.borrow_mut();
                     if let Some(bcache) = slots[0]
@@ -2378,24 +2373,8 @@ impl Game {
                                     slot.sigs.clear();
                                     slot.sigs.extend_from_slice(&bucket_sigs[b]);
                                     slot.sight = Some(shared);
-                                    hit_way[b] = way as u8;
                                 }
                             }
-                            // Also synthesize and cache `whole` right after filling the
-                            // missed bucket(s) so the immediate next call with the same
-                            // army hits `whole` in one check instead of re-partitioning
-                            // and double-unioning all 16 buckets.
-                            let mut whole_bits = TileBits::with_capacity(tiles_len);
-                            for (b, &w) in hit_way.iter().enumerate() {
-                                if w != u8::MAX {
-                                    if let Some(sight) =
-                                        seat_cache.buckets[b].ways[w as usize].sight.as_ref()
-                                    {
-                                        sight.add_to(&mut whole_bits);
-                                    }
-                                }
-                            }
-                            let shared_whole = SharedSight::new(Arc::new(whole_bits));
                             let way = usize::from(seat_cache.whole_next) % UNIT_VISION_WHOLE_WAYS;
                             seat_cache.whole_next = seat_cache.whole_next.wrapping_add(1);
                             let slot = &mut seat_cache.whole[way];
