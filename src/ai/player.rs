@@ -208,8 +208,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // Re-observe after discovery, combat, or a rejected hypothesis. Never
     // execute the tail of a plan whose actor IDs or tactical facts went stale.
     game.exploration_replans_need_a_sighting = ai.exploration_replans_need_a_sighting_on();
-    let mut cached_lens: Option<(u64, u64, Arc<crate::game::NativeSettlementPressure>)> = None;
-    let mut open_view = |ai: &AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
+    let open_view = |ai: &AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
         let mut view = game.player_decision_view(pid);
         // The view is this seat's private planning world: it is dropped at
         // the end of the frame, and what outlives it is read below — the
@@ -231,52 +230,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // Settler, and every founding forecast takes its nearby-city Loyalty
         // from it; this seat reads the board's. See `Game::board_settler_lens`.
         if view.observed_settlement_loyalty.is_none() && game.player_has_settler(pid) {
-            let lens = match game.settler_lens_stamp(pid) {
-                Some(stamp) => {
-                    let cur_wc = game.map.tiles.write_chain();
-                    if let Some((cached_stamp, cached_wc, cached)) = &mut cached_lens {
-                        if *cached_stamp == stamp
-                            && game.settler_lens_tiles_unchanged(pid, *cached_wc, cached)
-                        {
-                            *cached_wc = cur_wc;
-                            if Game::settler_lens_audit_enabled() {
-                                let fresh = game.board_settler_lens(pid);
-                                assert_eq!(
-                                    cached.plots.len(),
-                                    fresh.plots.len(),
-                                    "CIVVIS_LENS_AUDIT len mismatch turn {} seat {}",
-                                    game.turn,
-                                    pid
-                                );
-                                for (&(cp, cv), &(fp, fv)) in
-                                    cached.plots.iter().zip(fresh.plots.iter())
-                                {
-                                    assert_eq!(
-                                        (cp, cv.to_bits()),
-                                        (fp, fv.to_bits()),
-                                        "CIVVIS_LENS_AUDIT plot mismatch turn {} seat {}",
-                                        game.turn,
-                                        pid
-                                    );
-                                }
-                            }
-                            Arc::clone(cached)
-                        } else {
-                            let fresh = Arc::new(game.board_settler_lens(pid));
-                            *cached_stamp = stamp;
-                            *cached_wc = cur_wc;
-                            *cached = Arc::clone(&fresh);
-                            fresh
-                        }
-                    } else {
-                        let fresh = Arc::new(game.board_settler_lens(pid));
-                        cached_lens = Some((stamp, cur_wc, Arc::clone(&fresh)));
-                        fresh
-                    }
-                }
-                None => Arc::new(game.board_settler_lens(pid)),
-            };
-            view.observed_settlement_loyalty = Some(lens);
+            view.observed_settlement_loyalty = Some(game.board_settler_lens_cached(pid));
         }
         // From here to the end of the frame only the plan writes the view,
         // and it writes it through the routes that drop a kept yield. See
