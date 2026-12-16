@@ -12,7 +12,22 @@
 
 use super::AdvancedAi;
 use crate::game::Game;
+use std::cell::RefCell;
 use std::collections::{BTreeSet, VecDeque};
+
+#[derive(Default)]
+struct DenialRoadBfsScratch {
+    seen_gen_cur: u32,
+    goal_gen_cur: u32,
+    seen_gen: Vec<u32>,
+    goal_gen: Vec<u32>,
+    queue: VecDeque<usize>,
+}
+
+thread_local! {
+    static DENIAL_ROAD_BFS_SCRATCH: RefCell<DenialRoadBfsScratch> =
+        RefCell::new(DenialRoadBfsScratch::default());
+}
 
 impl AdvancedAi {
     /// Whether a land path from one of our cities reaches a tile beside one
@@ -74,58 +89,140 @@ impl AdvancedAi {
         rival: usize,
         closed: Option<usize>,
     ) -> bool {
-        let passable = |pos: crate::Pos| {
-            let Some(tile) = g.map.get(pos) else {
-                return false;
-            };
-            if !g.rules.is_passable(tile) || g.rules.is_water(tile) {
-                return false;
-            }
-            match tile
-                .owner_city
-                .and_then(|cid| g.cities.get(&cid))
-                .map(|city| city.owner)
-            {
-                None => true,
-                Some(owner) => {
-                    owner == pid
-                        || owner == rival
-                        || (g.is_at_war(pid, owner) && Some(owner) != closed)
-                        || g.has_open_borders(pid, owner)
-                }
-            }
-        };
-        let goals: BTreeSet<crate::Pos> = g
-            .player_city_ids(rival)
-            .into_iter()
-            .flat_map(|cid| {
-                let pos = g.cities[&cid].pos;
-                std::iter::once(pos).chain(g.nbrs(pos))
-            })
-            .collect();
-        if goals.is_empty() {
+        let tiles = g.map.tiles.values().as_slice();
+        let n_tiles = tiles.len();
+        if n_tiles == 0 {
             return false;
         }
-        let mut seen: BTreeSet<crate::Pos> = BTreeSet::new();
-        let mut queue: VecDeque<crate::Pos> = VecDeque::new();
-        for cid in g.player_city_ids(pid) {
-            let pos = g.cities[&cid].pos;
-            if seen.insert(pos) {
-                queue.push_back(pos);
-            }
-        }
-        while let Some(pos) = queue.pop_front() {
-            if goals.contains(&pos) {
-                return true;
-            }
-            for next in g.nbrs(pos) {
-                if !seen.contains(&next) && passable(next) {
-                    seen.insert(next);
-                    queue.push_back(next);
+        // Precompute once per search which owners' territory is crossable.
+        let n_players = g.players.len();
+        let mut allowed_mask: u64 = 0;
+        let mut allowed_vec: Vec<bool> = Vec::new();
+        if n_players <= 64 {
+            for owner in 0..n_players {
+                if owner == pid
+                    || owner == rival
+                    || (g.is_at_war(pid, owner) && Some(owner) != closed)
+                    || g.has_open_borders(pid, owner)
+                {
+                    allowed_mask |= 1u64 << owner;
                 }
             }
+        } else {
+            allowed_vec.resize(n_players, false);
+            for (owner, slot) in allowed_vec.iter_mut().enumerate() {
+                *slot = owner == pid
+                    || owner == rival
+                    || (g.is_at_war(pid, owner) && Some(owner) != closed)
+                    || g.has_open_borders(pid, owner);
+            }
         }
-        false
+        let owner_allowed = |owner: usize| -> bool {
+            if n_players <= 64 {
+                owner < 64 && (allowed_mask & (1u64 << owner)) != 0
+            } else {
+                allowed_vec.get(owner).copied().unwrap_or(false)
+            }
+        };
+        let adj = g.map.cached_neighbor_indices();
+        DENIAL_ROAD_BFS_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            scratch.goal_gen_cur = scratch.goal_gen_cur.wrapping_add(1);
+            if scratch.goal_gen_cur == 0 {
+                scratch.goal_gen.fill(0);
+                scratch.goal_gen_cur = 1;
+            }
+            scratch.seen_gen_cur = scratch.seen_gen_cur.wrapping_add(1);
+            if scratch.seen_gen_cur == 0 {
+                scratch.seen_gen.fill(0);
+                scratch.seen_gen_cur = 1;
+            }
+            if scratch.goal_gen.len() < n_tiles {
+                scratch.goal_gen.resize(n_tiles, 0);
+            }
+            if scratch.seen_gen.len() < n_tiles {
+                scratch.seen_gen.resize(n_tiles, 0);
+            }
+            let ggen = scratch.goal_gen_cur;
+            let sgen = scratch.seen_gen_cur;
+            let mut any_goal = false;
+            g.cities.with_ids_for_owner(rival, |cids| {
+                for &cid in cids {
+                    let pos = g.cities[&cid].pos;
+                    if let Some(idx) = g.map.tiles.index_of(pos) {
+                        scratch.goal_gen[idx] = ggen;
+                        any_goal = true;
+                        let fallback_nbrs;
+                        let nbrs = match adj {
+                            Some(a) => a[idx].as_slice(),
+                            None => {
+                                fallback_nbrs = g.map.neighbor_indices(idx);
+                                fallback_nbrs.as_slice()
+                            }
+                        };
+                        for &n in nbrs {
+                            scratch.goal_gen[n as usize] = ggen;
+                        }
+                    }
+                }
+            });
+            if !any_goal {
+                return false;
+            }
+            scratch.queue.clear();
+            let mut reached = false;
+            g.cities.with_ids_for_owner(pid, |cids| {
+                for &cid in cids {
+                    let pos = g.cities[&cid].pos;
+                    if let Some(idx) = g.map.tiles.index_of(pos) {
+                        if scratch.goal_gen[idx] == ggen {
+                            reached = true;
+                            return;
+                        }
+                        if scratch.seen_gen[idx] != sgen {
+                            scratch.seen_gen[idx] = sgen;
+                            scratch.queue.push_back(idx);
+                        }
+                    }
+                }
+            });
+            if reached {
+                return true;
+            }
+            while let Some(idx) = scratch.queue.pop_front() {
+                let fallback_nbrs;
+                let nbrs = match adj {
+                    Some(a) => a[idx].as_slice(),
+                    None => {
+                        fallback_nbrs = g.map.neighbor_indices(idx);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                for &n in nbrs {
+                    let ni = n as usize;
+                    if scratch.seen_gen[ni] == sgen {
+                        continue;
+                    }
+                    let tile = &tiles[ni];
+                    if !g.rules.is_passable(tile) || g.rules.is_water(tile) {
+                        continue;
+                    }
+                    if let Some(cid) = tile.owner_city {
+                        if let Some(city) = g.cities.get(&cid) {
+                            if !owner_allowed(city.owner) {
+                                continue;
+                            }
+                        }
+                    }
+                    if scratch.goal_gen[ni] == ggen {
+                        return true;
+                    }
+                    scratch.seen_gen[ni] = sgen;
+                    scratch.queue.push_back(ni);
+                }
+            }
+            false
+        })
     }
 }
 

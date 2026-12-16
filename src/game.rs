@@ -2644,6 +2644,10 @@ pub struct QueryCache {
     /// Per-owner epoch-validated empire-cities folds for `city_yields_board_key`,
     /// indexed by `owner`: `(cities_gen, garrison_units_epoch, mode_flags, empire_cities_sig)`.
     yields_empire_cities_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireSigEntry>>>,
+    /// Per-owner board-validated 128-bit local-tile folds for cross-board Pass-3
+    /// `CITY_YIELDS_BOARD_CACHE` reconciliation across `player_decision_view` and
+    /// authoritative boards: `(owner_cities_gen, cities_loc_stamp, tiles_state_id, fallout_turn, players_epoch, (h1, h2))`.
+    yields_empire_tiles_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireTilesSigEntry>>>,
     /// Cached `(tiles_state_id, max_fallout_until)` for `map_max_fallout_until`
     /// so repeated `city_yields_board_key` probes avoid TLS lock traffic.
     yields_max_fallout: std::cell::Cell<(u64, u32)>,
@@ -2974,6 +2978,7 @@ type AirPatrols = Arc<Vec<(usize, Pos)>>;
 type YieldsWorldSigCache = (u64, u64, u32, usize, u64, u64);
 type YieldsOwnerSigEntry = (u64, u64, u32, u64, u64);
 type YieldsEmpireSigEntry = (u64, u64, u8, u64);
+type YieldsEmpireTilesSigEntry = (u64, u64, u64, u32, u64, (u64, u64));
 /// `true` at `Name::id` for improvements that grant passage — see
 /// `Game::passage_improvements`.
 type PassageTable = Arc<Vec<bool>>;

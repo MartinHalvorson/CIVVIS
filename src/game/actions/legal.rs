@@ -2137,30 +2137,40 @@ impl Game {
             2
         };
         let explored = &self.players[pid].explored;
+        let tiles = self.map.tiles.values().as_slice();
+        let adj = self.map.cached_neighbor_indices();
         let mut plots = Vec::new();
-        for position in self.wdisk(city.pos, max_ring) {
-            let Some(tile) = self.map.get(position) else {
-                continue;
+        self.map.for_each_disk(city.pos, max_ring, |position| {
+            let Some(idx) = self.map.tiles.index_of(position) else {
+                return;
             };
+            let tile = &tiles[idx];
             if tile.owner_city.is_some() || !explored.contains(&position) {
-                continue;
+                return;
             }
             let cost = match self.wdist(city.pos, position) {
                 1 | 2 => prefilter.plot_r12_cost,
                 3 => prefilter.plot_r3_cost,
-                _ => continue,
+                _ => return,
             };
             if gold + f64::EPSILON < cost {
-                continue;
+                return;
             }
-            if self
-                .nbrs(position)
-                .into_iter()
-                .any(|neighbor| self.map.tiles[&neighbor].owner_city == Some(cid))
+            let fallback_nbrs;
+            let nbr_slice = match adj {
+                Some(a) => a[idx].as_slice(),
+                None => {
+                    fallback_nbrs = self.map.neighbor_indices(idx);
+                    fallback_nbrs.as_slice()
+                }
+            };
+            if nbr_slice
+                .iter()
+                .any(|&n| tiles[n as usize].owner_city == Some(cid))
             {
                 plots.push((position, cost));
             }
-        }
+        });
         plots.sort_unstable_by_key_shared(|(position, _)| *position);
         for (pos, cost) in plots {
             purchases.push(Action::BuyPlot {

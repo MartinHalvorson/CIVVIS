@@ -62,7 +62,7 @@ struct CachedBoardSettlerLens {
     cities_stamp: u64,
     cities: Vec<LensCitySource>,
     state_id: u64,
-    explored: crate::explored_set::ExploredSet,
+    explored: crate::explored_set::ExploredSnapshot,
     reading: Arc<NativeSettlementPressure>,
 }
 
@@ -467,7 +467,7 @@ impl Game {
         &self,
         pid: usize,
         base: &Arc<NativeSettlementPressure>,
-        base_explored: &crate::explored_set::ExploredSet,
+        base_explored: &crate::explored_set::ExploredSnapshot,
         cur_cities: &[LensCitySource],
         dirty_centers: &[Pos],
         pid_age: f64,
@@ -620,7 +620,7 @@ impl Game {
         struct IncrementalCandidate {
             idx: usize,
             base_reading: Arc<NativeSettlementPressure>,
-            base_explored: crate::explored_set::ExploredSet,
+            base_explored: crate::explored_set::ExploredSnapshot,
             dirty_centers: [Pos; MAX_DIRTY_CITIES],
             dirty_len: usize,
             diff_positions: Vec<Pos>,
@@ -638,7 +638,7 @@ impl Game {
                         && entry.cities_stamp == cities_stamp
                         && entry.rules_ptr == rules_ptr
                         && entry.rules_weak.strong_count() > 0
-                        && entry.explored == *cur_explored
+                        && entry.explored.matches(cur_explored)
                 })
                 .or_else(|| {
                     slots.iter().position(|entry| {
@@ -647,7 +647,7 @@ impl Game {
                             && entry.cities_stamp == cities_stamp
                             && entry.rules_ptr == rules_ptr
                             && entry.rules_weak.strong_count() > 0
-                            && entry.explored == *cur_explored
+                            && entry.explored.matches(cur_explored)
                             && self.settler_lens_tiles_unchanged_since_state(
                                 pid,
                                 entry.state_id,
@@ -686,7 +686,7 @@ impl Game {
                 {
                     continue;
                 }
-                let same_explored = entry.explored == *cur_explored;
+                let same_explored = entry.explored.matches(cur_explored);
                 if !same_explored
                     && !(cur_explored.len() > entry.explored.len()
                         && cur_explored.len() - entry.explored.len() <= MAX_INCREMENTAL_EXPLORED)
@@ -706,7 +706,7 @@ impl Game {
                 };
                 diff_buf.clear();
                 let explored_ok = same_explored
-                    || cur_explored.diff_from_subset(
+                    || cur_explored.diff_from_snapshot(
                         &entry.explored,
                         MAX_INCREMENTAL_EXPLORED,
                         &mut diff_buf,
@@ -777,7 +777,7 @@ impl Game {
                                 entry.cities.clear();
                                 entry.cities.extend_from_slice(&cur_cities);
                                 entry.state_id = cur_state_id;
-                                entry.explored = cur_explored.clone();
+                                entry.explored = cur_explored.snapshot();
                                 entry.reading = Arc::clone(&updated);
                             }
                         });
@@ -830,7 +830,7 @@ impl Game {
                     cities_stamp,
                     cities: stored_cities,
                     state_id: cur_state_id,
-                    explored: cur_explored.clone(),
+                    explored: cur_explored.snapshot(),
                     reading: Arc::clone(&fresh),
                 },
             );
