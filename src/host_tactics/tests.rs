@@ -341,3 +341,50 @@ fn the_live_table_is_the_fit_tools_rates() {
     assert!((rate("strike | must move first") - 0.110).abs() < 0.001);
     assert!((rate("target: nearest") - 0.879).abs() < 0.001);
 }
+
+#[test]
+fn a_merged_census_sums_every_gate_counter() {
+    // Every field by name: a counter added later fails to compile here until
+    // it is summed. The siege's four city counters were once left out, so a
+    // 30-game report read 0 city strikes while the games were full of them.
+    let one = GateCounts {
+        units: 1,
+        strikes_drawn: 2,
+        strikes_landed: 3,
+        strikes_failed: 4,
+        held: 5,
+        closed: 6,
+        stepped_away: 7,
+        city_strikes_drawn: 8,
+        city_strikes_landed: 9,
+        city_strikes_failed: 10,
+        cities_taken: 11,
+        refusals: 12,
+        valves: 13,
+    };
+    let game = TacticsCensus {
+        gate: one,
+        ..TacticsCensus::default()
+    };
+    let mut all = TacticsCensus::default();
+    all.absorb(&game);
+    all.absorb(&game);
+    assert_eq!(
+        all.gate,
+        GateCounts {
+            units: 2,
+            strikes_drawn: 4,
+            strikes_landed: 6,
+            strikes_failed: 8,
+            held: 10,
+            closed: 12,
+            stepped_away: 14,
+            city_strikes_drawn: 16,
+            city_strikes_landed: 18,
+            city_strikes_failed: 20,
+            cities_taken: 22,
+            refusals: 24,
+            valves: 26,
+        }
+    );
+}

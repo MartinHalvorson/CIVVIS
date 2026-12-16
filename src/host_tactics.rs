@@ -211,6 +211,10 @@ impl TacticsCensus {
         a.strikes_drawn += b.strikes_drawn;
         a.strikes_landed += b.strikes_landed;
         a.strikes_failed += b.strikes_failed;
+        a.city_strikes_drawn += b.city_strikes_drawn;
+        a.city_strikes_landed += b.city_strikes_landed;
+        a.city_strikes_failed += b.city_strikes_failed;
+        a.cities_taken += b.cities_taken;
         a.held += b.held;
         a.closed += b.closed;
         a.stepped_away += b.stepped_away;
