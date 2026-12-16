@@ -80,20 +80,35 @@ struct CityYieldsBoardEntry {
     key: CityYieldsBoardKey,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
     route_walk_sensitive: bool,
+    last_use: u32,
     yields: Yields,
-    extras: Option<CityYieldsKeptExtras>,
+    extras: Option<Box<CityYieldsKeptExtras>>,
 }
 
 struct CityYieldsBoardSet {
-    ways: [Option<CityYieldsBoardEntry>; 2],
-    mru: u8,
+    ways: [Option<CityYieldsBoardEntry>; 8],
+    clock: u32,
 }
 
 impl CityYieldsBoardSet {
     const EMPTY: Self = Self {
-        ways: [None, None],
-        mru: 0,
+        ways: [const { None }; 8],
+        clock: 0,
     };
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 9;
+        }
+        self.clock += 1;
+        self.clock
+    }
 }
 
 #[inline]
@@ -101,12 +116,12 @@ fn city_yields_set_index(key: &CityYieldsBoardKey) -> usize {
     ((key.cid as usize).wrapping_mul(0x9E37_79B9)
         ^ (key.city_sig as usize)
         ^ (key.owner_sig as usize))
-        & 511
+        & 255
 }
 
 thread_local! {
-    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<[CityYieldsBoardSet; 512]> =
-        const { std::cell::RefCell::new([CityYieldsBoardSet::EMPTY; 512]) };
+    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<[CityYieldsBoardSet; 256]> =
+        const { std::cell::RefCell::new([CityYieldsBoardSet::EMPTY; 256]) };
 }
 
 #[inline]
@@ -5320,7 +5335,7 @@ impl Game {
     }
 
     #[inline]
-    fn city_yields_board_key(&self, cid: u32) -> Option<(CityYieldsBoardKey, bool, bool)> {
+    fn city_yields_board_key(&self, cid: u32) -> Option<(CityYieldsBoardKey, bool)> {
         if self.is_arena()
             || self.query_memo.in_what_if.get()
             || self.query_memo.policy_reads_on.get()
@@ -5943,10 +5958,6 @@ impl Game {
             }
         }
         world_sig ^= world_sig >> 29;
-        let route_walk_sensitive = has_outgoing_route && {
-            let tp = self.trading_post_route_ctx(owner);
-            tp.free_own_posts || tp.has_foreign_posts || self.route_gold_wonder_stands()
-        };
         let fallout_turn = if self.map_max_fallout_until() > self.turn {
             self.turn
         } else {
@@ -5968,7 +5979,6 @@ impl Game {
                 empire_cities_sig,
                 world_sig,
             },
-            route_walk_sensitive,
             has_outgoing_route,
         ))
     }
@@ -6005,7 +6015,7 @@ impl Game {
         else {
             return false;
         };
-        if writes.len() > 128 {
+        if writes.len() > 256 {
             return false;
         }
         let tiles = self.map.tiles.values().as_slice();
@@ -6060,9 +6070,22 @@ impl Game {
             }
         }
         let route_dests = &route_dests_stack[..route_dests_len];
+        let owner_and_suz_mask = (self.players.len() <= 64).then(|| {
+            let mut mask = 1u64 << owner;
+            for m in &self.players {
+                if m.is_minor && self.suzerain_of(m.id) == Some(owner) {
+                    mask |= 1u64 << m.id;
+                }
+            }
+            mask
+        });
         let is_owner_or_suzerained = |towner: usize| -> bool {
-            towner == owner
-                || (self.players[towner].is_minor && self.suzerain_of(towner) == Some(owner))
+            if let Some(mask) = owner_and_suz_mask {
+                (mask & (1u64 << towner)) != 0
+            } else {
+                towner == owner
+                    || (self.players[towner].is_minor && self.suzerain_of(towner) == Some(owner))
+            }
         };
 
         for &(_, _, pos_opt) in writes {
@@ -6126,9 +6149,10 @@ impl Game {
     }
 
     /// Modeled city yields (before any additive `observed_city_yield_adjustments`),
-    /// backed by the thread-local 512-slot `CITY_YIELDS_BOARD_CACHE` so both
+    /// backed by the thread-local 256×8-way `CITY_YIELDS_BOARD_CACHE` so both
     /// `city_yields_model` and `city_yields` (including kept-derivation views)
-    /// share cached derivations across turns, actions, and distant tile edits.
+    /// share cached derivations across turns, actions, distant tile edits, and
+    /// concurrent authoritative/redacted boards without evicting one another.
     fn city_yields_modeled_cached(
         &self,
         cid: u32,
@@ -6137,7 +6161,16 @@ impl Game {
         let board_key = self.city_yields_board_key(cid);
         let need_extras = kept.is_some();
         let mut matched_way_missing_extras: Option<usize> = None;
-        if let Some((key, route_walk_sensitive, has_outgoing_route)) = board_key {
+        let mut route_walk_sensitive_cache: Option<bool> = None;
+        let mut get_route_walk_sensitive = |owner: usize, has_outgoing_route: bool| -> bool {
+            *route_walk_sensitive_cache.get_or_insert_with(|| {
+                has_outgoing_route && {
+                    let tp = self.trading_post_route_ctx(owner);
+                    tp.free_own_posts || tp.has_foreign_posts || self.route_gold_wonder_stands()
+                }
+            })
+        };
+        if let Some((key, has_outgoing_route)) = board_key {
             let set_idx = city_yields_set_index(&key);
             let owner = key.owner as usize;
             enum CacheProbe {
@@ -6148,90 +6181,117 @@ impl Game {
             let probe = CITY_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for (w, slot) in set.ways.iter_mut().enumerate() {
-                    let Some(e) = slot.as_mut() else {
-                        continue;
-                    };
-                    if e.rules_weak.strong_count() == 0 {
-                        continue;
+                // Pass 1: exact match across all 8 ways before touching write logs
+                // or computing `route_walk_sensitive`.
+                let mut matched_way: Option<(usize, bool)> = None;
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(e) = slot.as_ref() {
+                        if e.key == key && e.rules_weak.strong_count() > 0 {
+                            matched_way = Some((w, false));
+                            break;
+                        }
                     }
-                    let exact = e.key == key;
-                    let tier2 = !exact
-                        && !route_walk_sensitive
-                        && !e.route_walk_sensitive
-                        && Self::city_yields_key_matches_ignoring_tiles(&e.key, &key)
-                        && self.distant_tile_writes_leave_city_yields_unchanged(
+                }
+                // Pass 2: Tier-2 distant-write reconciliation on the same board chain.
+                if matched_way.is_none() {
+                    for (w, slot) in set.ways.iter().enumerate() {
+                        let Some(e) = slot.as_ref() else {
+                            continue;
+                        };
+                        if e.route_walk_sensitive
+                            || e.rules_weak.strong_count() == 0
+                            || !Self::city_yields_key_matches_ignoring_tiles(&e.key, &key)
+                        {
+                            continue;
+                        }
+                        if get_route_walk_sensitive(owner, has_outgoing_route) {
+                            break;
+                        }
+                        if self.distant_tile_writes_leave_city_yields_unchanged(
                             cid,
                             owner,
                             has_outgoing_route,
                             e.key.tiles_state_id,
-                        );
-                    if exact || tier2 {
-                        if tier2 {
-                            e.key.tiles_state_id = key.tiles_state_id;
+                        ) {
+                            matched_way = Some((w, true));
+                            break;
                         }
-                        if need_extras {
-                            let Some(extras) = e.extras.as_ref() else {
-                                return CacheProbe::NeedExtras(w);
-                            };
-                            if let Some(held_cell) = kept {
-                                let mut held = held_cell.borrow_mut();
-                                if let Some(plan) = extras.plan.as_ref() {
-                                    match held.plans.entry(cid) {
-                                        std::collections::btree_map::Entry::Occupied(_) => {
-                                            let m = &self.query_memo;
-                                            m.kept_plans_reused.set(m.kept_plans_reused.get() + 1);
-                                        }
-                                        std::collections::btree_map::Entry::Vacant(slot) => {
-                                            slot.insert(plan.clone());
-                                        }
-                                    }
-                                }
-                                if let Some(lux) = extras.luxuries.as_ref() {
-                                    let lux_in_memo = self
-                                        .query_memo
-                                        .lux_alloc
-                                        .borrow()
-                                        .as_ref()
-                                        .is_some_and(|m| m.contains_key(&owner));
-                                    match held.luxuries.entry(owner) {
-                                        std::collections::btree_map::Entry::Occupied(_) => {
-                                            if !lux_in_memo {
-                                                let m = &self.query_memo;
-                                                m.kept_luxuries_reused
-                                                    .set(m.kept_luxuries_reused.get() + 1);
-                                            }
-                                        }
-                                        std::collections::btree_map::Entry::Vacant(slot) => {
-                                            slot.insert(lux.clone());
-                                        }
-                                    }
-                                    if !lux_in_memo {
-                                        if let Some(memo_lux) =
-                                            self.query_memo.lux_alloc.borrow_mut().as_mut()
-                                        {
-                                            memo_lux.insert(owner, lux.clone());
-                                        }
-                                    }
-                                }
-                                if let Some(h) = extras.housing {
-                                    held.housing.entry(cid).or_insert(h);
-                                }
-                                if let Some(la) = extras.local_amenities {
-                                    held.local_amenities.entry(cid).or_insert(la);
-                                }
-                                if let Some(dy) = extras.district_yields.as_ref() {
-                                    held.district_yields
-                                        .entry(cid)
-                                        .or_insert_with(|| dy.clone());
-                                }
-                            }
-                        }
-                        set.mru = w as u8;
-                        return CacheProbe::Hit(e.yields);
                     }
                 }
-                CacheProbe::Miss
+                let Some((w, is_tier2)) = matched_way else {
+                    return CacheProbe::Miss;
+                };
+                if is_tier2 {
+                    if let Some(e) = set.ways[w].as_mut() {
+                        e.key.tiles_state_id = key.tiles_state_id;
+                    }
+                }
+                let hit_yields = {
+                    let e = set.ways[w].as_ref().expect("matched city yields entry");
+                    if need_extras {
+                        let Some(extras) = e.extras.as_deref() else {
+                            return CacheProbe::NeedExtras(w);
+                        };
+                        if let Some(held_cell) = kept {
+                            let mut held = held_cell.borrow_mut();
+                            if let Some(plan) = extras.plan.as_ref() {
+                                match held.plans.entry(cid) {
+                                    std::collections::btree_map::Entry::Occupied(_) => {
+                                        let m = &self.query_memo;
+                                        m.kept_plans_reused.set(m.kept_plans_reused.get() + 1);
+                                    }
+                                    std::collections::btree_map::Entry::Vacant(slot) => {
+                                        slot.insert(plan.clone());
+                                    }
+                                }
+                            }
+                            if let Some(lux) = extras.luxuries.as_ref() {
+                                let lux_in_memo = self
+                                    .query_memo
+                                    .lux_alloc
+                                    .borrow()
+                                    .as_ref()
+                                    .is_some_and(|m| m.contains_key(&owner));
+                                match held.luxuries.entry(owner) {
+                                    std::collections::btree_map::Entry::Occupied(_) => {
+                                        if !lux_in_memo {
+                                            let m = &self.query_memo;
+                                            m.kept_luxuries_reused
+                                                .set(m.kept_luxuries_reused.get() + 1);
+                                        }
+                                    }
+                                    std::collections::btree_map::Entry::Vacant(slot) => {
+                                        slot.insert(lux.clone());
+                                    }
+                                }
+                                if !lux_in_memo {
+                                    if let Some(memo_lux) =
+                                        self.query_memo.lux_alloc.borrow_mut().as_mut()
+                                    {
+                                        memo_lux.insert(owner, lux.clone());
+                                    }
+                                }
+                            }
+                            if let Some(h) = extras.housing {
+                                held.housing.entry(cid).or_insert(h);
+                            }
+                            if let Some(la) = extras.local_amenities {
+                                held.local_amenities.entry(cid).or_insert(la);
+                            }
+                            if let Some(dy) = extras.district_yields.as_ref() {
+                                held.district_yields
+                                    .entry(cid)
+                                    .or_insert_with(|| dy.clone());
+                            }
+                        }
+                    }
+                    e.yields
+                };
+                let stamp = set.tick();
+                if let Some(e) = set.ways[w].as_mut() {
+                    e.last_use = stamp;
+                }
+                CacheProbe::Hit(hit_yields)
             });
             match probe {
                 CacheProbe::Hit(cached) => {
@@ -6269,43 +6329,71 @@ impl Game {
         }
         let _memo = self.city_yields_query_memo();
         let yields = self.city_yields_inner(cid, None, false);
-        if let Some((key, route_walk_sensitive, _)) = board_key {
+        if let Some((key, has_outgoing_route)) = board_key {
             let owner = key.owner as usize;
+            let route_walk_sensitive = get_route_walk_sensitive(owner, has_outgoing_route);
             let extras = kept.map(|held_cell| {
                 let held = held_cell.borrow();
-                CityYieldsKeptExtras {
+                Box::new(CityYieldsKeptExtras {
                     plan: held.plans.get(&cid).cloned(),
                     luxuries: held.luxuries.get(&owner).cloned(),
                     housing: held.housing.get(&cid).copied(),
                     local_amenities: held.local_amenities.get(&cid).copied(),
                     district_yields: held.district_yields.get(&cid).cloned(),
-                }
+                })
             });
             let set_idx = city_yields_set_index(&key);
             let rules_weak = std::sync::Arc::downgrade(&self.rules);
             CITY_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                let slot_idx = matched_way_missing_extras
-                    .or_else(|| {
-                        set.ways.iter().position(|s| {
-                            s.as_ref().is_some_and(|e| {
-                                e.key.cid == key.cid
+                let slot_idx = matched_way_missing_extras.unwrap_or_else(|| {
+                    let mut target_way = None;
+                    let mut same_chain_way = None;
+                    let mut lru_way = 0usize;
+                    let mut lru_use = u32::MAX;
+                    for (w, s) in set.ways.iter().enumerate() {
+                        match s {
+                            None => {
+                                target_way = Some(w);
+                                break;
+                            }
+                            Some(e) if e.rules_weak.strong_count() == 0 => {
+                                target_way = Some(w);
+                                break;
+                            }
+                            Some(e) => {
+                                if same_chain_way.is_none()
+                                    && e.key.cid == key.cid
                                     && e.key.owner == key.owner
-                                    && e.key.city_sig == key.city_sig
-                                    && e.key.owner_sig == key.owner_sig
-                            })
-                        })
-                    })
-                    .unwrap_or_else(|| usize::from(set.mru ^ 1));
+                                    && e.key.rules_ptr == key.rules_ptr
+                                    && e.key.tiles_state_id != key.tiles_state_id
+                                    && self
+                                        .map
+                                        .tiles
+                                        .single_writes_since_state(e.key.tiles_state_id)
+                                        .is_some()
+                                {
+                                    same_chain_way = Some(w);
+                                }
+                                if e.last_use < lru_use {
+                                    lru_use = e.last_use;
+                                    lru_way = w;
+                                }
+                            }
+                        }
+                    }
+                    target_way.or(same_chain_way).unwrap_or(lru_way)
+                });
+                let stamp = set.tick();
                 set.ways[slot_idx] = Some(CityYieldsBoardEntry {
                     key,
                     rules_weak,
                     route_walk_sensitive,
+                    last_use: stamp,
                     yields,
                     extras,
                 });
-                set.mru = slot_idx as u8;
             });
         }
         yields

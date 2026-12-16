@@ -40,28 +40,43 @@ struct DistrictYieldSlot {
     rules_weak: Weak<crate::rules::Rules>,
     tiles_state_id: u64,
     yields: Yields,
+    last_use: u32,
 }
 
 struct DistrictYieldSet {
-    ways: [Option<DistrictYieldSlot>; 2],
-    mru: u8,
+    ways: [Option<DistrictYieldSlot>; 8],
+    clock: u32,
 }
 
 impl DistrictYieldSet {
     const EMPTY: Self = Self {
-        ways: [None, None],
-        mru: 0,
+        ways: [const { None }; 8],
+        clock: 0,
     };
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(s) = slot.as_mut() {
+                    s.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 9;
+        }
+        self.clock += 1;
+        self.clock
+    }
 }
 
 #[inline]
 fn district_yield_set_index(index: usize, dname: Name) -> usize {
-    (index.wrapping_mul(0x9E37_79B9) ^ (dname.id() as usize).wrapping_mul(0x517C_C1B7)) & 511
+    (index.wrapping_mul(0x9E37_79B9) ^ (dname.id() as usize).wrapping_mul(0x517C_C1B7)) & 255
 }
 
 thread_local! {
-    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<[DistrictYieldSet; 512]> =
-        const { RefCell::new([DistrictYieldSet::EMPTY; 512]) };
+    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<[DistrictYieldSet; 256]> =
+        const { RefCell::new([DistrictYieldSet::EMPTY; 256]) };
 }
 
 #[inline]
@@ -1210,23 +1225,34 @@ impl Game {
             let cached = DISTRICT_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for (w, slot_opt) in set.ways.iter_mut().enumerate() {
-                    let Some(slot) = slot_opt.as_mut() else {
-                        continue;
+                // Pass 1: exact `tiles_state_id` hit before walking write logs.
+                for w in 0..set.ways.len() {
+                    if let Some(slot) = set.ways[w].as_ref() {
+                        if slot.tiles_state_id == cur_state_id
+                            && slot.key == slot_key
+                            && slot.rules_weak.strong_count() > 0
+                        {
+                            let y = slot.yields;
+                            let stamp = set.tick();
+                            if let Some(s) = set.ways[w].as_mut() {
+                                s.last_use = stamp;
+                            }
+                            return Some(y);
+                        }
+                    }
+                }
+                // Pass 2: Tier-2 distant-write reconciliation on the same board chain.
+                for w in 0..set.ways.len() {
+                    let prev_state_id = match set.ways[w].as_ref() {
+                        Some(slot)
+                            if slot.key == slot_key && slot.rules_weak.strong_count() > 0 =>
+                        {
+                            slot.tiles_state_id
+                        }
+                        _ => continue,
                     };
-                    if slot.key != slot_key || slot.rules_weak.strong_count() == 0 {
-                        continue;
-                    }
-                    if slot.tiles_state_id == cur_state_id {
-                        set.mru = w as u8;
-                        return Some(slot.yields);
-                    }
-                    if let Some(written) = self
-                        .map
-                        .tiles
-                        .single_writes_since_state(slot.tiles_state_id)
-                    {
-                        if written.len() <= 128 {
+                    if let Some(written) = self.map.tiles.single_writes_since_state(prev_state_id) {
+                        if written.len() <= 256 {
                             let fallback_nbrs;
                             let nbrs = match self.map.cached_neighbor_indices() {
                                 Some(adj) => adj[index].as_slice(),
@@ -1248,8 +1274,10 @@ impl Game {
                                 wi != index && !nbrs.contains(&(wi as u32))
                             });
                             if clean {
+                                let stamp = set.tick();
+                                let slot = set.ways[w].as_mut().expect("matched district slot");
                                 slot.tiles_state_id = cur_state_id;
-                                set.mru = w as u8;
+                                slot.last_use = stamp;
                                 return Some(slot.yields);
                             }
                         }
@@ -1272,23 +1300,53 @@ impl Game {
             DISTRICT_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                // Reuse the same way if this exact `(dname, index)` already sits here
-                // with a stale `tiles_state_id` or `owner_sig`, avoiding evicting a sibling.
-                let target_way = set
-                    .ways
-                    .iter()
-                    .position(|s| {
-                        s.as_ref()
-                            .is_some_and(|e| e.key.index == index && e.key.dname == dname)
-                    })
-                    .unwrap_or_else(|| usize::from(set.mru ^ 1));
-                set.ways[target_way] = Some(DistrictYieldSlot {
+                // Prefer an empty/dead way or a strictly older state on the same
+                // board chain so authoritative `self` and redacted `view_0..view_N`
+                // never clobber one another's cached entries.
+                let mut target_way = None;
+                let mut same_chain_way = None;
+                let mut lru_way = 0usize;
+                let mut lru_use = u32::MAX;
+                for (w, s) in set.ways.iter().enumerate() {
+                    match s {
+                        None => {
+                            target_way = Some(w);
+                            break;
+                        }
+                        Some(e) if e.rules_weak.strong_count() == 0 => {
+                            target_way = Some(w);
+                            break;
+                        }
+                        Some(e) => {
+                            if same_chain_way.is_none()
+                                && e.key.index == index
+                                && e.key.dname == dname
+                                && e.key.rules_ptr == slot_key.rules_ptr
+                                && e.tiles_state_id != cur_state_id
+                                && self
+                                    .map
+                                    .tiles
+                                    .single_writes_since_state(e.tiles_state_id)
+                                    .is_some()
+                            {
+                                same_chain_way = Some(w);
+                            }
+                            if e.last_use < lru_use {
+                                lru_use = e.last_use;
+                                lru_way = w;
+                            }
+                        }
+                    }
+                }
+                let victim = target_way.or(same_chain_way).unwrap_or(lru_way);
+                let stamp = set.tick();
+                set.ways[victim] = Some(DistrictYieldSlot {
                     key: slot_key,
                     rules_weak: Arc::downgrade(&self.rules),
                     tiles_state_id: cur_state_id,
                     yields: ys,
+                    last_use: stamp,
                 });
-                set.mru = target_way as u8;
             });
             return ys;
         }
