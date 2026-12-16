@@ -2636,12 +2636,14 @@ pub struct QueryCache {
     /// Epoch-validated world-global fold for `city_yields_board_key`:
     /// `(players_epoch_beyond_sight, cities_location_stamp, turn, wars_len, congress_sig, world_global_sig)`.
     yields_world_sig: std::cell::Cell<Option<YieldsWorldSigCache>>,
-    /// 1-slot MRU epoch-validated per-owner fold for `city_yields_board_key`:
-    /// `(owner, seat_epoch, players_epoch_beyond_sight, turn, has_garrison_policy, owner_sig, owner_envoys_sig)`.
-    yields_owner_sig: std::cell::Cell<Option<YieldsOwnerSigCache>>,
-    /// 1-slot MRU epoch-validated per-owner empire-cities fold for `city_yields_board_key`:
-    /// `(owner, cities_gen, garrison_units_epoch, empire_cities_sig)`.
-    yields_empire_cities_sig: std::cell::Cell<Option<(usize, u64, u64, u64)>>,
+    /// Per-owner epoch-validated folds for `city_yields_board_key`, indexed by
+    /// `owner` so interleaved `self.cities.values()` walks do not thrash a
+    /// single-owner slot.
+    /// `(seat_epoch, players_epoch_beyond_sight, turn, owner_base_sig, owner_envoys_sig)`.
+    yields_owner_sigs: std::cell::RefCell<Vec<Option<YieldsOwnerSigEntry>>>,
+    /// Per-owner epoch-validated empire-cities folds for `city_yields_board_key`,
+    /// indexed by `owner`: `(cities_gen, garrison_units_epoch, empire_cities_sig)`.
+    yields_empire_cities_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireSigEntry>>>,
     /// Epoch-validated minor city-state suzerain fold for `envelope_belligerence_fingerprint`:
     /// `(players_epoch_beyond_sight, cities_location_stamp, turn, fold)`.
     minor_suzerain_fold: std::cell::Cell<Option<(u64, u64, u32, u64)>>,
@@ -2967,7 +2969,8 @@ impl Clone for QueryCache {
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
 type YieldsWorldSigCache = (u64, u64, u32, usize, u64, u64);
-type YieldsOwnerSigCache = (usize, u64, u64, u32, u64, u64);
+type YieldsOwnerSigEntry = (u64, u64, u32, u64, u64);
+type YieldsEmpireSigEntry = (u64, u64, u64);
 /// `true` at `Name::id` for improvements that grant passage — see
 /// `Game::passage_improvements`.
 type PassageTable = Arc<Vec<bool>>;
@@ -5962,7 +5965,7 @@ mod city_roster {
         /// shared calls inside `f` remain safe because `ids_by_owner` is
         /// populated before taking the shared `RefCell` borrow.
         #[inline]
-        pub(super) fn with_ids_for_owner<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
+        pub(crate) fn with_ids_for_owner<R>(&self, pid: usize, f: impl FnOnce(&[u32]) -> R) -> R {
             if self.ids_by_owner.borrow().is_none() {
                 let mut by_owner: Vec<Vec<u32>> = Vec::new();
                 for city in self.map.values() {

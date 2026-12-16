@@ -645,6 +645,17 @@ impl BasicAi {
             let mut last_cid = u32::MAX;
             let mut last_owner: Option<usize> = None;
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
+                if dense_flat {
+                    let Some(cid) = raw_tile.owner_city else {
+                        continue;
+                    };
+                    if friendly_city_bits_fit {
+                        let c = cid as usize;
+                        if c >= 512 || (friendly_city_bits[c >> 6] & (1u64 << (c & 63))) == 0 {
+                            continue;
+                        }
+                    }
+                }
                 let position = raw_tile.pos;
                 let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
                     let mut col = position.0 + (position.1 >> 1);
@@ -661,7 +672,7 @@ impl BasicAi {
                 } else {
                     g.map.tiles.index_of(position) == Some(index)
                 };
-                if aligned {
+                if !dense_flat && aligned {
                     let Some(cid) = raw_tile.owner_city else {
                         continue;
                     };
@@ -2346,10 +2357,13 @@ impl BasicAi {
         let explore_dist = ExploreDist::of(&g.map);
         let mut own_city_count = 0usize;
         let mut home: Option<(bool, u32, Pos)> = None;
-        for city in g.cities.values() {
-            if city.owner == pid {
-                own_city_count += 1;
-                if self.explore_commit {
+        g.cities.with_ids_for_owner(pid, |cids| {
+            own_city_count = cids.len();
+            if self.explore_commit {
+                for &cid in cids {
+                    let Some(city) = g.cities.get(&cid) else {
+                        continue;
+                    };
                     let has_palace = g.city_has_palace(city);
                     let replace = match home {
                         None => true,
@@ -2363,7 +2377,7 @@ impl BasicAi {
                     }
                 }
             }
-        }
+        });
         let home = home.map(|(_, _, pos)| pos);
         let opening_wonder_recon = self.garrison_under_fire
             && own_city_count <= 2
@@ -2533,7 +2547,10 @@ impl BasicAi {
         let explored = &g.players[pid].explored;
         let map = &g.map;
         let wraps = map.topology.wraps_east_west();
-        let row_explored: Option<Vec<u128>> = (map.sphere().is_none()
+        // Cache `row_explored` per `(ExploredSet, width, height, wraps)` in TLS
+        // so repeated calls with an unchanged explored bitset hit in O(1)
+        // (`Arc::ptr_eq`) instead of walking ~2,000 explored tiles each time.
+        let row_explored: Option<std::sync::Arc<[u128]>> = (map.sphere().is_none()
             && map.tiles.is_complete_dense()
             && matches!(
                 map.topology,
@@ -2543,27 +2560,65 @@ impl BasicAi {
             && map.width <= 128
             && map.height > 0)
             .then(|| {
+                struct RowExploredEntry {
+                    explored: crate::explored_set::ExploredSet,
+                    width: i32,
+                    height: i32,
+                    wraps: bool,
+                    rows: std::sync::Arc<[u128]>,
+                }
+                thread_local! {
+                    static ROW_EXPLORED_TLS: std::cell::RefCell<[Option<RowExploredEntry>; 8]> =
+                        const { std::cell::RefCell::new([const { None }; 8]) };
+                }
                 let width = map.width;
                 let height = map.height;
-                let mut rows = vec![0u128; height as usize];
-                for &(q, r) in explored.iter() {
-                    if (0..height).contains(&r) {
-                        let raw_col = q + (r >> 1);
-                        let col = if wraps {
-                            if (0..width).contains(&raw_col) {
+                ROW_EXPLORED_TLS.with(|cell| {
+                    let mut slots = cell.borrow_mut();
+                    if let Some(pos) = slots.iter().position(|slot| {
+                        slot.as_ref().is_some_and(|e| {
+                            e.width == width
+                                && e.height == height
+                                && e.wraps == wraps
+                                && e.explored == *explored
+                        })
+                    }) {
+                        if pos != 0 {
+                            slots[..=pos].rotate_right(1);
+                        }
+                        return std::sync::Arc::clone(
+                            &slots[0].as_ref().expect("matched row_explored slot").rows,
+                        );
+                    }
+                    let mut rows = vec![0u128; height as usize];
+                    for &(q, r) in explored.iter() {
+                        if (0..height).contains(&r) {
+                            let raw_col = q + (r >> 1);
+                            let col = if wraps {
+                                if (0..width).contains(&raw_col) {
+                                    raw_col
+                                } else {
+                                    raw_col.rem_euclid(width)
+                                }
+                            } else if (0..width).contains(&raw_col) {
                                 raw_col
                             } else {
-                                raw_col.rem_euclid(width)
-                            }
-                        } else if (0..width).contains(&raw_col) {
-                            raw_col
-                        } else {
-                            continue;
-                        };
-                        rows[r as usize] |= 1u128 << (col as u32);
+                                continue;
+                            };
+                            rows[r as usize] |= 1u128 << (col as u32);
+                        }
                     }
-                }
-                rows
+                    let arc: std::sync::Arc<[u128]> = rows.into();
+                    slots.rotate_right(1);
+                    slots[0] = Some(RowExploredEntry {
+                        explored: explored.clone(),
+                        width,
+                        height,
+                        wraps,
+                        rows: std::sync::Arc::clone(&arc),
+                    });
+                    arc
+                })
             });
         let has_reserved = !reserved.is_empty();
         let open_unexplored_tile_at = |index: usize, pos: &Pos, tile: &crate::world::Tile| {
