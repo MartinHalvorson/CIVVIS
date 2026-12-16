@@ -3640,6 +3640,11 @@ impl TileBits {
         &self.words
     }
 
+    #[inline]
+    pub(crate) fn words_mut(&mut self) -> &mut Vec<u64> {
+        &mut self.words
+    }
+
     pub fn union_with(&mut self, other: &TileBits) {
         if self.words.len() < other.words.len() {
             self.words.resize(other.words.len(), 0);
