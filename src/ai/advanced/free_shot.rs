@@ -252,9 +252,11 @@ impl AdvancedAi {
             // settlement atlases from the clone.
             let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
             let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
+            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
             let mut rehearsal = self.clone();
             self.settlement_atlas = saved_settlement_atlas;
             self.settlement_prefilter = saved_settlement_prefilter;
+            self.narrows_atlas = saved_narrows_atlas;
             rehearsal.free_shot_is_taken = false;
             let mut board = g.speculative_clone();
             let intent =
@@ -305,9 +307,11 @@ impl AdvancedAi {
         // silent (`reasoning::Journal::clone`).
         let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
         let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
+        let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
         let mut rehearsal = self.clone();
         self.settlement_atlas = saved_settlement_atlas;
         self.settlement_prefilter = saved_settlement_prefilter;
+        self.narrows_atlas = saved_narrows_atlas;
         rehearsal.free_shot_is_taken = false;
         let mut board = g.speculative_clone();
         let intent = rehearsal.plan_general_unit_turn(&mut board, pid, uid, plan, decline_settlers);
