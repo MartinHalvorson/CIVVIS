@@ -90,6 +90,106 @@ fn a_route_that_still_works_keeps_the_original_job() {
     assert_eq!(ai.builder_targets[&uid], EAST);
 }
 
+fn stalled_job() -> (Game, AdvancedAi, u32, Pos) {
+    let (mut g, mut ai, uid, raider) = fixture();
+    g.remove_unit(raider);
+    let site = (7, 5);
+    let city = g.player_city_ids(0)[0];
+    g.map.tiles.get_mut(&site).unwrap().owner_city = Some(city);
+    if !g.cities[&city].owned_tiles.contains(&site) {
+        g.cities.get_mut(&city).unwrap().owned_tiles.push(site);
+    }
+    ai.builder_targets.insert(uid, site);
+    for turn in 60..63 {
+        g.turn = turn;
+        for _ in 0..3 {
+            ai.reconcile_commitments(&mut g, 0);
+            assert!(!ai.builder_job_has_stalled(&g, uid, site));
+        }
+    }
+    g.turn = 63;
+    (g, ai, uid, site)
+}
+
+#[test]
+fn a_job_with_no_progress_gives_way_to_nearby_work_before_another_step() {
+    let (mut g, mut ai, uid, site) = stalled_job();
+    assert!(ai.builder_job_has_stalled(&g, uid, site));
+    let mut off = ai.clone();
+    off.disable_builders_work_through_raiders();
+    let mut reference = g.clone();
+    assert!(off.advanced_builder_step(&mut reference, 0, uid, PLAN));
+    assert_eq!(off.builder_targets.get(&uid), Some(&site));
+    assert!(ai.advanced_builder_step(&mut g, 0, uid, PLAN));
+    assert_eq!(g.map.tiles[&WEST].improvement, Some(crate::name!("farm")));
+    assert_eq!(g.units[&uid].pos, WEST);
+}
+
+#[test]
+fn a_stalled_walk_does_not_spend_a_charge_on_unworked_wheat() {
+    let (mut g, mut ai, uid, site) = stalled_job();
+    let city = g.player_city_ids(0)[0];
+    g.map.tiles.get_mut(&WEST).unwrap().resource = Some(crate::name!("wheat"));
+    Arc::make_mut(&mut g.observed_city_worked_tiles).insert(city, vec![HOME]);
+    let charges = g.units[&uid].charges;
+    assert!(ai.builder_job_has_stalled(&g, uid, site));
+    assert!(!ai.builder_takes_nearby_work(&mut g, 0, uid, PLAN, site, &HashSet::new()));
+    assert_eq!(g.units[&uid].charges, charges);
+    assert_eq!(g.units[&uid].pos, HOME);
+}
+
+#[test]
+fn a_detour_must_leave_movement_to_work_the_tile() {
+    let (mut g, mut ai, uid, site) = stalled_job();
+    g.players[0].techs.insert(crate::name!("mining"));
+    g.map.tiles.get_mut(&WEST).unwrap().hills = true;
+    assert!(g.can_move(uid, WEST));
+    assert!(g.step_cost_for(uid, HOME, WEST) >= g.units[&uid].moves_left);
+    assert!(!ai.builder_takes_nearby_work(&mut g, 0, uid, PLAN, site, &HashSet::new()));
+    assert_eq!(g.units[&uid].pos, HOME);
+    assert!(ai.advanced_builder_step(&mut g, 0, uid, PLAN));
+    assert_eq!(ai.builder_targets.get(&uid), Some(&site));
+}
+
+#[test]
+fn the_live_war_reach_policy_also_breaks_a_stalled_march() {
+    let (mut g, mut ai, uid, site) = stalled_job();
+    ai.disable_builder_barbarian_safety();
+    ai.enable_builders_dodge_the_war_reach();
+    assert!(ai.builder_reach_safety_on());
+    assert!(ai.builder_job_has_stalled(&g, uid, site));
+    assert!(ai.advanced_builder_step(&mut g, 0, uid, PLAN));
+    assert_eq!(g.map.tiles[&WEST].improvement, Some(crate::name!("farm")));
+    assert_eq!(g.units[&uid].pos, WEST);
+}
+
+#[test]
+fn same_turn_replans_new_jobs_progress_and_stale_records_do_not_count() {
+    let (mut g, ai, uid, site) = stalled_job();
+    assert!(!ai.builder_job_has_stalled(&g, uid, (7, 4)));
+    g.turn = 64;
+    assert!(!ai.builder_job_has_stalled(&g, uid, site));
+    g.turn = 63;
+    g.apply(
+        0,
+        &Action::Move {
+            unit: uid,
+            to: EAST,
+        },
+    )
+    .unwrap();
+    assert!(!ai.builder_job_has_stalled(&g, uid, site));
+}
+
+#[test]
+fn a_stalled_job_can_still_move_if_nothing_nearby_is_available() {
+    let (mut g, mut ai, uid, site) = stalled_job();
+    g.map.tiles.get_mut(&WEST).unwrap().improvement = Some(crate::name!("farm"));
+    assert!(ai.advanced_builder_step(&mut g, 0, uid, PLAN));
+    assert_eq!(ai.builder_targets[&uid], site);
+    assert_ne!(g.units[&uid].pos, HOME);
+}
+
 #[test]
 fn no_detour_onto_a_reserved_tile_or_with_a_partial_move() {
     let (mut g, mut ai, uid, _) = fixture();

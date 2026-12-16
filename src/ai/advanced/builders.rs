@@ -1250,8 +1250,16 @@ impl AdvancedAi {
         };
         target.is_some_and(|pos| {
             self.builder_targets.insert(uid, pos);
+            let stalled = self.builder_job_has_stalled(g, uid, pos);
+            if stalled && self.builder_takes_nearby_work(g, pid, uid, strategy, pos, &reserved) {
+                return true;
+            }
             self.builder_step_toward_job(g, pid, uid, pos)
-                || self.builder_takes_nearby_work(g, pid, uid, strategy, pos, &reserved)
+                // A failed step alone can be a deliberate wait. Preserve
+                // the original single-turn fallback under its own policy.
+                || (!stalled
+                    && self.builder_barbarian_safety
+                    && self.builder_takes_nearby_work(g, pid, uid, strategy, pos, &reserved))
         }) || self.idle_builder_repair(g, pid, uid, &reserved)
     }
 

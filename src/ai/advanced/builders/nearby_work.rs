@@ -1,10 +1,34 @@
 //! When the preferred job cannot be approached, check the six adjacent tiles.
+//! A route can also fail across turns. In 162503Z a Builder walked between
+//! two tiles through turn 68 without spending any of its three charges.
 //! In 154906Z two Builders sat in Aachen while a Galley covered the Honey
 //! and Whales. The city worked unimproved Wheat on the other side of town.
 
 use super::*;
 
 impl AdvancedAi {
+    /// Treat a repeated step without progress like a blocked route. Use
+    /// the decision's best distance, so walking back after a retreat does
+    /// not reset the clock. A new job or actual approach always gets its
+    /// chance before nearby work, as does the final step onto the job.
+    pub(super) fn builder_job_has_stalled(&self, g: &Game, uid: u32, site: Pos) -> bool {
+        use super::super::commitments::{Kind, Owner, Target, STALL_TURNS};
+        if !self.builders_work_through_raiders {
+            return false;
+        }
+        let Some(job) = self.commitments.open_for(Kind::Improve, Owner::Unit(uid)) else {
+            return false;
+        };
+        if job.target != Target::Tile(site)
+            || job.observed_turn.checked_add(1) != Some(g.turn)
+            || g.turn.saturating_sub(job.best_turn) < STALL_TURNS
+        {
+            return false;
+        }
+        let distance = g.wdist(g.units[&uid].pos, site);
+        distance > 1 && distance >= job.best
+    }
+
     /// A last resort for `builders-work-through-raiders`. Never send a
     /// partially moved Builder off its route just because the next hill
     /// costs more movement than remains this turn.
@@ -18,7 +42,10 @@ impl AdvancedAi {
         reserved: &HashSet<Pos>,
     ) -> bool {
         if !self.builders_work_through_raiders
-            || !self.builder_barbarian_safety
+            // Either movement policy can strand a Builder. The detour
+            // checks remembered raiders and visible ships below even when
+            // the regular march only checks the reach of wartime enemies.
+            || !(self.builder_barbarian_safety || self.builder_reach_safety_on())
             || g.units[&uid].moves_left <= 0.0
             || g.units[&uid].moves_left < g.unit_max_moves(uid)
             // The Free Cities player exists even when it has no units or
@@ -30,6 +57,7 @@ impl AdvancedAi {
             return false;
         }
         let from = g.units[&uid].pos;
+        let stalled = self.builder_job_has_stalled(g, uid, blocked);
         let choice = {
             let _memo = g.query_memo();
             let mut threats = None;
@@ -43,12 +71,17 @@ impl AdvancedAi {
                         || g.rules.is_water(tile)
                         || tile.improvement.is_some()
                         || !g.can_move(uid, pos)
+                        // Leave a passable route only for work that can
+                        // spend a charge today. A costly hill can wait.
+                        || (stalled && g.step_cost_for(uid, from, pos) >= g.units[&uid].moves_left)
                         || BasicAi::movement_hazard_damage(g, pid, pos) > 0.0
                     {
                         return None;
                     }
                     let worked = self.city_works_the_tile(g, pid, city, pos);
-                    if !worked && tile.resource.is_none() {
+                    // A stalled route can still open up. Spend the charge
+                    // before trying it again only for an immediate yield.
+                    if !worked && (stalled || tile.resource.is_none()) {
                         return None;
                     }
                     let improvement = self
