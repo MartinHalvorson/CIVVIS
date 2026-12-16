@@ -165,6 +165,28 @@ impl AdvancedAi {
         self.settler_relaxed_targets.insert(uid, site);
         self.settler_stalls.remove(&uid);
         self.settler_closest.remove(&uid);
+        // The site's visible-threat test misses a raider that just went
+        // back into fog. T030430Z (t47) walked off an Archer and T153540Z
+        // (t53) left a nearby Heavy Chariot behind. Use the usual escort
+        // and detour rules on this leg, including their decision to wait.
+        // Bound this extra caution to the early walk. Once the walk reaches
+        // its deadline, keep the normal chances to found on the way.
+        if self.live_settler_capture_lessons
+            && walked < Self::settler_walk_deadline_turns(g)
+            && !g.host_observed.is_empty()
+            && !self.hostile_last_seen.is_empty()
+        {
+            let next = self
+                .settler_refusal_waypoint(g, uid, site)
+                .and_then(|waypoint| g.route_step(uid, waypoint, 0));
+            if let Some(next) = next {
+                let reach =
+                    self.barbarian_reach(g, pid, here, super::civilian_safety::REACH_SCAN_RADIUS);
+                if reach.covers_from_fog(g, next) {
+                    return Some(self.settler_step_with_reach(g, pid, uid, site, reach));
+                }
+            }
+        }
         if self.settler_step_toward_safe(g, pid, uid, site) {
             return Some(true);
         }

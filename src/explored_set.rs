@@ -161,6 +161,52 @@ impl ExploredSet {
     pub fn to_btree(&self) -> BTreeSet<Pos> {
         self.sets.ordered.clone()
     }
+
+    /// If `old` is a subset of `self`, both live entirely within the inline 2D
+    /// bitset (`overflow.is_empty()`), and `self.len() - old.len() <= limit`,
+    /// appends every position in `self \ old` to `out` and returns `true`.
+    /// Returns `false` otherwise (clearing nothing already in `out` before
+    /// returning, though callers pass an empty scratch `Vec`).
+    pub(crate) fn diff_from_subset(&self, old: &Self, limit: usize, out: &mut Vec<Pos>) -> bool {
+        if !self.sets.overflow.is_empty() || !old.sets.overflow.is_empty() {
+            return false;
+        }
+        let new_len = self.sets.ordered.len();
+        let old_len = old.sets.ordered.len();
+        if new_len < old_len || new_len - old_len > limit {
+            return false;
+        }
+        let new_bits = &self.sets.bits;
+        let old_bits = &old.sets.bits;
+        let n = new_bits.len().max(old_bits.len());
+        let start_len = out.len();
+        for w in 0..n {
+            let nw = new_bits.get(w).copied().unwrap_or(0);
+            let ow = old_bits.get(w).copied().unwrap_or(0);
+            if (ow & !nw) != 0 {
+                out.truncate(start_len);
+                return false;
+            }
+            let mut diff = nw & !ow;
+            if diff != 0 {
+                let row = (w >> 1) as i32;
+                let col_hi = ((w & 1) << 6) as i32;
+                let row_half = row >> 1;
+                while diff != 0 {
+                    let bit = diff.trailing_zeros() as i32;
+                    diff &= diff - 1;
+                    let col = col_hi | bit;
+                    let q = col.wrapping_sub(row_half);
+                    out.push((q, row));
+                    if out.len() - start_len > limit {
+                        out.truncate(start_len);
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
 }
 
 impl std::ops::Deref for ExploredSet {
@@ -349,5 +395,36 @@ mod tests {
         assert!(set.remove(&(-22, 45)));
         assert!(!set.contains(&(-22, 45)));
         assert!(set.contains(&(51, 45)));
+    }
+
+    #[test]
+    fn diff_from_subset_matches_btree_difference() {
+        let mut old = ExploredSet::new();
+        for pos in [(0, 0), (-1, 2), (-22, 45), (51, 45), (73, 0)] {
+            old.insert(pos);
+        }
+        let mut cur = old.clone();
+        let added = [(-1, 3), (-127, 255), (0, 255), (64, 10), (63, 10)];
+        for pos in added {
+            cur.insert(pos);
+        }
+        let mut out = Vec::new();
+        assert!(cur.diff_from_subset(&old, 8, &mut out));
+        out.sort();
+        let mut expected: Vec<_> = added.to_vec();
+        expected.sort();
+        assert_eq!(out, expected);
+
+        // Limit rejection leaves `out` untouched.
+        let mut capped = Vec::new();
+        assert!(!cur.diff_from_subset(&old, 4, &mut capped));
+        assert!(capped.is_empty());
+
+        // Non-subset rejection.
+        let mut not_superset = cur.clone();
+        not_superset.remove(&(-22, 45));
+        let mut ns_out = Vec::new();
+        assert!(!not_superset.diff_from_subset(&old, 8, &mut ns_out));
+        assert!(ns_out.is_empty());
     }
 }

@@ -254,25 +254,33 @@ const TERRAIN_WATER: u8 = 1 << 0;
 const TERRAIN_PASSABLE: u8 = 1 << 1;
 const TERRAIN_UNKNOWN: u8 = 1 << 2;
 
-struct RulesPassableTable {
+pub(super) struct RulesPassableTable {
     rules_ptr: usize,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
     terrain_flags: Vec<u8>,
     feature_impassable: Vec<bool>,
 }
 
 impl RulesPassableTable {
-    fn for_rules(rules: &crate::rules::Rules) -> std::sync::Arc<Self> {
+    fn for_rules(rules: &std::sync::Arc<crate::rules::Rules>) -> std::sync::Arc<Self> {
         thread_local! {
-            static TABLE: std::cell::RefCell<Option<std::sync::Arc<RulesPassableTable>>> =
-                const { std::cell::RefCell::new(None) };
+            static TABLES: std::cell::RefCell<[Option<std::sync::Arc<RulesPassableTable>>; 4]> =
+                const { std::cell::RefCell::new([None, None, None, None]) };
         }
-        let rules_ptr = std::ptr::from_ref(rules) as usize;
-        TABLE.with(|cell| {
-            let mut slot = cell.borrow_mut();
-            if let Some(cached) = slot.as_ref() {
-                if cached.rules_ptr == rules_ptr {
-                    return std::sync::Arc::clone(cached);
+        let rules_ptr = std::sync::Arc::as_ptr(rules) as usize;
+        TABLES.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|cached| {
+                    cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
+                })
+            }) {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
                 }
+                return std::sync::Arc::clone(
+                    slots[0].as_ref().expect("passable table slot populated"),
+                );
             }
             let mut terrain_flags = Vec::new();
             for (name, spec) in &rules.terrains {
@@ -302,10 +310,12 @@ impl RulesPassableTable {
             }
             let built = std::sync::Arc::new(Self {
                 rules_ptr,
+                rules_weak: std::sync::Arc::downgrade(rules),
                 terrain_flags,
                 feature_impassable,
             });
-            *slot = Some(std::sync::Arc::clone(&built));
+            slots.rotate_right(1);
+            slots[0] = Some(std::sync::Arc::clone(&built));
             built
         })
     }
@@ -1082,6 +1092,111 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // chokepoint-siting
     // ------------------------------------------------------------------
+
+    /// Sync `narrows_atlas` once for an immutable settlement scan so per-site
+    /// chokepoint and canal lookups avoid repeated TLS rule-table lookups and
+    /// `sync_turn` / `sync_ground` checks.
+    pub(super) fn prepare_narrows_for_scan(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> Option<std::sync::Arc<RulesPassableTable>> {
+        if !self.chokepoint_siting && !self.canal_city {
+            return None;
+        }
+        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
+        let mut atlas = self.narrows_atlas.borrow_mut();
+        atlas.sync_turn(g, pid, &pass_tbl);
+        if self.chokepoint_siting {
+            atlas.sync_ground(g, pid, &pass_tbl);
+        }
+        Some(pass_tbl)
+    }
+
+    /// Read both `chokepoint_site_bonus` and `canal_city_bonus` against an
+    /// already-synced `narrows_atlas` (prepared by `prepare_narrows_for_scan`).
+    /// Returned separately so callers preserve exact floating-point addition order.
+    #[inline]
+    pub(super) fn chokepoint_and_canal_bonus_synced(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        pos_idx: Option<usize>,
+        pass_tbl: &RulesPassableTable,
+    ) -> (f64, f64) {
+        if let Some(idx) = pos_idx {
+            let atlas = self.narrows_atlas.borrow();
+            let choke_hit = if self.chokepoint_siting {
+                atlas.sites[idx]
+            } else {
+                Some(0.0)
+            };
+            let canal_hit = if self.canal_city {
+                atlas.tiles[idx].and_then(|e| e.canal).map(|saved| {
+                    if saved <= 0.0 {
+                        0.0
+                    } else {
+                        CANAL_CITY_VALUE * (saved / CUT_DETOUR).min(1.0)
+                    }
+                })
+            } else {
+                Some(0.0)
+            };
+            if let (Some(choke), Some(canal)) = (choke_hit, canal_hit) {
+                return (choke, canal);
+            }
+        }
+        let mut atlas = self.narrows_atlas.borrow_mut();
+        let choke = if self.chokepoint_siting {
+            if let Some(idx) = pos_idx {
+                if let Some(bonus) = atlas.sites[idx] {
+                    bonus
+                } else {
+                    let bonus =
+                        Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
+                    atlas.sites[idx] = Some(bonus);
+                    bonus
+                }
+            } else if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
+                bonus
+            } else {
+                let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
+                atlas.overflow_sites.insert(pos, bonus);
+                bonus
+            }
+        } else {
+            0.0
+        };
+        let canal = if self.canal_city {
+            let saved = if let Some(idx) = pos_idx {
+                let mut entry = match atlas.tiles[idx] {
+                    Some(e) => e,
+                    None => Self::read_narrows_land_sea(g, pid, pos, idx, pass_tbl),
+                };
+                let c = match entry.canal {
+                    Some(c) => c,
+                    None => {
+                        let c = Self::read_narrows_canal(g, pid, pos, idx, pass_tbl);
+                        entry.canal = Some(c);
+                        c
+                    }
+                };
+                atlas.tiles[idx] = Some(entry);
+                c
+            } else {
+                0.0
+            };
+            if saved <= 0.0 {
+                0.0
+            } else {
+                CANAL_CITY_VALUE * (saved / CUT_DETOUR).min(1.0)
+            }
+        } else {
+            0.0
+        };
+        (choke, canal)
+    }
 
     /// What the gates inside a candidate city's own ground are worth to its
     /// site value. Zero with the gene off, and zero for a gate somebody
