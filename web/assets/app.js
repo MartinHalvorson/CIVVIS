@@ -473,10 +473,8 @@ const CIV6_UNIT_ICON_FULL_CELL = Object.freeze(
   {x:0, y:0, w:CIV6_UNIT_ICON_CELL, h:CIV6_UNIT_ICON_CELL});
 let CIV6_UNIT_ICON_ATLAS_READY = false;
 CIV6_UNIT_ICON_ATLAS.onload = () => {
-  CIV6_UNIT_ICON_ATLAS_READY = true;
-  CIV6_UNIT_ICON_CACHE.clear();
-  measureCiv6UnitIconBoxes();
-  if (state) { draw(); drawMini(); }
+  CIV6_UNIT_ICON_ATLAS_READY = true; CIV6_UNIT_ICON_CACHE.clear(); CIV6_UNIT_ICON_BOXES.clear();
+  if (typeof scheduleAssetRepaint === "function") scheduleAssetRepaint(true); else if (state) { draw(); drawMini(); }
 };
 // The first frame draws from four sheets: this one, the yield signs, the flag
 // plates and the wall shields, 137 KB between them. A browser asks for a
@@ -532,7 +530,8 @@ function measureCiv6UnitIconBoxes() {
 // to the whole cell keeps a never-measured atlas drawing at its authored size
 // instead of vanishing.
 function civ6UnitIconBox(type) {
-  return CIV6_UNIT_ICON_BOXES.get(type) || CIV6_UNIT_ICON_FULL_CELL;
+  return CIV6_UNIT_ICON_BOXES.get(type) ||
+    (typeof measureCiv6UnitIconCell === "function" ? measureCiv6UnitIconCell(type) : CIV6_UNIT_ICON_FULL_CELL);
 }
 
 function lruCanvasGet(cache, key) {
@@ -10804,7 +10803,7 @@ const CIV6_YIELD_ICON_ATLAS = new Image();
 let CIV6_YIELD_ICON_ATLAS_READY = false;
 CIV6_YIELD_ICON_ATLAS.onload = () => {
   CIV6_YIELD_ICON_ATLAS_READY = true;
-  if (state) { draw(); drawMini(); }
+  if (typeof scheduleAssetRepaint === "function") scheduleAssetRepaint(true); else if (state) { draw(); drawMini(); }
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_YIELD_ICON_ATLAS.fetchPriority = "high";
@@ -13848,7 +13847,7 @@ const CIV6_CITY_BANNER_WALL_SHIELDS = new Image();
 let CIV6_CITY_BANNER_WALL_SHIELDS_READY = false;
 CIV6_CITY_BANNER_WALL_SHIELDS.onload = () => {
   CIV6_CITY_BANNER_WALL_SHIELDS_READY = true;
-  if (state) draw();
+  if (typeof scheduleAssetRepaint === "function") scheduleAssetRepaint(false); else if (state) draw();
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_CITY_BANNER_WALL_SHIELDS.fetchPriority = "high";
@@ -14412,7 +14411,7 @@ let CIV6_FLAG_PLATE_REACH = 1;
 CIV6_FLAG_PLATE_ATLAS.onload = () => {
   CIV6_FLAG_PLATE_TINTS.clear();
   measureCiv6FlagPlates();
-  if (state) { draw(); drawMini(); }
+  if (typeof scheduleAssetRepaint === "function") scheduleAssetRepaint(true); else if (state) { draw(); drawMini(); }
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_FLAG_PLATE_ATLAS.fetchPriority = "high";
@@ -16131,18 +16130,17 @@ function planetGpuMapGeometry(gl, map) {
 function planetGpuMapFaceGeometry(map, bake, face) {
   bake.faces ||= [];
   if (bake.faces[face]) return bake.faces[face];
-  const radius = bake.radius;
-  const corners = PLANET.corners;
+  const radius = bake.radius, corners = PLANET.corners, projected = [];
   const project = (x, y, z) => {
     const [major, s, t] = planetGpuMapFaceCoords(face, x, y, z);
     return {x:radius * Math.atan2(s, major), y:radius * Math.atan2(t, major), z:1};
   };
+  const cornerOf = id => projected[id] || (projected[id] = project(corners[3 * id], corners[3 * id + 1], corners[3 * id + 2]));
   const entries = [], byIndex = new Map();
   let reach = 0;
   for (const index of map.faceCells[face]) {
     const cell = map.cells[index];
-    const points = cell.ids.map(id =>
-      project(corners[3 * id], corners[3 * id + 1], corners[3 * id + 2]));
+    const points = cell.ids.map(cornerOf);
     const center = project(cell.center[0], cell.center[1], cell.center[2]);
     let area = 0;
     const box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -16667,42 +16665,41 @@ function planetGpuMapStageHolds(stage, frame) {
 // and where its mark sits in the atlas.
 const PLANET_GPU_RGB_HEX = new Map();
 function planetGpuMapInstances(gl, map, frame) {
-  const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null;
-  const current = map.instances;
+  const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null, current = map.instances, serial = marks?.serial ?? 0;
   if (current && current.state === state && current.visible === frame.visible &&
-      current.spectator === frame.spectator && current.marks === marks &&
-      current.serial === (marks?.serial ?? 0)) return;
+      current.spectator === frame.spectator && current.marks === marks && current.serial === serial) return;
   const count = map.cells.length, reused = current?.data?.length === count * 8;
   const data = reused ? current.data : new Float32Array(count * 8);
+  const prevTiles = reused && current.tiles?.length === count ? current.tiles : new Array(count);
+  const sameCtx = reused && current.marks === marks && current.serial === serial &&
+    current.spectator === frame.spectator && (frame.spectator || current.visible === frame.visible);
   const columns = marks ? marks.atlas / marks.slot : 1;
-  let dirty = !reused;
+  let dirtyMin = reused ? count : 0, dirtyMax = reused ? -1 : count - 1;
   for (let index = 0; index < count; index++) {
     const at = index * 8, tileKey = map.cellKeys[index], tile = TMAP.get(tileKey);
+    if (sameCtx && prevTiles[index] === tile) continue;
+    prevTiles[index] = tile;
     if (!tile) {
-      if (data[at + 3] !== -1 || data[at + 4] !== -1) { data[at + 3] = -1; data[at + 4] = -1; dirty = true; }
+      if (data[at + 3] !== -1 || data[at + 4] !== -1) { data[at + 3] = -1; data[at + 4] = -1; if (index < dirtyMin) dirtyMin = index; if (index > dirtyMax) dirtyMax = index; }
       continue;
     }
     const hex = tileGroundColor(tile, "#4b5960");
     let rgb = PLANET_GPU_RGB_HEX.get(hex);
     if (!rgb) { const c = rgbOf(hex); rgb = new Float32Array([c[0] / 255, c[1] / 255, c[2] / 255]); PLANET_GPU_RGB_HEX.set(hex, rgb); }
-    const vis = frame.spectator || frame.visible.has(tileKey) ? 1 : 0;
-    const slot = marks?.slotOf.get(tileKey);
-    const sx = slot === undefined ? -1 : (slot % columns) * marks.slot;
-    const sy = slot === undefined ? -1 : Math.floor(slot / columns) * marks.slot;
+    const vis = frame.spectator || frame.visible.has(tileKey) ? 1 : 0, slot = marks?.slotOf.get(tileKey);
+    const sx = slot === undefined ? -1 : (slot % columns) * marks.slot, sy = slot === undefined ? -1 : Math.floor(slot / columns) * marks.slot;
     if (data[at] !== rgb[0] || data[at + 1] !== rgb[1] || data[at + 2] !== rgb[2] ||
         data[at + 3] !== vis || data[at + 4] !== sx || data[at + 5] !== sy) {
-      data[at] = rgb[0]; data[at + 1] = rgb[1]; data[at + 2] = rgb[2];
-      data[at + 3] = vis; data[at + 4] = sx; data[at + 5] = sy;
-      dirty = true;
+      data[at] = rgb[0]; data[at + 1] = rgb[1]; data[at + 2] = rgb[2]; data[at + 3] = vis; data[at + 4] = sx; data[at + 5] = sy;
+      if (index < dirtyMin) dirtyMin = index; if (index > dirtyMax) dirtyMax = index;
     }
   }
-  if (dirty) {
+  if (dirtyMax >= dirtyMin) {
     gl.bindBuffer(gl.ARRAY_BUFFER, map.dynamicBuffer);
-    if (reused && typeof gl.bufferSubData === "function") gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+    if (reused && typeof gl.bufferSubData === "function") gl.bufferSubData(gl.ARRAY_BUFFER, dirtyMin * 32, data.subarray(dirtyMin * 8, (dirtyMax + 1) * 8));
     else gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
   }
-  map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks,
-                   serial:marks?.serial ?? 0, data};
+  map.instances = {state, visible:frame.visible, spectator:frame.spectator, marks, serial, data, tiles:prevTiles};
 }
 
 // Why the whole-globe path cannot draw this frame, or "" when it can.
@@ -17577,8 +17574,7 @@ function pointInsidePlanetCell(x, y, points) {
 // tile size gets about the same border.
 const PLANET_LANE_TILE = 15.6;
 function drawPlanetCoastlines(cells, visible, spectator) {
-  const done = new Set();
-  const groups = new Map();
+  const done = new Set(), groups = new Map();
   for (const entry of cells) {
     const {tile, cell, points} = entry;
     if (!cell || isWater(tile)) continue;
@@ -17588,31 +17584,26 @@ function drawPlanetCoastlines(cells, visible, spectator) {
     const alpha = planetStrategicAlpha(entry, visible, spectator);
     const groupKey = `${weight}:${alpha}`;
     let group = groups.get(groupKey);
-    if (!group) {
-      group = {weight, alpha, segments:[]};
-      groups.set(groupKey, group);
-    }
+    if (!group) { group = {weight, alpha, segments:[]}; groups.set(groupKey, group); }
     for (let side = 0; side < points.length; side++) {
       const across = TMAP.get(cell.nbrs[side]);
       if (!across || !isWater(across) || isLandCliffEdge(tile, side)) continue;
       const first = cell.ids[side], second = cell.ids[(side + 1) % cell.ids.length];
-      const edgeKey = first < second ? `${first}_${second}` : `${second}_${first}`;
+      const edgeKey = first < second ? first * 1048576 + second : second * 1048576 + first;
       if (done.has(edgeKey)) continue;
       done.add(edgeKey);
       const a = points[side], b = points[(side + 1) % points.length];
-      group.segments.push([a.x, a.y, b.x, b.y]);
+      group.segments.push(a.x, a.y, b.x, b.y);
     }
   }
   if (!groups.size) return;
   cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
   for (const group of groups.values()) {
-    cx.strokeStyle = COASTLINE_INK;
-    cx.lineWidth = Math.max(.45, 1.35 * group.weight);
+    cx.strokeStyle = COASTLINE_INK; cx.lineWidth = Math.max(.45, 1.35 * group.weight);
     cx.globalAlpha = .92 * group.alpha;
     cx.beginPath();
-    for (const [ax, ay, bx, by] of group.segments) {
-      cx.moveTo(ax, ay); cx.lineTo(bx, by);
-    }
+    const segs = group.segments;
+    for (let i = 0; i < segs.length; i += 4) { cx.moveTo(segs[i], segs[i + 1]); cx.lineTo(segs[i + 2], segs[i + 3]); }
     cx.stroke();
   }
   cx.restore();
@@ -23339,7 +23330,7 @@ function drawPlanetStrategicCliffs(cells, visible, spectator) {
       // edge bits before they become visible on the planet map.
       if (!isCoastalCliffEdge(tile, neighbor) || isWater(tile)) continue;
       const first = cell.ids[side], second = cell.ids[(side + 1) % cell.ids.length];
-      const edgeKey = first < second ? `${first}_${second}` : `${second}_${first}`;
+      const edgeKey = first < second ? first * 1048576 + second : second * 1048576 + first;
       if (done.has(edgeKey)) continue;
       done.add(edgeKey);
       const a = points[side], b = points[(side + 1) % points.length];
@@ -23356,8 +23347,7 @@ function drawPlanetStrategicCliffs(cells, visible, spectator) {
 }
 
 function drawPlanetStrategicRivers(cells, visible, spectator) {
-  const done = new Set();
-  const groups = {byWeight:new Map(), visible, spectator};
+  const done = new Set(), groups = {byWeight:new Map(), visible, spectator};
   for (const entry of cells) {
     const {tile, cell, points, center} = entry;
     if (planetCellInradius(entry) < 3 || !tile.river_edges?.some(Boolean)) continue;
@@ -23366,7 +23356,7 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
       const neighbor = TMAP.get(cell.nbrs[side]);
       if (!neighbor || isWater(tile) || isWater(neighbor)) continue;
       const first = cell.ids[side], second = cell.ids[(side + 1) % cell.ids.length];
-      const edgeKey = first < second ? `${first}_${second}` : `${second}_${first}`;
+      const edgeKey = first < second ? first * 1048576 + second : second * 1048576 + first;
       if (done.has(edgeKey)) continue;
       done.add(edgeKey);
       const a = points[side], b = points[(side + 1) % points.length];
@@ -23375,9 +23365,7 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       if ((center.x - mx) * nx + (center.y - my) * ny < 0) { nx = -nx; ny = -ny; }
       const bend = (hash2(first * 41 + second * 7, first * 47 + second * 11) - .5) * length * .45;
-      planetStrategicGroup(groups, entry).segments.push([
-        a.x, a.y, mx + nx * bend, my + ny * bend, b.x, b.y,
-      ]);
+      planetStrategicGroup(groups, entry).segments.push(a.x, a.y, mx + nx * bend, my + ny * bend, b.x, b.y);
     }
   }
   if (!groups.byWeight.size) return;
@@ -23389,8 +23377,9 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
       cx.strokeStyle = color; cx.lineWidth = width * group.weight;
       cx.globalAlpha = alpha * group.alpha;
       cx.beginPath();
-      for (const [ax, ay, qx, qy, bx, by] of group.segments) {
-        cx.moveTo(ax, ay); cx.quadraticCurveTo(qx, qy, bx, by);
+      const segs = group.segments;
+      for (let i = 0; i < segs.length; i += 6) {
+        cx.moveTo(segs[i], segs[i + 1]); cx.quadraticCurveTo(segs[i + 2], segs[i + 3], segs[i + 4], segs[i + 5]);
       }
       cx.stroke();
     }
@@ -27431,9 +27420,12 @@ function drawPlanetMini() {
   const coloured = index.coloured;
   if (!coloured || coloured.state !== state || coloured.tiles !== TMAP ||
       coloured.visible !== visible || coloured.spectator !== spectator) {
+    const canReuse = Boolean(coloured && coloured.spectator === spectator && (spectator || coloured.visible === visible));
     let changed = !coloured;
     for (const entry of index.entries) {
-      entry.tile = TMAP.get(entry.key);
+      const nextTile = TMAP.get(entry.key);
+      if (canReuse && entry.tile === nextTile && entry.color) continue;
+      entry.tile = nextTile;
       const prev = entry.color, p0 = prev?.[0], p1 = prev?.[1], p2 = prev?.[2];
       const next = planetMiniCellColor(entry.tile, visible, spectator, prev);
       entry.color = next;
@@ -27483,7 +27475,7 @@ function drawPlanetMini() {
       planetMiniClipPath(projection); mx2.clip();
       mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
       for (const [packed, cells] of batches) {
-        const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
+        const style = typeof planetMiniRgbStyle === "function" ? planetMiniRgbStyle(packed) : `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
         mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
         for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
           const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
