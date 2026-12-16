@@ -6915,6 +6915,13 @@ fn decide(
         host_order_refusals,
     ) {
         note_bits.push(format!("peace_counter_cap={target} gpt={rate}"));
+    } else if let Some((target, city)) = native_launch_peace::authorize_occupied_counter(
+        &mut orders,
+        state,
+        host_peace_retries,
+        host_order_refusals,
+    ) {
+        note_bits.push(format!("peace_occupied_counter={target} city={city}"));
     }
     // Respect the finished plan's district sites, including deferred builds.
     if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
