@@ -198,3 +198,63 @@ fn expropriation_and_productive_economic_slots_are_untouched() {
         assert_eq!(g.players[0].policies, before);
     }
 }
+
+fn science_window(production: f64) -> (Game, u32, AdvancedAi) {
+    let (mut g, cid, ai) = board("serfdom", Some(2.0));
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions =
+        crate::game::VictoryConditions::parse("science,culture,domination,score").unwrap();
+    g.players[0].policies = ["discipline", "urban_planning"].map(Name::new).into();
+    g.board_written();
+    let initial = g.city_yields(cid).production;
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        crate::rules::Yields {
+            production: production - initial,
+            ..Default::default()
+        },
+    );
+    g.board_written();
+    (g, cid, ai)
+}
+
+#[test]
+fn a_new_two_turn_builder_keeps_its_finish_without_urban_planning() {
+    let (mut g, cid, ai) = science_window(17.0);
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    let start = ai.host_builder_review(&g, 0, 0).unwrap();
+    g.cities.get_mut(&cid).unwrap().queue.push(unit("builder"));
+    g.board_written();
+    let before = g.builder_charges(0);
+    ai.finish_host_builder_review(&mut g, 0, start);
+    assert!(g.has_policy(0, "serfdom"));
+    assert_eq!(g.builder_charges(0), before + 2);
+    assert!(g.has_policy(0, "discipline"));
+}
+
+#[test]
+fn keep_urban_planning_if_the_builder_slips_the_war_starts_or_the_quote_fails() {
+    for which in 0..7 {
+        let (mut g, cid, ai) = science_window(if which == 0 { 16.0 } else { 28.0 });
+        let key = Game::production_block_key(&unit("builder"));
+        let quote = Arc::make_mut(&mut g.host_buildable)
+            .get_mut(&cid)
+            .unwrap()
+            .get_mut(&key)
+            .unwrap();
+        match which {
+            0 => (),
+            1 => quote.cost = None,
+            2 => quote.cost = Some(6.0),
+            3 => quote.turns = Some(3.0),
+            4 => g.victory_conditions.diplomatic = true,
+            5 => g.victory_conditions.religious = true,
+            _ => {
+                g.at_war.insert((0, 1));
+            }
+        }
+        g.board_written();
+        review(&mut g, &ai);
+        assert!(g.has_policy(0, "urban_planning"), "case {which}");
+    }
+}
