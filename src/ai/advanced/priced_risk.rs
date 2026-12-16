@@ -681,6 +681,267 @@ fn collect_visible_hostiles(g: &Game, pid: usize) -> Vec<u32> {
     out
 }
 
+#[inline]
+fn road_min_step_tier(road: u8) -> usize {
+    if road >= 5 {
+        3
+    } else if road == 4 {
+        2
+    } else if road == 3 {
+        1
+    } else {
+        0
+    }
+}
+
+#[inline]
+fn min_step_from_road_tiers(has_ggb: bool, road_tier_counts: [u32; 4]) -> f64 {
+    if has_ggb || road_tier_counts[3] > 0 {
+        0.25
+    } else if road_tier_counts[2] > 0 {
+        0.5
+    } else if road_tier_counts[1] > 0 {
+        0.75
+    } else {
+        1.0
+    }
+}
+
+struct PricedRiskMapScanEntry {
+    grid_weak: crate::world::TileGridWeak,
+    state_id: u64,
+    chain: u64,
+    tiles_len: usize,
+    tile_roads: Vec<u8>,
+    road_tier_counts: [u32; 4],
+    fallout_tiles: Vec<(usize, u32)>,
+    burning_indices: Vec<usize>,
+    ggb_indices: Vec<usize>,
+}
+
+impl PricedRiskMapScanEntry {
+    fn from_tiles(
+        grid: &crate::world::TileGrid,
+        burning_forest: crate::name::Name,
+        burning_jungle: crate::name::Name,
+        ggb: crate::name::Name,
+    ) -> Self {
+        let tiles = grid.values().as_slice();
+        let mut tile_roads = Vec::with_capacity(tiles.len());
+        let mut road_tier_counts = [0u32; 4];
+        let mut fallout_tiles = Vec::new();
+        let mut burning_indices = Vec::new();
+        let mut ggb_indices = Vec::new();
+        for (idx, t) in tiles.iter().enumerate() {
+            tile_roads.push(t.road);
+            road_tier_counts[road_min_step_tier(t.road)] += 1;
+            if t.fallout_until > 0 {
+                fallout_tiles.push((idx, t.fallout_until));
+            }
+            if matches!(t.feature, Some(f) if f == burning_forest || f == burning_jungle) {
+                burning_indices.push(idx);
+            }
+            if t.wonder == Some(ggb) {
+                ggb_indices.push(idx);
+            }
+        }
+        Self {
+            grid_weak: grid.weak_token(),
+            state_id: grid.state_id(),
+            chain: grid.write_chain(),
+            tiles_len: tiles.len(),
+            tile_roads,
+            road_tier_counts,
+            fallout_tiles,
+            burning_indices,
+            ggb_indices,
+        }
+    }
+
+    fn apply_writes(
+        &mut self,
+        grid: &crate::world::TileGrid,
+        writes: &[(u64, u64, Option<Pos>)],
+        burning_forest: crate::name::Name,
+        burning_jungle: crate::name::Name,
+        ggb: crate::name::Name,
+    ) -> bool {
+        let tiles = grid.values().as_slice();
+        if self.tile_roads.len() != tiles.len() {
+            return false;
+        }
+        for &(_, _, pos_opt) in writes {
+            let Some(idx) = pos_opt.and_then(|p| grid.index_of(p)) else {
+                return false;
+            };
+            let t = &tiles[idx];
+            let old_road = self.tile_roads[idx];
+            if old_road != t.road {
+                self.road_tier_counts[road_min_step_tier(old_road)] -= 1;
+                self.road_tier_counts[road_min_step_tier(t.road)] += 1;
+                self.tile_roads[idx] = t.road;
+            }
+            if t.fallout_until > 0 {
+                if let Some(slot) = self.fallout_tiles.iter_mut().find(|(i, _)| *i == idx) {
+                    slot.1 = t.fallout_until;
+                } else {
+                    self.fallout_tiles.push((idx, t.fallout_until));
+                }
+            } else if !self.fallout_tiles.is_empty() {
+                if let Some(pos) = self.fallout_tiles.iter().position(|(i, _)| *i == idx) {
+                    self.fallout_tiles.swap_remove(pos);
+                }
+            }
+            let is_burning =
+                matches!(t.feature, Some(f) if f == burning_forest || f == burning_jungle);
+            if is_burning {
+                if !self.burning_indices.contains(&idx) {
+                    self.burning_indices.push(idx);
+                }
+            } else if !self.burning_indices.is_empty() {
+                if let Some(pos) = self.burning_indices.iter().position(|&i| i == idx) {
+                    self.burning_indices.swap_remove(pos);
+                }
+            }
+            let is_ggb = t.wonder == Some(ggb);
+            if is_ggb {
+                if !self.ggb_indices.contains(&idx) {
+                    self.ggb_indices.push(idx);
+                }
+            } else if !self.ggb_indices.is_empty() {
+                if let Some(pos) = self.ggb_indices.iter().position(|&i| i == idx) {
+                    self.ggb_indices.swap_remove(pos);
+                }
+            }
+        }
+        self.grid_weak = grid.weak_token();
+        self.state_id = grid.state_id();
+        self.chain = grid.write_chain();
+        true
+    }
+
+    #[inline]
+    fn summary(&self, turn: u32) -> (bool, f64) {
+        let has_tile_hazard = !self.burning_indices.is_empty()
+            || self.fallout_tiles.iter().any(|&(_, until)| until > turn);
+        let min_step =
+            min_step_from_road_tiers(!self.ggb_indices.is_empty(), self.road_tier_counts);
+        (has_tile_hazard, min_step)
+    }
+}
+
+fn priced_risk_scan_audit_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("CIVVIS_PRICED_RISK_SCAN_AUDIT")
+            .ok()
+            .is_some_and(|v| !v.is_empty() && v != "0")
+    })
+}
+
+/// Cached O(1)/O(writes) summary of the map-wide hazard and fastest-road step
+/// bounds read by [`AdvancedAi::mark_priced_risk`].
+fn priced_risk_map_scan_cached(g: &Game) -> (bool, f64) {
+    thread_local! {
+        static PRICED_RISK_MAP_SCAN_TLS: std::cell::RefCell<[Option<PricedRiskMapScanEntry>; 16]> =
+            const { std::cell::RefCell::new([const { None }; 16]) };
+    }
+    let burning_forest = crate::name!("burning_forest");
+    let burning_jungle = crate::name!("burning_jungle");
+    let ggb = crate::name!("golden_gate_bridge");
+    let grid = &g.map.tiles;
+    let chain = grid.write_chain();
+    let state_id = grid.state_id();
+    let tiles_len = grid.len();
+    let (has_tile_hazard, min_step) = PRICED_RISK_MAP_SCAN_TLS.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if let Some(pos) = slots.iter().position(|slot| {
+            slot.as_ref().is_some_and(|e| {
+                e.tiles_len == tiles_len
+                    && e.chain == chain
+                    && e.state_id == state_id
+                    && e.grid_weak.matches(grid)
+            })
+        }) {
+            if pos != 0 {
+                slots[..=pos].rotate_right(1);
+            }
+            return slots[0]
+                .as_ref()
+                .expect("matched priced risk map scan slot")
+                .summary(g.turn);
+        }
+        if state_id != 0 {
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|e| {
+                    e.state_id != 0
+                        && e.tiles_len == tiles_len
+                        && e.chain == chain
+                        && grid
+                            .single_writes_since_state(e.state_id)
+                            .is_some_and(|w| w.len() <= 256)
+                })
+            }) {
+                let writes = grid
+                    .single_writes_since_state(slots[pos].as_ref().unwrap().state_id)
+                    .unwrap();
+                if slots[pos].as_mut().unwrap().apply_writes(
+                    grid,
+                    writes,
+                    burning_forest,
+                    burning_jungle,
+                    ggb,
+                ) {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                    return slots[0].as_ref().unwrap().summary(g.turn);
+                }
+            }
+        }
+        let fresh = PricedRiskMapScanEntry::from_tiles(grid, burning_forest, burning_jungle, ggb);
+        let summary = fresh.summary(g.turn);
+        slots.rotate_right(1);
+        slots[0] = Some(fresh);
+        summary
+    });
+    if priced_risk_scan_audit_enabled() {
+        let mut exp_hazard = false;
+        let mut exp_max_road = 0u8;
+        let mut exp_ggb = false;
+        for t in g.map.tiles.values().as_slice() {
+            if !exp_hazard
+                && (t.fallout_until > g.turn
+                    || matches!(t.feature, Some(f) if f == burning_forest || f == burning_jungle))
+            {
+                exp_hazard = true;
+            }
+            if t.road > exp_max_road {
+                exp_max_road = t.road;
+            }
+            if t.wonder == Some(ggb) {
+                exp_ggb = true;
+            }
+        }
+        let exp_min_step: f64 = if exp_ggb || exp_max_road >= 5 {
+            0.25
+        } else if exp_max_road == 4 {
+            0.5
+        } else if exp_max_road == 3 {
+            0.75
+        } else {
+            1.0
+        };
+        assert_eq!(
+            (has_tile_hazard, min_step),
+            (exp_hazard, exp_min_step),
+            "CIVVIS_PRICED_RISK_SCAN_AUDIT mismatch on turn {}",
+            g.turn
+        );
+    }
+    (!g.storms.is_empty() || has_tile_hazard, min_step)
+}
+
 impl AdvancedAi {
     /// Whether the reading covers `uid` this frame: the gene on, a land
     /// military unit with movement left, and not one the battle planner or
@@ -860,35 +1121,7 @@ impl AdvancedAi {
         let mut field = DangerField::with_reach(g, pid, true);
         let frame = Frame::read(g, pid, &hostiles, &mut field);
         let has_combat_threat = field.has_any_combat_threat();
-        let burning_forest = crate::name!("burning_forest");
-        let burning_jungle = crate::name!("burning_jungle");
-        let ggb = crate::name!("golden_gate_bridge");
-        let mut any_map_hazard = !g.storms.is_empty();
-        let mut max_road = 0u8;
-        let mut has_ggb = false;
-        for t in g.map.tiles.values().as_slice() {
-            if !any_map_hazard
-                && (t.fallout_until > g.turn
-                    || matches!(t.feature, Some(f) if f == burning_forest || f == burning_jungle))
-            {
-                any_map_hazard = true;
-            }
-            if t.road > max_road {
-                max_road = t.road;
-            }
-            if t.wonder == Some(ggb) {
-                has_ggb = true;
-            }
-        }
-        let mut min_step: f64 = if has_ggb || max_road >= 5 {
-            0.25
-        } else if max_road == 4 {
-            0.5
-        } else if max_road == 3 {
-            0.75
-        } else {
-            1.0
-        };
+        let (any_map_hazard, mut min_step) = priced_risk_map_scan_cached(g);
         let mut zero_cost_terrain = false;
         for spec in g.rules.terrains.values() {
             if spec.passable {

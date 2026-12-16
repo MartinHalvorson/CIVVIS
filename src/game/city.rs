@@ -80,6 +80,7 @@ struct CityYieldsBoardEntry {
     key: CityYieldsBoardKey,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
     route_walk_sensitive: bool,
+    local_tiles_sig: Option<(u64, u64)>,
     last_use: u32,
     yields: Yields,
     extras: Option<Box<CityYieldsKeptExtras>>,
@@ -6326,6 +6327,301 @@ impl Game {
         true
     }
 
+    /// 128-bit canonical signature of every tile that can affect `owner`'s
+    /// modeled city yields when `!has_outgoing_route && !route_walk_sensitive`:
+    /// every plot owned by `owner` (or a suzerained / Amani-hosted minor
+    /// city-state), every city center / district / wonder plot of those cities,
+    /// and every 1-ring neighbor of those plots (deduplicated in tile-index
+    /// order), plus map dimensions and topology.
+    ///
+    /// Cached per `(owner, board)` on `self.query_memo.yields_empire_tiles_sigs`
+    /// so cross-board Pass-3 probes (e.g. `player_decision_view` vs authoritative
+    /// `Game`, or turn-to-turn redacted views) compute it at most once per
+    /// empire per board.
+    fn empire_local_tiles_sig(&self, owner: usize, fallout_turn: u32) -> (u64, u64) {
+        let owner_cities_gen = self.cities.owner_generation(owner);
+        let cities_loc_stamp = self.cities.location_stamp();
+        let tiles_state_id = self.map.tiles.state_id();
+        let players_epoch = self.players.epoch_beyond_sight();
+        if let Some((c_gen, c_loc, c_tid, c_ft, c_pe, sig)) = self
+            .query_memo
+            .yields_empire_tiles_sigs
+            .borrow()
+            .get(owner)
+            .copied()
+            .flatten()
+        {
+            if c_gen == owner_cities_gen
+                && c_loc == cities_loc_stamp
+                && c_tid == tiles_state_id
+                && c_ft == fallout_turn
+                && c_pe == players_epoch
+            {
+                return sig;
+            }
+        }
+        #[derive(Default)]
+        struct LocalTilesScratch {
+            gen: u32,
+            seen: Vec<u32>,
+            indices: Vec<usize>,
+        }
+        thread_local! {
+            static LOCAL_TILES_SCRATCH: std::cell::RefCell<LocalTilesScratch> =
+                std::cell::RefCell::new(LocalTilesScratch::default());
+        }
+        let tiles = self.map.tiles.values().as_slice();
+        let adj = self.map.cached_neighbor_indices();
+        let mut seat_ids = [0usize; 32];
+        let mut seat_len = 0usize;
+        let mut seat_overflow: Vec<usize> = Vec::new();
+        let mut push_seat = |sid: usize| {
+            if seat_ids[..seat_len].contains(&sid) || seat_overflow.contains(&sid) {
+                return;
+            }
+            if seat_len < seat_ids.len() {
+                seat_ids[seat_len] = sid;
+                seat_len += 1;
+            } else {
+                seat_overflow.push(sid);
+            }
+        };
+        push_seat(owner);
+        if let Some(player) = self.players.get(owner) {
+            for &(m_id, raw) in &player.envoys {
+                if raw >= 3 && self.suzerain_of(m_id) == Some(owner) {
+                    push_seat(m_id);
+                }
+            }
+            if !player.governor_roster.is_empty() {
+                if let Some(amani_cid) =
+                    self.established_governor_city(owner, CityYieldNames::get().amani)
+                {
+                    if let Some(m_id) = self.cities.owner_of(amani_cid) {
+                        if self.players.get(m_id).is_some_and(|m| m.is_minor) {
+                            push_seat(m_id);
+                        }
+                    }
+                }
+            }
+        }
+
+        const MUL1: u64 = 0x9E37_79B9_7F4A_7C15;
+        const MUL2: u64 = 0xBF58_476D_1CE4_E5B9;
+        #[inline]
+        fn mix2(h1: &mut u64, h2: &mut u64, v: u64) {
+            *h1 = (*h1 ^ v).wrapping_mul(MUL1);
+            *h2 = (*h2 ^ v.rotate_left(17)).wrapping_mul(MUL2);
+        }
+
+        let sig = LOCAL_TILES_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            scratch.gen = scratch.gen.wrapping_add(1);
+            if scratch.gen == 0 {
+                scratch.seen.fill(0);
+                scratch.gen = 1;
+            }
+            if scratch.seen.len() < tiles.len() {
+                scratch.seen.resize(tiles.len(), 0);
+            }
+            let cur_gen = scratch.gen;
+            scratch.indices.clear();
+
+            let mut mark_with_nbrs = |pos: Pos| {
+                let Some(idx) = self.map.tiles.index_of(pos) else {
+                    return;
+                };
+                if scratch.seen[idx] != cur_gen {
+                    scratch.seen[idx] = cur_gen;
+                    scratch.indices.push(idx);
+                }
+                let fallback_nbrs;
+                let nbrs = match adj {
+                    Some(a) => a[idx].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(idx);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                for &n in nbrs {
+                    let ni = n as usize;
+                    if scratch.seen[ni] != cur_gen {
+                        scratch.seen[ni] = cur_gen;
+                        scratch.indices.push(ni);
+                    }
+                }
+            };
+
+            for &sid in seat_ids[..seat_len].iter().chain(seat_overflow.iter()) {
+                self.cities.with_ids_for_owner(sid, |cids| {
+                    for &ecid in cids {
+                        let Some(c) = self.cities.get(&ecid) else {
+                            continue;
+                        };
+                        mark_with_nbrs(c.pos);
+                        for &pos in &c.owned_tiles {
+                            mark_with_nbrs(pos);
+                        }
+                        for (_, &dpos) in c.districts.iter() {
+                            mark_with_nbrs(dpos);
+                        }
+                        for &wpos in c.wonders.values() {
+                            mark_with_nbrs(wpos);
+                        }
+                    }
+                });
+            }
+            scratch.indices.sort_unstable();
+
+            let mut h1 = 0x517C_C1B7_2722_0A95u64;
+            let mut h2 = 0x94D0_49BB_1331_11EBu64;
+            let topo_bits = match self.map.topology {
+                crate::world::Topology::Rectangle => 0u64,
+                crate::world::Topology::Cylinder => 1u64,
+                crate::world::Topology::Mobius => 2u64,
+                crate::world::Topology::Globe(f) => 3u64 | ((f as u32 as u64) << 4),
+                crate::world::Topology::Solid(s, f) => {
+                    4u64 | ((s as u64) << 4) | ((f as u32 as u64) << 12)
+                }
+            };
+            mix2(
+                &mut h1,
+                &mut h2,
+                ((self.map.width as u32 as u64) << 32)
+                    | (self.map.height as u32 as u64)
+                    | (topo_bits << 56)
+                    | (u64::from(self.map.sphere().is_some()) << 60),
+            );
+            mix2(&mut h1, &mut h2, scratch.indices.len() as u64);
+            let turn = self.turn;
+            for &idx in &scratch.indices {
+                let crate::world::Tile {
+                    pos,
+                    terrain,
+                    assumed_traversable,
+                    assumed_navigable,
+                    feature,
+                    hills,
+                    resource,
+                    improvement,
+                    improvement_owner,
+                    pillaged,
+                    district,
+                    district_foundation,
+                    wonder,
+                    owner_city,
+                    river_edges,
+                    riverside,
+                    cliff_edges,
+                    road,
+                    continent,
+                    disaster_faith,
+                    disaster_food,
+                    disaster_production,
+                    drought,
+                    coastal_lowland,
+                    flooded,
+                    submerged,
+                    fallout_until,
+                    storm,
+                } = &tiles[idx];
+                let rbits = u64::from(river_edges[0])
+                    | (u64::from(river_edges[1]) << 1)
+                    | (u64::from(river_edges[2]) << 2)
+                    | (u64::from(river_edges[3]) << 3)
+                    | (u64::from(river_edges[4]) << 4)
+                    | (u64::from(river_edges[5]) << 5);
+                let cbits = u64::from(cliff_edges[0])
+                    | (u64::from(cliff_edges[1]) << 1)
+                    | (u64::from(cliff_edges[2]) << 2)
+                    | (u64::from(cliff_edges[3]) << 3)
+                    | (u64::from(cliff_edges[4]) << 4)
+                    | (u64::from(cliff_edges[5]) << 5);
+                let flags = u64::from(*hills)
+                    | (u64::from(*pillaged) << 1)
+                    | (u64::from(*riverside) << 2)
+                    | (u64::from(*drought) << 3)
+                    | (u64::from(*flooded) << 4)
+                    | (u64::from(*submerged) << 5)
+                    | (u64::from(*assumed_traversable) << 6)
+                    | (u64::from(*assumed_navigable) << 7)
+                    | (u64::from(*fallout_until > turn) << 8)
+                    | (rbits << 9)
+                    | (cbits << 15)
+                    | (u64::from(*road) << 21)
+                    | (u64::from(*coastal_lowland) << 29);
+                mix2(
+                    &mut h1,
+                    &mut h2,
+                    ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64),
+                );
+                mix2(
+                    &mut h1,
+                    &mut h2,
+                    u64::from(terrain.id()) | (u64::from(feature.map_or(u32::MAX, Name::id)) << 32),
+                );
+                mix2(
+                    &mut h1,
+                    &mut h2,
+                    u64::from(resource.map_or(u32::MAX, Name::id))
+                        | (u64::from(improvement.map_or(u32::MAX, Name::id)) << 32),
+                );
+                mix2(
+                    &mut h1,
+                    &mut h2,
+                    u64::from(district.map_or(u32::MAX, Name::id))
+                        | (u64::from(wonder.map_or(u32::MAX, Name::id)) << 32),
+                );
+                let oc_owner = owner_city
+                    .and_then(|oc| self.cities.owner_of(oc))
+                    .map_or(0xFFFFu64, |o| o as u64);
+                mix2(
+                    &mut h1,
+                    &mut h2,
+                    u64::from(owner_city.unwrap_or(u32::MAX)) | (oc_owner << 32) | (flags << 48),
+                );
+                mix2(&mut h1, &mut h2, flags);
+                if continent.is_some()
+                    || improvement_owner.is_some()
+                    || storm.is_some()
+                    || district_foundation.is_some()
+                {
+                    let df = district_foundation
+                        .map_or(u64::MAX, |f| f.cost.to_bits() ^ u64::from(f.district.id()));
+                    mix2(
+                        &mut h1,
+                        &mut h2,
+                        (continent.map_or(0xFFFFu64, |c| c as u64) << 48)
+                            ^ (improvement_owner.map_or(0xFFFFu64, |o| o as u64) << 32)
+                            ^ u64::from(storm.map_or(u32::MAX, Name::id))
+                            ^ df,
+                    );
+                }
+                if *disaster_faith != 0.0 || *disaster_food != 0.0 || *disaster_production != 0.0 {
+                    mix2(&mut h1, &mut h2, disaster_faith.to_bits());
+                    mix2(&mut h1, &mut h2, disaster_food.to_bits());
+                    mix2(&mut h1, &mut h2, disaster_production.to_bits());
+                }
+            }
+            h1 ^= h1 >> 29;
+            h2 ^= h2 >> 31;
+            (h1, h2)
+        });
+        let mut table = self.query_memo.yields_empire_tiles_sigs.borrow_mut();
+        if table.len() <= owner {
+            table.resize(self.players.len().max(owner + 1), None);
+        }
+        table[owner] = Some((
+            owner_cities_gen,
+            cities_loc_stamp,
+            tiles_state_id,
+            fallout_turn,
+            players_epoch,
+            sig,
+        ));
+        sig
+    }
+
     /// Modeled city yields (before any additive `observed_city_yield_adjustments`),
     /// backed by the thread-local 256×8-way `CITY_YIELDS_BOARD_CACHE` so both
     /// `city_yields_model` and `city_yields` (including kept-derivation views)
@@ -6396,6 +6692,43 @@ impl Game {
                             prev_tiles_state_id,
                         ) {
                             matched_way = Some((w, true));
+                        }
+                    }
+                }
+                // Pass 3: cross-board local-tile reconciliation when Pass 1 and
+                // Pass 2 miss on a different `write_chain` (e.g. a freshly built
+                // `player_decision_view` matching the authoritative `Game`, or a
+                // new turn's view matching the prior turn's view). Does not
+                // mutate `e.key.tiles_state_id` so the original board keeps
+                // hitting Pass 1.
+                if matched_way.is_none() && !route_walk_sensitive && !has_outgoing_route {
+                    let mut has_pass3_candidate = false;
+                    for slot in &set.ways {
+                        if let Some(e) = slot.as_ref() {
+                            if !e.route_walk_sensitive
+                                && e.local_tiles_sig.is_some()
+                                && e.rules_weak.strong_count() > 0
+                                && Self::city_yields_key_matches_ignoring_tiles(&e.key, &key)
+                            {
+                                has_pass3_candidate = true;
+                                break;
+                            }
+                        }
+                    }
+                    if has_pass3_candidate {
+                        let local_sig = self.empire_local_tiles_sig(owner, key.fallout_turn);
+                        for (w, slot) in set.ways.iter().enumerate() {
+                            let Some(e) = slot.as_ref() else {
+                                continue;
+                            };
+                            if !e.route_walk_sensitive
+                                && e.local_tiles_sig == Some(local_sig)
+                                && e.rules_weak.strong_count() > 0
+                                && Self::city_yields_key_matches_ignoring_tiles(&e.key, &key)
+                            {
+                                matched_way = Some((w, false));
+                                break;
+                            }
                         }
                     }
                 }
@@ -6510,8 +6843,10 @@ impl Game {
         }
         let _memo = self.city_yields_query_memo();
         let yields = self.city_yields_inner(cid, None, false);
-        if let Some((key, _has_outgoing_route, route_walk_sensitive)) = board_key {
+        if let Some((key, has_outgoing_route, route_walk_sensitive)) = board_key {
             let owner = key.owner as usize;
+            let local_tiles_sig = (!route_walk_sensitive && !has_outgoing_route)
+                .then(|| self.empire_local_tiles_sig(owner, key.fallout_turn));
             let extras = kept.map(|held_cell| {
                 let held = held_cell.borrow();
                 Box::new(CityYieldsKeptExtras {
@@ -6570,6 +6905,7 @@ impl Game {
                     key,
                     rules_weak,
                     route_walk_sensitive,
+                    local_tiles_sig,
                     last_use: stamp,
                     yields,
                     extras,
@@ -9818,13 +10154,63 @@ impl Game {
         }
     }
 
+    #[inline]
+    pub(crate) fn with_item_progress_key<R>(item: &Item, f: impl FnOnce(&str) -> R) -> R {
+        use std::fmt::Write as _;
+        struct StackBuf {
+            buf: [u8; 96],
+            len: usize,
+            overflow: bool,
+        }
+        impl std::fmt::Write for StackBuf {
+            #[inline]
+            fn write_str(&mut self, s: &str) -> std::fmt::Result {
+                let b = s.as_bytes();
+                if self.len + b.len() <= self.buf.len() {
+                    self.buf[self.len..self.len + b.len()].copy_from_slice(b);
+                    self.len += b.len();
+                    Ok(())
+                } else {
+                    self.overflow = true;
+                    Err(std::fmt::Error)
+                }
+            }
+        }
+        let mut sb = StackBuf {
+            buf: [0; 96],
+            len: 0,
+            overflow: false,
+        };
+        let res = match item {
+            Item::Formation { unit, formation } => write!(sb, "formation:{unit}:{formation}"),
+            Item::Unit { unit } => write!(sb, "unit:{unit}"),
+            Item::Building { building } => write!(sb, "building:{building}"),
+            Item::District { district, pos } => {
+                write!(sb, "district:{district}:{},{}", pos.0, pos.1)
+            }
+            Item::Wonder { wonder, pos } => write!(sb, "wonder:{wonder}:{},{}", pos.0, pos.1),
+            Item::Repair { repair, pos } => write!(sb, "repair:{repair}:{},{}", pos.0, pos.1),
+            Item::Project { project } => write!(sb, "project:{project}"),
+            Item::Product { product } => write!(sb, "product:{product}"),
+        };
+        if res.is_ok() && !sb.overflow {
+            if let Ok(s) = std::str::from_utf8(&sb.buf[..sb.len]) {
+                return f(s);
+            }
+        }
+        let owned = Self::item_progress_key(item);
+        f(owned.as_str())
+    }
+
     pub(super) fn unit_resource_is_committed(&self, cid: u32, item: &Item) -> bool {
+        let commitments = &self.cities[&cid].strategic_resource_commitments;
+        if commitments.is_empty() {
+            return false;
+        }
         let cost = self.unit_resource_cost(cid, item);
         cost > 0.0
-            && self.cities[&cid]
-                .strategic_resource_commitments
-                .get(&Self::item_progress_key(item))
-                .is_some_and(|amount| *amount >= cost)
+            && Self::with_item_progress_key(item, |key| commitments.get(key).copied())
+                .is_some_and(|amount| amount >= cost)
     }
 
     /// Commit a unit's one-time strategic material at construction start.
