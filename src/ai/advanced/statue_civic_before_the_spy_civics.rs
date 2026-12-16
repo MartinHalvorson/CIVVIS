@@ -6,11 +6,11 @@
 //! genome (the live genome with the Statue genes): the Science lane won the
 //! Diplomatic victory in 44 of 60 games, the Diplomatic lane in 30
 //! (seeds `2026121599000..029` and `2026121598000..029`; the lanes disagreed
-//! on 22 seeds and the Science lane won 18 of them). Culture a turn was the
-//! same in both (52 and 53 at t150), but the Diplomatic seat held 15 civics
-//! at t100 against 19, adopted Civil Engineering at t143 against t126 and
-//! started the Statue at t149 against t130 (medians). Its losses ended on
-//! 15-19 of the twenty points.
+//! on 22 seeds and the Science lane won 18 of them). The Diplomatic seat
+//! made 28 Culture a turn at t100 against 34 (52 against 53 at t150), held
+//! 15 civics at t100 against 19, adopted Civil Engineering at t143 against
+//! t126 and started the Statue at t149 against t130 (medians). Its losses
+//! ended on 15-19 of the twenty points.
 //!
 //! The journal of seed `…010` (Ottomans) shows the order. Both seats had a
 //! rival making well over 1.5 times their Science from about t70, so
