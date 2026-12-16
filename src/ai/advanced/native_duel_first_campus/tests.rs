@@ -378,6 +378,93 @@ fn a_major_war_releases_the_active_campus() {
 }
 
 #[test]
+fn a_prolonged_war_can_defer_only_a_spare_unpaid_settler_in_a_safe_city() {
+    for case in [
+        "rear",
+        "short",
+        "off",
+        "no walker",
+        "walker gone",
+        "damaged",
+        "hit",
+        "front",
+        "paid",
+        "equal",
+        "defender",
+        "walls",
+        "monument",
+    ] {
+        let (mut g, mut ai, mut plan, ids, campus) = board();
+        let cid = ids[1];
+        g.at_war.extend([(0, 1), (1, 0)]);
+        if case != "off" {
+            ai.enable_first_campus_before_the_settler();
+        }
+        ai.major_war_since = Some(if case == "short" { 31 } else { 30 });
+        plan.strategy = GrandStrategy::Recovery;
+        plan.threatened_city = Some(if case == "front" { cid } else { ids[2] });
+        let walker = g.spawn_test_unit("settler", 0, g.cities[&ids[3]].pos);
+        if case == "no walker" {
+            g.remove_unit(walker);
+        }
+        let queues = ai.native_duel_first_campus_queues(&g, 0, &plan);
+        let fresh = AdvancedAi::early_settler_item();
+        let item = match case {
+            "defender" => Item::Unit {
+                unit: crate::name!("archer"),
+            },
+            "walls" => Item::Building {
+                building: crate::name!("walls"),
+            },
+            "monument" => monument(),
+            _ => fresh.clone(),
+        };
+        quote(
+            &mut g,
+            cid,
+            &fresh,
+            Some(if case == "equal" { 5.0 } else { 6.0 }),
+        );
+        head(&mut g, cid, item.clone());
+        match case {
+            "walker gone" => {
+                g.remove_unit(walker);
+            }
+            "damaged" => g.cities.get_mut(&cid).unwrap().hp -= 5,
+            "hit" => g.cities.get_mut(&cid).unwrap().last_attacked = g.turn - 1,
+            "paid" => g.cities.get_mut(&cid).unwrap().production = 7.0,
+            _ => (),
+        }
+        ai.claim_native_duel_first_campus(&mut g, 0, &plan, &queues);
+        let expected = if case == "rear" { &campus[1] } else { &item };
+        assert_eq!(g.cities[&cid].queue.first(), Some(expected), "{case}");
+    }
+}
+
+#[test]
+fn an_active_wartime_campus_cannot_displace_a_monument_or_military() {
+    let (mut g, mut ai, plan, ids, campus) = board();
+    g.at_war.extend([(0, 1), (1, 0)]);
+    ai.enable_first_campus_before_the_settler();
+    ai.major_war_since = Some(20);
+    g.spawn_test_unit("settler", 0, g.cities[&ids[3]].pos);
+    let cid = ids[1];
+    head(&mut g, cid, campus[1].clone());
+    let queues = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    assert_eq!(queues.active, Some((cid, campus[1].clone())));
+    for item in [
+        monument(),
+        Item::Unit {
+            unit: crate::name!("archer"),
+        },
+    ] {
+        head(&mut g, cid, item.clone());
+        ai.claim_native_duel_first_campus(&mut g, 0, &plan, &queues);
+        assert_eq!(g.cities[&cid].queue.first(), Some(&item));
+    }
+}
+
+#[test]
 fn only_an_unpaid_extra_trader_yields_to_the_first_campus() {
     for (existing_route, paid, should_hold) in
         [(true, 0.0, true), (false, 0.0, false), (true, 13.0, false)]

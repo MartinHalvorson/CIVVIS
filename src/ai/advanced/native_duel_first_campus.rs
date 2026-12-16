@@ -1,4 +1,9 @@
 //! Start one short first Campus and keep it ahead of deferrable native duel queues.
+//!
+//! In Vietnam 001145Z the duel stayed at war from turn 36. On turn 56
+//! one Settler was walking and a second was in training. The rear capital
+//! ordered a third (six turns) ahead of its first Campus (five turns).
+//! A prolonged war can defer this extra Settler, never a defender.
 
 use super::*;
 
@@ -7,6 +12,7 @@ const CAMPUS_DEBT_RATIO: f64 = 1.5;
 const MAX_NATIVE_CAMPUS_TURNS: f64 = 8.0;
 const CAMPUS_BEFORE_SETTLER_TURNS: f64 = 7.0;
 const RESEARCH_PAYBACK_TURNS: i64 = 32;
+const WAR_BEFORE_EXTRA_SETTLER: u32 = 10;
 
 #[derive(Default)]
 pub(super) struct NativeDuelFirstCampusQueues {
@@ -42,7 +48,6 @@ impl AdvancedAi {
             || v.diplomatic
             || !self.conquest_or_score_seat(g)
             || plan.rush
-            || plan.strategy == GrandStrategy::Recovery
             || g.max_turns as i64 - i64::from(g.turn) < RESEARCH_PAYBACK_TURNS
             || g.players[pid].gold_per_turn < 1.0
         {
@@ -56,9 +61,11 @@ impl AdvancedAi {
             return NativeDuelFirstCampusQueues::default();
         };
         let cities = g.player_city_ids(pid);
+        let at_war = g.is_at_war(pid, rival.id);
         if cities.len() < FIRST_CAMPUS_CITIES
             || !g.has_met(pid, rival.id)
-            || g.is_at_war(pid, rival.id)
+            || (!at_war && plan.strategy == GrandStrategy::Recovery)
+            || (at_war && !self.native_duel_spare_settler_in_war(g, pid))
             || !g.observed_yield_adjustments.contains_key(&rival.id)
             || !cities.iter().any(|cid| {
                 g.cities[cid]
@@ -105,7 +112,7 @@ impl AdvancedAi {
                     if g.district_family(*district) != "campus" {
                         return None;
                     }
-                    if !self.native_duel_first_campus_city_safe(g, pid, cid, plan) {
+                    if !self.native_duel_first_campus_city_safe(g, pid, cid, plan, at_war) {
                         return None;
                     }
                     let turns = g.host_production_turns(cid, item)?;
@@ -125,18 +132,31 @@ impl AdvancedAi {
         NativeDuelFirstCampusQueues { idle, active }
     }
 
+    fn native_duel_spare_settler_in_war(&self, g: &Game, pid: usize) -> bool {
+        self.first_campus_before_the_settler
+            && self
+                .major_war_since
+                .is_some_and(|since| g.turn.saturating_sub(since) >= WAR_BEFORE_EXTRA_SETTLER)
+            && Self::early_settler_census(g, pid).0 > 0
+    }
+
     fn native_duel_first_campus_city_safe(
         &self,
         g: &Game,
         pid: usize,
         cid: u32,
         plan: &StrategicPlan,
+        at_war: bool,
     ) -> bool {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
         city.owner == pid
             && city.pop >= 3
+            && (!at_war
+                || (city.hp >= CITY_MAX_HP
+                    && city.wall_hp >= g.city_max_wall_hp(city)
+                    && (city.last_attacked == 0 || g.turn.saturating_sub(city.last_attacked) > 4)))
             && plan.threatened_city != Some(cid)
             && !self.hint_city_in_reach_of_war(g, pid, cid)
             && !Self::early_settler_raider_near(g, city.pos)
@@ -175,7 +195,6 @@ impl AdvancedAi {
         campus_turns: f64,
     ) -> bool {
         self.first_campus_before_the_settler
-            && !g.is_at_war(pid, 1)
             && head == &Self::early_settler_item()
             && g.item_invested_production(cid, head) == 0.0
             && campus_turns.is_finite()
@@ -192,6 +211,22 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         queues: &NativeDuelFirstCampusQueues,
     ) {
+        if queues.active.is_none() && queues.idle.is_empty() {
+            return;
+        }
+        // A declaration or a Settler founding during this plan can close
+        // the window between the opening snapshot and the queue choice.
+        let at_war = g.players.iter().any(|p| {
+            p.id != pid
+                && p.alive
+                && !p.is_minor
+                && !p.is_barbarian
+                && !p.is_free_city
+                && g.is_at_war(pid, p.id)
+        });
+        if at_war && !self.native_duel_spare_settler_in_war(g, pid) {
+            return;
+        }
         if let Some((cid, campus)) = &queues.active {
             // Keep the original head, not a paused foundation or a new site.
             // A Monument's banked hammers remain available afterward. A new
@@ -202,10 +237,10 @@ impl AdvancedAi {
                     .get(cid)
                     .and_then(|c| c.queue.first())
                     .is_some_and(|item| match item {
-                        Item::Building { building } => {
+                        Item::Building { building } if !at_war => {
                             g.building_is_family(*building, crate::name!("monument"))
                         }
-                        Item::Unit { unit } if *unit == "trader" => {
+                        Item::Unit { unit } if !at_war && *unit == "trader" => {
                             g.active_routes(pid) > 0
                                 && g.item_invested_production(*cid, item) <= 0.0
                         }
@@ -219,7 +254,7 @@ impl AdvancedAi {
                         _ => false,
                     });
             if routine_replacement
-                && self.native_duel_first_campus_city_safe(g, pid, *cid, plan)
+                && self.native_duel_first_campus_city_safe(g, pid, *cid, plan, at_war)
                 && g.apply(
                     pid,
                     &Action::Produce {
@@ -247,9 +282,10 @@ impl AdvancedAi {
                 let head = city.queue.first()?;
                 let monument = matches!(head, Item::Building { building }
                 if g.building_is_family(*building, crate::name!("monument")));
-                if (!monument && head != &Self::early_settler_item())
+                if (at_war && monument)
+                    || (!monument && head != &Self::early_settler_item())
                     || g.item_invested_production(cid, head) != 0.0
-                    || !self.native_duel_first_campus_city_safe(g, pid, cid, plan)
+                    || !self.native_duel_first_campus_city_safe(g, pid, cid, plan, at_war)
                 {
                     return None;
                 }
