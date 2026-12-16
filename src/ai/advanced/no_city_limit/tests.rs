@@ -196,8 +196,9 @@ fn the_settlement_target_is_every_seat_that_pays_and_the_plan_keeps_its_own() {
 #[test]
 fn a_score_city_gets_the_countdown_only_when_other_races_are_closed() {
     let (mut g, _, _) = two_idle_cities();
+    g.game_speed = crate::setup::GameSpeed::Online;
     g.max_turns = 250;
-    g.turn = 168;
+    g.turn = 165;
     let mut ai = armed();
     ai.retarget(VictoryTarget::Score);
     for rules in [
