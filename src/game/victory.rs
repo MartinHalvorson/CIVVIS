@@ -41,36 +41,47 @@ impl Game {
             return [weight.round() as i64, standing, 0, 0, 0, 0, 0, 0, 0];
         }
         let p = &self.players[pid];
-        let cities: Vec<&City> = self.cities.values().filter(|c| c.owner == pid).collect();
-        let districts = cities
-            .iter()
-            .flat_map(|c| c.districts.keys())
-            .map(|d| {
-                if self.rules.districts[d].unique_to.is_some() {
-                    4
-                } else {
-                    2
+        let mut city_count = 0_i64;
+        let mut districts = 0_i64;
+        let mut buildings = 0_i64;
+        let mut pop = 0_i64;
+        let mut wonders = 0_i64;
+        self.cities.with_ids_for_owner(pid, |cids| {
+            city_count = cids.len() as i64;
+            for &cid in cids {
+                let c = &self.cities[&cid];
+                for d in c.districts.keys() {
+                    if self.rules.districts[d].unique_to.is_some() {
+                        districts += 4;
+                    } else {
+                        districts += 2;
+                    }
                 }
-            })
-            .sum::<i64>();
-        let buildings = cities.iter().map(|c| c.buildings.len() as i64).sum::<i64>();
+                buildings += c.buildings.len() as i64;
+                pop += c.pop as i64;
+                wonders += c.wonders.len() as i64;
+            }
+        });
         let religion = match p.religion.as_deref() {
             Some(faith) => {
                 let followers = self
                     .cities
                     .values()
-                    .filter(|c| c.owner != pid && self.city_religion(c) == Some(faith))
+                    .filter(|c| {
+                        c.owner != pid
+                            && !c.pressure.is_empty()
+                            && self.city_religion(c) == Some(faith)
+                    })
                     .count() as i64;
                 10 + 2 * followers
             }
             None => 0,
         };
-        let wonders = cities.iter().map(|c| c.wonders.len() as i64).sum::<i64>();
         [
             3 * p.civics.len() as i64,
-            5 * cities.len() as i64,
+            5 * city_count,
             districts + buildings,
-            cities.iter().map(|c| c.pop as i64).sum::<i64>(),
+            pop,
             5 * p.great_people.len() as i64,
             religion,
             2 * p.techs.len() as i64,
@@ -134,10 +145,6 @@ impl Game {
         if let Some(observed) = self.observed_majority_religion.get(&pid) {
             return Some(observed.as_str());
         }
-        let cities = self.player_city_ids(pid);
-        if cities.is_empty() {
-            return None;
-        }
         // A native city's last observed religion may be stale, and its city
         // list may cover only part of the empire. Missing host majority data
         // cannot establish conversion from that subset. The mirror supplies
@@ -145,16 +152,47 @@ impl Game {
         if self.observed_public_empire_stats.contains_key(&pid) {
             return None;
         }
-        let mut tally: BTreeMap<&str, usize> = BTreeMap::new();
-        for cid in &cities {
-            if let Some(religion) = self.city_religion(&self.cities[cid]) {
-                *tally.entry(religion).or_insert(0) += 1;
+        self.cities.with_ids_for_owner(pid, |cids| {
+            let total = cids.len();
+            if total == 0 {
+                return None;
             }
-        }
-        tally
-            .into_iter()
-            .find(|(_, following)| following * 2 > cities.len())
-            .map(|(religion, _)| religion)
+            let mut stack: [(&str, usize); 8] = [("", 0); 8];
+            let mut stack_len = 0usize;
+            let mut overflow: Vec<(&str, usize)> = Vec::new();
+            for &cid in cids {
+                let city = &self.cities[&cid];
+                if city.pressure.is_empty() {
+                    continue;
+                }
+                let Some(religion) = self.city_religion(city) else {
+                    continue;
+                };
+                if let Some(slot) = stack[..stack_len].iter_mut().find(|(r, _)| *r == religion) {
+                    slot.1 += 1;
+                    if slot.1 * 2 > total {
+                        return Some(religion);
+                    }
+                } else if stack_len < stack.len() {
+                    stack[stack_len] = (religion, 1);
+                    stack_len += 1;
+                    if 2 > total {
+                        return Some(religion);
+                    }
+                } else if let Some(slot) = overflow.iter_mut().find(|(r, _)| *r == religion) {
+                    slot.1 += 1;
+                    if slot.1 * 2 > total {
+                        return Some(religion);
+                    }
+                } else {
+                    overflow.push((religion, 1));
+                    if 2 > total {
+                        return Some(religion);
+                    }
+                }
+            }
+            None
+        })
     }
 
     /// Whether `pid` counts as converted to `religion` for the Religious
