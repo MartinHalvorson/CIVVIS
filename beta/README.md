@@ -921,7 +921,8 @@ The engines are two of some fifty files a visit asks for by version, and
 the check of the live site now asks for the rest as well: every address a
 page or script of a lane names by the version the lane holds (the same
 `versions.json`, read from the tree that was uploaded), as a browser asks,
-reading brotli. Each answer has to be the bytes its version names. Bytes
+reading brotli (a file that is gzip already, as it is). Each answer has to
+be the bytes its version names. Bytes
 that are not, at two askings twenty seconds apart, fail the run by name, as
 a wrong engine does; and where such an answer was also told to be kept for
 a year, the line says a cache holds it. The right bytes told anything less
@@ -930,6 +931,17 @@ one. Last, each lane is asked for its `shim.js` by a version it does not
 hold, made of the run's own stamp: an answer told to be kept for a year
 fails the run, because that is the rule above not in force on the site
 itself, whatever the Worker's tests say of the Worker.
+
+Read off the site the evening the rule went live: the version asked for is
+told a year and kept at Cloudflare's edge; a version not held arrives as
+`no-store`, untouched, and the edge keeps none of it. One answer was still
+kept that should not be. "No such file" at a script's address left the
+Worker as `max-age=0` and reached the browser as four hours, because
+Cloudflare lifts a lower `max-age` to the zone's own on a script, a picture
+or a `.gz`, whatever the status. In the seconds after a deploy that is the
+deployment before saying it has not got a file that is new, and a browser
+going four hours without it. The Worker now says `no-store` of a 404 at
+any address a build's file can have.
 
 `upload_tree.py` is what leaves the engine out. The publish runs it on the
 assembled site after the checks and before the upload. It takes the engine

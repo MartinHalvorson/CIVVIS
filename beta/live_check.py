@@ -36,7 +36,8 @@ the file's bytes, or the first sixteen digits of it, so an answer needs
 nothing but itself to be judged. What is asked for is what the tree's
 `versions.json` (`beta/held_versions.py`) and its pages agree on: each
 address a page names by the version the lane holds, reading brotli as a
-browser does. Each answer has to be the bytes its version names, and to be
+browser does (a file that is gzip already is asked for as it is). Each
+answer has to be the bytes its version names, and to be
 told what the Worker tells such an answer: to be kept for a year
 (`versionHeld` in `beta/_worker.js`). And once a lane, a file is asked for
 by a version the lane does not hold, made of this run's own stamp: that
@@ -454,14 +455,24 @@ def not_held(lane: dict, holds: dict) -> Optional[Tuple[str, str]]:
     return name, version
 
 
+def asked_as(address: str) -> Tuple[Optional[str], str]:
+    """What a request at a versioned address reads, and the request as a
+    line names it. Brotli, as a browser asks; but a file that is gzip
+    already (`.gz`: the engine's differences, the opening bank) is asked for
+    as it is, since its version is of those bytes and nothing recompresses
+    them. (A browser that reads brotli is sent a bank file as its text, in
+    brotli: `BANKED` in `beta/_worker.js`. No version names that answer.)"""
+    accepts = None if address.partition("?")[0].endswith(".gz") else "br"
+    return accepts, f"{address} asked for {accepts or 'no encoding'}"
+
+
 def file_answered(fetcher: Fetch, base: str, address: str, version: Optional[str], *, pause: float,
                   decode_brotli: Callable[[bytes], Optional[bytes]], sleep: Callable[[float], None]) -> Tuple[str, str]:
     """What one request at a versioned address came to (`judged_file`), or
-    with no `version` what one at a version not held did (`judged_other`).
-    Asked for as a browser asks: reading brotli."""
-    what = f"{address} asked for br"
+    with no `version` what one at a version not held did (`judged_other`)."""
+    accepts, what = asked_as(address)
     try:
-        answer = asked(fetcher, base + address, "br", pause=pause, sleep=sleep)
+        answer = asked(fetcher, base + address, accepts, pause=pause, sleep=sleep)
     except Unlearned as none:
         return "unlearned", str(none)
     return judged_other(what, answer) if version is None else judged_file(version, what, answer, decode_brotli)
@@ -539,16 +550,16 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
             at = lane["at"]
             try:
                 told = files_of(site, at.lstrip("/"))
+                if told is None:
+                    continue
+                wanted: List[Tuple[str, Optional[str]]] = [
+                    (f"{at}/{urllib.parse.quote(address)}?v={version}", version) for address, version in told["asks"]]
+                other = not_held(lane, told["holds"])
+                if other:
+                    wanted.append((f"{at}/{urllib.parse.quote(other[0])}?v={other[1]}", None))
             except Exception as fault:  # this lane's list: its engine has been judged, and the other lane is still asked
                 unlearned.append(f"{at or '/'}: what the tree says this lane holds by version could not be read ({said(fault)})")
                 continue
-            if told is None:
-                continue
-            wanted: List[Tuple[str, Optional[str]]] = [
-                (f"{at}/{urllib.parse.quote(address)}?v={version}", version) for address, version in told["asks"]]
-            other = not_held(lane, told["holds"])
-            if other:
-                wanted.append((f"{at}/{urllib.parse.quote(other[0])}?v={other[1]}", None))
             unasked = 0
             for address, version in wanted:
                 if clock() >= until:
@@ -557,7 +568,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                 try:
                     kind, line = file_answered(fetcher, base, address, version, **how)
                 except Exception as fault:  # this request's own: the others are still judged
-                    kind, line = "unlearned", f"{address} asked for br: could not be judged ({said(fault)})"
+                    kind, line = "unlearned", f"{asked_as(address)[1]}: could not be judged ({said(fault)})"
                 if kind == "wrong":
                     doubted.append((address, version, line))
                 else:
@@ -570,7 +581,11 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
             # before is not this one. One pause for them all.
             sleep(confirm)
             for address, version, line in doubted:
-                what = f"{address} asked for br"
+                what = asked_as(address)[1]
+                if clock() >= until:  # an answer not asked for again is not believed
+                    unlearned.append(f"{what}: not asked for again: the check had used its {budget:.0f} s, after an "
+                                     f"answer that was not ({line[len(what) + 2:]})")
+                    continue
                 try:
                     again, line_again = file_answered(fetcher, base, address, version, **how)
                 except Exception as fault:
@@ -627,8 +642,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         title = line.under if isinstance(line, Said) else NOT_THE_ENGINE
         print(f"::error title={title}::{' '.join(line.split())}", file=sys.stderr)
     if wrong:
-        what = "what this run did not build" if any(isinstance(line, Said) for line in wrong) else "an engine this run did not build"
-        print(f"{args.url} is serving {what}, at {len(wrong)} of the requests above. "
+        if not any(isinstance(line, Said) for line in wrong):
+            what = "is serving an engine this run did not build"
+        elif all(isinstance(line, Said) and line.under == KEPT_WRONGLY for line in wrong):
+            what = "tells a browser to keep for a year a file that is not the one it asked for"
+        else:
+            what = "is serving what this run did not build"
+        print(f"{args.url} {what}, at {len(wrong)} of the requests above. "
               "The deploy has happened: what is live is what is wrong.", file=sys.stderr)
         return 1
     if not unlearned:

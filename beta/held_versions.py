@@ -105,9 +105,10 @@ def held(lane: Path) -> Dict[str, str]:
 def references(lane: Path, apart: Sequence[str] = ()) -> Iterator[Tuple[str, str, str, List[str]]]:
     """Each `?v=` a page or script of the lane writes, once a file: the file
     it is written in, the name as written, the version, and the addresses
-    inside the lane the name can mean. A reference is read from where its
-    file is, from the lane's root, and from `home/`: a script names its
-    files as the page that loads it does. `apart` are folders at the lane's
+    inside the lane the name can mean. A page's is read from where the page
+    is, as a browser reads it. A script's is read from where the script is,
+    from the lane's root, and from `home/`: a script names its files as the
+    page that loads it does. `apart` are folders at the lane's
     root that are no part of it: in the tree a publish uploads, the head
     lane is a folder of the stable one."""
     for path in sorted(lane.rglob("*")):
@@ -121,7 +122,7 @@ def references(lane: Path, apart: Sequence[str] = ()) -> Iterator[Tuple[str, str
                 continue
             seen.add((named, version))
             places = []
-            for base in (path.parent, lane, lane / "home"):
+            for base in ((path.parent,) if path.suffix == ".html" else (path.parent, lane, lane / "home")):
                 try:
                     places.append((base / named).resolve().relative_to(lane.resolve()).as_posix())
                 except ValueError:  # it points out of the lane

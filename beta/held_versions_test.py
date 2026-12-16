@@ -90,9 +90,8 @@ class WhatIsListedTests(Lane):
         # lane. A Worker that keeps another kind of file needs it listed.
         worker = (HERE / "_worker.js").read_text(encoding="utf-8")
         self.assertIn(
-            'const versionedBuildFile = url.searchParams.has("v") && (\n'
-            '    path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/")\n'
-            "  );\n", worker)
+            '  const buildFile = path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/");\n'
+            '  const versionedBuildFile = url.searchParams.has("v") && buildFile;\n', worker)
         self.assertIn("`${lane}/versions.json`", worker)
         self.assertEqual(held_versions.NAME, "versions.json")
         # And the fewest digits a version is asked by is the Worker's fewest.
@@ -434,9 +433,52 @@ class AskedForTests(Lane):
         self.put("assets/app.js", b"app")
         self.put("home/index.html", ('<script src="../assets/app.js?v=%s"></script><script src="../assets/app.js?v=%s"></script>'
                                      % (sha(b"app"), sha(b"app"))).encode())
+        # A page's, from where the page is; a script's, from where the
+        # script is, from the lane's root and from home/.
         self.assertEqual(list(held_versions.references(self.lane)),
-                         [("home/index.html", "../assets/app.js", sha(b"app"), ["assets/app.js", "assets/app.js"])])
+                         [("home/index.html", "../assets/app.js", sha(b"app"), ["assets/app.js"])])
         self.assertEqual(list(held_versions.references(self.lane, ["home"])), [])
+        self.put("charts/chart.js", ('const art = "assets/art.webp?v=%s";' % sha(b"art")).encode())
+        self.assertEqual(list(held_versions.references(self.lane, ["home"])),
+                         [("charts/chart.js", "assets/art.webp", sha(b"art"),
+                           ["charts/assets/art.webp", "assets/art.webp", "home/assets/art.webp"])])
+
+    def test_a_page_names_its_files_from_its_own_folder_alone(self):
+        # A browser reads a page's addresses from where the page is. A page
+        # of Charts/ that names the lane's own assets/ as the front page
+        # does asks for a file that is not there: said in the publish, and
+        # not asked of the site as if it were the lane's file.
+        self.put("assets/app.js", b"app")
+        self.put("charts/general/index.html", ('<script src="assets/app.js?v=%s"></script>' % sha(b"app")).encode())
+        self.assertEqual(self.asked(), [])
+        self.assertEqual(held_versions.strangers(self.lane, held_versions.held(self.lane)),
+                         ["charts/general/index.html asks for assets/app.js by %s, which is not the version of a file "
+                          "the lane holds" % sha(b"app")[:16]])
+        self.put("charts/general/index.html", ('<script src="../../assets/app.js?v=%s"></script>' % sha(b"app")).encode())
+        self.assertEqual(self.asked(), [("assets/app.js", sha(b"app"))])
+        self.assertEqual(held_versions.strangers(self.lane, held_versions.held(self.lane)), [])
+
+    def test_a_reference_after_one_written_twice_is_read(self):
+        self.put("assets/app.js", b"app")
+        self.put("assets/art.webp", b"art")
+        self.put("index.html", ('<script src="assets/app.js?v=%s"></script><script src="assets/app.js?v=%s"></script>'
+                                '<img src="assets/art.webp?v=%s">' % (sha(b"app"), sha(b"app"), sha(b"art"))).encode())
+        self.assertEqual(self.asked(), [("assets/app.js", sha(b"app")), ("assets/art.webp", sha(b"art"))])
+
+    def test_a_page_s_own_folder_comes_first(self):
+        # Where the same bytes are at two places a name can mean, the one a
+        # browser asks: the page's own folder, and once.
+        self.put("assets/a.png", b"same")
+        self.put("charts/x/assets/a.png", b"same")
+        self.put("charts/x/index.html", ('<img src="assets/a.png?v=%s">' % sha(b"same")).encode())
+        self.assertEqual(self.asked(), [("charts/x/assets/a.png", sha(b"same"))])
+
+    def test_with_nothing_apart_every_folder_is_the_lane_s(self):
+        self.put("test/assets/only.js", b"only")
+        self.put("test/index.html", ('<script src="assets/only.js?v=%s"></script>' % sha(b"only")).encode())
+        listed = held_versions.held(self.lane)
+        self.assertEqual(held_versions.asked_for(self.lane, listed), [("test/assets/only.js", sha(b"only"))])
+        self.assertEqual([written_in for written_in, *_ in held_versions.references(self.lane)], ["test/index.html"])
 
 
 class WhenItIsWrittenTests(unittest.TestCase):
