@@ -18,6 +18,8 @@ struct BuildingHousingRow {
     base: f64,
     coastal: f64,
     governor: f64,
+    district_family: Option<Name>,
+    is_city_center: bool,
     is_wall: bool,
     any_housing: bool,
     is_shrine_family: bool,
@@ -28,15 +30,30 @@ struct HousingRuleTables {
     rules: Weak<Rules>,
     buildings: Vec<BuildingHousingRow>,
     district_specialty: Vec<bool>,
+    district_family: Vec<Option<Name>>,
     wonder_housing: Vec<f64>,
     policy_housing: Vec<[f64; 5]>,
     policy_has_housing: Vec<bool>,
     palace_housing: f64,
+    encampment: Name,
 }
 
 impl HousingRuleTables {
     fn build(rules: &Arc<Rules>) -> Self {
         let names = HousingNames::get();
+        let city_center = crate::name!("city_center");
+        let encampment = crate::name!("encampment");
+        let mut max_d = 0usize;
+        for &d in rules.districts.keys() {
+            max_d = max_d.max(d.id() as usize + 1);
+        }
+        let mut district_specialty = vec![false; max_d];
+        let mut district_family = vec![None; max_d];
+        for (&d, spec) in &rules.districts {
+            district_specialty[d.id() as usize] = spec.specialty;
+            district_family[d.id() as usize] = Some(spec.replaces.unwrap_or(d));
+        }
+
         let mut max_b = 0usize;
         for &b in rules.buildings.keys() {
             max_b = max_b.max(b.id() as usize + 1);
@@ -61,24 +78,29 @@ impl HousingRuleTables {
             let any_housing = base != 0.0 || coastal != 0.0 || governor != 0.0;
             let is_shrine_family = b == names.shrine || spec.replaces == Some(names.shrine);
             let is_temple_family = b == names.temple || spec.replaces == Some(names.temple);
+            let (building_district_family, is_city_center) = match spec.district {
+                None => (None, true),
+                Some(d) if d == city_center => (None, true),
+                Some(d) => {
+                    let fam = district_family
+                        .get(d.id() as usize)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(d);
+                    (Some(fam), false)
+                }
+            };
             buildings[b.id() as usize] = BuildingHousingRow {
                 base,
                 coastal,
                 governor,
+                district_family: building_district_family,
+                is_city_center,
                 is_wall: spec.outer_defense > 0,
                 any_housing,
                 is_shrine_family,
                 is_temple_family,
             };
-        }
-
-        let mut max_d = 0usize;
-        for &d in rules.districts.keys() {
-            max_d = max_d.max(d.id() as usize + 1);
-        }
-        let mut district_specialty = vec![false; max_d];
-        for (&d, spec) in &rules.districts {
-            district_specialty[d.id() as usize] = spec.specialty;
         }
 
         let mut max_w = 0usize;
@@ -128,10 +150,12 @@ impl HousingRuleTables {
             rules: Arc::downgrade(rules),
             buildings,
             district_specialty,
+            district_family,
             wonder_housing,
             policy_housing,
             policy_has_housing,
             palace_housing,
+            encampment,
         }
     }
 
@@ -451,35 +475,89 @@ impl Game {
         let owner = city.owner;
         let player = &self.players[owner];
         let has_governor_roster = !player.governor_roster.is_empty();
+        let has_city_governor = has_governor_roster
+            && player
+                .governor_roster
+                .values()
+                .any(|state| state.city == Some(city.id));
         // The specialty requirements for Classical Republic and the Housing
         // cards use functioning districts. Count them, detect an active
         // Aqueduct, and accumulate district Housing in one pass.
         let mut has_aqueduct = false;
         let mut specialty_districts = 0;
         let has_pillaged = !city.pillaged_buildings.is_empty();
-        let governor_active = has_governor_roster && self.city_governor_active(owner, city.id);
+        let governor_active = has_city_governor && self.city_governor_active(owner, city.id);
         let government = self.gov_effects(owner);
+        let flat_cylinder_width = (self.map.sphere().is_none()
+            && self.map.topology == crate::world::Topology::Cylinder)
+            .then_some(self.map.width);
+        let flat_rectangle =
+            self.map.sphere().is_none() && self.map.topology == crate::world::Topology::Rectangle;
+        let dense_flat =
+            (flat_cylinder_width.is_some() || flat_rectangle) && self.map.tiles.is_complete_dense();
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let slot_slice = self.map.tiles.slot_slice();
+        let tiles = self.map.tiles.values().as_slice();
         with_housing_rule_tables(&self.rules, |htables| {
+            let mut active_fam_mask = 0u64;
+            let mut active_fams = [htables.encampment; 16];
+            let mut active_fams_len = 0usize;
+            let mut active_fams_overflow = false;
             if !city.districts.is_empty() {
-                for (district, position) in &city.districts {
-                    if self.district_is_active(city, district, *position) {
-                        let family = self.district_family(*district);
-                        if family == names.aqueduct {
-                            has_aqueduct = true;
+                for (&district, &position) in city.districts.iter() {
+                    let tile_pillaged = if dense_flat && position.1 >= 0 && position.1 < map_height
+                    {
+                        let mut col = position.0 + (position.1 >> 1);
+                        if flat_cylinder_width.is_some() {
+                            if col < 0 || col >= map_width {
+                                col = col.rem_euclid(map_width);
+                            }
+                            tiles[slot_slice[(position.1 * map_width + col) as usize] as usize]
+                                .pillaged
+                        } else if col >= 0 && col < map_width {
+                            tiles[slot_slice[(position.1 * map_width + col) as usize] as usize]
+                                .pillaged
+                        } else {
+                            self.map.tiles[&position].pillaged
                         }
-                        specialty_districts +=
-                            usize::from(htables.is_specialty_district(*district));
-                        s.districts +=
-                            self.district_housing_for_family(*district, family, *position);
-                        if has_governor_roster
-                            && (family == names.neighborhood || family == names.aqueduct)
-                        {
-                            s.districts += self.governor_effect(
-                                owner,
-                                city.id,
-                                names.neighborhood_aqueduct_housing,
-                            );
+                    } else {
+                        self.map.tiles[&position].pillaged
+                    };
+                    if tile_pillaged {
+                        continue;
+                    }
+                    let family = htables
+                        .district_family
+                        .get(district.id() as usize)
+                        .copied()
+                        .flatten()
+                        .unwrap_or_else(|| self.district_family(district));
+                    if city.encampment_pillaged && family == htables.encampment {
+                        continue;
+                    }
+                    active_fam_mask |= 1u64 << (family.id() & 63);
+                    if active_fams_len < active_fams.len() {
+                        if !active_fams[..active_fams_len].contains(&family) {
+                            active_fams[active_fams_len] = family;
+                            active_fams_len += 1;
                         }
+                    } else if !active_fams.contains(&family) {
+                        active_fams_overflow = true;
+                    }
+                    if family == names.aqueduct {
+                        has_aqueduct = true;
+                    }
+                    specialty_districts += usize::from(htables.is_specialty_district(district));
+                    s.districts += self.district_housing_for_family(district, family, position);
+                    if has_city_governor
+                        && (family == names.neighborhood || family == names.aqueduct)
+                    {
+                        s.districts += self.governor_effect(
+                            owner,
+                            city.id,
+                            names.neighborhood_aqueduct_housing,
+                        );
                     }
                 }
             }
@@ -491,20 +569,9 @@ impl Game {
             // owned improvement within ring 3 so unimproved cities skip the
             // player_tech_civic_bits lookup altogether.
             let mut improvement_civics: Option<(bool, bool, bool, bool, bool)> = None;
-            let flat_cylinder_width = (self.map.sphere().is_none()
-                && self.map.topology == crate::world::Topology::Cylinder)
-                .then_some(self.map.width);
-            let flat_rectangle = self.map.sphere().is_none()
-                && self.map.topology == crate::world::Topology::Rectangle;
-            let dense_flat = (flat_cylinder_width.is_some() || flat_rectangle)
-                && self.map.tiles.is_complete_dense();
-            let map_width = self.map.width;
-            let map_height = self.map.height;
-            let slot_slice = self.map.tiles.slot_slice();
             super::amenities::with_amenity_rule_tables(&self.rules, |tables| {
                 let imp_housing = &tables.improvement_housing;
                 let imp_civic = &tables.improvement_housing_civic;
-                let tiles = self.map.tiles.values().as_slice();
                 for &pos in &city.owned_tiles {
                     let index = if dense_flat && pos.1 >= 0 && pos.1 < map_height {
                         let mut col = pos.0 + (pos.1 >> 1);
@@ -641,9 +708,23 @@ impl Game {
                     if !need_housing && !need_wall && !need_shrine && !need_temple {
                         continue;
                     }
-                    if (has_pillaged && city.pillaged_buildings.contains(b))
-                        || !self.building_district_is_active(city, b)
-                    {
+                    if has_pillaged && city.pillaged_buildings.contains(b) {
+                        continue;
+                    }
+                    let district_active = if row.is_city_center {
+                        true
+                    } else if let Some(fam) = row.district_family {
+                        if (active_fam_mask & (1u64 << (fam.id() & 63))) == 0 {
+                            false
+                        } else if !active_fams_overflow {
+                            active_fams[..active_fams_len].contains(&fam)
+                        } else {
+                            self.building_district_is_active(city, b)
+                        }
+                    } else {
+                        self.building_district_is_active(city, b)
+                    };
+                    if !district_active {
                         continue;
                     }
                     if need_housing {

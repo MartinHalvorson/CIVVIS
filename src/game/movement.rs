@@ -64,6 +64,8 @@ pub(crate) struct MovementTables {
     any_support_adj_movement: bool,
     /// Only civs with non-zero `effects["unit_movement"]` or `effects["levied_unit_movement"]`.
     civ_movement_special: Box<[(Box<str>, f64, f64)]>,
+    /// `(unit_movement, levied_unit_movement)` indexed by `rules.civs` slot order.
+    civ_movement_by_idx: Box<[(f64, f64)]>,
     strictly_positive_moves_and_costs: bool,
     pub(super) min_non_road_step_cost: f64,
     pub(super) min_road_step_cost: f64,
@@ -295,6 +297,7 @@ impl MovementTables {
         }
 
         let mut civ_movement_special = Vec::new();
+        let mut civ_movement_by_idx = Vec::with_capacity(rules.civs.len());
         for (civ_name, civ) in &rules.civs {
             let um = if civ.effects.is_empty() {
                 0.0
@@ -314,6 +317,7 @@ impl MovementTables {
             if um != 0.0 || lm != 0.0 {
                 civ_movement_special.push((civ_name.as_str().into(), um, lm));
             }
+            civ_movement_by_idx.push((um, lm));
         }
         if strictly_positive_moves_and_costs {
             for spec in rules.techs.values().chain(rules.civics.values()) {
@@ -363,6 +367,7 @@ impl MovementTables {
             unit_support_adj_movement,
             any_support_adj_movement,
             civ_movement_special: civ_movement_special.into_boxed_slice(),
+            civ_movement_by_idx: civ_movement_by_idx.into_boxed_slice(),
             strictly_positive_moves_and_costs,
             min_non_road_step_cost,
             min_road_step_cost,
@@ -552,6 +557,24 @@ impl MovementTables {
             .get(tile.terrain.id() as usize)
             .copied()
             .unwrap_or(0);
+        if !class.sea {
+            if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE)) == MOV_T_PASSABLE
+                && tile.feature.is_none()
+            {
+                return true;
+            }
+            if (tf & (MOV_T_UNKNOWN | MOV_T_WATER)) == MOV_T_WATER
+                && (!class.embark && tile.wonder != Some(self.golden_gate_bridge))
+            {
+                return false;
+            }
+        } else if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE))
+            == (MOV_T_WATER | MOV_T_PASSABLE)
+            && tile.feature.is_none()
+            && (class.ocean || (tf & MOV_T_OCEAN) == 0)
+        {
+            return true;
+        }
         if tf & MOV_T_UNKNOWN != 0 {
             return tile.assumed_traversable || (class.sea && tile.assumed_navigable);
         }
@@ -1111,17 +1134,26 @@ impl Game {
         let is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
         let owner_player = &self.players[unit.owner];
         let civilization_movement = if !owner_player.is_minor && !owner_player.is_barbarian {
-            let civ_str = owner_player.civ.as_str();
-            if let Some(&(_, um, lm)) = tables
-                .civ_movement_special
-                .iter()
-                .find(|(name, _, _)| name.as_ref() == civ_str)
+            let (um, lm) = match self
+                .player_civ_and_pantheon_idx(unit.owner)
+                .and_then(|(civ_idx, _)| civ_idx)
             {
-                if self.uses_civ6_content(unit.owner) {
-                    um + if unit.levied_from.is_some() { lm } else { 0.0 }
-                } else {
-                    0.0
+                Some(idx) => tables
+                    .civ_movement_by_idx
+                    .get(idx)
+                    .copied()
+                    .unwrap_or((0.0, 0.0)),
+                None => {
+                    let civ_str = owner_player.civ.as_str();
+                    tables
+                        .civ_movement_special
+                        .iter()
+                        .find(|(name, _, _)| name.as_ref() == civ_str)
+                        .map_or((0.0, 0.0), |&(_, um, lm)| (um, lm))
                 }
+            };
+            if (um != 0.0 || lm != 0.0) && self.uses_civ6_content(unit.owner) {
+                um + if unit.levied_from.is_some() { lm } else { 0.0 }
             } else {
                 0.0
             }
@@ -2447,7 +2479,7 @@ impl Game {
         let unit = self.units.get(&uid);
         let traversal = self.unit_traversal(uid);
         let patrols = self.non_empty_air_patrols();
-        let war_mask = unit.and_then(|u| self.war_mask_for(u.owner));
+        let war_mask = unit.and_then(|u| self.war_mask_cached(u.owner));
         let has_enemy_patrols = patrols.as_ref().is_some_and(|patrols| {
             unit.is_some_and(|u| {
                 patrols.iter().any(|&(owner, _)| {
