@@ -598,64 +598,87 @@ impl BasicAi {
         if spec.domain.as_deref() != Some("sea") {
             return true;
         }
+        let is_melee = spec.is_melee_capable();
+        let has_ranged = spec.has_ranged_attack();
+        if spec.class != "military" || (!is_melee && !has_ranged) {
+            return false;
+        }
+        let (origin, bound) =
+            Self::single_unit_reach_bound(g, raider).unwrap_or((raider.pos, i32::MAX));
+        let in_bound = |position: Pos| -> bool {
+            bound == i32::MAX || g.wdist_capped(origin, position, bound) <= bound
+        };
+        let melee_attack =
+            is_melee.then(|| effective_strength(g.unit_strength(raider, false), raider.hp));
+        let ranged_city_attack = has_ranged
+            .then(|| effective_strength(g.unit_ranged_attack_strength(raider), raider.hp));
+        let wall_share = if spec.siege { 1.0 } else { 0.5 };
+
+        let mut threatened_positions: Vec<Pos> = Vec::new();
+        for city in g.cities.values().filter(|city| city.owner == pid) {
+            if !in_bound(city.pos) {
+                continue;
+            }
+            let city_strength = g.city_strength(city.id);
+            let mut projected = 0.0_f64;
+            if let Some(attack) = melee_attack {
+                projected = projected.max(expected_damage(attack, city_strength));
+            }
+            if let Some(attack) = ranged_city_attack {
+                projected = projected.max(expected_damage(attack, city_strength) * wall_share);
+            }
+            if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE
+                && !threatened_positions.contains(&city.pos)
+            {
+                threatened_positions.push(city.pos);
+            }
+        }
+
+        g.units.with_owner_ids(pid, |uids| {
+            for &uid in uids {
+                let Some(defender) = g.units.get(&uid) else {
+                    continue;
+                };
+                if !in_bound(defender.pos) || threatened_positions.contains(&defender.pos) {
+                    continue;
+                }
+                let defender_spec = &g.rules.units[defender.kind];
+                if defender_spec.class != "military" {
+                    // A melee ship whose domain-valid envelope reaches an embarked
+                    // civilian can take it outright; that is serious at any HP.
+                    if is_melee {
+                        threatened_positions.push(defender.pos);
+                    }
+                    continue;
+                }
+                let mut projected = 0.0_f64;
+                if has_ranged {
+                    if let Some((attack, defence)) =
+                        g.ranged_strike_strengths(raider.id, defender.id, defender.pos)
+                    {
+                        projected = projected.max(expected_damage(attack, defence));
+                    }
+                }
+                if let Some(attack) = melee_attack {
+                    let defence = effective_strength(g.unit_strength(defender, true), defender.hp);
+                    projected = projected.max(expected_damage(attack, defence));
+                }
+                if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE {
+                    threatened_positions.push(defender.pos);
+                }
+            }
+        });
+
+        if threatened_positions.is_empty() {
+            return false;
+        }
         let reach = g.attack_reach(raider.id);
         if reach.is_empty() {
             return false;
         }
-        let reaches = |position: Pos| reach.binary_search(&position).is_ok();
-
-        for city in g.cities.values().filter(|city| city.owner == pid) {
-            if !reaches(city.pos) {
-                continue;
-            }
-            let mut projected = 0.0_f64;
-            if spec.is_melee_capable() {
-                let attack = effective_strength(g.unit_strength(raider, false), raider.hp);
-                projected = projected.max(expected_damage(attack, g.city_strength(city.id)));
-            }
-            if spec.has_ranged_attack() {
-                let attack = effective_strength(g.unit_ranged_attack_strength(raider), raider.hp);
-                let wall_share = if spec.siege { 1.0 } else { 0.5 };
-                projected =
-                    projected.max(expected_damage(attack, g.city_strength(city.id)) * wall_share);
-            }
-            if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE {
-                return true;
-            }
-        }
-
-        for defender in g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && reaches(unit.pos))
-        {
-            let defender_spec = &g.rules.units[defender.kind];
-            if defender_spec.class != "military" {
-                // A melee ship whose domain-valid envelope reaches an embarked
-                // civilian can take it outright; that is serious at any HP.
-                if spec.is_melee_capable() {
-                    return true;
-                }
-                continue;
-            }
-            let mut projected = 0.0_f64;
-            if spec.has_ranged_attack() {
-                if let Some((attack, defence)) =
-                    g.ranged_strike_strengths(raider.id, defender.id, defender.pos)
-                {
-                    projected = projected.max(expected_damage(attack, defence));
-                }
-            }
-            if spec.is_melee_capable() {
-                let attack = effective_strength(g.unit_strength(raider, false), raider.hp);
-                let defence = effective_strength(g.unit_strength(defender, true), defender.hp);
-                projected = projected.max(expected_damage(attack, defence));
-            }
-            if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE {
-                return true;
-            }
-        }
-        false
+        threatened_positions
+            .iter()
+            .any(|position| reach.binary_search(position).is_ok())
     }
 
     pub(super) fn barbarian_raider_counts_as_threat(
@@ -676,18 +699,24 @@ impl BasicAi {
         let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
             return 0;
         };
-        if g.barb_pid.is_none() {
+        let Some(barb_pid) = g.barb_pid else {
             return 0;
-        }
-        let raiders = g
-            .units
-            .values()
-            .filter(|unit| Self::is_barbarian_raider(g, unit))
-            .filter(|unit| g.wdist(unit.pos, city.pos) <= HOME_THREAT_RADIUS)
-            .filter(|unit| {
-                !naval_threat_triage || Self::naval_raider_can_deal_serious_damage(g, pid, unit)
-            })
-            .count();
+        };
+        let mut raiders = 0usize;
+        g.units.with_owner_ids(barb_pid, |uids| {
+            for &uid in uids {
+                let Some(unit) = g.units.get(&uid) else {
+                    continue;
+                };
+                if Self::is_barbarian_raider(g, unit)
+                    && g.wdist_capped(unit.pos, city.pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+                    && (!naval_threat_triage
+                        || Self::naval_raider_can_deal_serious_damage(g, pid, unit))
+                {
+                    raiders += 1;
+                }
+            }
+        });
         let camps = g
             .barb_camps
             .keys()
