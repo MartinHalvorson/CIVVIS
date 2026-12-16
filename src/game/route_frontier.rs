@@ -58,6 +58,9 @@ impl CompactRouteFrontier {
         } else {
             None
         };
+        if self.overflow.is_empty() {
+            return bucket_key;
+        }
         let overflow_key = self.overflow.peek().map(|&Reverse(k)| k);
         match (bucket_key, overflow_key) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -95,7 +98,48 @@ impl CompactRouteFrontier {
                 let old = std::mem::replace(top, key);
                 self.push_backed(old);
             }
-            None if self.peek_backed().is_none_or(|best| key < best) => {
+            None if (self.bucket_mask == 0 && self.overflow.is_empty())
+                || self.peek_backed().is_none_or(|best| key < best) =>
+            {
+                self.first = Some(Reverse(key));
+            }
+            _ => {
+                self.push_backed(key);
+            }
+        }
+    }
+
+    /// Push a successor of a node just popped with `(popped_f, popped_g)` and
+    /// `traveled == popped_g + 1`. Because every entry still in the backed
+    /// heaps has `(f', !g') >= (popped_f, !popped_g)`, any successor with
+    /// `estimate == popped_f` strictly beats every backed entry without
+    /// peeking them.
+    #[inline]
+    pub(super) fn push_after_pop(
+        &mut self,
+        popped_f: i32,
+        estimate: i32,
+        traveled: i32,
+        index: usize,
+    ) {
+        debug_assert!(estimate >= 0 && traveled >= 0);
+        debug_assert!(u16::try_from(index).is_ok() && u16::try_from(traveled).is_ok());
+        if self.base_f < 0 {
+            self.base_f = estimate;
+        }
+        let key = ((estimate as u64) << 32) | (u64::from(!(traveled as u16)) << 16) | index as u64;
+        match self.first {
+            Some(Reverse(ref mut top)) if key < *top => {
+                let old = std::mem::replace(top, key);
+                self.push_backed(old);
+            }
+            None if estimate == popped_f => {
+                debug_assert!(self.peek_backed().is_none_or(|best| key < best));
+                self.first = Some(Reverse(key));
+            }
+            None if (self.bucket_mask == 0 && self.overflow.is_empty())
+                || self.peek_backed().is_none_or(|best| key < best) =>
+            {
                 self.first = Some(Reverse(key));
             }
             _ => {
