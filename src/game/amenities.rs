@@ -587,6 +587,7 @@ struct LuxuryAllocBoardKey {
 struct LuxuryAllocBoardSlot {
     key: LuxuryAllocBoardKey,
     rules_weak: Weak<crate::rules::Rules>,
+    secondary_tiles_state_id: u64,
     alloc: BTreeMap<u32, i64>,
     local_amenities: Vec<(u32, i64)>,
     no_national_parks: bool,
@@ -1214,22 +1215,113 @@ impl Game {
         struct EmpireLuxSlot {
             key: EmpireLuxKey,
             rules_weak: Weak<crate::rules::Rules>,
+            secondary_tiles_state_id: u64,
+            local_tiles_hash: u64,
             luxuries: Arc<BTreeSet<Name>>,
+            last_use: u32,
         }
         struct EmpireLuxSet {
-            ways: [Option<EmpireLuxSlot>; 2],
-            mru: u8,
+            ways: [Option<EmpireLuxSlot>; 4],
+            clock: u32,
         }
         impl EmpireLuxSet {
             const EMPTY: Self = Self {
-                ways: [None, None],
-                mru: 0,
+                ways: [const { None }; 4],
+                clock: 0,
             };
+            #[inline]
+            fn tick(&mut self) -> u32 {
+                if self.clock == u32::MAX {
+                    for (i, slot) in self.ways.iter_mut().enumerate() {
+                        if let Some(s) = slot.as_mut() {
+                            s.last_use = (i as u32) + 1;
+                        }
+                    }
+                    self.clock = 5;
+                }
+                self.clock += 1;
+                self.clock
+            }
         }
         thread_local! {
-            static EMPIRE_LUXURY_NAMES_TLS: RefCell<[EmpireLuxSet; 16]> =
-                const { RefCell::new([EmpireLuxSet::EMPTY; 16]) };
+            static EMPIRE_LUXURY_NAMES_TLS: RefCell<Box<[EmpireLuxSet]>> = RefCell::new(
+                (0..32)
+                    .map(|_| EmpireLuxSet::EMPTY)
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice(),
+            );
         }
+        let compute_lux_local_hash = || -> u64 {
+            const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+            let tiles = self.map.tiles.values().as_slice();
+            let dense_flat = self.map.sphere().is_none()
+                && self.map.tiles.is_complete_dense()
+                && matches!(
+                    self.map.topology,
+                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                );
+            let map_width = self.map.width;
+            let map_height = self.map.height;
+            let wraps = self.map.topology == crate::world::Topology::Cylinder;
+            let slot_slice = self.map.tiles.slot_slice();
+            let mut h = 0xcbf2_9ce4_8422_2325u64;
+            let mut hash_owner = |owner: usize| {
+                self.cities.with_ids_for_owner(owner, |cids| {
+                    for &cid in cids {
+                        let city = &self.cities[&cid];
+                        h = (h ^ u64::from(cid)).wrapping_mul(MUL);
+                        for &pos in &city.owned_tiles {
+                            let tile = if dense_flat && pos.1 >= 0 && pos.1 < map_height {
+                                let mut col = pos.0 + (pos.1 >> 1);
+                                if wraps {
+                                    if col < 0 {
+                                        col += map_width;
+                                        if col < 0 {
+                                            col = col.rem_euclid(map_width);
+                                        }
+                                    } else if col >= map_width {
+                                        col -= map_width;
+                                        if col >= map_width {
+                                            col = col.rem_euclid(map_width);
+                                        }
+                                    }
+                                    &tiles[slot_slice[(pos.1 * map_width + col) as usize] as usize]
+                                } else if col >= 0 && col < map_width {
+                                    &tiles[slot_slice[(pos.1 * map_width + col) as usize] as usize]
+                                } else {
+                                    &self.map.tiles[&pos]
+                                }
+                            } else {
+                                match self.map.tiles.index_of(pos) {
+                                    Some(index) => &tiles[index],
+                                    None => &self.map.tiles[&pos],
+                                }
+                            };
+                            let Some(resource) = tile.resource else {
+                                continue;
+                            };
+                            let w0 = u64::from(resource.id())
+                                | (u64::from(tile.improvement.map_or(u32::MAX, |i| i.id())) << 32);
+                            let w1 = u64::from(tile.district.map_or(u32::MAX, |d| d.id()))
+                                | (u64::from(tile.pillaged) << 32)
+                                | (u64::from(pos == city.pos) << 33);
+                            h = (h ^ w0).wrapping_mul(MUL);
+                            h = (h ^ w1).wrapping_mul(MUL);
+                        }
+                    }
+                });
+            };
+            hash_owner(pid);
+            for &minor in &clients {
+                hash_owner(minor);
+            }
+            if let Some(minor) = amani_minor {
+                if !clients.contains(&minor) {
+                    hash_owner(minor);
+                }
+            }
+            h ^ (h >> 29)
+        };
         let cache_key = if tiles_state_id != 0
             && self.rules.techs.len() <= 128
             && self.rules.civics.len() <= 128
@@ -1293,63 +1385,121 @@ impl Game {
         } else {
             None
         };
+        let mut computed_local_hash: Option<u64> = None;
         if let Some(key) = cache_key {
             let set_idx = (pid.wrapping_mul(0x9E37_79B9)
                 ^ (key.owned_sig as usize)
                 ^ (key.trade_deals_sig as usize))
-                & 15;
+                & 31;
             let hit = EMPIRE_LUXURY_NAMES_TLS.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for (w, slot) in set.ways.iter().enumerate() {
-                    if let Some(s) = slot {
-                        if s.key == key && s.rules_weak.strong_count() > 0 {
-                            set.mru = w as u8;
-                            return Some(Arc::clone(&s.luxuries));
+                let mut has_key_match = false;
+                let key_core_eq = |s: &EmpireLuxSlot| {
+                    s.key.rules_ptr == key.rules_ptr
+                        && s.key.tech_bits == key.tech_bits
+                        && s.key.civic_bits == key.civic_bits
+                        && s.key.owned_sig == key.owned_sig
+                        && s.key.trade_deals_sig == key.trade_deals_sig
+                        && s.key.flags == key.flags
+                        && s.rules_weak.strong_count() > 0
+                };
+                // Pass 1: exact primary or cross-board secondary `tiles_state_id` hit.
+                for w in 0..set.ways.len() {
+                    if let Some(s) = set.ways[w].as_ref() {
+                        if key_core_eq(s) {
+                            has_key_match = true;
+                            if s.key.tiles_state_id == key.tiles_state_id
+                                || s.secondary_tiles_state_id == key.tiles_state_id
+                            {
+                                let lux = Arc::clone(&s.luxuries);
+                                let stamp = set.tick();
+                                if let Some(slot) = set.ways[w].as_mut() {
+                                    slot.last_use = stamp;
+                                }
+                                return Some(lux);
+                            }
                         }
                     }
                 }
-                for (w, slot) in set.ways.iter_mut().enumerate() {
-                    if let Some(s) = slot.as_mut() {
-                        if s.key.rules_ptr == key.rules_ptr
-                            && s.key.tech_bits == key.tech_bits
-                            && s.key.civic_bits == key.civic_bits
-                            && s.key.owned_sig == key.owned_sig
-                            && s.key.trade_deals_sig == key.trade_deals_sig
-                            && s.key.flags == key.flags
-                            && s.rules_weak.strong_count() > 0
-                        {
-                            if let Some(writes) = self
-                                .map
-                                .tiles
-                                .single_writes_since_state(s.key.tiles_state_id)
-                            {
-                                if writes.len() <= 32 {
-                                    let tiles_slice = self.map.tiles.values().as_slice();
-                                    let untouched = writes.iter().all(|&(_, _, pos_opt)| {
-                                        let Some(pos) = pos_opt else {
-                                            return false;
-                                        };
-                                        let Some(idx) = self.map.tiles.index_of(pos) else {
-                                            return false;
-                                        };
-                                        let Some(cid) = tiles_slice[idx].owner_city else {
-                                            return true;
-                                        };
-                                        let Some(owner) = self.cities.owner_of(cid) else {
-                                            return true;
-                                        };
-                                        owner != pid
-                                            && !clients.contains(&owner)
-                                            && amani_minor != Some(owner)
-                                    });
-                                    if untouched {
-                                        s.key.tiles_state_id = key.tiles_state_id;
-                                        set.mru = w as u8;
-                                        return Some(Arc::clone(&s.luxuries));
-                                    }
-                                }
+                if !has_key_match {
+                    return None;
+                }
+                // Pass 2: newest matching way whose write log connects to `self.map.tiles`.
+                let mut best_cand: Option<(usize, u32, u64, bool)> = None;
+                for (w, slot_opt) in set.ways.iter().enumerate() {
+                    let Some(s) = slot_opt.as_ref() else {
+                        continue;
+                    };
+                    if !key_core_eq(s) {
+                        continue;
+                    }
+                    if best_cand.is_some_and(|(_, lu, _, _)| s.last_use <= lu) {
+                        continue;
+                    }
+                    if self
+                        .map
+                        .tiles
+                        .single_writes_since_state(s.key.tiles_state_id)
+                        .is_some_and(|ws| ws.len() <= 256)
+                    {
+                        best_cand = Some((w, s.last_use, s.key.tiles_state_id, false));
+                    } else if s.secondary_tiles_state_id != 0
+                        && self
+                            .map
+                            .tiles
+                            .single_writes_since_state(s.secondary_tiles_state_id)
+                            .is_some_and(|ws| ws.len() <= 256)
+                    {
+                        best_cand = Some((w, s.last_use, s.secondary_tiles_state_id, true));
+                    }
+                }
+                if let Some((w, _, prev_state_id, is_secondary)) = best_cand {
+                    if let Some(writes) = self.map.tiles.single_writes_since_state(prev_state_id) {
+                        let tiles_slice = self.map.tiles.values().as_slice();
+                        let untouched = writes.iter().all(|&(_, _, pos_opt)| {
+                            let Some(pos) = pos_opt else {
+                                return false;
+                            };
+                            let Some(idx) = self.map.tiles.index_of(pos) else {
+                                return false;
+                            };
+                            let Some(cid) = tiles_slice[idx].owner_city else {
+                                return true;
+                            };
+                            let Some(owner) = self.cities.owner_of(cid) else {
+                                return true;
+                            };
+                            owner != pid && !clients.contains(&owner) && amani_minor != Some(owner)
+                        });
+                        if untouched {
+                            let stamp = set.tick();
+                            let slot = set.ways[w].as_mut().expect("matched luxury names slot");
+                            if is_secondary {
+                                slot.secondary_tiles_state_id = key.tiles_state_id;
+                            } else {
+                                slot.key.tiles_state_id = key.tiles_state_id;
                             }
+                            slot.last_use = stamp;
+                            return Some(Arc::clone(&slot.luxuries));
+                        }
+                    }
+                }
+                // Pass 3: Cross-board resource-tile hash match (`Game` <-> `player_decision_view`).
+                let local_hash = compute_lux_local_hash();
+                computed_local_hash = Some(local_hash);
+                for w in 0..set.ways.len() {
+                    if let Some(s) = set.ways[w].as_ref() {
+                        if key_core_eq(s) && s.local_tiles_hash == local_hash {
+                            let lux = Arc::clone(&s.luxuries);
+                            let stamp = set.tick();
+                            if let Some(slot) = set.ways[w].as_mut() {
+                                if slot.key.tiles_state_id != key.tiles_state_id {
+                                    slot.secondary_tiles_state_id = key.tiles_state_id;
+                                }
+                                slot.last_use = stamp;
+                            }
+                            return Some(lux);
                         }
                     }
                 }
@@ -1386,20 +1536,42 @@ impl Game {
             tech_civic_bits,
         ));
         if let Some(key) = cache_key {
+            let local_tiles_hash = computed_local_hash.unwrap_or_else(compute_lux_local_hash);
             let set_idx = (pid.wrapping_mul(0x9E37_79B9)
                 ^ (key.owned_sig as usize)
                 ^ (key.trade_deals_sig as usize))
-                & 15;
+                & 31;
             EMPIRE_LUXURY_NAMES_TLS.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                let victim = usize::from(set.mru ^ 1);
+                let mut victim = 0usize;
+                let mut lru = u32::MAX;
+                for (w, slot) in set.ways.iter().enumerate() {
+                    match slot {
+                        None => {
+                            victim = w;
+                            break;
+                        }
+                        Some(s) if s.rules_weak.strong_count() == 0 => {
+                            victim = w;
+                            break;
+                        }
+                        Some(s) if s.last_use < lru => {
+                            lru = s.last_use;
+                            victim = w;
+                        }
+                        _ => {}
+                    }
+                }
+                let stamp = set.tick();
                 set.ways[victim] = Some(EmpireLuxSlot {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
+                    secondary_tiles_state_id: 0,
+                    local_tiles_hash,
                     luxuries: Arc::clone(&luxuries),
+                    last_use: stamp,
                 });
-                set.mru = victim as u8;
             });
         }
         luxuries
@@ -2593,9 +2765,22 @@ impl Game {
             let cached = LUXURY_ALLOC_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
+                let core_eq = |s: &LuxuryAllocBoardSlot| {
+                    s.key.rules_ptr == key.rules_ptr
+                        && s.key.pid == key.pid
+                        && s.key.player_sig == key.player_sig
+                        && s.key.other_sig == key.other_sig
+                        && s.key.war_deals_pol_sig == key.war_deals_pol_sig
+                        && s.key.owner_cities_sig == key.owner_cities_sig
+                        && s.key.garrison_sig == key.garrison_sig
+                        && s.rules_weak.strong_count() > 0
+                };
                 for w in 0..set.ways.len() {
                     if let Some(s) = set.ways[w].as_ref() {
-                        if s.key == key && s.rules_weak.strong_count() > 0 {
+                        if core_eq(s)
+                            && (s.key.tiles_state_id == key.tiles_state_id
+                                || s.secondary_tiles_state_id == key.tiles_state_id)
+                        {
                             let res = (
                                 s.alloc.clone(),
                                 s.local_amenities.clone(),
@@ -2609,93 +2794,105 @@ impl Game {
                         }
                     }
                 }
-                let mut relevant_owners_mask: Option<u64> = None;
-                for w in 0..set.ways.len() {
-                    let prev_state_id = match set.ways[w].as_ref() {
-                        Some(s)
-                            if s.key.rules_ptr == key.rules_ptr
-                                && s.key.pid == key.pid
-                                && s.key.player_sig == key.player_sig
-                                && s.key.other_sig == key.other_sig
-                                && s.key.war_deals_pol_sig == key.war_deals_pol_sig
-                                && s.key.owner_cities_sig == key.owner_cities_sig
-                                && s.key.garrison_sig == key.garrison_sig
-                                && s.rules_weak.strong_count() > 0 =>
-                        {
-                            s.key.tiles_state_id
-                        }
-                        _ => continue,
+                let mut best_cand: Option<(usize, u32, u64, bool)> = None;
+                for (w, slot_opt) in set.ways.iter().enumerate() {
+                    let Some(s) = slot_opt.as_ref() else {
+                        continue;
                     };
+                    if !core_eq(s) {
+                        continue;
+                    }
+                    if best_cand.is_some_and(|(_, lu, _, _)| s.last_use <= lu) {
+                        continue;
+                    }
+                    if self
+                        .map
+                        .tiles
+                        .single_writes_since_state(s.key.tiles_state_id)
+                        .is_some_and(|ws| ws.len() <= 256)
+                    {
+                        best_cand = Some((w, s.last_use, s.key.tiles_state_id, false));
+                    } else if s.secondary_tiles_state_id != 0
+                        && self
+                            .map
+                            .tiles
+                            .single_writes_since_state(s.secondary_tiles_state_id)
+                            .is_some_and(|ws| ws.len() <= 256)
+                    {
+                        best_cand = Some((w, s.last_use, s.secondary_tiles_state_id, true));
+                    }
+                }
+                if let Some((w, _, prev_state_id, is_secondary)) = best_cand {
                     if let Some(writes) = self.map.tiles.single_writes_since_state(prev_state_id) {
-                        if writes.len() <= 256 {
-                            let tiles_slice = self.map.tiles.values().as_slice();
-                            let has_roster = !self.players[pid].governor_roster.is_empty();
-                            let max_dist = if self.cities.player_has_any_wonder(pid) {
-                                9
-                            } else {
-                                6
-                            };
-                            let owners_mask = if self.players.len() <= 64 {
-                                Some(*relevant_owners_mask.get_or_insert_with(|| {
-                                    let mut m = 1u64 << pid;
-                                    for op in &self.players {
-                                        if op.is_minor
-                                            && !op.is_barbarian
-                                            && (self.suzerain_of(op.id) == Some(pid)
-                                                || (has_roster && op.alive))
-                                        {
-                                            m |= 1u64 << op.id;
-                                        }
-                                    }
-                                    m
-                                }))
-                            } else {
-                                None
-                            };
-                            let untouched = writes.iter().all(|&(_, _, pos_opt)| {
-                                let Some(pos) = pos_opt else {
-                                    return false;
-                                };
-                                let Some(idx) = self.map.tiles.index_of(pos) else {
-                                    return false;
-                                };
-                                if let Some(owner) = tiles_slice[idx]
-                                    .owner_city
-                                    .and_then(|cid| self.cities.owner_of(cid))
+                        let tiles_slice = self.map.tiles.values().as_slice();
+                        let has_roster = !self.players[pid].governor_roster.is_empty();
+                        let max_dist = if self.cities.player_has_any_wonder(pid) {
+                            9
+                        } else {
+                            6
+                        };
+                        let owners_mask = if self.players.len() <= 64 {
+                            let mut m = 1u64 << pid;
+                            for op in &self.players {
+                                if op.is_minor
+                                    && !op.is_barbarian
+                                    && (self.suzerain_of(op.id) == Some(pid)
+                                        || (has_roster && op.alive))
                                 {
-                                    if let Some(mask) = owners_mask {
-                                        if (mask & (1u64 << owner)) != 0 {
-                                            return false;
-                                        }
-                                    } else {
-                                        if owner == pid {
-                                            return false;
-                                        }
-                                        let op = &self.players[owner];
-                                        if op.is_minor
-                                            && !op.is_barbarian
-                                            && (self.suzerain_of(owner) == Some(pid)
-                                                || (has_roster && op.alive))
-                                        {
-                                            return false;
-                                        }
+                                    m |= 1u64 << op.id;
+                                }
+                            }
+                            Some(m)
+                        } else {
+                            None
+                        };
+                        let untouched = writes.iter().all(|&(_, _, pos_opt)| {
+                            let Some(pos) = pos_opt else {
+                                return false;
+                            };
+                            let Some(idx) = self.map.tiles.index_of(pos) else {
+                                return false;
+                            };
+                            if let Some(owner) = tiles_slice[idx]
+                                .owner_city
+                                .and_then(|cid| self.cities.owner_of(cid))
+                            {
+                                if let Some(mask) = owners_mask {
+                                    if (mask & (1u64 << owner)) != 0 {
+                                        return false;
+                                    }
+                                } else {
+                                    if owner == pid {
+                                        return false;
+                                    }
+                                    let op = &self.players[owner];
+                                    if op.is_minor
+                                        && !op.is_barbarian
+                                        && (self.suzerain_of(owner) == Some(pid)
+                                            || (has_roster && op.alive))
+                                    {
+                                        return false;
                                     }
                                 }
-                                cities
-                                    .iter()
-                                    .all(|c| self.wdist_capped(c.pos, pos, max_dist) > max_dist)
-                            });
-                            if untouched {
-                                let stamp = set.tick();
-                                let slot = set.ways[w].as_mut().expect("matched luxury slot");
-                                slot.key.tiles_state_id = key.tiles_state_id;
-                                slot.last_use = stamp;
-                                return Some((
-                                    slot.alloc.clone(),
-                                    slot.local_amenities.clone(),
-                                    slot.no_national_parks,
-                                ));
                             }
+                            cities
+                                .iter()
+                                .all(|c| self.wdist_capped(c.pos, pos, max_dist) > max_dist)
+                        });
+                        if untouched {
+                            let stamp = set.tick();
+                            let slot = set.ways[w].as_mut().expect("matched luxury slot");
+                            if is_secondary {
+                                slot.secondary_tiles_state_id = key.tiles_state_id;
+                            } else {
+                                slot.key.tiles_state_id = key.tiles_state_id;
+                            }
+                            slot.last_use = stamp;
+                            return Some((
+                                slot.alloc.clone(),
+                                slot.local_amenities.clone(),
+                                slot.no_national_parks,
+                            ));
                         }
                     }
                 }
@@ -2773,6 +2970,7 @@ impl Game {
                 set.ways[victim] = Some(LuxuryAllocBoardSlot {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
+                    secondary_tiles_state_id: 0,
                     alloc: alloc.clone(),
                     local_amenities,
                     no_national_parks,
