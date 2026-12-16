@@ -2854,3 +2854,40 @@ fn saved_envoys_work_the_takeover_encoding_ranks_nearest_first() {
     }
     assert!(!off.saved_envoy_work_chosen(near, false));
 }
+
+#[test]
+fn peace_reparations_extracts_gold_from_strength_and_falls_back_on_odd_turns() {
+    let mut g = Game::new_full(2, 24, 16, 7_849, 200, 0, false);
+    for pid in 0..2 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+    }
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    g.spawn_test_unit("swordsman", 0, home);
+    g.spawn_test_unit("swordsman", 0, g.nbrs(home)[0]);
+    g.spawn_test_unit("warrior", 1, g.cities[&g.player_city_ids(1)[0]].pos);
+    g.players[1].gold = 300.0;
+    g.turn = 40;
+    let mut ai = AdvancedAi::new();
+    assert_eq!(
+        ai.peace_reparations_ask(&g, 0, 1, false, false),
+        180.0,
+        "dominant seat asks 60% of rival treasury (up to 240 Gold) on even turns"
+    );
+    // Odd turn falls back to white peace so wars never stall.
+    g.turn = 41;
+    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, false), 0.0);
+    // Routed, unchosen-war exit, or home-front truce never asks reparations.
+    g.turn = 40;
+    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, true, false), 0.0);
+    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, true), 0.0);
+    ai.peace_routed.insert(1);
+    assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, false), 0.0);
+}
