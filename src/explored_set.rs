@@ -22,7 +22,15 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::hash::BuildHasherDefault;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+
+static NEXT_EXPLORED_STATE_ID: AtomicU64 = AtomicU64::new(1);
+
+#[inline]
+fn next_explored_state_id() -> u64 {
+    NEXT_EXPLORED_STATE_ID.fetch_add(1, Ordering::Relaxed)
+}
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -39,6 +47,7 @@ pub struct ExploredSet {
 
 #[derive(Clone, Default)]
 struct Sets {
+    state_id: u64,
     ordered: BTreeSet<Pos>,
     /// Dense 2D bitset indexed by offset column `col = q + (r >> 1)` and row `r`
     /// for `0 <= col < 128 && 0 <= r < 256` (2 `u64`s per row, ~736 bytes on a
@@ -47,6 +56,63 @@ struct Sets {
     bits: Vec<u64>,
     /// Fallback hashed index only for out-of-range coordinates.
     overflow: HashSet<Pos, BuildHasherDefault<FastHasher>>,
+}
+
+/// Non-pinning value snapshot of an [`ExploredSet`]: keeps only a monotonic
+/// `state_id` and the compact ~736-byte inline 2D bitset (plus any out-of-range
+/// overflow coordinates), never holding a strong or weak `Arc` reference to
+/// `Sets` so live reveals mutate strictly in place with zero reallocation or
+/// `BTreeSet<Pos>` deep clones.
+#[derive(Clone, Default)]
+pub(crate) struct ExploredSnapshot {
+    state_id: u64,
+    len: usize,
+    bits: Vec<u64>,
+    overflow: Vec<Pos>,
+}
+
+#[inline]
+fn trimmed_bits(bits: &[u64]) -> &[u64] {
+    let mut end = bits.len();
+    while end > 0 && bits[end - 1] == 0 {
+        end -= 1;
+    }
+    &bits[..end]
+}
+
+impl ExploredSnapshot {
+    #[inline]
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
+
+    #[inline]
+    pub(crate) fn contains(&self, pos: &Pos) -> bool {
+        if let Some((word, mask)) = Sets::bit_slot(*pos) {
+            self.bits.get(word).is_some_and(|&w| (w & mask) != 0)
+        } else {
+            !self.overflow.is_empty() && self.overflow.binary_search(pos).is_ok()
+        }
+    }
+
+    #[inline]
+    pub(crate) fn matches(&self, other: &ExploredSet) -> bool {
+        if self.state_id != 0 && self.state_id == other.sets.state_id {
+            return true;
+        }
+        if self.len != other.sets.ordered.len() || self.overflow.len() != other.sets.overflow.len()
+        {
+            return false;
+        }
+        if trimmed_bits(&self.bits) != trimmed_bits(&other.sets.bits) {
+            return false;
+        }
+        self.overflow.is_empty()
+            || self
+                .overflow
+                .iter()
+                .all(|pos| other.sets.overflow.contains(pos))
+    }
 }
 
 impl Sets {
@@ -126,6 +192,7 @@ impl ExploredSet {
             return false;
         }
         let sets = Arc::make_mut(&mut self.sets);
+        sets.state_id = next_explored_state_id();
         sets.ordered.insert(pos);
         sets.insert_index(pos);
         true
@@ -136,6 +203,7 @@ impl ExploredSet {
             return false;
         }
         let sets = Arc::make_mut(&mut self.sets);
+        sets.state_id = next_explored_state_id();
         sets.ordered.remove(pos);
         sets.remove_index(pos);
         true
@@ -143,12 +211,18 @@ impl ExploredSet {
 
     pub fn clear(&mut self) {
         if !self.sets.ordered.is_empty() {
-            self.sets = Arc::default();
+            self.sets = Arc::new(Sets {
+                state_id: next_explored_state_id(),
+                ordered: BTreeSet::new(),
+                bits: Vec::new(),
+                overflow: HashSet::default(),
+            });
         }
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&Pos) -> bool) {
         let sets = Arc::make_mut(&mut self.sets);
+        sets.state_id = next_explored_state_id();
         let bits = &mut sets.bits;
         let overflow = &mut sets.overflow;
         sets.ordered.retain(|pos| {
@@ -166,27 +240,37 @@ impl ExploredSet {
         });
     }
 
+    /// Capture a compact non-pinning snapshot for cross-turn caches.
+    pub(crate) fn snapshot(&self) -> ExploredSnapshot {
+        let mut overflow = Vec::new();
+        if !self.sets.overflow.is_empty() {
+            overflow.extend(self.sets.overflow.iter().copied());
+            overflow.sort_unstable();
+        }
+        ExploredSnapshot {
+            state_id: self.sets.state_id,
+            len: self.sets.ordered.len(),
+            bits: self.sets.bits.clone(),
+            overflow,
+        }
+    }
+
     /// The ordered set, for callers that need a `BTreeSet` by value.
     pub fn to_btree(&self) -> BTreeSet<Pos> {
         self.sets.ordered.clone()
     }
 
-    /// If `old` is a subset of `self`, both live entirely within the inline 2D
-    /// bitset (`overflow.is_empty()`), and `self.len() - old.len() <= limit`,
-    /// appends every position in `self \ old` to `out` and returns `true`.
-    /// Returns `false` otherwise (clearing nothing already in `out` before
-    /// returning, though callers pass an empty scratch `Vec`).
-    pub(crate) fn diff_from_subset(&self, old: &Self, limit: usize, out: &mut Vec<Pos>) -> bool {
-        if !self.sets.overflow.is_empty() || !old.sets.overflow.is_empty() {
-            return false;
-        }
-        let new_len = self.sets.ordered.len();
-        let old_len = old.sets.ordered.len();
+    fn diff_bits_from_subset(
+        new_bits: &[u64],
+        new_len: usize,
+        old_bits: &[u64],
+        old_len: usize,
+        limit: usize,
+        out: &mut Vec<Pos>,
+    ) -> bool {
         if new_len < old_len || new_len - old_len > limit {
             return false;
         }
-        let new_bits = &self.sets.bits;
-        let old_bits = &old.sets.bits;
         let n = new_bits.len().max(old_bits.len());
         let start_len = out.len();
         for w in 0..n {
@@ -216,6 +300,45 @@ impl ExploredSet {
         }
         true
     }
+
+    /// If `old` is a subset of `self`, both live entirely within the inline 2D
+    /// bitset (`overflow.is_empty()`), and `self.len() - old.len() <= limit`,
+    /// appends every position in `self \ old` to `out` and returns `true`.
+    /// Returns `false` otherwise (clearing nothing already in `out` before
+    /// returning, though callers pass an empty scratch `Vec`).
+    #[cfg(test)]
+    pub(crate) fn diff_from_subset(&self, old: &Self, limit: usize, out: &mut Vec<Pos>) -> bool {
+        if !self.sets.overflow.is_empty() || !old.sets.overflow.is_empty() {
+            return false;
+        }
+        Self::diff_bits_from_subset(
+            &self.sets.bits,
+            self.sets.ordered.len(),
+            &old.sets.bits,
+            old.sets.ordered.len(),
+            limit,
+            out,
+        )
+    }
+
+    pub(crate) fn diff_from_snapshot(
+        &self,
+        old: &ExploredSnapshot,
+        limit: usize,
+        out: &mut Vec<Pos>,
+    ) -> bool {
+        if !self.sets.overflow.is_empty() || !old.overflow.is_empty() {
+            return false;
+        }
+        Self::diff_bits_from_subset(
+            &self.sets.bits,
+            self.sets.ordered.len(),
+            &old.bits,
+            old.len,
+            limit,
+            out,
+        )
+    }
 }
 
 impl std::ops::Deref for ExploredSet {
@@ -229,6 +352,7 @@ impl std::ops::Deref for ExploredSet {
 impl From<BTreeSet<Pos>> for ExploredSet {
     fn from(ordered: BTreeSet<Pos>) -> Self {
         let mut sets = Sets {
+            state_id: next_explored_state_id(),
             ordered,
             bits: Vec::new(),
             overflow: HashSet::default(),
@@ -310,6 +434,7 @@ impl<'de> Deserialize<'de> for ExploredSet {
 mod tests {
     use super::ExploredSet;
     use std::collections::BTreeSet;
+    use std::sync::Arc;
 
     #[test]
     fn every_write_keeps_the_index_in_step_with_the_set() {
@@ -435,5 +560,40 @@ mod tests {
         let mut ns_out = Vec::new();
         assert!(!not_superset.diff_from_subset(&old, 8, &mut ns_out));
         assert!(ns_out.is_empty());
+    }
+
+    #[test]
+    fn snapshot_tracks_mutations_without_pinning_arc() {
+        let mut set = ExploredSet::new();
+        for pos in [(0, 0), (-1, 2), (51, 45), (-200, 300)] {
+            set.insert(pos);
+        }
+        let snap = set.snapshot();
+        assert_eq!(Arc::strong_count(&set.sets), 1);
+        assert_eq!(Arc::weak_count(&set.sets), 0);
+        assert!(snap.matches(&set));
+        assert!(snap.contains(&(-200, 300)));
+        assert!(!snap.contains(&(5, 5)));
+
+        // Mutating in place must not reallocate `Sets` (strong_count stays 1)
+        // yet must invalidate the snapshot via `state_id`.
+        let ptr_before = Arc::as_ptr(&set.sets);
+        assert!(set.insert((5, 5)));
+        assert_eq!(Arc::as_ptr(&set.sets), ptr_before);
+        assert!(!snap.matches(&set));
+
+        // Reverting back to the exact same contents matches again via fallback.
+        assert!(set.remove(&(5, 5)));
+        assert!(snap.matches(&set));
+
+        // Diff against snapshot on an inline-only set matches added positions.
+        let mut inline_set = ExploredSet::new();
+        inline_set.insert((1, 2));
+        inline_set.insert((-3, 10));
+        let inline_snap = inline_set.snapshot();
+        inline_set.insert((4, 10));
+        let mut diff = Vec::new();
+        assert!(inline_set.diff_from_snapshot(&inline_snap, 4, &mut diff));
+        assert_eq!(diff, vec![(4, 10)]);
     }
 }
