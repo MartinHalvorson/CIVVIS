@@ -88,6 +88,9 @@ pub(crate) struct AmenityRuleTables {
     building_base_amenity: Vec<f64>,
     building_powered_amenity: Vec<f64>,
     building_has_powered_regional: Vec<bool>,
+    /// True when building `Name::id()` can affect local/regional amenities or
+    /// luxury allocations (excluding plain buildings like Monuments/Libraries/Markets).
+    building_affects_luxury_alloc: Vec<bool>,
 }
 
 impl AmenityRuleTables {
@@ -378,6 +381,8 @@ impl AmenityRuleTables {
         let mut building_base_amenity = vec![0.0f64; max_bldg + 1];
         let mut building_powered_amenity = vec![0.0f64; max_bldg + 1];
         let mut building_has_powered_regional = vec![false; max_bldg + 1];
+        let mut building_affects_luxury_alloc = vec![false; max_bldg + 1];
+        let gov_plaza = crate::name!("government_plaza");
         for (&name, spec) in &rules.buildings {
             let idx = name.id() as usize;
             building_regional_range[idx] = spec.regional_range;
@@ -409,6 +414,20 @@ impl AmenityRuleTables {
                 building_powered_amenity[idx] = pow_a;
                 building_has_powered_regional[idx] = pow_y != base_y || pow_a != base_a;
             }
+            building_affects_luxury_alloc[idx] = building_flags[idx] != 0
+                || spec.regional_range > 0
+                || !spec.regional_group.is_empty()
+                || spec.power != 0.0
+                || spec.amenity != 0.0
+                || spec.worship_belief.is_some()
+                || spec.district == Some(gov_plaza)
+                || spec.effects.iter_named().any(|(k, _)| {
+                    let ks = k.as_str();
+                    ks.contains("amenit")
+                        || ks.contains("regional")
+                        || ks.contains("power")
+                        || ks.contains("luxury")
+                });
         }
         Self {
             feature_flags,
@@ -444,6 +463,7 @@ impl AmenityRuleTables {
             building_base_amenity,
             building_powered_amenity,
             building_has_powered_regional,
+            building_affects_luxury_alloc,
         }
     }
 }
@@ -558,8 +578,6 @@ struct LuxuryAllocBoardKey {
     pid: usize,
     tiles_state_id: u64,
     player_sig: u64,
-    cities_loc_stamp: u64,
-    cities_len: usize,
     other_sig: u64,
     war_deals_pol_sig: u64,
     owner_cities_sig: u64,
@@ -1080,31 +1098,35 @@ impl Game {
         let names = AmenityNames::get();
         let mut yields = Yields::default();
         let mut amenities = 0.0;
-        for source in self.cities.values() {
-            if source.owner != city.owner || source.wonders.is_empty() {
-                continue;
-            }
-            for (wonder, position) in &source.wonders {
-                let spec = &self.rules.wonders[wonder];
-                if spec.regional_range > 0 && self.wdist(*position, city.pos) <= spec.regional_range
-                {
-                    yields.add(spec.yields);
-                    amenities += spec.amenity;
+        self.cities.with_ids_for_owner(city.owner, |cids| {
+            for &scid in cids {
+                let source = &self.cities[&scid];
+                if source.wonders.is_empty() {
+                    continue;
                 }
-                if !spec.effects.is_empty() {
-                    let faith = spec.effects.get_name(names.regional_faith).unwrap_or(0.0);
-                    if faith != 0.0 {
-                        let range = spec
-                            .effects
-                            .get_name(names.regional_faith_range)
-                            .unwrap_or(0.0) as i32;
-                        if self.wdist(*position, city.pos) <= range {
-                            yields.faith += faith;
+                for (wonder, position) in &source.wonders {
+                    let spec = &self.rules.wonders[wonder];
+                    if spec.regional_range > 0
+                        && self.wdist(*position, city.pos) <= spec.regional_range
+                    {
+                        yields.add(spec.yields);
+                        amenities += spec.amenity;
+                    }
+                    if !spec.effects.is_empty() {
+                        let faith = spec.effects.get_name(names.regional_faith).unwrap_or(0.0);
+                        if faith != 0.0 {
+                            let range = spec
+                                .effects
+                                .get_name(names.regional_faith_range)
+                                .unwrap_or(0.0) as i32;
+                            if self.wdist(*position, city.pos) <= range {
+                                yields.faith += faith;
+                            }
                         }
                     }
                 }
             }
-        }
+        });
         (yields, amenities)
     }
 
@@ -2388,7 +2410,6 @@ impl Game {
             oc = (oc
                 ^ ((u64::from(c.id) << 32)
                     | (u64::from(c.pop as u32) << 16)
-                    | (c.owned_tiles.len() as u64)
                     | (u64::from(c.is_capital) << 62)))
                 .wrapping_mul(MUL);
             oc = (oc
@@ -2407,14 +2428,32 @@ impl Game {
                 oc = (oc ^ (u64::from(d.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
                     .wrapping_mul(MUL);
             }
-            oc = (oc ^ (c.buildings.len() as u64)).wrapping_mul(MUL);
+            let mut bldg_count = 0u64;
             for &b in &c.buildings {
-                oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+                if tables
+                    .building_affects_luxury_alloc
+                    .get(b.id() as usize)
+                    .copied()
+                    .unwrap_or(true)
+                {
+                    bldg_count += 1;
+                    oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+                }
             }
-            oc = (oc ^ (c.pillaged_buildings.len() as u64)).wrapping_mul(MUL);
+            oc = (oc ^ bldg_count).wrapping_mul(MUL);
+            let mut pillaged_count = 0u64;
             for &b in &c.pillaged_buildings {
-                oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+                if tables
+                    .building_affects_luxury_alloc
+                    .get(b.id() as usize)
+                    .copied()
+                    .unwrap_or(true)
+                {
+                    pillaged_count += 1;
+                    oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+                }
             }
+            oc = (oc ^ pillaged_count).wrapping_mul(MUL);
             oc = (oc ^ (c.wonders.len() as u64)).wrapping_mul(MUL);
             for (&w, p) in &c.wonders {
                 oc = (oc ^ (u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
@@ -2498,8 +2537,6 @@ impl Game {
             pid,
             tiles_state_id: self.map.tiles.state_id(),
             player_sig,
-            cities_loc_stamp: self.cities.location_stamp(),
-            cities_len: self.cities.len(),
             other_sig,
             war_deals_pol_sig: wdp,
             owner_cities_sig: oc,
@@ -2517,14 +2554,6 @@ impl Game {
         if cities.is_empty() {
             return BTreeMap::new();
         }
-        // ★ One memo scope over the whole split. Ranking the cities by need
-        // derives every city's local Amenities, and each of those walks the
-        // empire's regional slots and asks whether their source cities are
-        // powered: facts of the empire, not of the city. With no scope open
-        // (a caller asking for one city's share, outside any decision) each
-        // city derived them again. Nothing is written while `&self` is held,
-        // so an answer kept for one city is the one the next would derive.
-        let _memo = self.query_memo();
         let has_luxury_congress = self
             .active_congress_effects
             .iter()
@@ -2536,6 +2565,14 @@ impl Game {
             let count = self.with_empire_luxury_names(pid, |set| set.len() as i64);
             return cities.iter().map(|city| (city.id, count)).collect();
         }
+        // ★ One memo scope over the whole split. Ranking the cities by need
+        // derives every city's local Amenities, and each of those walks the
+        // empire's regional slots and asks whether their source cities are
+        // powered: facts of the empire, not of the city. With no scope open
+        // (a caller asking for one city's share, outside any decision) each
+        // city derived them again. Nothing is written while `&self` is held,
+        // so an answer kept for one city is the one the next would derive.
+        let _memo = self.city_yields_query_memo();
         let can_board_cache = !self.query_memo.policy_reads_on.get()
             && self.players[pid].attached_modifiers.is_empty()
             && self.observed_city_palaces.is_empty()
@@ -2579,8 +2616,6 @@ impl Game {
                             if s.key.rules_ptr == key.rules_ptr
                                 && s.key.pid == key.pid
                                 && s.key.player_sig == key.player_sig
-                                && s.key.cities_loc_stamp == key.cities_loc_stamp
-                                && s.key.cities_len == key.cities_len
                                 && s.key.other_sig == key.other_sig
                                 && s.key.war_deals_pol_sig == key.war_deals_pol_sig
                                 && s.key.owner_cities_sig == key.owner_cities_sig
@@ -3136,18 +3171,22 @@ impl Game {
         }
         if self.cities.player_has_any_wonder(pid) {
             let mut wonder_amenities = 0.0;
-            for source in self.cities.values() {
-                if source.owner != pid || source.wonders.is_empty() {
-                    continue;
-                }
-                for (wonder, position) in &source.wonders {
-                    let spec = &self.rules.wonders[wonder];
-                    if spec.regional_range > 0 && self.wdist(*position, site) <= spec.regional_range
-                    {
-                        wonder_amenities += spec.amenity;
+            self.cities.with_ids_for_owner(pid, |cids| {
+                for &scid in cids {
+                    let source = &self.cities[&scid];
+                    if source.wonders.is_empty() {
+                        continue;
+                    }
+                    for (wonder, position) in &source.wonders {
+                        let spec = &self.rules.wonders[wonder];
+                        if spec.regional_range > 0
+                            && self.wdist(*position, site) <= spec.regional_range
+                        {
+                            wonder_amenities += spec.amenity;
+                        }
                     }
                 }
-            }
+            });
             supply += wonder_amenities;
         }
         supply += feature_supply;
@@ -3341,17 +3380,20 @@ impl Game {
         pid: usize,
     ) -> crate::fast_map::FastMap<Name, i32> {
         let mut counts = crate::fast_map::FastMap::default();
-        for city in self.cities.values().filter(|city| city.owner == pid) {
-            for position in &city.owned_tiles {
-                let tile = &self.map.tiles[position];
-                let Some(resource) = tile.resource else {
-                    continue;
-                };
-                if self.tile_connects_resource(tile, resource, *position == city.pos) {
-                    *counts.entry(resource).or_insert(0) += 1;
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let city = &self.cities[&cid];
+                for position in &city.owned_tiles {
+                    let tile = &self.map.tiles[position];
+                    let Some(resource) = tile.resource else {
+                        continue;
+                    };
+                    if self.tile_connects_resource(tile, resource, *position == city.pos) {
+                        *counts.entry(resource).or_insert(0) += 1;
+                    }
                 }
             }
-        }
+        });
         counts
     }
 
