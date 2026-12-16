@@ -1502,7 +1502,13 @@ impl AdvancedAi {
         }
         // Inspect the final deck. Taking a military slot earlier can force
         // an ordinary priority to displace a loyalty or income card later.
-        let bastions = Self::bastions_window(g, pid);
+        // The wartime wall response can also reinforce the city for free
+        // while construction catches up. Keep it on that same switch.
+        let bastions = if self.walls_for_the_war_front {
+            Self::bastions_window(g, pid)
+        } else {
+            None
+        };
         if let Some(front) = &bastions {
             passes.retain(|(_, card)| *card != "bastions");
             passes.push((passes.len(), "bastions"));

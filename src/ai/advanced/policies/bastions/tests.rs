@@ -49,7 +49,18 @@ fn siege() -> (Game, AdvancedAi, u32, u32) {
         crate::name!("urban_planning"),
         crate::name!("god_king"),
     ]);
-    (g, AdvancedAi::targeting(VictoryTarget::Science), cid, enemy)
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.walls_for_the_war_front = true;
+    (g, ai, cid, enemy)
+}
+
+#[test]
+fn no_emergency_slot_without_the_war_front_response() {
+    let (mut g, mut ai, _, _) = siege();
+    ai.walls_for_the_war_front = false;
+    assert!(AdvancedAi::bastions_window(&g, 0).is_some());
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(!g.players[0].policies.contains(&crate::name!("bastions")));
 }
 
 #[test]
