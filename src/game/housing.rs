@@ -243,6 +243,8 @@ struct CityHousingBoardSlot {
     key: CityHousingBoardKey,
     rules_weak: Weak<Rules>,
     tiles_state_id: u64,
+    secondary_tiles_state_id: u64,
+    local_tiles_hash: u64,
     sources: HousingSources,
     last_use: u32,
 }
@@ -531,28 +533,32 @@ impl Game {
     ///   comparable and incomparable terms cannot be compared at all.
     pub fn city_housing_sources(&self, city: &City) -> HousingSources {
         // The citizen plan and the growth and production forecasts often
-        // price the same city. Only the stored city can use its id as a key.
-        // A projected city may carry that id with a different set of plots
-        // or buildings. A policy trace also needs every original lookup.
-        if self.query_memo.policy_reads_on.get()
-            || !self
-                .cities
-                .get(&city.id)
-                .is_some_and(|stored| std::ptr::eq(stored, city))
-        {
+        // price the same city. Only the stored city can use its id as a key
+        // in `query_memo.housing` / `kept_housing_sources`, since a projected
+        // city may carry that id with a different set of plots or buildings.
+        // Projected cities still reuse `CITY_HOUSING_BOARD_CACHE`, whose key
+        // hashes every housing-relevant city and empire field. A policy trace
+        // needs every original lookup.
+        if self.query_memo.policy_reads_on.get() {
             return self.city_housing_sources_uncached(city);
         }
-        if let Some(memo) = self.query_memo.housing.borrow().as_ref() {
-            if let Some(&cached) = memo.get(&city.id) {
-                return cached;
+        let is_stored_city = self
+            .cities
+            .get(&city.id)
+            .is_some_and(|stored| std::ptr::eq(stored, city));
+        if is_stored_city {
+            if let Some(memo) = self.query_memo.housing.borrow().as_ref() {
+                if let Some(&cached) = memo.get(&city.id) {
+                    return cached;
+                }
             }
-        }
-        let kept = self.kept_housing_sources(city);
-        if let Some(kept) = kept {
-            if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
-                memo.insert(city.id, kept);
+            let kept = self.kept_housing_sources(city);
+            if let Some(kept) = kept {
+                if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
+                    memo.insert(city.id, kept);
+                }
+                return kept;
             }
-            return kept;
         }
         let owner = city.owner;
         let player = &self.players[owner];
@@ -570,31 +576,38 @@ impl Game {
         } else {
             None
         };
+        let mut computed_local_hash: Option<u64> = None;
         if let Some(key) = board_key {
             let set_idx = housing_board_set_index(&key);
             let hit = CITY_HOUSING_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                // Pass 1: exact `tiles_state_id` hit before write-log walks.
+                let mut has_key_match = false;
+                // Pass 1: exact `tiles_state_id` (primary or cross-board secondary) hit.
                 for w in 0..set.ways.len() {
                     if let Some(s) = set.ways[w].as_ref() {
-                        if s.tiles_state_id == tiles_state_id
-                            && s.key == key
-                            && s.rules_weak.strong_count() > 0
-                        {
-                            let src = s.sources;
-                            let stamp = set.tick();
-                            if let Some(slot) = set.ways[w].as_mut() {
-                                slot.last_use = stamp;
+                        if s.key == key && s.rules_weak.strong_count() > 0 {
+                            has_key_match = true;
+                            if s.tiles_state_id == tiles_state_id
+                                || s.secondary_tiles_state_id == tiles_state_id
+                            {
+                                let src = s.sources;
+                                let stamp = set.tick();
+                                if let Some(slot) = set.ways[w].as_mut() {
+                                    slot.last_use = stamp;
+                                }
+                                return Some(src);
                             }
-                            return Some(src);
                         }
                     }
+                }
+                if !has_key_match {
+                    return None;
                 }
                 // Pass 2: Tier-2 distant-write reconciliation on the same board chain.
                 // Test only the most recently used matching way whose write log connects
                 // to `self.map.tiles`; any older same-chain entry has a superset of writes.
-                let mut best_candidate: Option<(usize, u32, u64)> = None;
+                let mut best_candidate: Option<(usize, u32, u64, bool)> = None;
                 for (w, slot_opt) in set.ways.iter().enumerate() {
                     let Some(s) = slot_opt.as_ref() else {
                         continue;
@@ -602,7 +615,7 @@ impl Game {
                     if s.key != key || s.rules_weak.strong_count() == 0 {
                         continue;
                     }
-                    if best_candidate.is_some_and(|(_, lu, _)| s.last_use <= lu) {
+                    if best_candidate.is_some_and(|(_, lu, _, _)| s.last_use <= lu) {
                         continue;
                     }
                     if self
@@ -611,10 +624,18 @@ impl Game {
                         .single_writes_since_state(s.tiles_state_id)
                         .is_some_and(|ws| ws.len() <= 256)
                     {
-                        best_candidate = Some((w, s.last_use, s.tiles_state_id));
+                        best_candidate = Some((w, s.last_use, s.tiles_state_id, false));
+                    } else if s.secondary_tiles_state_id != 0
+                        && self
+                            .map
+                            .tiles
+                            .single_writes_since_state(s.secondary_tiles_state_id)
+                            .is_some_and(|ws| ws.len() <= 256)
+                    {
+                        best_candidate = Some((w, s.last_use, s.secondary_tiles_state_id, true));
                     }
                 }
-                if let Some((w, _, prev_state_id)) = best_candidate {
+                if let Some((w, _, prev_state_id, is_secondary)) = best_candidate {
                     if let Some(written) = self.map.tiles.single_writes_since_state(prev_state_id) {
                         let clean = written.iter().all(|&(_, _, pos_opt)| {
                             let Some(wp) = pos_opt else {
@@ -627,9 +648,35 @@ impl Game {
                         if clean {
                             let stamp = set.tick();
                             let slot = set.ways[w].as_mut().expect("matched housing slot");
-                            slot.tiles_state_id = tiles_state_id;
+                            if is_secondary {
+                                slot.secondary_tiles_state_id = tiles_state_id;
+                            } else {
+                                slot.tiles_state_id = tiles_state_id;
+                            }
                             slot.last_use = stamp;
                             return Some(slot.sources);
+                        }
+                    }
+                }
+                // Pass 3: Cross-board local-tiles hash match (`Game` <-> `player_decision_view`
+                // and turn-to-turn redacted views).
+                let local_hash = self.city_housing_local_tiles_hash(city);
+                computed_local_hash = Some(local_hash);
+                for w in 0..set.ways.len() {
+                    if let Some(s) = set.ways[w].as_ref() {
+                        if s.key == key
+                            && s.local_tiles_hash == local_hash
+                            && s.rules_weak.strong_count() > 0
+                        {
+                            let src = s.sources;
+                            let stamp = set.tick();
+                            if let Some(slot) = set.ways[w].as_mut() {
+                                if slot.tiles_state_id != tiles_state_id {
+                                    slot.secondary_tiles_state_id = tiles_state_id;
+                                }
+                                slot.last_use = stamp;
+                            }
+                            return Some(src);
                         }
                     }
                 }
@@ -644,15 +691,19 @@ impl Game {
                         city.id, owner, self.turn
                     );
                 }
-                if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
-                    memo.insert(city.id, cached);
+                if is_stored_city {
+                    if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
+                        memo.insert(city.id, cached);
+                    }
+                    self.keep_housing_sources(city, cached);
                 }
-                self.keep_housing_sources(city, cached);
                 return cached;
             }
         }
         let sources = self.city_housing_sources_uncached(city);
         if let Some(key) = board_key {
+            let local_tiles_hash =
+                computed_local_hash.unwrap_or_else(|| self.city_housing_local_tiles_hash(city));
             let set_idx = housing_board_set_index(&key);
             CITY_HOUSING_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
@@ -698,16 +749,115 @@ impl Game {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
                     tiles_state_id,
+                    secondary_tiles_state_id: 0,
+                    local_tiles_hash,
                     sources,
                     last_use: stamp,
                 });
             });
         }
-        if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
-            memo.insert(city.id, sources);
+        if is_stored_city {
+            if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
+                memo.insert(city.id, sources);
+            }
+            self.keep_housing_sources(city, sources);
         }
-        self.keep_housing_sources(city, sources);
         sources
+    }
+
+    fn city_housing_local_tiles_hash(&self, city: &City) -> u64 {
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let names = HousingNames::get();
+        let tiles = self.map.tiles.values().as_slice();
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        if let Some(center_idx) = self.map.tiles.index_of(city.pos) {
+            let mut water_bits = u64::from(tiles[center_idx].has_river());
+            let fallback_nbrs;
+            let nbrs = match self.map.cached_neighbor_indices() {
+                Some(adj) => adj[center_idx].as_slice(),
+                None => {
+                    fallback_nbrs = self.map.neighbor_indices(center_idx);
+                    fallback_nbrs.as_slice()
+                }
+            };
+            for &n in nbrs {
+                let t = &tiles[n as usize];
+                if t.terrain == names.lake || t.feature == Some(names.oasis) {
+                    water_bits |= 2;
+                }
+                if t.terrain == names.coast || t.terrain == names.ocean {
+                    water_bits |= 4;
+                }
+            }
+            h = (h ^ water_bits).wrapping_mul(MUL);
+        }
+        let flat_cylinder_width = (self.map.sphere().is_none()
+            && self.map.topology == crate::world::Topology::Cylinder)
+            .then_some(self.map.width);
+        let flat_rectangle =
+            self.map.sphere().is_none() && self.map.topology == crate::world::Topology::Rectangle;
+        let dense_flat =
+            (flat_cylinder_width.is_some() || flat_rectangle) && self.map.tiles.is_complete_dense();
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let slot_slice = self.map.tiles.slot_slice();
+        let resolve_idx = |pos: Pos| -> Option<usize> {
+            if dense_flat && pos.1 >= 0 && pos.1 < map_height {
+                let mut col = pos.0 + (pos.1 >> 1);
+                if flat_cylinder_width.is_some() {
+                    if col < 0 {
+                        col += map_width;
+                        if col < 0 {
+                            col = col.rem_euclid(map_width);
+                        }
+                    } else if col >= map_width {
+                        col -= map_width;
+                        if col >= map_width {
+                            col = col.rem_euclid(map_width);
+                        }
+                    }
+                    Some(slot_slice[(pos.1 * map_width + col) as usize] as usize)
+                } else if col >= 0 && col < map_width {
+                    Some(slot_slice[(pos.1 * map_width + col) as usize] as usize)
+                } else {
+                    None
+                }
+            } else {
+                self.map.tiles.index_of(pos)
+            }
+        };
+        if !city.districts.is_empty() {
+            for (_, &dpos) in city.districts.iter() {
+                let tile = match resolve_idx(dpos) {
+                    Some(idx) => &tiles[idx],
+                    None => &self.map.tiles[&dpos],
+                };
+                let bits = u64::from(tile.pillaged) | (u64::from(tile.has_river()) << 1);
+                h = (h ^ bits).wrapping_mul(MUL);
+            }
+        }
+        h = (h ^ 0xA5A5_5A5A_u64).wrapping_mul(MUL);
+        for &pos in &city.owned_tiles {
+            let Some(idx) = resolve_idx(pos) else {
+                continue;
+            };
+            let tile = &tiles[idx];
+            let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
+                continue;
+            };
+            let dist = if let Some(width) = flat_cylinder_width {
+                crate::hex::wdistance(city.pos, pos, width)
+            } else if flat_rectangle {
+                crate::hex::distance(city.pos, pos)
+            } else {
+                self.wdist_capped(city.pos, pos, 3)
+            };
+            if dist <= 3 {
+                let entry = u64::from(improvement.id()) | ((idx as u64) << 16);
+                h = (h ^ entry).wrapping_mul(MUL);
+            }
+        }
+        h ^ (h >> 29)
     }
 
     fn city_housing_board_key(&self, city: &City) -> Option<CityHousingBoardKey> {
