@@ -429,6 +429,15 @@ times; in 39 of them a failing test was in a file the pull request itself
 had changed, a test nobody had run. `--changed` would have built it, and a
 median of 68 tests with it. `--only` is for the files you name.
 
+It is the one to run before a push of the site's files too. The library
+takes `web/assets/app*.js`, `web/index.html` and a dozen files of `beta/` in
+whole (`include_str!`) and has tests that hold their text to things, so a
+change to the site's script can fail a Rust test with no Rust in it: three
+pull requests did on 12-15, each learning it from the gate ten minutes after
+the push. `--changed` builds every file of the library that reads a file
+your branch changed outside `src/`, with the tests beside it (for the site's
+script, the 385 beside `src/server.rs`: about three minutes from nothing).
+
 `cargo test` builds all eleven thousand unit tests into one binary before it
 runs the one you asked for, and a test harness is compiled like a program:
 what its tests do not reach is not built. `--only` switches every other test
