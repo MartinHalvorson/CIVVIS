@@ -7251,11 +7251,6 @@ pub struct AdvancedAi {
     /// victory researches Seasteads and adopts Global Warming Mitigation first.
     /// See `advanced/diplo_match_point_research.rs`. Off by default.
     diplo_match_point_beelines: bool,
-    /// `statue-civic-before-the-match-point`: the match point's Global
-    /// Warming Mitigation goal waits while the Statue of Liberty's Civil
-    /// Engineering goal stands. See
-    /// `advanced/statue_civic_before_the_match_point.rs`. Off by default.
-    statue_civic_before_the_match_point: bool,
     /// `diplo-seat-wonder-claim`: a seat assigned the Diplomatic lane keeps
     /// one Diplomatic Victory Point wonder in production in its strongest
     /// city. See `advanced/diplo_wonder_claim.rs`. Off by default.
@@ -12318,6 +12313,11 @@ pub struct AdvancedAi {
     /// training a Settler. See `advanced/settler_card_needs_a_settler.rs`.
     /// Opt-in.
     settler_card_needs_a_settler: bool,
+    /// `statue-civic-before-the-match-point`: the match point's Global
+    /// Warming Mitigation goal waits while the Statue of Liberty's Civil
+    /// Engineering goal stands. See
+    /// `advanced/statue_civic_before_the_match_point.rs`. Off by default.
+    statue_civic_before_the_match_point: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
