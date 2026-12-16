@@ -41,11 +41,22 @@ struct LensScratch {
 
 type CachedLoyaltyIndexSlot = Option<(crate::world::TileGridWeak, Arc<SettlementLoyaltyIndex>)>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LensCitySource {
+    id: u32,
+    pos: Pos,
+    side_code: u8,
+    pop: i32,
+    per_citizen_bits: u64,
+}
+
 struct CachedBoardSettlerLens {
     rules_ptr: usize,
     rules_weak: Weak<crate::rules::Rules>,
     pid: usize,
-    stamp: u64,
+    static_stamp: u64,
+    cities_stamp: u64,
+    cities: Vec<LensCitySource>,
     state_id: u64,
     explored: crate::explored_set::ExploredSet,
     reading: Arc<NativeSettlementPressure>,
@@ -55,6 +66,7 @@ const SETTLER_LENS_TLS_CAP: usize = 24;
 
 thread_local! {
     static LENS_SCRATCH: RefCell<LensScratch> = RefCell::new(LensScratch::default());
+    static LENS_CITIES_SCRATCH: RefCell<Vec<LensCitySource>> = const { RefCell::new(Vec::new()) };
     static LOYALTY_INDEX_CACHE: RefCell<[CachedLoyaltyIndexSlot; 2]> =
         const { RefCell::new([None, None]) };
     static SETTLER_LENS_TLS: RefCell<Vec<CachedBoardSettlerLens>> = const { RefCell::new(Vec::new()) };
@@ -231,12 +243,18 @@ impl Game {
         })
     }
 
-    /// Cross-turn stamp covering every non-tile, non-explored input read by
-    /// [`Self::board_settler_lens`] for `pid`, or `None` when live-mirror
-    /// palace overrides are present. Cultural alliances are hashed by active
-    /// status (`alliance.ends > self.turn`) rather than raw turn number so
-    /// unchanged boards reuse the cached lens across consecutive turns.
-    fn settler_lens_cross_turn_stamp(&self, pid: usize) -> Option<u64> {
+    /// Cross-turn static stamp (map, player ages/teams, cultural alliances) plus
+    /// the ordered major-city loyalty sources and their stamp, or `None` when
+    /// live-mirror palace overrides are present. Separating the city vector from
+    /// the static stamp lets `board_settler_lens_cached` patch only the local
+    /// radius-9 plots around the handful of cities that grew or changed across a
+    /// turn, and skip recomputation completely when a distant city outside the
+    /// player's explored map changed.
+    fn settler_lens_static_and_cities(
+        &self,
+        pid: usize,
+        out_cities: &mut Vec<LensCitySource>,
+    ) -> Option<(u64, u64, f64)> {
         if !self.observed_city_palaces.is_empty() {
             return None;
         }
@@ -261,7 +279,17 @@ impl Game {
         mix(topology);
         mix(u64::from(self.map.sphere().is_some()));
         mix(self.players.len() as u64);
-        for player in self.players.iter() {
+
+        let mut player_side = [0u8; 32];
+        let mut player_age = [1.0f64; 32];
+        let mut player_side_overflow: Vec<u8> = Vec::new();
+        let mut player_age_overflow: Vec<f64> = Vec::new();
+        let use_stack_players = self.players.len() <= 32;
+        if !use_stack_players {
+            player_side_overflow.resize(self.players.len(), 0);
+            player_age_overflow.resize(self.players.len(), 1.0);
+        }
+        for (idx, player) in self.players.iter().enumerate() {
             let age_code = match player.age.as_str() {
                 "golden" | "heroic" => 2u64,
                 "dark" => 1u64,
@@ -273,52 +301,327 @@ impl Game {
                 | (u64::from(player.is_barbarian) << 4)
                 | (player.team.map_or(u64::MAX >> 8, |t| t as u64) << 8);
             mix(flags);
+            if player.is_minor || player.is_free_city || player.is_barbarian {
+                continue;
+            }
+            let side = if idx == pid {
+                1u8
+            } else if self.same_team(pid, idx)
+                || self
+                    .alliance_with(pid, idx)
+                    .is_some_and(|alliance| alliance.kind == "cultural")
+            {
+                0u8
+            } else {
+                2u8
+            };
+            if side != 0 {
+                let age = self.citizen_age_factor(idx);
+                if use_stack_players {
+                    player_side[idx] = side;
+                    player_age[idx] = age;
+                } else {
+                    player_side_overflow[idx] = side;
+                    player_age_overflow[idx] = age;
+                }
+            }
         }
         for (&partner, alliance) in &self.players[pid].alliances {
             if alliance.kind == "cultural" && alliance.ends > self.turn {
                 mix((partner as u64) ^ 0x9e3779b97f4a7c15);
             }
         }
+        let static_stamp = h;
+        let pid_age = if use_stack_players {
+            if player_side[pid] == 1 {
+                player_age[pid]
+            } else {
+                self.citizen_age_factor(pid)
+            }
+        } else if player_side_overflow[pid] == 1 {
+            player_age_overflow[pid]
+        } else {
+            self.citizen_age_factor(pid)
+        };
+
+        out_cities.clear();
+        let mut ch: u64 = 0xcbf29ce484222325;
+        let mut cmix = |v: u64| {
+            ch ^= v;
+            ch = ch.wrapping_mul(0x100000001b3);
+        };
         for city in self.cities.values() {
-            let owner = &self.players[city.owner];
-            if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+            let side_code = if use_stack_players {
+                player_side[city.owner]
+            } else {
+                player_side_overflow[city.owner]
+            };
+            if side_code == 0 {
                 continue;
             }
-            let is_palace = city.is_capital && city.original_owner == city.owner;
-            let proj_bits = if matches!(city.queue.first(), Some(super::Item::Project { .. })) {
-                self.city_active_project_effect(city, "citizen_loyalty_pressure")
-                    .to_bits()
+            let mut per_citizen = if use_stack_players {
+                player_age[city.owner]
             } else {
-                0
+                player_age_overflow[city.owner]
             };
-            mix((u64::from(city.id) << 32) | (city.owner as u64));
-            mix((u64::from(city.pos.0 as u32) << 32) | u64::from(city.pos.1 as u32));
-            mix((u64::from(city.pop as u32) << 1) | u64::from(is_palace));
-            if proj_bits != 0 {
-                mix(proj_bits);
+            if matches!(city.queue.first(), Some(super::Item::Project { .. })) {
+                per_citizen += self.city_active_project_effect(city, "citizen_loyalty_pressure");
+            }
+            if city.is_capital && city.original_owner == city.owner {
+                per_citizen += 1.0;
+            }
+            let per_citizen_bits = per_citizen.to_bits();
+            cmix((u64::from(city.id) << 32) | u64::from(side_code));
+            cmix((u64::from(city.pos.0 as u32) << 32) | u64::from(city.pos.1 as u32));
+            cmix(city.pop as u32 as u64);
+            cmix(per_citizen_bits);
+            out_cities.push(LensCitySource {
+                id: city.id,
+                pos: city.pos,
+                side_code,
+                pop: city.pop,
+                per_citizen_bits,
+            });
+        }
+        Some((static_stamp, ch, pid_age))
+    }
+
+    /// Collect up to `MAX_DIRTY` distinct positions of cities that were added,
+    /// removed, or changed between `old_cities` and `new_cities` (both sorted by
+    /// `id`). Returns `None` if more than `MAX_DIRTY` dirty centers exist.
+    fn collect_dirty_lens_centers<const MAX_DIRTY: usize>(
+        old_cities: &[LensCitySource],
+        new_cities: &[LensCitySource],
+    ) -> Option<([Pos; MAX_DIRTY], usize)> {
+        let mut centers = [(0, 0); MAX_DIRTY];
+        let mut len = 0usize;
+        let mut push_center = |pos: Pos| -> bool {
+            if centers[..len].contains(&pos) {
+                return true;
+            }
+            if len >= MAX_DIRTY {
+                return false;
+            }
+            centers[len] = pos;
+            len += 1;
+            true
+        };
+        let (mut oi, mut ni) = (0usize, 0usize);
+        while oi < old_cities.len() && ni < new_cities.len() {
+            let old = old_cities[oi];
+            let cur = new_cities[ni];
+            if old.id == cur.id {
+                if old != cur {
+                    if !push_center(old.pos) {
+                        return None;
+                    }
+                    if cur.pos != old.pos && !push_center(cur.pos) {
+                        return None;
+                    }
+                }
+                oi += 1;
+                ni += 1;
+            } else if old.id < cur.id {
+                if !push_center(old.pos) {
+                    return None;
+                }
+                oi += 1;
+            } else {
+                if !push_center(cur.pos) {
+                    return None;
+                }
+                ni += 1;
             }
         }
-        Some(h)
+        while oi < old_cities.len() {
+            if !push_center(old_cities[oi].pos) {
+                return None;
+            }
+            oi += 1;
+        }
+        while ni < new_cities.len() {
+            if !push_center(new_cities[ni].pos) {
+                return None;
+            }
+            ni += 1;
+        }
+        Some((centers, len))
+    }
+
+    /// Patch `base` in place for plots within radius 9 of `dirty_centers` using
+    /// exact `cur_cities` order (matching `self.cities.values()`), so every
+    /// floating-point sum is bit-identical to [`Self::board_settler_lens`].
+    /// Returns `None` when the map is not dense/flat-direct or any center is
+    /// non-canonical.
+    fn board_settler_lens_patch_cities(
+        &self,
+        pid: usize,
+        base: &Arc<NativeSettlementPressure>,
+        base_explored: &crate::explored_set::ExploredSet,
+        cur_cities: &[LensCitySource],
+        dirty_centers: &[Pos],
+        pid_age: f64,
+    ) -> Option<Arc<NativeSettlementPressure>> {
+        let tiles = self.map.tiles.values().as_slice();
+        let tile_count = tiles.len();
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let slots = self.map.tiles.slot_slice();
+        let is_cylinder = matches!(self.map.topology, crate::world::Topology::Cylinder);
+        let flat_direct = matches!(self.map.topology, crate::world::Topology::Rectangle)
+            || (is_cylinder && map_width > 18);
+        let dense = flat_direct
+            && self.map.tiles.is_complete_dense()
+            && map_width > 0
+            && map_height > 0
+            && slots.len() == (map_width * map_height) as usize;
+        if !dense
+            || dirty_centers
+                .iter()
+                .any(|&center| self.map.folded(center) != center)
+        {
+            return None;
+        }
+        let mut dirty_plots: Vec<(usize, Pos)> = Vec::new();
+        LENS_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            scratch.gen = scratch.gen.wrapping_add(1);
+            if scratch.gen == 0 {
+                scratch.eligible_gen.fill(0);
+                scratch.gen = 1;
+            }
+            let cur_gen = scratch.gen;
+            if scratch.eligible_gen.len() < tile_count {
+                scratch.eligible_gen.resize(tile_count, 0);
+            }
+            let seen_gen = &mut scratch.eligible_gen;
+            for &center in dirty_centers {
+                let dr_lo = (-9i32).max(-center.1);
+                let dr_hi = 9i32.min(map_height - 1 - center.1);
+                for dr in dr_lo..=dr_hi {
+                    let row = (center.1 + dr) as usize;
+                    let row_base = row * map_width as usize;
+                    let col_base = center.0 + ((center.1 + dr) >> 1);
+                    let dq_lo = (-9i32).max(-dr - 9);
+                    let dq_hi = 9i32.min(-dr + 9);
+                    for dq in dq_lo..=dq_hi {
+                        let mut col = col_base + dq;
+                        if col < 0 {
+                            if !is_cylinder {
+                                continue;
+                            }
+                            col += map_width;
+                        } else if col >= map_width {
+                            if !is_cylinder {
+                                continue;
+                            }
+                            col -= map_width;
+                        }
+                        let index = slots[row_base + col as usize] as usize;
+                        if seen_gen[index] == cur_gen {
+                            continue;
+                        }
+                        seen_gen[index] = cur_gen;
+                        let pos = tiles[index].pos;
+                        if !base_explored.contains(&pos) {
+                            continue;
+                        }
+                        if let Ok(plot_idx) = base.plots.binary_search_by_key(&pos, |&(p, _)| p) {
+                            dirty_plots.push((plot_idx, pos));
+                        }
+                    }
+                }
+            }
+        });
+        if dirty_plots.is_empty() {
+            return Some(if base.turn == self.turn {
+                Arc::clone(base)
+            } else {
+                Arc::new(NativeSettlementPressure {
+                    player: pid,
+                    turn: self.turn,
+                    plots: base.plots.clone(),
+                })
+            });
+        }
+        // Only cities within distance 18 of a dirty center can exert pressure
+        // on any tile within distance 9 of that dirty center (triangle
+        // inequality). Filtering preserves exact `self.cities.values()` order.
+        let relevant_cities: Vec<LensCitySource> = cur_cities
+            .iter()
+            .copied()
+            .filter(|c| {
+                dirty_centers
+                    .iter()
+                    .any(|&dc| self.wdist_capped(c.pos, dc, 18) <= 18)
+            })
+            .collect();
+        let first_citizen = 10.0 * pid_age;
+        let mut updated_plots = base.plots.clone();
+        for (plot_idx, pos) in dirty_plots {
+            let mut domestic = 0.0f64;
+            let mut foreign = 0.0f64;
+            for c in &relevant_cities {
+                let dist = self.wdist_capped(c.pos, pos, 9);
+                if !(0..=9).contains(&dist) {
+                    continue;
+                }
+                let pressure = citizen_pressure_at(c.pop, dist, f64::from_bits(c.per_citizen_bits));
+                if c.side_code == 1 {
+                    domestic += pressure;
+                } else {
+                    foreign += pressure;
+                }
+            }
+            let pressure = if foreign == 0.0 && first_citizen >= 1.0 {
+                20.0
+            } else {
+                let domestic = domestic + first_citizen;
+                (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+            };
+            updated_plots[plot_idx].1 = pressure;
+        }
+        Some(Arc::new(NativeSettlementPressure {
+            player: pid,
+            turn: self.turn,
+            plots: updated_plots,
+        }))
     }
 
     /// Cached cross-turn wrapper around [`Self::board_settler_lens`].
-    /// Validated by [`Self::settler_lens_cross_turn_stamp`], exact
-    /// [`ExploredSet`] equality (O(1) `Arc::ptr_eq` when unchanged), and
-    /// [`Self::settler_lens_tiles_unchanged`].
+    /// Validated by [`Self::settler_lens_static_and_cities`], exact
+    /// [`ExploredSet`] equality (O(1) `Arc::ptr_eq` when unchanged),
+    /// incremental explored/dirty-city patching, and zero-allocation
+    /// [`Self::settler_lens_tiles_unchanged_since_state`].
     pub(crate) fn board_settler_lens_cached(&self, pid: usize) -> Arc<NativeSettlementPressure> {
-        let Some(stamp) = self.settler_lens_cross_turn_stamp(pid) else {
+        let mut cur_cities =
+            LENS_CITIES_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        let Some((static_stamp, cities_stamp, pid_age)) =
+            self.settler_lens_static_and_cities(pid, &mut cur_cities)
+        else {
+            LENS_CITIES_SCRATCH.with(|cell| *cell.borrow_mut() = cur_cities);
             return Arc::new(self.board_settler_lens(pid));
         };
         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
         let cur_state_id = self.map.tiles.state_id();
         const MAX_INCREMENTAL_EXPLORED: usize = 64;
+        const MAX_DIRTY_CITIES: usize = 8;
         let cur_explored = &self.players[pid].explored;
-        let mut incremental_base: Option<(usize, Arc<NativeSettlementPressure>, Vec<Pos>)> = None;
-        let cached = SETTLER_LENS_TLS.with(|cell| {
+        struct IncrementalCandidate {
+            idx: usize,
+            base_reading: Arc<NativeSettlementPressure>,
+            base_explored: crate::explored_set::ExploredSet,
+            dirty_centers: [Pos; MAX_DIRTY_CITIES],
+            dirty_len: usize,
+            diff_positions: Vec<Pos>,
+        }
+        let mut incremental_cand: Option<IncrementalCandidate> = None;
+        let exact_hit = SETTLER_LENS_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
             let hit_idx = slots.iter().position(|entry| {
                 entry.pid == pid
-                    && entry.stamp == stamp
+                    && entry.static_stamp == static_stamp
+                    && entry.cities_stamp == cities_stamp
                     && entry.rules_ptr == rules_ptr
                     && entry.rules_weak.strong_count() > 0
                     && entry.explored == *cur_explored
@@ -346,53 +649,109 @@ impl Game {
                     Some(updated)
                 };
             }
-            // Fast path when only a small batch of newly explored tiles arrived
-            // (typical mid-turn scout/settler movement) while cities, ages,
-            // alliances, and existing tiles did not change.
+            // Fast path when a small batch of newly explored tiles arrived, a
+            // handful of cities grew/changed, or both (the common cross-turn
+            // case) while static ages/alliances and existing tile passability
+            // did not change.
             let mut diff_buf = Vec::new();
             for (idx, entry) in slots.iter().enumerate() {
-                if entry.pid == pid
-                    && entry.stamp == stamp
-                    && entry.rules_ptr == rules_ptr
-                    && entry.rules_weak.strong_count() > 0
-                    && cur_explored.len() > entry.explored.len()
-                    && cur_explored.len() - entry.explored.len() <= MAX_INCREMENTAL_EXPLORED
+                if entry.pid != pid
+                    || entry.static_stamp != static_stamp
+                    || entry.rules_ptr != rules_ptr
+                    || entry.rules_weak.strong_count() == 0
                 {
-                    diff_buf.clear();
-                    if cur_explored.diff_from_subset(
+                    continue;
+                }
+                let same_explored = entry.explored == *cur_explored;
+                if !same_explored
+                    && !(cur_explored.len() > entry.explored.len()
+                        && cur_explored.len() - entry.explored.len() <= MAX_INCREMENTAL_EXPLORED)
+                {
+                    continue;
+                }
+                let (dirty_centers, dirty_len) = if entry.cities_stamp == cities_stamp {
+                    ([(0, 0); MAX_DIRTY_CITIES], 0)
+                } else {
+                    let Some(dirty) = Self::collect_dirty_lens_centers::<MAX_DIRTY_CITIES>(
+                        &entry.cities,
+                        &cur_cities,
+                    ) else {
+                        continue;
+                    };
+                    dirty
+                };
+                diff_buf.clear();
+                let explored_ok = same_explored
+                    || cur_explored.diff_from_subset(
                         &entry.explored,
                         MAX_INCREMENTAL_EXPLORED,
                         &mut diff_buf,
-                    ) && self.settler_lens_tiles_unchanged_since_state(
+                    );
+                if explored_ok
+                    && self.settler_lens_tiles_unchanged_since_state(
                         pid,
                         entry.state_id,
                         &entry.reading,
-                    ) {
-                        incremental_base = Some((idx, Arc::clone(&entry.reading), diff_buf));
-                        break;
-                    }
+                    )
+                {
+                    incremental_cand = Some(IncrementalCandidate {
+                        idx,
+                        base_reading: Arc::clone(&entry.reading),
+                        base_explored: entry.explored.clone(),
+                        dirty_centers,
+                        dirty_len,
+                        diff_positions: diff_buf,
+                    });
+                    break;
                 }
             }
             None
         });
-        let cached = match cached {
+        let cached = match exact_hit {
             Some(hit) => Some(hit),
-            None => match incremental_base {
-                Some((idx, base_reading, diff_positions)) => {
-                    if let Some(updated) =
-                        self.board_settler_lens_incremental(pid, &base_reading, &diff_positions)
-                    {
+            None => match incremental_cand {
+                Some(cand) => {
+                    let after_cities = if cand.dirty_len == 0 {
+                        Some(cand.base_reading)
+                    } else {
+                        self.board_settler_lens_patch_cities(
+                            pid,
+                            &cand.base_reading,
+                            &cand.base_explored,
+                            &cur_cities,
+                            &cand.dirty_centers[..cand.dirty_len],
+                            pid_age,
+                        )
+                    };
+                    let updated_opt = match after_cities {
+                        Some(patched) => {
+                            if cand.diff_positions.is_empty() {
+                                Some(patched)
+                            } else {
+                                self.board_settler_lens_incremental(
+                                    pid,
+                                    &patched,
+                                    &cand.diff_positions,
+                                )
+                            }
+                        }
+                        None => None,
+                    };
+                    if let Some(updated) = updated_opt {
                         SETTLER_LENS_TLS.with(|cell| {
                             let mut slots = cell.borrow_mut();
-                            if idx < slots.len()
-                                && slots[idx].pid == pid
-                                && slots[idx].stamp == stamp
-                                && slots[idx].rules_ptr == rules_ptr
+                            if cand.idx < slots.len()
+                                && slots[cand.idx].pid == pid
+                                && slots[cand.idx].static_stamp == static_stamp
+                                && slots[cand.idx].rules_ptr == rules_ptr
                             {
-                                if idx != 0 {
-                                    slots[..=idx].rotate_right(1);
+                                if cand.idx != 0 {
+                                    slots[..=cand.idx].rotate_right(1);
                                 }
                                 let entry = &mut slots[0];
+                                entry.cities_stamp = cities_stamp;
+                                entry.cities.clear();
+                                entry.cities.extend_from_slice(&cur_cities);
                                 entry.state_id = cur_state_id;
                                 entry.explored = cur_explored.clone();
                                 entry.reading = Arc::clone(&updated);
@@ -407,6 +766,7 @@ impl Game {
             },
         };
         if let Some(hit) = cached {
+            LENS_CITIES_SCRATCH.with(|cell| *cell.borrow_mut() = cur_cities);
             if Self::settler_lens_audit_enabled() {
                 let fresh = self.board_settler_lens(pid);
                 assert_eq!(
@@ -429,6 +789,8 @@ impl Game {
             return hit;
         }
         let fresh = Arc::new(self.board_settler_lens(pid));
+        let stored_cities = cur_cities.clone();
+        LENS_CITIES_SCRATCH.with(|cell| *cell.borrow_mut() = cur_cities);
         SETTLER_LENS_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
             if slots.len() >= SETTLER_LENS_TLS_CAP {
@@ -440,7 +802,9 @@ impl Game {
                     rules_ptr,
                     rules_weak: Arc::downgrade(&self.rules),
                     pid,
-                    stamp,
+                    static_stamp,
+                    cities_stamp,
+                    cities: stored_cities,
                     state_id: cur_state_id,
                     explored: cur_explored.clone(),
                     reading: Arc::clone(&fresh),
@@ -456,16 +820,16 @@ impl Game {
         since_state_id: u64,
         cached: &NativeSettlementPressure,
     ) -> bool {
-        let Some(written) = self.map.tiles.writes_since_state(since_state_id) else {
+        let Some(written) = self.map.tiles.single_writes_since_state(since_state_id) else {
             return false;
         };
-        self.settler_lens_written_tiles_unchanged(pid, &written, cached)
+        self.settler_lens_written_tiles_unchanged(pid, written, cached)
     }
 
     fn settler_lens_written_tiles_unchanged(
         &self,
         pid: usize,
-        written: &[Pos],
+        written: &[(u64, u64, Option<Pos>)],
         cached: &NativeSettlementPressure,
     ) -> bool {
         if written.is_empty() {
@@ -475,7 +839,10 @@ impl Game {
         let cached_flags = TerrainFlagsTable::get(&self.rules);
         let terrain_flags = &cached_flags.terrain_flags;
         let impassable_feature = &cached_flags.impassable_feature;
-        for &pos in written {
+        for &(_, _, pos_opt) in written {
+            let Some(pos) = pos_opt else {
+                return false;
+            };
             let now_eligible = explored.contains(&pos)
                 && self.map.get(pos).is_some_and(|tile| {
                     let tf = terrain_flags
