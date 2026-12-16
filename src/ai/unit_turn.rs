@@ -2531,10 +2531,43 @@ impl BasicAi {
         let traversal = g.unit_traversal(uid);
         let movement_tables = g.movement_tables();
         let explored = &g.players[pid].explored;
+        let map = &g.map;
+        let wraps = map.topology.wraps_east_west();
+        let row_explored: Option<Vec<u128>> = (map.sphere().is_none()
+            && map.tiles.is_complete_dense()
+            && matches!(
+                map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            )
+            && map.width > 0
+            && map.width <= 128
+            && map.height > 0)
+            .then(|| {
+                let width = map.width;
+                let height = map.height;
+                let mut rows = vec![0u128; height as usize];
+                for &(q, r) in explored.iter() {
+                    if (0..height).contains(&r) {
+                        let raw_col = q + (r >> 1);
+                        let col = if wraps {
+                            if (0..width).contains(&raw_col) {
+                                raw_col
+                            } else {
+                                raw_col.rem_euclid(width)
+                            }
+                        } else if (0..width).contains(&raw_col) {
+                            raw_col
+                        } else {
+                            continue;
+                        };
+                        rows[r as usize] |= 1u128 << (col as u32);
+                    }
+                }
+                rows
+            });
         let has_reserved = !reserved.is_empty();
-        let open_tile_at = |index: usize, pos: &Pos, tile: &crate::world::Tile| {
-            !explored.contains(pos)
-                && (dead.is_empty() || !dead.contains(pos))
+        let open_unexplored_tile_at = |index: usize, pos: &Pos, tile: &crate::world::Tile| {
+            (dead.is_empty() || !dead.contains(pos))
                 && traversal.is_some_and(|class| {
                     g.class_can_enter_index(movement_tables, class, index, tile)
                 })
@@ -2545,6 +2578,9 @@ impl BasicAi {
                             <= EXPLORE_COMMIT_SEPARATION
                     }))
                 && !threatened(*pos)
+        };
+        let open_tile_at = |index: usize, pos: &Pos, tile: &crate::world::Tile| {
+            !explored.contains(pos) && open_unexplored_tile_at(index, pos, tile)
         };
         let tiles_slice = g.map.tiles.values().as_slice();
         let open = |pos: &Pos| {
@@ -2624,11 +2660,12 @@ impl BasicAi {
                     let need_dedup = wraps && radius * 2 >= map_width;
                     if !need_dedup {
                         let mut count = 0usize;
+                        let row_explored_slice = row_explored.as_deref();
                         let mut visit_cell = |pos: Pos| {
                             if pos.1 < 0 || pos.1 >= map.height {
                                 return;
                             }
-                            let (index, canonical) = if dense_ring {
+                            if dense_ring {
                                 let raw_col = pos.0 + (pos.1 >> 1);
                                 let col = if wraps {
                                     if (0..map_width).contains(&raw_col) {
@@ -2642,18 +2679,34 @@ impl BasicAi {
                                     }
                                     raw_col
                                 };
+                                count += 1;
+                                if let Some(rows) = row_explored_slice {
+                                    if (rows[pos.1 as usize] & (1u128 << (col as u32))) != 0 {
+                                        return;
+                                    }
+                                    let index = slots[(pos.1 * map_width + col) as usize] as usize;
+                                    let tile = &tiles_slice[index];
+                                    let canonical = tile.pos;
+                                    if open_unexplored_tile_at(index, &canonical, tile) {
+                                        candidates.push(canonical);
+                                    }
+                                    return;
+                                }
                                 let index = slots[(pos.1 * map_width + col) as usize] as usize;
-                                (index, tiles_slice[index].pos)
+                                let tile = &tiles_slice[index];
+                                let canonical = tile.pos;
+                                if open_tile_at(index, &canonical, tile) {
+                                    candidates.push(canonical);
+                                }
                             } else {
                                 let canonical = map.folded(pos);
                                 let Some(index) = map.tiles.index_of(canonical) else {
                                     return;
                                 };
-                                (index, canonical)
-                            };
-                            count += 1;
-                            if open_tile_at(index, &canonical, &tiles_slice[index]) {
-                                candidates.push(canonical);
+                                count += 1;
+                                if open_tile_at(index, &canonical, &tiles_slice[index]) {
+                                    candidates.push(canonical);
+                                }
                             }
                         };
                         let left_lo = 0_i32.max(row_lo);
@@ -2690,11 +2743,12 @@ impl BasicAi {
                             }
                             let cur_gen = *seen_gen;
                             let mut count = 0usize;
+                            let row_explored_slice = row_explored.as_deref();
                             let mut visit_cell = |pos: Pos| {
                                 if pos.1 < 0 || pos.1 >= map.height {
                                     return;
                                 }
-                                let (index, canonical) = if dense_ring {
+                                if dense_ring {
                                     let raw_col = pos.0 + (pos.1 >> 1);
                                     let col = if (0..map_width).contains(&raw_col) {
                                         raw_col
@@ -2702,21 +2756,40 @@ impl BasicAi {
                                         raw_col.rem_euclid(map_width)
                                     };
                                     let index = slots[(pos.1 * map_width + col) as usize] as usize;
-                                    (index, tiles_slice[index].pos)
+                                    if seen[index] == cur_gen {
+                                        return;
+                                    }
+                                    seen[index] = cur_gen;
+                                    count += 1;
+                                    if let Some(rows) = row_explored_slice {
+                                        if (rows[pos.1 as usize] & (1u128 << (col as u32))) != 0 {
+                                            return;
+                                        }
+                                        let tile = &tiles_slice[index];
+                                        let canonical = tile.pos;
+                                        if open_unexplored_tile_at(index, &canonical, tile) {
+                                            candidates.push(canonical);
+                                        }
+                                        return;
+                                    }
+                                    let tile = &tiles_slice[index];
+                                    let canonical = tile.pos;
+                                    if open_tile_at(index, &canonical, tile) {
+                                        candidates.push(canonical);
+                                    }
                                 } else {
                                     let canonical = map.folded(pos);
                                     let Some(index) = map.tiles.index_of(canonical) else {
                                         return;
                                     };
-                                    (index, canonical)
-                                };
-                                if seen[index] == cur_gen {
-                                    return;
-                                }
-                                seen[index] = cur_gen;
-                                count += 1;
-                                if open_tile_at(index, &canonical, &tiles_slice[index]) {
-                                    candidates.push(canonical);
+                                    if seen[index] == cur_gen {
+                                        return;
+                                    }
+                                    seen[index] = cur_gen;
+                                    count += 1;
+                                    if open_tile_at(index, &canonical, &tiles_slice[index]) {
+                                        candidates.push(canonical);
+                                    }
                                 }
                             };
                             let left_lo = 0_i32.max(row_lo);
@@ -2771,6 +2844,74 @@ impl BasicAi {
         } else {
             0
         };
+        let frontier_reveal_fast = |target: Pos| -> usize {
+            if let Some(rows) = row_explored.as_deref() {
+                if unit_sight >= 0 && (!wraps || map.width > unit_sight * 2) {
+                    let width = map.width;
+                    let height = map.height;
+                    let mut count = 0usize;
+                    let dr_lo = (-unit_sight).max(-target.1);
+                    let dr_hi = unit_sight.min(height - 1 - target.1);
+                    for dr in dr_lo..=dr_hi {
+                        let r = target.1 + dr;
+                        let dq_lo = (-unit_sight).max(-unit_sight - dr);
+                        let dq_hi = unit_sight.min(unit_sight - dr);
+                        let len = dq_hi - dq_lo + 1;
+                        let c0 = target.0 + dq_lo + (r >> 1);
+                        let row_bits = rows[r as usize];
+                        let mask = if wraps {
+                            let start = if (0..width).contains(&c0) {
+                                c0
+                            } else {
+                                c0.rem_euclid(width)
+                            };
+                            if start + len <= width {
+                                let m = if len >= 128 {
+                                    u128::MAX
+                                } else {
+                                    (1u128 << (len as u32)) - 1
+                                };
+                                m << (start as u32)
+                            } else {
+                                let right_len = width - start;
+                                let left_len = len - right_len;
+                                let rm = if right_len >= 128 {
+                                    u128::MAX
+                                } else {
+                                    (1u128 << (right_len as u32)) - 1
+                                };
+                                let lm = if left_len >= 128 {
+                                    u128::MAX
+                                } else {
+                                    (1u128 << (left_len as u32)) - 1
+                                };
+                                (rm << (start as u32)) | lm
+                            }
+                        } else {
+                            let lo = c0.max(0);
+                            let hi = (c0 + len).min(width);
+                            if lo >= hi {
+                                continue;
+                            }
+                            let clen = hi - lo;
+                            let m = if clen >= 128 {
+                                u128::MAX
+                            } else {
+                                (1u128 << (clen as u32)) - 1
+                            };
+                            m << (lo as u32)
+                        };
+                        count += (mask & !row_bits).count_ones() as usize;
+                    }
+                    debug_assert_eq!(
+                        count,
+                        Self::frontier_reveal_value_with_sight(g, pid, unit_sight, target)
+                    );
+                    return count;
+                }
+            }
+            Self::frontier_reveal_value_with_sight(g, pid, unit_sight, target)
+        };
         let chosen = if contact_sweep {
             // Rank exactly as the committed sweep would, but keep trying the
             // best horizons until one has a route through territory the unit
@@ -2789,7 +2930,7 @@ impl BasicAi {
                     island_home.as_ref().map_or(0, |home_landmass| {
                         self.island_landfall_value(g, pid, uid, *target, home_landmass)
                     }),
-                    Self::frontier_reveal_value_with_sight(g, pid, unit_sight, *target) as i32 * 4
+                    frontier_reveal_fast(*target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
                         + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
@@ -2830,7 +2971,7 @@ impl BasicAi {
             candidates.into_iter().max_by_key(|target| {
                 (
                     self.island_landfall_value(g, pid, uid, *target, home_landmass),
-                    Self::frontier_reveal_value_with_sight(g, pid, unit_sight, *target),
+                    frontier_reveal_fast(*target),
                     home.map_or(0, |home| explore_dist.dist(g, home, *target)),
                     std::cmp::Reverse(explore_dist.dist(g, origin, *target)),
                     std::cmp::Reverse(*target),
@@ -2841,7 +2982,7 @@ impl BasicAi {
             // Distance from home breaks ties so explorers fan outward.
             candidates.into_iter().max_by_key(|target| {
                 (
-                    Self::frontier_reveal_value_with_sight(g, pid, unit_sight, *target) as i32 * 4
+                    frontier_reveal_fast(*target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
                         + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
