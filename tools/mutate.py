@@ -39,8 +39,8 @@ to ship is how a half-restored file gets committed.
   * THE TESTS RUN SIGNED OUT. An edit can turn round the very condition
     that keeps a script from merging, pushing or deploying, and the tests
     then run that script. So they are given a home folder that is new and
-    empty, no variable whose name says token, secret, password or key, none
-    of git's own (a hook in a worktree sets `GIT_DIR`, and a test that
+    empty, no variable whose name says token, secret, password or key, or
+    whose value is an address with a password in it, none of git's own (a hook in a worktree sets `GIT_DIR`, and a test that
     commits in a folder of its own would commit to the repository it
     names), no `gh` login, no git credential helper and no ssh. Git keeps
     your name and address, so a test that commits in a folder of its own
@@ -195,6 +195,10 @@ SIGNS_IN = re.compile(
     r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|ASKPASS|(^|_)(KEY|PAT|PWD|PASS|PASSPHRASE|AUTH|COOKIE)(_|$)"
     r"|^(SSH_|GH_|XDG_|GIT_|AWS_)|^(KUBECONFIG|NETRC|CURL_HOME|DOCKER_CONFIG|GNUPGHOME|CLOUDSDK_CONFIG|BOTO_CONFIG|OLDPWD)$",
     re.IGNORECASE)
+
+#: A value that signs in whatever its variable is called: an address with a
+#: name and a password in it (`DATABASE_URL`, a proxy that asks for one).
+SIGNS_IN_BY_VALUE = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@", re.IGNORECASE)
 
 #: Each test is handed two variables named this and a name of their own, one
 #: its own and one the run's, and passes them on to all it starts. A test
@@ -497,7 +501,8 @@ def signed_out(env: Mapping[str, str], home: Path, root: Path) -> Dict[str, str]
         if value:
             subprocess.run(("git", "config", "--file", str(home / ".gitconfig"), key, value), check=False,
                            capture_output=True)
-    kept = {name: value for name, value in env.items() if not SIGNS_IN.search(name)}
+    kept = {name: value for name, value in env.items()
+            if not SIGNS_IN.search(name) and not SIGNS_IN_BY_VALUE.search(value)}
     kept.setdefault("PYTHONUSERBASE", site.getuserbase())  # what `pip install --user` put there is still found
     kept.update({
         "HOME": str(home), "USERPROFILE": str(home), "XDG_CONFIG_HOME": str(home / ".config"),

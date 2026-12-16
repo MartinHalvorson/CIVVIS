@@ -3,6 +3,7 @@ that is not the tree, with tests that cannot sign in to anything."""
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import hashlib
 import io
@@ -294,6 +295,11 @@ class TheEdits(unittest.TestCase):
             compile(made, "<edited>", "exec", dont_inherit=True)
             self.assertIn(edit.was, source)
             self.assertIn(edit.now, made)
+        # Every `in` that compares gets its edit, and no loop's `in` does: here, and in this file's own long lines.
+        for text in (source, Path(__file__).read_text(encoding="utf-8")):
+            compares = sum(1 for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Compare)
+                           for op in node.ops if isinstance(op, ast.In))
+            self.assertEqual(sum(1 for edit in mutate.edits(text) if edit.kind == "in for not in"), compares)
 
     def test_an_edit_that_would_not_compile_is_not_made(self):
         # `continue` for this `break` is no loop's: Python refuses it in a
@@ -677,13 +683,19 @@ class SignedOutAndStopped(unittest.TestCase):
                 # Sign-ins by other names, files that hold them, and the folder it was started from.
                 "GITHUB_PAT": "t", "AWS_ACCESS_KEY_ID": "k", "OPENAI_KEY": "k", "MYSQL_PWD": "p", "KUBECONFIG": "/real/k",
                 "NETRC": "/real/.netrc", "PWD": "/real", "OLDPWD": "/real/tools",
+                # A sign-in by its value, whatever it is called.
+                "DATABASE_URL": "postgres://someone:a-password@db.example.invalid/x",
+                "HTTPS_PROXY": "http://someone:a-password@proxy.example.invalid:8080",
                 # Not one of those, though the letters are there.
                 "MANPATH": "/usr/share/man", "PYTHON_KEYRING_BACKEND": "x", "KEYBOARD": "us",
+                "HOMEPAGE": "https://example.invalid/a:b@c", "NO_PROXY": "localhost",
+                "HTTP_PROXY": "http://proxy.example.invalid:8080",
             }, home, root)
             self.assertEqual({name for name in given if name not in (
                 "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GH_PROMPT_DISABLED", "GIT_CONFIG_NOSYSTEM",
                 "GIT_TERMINAL_PROMPT", "GIT_SSH_COMMAND", "PYTHONDONTWRITEBYTECODE", "PYTHONHASHSEED", "PYTHONUSERBASE")},
-                {"PATH", "LANG", "GITHUB_ACTIONS", "MANPATH", "PYTHON_KEYRING_BACKEND", "KEYBOARD"})
+                {"PATH", "LANG", "GITHUB_ACTIONS", "MANPATH", "PYTHON_KEYRING_BACKEND", "KEYBOARD", "HOMEPAGE", "NO_PROXY",
+                 "HTTP_PROXY"})
             self.assertEqual((given["HOME"], given["GH_CONFIG_DIR"], given["XDG_CONFIG_HOME"]),
                              (str(home), str(home / "gh"), str(home / ".config")))
             self.assertEqual(list((home / "gh").iterdir()), [])
@@ -886,9 +898,12 @@ class Interrupted(unittest.TestCase):
                                         self.assertTrue(slow.f0(-1))
                                 """)})
                 began = time.monotonic()
-                process = subprocess.Popen((sys.executable, "-B", "tools/mutate.py", "tools/slow.py", "--jobs", "1"),
-                                           cwd=root, env={**os.environ, "TMPDIR": str(tmp)}, stdout=subprocess.PIPE,
-                                           stderr=subprocess.STDOUT, text=True)
+                # Ctrl-C as a terminal has it, even where this runs with SIGINT ignored (started in the background).
+                start = ("import runpy, signal, sys; signal.signal(signal.SIGINT, signal.default_int_handler); "
+                         "sys.argv = ['tools/mutate.py', 'tools/slow.py', '--jobs', '1']; "
+                         "runpy.run_path('tools/mutate.py', run_name='__main__')")
+                process = subprocess.Popen((sys.executable, "-B", "-c", start), cwd=root, env={**os.environ, "TMPDIR": str(tmp)},
+                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 # The run before any edit, and the first edit's: then stop it, with a dozen edits to go.
                 while (len(notes.read_text().splitlines()) if notes.exists() else 0) < 2 and time.monotonic() - began < 60:
                     time.sleep(0.05)
