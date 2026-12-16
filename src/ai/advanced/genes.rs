@@ -4375,6 +4375,13 @@ pub const GENES: &[Gene] = &[
     // before Civil Engineering on 6 of 30 seats, 4 of them losses on 17-19
     // points. See `advanced/statue_civic_before_the_match_point.rs`.
     Gene { tag: "statue-civic-before-the-match-point", field: "statue_civic_before_the_match_point", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_before_the_match_point, disable: AdvancedAi::disable_statue_civic_before_the_match_point },
+    // Calibrated Deity proxy 2026-12-16 (seeds 2026121599000..029 and
+    // 98000..029, same civs): the Diplomatic lane won 30 of 60 where the
+    // Science lane won 44. Its civic slot took Diplomatic Service and
+    // Nationalism for the Spy slots before the tier-two government that
+    // opens the Statue's civic goal. See
+    // `advanced/statue_civic_before_the_spy_civics.rs`.
+    Gene { tag: "statue-civic-before-the-spy-civics", field: "statue_civic_before_the_spy_civics", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_before_the_spy_civics, disable: AdvancedAi::disable_statue_civic_before_the_spy_civics },
     // `culture-keeps-every-border-open`: tourism pressure is banked with the
     // multiplier in force when it is generated, and a rival's Open Borders
     // grant is +25% against it. The Culture objective bought one grant every

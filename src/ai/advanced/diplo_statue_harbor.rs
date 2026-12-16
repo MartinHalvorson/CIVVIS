@@ -218,7 +218,7 @@ impl AdvancedAi {
     }
 
     /// Whether `city` holds or queues a Harbor that leaves the Statue a site.
-    fn has_statue_harbor(g: &Game, city: &crate::game::City) -> bool {
+    pub(super) fn has_statue_harbor(g: &Game, city: &crate::game::City) -> bool {
         city.districts.iter().any(|(district, pos)| {
             g.district_family(*district) == "harbor" && Self::statue_room(g, city, *pos)
         }) || city.queue.iter().any(|item| {
