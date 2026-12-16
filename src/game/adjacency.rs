@@ -584,7 +584,14 @@ pub(crate) struct PlotAdjacencies {
     batch_verified: bool,
     persistent: bool,
     table: Option<Arc<CivPlannableTable>>,
-    bests: Vec<(f64, Yields)>,
+    /// Per-district winning total for the current candidate center (8 bytes per
+    /// district, keeping per-center resets compact).
+    best_totals: Vec<f64>,
+    /// Index into `entry_yields` (or `NON_PLAIN_ENTRY_BIT | k` into
+    /// `temp_yields`) for each district with `best_totals[d] > 0.0`.
+    best_entries: Vec<u32>,
+    /// Rare non-plain-center yields collected for the current candidate center.
+    temp_yields: Vec<Yields>,
     centers_seen: u32,
     gen: u32,
     /// Generation-stamped `(gen, start, len)` into `entries` indexed by
@@ -600,12 +607,17 @@ pub(crate) struct PlotAdjacencies {
     /// Plain-center-adjacent plots cached during the first center before
     /// `slots_adj` exists, keyed directly by tile index.
     first_center_adj: Vec<(usize, u32, u32)>,
-    /// Flat packed `(district_index, total_yield, yields)` entries across all
-    /// cached plots.
-    entries: Vec<(usize, f64, Yields)>,
+    /// Hot 16-byte `(district_index, total_yield)` entries scanned across the
+    /// candidate disk without touching cold `Yields` payloads.
+    entries: Vec<(u16, f64)>,
+    /// Cold `Yields` payloads parallel to `entries`, read only once per winning
+    /// district at the end of `settlement_adjacency_summary_from_indexed`.
+    entry_yields: Vec<Yields>,
     #[cfg(test)]
     cached_plots: usize,
 }
+
+const NON_PLAIN_ENTRY_BIT: u32 = 1u32 << 31;
 
 impl PlotAdjacencies {
     /// Run `f` with a thread-local persistent `PlotAdjacencies` table. Entries
@@ -692,8 +704,9 @@ impl PlotAdjacencies {
                 self.promote_first_center(tile_count);
             }
             self.centers_seen = self.centers_seen.saturating_add(1);
-            for slot in &mut self.bests {
-                *slot = (0.0, Yields::default());
+            self.best_totals.fill(0.0);
+            if !self.temp_yields.is_empty() {
+                self.temp_yields.clear();
             }
             return;
         }
@@ -715,8 +728,9 @@ impl PlotAdjacencies {
                 self.cities_gen = cur_cities_gen;
                 self.batch_verified = true;
                 self.centers_seen = self.centers_seen.saturating_add(1);
-                for slot in &mut self.bests {
-                    *slot = (0.0, Yields::default());
+                self.best_totals.fill(0.0);
+                if !self.temp_yields.is_empty() {
+                    self.temp_yields.clear();
                 }
                 return;
             }
@@ -738,8 +752,9 @@ impl PlotAdjacencies {
                     self.cities_gen = cur_cities_gen;
                     self.batch_verified = true;
                     self.centers_seen = self.centers_seen.saturating_add(1);
-                    for slot in &mut self.bests {
-                        *slot = (0.0, Yields::default());
+                    self.best_totals.fill(0.0);
+                    if !self.temp_yields.is_empty() {
+                        self.temp_yields.clear();
                     }
                     return;
                 }
@@ -752,8 +767,8 @@ impl PlotAdjacencies {
             || self.civ != civ;
         if need_table {
             let table = AdjRulesCache::with_rules(&game.rules, |rc| rc.table_for(civ));
-            self.bests
-                .resize(table.districts.len(), (0.0, Yields::default()));
+            self.best_totals.resize(table.districts.len(), 0.0);
+            self.best_entries.resize(table.districts.len(), 0);
             self.table = Some(table);
             self.civ.clear();
             self.civ.push_str(civ);
@@ -769,6 +784,7 @@ impl PlotAdjacencies {
         self.first_center.clear();
         self.first_center_adj.clear();
         self.entries.clear();
+        self.entry_yields.clear();
         if self.persistent && tile_count > 0 {
             if self.slots.len() == tile_count {
                 self.bump_gen();
@@ -789,8 +805,9 @@ impl PlotAdjacencies {
         {
             self.cached_plots = 0;
         }
-        for slot in &mut self.bests {
-            *slot = (0.0, Yields::default());
+        self.best_totals.fill(0.0);
+        if !self.temp_yields.is_empty() {
+            self.temp_yields.clear();
         }
     }
 
@@ -1056,9 +1073,12 @@ impl Game {
                 if entry.0 == gen {
                     let start = entry.1 as usize;
                     let end = start + entry.2 as usize;
-                    for &(index, total, yields) in &plots.entries[start..end] {
-                        if total > plots.bests[index].0 {
-                            plots.bests[index] = (total, yields);
+                    for (eidx, &(index, total)) in (entry.1..).zip(plots.entries[start..end].iter())
+                    {
+                        let di = index as usize;
+                        if total > plots.best_totals[di] {
+                            plots.best_totals[di] = total;
+                            plots.best_entries[di] = eidx;
                         }
                     }
                     continue;
@@ -1072,11 +1092,15 @@ impl Game {
                 if let Some(&(_, start, len)) =
                     first_tbl.iter().find(|(idx, _, _)| *idx == tile_idx)
                 {
-                    let start = start as usize;
-                    let end = start + len as usize;
-                    for &(index, total, yields) in &plots.entries[start..end] {
-                        if total > plots.bests[index].0 {
-                            plots.bests[index] = (total, yields);
+                    let start_u = start as usize;
+                    let end_u = start_u + len as usize;
+                    for (eidx, &(index, total)) in
+                        (start..).zip(plots.entries[start_u..end_u].iter())
+                    {
+                        let di = index as usize;
+                        if total > plots.best_totals[di] {
+                            plots.best_totals[di] = total;
+                            plots.best_entries[di] = eidx;
                         }
                     }
                     continue;
@@ -1117,8 +1141,15 @@ impl Game {
         }
 
         let mut summary = Yields::default();
-        for &(_, best_yields) in &plots.bests {
-            summary.add(best_yields);
+        for (&best_total, &best_entry) in plots.best_totals.iter().zip(plots.best_entries.iter()) {
+            if best_total > 0.0 {
+                let yields = if (best_entry & NON_PLAIN_ENTRY_BIT) != 0 {
+                    plots.temp_yields[(best_entry & !NON_PLAIN_ENTRY_BIT) as usize]
+                } else {
+                    plots.entry_yields[best_entry as usize]
+                };
+                summary.add(yields);
+            }
         }
         summary
     }
@@ -1166,8 +1197,11 @@ impl Game {
                         Some(rules_cache),
                         &mut |index, yields| {
                             let total = yields.total();
-                            if total > plots.bests[index].0 {
-                                plots.bests[index] = (total, yields);
+                            if total > plots.best_totals[index] {
+                                let tidx = plots.temp_yields.len() as u32;
+                                plots.temp_yields.push(yields);
+                                plots.best_totals[index] = total;
+                                plots.best_entries[index] = NON_PLAIN_ENTRY_BIT | tidx;
                             }
                         },
                     );
@@ -1197,9 +1231,13 @@ impl Game {
                         };
                         let start = entry.1 as usize;
                         let end = start + entry.2 as usize;
-                        for &(index, total, yields) in &plots.entries[start..end] {
-                            if total > plots.bests[index].0 {
-                                plots.bests[index] = (total, yields);
+                        for (eidx, &(index, total)) in
+                            (entry.1..).zip(plots.entries[start..end].iter())
+                        {
+                            let di = index as usize;
+                            if total > plots.best_totals[di] {
+                                plots.best_totals[di] = total;
+                                plots.best_entries[di] = eidx;
                             }
                         }
                     } else {
@@ -1222,7 +1260,8 @@ impl Game {
                             &mut |index, yields| {
                                 let total = yields.total();
                                 if total > 0.0 {
-                                    plots.entries.push((index, total, yields));
+                                    plots.entries.push((index as u16, total));
+                                    plots.entry_yields.push(yields);
                                 }
                             },
                         );
@@ -1236,11 +1275,15 @@ impl Game {
                         {
                             plots.cached_plots += 1;
                         }
-                        let start = start as usize;
-                        let end = start + len as usize;
-                        for &(index, total, yields) in &plots.entries[start..end] {
-                            if total > plots.bests[index].0 {
-                                plots.bests[index] = (total, yields);
+                        let start_u = start as usize;
+                        let end_u = start_u + len as usize;
+                        for (eidx, &(index, total)) in
+                            (start..).zip(plots.entries[start_u..end_u].iter())
+                        {
+                            let di = index as usize;
+                            if total > plots.best_totals[di] {
+                                plots.best_totals[di] = total;
+                                plots.best_entries[di] = eidx;
                             }
                         }
                     }
@@ -1316,19 +1359,26 @@ impl Game {
         let mut neighbor_summary: Option<NeighborAdjacencySummary> = None;
 
         let non_start = plots.entries.len() as u32;
-        let mut adj_stack = [(0usize, 0.0f64, Yields::default()); 32];
+        let mut adj_stack = [(0u16, 0.0f64); 32];
+        let mut adj_yields_stack = [Yields::default(); 32];
         let mut adj_stack_len = 0usize;
-        let mut adj_overflow: Vec<(usize, f64, Yields)> = Vec::new();
-        let mut push_adj = |item: (usize, f64, Yields)| {
+        let mut adj_overflow: Vec<(u16, f64)> = Vec::new();
+        let mut adj_yields_overflow: Vec<Yields> = Vec::new();
+        let mut push_adj = |index: usize, total: f64, yields: Yields| {
+            let pair = (index as u16, total);
             if adj_overflow.is_empty() && adj_stack_len < adj_stack.len() {
-                adj_stack[adj_stack_len] = item;
+                adj_stack[adj_stack_len] = pair;
+                adj_yields_stack[adj_stack_len] = yields;
                 adj_stack_len += 1;
             } else {
                 if adj_overflow.is_empty() {
                     adj_overflow.reserve(districts.len());
                     adj_overflow.extend_from_slice(&adj_stack[..adj_stack_len]);
+                    adj_yields_overflow.reserve(districts.len());
+                    adj_yields_overflow.extend_from_slice(&adj_yields_stack[..adj_stack_len]);
                 }
-                adj_overflow.push(item);
+                adj_overflow.push(pair);
+                adj_yields_overflow.push(yields);
             }
         };
 
@@ -1409,11 +1459,12 @@ impl Game {
                 );
                 let t_non = y_non.total();
                 if t_non > 0.0 {
-                    plots.entries.push((index, t_non, y_non));
+                    plots.entries.push((index as u16, t_non));
+                    plots.entry_yields.push(y_non);
                 }
                 if fits_adj && !entry.depends_on_center {
                     if t_non > 0.0 {
-                        push_adj((index, t_non, y_non));
+                        push_adj(index, t_non, y_non);
                     }
                     continue;
                 }
@@ -1437,7 +1488,7 @@ impl Game {
                 );
                 let t_adj = y_adj.total();
                 if t_adj > 0.0 {
-                    push_adj((index, t_adj, y_adj));
+                    push_adj(index, t_adj, y_adj);
                 }
             }
         }
@@ -1446,8 +1497,12 @@ impl Game {
         let adj_start = plots.entries.len() as u32;
         if adj_overflow.is_empty() {
             plots.entries.extend_from_slice(&adj_stack[..adj_stack_len]);
+            plots
+                .entry_yields
+                .extend_from_slice(&adj_yields_stack[..adj_stack_len]);
         } else {
             plots.entries.extend_from_slice(&adj_overflow);
+            plots.entry_yields.extend_from_slice(&adj_yields_overflow);
         }
         let adj_len = plots.entries.len() as u32 - adj_start;
         plots.slots_adj[tile_idx] = (gen, adj_start, adj_len);
