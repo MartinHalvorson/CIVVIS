@@ -215,6 +215,7 @@ impl HeldPoliciesSnapshot {
     }
 }
 
+mod bastions;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
 
@@ -1499,8 +1500,27 @@ impl AdvancedAi {
         if g.players[pid].policies.contains(&legacy) && earns_legacy() {
             passes.push((passes.len(), legacy.as_str()));
         }
+        // Inspect the final deck. Taking a military slot earlier can force
+        // an ordinary priority to displace a loyalty or income card later.
+        // The wartime wall response can also reinforce the city for free
+        // while construction catches up. Keep it on that same switch.
+        let bastions = if self.walls_for_the_war_front {
+            Self::bastions_window(g, pid)
+        } else {
+            None
+        };
+        if let Some(front) = &bastions {
+            passes.retain(|(_, card)| *card != "bastions");
+            passes.push((passes.len(), "bastions"));
+            think!(self.journal(), Policies, Detail, "Bastions for {}", g.cities[&front.city].name;
+                   "a visible enemy army is still beside a breached city or badly damaged walls");
+        }
         let wanted = passes.len();
         for (rank, card) in passes {
+            if card == "bastions" && bastions.is_some() && Self::unpaid_army_needs_the_slot(g, pid)
+            {
+                continue;
+            }
             let policy = Name::new(card);
             if g.players[pid].policies.contains(&policy) {
                 continue;
@@ -1550,6 +1570,14 @@ impl AdvancedAi {
                         && matches!(card, "liberalism" | "insulae")
                     {
                         return false;
+                    }
+                    if let Some(front) = &bastions {
+                        if current.as_str() == "bastions" && !Self::unpaid_army_needs_the_slot(g, pid) {
+                            return false;
+                        }
+                        if card == "bastions" {
+                            return front.can_replace(g, current, capital_limes.is_some());
+                        }
                     }
                     if capital_limes.is_some() && card == "limes" {
                         // Do not borrow a wildcard from a different lane or

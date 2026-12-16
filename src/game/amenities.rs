@@ -575,9 +575,29 @@ struct LuxuryAllocBoardSlot {
     no_national_parks: bool,
 }
 
+struct LuxuryAllocBoardSet {
+    ways: [Option<LuxuryAllocBoardSlot>; 2],
+    mru: u8,
+}
+
+impl LuxuryAllocBoardSet {
+    const EMPTY: Self = Self {
+        ways: [None, None],
+        mru: 0,
+    };
+}
+
+#[inline]
+fn luxury_alloc_set_index(key: &LuxuryAllocBoardKey) -> usize {
+    (key.pid.wrapping_mul(0x9E37_79B9)
+        ^ (key.tiles_state_id as usize)
+        ^ (key.owner_cities_sig as usize))
+        & 7
+}
+
 thread_local! {
-    static LUXURY_ALLOC_BOARD_CACHE: RefCell<[Option<LuxuryAllocBoardSlot>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
+    static LUXURY_ALLOC_BOARD_CACHE: RefCell<[LuxuryAllocBoardSet; 8]> =
+        const { RefCell::new([LuxuryAllocBoardSet::EMPTY; 8]) };
 }
 
 #[inline]
@@ -1159,9 +1179,19 @@ impl Game {
             rules_weak: Weak<crate::rules::Rules>,
             luxuries: BTreeSet<Name>,
         }
+        struct EmpireLuxSet {
+            ways: [Option<EmpireLuxSlot>; 2],
+            mru: u8,
+        }
+        impl EmpireLuxSet {
+            const EMPTY: Self = Self {
+                ways: [None, None],
+                mru: 0,
+            };
+        }
         thread_local! {
-            static EMPIRE_LUXURY_NAMES_TLS: RefCell<[Option<EmpireLuxSlot>; 16]> =
-                const { RefCell::new([const { None }; 16]) };
+            static EMPIRE_LUXURY_NAMES_TLS: RefCell<[EmpireLuxSet; 8]> =
+                const { RefCell::new([EmpireLuxSet::EMPTY; 8]) };
         }
         let cache_key = if !has_resource_trade
             && tiles_state_id != 0
@@ -1200,16 +1230,22 @@ impl Game {
             None
         };
         if let Some(key) = cache_key {
+            let set_idx = (pid.wrapping_mul(0x9E37_79B9)
+                ^ (key.tiles_state_id as usize)
+                ^ (key.owned_sig as usize))
+                & 7;
             let hit = EMPIRE_LUXURY_NAMES_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let pos = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|s| s.key == key && s.rules_weak.strong_count() > 0)
-                })?;
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(s) = slot {
+                        if s.key == key && s.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some(s.luxuries.clone());
+                        }
+                    }
                 }
-                slots[0].as_ref().map(|s| s.luxuries.clone())
+                None
             });
             if let Some(cached) = hit {
                 if !amenity_cache_audit_enabled() {
@@ -1242,14 +1278,20 @@ impl Game {
             tech_civic_bits,
         );
         if let Some(key) = cache_key {
+            let set_idx = (pid.wrapping_mul(0x9E37_79B9)
+                ^ (key.tiles_state_id as usize)
+                ^ (key.owned_sig as usize))
+                & 7;
             EMPIRE_LUXURY_NAMES_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                slots.rotate_right(1);
-                slots[0] = Some(EmpireLuxSlot {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(EmpireLuxSlot {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
                     luxuries: luxuries.clone(),
                 });
+                set.mru = victim as u8;
             });
         }
         luxuries
@@ -2317,21 +2359,23 @@ impl Game {
             self.luxury_alloc_board_key(pid, &cities, tables)
         });
         if let Some(key) = board_key {
+            let set_idx = luxury_alloc_set_index(&key);
             let cached = LUXURY_ALLOC_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let pos = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|s| s.key == key && s.rules_weak.strong_count() > 0)
-                })?;
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(s) = slot {
+                        if s.key == key && s.rules_weak.strong_count() > 0 {
+                            set.mru = w as u8;
+                            return Some((
+                                s.alloc.clone(),
+                                s.local_amenities.clone(),
+                                s.no_national_parks,
+                            ));
+                        }
+                    }
                 }
-                let s = slots[0].as_ref().unwrap();
-                Some((
-                    s.alloc.clone(),
-                    s.local_amenities.clone(),
-                    s.no_national_parks,
-                ))
+                None
             });
             if let Some((alloc, local_amenities, no_national_parks)) = cached {
                 if amenity_cache_audit_enabled() {
@@ -2362,16 +2406,19 @@ impl Game {
         let (alloc, local_amenities, no_national_parks) =
             self.luxury_amenity_allocations_compute(pid, &cities, has_luxury_congress);
         if let Some(key) = board_key {
+            let set_idx = luxury_alloc_set_index(&key);
             LUXURY_ALLOC_BOARD_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                slots.rotate_right(1);
-                slots[0] = Some(LuxuryAllocBoardSlot {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                let victim = usize::from(set.mru ^ 1);
+                set.ways[victim] = Some(LuxuryAllocBoardSlot {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
                     alloc: alloc.clone(),
                     local_amenities,
                     no_national_parks,
                 });
+                set.mru = victim as u8;
             });
         }
         alloc
