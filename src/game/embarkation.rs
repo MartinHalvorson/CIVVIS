@@ -12,15 +12,36 @@ use std::sync::OnceLock;
 
 use super::*;
 
+#[derive(Clone, Copy)]
+struct EmbarkUnitMeta {
+    base_strength: f64,
+    maintenance_resource: Option<Name>,
+    flags: u8,
+}
+
+impl Default for EmbarkUnitMeta {
+    fn default() -> Self {
+        Self {
+            base_strength: 1.0,
+            maintenance_resource: None,
+            flags: Self::LAND_UNIT | Self::EMBARKS_UNIT,
+        }
+    }
+}
+
+impl EmbarkUnitMeta {
+    const LAND_UNIT: u8 = 1 << 0;
+    const EMBARKS_UNIT: u8 = 1 << 1;
+    const OLIGARCHY_APPLIES: u8 = 1 << 2;
+    const RELIGIOUS_EXEMPT: u8 = 1 << 3;
+    const MONGOLIAN_CAVALRY: u8 = 1 << 4;
+}
+
 pub(crate) struct EmbarkUnitTables {
-    base_strength: Vec<f64>,
-    land_unit: Vec<bool>,
-    embarks_unit: Vec<bool>,
-    oligarchy_applies: Vec<bool>,
+    unit_meta: Vec<EmbarkUnitMeta>,
     pub(super) unit_religious_combat_exempt: Vec<bool>,
     terrain_water: Vec<bool>,
     adj_combat: Vec<f64>,
-    maintenance_resource: Vec<Option<Name>>,
     promo_combat_all: Vec<f64>,
     promo_no_wounded_penalty: Vec<f64>,
     policy_friendly_combat: Vec<f64>,
@@ -37,17 +58,19 @@ pub(crate) struct EmbarkUnitTables {
     /// Only civs with `ability == "taxis"` (`bit 0`), `"gifts_for_the_tlatoani"`
     /// (`bit 1`), `"Mongolia"` (`bit 2`), or non-zero `effects["combat_strength"]`.
     civ_combat_special: Box<[(Box<str>, u8, f64)]>,
-    /// Indexed by `rules.civs` position (`player_civ_and_pantheon_idx`): `(flags, cs)`.
-    civ_combat_by_idx: Box<[(u8, f64)]>,
+    /// Bitmask over `(civ.as_bytes()[0] & 63)` for entries in `civ_combat_special`.
+    civ_combat_first_mask: u64,
     /// Only governments with non-zero `effects.combat_strength`.
     gov_combat: Box<[(Box<str>, f64)]>,
+    /// Bitmask over `(gov.as_bytes()[0] & 63)` for entries in `gov_combat`.
+    gov_combat_first_mask: u64,
     /// Unit promotion class (`Name`) indexed by unit `Name::id()`.
     unit_promo_class: Vec<Option<Name>>,
-    /// True for units qualifying for Genghis Khan's Mongolian cavalry bonus.
-    unit_is_mongolian_cavalry: Vec<bool>,
     any_adj_combat: bool,
     has_taxis_effect: bool,
     has_tlatoani_effect: bool,
+    grants_taxis: bool,
+    grants_tlatoani: bool,
 }
 
 impl EmbarkUnitTables {
@@ -59,51 +82,58 @@ impl EmbarkUnitTables {
         let names = EmbarkationNames::get();
         let adj_effect = names.adjacent_combat_strength;
         let gdr = names.giant_death_robot;
-        let mut base_strength = Vec::new();
-        let mut land_unit = Vec::new();
-        let mut embarks_unit = Vec::new();
-        let mut oligarchy_applies = Vec::new();
+        let mut unit_meta = Vec::new();
         let mut unit_religious_combat_exempt = Vec::new();
         let mut adj_combat = Vec::new();
-        let mut maintenance_resource = Vec::new();
         let mut unit_promo_class = Vec::new();
-        let mut unit_is_mongolian_cavalry = Vec::new();
         let mut any_adj_combat = false;
         let keshig = crate::name!("keshig");
         for (&name, spec) in &rules.units {
             let id = name.id() as usize;
-            if id >= base_strength.len() {
-                base_strength.resize(id + 1, 1.0);
-                land_unit.resize(id + 1, true);
-                embarks_unit.resize(id + 1, true);
-                oligarchy_applies.resize(id + 1, false);
+            if id >= unit_meta.len() {
+                unit_meta.resize(id + 1, EmbarkUnitMeta::default());
                 unit_religious_combat_exempt.resize(id + 1, false);
                 adj_combat.resize(id + 1, 0.0);
-                maintenance_resource.resize(id + 1, None);
                 unit_promo_class.resize(id + 1, None);
-                unit_is_mongolian_cavalry.resize(id + 1, false);
             }
             let is_land = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
-            base_strength[id] = spec.strength.max(1.0);
-            land_unit[id] = is_land;
-            embarks_unit[id] = is_land && name != gdr;
-            oligarchy_applies[id] = matches!(
-                spec.promotion_class.as_str(),
-                "melee" | "anti_cavalry" | "naval_melee"
-            );
-            unit_religious_combat_exempt[id] = matches!(
+            let religious_exempt = matches!(
                 spec.class.as_str(),
                 "religious" | "religious_apostle" | "support"
             );
-            if !spec.promotion_class.is_empty() {
-                unit_promo_class[id] = Some(Name::new(&spec.promotion_class));
+            let mut flags = 0u8;
+            if is_land {
+                flags |= EmbarkUnitMeta::LAND_UNIT;
+                if name != gdr {
+                    flags |= EmbarkUnitMeta::EMBARKS_UNIT;
+                }
             }
-            unit_is_mongolian_cavalry[id] = matches!(
+            if matches!(
+                spec.promotion_class.as_str(),
+                "melee" | "anti_cavalry" | "naval_melee"
+            ) {
+                flags |= EmbarkUnitMeta::OLIGARCHY_APPLIES;
+            }
+            if religious_exempt {
+                flags |= EmbarkUnitMeta::RELIGIOUS_EXEMPT;
+            }
+            if matches!(
                 spec.promotion_class.as_str(),
                 "light_cavalry" | "heavy_cavalry"
-            ) || name == keshig;
-            if spec.resource_maintenance > 0.0 {
-                maintenance_resource[id] = spec.requires_resource;
+            ) || name == keshig
+            {
+                flags |= EmbarkUnitMeta::MONGOLIAN_CAVALRY;
+            }
+            unit_meta[id] = EmbarkUnitMeta {
+                base_strength: spec.strength.max(1.0),
+                maintenance_resource: (spec.resource_maintenance > 0.0)
+                    .then_some(spec.requires_resource)
+                    .flatten(),
+                flags,
+            };
+            unit_religious_combat_exempt[id] = religious_exempt;
+            if !spec.promotion_class.is_empty() {
+                unit_promo_class[id] = Some(Name::new(&spec.promotion_class));
             }
             if !spec.effects.is_empty() {
                 if let Some(val) = spec.effects.get_name(adj_effect) {
@@ -185,13 +215,17 @@ impl EmbarkUnitTables {
             }
         }
         let mut gov_combat = Vec::new();
+        let mut gov_combat_first_mask = 0u64;
         for (gov_name, spec) in &rules.governments {
             if spec.effects.combat_strength != 0.0 {
+                if let Some(&b) = gov_name.as_bytes().first() {
+                    gov_combat_first_mask |= 1u64 << (b & 63);
+                }
                 gov_combat.push((gov_name.as_str().into(), spec.effects.combat_strength));
             }
         }
         let mut civ_combat_special = Vec::new();
-        let mut civ_combat_by_idx = Vec::with_capacity(rules.civs.len());
+        let mut civ_combat_first_mask = 0u64;
         for (civ_name, spec) in &rules.civs {
             let mut flags = 0u8;
             match spec.ability.as_str() {
@@ -207,8 +241,10 @@ impl EmbarkUnitTables {
             } else {
                 spec.effects.get_name(names.combat_strength).unwrap_or(0.0)
             };
-            civ_combat_by_idx.push((flags, cs));
             if flags != 0 || cs != 0.0 {
+                if let Some(&b) = civ_name.as_bytes().first() {
+                    civ_combat_first_mask |= 1u64 << (b & 63);
+                }
                 civ_combat_special.push((civ_name.as_str().into(), flags, cs));
             }
         }
@@ -277,15 +313,13 @@ impl EmbarkUnitTables {
             .effect_index
             .any
             .contains_key("gifts_for_the_tlatoani");
+        let grants_taxis = rules.effect_index.grants_ability("taxis");
+        let grants_tlatoani = rules.effect_index.grants_ability("gifts_for_the_tlatoani");
         Self {
-            base_strength,
-            land_unit,
-            embarks_unit,
-            oligarchy_applies,
+            unit_meta,
             unit_religious_combat_exempt,
             terrain_water,
             adj_combat,
-            maintenance_resource,
             promo_combat_all,
             promo_no_wounded_penalty,
             policy_friendly_combat,
@@ -300,13 +334,15 @@ impl EmbarkUnitTables {
             prince_cs,
             deity_cs,
             civ_combat_special: civ_combat_special.into_boxed_slice(),
-            civ_combat_by_idx: civ_combat_by_idx.into_boxed_slice(),
+            civ_combat_first_mask,
             gov_combat: gov_combat.into_boxed_slice(),
+            gov_combat_first_mask,
             unit_promo_class,
-            unit_is_mongolian_cavalry,
             any_adj_combat,
             has_taxis_effect,
             has_tlatoani_effect,
+            grants_taxis,
+            grants_tlatoani,
         }
     }
 
@@ -393,6 +429,11 @@ impl Game {
     /// Flat Combat Strength this seat receives from the difficulty setting.
     #[inline]
     pub fn handicap_combat_strength(&self, pid: usize) -> f64 {
+        self.handicap_combat_strength_with_tables(pid, embark_unit_tables(&self.rules))
+    }
+
+    #[inline]
+    fn handicap_combat_strength_with_tables(&self, pid: usize, tables: &EmbarkUnitTables) -> f64 {
         if self.seat_cheat_level(pid).is_some() {
             return self
                 .ai_handicap_spec(pid)
@@ -401,7 +442,6 @@ impl Game {
         if !self.takes_handicap(pid) {
             return 0.0;
         }
-        let tables = embark_unit_tables(&self.rules);
         if self.difficulty == "prince" {
             if let Some((human_cs, ai_cs)) = tables.prince_cs {
                 return if self.is_human_seat(pid) {
@@ -448,9 +488,9 @@ impl Game {
         let tables = embark_unit_tables(&self.rules);
         let ggb = EmbarkationNames::get().golden_gate_bridge;
         let embarks = tables
-            .embarks_unit
+            .unit_meta
             .get(unit.kind.id() as usize)
-            .copied()
+            .map(|m| (m.flags & EmbarkUnitMeta::EMBARKS_UNIT) != 0)
             .unwrap_or_else(|| {
                 let domain = self.rules.units[unit.kind].domain.as_deref();
                 !matches!(domain, Some("sea" | "air"))
@@ -520,23 +560,32 @@ impl Game {
         let names = EmbarkationNames::get();
         let tables = embark_unit_tables(&self.rules);
         let id = u.kind.id() as usize;
-        let base_strength = tables.base_strength.get(id).copied().unwrap_or(1.0);
-        let land_unit = tables.land_unit.get(id).copied().unwrap_or(true);
-        let maintenance_resource = tables.maintenance_resource.get(id).copied().flatten();
+        let meta = tables.unit_meta.get(id).copied().unwrap_or_default();
+        let base_strength = meta.base_strength;
+        let land_unit = (meta.flags & EmbarkUnitMeta::LAND_UNIT) != 0;
+        let maintenance_resource = meta.maintenance_resource;
         let any_adj_combat = tables.any_adj_combat;
         let owner = &self.players[u.owner];
         let mut s = base_strength
             + if let Some(gov) = owner.government.as_deref() {
-                let bonus = tables
-                    .gov_combat
-                    .iter()
-                    .find(|(name, _)| name.as_ref() == gov)
-                    .map_or(0.0, |&(_, v)| v);
-                if bonus != 0.0
-                    && (gov != "oligarchy"
-                        || tables.oligarchy_applies.get(id).copied().unwrap_or(false))
+                if gov
+                    .as_bytes()
+                    .first()
+                    .is_some_and(|&b| (tables.gov_combat_first_mask & (1u64 << (b & 63))) != 0)
                 {
-                    bonus
+                    let bonus = tables
+                        .gov_combat
+                        .iter()
+                        .find(|(name, _)| name.as_ref() == gov)
+                        .map_or(0.0, |&(_, v)| v);
+                    if bonus != 0.0
+                        && (gov != "oligarchy"
+                            || (meta.flags & EmbarkUnitMeta::OLIGARCHY_APPLIES) != 0)
+                    {
+                        bonus
+                    } else {
+                        0.0
+                    }
                 } else {
                     0.0
                 }
@@ -587,18 +636,38 @@ impl Game {
                     0.0
                 }
             }
-            + if owner.religion.is_some()
-                && !tables
-                    .unit_religious_combat_exempt
-                    .get(id)
-                    .copied()
-                    .unwrap_or(false)
-            {
-                self.religious_combat_belief_bonus(u)
+            + if let Some(rel) = owner.religion.as_deref() {
+                if (meta.flags & EmbarkUnitMeta::RELIGIOUS_EXEMPT) == 0 {
+                    let founder_has_belief = |founder: &Player| {
+                        !founder.religion_beliefs.is_empty()
+                            && founder.religion_beliefs.iter().any(|b| {
+                                tables
+                                    .belief_combat_bonuses
+                                    .get(b.id() as usize)
+                                    .is_some_and(|&(fb, ob)| fb != 0.0 || ob != 0.0)
+                            })
+                    };
+                    let has_combat_belief = if !owner.religion_beliefs.is_empty() {
+                        founder_has_belief(owner)
+                    } else {
+                        self.players
+                            .iter()
+                            .take(u.owner + 1)
+                            .find(|p| p.religion.as_deref() == Some(rel))
+                            .is_some_and(founder_has_belief)
+                    };
+                    if has_combat_belief {
+                        self.religious_combat_belief_bonus(u)
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                }
             } else {
                 0.0
             }
-            + self.handicap_combat_strength(u.owner);
+            + self.handicap_combat_strength_with_tables(u.owner, tables);
         let tracing_policies = self.query_memo.policy_reads_on.get();
         let has_policies = !owner.policies.is_empty();
         let no_attached = owner.attached_modifiers.is_empty();
@@ -716,19 +785,20 @@ impl Game {
         let mut checked_taxis = false;
         let mut checked_tlatoani = false;
         if !owner.is_minor && !owner.is_barbarian {
-            let civ_entry = self
-                .player_civ_and_pantheon_idx(u.owner)
-                .and_then(|(civ_idx, _)| civ_idx)
-                .and_then(|idx| tables.civ_combat_by_idx.get(idx).copied())
-                .unwrap_or_else(|| {
-                    let civ_str = owner.civ.as_str();
-                    tables
-                        .civ_combat_special
-                        .iter()
-                        .find(|(name, _, _)| name.as_ref() == civ_str)
-                        .map_or((0, 0.0), |&(_, flags, cs)| (flags, cs))
-                });
-            let (flags, cs) = civ_entry;
+            let civ_str = owner.civ.as_str();
+            let (flags, cs) = if civ_str
+                .as_bytes()
+                .first()
+                .is_some_and(|&b| (tables.civ_combat_first_mask & (1u64 << (b & 63))) != 0)
+            {
+                tables
+                    .civ_combat_special
+                    .iter()
+                    .find(|(name, _, _)| name.as_ref() == civ_str)
+                    .map_or((0, 0.0), |&(_, flags, cs)| (flags, cs))
+            } else {
+                (0, 0.0)
+            };
             if (flags != 0 || cs != 0.0) && self.uses_civ6_content(u.owner) {
                 if (flags & EmbarkUnitTables::CIV_TAXIS) != 0 {
                     checked_taxis = true;
@@ -739,11 +809,7 @@ impl Game {
                 }
                 s += cs;
                 if (flags & EmbarkUnitTables::CIV_MONGOLIA) != 0
-                    && tables
-                        .unit_is_mongolian_cavalry
-                        .get(id)
-                        .copied()
-                        .unwrap_or(false)
+                    && (meta.flags & EmbarkUnitMeta::MONGOLIAN_CAVALRY) != 0
                     && self
                         .observed_leader_types
                         .get(&u.owner)
@@ -753,11 +819,25 @@ impl Game {
                 }
             }
         }
-        if !checked_taxis && tables.has_taxis_effect && owner.religion.is_some() {
+        let owner_is_minor = owner.is_minor;
+        let owner_is_minor_or_barb = owner_is_minor || owner.is_barbarian;
+        if !checked_taxis
+            && owner.religion.is_some()
+            && (tables.grants_taxis
+                || !no_attached
+                || (owner_is_minor_or_barb && tables.has_taxis_effect))
+        {
             s += self.taxis_holy_city_strength(u.owner);
         }
         if !checked_tlatoani
-            && tables.has_tlatoani_effect
+            && (tables.grants_tlatoani
+                || !no_attached
+                || (owner_is_minor_or_barb
+                    && tables.has_tlatoani_effect
+                    && self
+                        .player_civ_and_pantheon_idx(u.owner)
+                        .and_then(|(c, _)| c)
+                        .is_some()))
             && self.has_ability(u.owner, "gifts_for_the_tlatoani")
         {
             s += self.empire_luxuries(u.owner) as f64;
@@ -788,51 +868,50 @@ impl Game {
         // `BUILDING_GOV_CITYSTATES_UNIT_STRENGTH` for the units a city-state
         // still holds and `_LEVERAGED_UNIT_STRENGTH` for a levied one, whose
         // `owner` is the Suzerain while `levied_from` names the city-state.
-        let owner_is_minor = owner.is_minor;
-        let city_state_origin = u.levied_from.or_else(|| owner_is_minor.then_some(u.owner));
-        let minor_suzerain = city_state_origin.and_then(|minor| {
-            self.players
-                .get(minor)
-                .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
-                .and_then(|_| self.suzerain_of(minor))
-        });
-        let city_state_patron = if u.levied_from.is_some() {
-            Some(u.owner)
-        } else if owner_is_minor {
-            minor_suzerain.or_else(|| {
-                (!owner.alive || owner.is_barbarian)
-                    .then(|| self.suzerain_of(u.owner))
-                    .flatten()
-            })
-        } else {
-            None
-        };
-        if let Some(patron) = city_state_patron {
-            if tables.any_levied_cs_building {
-                let building_levied_cs = &tables.building_levied_cs;
-                s += self.cities.with_ids_for_owner(patron, |cids| {
-                    let mut total = 0.0;
-                    for &cid in cids {
-                        let c = &self.cities[&cid];
-                        for building in &c.buildings {
-                            let value = building_levied_cs
-                                .get(building.id() as usize)
-                                .copied()
-                                .unwrap_or(0.0);
-                            if value != 0.0
-                                && !c.pillaged_buildings.contains(building)
-                                && self.building_district_is_active(c, building)
-                            {
-                                total += value;
+        if owner_is_minor || u.levied_from.is_some() {
+            let city_state_origin = u.levied_from.or_else(|| owner_is_minor.then_some(u.owner));
+            let minor_suzerain = city_state_origin.and_then(|minor| {
+                self.players
+                    .get(minor)
+                    .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
+                    .and_then(|_| self.suzerain_of(minor))
+            });
+            let city_state_patron = if u.levied_from.is_some() {
+                Some(u.owner)
+            } else {
+                minor_suzerain.or_else(|| {
+                    (!owner.alive || owner.is_barbarian)
+                        .then(|| self.suzerain_of(u.owner))
+                        .flatten()
+                })
+            };
+            if let Some(patron) = city_state_patron {
+                if tables.any_levied_cs_building {
+                    let building_levied_cs = &tables.building_levied_cs;
+                    s += self.cities.with_ids_for_owner(patron, |cids| {
+                        let mut total = 0.0;
+                        for &cid in cids {
+                            let c = &self.cities[&cid];
+                            for building in &c.buildings {
+                                let value = building_levied_cs
+                                    .get(building.id() as usize)
+                                    .copied()
+                                    .unwrap_or(0.0);
+                                if value != 0.0
+                                    && !c.pillaged_buildings.contains(building)
+                                    && self.building_district_is_active(c, building)
+                                {
+                                    total += value;
+                                }
                             }
                         }
-                    }
-                    total
-                });
+                        total
+                    });
+                }
             }
-        }
-        if let (Some(minor), Some(suzerain)) = (city_state_origin, minor_suzerain) {
-            s += self.envoys_at(suzerain, minor) as f64;
+            if let (Some(minor), Some(suzerain)) = (city_state_origin, minor_suzerain) {
+                s += self.envoys_at(suzerain, minor) as f64;
+            }
         }
         if !owner.strategic_resource_shortages.is_empty() {
             if let Some(resource) = maintenance_resource {

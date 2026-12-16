@@ -1564,15 +1564,15 @@ fn with_tech_civic_era_table<R>(rules: &Rules, f: impl FnOnce(&TechCivicEraTable
 type ViewersCache = std::cell::RefCell<Option<(u64, Vec<Option<BTreeSet<usize>>>)>>;
 
 /// Inputs whose changes can make a cached final visibility signature stale.
-/// They are intentionally broader than that signature itself: an exposed
-/// mutable unit or city is cheap to recognize here, while the slower exact
-/// fold still decides whether the final `TileBits` frame can be reused.
+/// They are intentionally broader than that signature itself: per-seat unit
+/// sight epochs are checked beside each seat's cached stamp so moving one
+/// player's unit leaves every other seat's stamp warm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct VisionInputMemoKey {
     geometry: u64,
-    units: u64,
     diplomacy: u64,
     spies: u64,
+    arena_no_fog: bool,
 }
 
 /// Per-pid final visibility-input signatures, beside the conservative inputs
@@ -1593,16 +1593,19 @@ struct VisionFrameCache {
     /// could discover that the `TileBits` was reusable. Keep that signature
     /// per seat behind broad, mutation-safe inputs instead.
     input_stamps: InputStampCache,
+    /// Per-seat `(units_epoch, solo_viewer)` paired with `input_stamps` so
+    /// moving one player's unit only invalidates seats that actually view it.
+    input_stamp_unit_epochs: std::cell::RefCell<Vec<(u64, bool)>>,
     /// Map writes also cover roads, improvements, and ownership, none of
     /// which alter a sight ray.  Re-fold the small sight-relevant tile view
     /// once per map epoch so those unrelated writes do not evict every seat's
     /// frame.
     map_geometry: std::cell::RefCell<Option<MapGeometry>>,
-    /// One full roster walk yields every viewer's unit-source stamp.  Frame
-    /// lookups are far more frequent than unit writes, so retain that fan-out
-    /// until a mutable unit access can have changed one of its inputs.
+    /// Per-viewer unit-source stamps paired with `unit_stamp_epochs` so moving
+    /// one player's unit only advances that owner's sight epoch and leaves
+    /// every other viewer's stamp warm across steps and refreshes.
     unit_stamps: std::cell::RefCell<Option<(u64, Vec<u64>)>>,
-    unit_sight_epoch: std::cell::Cell<Option<u64>>,
+    unit_stamp_epochs: std::cell::RefCell<Vec<u64>>,
     /// Every minor's current suzerain, folded once per diplomacy epoch
     /// instead of once per single-seat vision ask.  `suzerain_of` is cheap
     /// once the relationship is known, but `suzerain_input_map` used to
@@ -1719,9 +1722,12 @@ impl Clone for VisionFrameCache {
         Self {
             frames: std::cell::RefCell::new(self.frames.borrow().clone()),
             input_stamps: std::cell::RefCell::new(self.input_stamps.borrow().clone()),
+            input_stamp_unit_epochs: std::cell::RefCell::new(
+                self.input_stamp_unit_epochs.borrow().clone(),
+            ),
             map_geometry: std::cell::RefCell::new(self.map_geometry.borrow().clone()),
             unit_stamps: std::cell::RefCell::new(self.unit_stamps.borrow().clone()),
-            unit_sight_epoch: std::cell::Cell::new(self.unit_sight_epoch.get()),
+            unit_stamp_epochs: std::cell::RefCell::new(self.unit_stamp_epochs.borrow().clone()),
             suzerain_map: std::cell::RefCell::new(self.suzerain_map.borrow().clone()),
             viewers: std::cell::RefCell::new(self.viewers.borrow().clone()),
             // Keyed by the content it was drawn from, so a branch may read
@@ -4893,6 +4899,15 @@ pub struct Unit {
     pub levied_until: u32,
 }
 
+const OWNER_SIGHT_EPOCH_SLOTS: usize = 32;
+const OWNER_SIGHT_LOCAL_MAX: u32 = 0x00ff_ffff;
+
+#[inline]
+fn next_units_sight_gen() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The unit roster shared by game clones and search branches.
 ///
 /// A branch normally reads many units and writes only the handful named by its
@@ -4905,7 +4920,6 @@ pub struct Unit {
 /// branch.  This is the unit equivalent of [`Players`]' copy-on-write seats,
 /// with the extra per-unit indirection making combat lookahead proportional to
 /// the units it actually touches rather than to the whole army.
-#[derive(Default)]
 pub struct Units(
     Arc<IdMap<Arc<Unit>>>,
     BTreeSet<u32>,
@@ -4919,7 +4933,30 @@ pub struct Units(
     Option<usize>,
     u64,
     u64,
+    u64,
+    [u32; OWNER_SIGHT_EPOCH_SLOTS],
 );
+
+impl Default for Units {
+    fn default() -> Self {
+        Self(
+            Arc::new(IdMap::default()),
+            BTreeSet::new(),
+            0,
+            0,
+            0,
+            std::cell::RefCell::new(None),
+            0,
+            std::cell::Cell::new(None),
+            std::cell::Cell::new(None),
+            None,
+            0,
+            0,
+            next_units_sight_gen(),
+            [0; OWNER_SIGHT_EPOCH_SLOTS],
+        )
+    }
+}
 
 impl Clone for Units {
     fn clone(&self) -> Self {
@@ -4938,6 +4975,8 @@ impl Clone for Units {
             self.9,
             self.10,
             self.11,
+            self.12,
+            self.13,
         )
     }
 }
@@ -4958,7 +4997,24 @@ impl Units {
             None,
             0,
             0,
+            next_units_sight_gen(),
+            [0; OWNER_SIGHT_EPOCH_SLOTS],
         )
+    }
+
+    #[inline]
+    fn bump_owner_sight(&mut self, owner: usize) {
+        if owner < OWNER_SIGHT_EPOCH_SLOTS {
+            let next = self.13[owner].wrapping_add(1);
+            if next <= OWNER_SIGHT_LOCAL_MAX {
+                self.13[owner] = next;
+            } else {
+                self.13[owner] = 0;
+                self.12 = next_units_sight_gen();
+            }
+        } else {
+            self.12 = next_units_sight_gen();
+        }
     }
 
     /// Bump all cache epochs before exposing a mutable unit or whole roster.
@@ -4974,6 +5030,7 @@ impl Units {
         self.9 = None;
         self.11 = self.11.wrapping_add(1);
         self.10 = self.11;
+        self.12 = next_units_sight_gen();
     }
 
     /// Epoch guaranteed unchanged as long as every unit mutation since it was
@@ -5011,6 +5068,17 @@ impl Units {
     #[inline]
     pub(super) fn sight_epoch(&self) -> u64 {
         self.6
+    }
+
+    /// Epoch bumped only when a unit owned by `pid` (or the whole roster via
+    /// an unchecked mutable borrow) may have changed its sight-relevant fields.
+    #[inline]
+    pub(super) fn owner_sight_epoch(&self, pid: usize) -> u64 {
+        if pid < OWNER_SIGHT_EPOCH_SLOTS {
+            (self.12 << 24) | u64::from(self.13[pid])
+        } else {
+            (self.12 << 24) | (self.6 & u64::from(OWNER_SIGHT_LOCAL_MAX))
+        }
     }
 
     /// Mutate one unit in place, bumping `vision_epoch` unconditionally and
@@ -5072,6 +5140,11 @@ impl Units {
                     != old_promo_sum);
         if sight_changed {
             self.6 = self.6.wrapping_add(1);
+            let new_owner = unit.owner;
+            self.bump_owner_sight(old_owner);
+            if owner_changed {
+                self.bump_owner_sight(new_owner);
+            }
         }
         Some(out)
     }
@@ -5261,6 +5334,7 @@ impl Units {
     /// Insert a unit, returning the previous value just like `BTreeMap`.
     pub fn insert(&mut self, id: u32, unit: Unit) -> Option<Unit> {
         let new_patrol = unit.air_patrol;
+        let new_owner = unit.owner;
         self.1.insert(id);
         self.2 = self.2.wrapping_add(1);
         self.3 = self.3.wrapping_add(1);
@@ -5274,6 +5348,12 @@ impl Units {
         let prev = Arc::make_mut(&mut self.0)
             .insert(id, Arc::new(unit))
             .map(arc_into_unit);
+        self.bump_owner_sight(new_owner);
+        if let Some(prev_unit) = prev.as_ref() {
+            if prev_unit.owner != new_owner {
+                self.bump_owner_sight(prev_unit.owner);
+            }
+        }
         if new_patrol || prev.as_ref().is_some_and(|u| u.air_patrol) {
             self.4 = self.4.wrapping_add(1);
         }
@@ -5293,6 +5373,9 @@ impl Units {
         self.11 = self.11.wrapping_add(1);
         self.10 = self.11;
         let prev = Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit);
+        if let Some(prev_unit) = prev.as_ref() {
+            self.bump_owner_sight(prev_unit.owner);
+        }
         if prev.as_ref().is_some_and(|u| u.air_patrol) {
             self.4 = self.4.wrapping_add(1);
         }
@@ -5461,6 +5544,8 @@ impl FromIterator<(u32, Unit)> for Units {
             None,
             0,
             0,
+            next_units_sight_gen(),
+            [0; OWNER_SIGHT_EPOCH_SLOTS],
         )
     }
 }
