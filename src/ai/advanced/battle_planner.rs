@@ -1565,7 +1565,9 @@ impl DangerField {
     /// The field on the flood's reach, or with `strike_reach` on the reach
     /// the engine resolves a blow over (`strike_reach_of`).
     pub(super) fn with_reach(g: &Game, pid: usize, strike_reach: bool) -> Self {
-        let hostiles = Self::collect_hostile_unit_ids(g, pid)
+        let hostile_ids = Self::collect_hostile_unit_ids(g, pid);
+        let _memo = (!hostile_ids.is_empty()).then(|| g.movement_query_memo());
+        let hostiles = hostile_ids
             .into_iter()
             .map(|uid| {
                 let flood: Arc<[Pos]> = Arc::from(g.attack_reach(uid));
@@ -2789,6 +2791,7 @@ impl AdvancedAi {
             if kept.len() > 4096 {
                 kept.clear();
             }
+            let mut memo = None;
             let hostiles = DangerField::collect_hostile_unit_ids(g, pid)
                 .into_iter()
                 .map(|id| {
@@ -2797,12 +2800,16 @@ impl AdvancedAi {
                         let flood = if g.host_observed.is_empty() {
                             empty_pos_arc()
                         } else {
+                            let _ = memo.get_or_insert_with(|| g.movement_query_memo());
                             Arc::from(g.attack_reach(id))
                         };
                         return (
                             id,
                             flood,
-                            strike_reach.then(|| strike_reach_of_shared(g, pid, id)),
+                            strike_reach.then(|| {
+                                let _ = memo.get_or_insert_with(|| g.movement_query_memo());
+                                strike_reach_of_shared(g, pid, id)
+                            }),
                         );
                     };
                     let envelope = &envelopes[at].1;
@@ -2811,6 +2818,7 @@ impl AdvancedAi {
                         _ => {
                             #[cfg(test)]
                             STRIKE_REACH_READS.with(|reads| reads.set(reads.get() + 1));
+                            let _ = memo.get_or_insert_with(|| g.movement_query_memo());
                             let strike = strike_reach_of_shared(g, pid, id);
                             kept.insert((pid, id), (Arc::clone(envelope), Arc::clone(&strike)));
                             strike
