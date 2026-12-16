@@ -1351,8 +1351,26 @@ gene_screen --players 4 --width 60 --height 38 --city-states 6 --map pangaea \
   `tools/fit_host_enemy.py rates` prints for the live host
   (`"strike | in reach without moving": [hits, rows]`, …). With the switch on
   the rows carry it too, plus `gate: …` counts of what the switch did.
-- **Not made host-like:** production and army size, target cities, war
-  timing (`--rival-war-pace` is the knob for that), strikes on cities and
+- **The siege (2026-12-16):** a measured seat's cities count as its plots
+  beside its units, so a chair's unit within 8 tiles of one is governed and
+  closes on it. Strikes on our cities come as the live host's assaults
+  (178 live 6-player Deity games): a chair-turn with units in reach of one
+  is an assault at `host_tactics::LIVE_ASSAULT` (6% with one unit in reach,
+  37% with four, 57% with six or more), and in an assault each unit in reach
+  strikes at `LIVE_ASSAULT_STRIKE` (melee 42% beside the city, 22% after a
+  move; ranged and siege 62% and 24%), at least one. Live, 41% of the units
+  in reach struck in a turn with a strike; independent draws at the
+  marginal rates (`LIVE_CITY_STRIKE`: 19%, 7%, 31%, 6%) spread the blows
+  and let the walls mend. The siege holds: a chair that struck a city last
+  turn and still reaches it assaults at least at `LIVE_SIEGE_HOLDS` (53.5%:
+  a live major struck the same city again the next turn 551 times in 1,030;
+  a live capture took a median 5 strikes from 3 units over 3 of its last 5
+  turns). A melee blow on a city at no hit points takes it. The rows'
+  `chair_tactics` gain `gate: assault turns`, `gate: sieges held`, `gate:
+  city strikes drawn`, `… landed`, `… failed` and `gate: cities taken`. Before it, the
+  Deity proxy lost 0.27 cities a game against the live ladder's 1.54.
+- **Not made host-like:** production and army size, war timing
+  (`--rival-war-pace` is the knob for that), other strikes on cities and
   districts (allowed, from where a governed unit stands) and the cities' own
   strikes, units more than 8 tiles away, other players, and fog (the switch
   governs every unit in range, seen or not).
@@ -3588,3 +3606,9 @@ at PCT percent. The draws come from a keyed hash rather than the game's RNG.
 The rows gain `war_starts`, `rival_war_turns`, `cities_lost_100` and
 `cities_taken_100` (also with `--trace`). See
 [gene_screens/rival_war_pace.md](gene_screens/rival_war_pace.md).
+
+At `--difficulty deity` the chairs add the Deity opening rush (2026-12-15).
+The logit gains `OPENING` (+2.1, about eight times the odds) through raw
+turn 45. The live 6-player Deity ladder had a rival at war with our seat by
+turn 45 in 21% of games, against 3% in the proxy without the term. Later
+turns were already in step. See `src/bin/gene_screen/rival_war_pace.rs`.
