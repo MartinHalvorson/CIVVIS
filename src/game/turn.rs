@@ -13,18 +13,14 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
-use std::cell::RefCell;
-use std::sync::Weak;
-
 use super::*;
 
-struct TurnUnitLandMilitary {
-    rules: Weak<Rules>,
+pub(crate) struct TurnUnitLandMilitary {
     flags: Vec<bool>,
 }
 
 impl TurnUnitLandMilitary {
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let mut max_id = 0usize;
         for &name in rules.units.keys() {
             max_id = max_id.max(name.id() as usize + 1);
@@ -34,10 +30,7 @@ impl TurnUnitLandMilitary {
             flags[name.id() as usize] =
                 spec.class == "military" && spec.domain.as_deref() != Some("sea");
         }
-        Self {
-            rules: Arc::downgrade(rules),
-            flags,
-        }
+        Self { flags }
     }
 
     #[inline]
@@ -52,39 +45,12 @@ impl TurnUnitLandMilitary {
     }
 }
 
-thread_local! {
-    static TURN_UNIT_LAND_MILITARY: RefCell<[Option<TurnUnitLandMilitary>; 2]> =
-        const { RefCell::new([None, None]) };
-}
-
 #[inline]
-fn with_turn_unit_land_military<R>(
-    rules: &Arc<Rules>,
-    f: impl FnOnce(&TurnUnitLandMilitary) -> R,
-) -> R {
-    let ptr = Arc::as_ptr(rules);
-    TURN_UNIT_LAND_MILITARY.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(t) = slots[0].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                return f(t);
-            }
-        }
-        if let Some(t) = slots[1].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                slots.swap(0, 1);
-                return f(slots[0].as_ref().expect("turn unit table swapped"));
-            }
-        }
-        let built = TurnUnitLandMilitary::build(rules);
-        if Arc::strong_count(rules) > 1 {
-            slots[1] = slots[0].take();
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("turn unit table initialized"))
-        } else {
-            f(&built)
-        }
-    })
+fn with_turn_unit_land_military<R>(rules: &Rules, f: impl FnOnce(&TurnUnitLandMilitary) -> R) -> R {
+    let table = rules
+        .turn_unit_land_military
+        .get_or_init(|| TurnUnitLandMilitary::build(rules));
+    f(table)
 }
 
 /// Empire-wide `QueryCache` maps carried across consecutive cities inside

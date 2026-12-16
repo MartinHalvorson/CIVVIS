@@ -8,8 +8,7 @@
 //! Moved verbatim out of `city_yields_inner` in `game/city.rs` (2026-11-06).
 
 use super::*;
-use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::OnceLock;
 
 const BY_ENCAMPMENT: u16 = 1 << 0;
 const BY_CITY_CENTER: u16 = 1 << 1;
@@ -43,7 +42,7 @@ struct BuildingYieldEntry {
     adj_bonuses: [f64; 6],
 }
 
-struct BuildingYieldTable {
+pub(crate) struct BuildingYieldTable {
     buildings: Vec<BuildingYieldEntry>,
     policy_effects: Vec<[f64; 7]>,
     policy_trade_effects: Vec<Option<[f64; 18]>>,
@@ -383,56 +382,15 @@ impl BuildingYieldTable {
     }
 }
 
-struct CachedBuildingYieldSlot {
-    rules: Weak<crate::rules::Rules>,
-    table: BuildingYieldTable,
-}
-
-thread_local! {
-    static BUILDING_YIELD_TABLES: RefCell<[Option<CachedBuildingYieldSlot>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
-}
-
 #[inline]
 fn with_building_yield_table<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(Option<&BuildingYieldTable>) -> R,
 ) -> R {
-    let ptr = Arc::as_ptr(rules);
-    BUILDING_YIELD_TABLES.with(|cell| {
-        if let Ok(slots) = cell.try_borrow() {
-            for slot in slots.iter() {
-                if let Some(entry) = slot.as_ref() {
-                    if std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0 {
-                        return f(Some(&entry.table));
-                    }
-                }
-            }
-        }
-        if Arc::strong_count(rules) <= 1 {
-            return f(None);
-        }
-        if let Ok(mut slots) = cell.try_borrow_mut() {
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref().is_some_and(|entry| {
-                    std::ptr::eq(entry.rules.as_ptr(), ptr) && entry.rules.strong_count() > 0
-                })
-            }) {
-                if idx != 0 {
-                    slots[..=idx].rotate_right(1);
-                }
-                return f(slots[0].as_ref().map(|entry| &entry.table));
-            }
-            let built = BuildingYieldTable::build(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(CachedBuildingYieldSlot {
-                rules: Arc::downgrade(rules),
-                table: built,
-            });
-            return f(slots[0].as_ref().map(|entry| &entry.table));
-        }
-        f(None)
-    })
+    let table = rules
+        .building_yield_table
+        .get_or_init(|| BuildingYieldTable::build(rules));
+    f(Some(table))
 }
 
 struct YieldSourceNames {

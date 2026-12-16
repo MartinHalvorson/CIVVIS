@@ -492,8 +492,12 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+pub(crate) use actions::{BuildingDistrictLookup, PurchaseRuleTables};
 mod city;
-pub(crate) use city::{CachedDistrictAdj, WorkedYieldTables};
+pub(crate) use city::{
+    BuildingYieldTable, CachedDistrictAdj, CitizenRuleTables, ProductionRuleTables,
+    WorkedYieldTables,
+};
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
@@ -602,12 +606,14 @@ mod pathfinding;
 /// Policy cards: government slots, fitting and pruning a deck, and the cards
 /// available. See `game/policy_cards.rs`.
 mod policy_cards;
+pub(crate) use policy_cards::PolicyCatalog;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
 mod religion;
+pub(crate) use religion::BeliefEffectTable;
 pub use religion::ObservedCityFaith;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
@@ -615,18 +621,21 @@ mod strategic_resources;
 /// Tourism and Great Works: tourism, tourists, slots and theming. See
 /// `game/tourism.rs`.
 mod tourism;
+pub(crate) use tourism::TourismRuleTables;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
 /// The turn: beginning a turn, a city's turn and upkeep, modernizing unit
 /// queues, and fallout damage. See `game/turn.rs`.
 mod turn;
+pub(crate) use turn::TurnUnitLandMilitary;
 /// Unit upgrades: the upgrade graph, prices, host refusals, and upgrading.
 /// See `game/unit_upgrades.rs`.
 mod unit_upgrades;
 /// Units: creating, removing and transferring units, and placing them off a
 /// move. See `game/units.rs`.
 mod units;
+pub(crate) use units::ImpFortificationTable;
 /// Victory: which victories are open, the races, the winner, and how a
 /// game ends. See `game/victory.rs`.
 mod victory;
