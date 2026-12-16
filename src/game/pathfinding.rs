@@ -36,11 +36,313 @@ struct ZoneCacheKey {
     hash: u64,
 }
 
+const ZONE_CACHE_SETS: usize = 64;
+const ZONE_CACHE_WAYS: usize = 4;
+
 struct CachedZoneEntry {
     key: ZoneCacheKey,
     traversable: Arc<Vec<u8>>,
     slot: Arc<Vec<u32>>,
     zones: Arc<Vec<u32>>,
+    last_use: u32,
+}
+
+struct ZoneCacheSet {
+    ways: [Option<CachedZoneEntry>; ZONE_CACHE_WAYS],
+    clock: u32,
+}
+
+impl ZoneCacheSet {
+    const EMPTY: Self = Self {
+        ways: [const { None }; ZONE_CACHE_WAYS],
+        clock: 0,
+    };
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = (ZONE_CACHE_WAYS as u32) + 1;
+        }
+        self.clock += 1;
+        self.clock
+    }
+}
+
+const TRAV_T_UNKNOWN: u8 = 1 << 0;
+const TRAV_T_PASSABLE: u8 = 1 << 1;
+const TRAV_T_WATER: u8 = 1 << 2;
+const TRAV_T_OCEAN: u8 = 1 << 3;
+const TRAV_T_MOUNTAIN: u8 = 1 << 4;
+
+/// Compact per-ruleset lookup tables for computing all 16 `TraversalClass`
+/// traversability bits of a tile in one pass (`u16` per tile, ~6.8 KB L1-resident),
+/// avoiding repeated full-map scans over the 550 KB `Tile` array when a board or
+/// decision view queries multiple `TraversalClass`es.
+struct TravRuleFlags {
+    terrain_flags: Vec<u8>,
+    feature_impassable: Vec<bool>,
+    passage_improvement: Vec<bool>,
+    district_naval_passage: Vec<bool>,
+    wonder_naval_passage: Vec<bool>,
+    golden_gate_bridge: Name,
+}
+
+impl TravRuleFlags {
+    fn build(rules: &crate::rules::Rules) -> Self {
+        let ocean = crate::name!("ocean");
+        let mountain = crate::name!("mountain");
+        let naval_passage = crate::name!("naval_passage");
+        let golden_gate_bridge = crate::name!("golden_gate_bridge");
+        let mut terrain_flags = Vec::new();
+        for (&name, spec) in &rules.terrains {
+            let id = name.id() as usize;
+            if id >= terrain_flags.len() {
+                terrain_flags.resize(id + 1, 0);
+            }
+            let mut f = 0u8;
+            if spec.unknown {
+                f |= TRAV_T_UNKNOWN;
+            }
+            if spec.passable {
+                f |= TRAV_T_PASSABLE;
+            }
+            if spec.water {
+                f |= TRAV_T_WATER;
+            }
+            if name == ocean {
+                f |= TRAV_T_OCEAN;
+            }
+            if name == mountain {
+                f |= TRAV_T_MOUNTAIN;
+            }
+            terrain_flags[id] = f;
+        }
+        let mut feature_impassable = Vec::new();
+        for (&name, spec) in &rules.features {
+            let id = name.id() as usize;
+            if id >= feature_impassable.len() {
+                feature_impassable.resize(id + 1, false);
+            }
+            feature_impassable[id] = spec.impassable;
+        }
+        let mut passage_improvement = Vec::new();
+        for (&name, spec) in &rules.improvements {
+            let id = name.id() as usize;
+            if id >= passage_improvement.len() {
+                passage_improvement.resize(id + 1, false);
+            }
+            if spec.effects.get("passage").copied().unwrap_or(0.0) > 0.0 {
+                passage_improvement[id] = true;
+            }
+        }
+        let mut district_naval_passage = Vec::new();
+        for (&name, spec) in &rules.districts {
+            let id = name.id() as usize;
+            if id >= district_naval_passage.len() {
+                district_naval_passage.resize(id + 1, false);
+            }
+            if !spec.effects.is_empty()
+                && spec.effects.get("naval_passage").copied().unwrap_or(0.0) > 0.0
+            {
+                district_naval_passage[id] = true;
+            }
+        }
+        let mut wonder_naval_passage = Vec::new();
+        for (&name, spec) in &rules.wonders {
+            let id = name.id() as usize;
+            if id >= wonder_naval_passage.len() {
+                wonder_naval_passage.resize(id + 1, false);
+            }
+            if !spec.effects.is_empty() && spec.effects.get_name(naval_passage).unwrap_or(0.0) > 0.0
+            {
+                wonder_naval_passage[id] = true;
+            }
+        }
+        Self {
+            terrain_flags,
+            feature_impassable,
+            passage_improvement,
+            district_naval_passage,
+            wonder_naval_passage,
+            golden_gate_bridge,
+        }
+    }
+
+    #[inline]
+    fn get(rules: &Arc<crate::rules::Rules>) -> Arc<Self> {
+        struct Entry {
+            ptr: usize,
+            weak: std::sync::Weak<crate::rules::Rules>,
+            flags: Arc<TravRuleFlags>,
+        }
+        thread_local! {
+            static CACHE: RefCell<[Option<Entry>; 4]> = const { RefCell::new([const { None }; 4]) };
+        }
+        let ptr = Arc::as_ptr(rules) as usize;
+        CACHE.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|s| {
+                s.as_ref()
+                    .is_some_and(|e| e.ptr == ptr && e.weak.strong_count() > 0)
+            }) {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return Arc::clone(&slots[0].as_ref().expect("matched trav rule flags").flags);
+            }
+            let built = Arc::new(Self::build(rules));
+            slots.rotate_right(1);
+            slots[0] = Some(Entry {
+                ptr,
+                weak: Arc::downgrade(rules),
+                flags: Arc::clone(&built),
+            });
+            built
+        })
+    }
+
+    /// 14-bit exact traversability bitmask for one tile across all 16
+    /// `TraversalClass` combinations:
+    /// - bits `0..8`: `!sea`, indexed by `(embark << 2) | (ocean << 1) | mountain`
+    /// - bits `8..12`: `sea` (without city center), indexed by `(ocean << 1) | mountain`
+    /// - bits `12..14`: `sea` iff `city_slots[idx]` names a city, indexed by `mountain`
+    #[inline]
+    fn tile_mask(&self, tile: &Tile) -> u16 {
+        let tf = self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if (tf & TRAV_T_UNKNOWN) != 0 {
+            return if tile.assumed_traversable {
+                0x0FFF
+            } else if tile.assumed_navigable {
+                0x0F00
+            } else {
+                0
+            };
+        }
+        let feature_ok = !tile.feature.is_some_and(|f| {
+            self.feature_impassable
+                .get(f.id() as usize)
+                .copied()
+                .unwrap_or(false)
+        });
+        let passable_m0 = ((tf & TRAV_T_PASSABLE) != 0 && feature_ok)
+            || (!tile.pillaged
+                && tile.improvement.is_some_and(|imp| {
+                    self.passage_improvement
+                        .get(imp.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                }));
+        let passable_m1 = passable_m0 || (tf & TRAV_T_MOUNTAIN) != 0;
+        if !passable_m1 {
+            return 0;
+        }
+        let mtn_pair = u16::from(passable_m0) | (u16::from(passable_m1) << 1);
+        if (tf & TRAV_T_WATER) == 0 {
+            let land_bits = mtn_pair * 0x0055;
+            let static_naval = (!tile.pillaged
+                && tile.district.is_some_and(|d| {
+                    self.district_naval_passage
+                        .get(d.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                }))
+                || tile.wonder.is_some_and(|w| {
+                    self.wonder_naval_passage
+                        .get(w.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                });
+            if static_naval {
+                land_bits | (mtn_pair * 0x0500)
+            } else {
+                land_bits | (mtn_pair << 12)
+            }
+        } else {
+            let ocean_pair = if (tf & TRAV_T_OCEAN) != 0 {
+                mtn_pair << 2
+            } else {
+                mtn_pair * 0x0005
+            };
+            let mut mask = (ocean_pair << 8) | (ocean_pair << 4);
+            if tile.wonder == Some(self.golden_gate_bridge) {
+                mask |= ocean_pair;
+            }
+            mask
+        }
+    }
+
+    fn build_tile_bits(&self, tiles: &[Tile]) -> Arc<Vec<u16>> {
+        let mut bits = Vec::with_capacity(tiles.len());
+        for tile in tiles {
+            bits.push(self.tile_mask(tile));
+        }
+        Arc::new(bits)
+    }
+
+    fn patch_tile_bits(
+        &self,
+        prev_bits: &Arc<Vec<u16>>,
+        grid: &crate::world::TileGrid,
+        tiles: &[Tile],
+        writes: &[(u64, u64, Option<Pos>)],
+    ) -> Arc<Vec<u16>> {
+        let mut owned: Option<Vec<u16>> = None;
+        for &(_, _, pos_opt) in writes {
+            let Some(idx) = pos_opt.and_then(|pos| grid.index_of(pos)) else {
+                return self.build_tile_bits(tiles);
+            };
+            let fresh = self.tile_mask(&tiles[idx]);
+            let cur = match owned.as_ref() {
+                Some(v) => v[idx],
+                None => prev_bits[idx],
+            };
+            if cur != fresh {
+                owned.get_or_insert_with(|| prev_bits.as_ref().clone())[idx] = fresh;
+            }
+        }
+        match owned {
+            Some(v) => Arc::new(v),
+            None => Arc::clone(prev_bits),
+        }
+    }
+}
+
+#[inline]
+fn extract_traversable_from_bits(
+    class: TraversalClass,
+    flags: &[u16],
+    city_slots: &[u32],
+    out: &mut Vec<u8>,
+) {
+    out.clear();
+    out.reserve(flags.len());
+    if !class.sea {
+        let bit = 1u16
+            << ((u8::from(class.embark) << 2)
+                | (u8::from(class.ocean) << 1)
+                | u8::from(class.mountain));
+        out.extend(flags.iter().map(|&f| u8::from((f & bit) != 0)));
+    } else {
+        let base_bit = 1u16 << (8 | (u8::from(class.ocean) << 1) | u8::from(class.mountain));
+        let city_bit = 1u16 << (12 | u8::from(class.mountain));
+        let city_len = city_slots.len();
+        for (idx, &f) in flags.iter().enumerate() {
+            let ok = (f & base_bit) != 0
+                || ((f & city_bit) != 0
+                    && idx < city_len
+                    && pos_map::CityIndex::names_a_city(Some(&city_slots[idx])));
+            out.push(u8::from(ok));
+        }
+    }
 }
 
 const ROUTE_CITY_MASK_WORDS: usize = 8;
@@ -239,7 +541,6 @@ fn hash_traversable(bytes: &[u8]) -> u64 {
     h
 }
 
-const ZONE_CACHE_CAPACITY: usize = 128;
 const UNREACHABLE_COMPONENT_CACHE_CAP: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -275,6 +576,7 @@ struct BoardZonesCache {
     topology: crate::world::Topology,
     has_sphere: bool,
     city_slots: Arc<Vec<u32>>,
+    tile_trav_bits: Arc<Vec<u16>>,
     entries: Vec<BoardZoneEntry>,
 }
 
@@ -342,7 +644,12 @@ fn astar_meta_audit_enabled() -> bool {
 }
 
 thread_local! {
-    static ZONE_CACHE: RefCell<Vec<CachedZoneEntry>> = const { RefCell::new(Vec::new()) };
+    static ZONE_CACHE: RefCell<Box<[ZoneCacheSet]>> = RefCell::new(
+        (0..ZONE_CACHE_SETS)
+            .map(|_| ZoneCacheSet::EMPTY)
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
     static BOARD_ZONES_CACHE: RefCell<Vec<BoardZonesCache>> = const { RefCell::new(Vec::new()) };
     static ROUTING_TRAV_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static UNREACHABLE_COMPONENT_CACHE: RefCell<Vec<UnreachableComponentEntry>> =
@@ -4490,8 +4797,10 @@ impl Game {
                 let can_cache_board = Arc::strong_count(&self.rules) > 1;
                 enum BoardZonesLookup {
                     Exact(Arc<Vec<u8>>, Arc<Vec<u32>>),
-                    DeltaUnchanged(Arc<Vec<u8>>, Arc<Vec<u32>>),
-                    DeltaFlipped(Arc<Vec<u8>>, u64, Option<Arc<Vec<u32>>>),
+                    HaveFlags(Arc<Vec<u16>>),
+                    DeltaUnchanged(Arc<Vec<u8>>, Arc<Vec<u32>>, Arc<Vec<u16>>, u64),
+                    DeltaFlipped(Arc<Vec<u8>>, Arc<Vec<u16>>, u64, Option<Arc<Vec<u32>>>),
+                    DeltaFlags(Arc<Vec<u16>>, u64),
                     Miss,
                 }
                 let tls_lookup = if can_cache_board {
@@ -4501,37 +4810,11 @@ impl Game {
                     let tables = movement::movement_tables(&self.rules);
                     BOARD_ZONES_CACHE.with(|cell| {
                         let mut cache = cell.borrow_mut();
-                        if let Some(pos) = cache.iter().position(|b| {
-                            b.matches_rules(&self.rules)
-                                && b.grid.matches(&self.map.tiles)
-                                && b.width == self.map.width
-                                && b.height == self.map.height
-                                && b.topology == self.map.topology
-                                && b.has_sphere == has_sphere
-                                && (!class.sea
-                                    || Arc::ptr_eq(&b.city_slots, cur_city_slots)
-                                    || b.city_slots.as_slice() == city_slots)
-                                && b.entries.iter().any(|(c, _, _)| *c == class)
-                        }) {
-                            if pos > 0 {
-                                cache[..=pos].rotate_right(1);
-                            }
-                            if let Some((trav, zones)) =
-                                cache[0].entries.iter().find_map(|(c, trav, zones)| {
-                                    (*c == class).then(|| (Arc::clone(trav), Arc::clone(zones)))
-                                })
-                            {
-                                return BoardZonesLookup::Exact(trav, zones);
-                            }
-                        }
-                        // When a fresh decision view delta-patched a handful of
-                        // tiles (or a city was founded/razed for a sea class),
-                        // reconcile against the cached ancestor board via
-                        // `TileGrid`'s write log instead of rescanning all 3,400
-                        // tiles and relabeling every connected component.
-                        for b in cache.iter() {
+                        let mut same_board_flags: Option<Arc<Vec<u16>>> = None;
+                        for pos in 0..cache.len() {
+                            let b = &cache[pos];
                             if !b.matches_rules(&self.rules)
-                                || !b.grid.same_shape(&self.map.tiles)
+                                || !b.grid.matches(&self.map.tiles)
                                 || b.width != self.map.width
                                 || b.height != self.map.height
                                 || b.topology != self.map.topology
@@ -4539,13 +4822,46 @@ impl Game {
                             {
                                 continue;
                             }
-                            let Some((prev_trav, prev_zones)) =
-                                b.entries.iter().find_map(|(c, trav, zones)| {
-                                    (*c == class && trav.len() == tile_len).then_some((trav, zones))
-                                })
-                            else {
+                            if same_board_flags.is_none() && b.tile_trav_bits.len() == tile_len {
+                                same_board_flags = Some(Arc::clone(&b.tile_trav_bits));
+                            }
+                            if (!class.sea
+                                || Arc::ptr_eq(&b.city_slots, cur_city_slots)
+                                || b.city_slots.as_slice() == city_slots)
+                                && b.entries.iter().any(|(c, _, _)| *c == class)
+                            {
+                                if pos > 0 {
+                                    cache[..=pos].rotate_right(1);
+                                }
+                                if let Some((trav, zones)) =
+                                    cache[0].entries.iter().find_map(|(c, trav, zones)| {
+                                        (*c == class).then(|| (Arc::clone(trav), Arc::clone(zones)))
+                                    })
+                                {
+                                    return BoardZonesLookup::Exact(trav, zones);
+                                }
+                            }
+                        }
+                        if let Some(flags) = same_board_flags {
+                            return BoardZonesLookup::HaveFlags(flags);
+                        }
+                        // When a fresh decision view delta-patched a handful of
+                        // tiles (or a city was founded/razed for a sea class),
+                        // reconcile against the cached ancestor board via
+                        // `TileGrid`'s write log instead of rescanning all 3,400
+                        // tiles and relabeling every connected component.
+                        let mut best_delta_flags: Option<(Arc<Vec<u16>>, u64)> = None;
+                        for b in cache.iter() {
+                            if !b.matches_rules(&self.rules)
+                                || !b.grid.same_shape(&self.map.tiles)
+                                || b.width != self.map.width
+                                || b.height != self.map.height
+                                || b.topology != self.map.topology
+                                || b.has_sphere != has_sphere
+                                || b.tile_trav_bits.len() != tile_len
+                            {
                                 continue;
-                            };
+                            }
                             let Some(writes) =
                                 self.map.tiles.single_writes_since_state(b.grid.state_id())
                             else {
@@ -4554,6 +4870,17 @@ impl Game {
                             if writes.len() > 256 {
                                 continue;
                             }
+                            if best_delta_flags.is_none() {
+                                best_delta_flags =
+                                    Some((Arc::clone(&b.tile_trav_bits), b.grid.state_id()));
+                            }
+                            let Some((prev_trav, prev_zones)) =
+                                b.entries.iter().find_map(|(c, trav, zones)| {
+                                    (*c == class && trav.len() == tile_len).then_some((trav, zones))
+                                })
+                            else {
+                                continue;
+                            };
                             let sea_city_diff = class.sea
                                 && !Arc::ptr_eq(&b.city_slots, cur_city_slots)
                                 && b.city_slots.as_slice() != city_slots;
@@ -4607,13 +4934,19 @@ impl Game {
                                 return BoardZonesLookup::DeltaUnchanged(
                                     Arc::clone(prev_trav),
                                     Arc::clone(prev_zones),
+                                    Arc::clone(&b.tile_trav_bits),
+                                    b.grid.state_id(),
                                 );
                             }
                             return BoardZonesLookup::DeltaFlipped(
                                 Arc::clone(prev_trav),
+                                Arc::clone(&b.tile_trav_bits),
                                 b.grid.state_id(),
                                 sea_city_diff.then(|| Arc::clone(&b.city_slots)),
                             );
+                        }
+                        if let Some((prev_flags, base_state_id)) = best_delta_flags {
+                            return BoardZonesLookup::DeltaFlags(prev_flags, base_state_id);
                         }
                         BoardZonesLookup::Miss
                     })
@@ -4623,46 +4956,71 @@ impl Game {
                 let (traversable, zones) = match tls_lookup {
                     BoardZonesLookup::Exact(trav, zones) => (trav, zones),
                     other => {
-                        let (traversable, zones) = match other {
-                            BoardZonesLookup::DeltaUnchanged(trav, zones) => (trav, zones),
-                            BoardZonesLookup::DeltaFlipped(
-                                prev_trav,
+                        let city_slots = cur_city_slots.as_slice();
+                        let tiles = self.map.tiles.values().as_slice();
+                        let (traversable, zones, tile_trav_bits) = match other {
+                            BoardZonesLookup::HaveFlags(flags) => {
+                                let (trav, zones) = ROUTING_TRAV_SCRATCH.with(|cell| {
+                                    let mut buf = cell.borrow_mut();
+                                    extract_traversable_from_bits(
+                                        class, &flags, city_slots, &mut buf,
+                                    );
+                                    self.label_routing_zones_pair(&buf)
+                                });
+                                (trav, zones, flags)
+                            }
+                            BoardZonesLookup::DeltaUnchanged(
+                                trav,
+                                zones,
+                                prev_flags,
                                 base_state_id,
-                                prev_cities,
-                            ) => ROUTING_TRAV_SCRATCH.with(|cell| {
-                                let mut buf = cell.borrow_mut();
-                                let city_slots = self.city_by_pos.slots().as_slice();
-                                let tiles = self.map.tiles.values().as_slice();
-                                let tables = movement::movement_tables(&self.rules);
-                                if let Some(writes) =
+                            ) => {
+                                let flags = if let Some(writes) =
                                     self.map.tiles.single_writes_since_state(base_state_id)
                                 {
-                                    buf.clear();
-                                    buf.extend_from_slice(&prev_trav);
-                                    for &(_, _, pos_opt) in writes {
-                                        if let Some(idx) =
-                                            pos_opt.and_then(|pos| self.map.tiles.index_of(pos))
-                                        {
-                                            buf[idx] = tables.can_traverse_indexed(
-                                                class,
-                                                idx,
-                                                &tiles[idx],
-                                                city_slots,
-                                            )
-                                                as u8;
-                                        }
+                                    if writes.is_empty() {
+                                        prev_flags
+                                    } else {
+                                        TravRuleFlags::get(&self.rules).patch_tile_bits(
+                                            &prev_flags,
+                                            &self.map.tiles,
+                                            tiles,
+                                            writes,
+                                        )
                                     }
-                                    if let Some(prev_city_slots) = prev_cities.as_deref() {
-                                        let span = prev_city_slots
-                                            .len()
-                                            .max(city_slots.len())
-                                            .min(tiles.len());
-                                        for idx in 0..span {
-                                            if pos_map::CityIndex::names_a_city(
-                                                prev_city_slots.get(idx),
-                                            ) != pos_map::CityIndex::names_a_city(
-                                                city_slots.get(idx),
-                                            ) {
+                                } else {
+                                    TravRuleFlags::get(&self.rules).build_tile_bits(tiles)
+                                };
+                                (trav, zones, flags)
+                            }
+                            BoardZonesLookup::DeltaFlipped(
+                                prev_trav,
+                                prev_flags,
+                                base_state_id,
+                                prev_cities,
+                            ) => {
+                                let rule_flags = TravRuleFlags::get(&self.rules);
+                                let writes_opt =
+                                    self.map.tiles.single_writes_since_state(base_state_id);
+                                let flags = match writes_opt {
+                                    Some(writes) => rule_flags.patch_tile_bits(
+                                        &prev_flags,
+                                        &self.map.tiles,
+                                        tiles,
+                                        writes,
+                                    ),
+                                    None => rule_flags.build_tile_bits(tiles),
+                                };
+                                let (trav, zones) = ROUTING_TRAV_SCRATCH.with(|cell| {
+                                    let mut buf = cell.borrow_mut();
+                                    let tables = movement::movement_tables(&self.rules);
+                                    if let Some(writes) = writes_opt {
+                                        buf.clear();
+                                        buf.extend_from_slice(&prev_trav);
+                                        for &(_, _, pos_opt) in writes {
+                                            if let Some(idx) =
+                                                pos_opt.and_then(|pos| self.map.tiles.index_of(pos))
+                                            {
                                                 buf[idx] = tables.can_traverse_indexed(
                                                     class,
                                                     idx,
@@ -4672,25 +5030,67 @@ impl Game {
                                                     as u8;
                                             }
                                         }
-                                    }
-                                } else {
-                                    tables.fill_traversable_slice_into(
-                                        class, tiles, city_slots, &mut buf,
-                                    );
-                                }
-                                self.label_routing_zones_pair(&buf)
-                            }),
-                            BoardZonesLookup::Miss | BoardZonesLookup::Exact(_, _) => {
-                                ROUTING_TRAV_SCRATCH.with(|cell| {
-                                    let mut buf = cell.borrow_mut();
-                                    let city_slots = self.city_by_pos.slots().as_slice();
-                                    let tiles = self.map.tiles.values().as_slice();
-                                    movement::movement_tables(&self.rules)
-                                        .fill_traversable_slice_into(
-                                            class, tiles, city_slots, &mut buf,
+                                        if let Some(prev_city_slots) = prev_cities.as_deref() {
+                                            let span = prev_city_slots
+                                                .len()
+                                                .max(city_slots.len())
+                                                .min(tiles.len());
+                                            for idx in 0..span {
+                                                if pos_map::CityIndex::names_a_city(
+                                                    prev_city_slots.get(idx),
+                                                ) != pos_map::CityIndex::names_a_city(
+                                                    city_slots.get(idx),
+                                                ) {
+                                                    buf[idx] = tables.can_traverse_indexed(
+                                                        class,
+                                                        idx,
+                                                        &tiles[idx],
+                                                        city_slots,
+                                                    )
+                                                        as u8;
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        extract_traversable_from_bits(
+                                            class, &flags, city_slots, &mut buf,
                                         );
+                                    }
                                     self.label_routing_zones_pair(&buf)
-                                })
+                                });
+                                (trav, zones, flags)
+                            }
+                            BoardZonesLookup::DeltaFlags(prev_flags, base_state_id) => {
+                                let rule_flags = TravRuleFlags::get(&self.rules);
+                                let flags =
+                                    match self.map.tiles.single_writes_since_state(base_state_id) {
+                                        Some(writes) => rule_flags.patch_tile_bits(
+                                            &prev_flags,
+                                            &self.map.tiles,
+                                            tiles,
+                                            writes,
+                                        ),
+                                        None => rule_flags.build_tile_bits(tiles),
+                                    };
+                                let (trav, zones) = ROUTING_TRAV_SCRATCH.with(|cell| {
+                                    let mut buf = cell.borrow_mut();
+                                    extract_traversable_from_bits(
+                                        class, &flags, city_slots, &mut buf,
+                                    );
+                                    self.label_routing_zones_pair(&buf)
+                                });
+                                (trav, zones, flags)
+                            }
+                            BoardZonesLookup::Miss | BoardZonesLookup::Exact(_, _) => {
+                                let flags = TravRuleFlags::get(&self.rules).build_tile_bits(tiles);
+                                let (trav, zones) = ROUTING_TRAV_SCRATCH.with(|cell| {
+                                    let mut buf = cell.borrow_mut();
+                                    extract_traversable_from_bits(
+                                        class, &flags, city_slots, &mut buf,
+                                    );
+                                    self.label_routing_zones_pair(&buf)
+                                });
+                                (trav, zones, flags)
                             }
                         };
                         if can_cache_board {
@@ -4724,6 +5124,7 @@ impl Game {
                                             topology: self.map.topology,
                                             has_sphere,
                                             city_slots: Arc::clone(cur_city_slots),
+                                            tile_trav_bits,
                                             entries: Vec::new(),
                                         },
                                     );
@@ -4906,22 +5307,25 @@ impl Game {
             len,
             hash: hash_traversable(traversable),
         };
+        let set_idx = ((key.hash ^ (key.hash >> 32)) as usize) & (ZONE_CACHE_SETS - 1);
         if let Some(hit) = ZONE_CACHE.with(|cell| {
-            let mut cache = cell.borrow_mut();
-            if let Some(pos) = cache.iter().position(|e| {
-                e.key.hash == key.hash
-                    && e.key == key
-                    && (Arc::ptr_eq(&e.slot, slot_arc) || e.slot.as_slice() == slot)
-                    && e.traversable.as_slice() == traversable
-            }) {
-                let hit = (
-                    Arc::clone(&cache[pos].traversable),
-                    Arc::clone(&cache[pos].zones),
-                );
-                if pos > 0 {
-                    cache[..=pos].rotate_right(1);
+            let mut sets = cell.borrow_mut();
+            let set = &mut sets[set_idx];
+            for w in 0..ZONE_CACHE_WAYS {
+                if let Some(e) = set.ways[w].as_ref() {
+                    if e.key.hash == key.hash
+                        && e.key == key
+                        && (Arc::ptr_eq(&e.slot, slot_arc) || e.slot.as_slice() == slot)
+                        && e.traversable.as_slice() == traversable
+                    {
+                        let hit = (Arc::clone(&e.traversable), Arc::clone(&e.zones));
+                        let stamp = set.tick();
+                        if let Some(em) = set.ways[w].as_mut() {
+                            em.last_use = stamp;
+                        }
+                        return Some(hit);
+                    }
                 }
-                return Some(hit);
             }
             None
         }) {
@@ -4930,19 +5334,31 @@ impl Game {
         let zones = Arc::new(self.label_routing_zones(traversable));
         let trav_arc = Arc::new(traversable.to_vec());
         ZONE_CACHE.with(|cell| {
-            let mut cache = cell.borrow_mut();
-            if cache.len() >= ZONE_CACHE_CAPACITY {
-                cache.pop();
+            let mut sets = cell.borrow_mut();
+            let set = &mut sets[set_idx];
+            let mut victim = 0usize;
+            let mut lru_use = u32::MAX;
+            for (w, s) in set.ways.iter().enumerate() {
+                match s {
+                    None => {
+                        victim = w;
+                        break;
+                    }
+                    Some(e) if e.last_use < lru_use => {
+                        lru_use = e.last_use;
+                        victim = w;
+                    }
+                    _ => {}
+                }
             }
-            cache.insert(
-                0,
-                CachedZoneEntry {
-                    key,
-                    traversable: Arc::clone(&trav_arc),
-                    slot: Arc::clone(slot_arc),
-                    zones: Arc::clone(&zones),
-                },
-            );
+            let stamp = set.tick();
+            set.ways[victim] = Some(CachedZoneEntry {
+                key,
+                traversable: Arc::clone(&trav_arc),
+                slot: Arc::clone(slot_arc),
+                zones: Arc::clone(&zones),
+                last_use: stamp,
+            });
         });
         (trav_arc, zones)
     }
