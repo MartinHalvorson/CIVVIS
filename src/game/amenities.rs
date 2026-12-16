@@ -588,11 +588,50 @@ struct LuxuryAllocBoardSlot {
     key: LuxuryAllocBoardKey,
     rules_weak: Weak<crate::rules::Rules>,
     secondary_tiles_state_id: u64,
-    alloc: BTreeMap<u32, i64>,
-    local_amenities: Vec<(u32, i64)>,
+    alloc: Arc<BTreeMap<u32, i64>>,
+    local_amenities: Arc<Vec<(u32, i64)>>,
     no_national_parks: bool,
     last_use: u32,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LuxuryAllocFastKey {
+    rules_ptr: usize,
+    pid: usize,
+    tiles_state_id: u64,
+    cities_owners_ptr: usize,
+    owner_policies_sig: u64,
+    turn: u32,
+    ext_sig: u64,
+}
+
+type LuxuryAllocCached = (Arc<BTreeMap<u32, i64>>, Arc<Vec<(u32, i64)>>, bool);
+
+struct LuxuryAllocFastEntry {
+    key: LuxuryAllocFastKey,
+    rules_weak: Weak<crate::rules::Rules>,
+    cities_owners_weak: Weak<Vec<u16>>,
+    players: Vec<(Weak<crate::game::Player>, usize, u64)>,
+    has_garrison_policy: bool,
+    units_ptr: usize,
+    units_weak: Option<Weak<crate::idmap::IdMap<Arc<crate::game::Unit>>>>,
+    units_epoch: u64,
+    alloc: Arc<BTreeMap<u32, i64>>,
+    local_amenities: Arc<Vec<(u32, i64)>>,
+    no_national_parks: bool,
+}
+
+#[inline]
+fn hash_amenity_policies(policies: &std::collections::BTreeSet<Name>) -> u64 {
+    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut h = policies.len() as u64;
+    for &p in policies {
+        h = (h ^ u64::from(p.id())).wrapping_mul(MUL);
+    }
+    h ^ (h >> 29)
+}
+
+const LUXURY_ALLOC_FAST_CAP: usize = 32;
 
 struct LuxuryAllocBoardSet {
     ways: [Option<LuxuryAllocBoardSlot>; 8],
@@ -629,6 +668,8 @@ fn luxury_alloc_set_index(key: &LuxuryAllocBoardKey) -> usize {
 thread_local! {
     static LUXURY_ALLOC_BOARD_CACHE: RefCell<[LuxuryAllocBoardSet; 128]> =
         const { RefCell::new([LuxuryAllocBoardSet::EMPTY; 128]) };
+    static LUXURY_ALLOC_FAST_CACHE: RefCell<Vec<LuxuryAllocFastEntry>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 #[inline]
@@ -2716,10 +2757,202 @@ impl Game {
         })
     }
 
+    fn luxury_alloc_fast_key(&self, pid: usize) -> Option<(LuxuryAllocFastKey, Arc<Vec<u16>>)> {
+        if self.query_memo.policy_reads_on.get()
+            || !self.active_congress_effects.is_empty()
+            || !self.observed_city_palaces.is_empty()
+            || !self.players[pid].attached_modifiers.is_empty()
+            || self.rules.techs.len() > 128
+            || self.rules.civics.len() > 128
+        {
+            return None;
+        }
+        let tiles_state_id = self.map.tiles.state_id();
+        if tiles_state_id == 0 {
+            return None;
+        }
+        let cities_owners_arc = self.cities.dense_owners()?;
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut ext = self
+            .game_speed
+            .scale(100.0)
+            .to_bits()
+            .wrapping_mul(MUL)
+            .wrapping_add(self.wars.len() as u64);
+        for &b in self.base_ruleset.id().as_bytes() {
+            ext = (ext ^ u64::from(b)).wrapping_mul(MUL);
+        }
+        ext = (ext ^ (self.at_war.len() as u64)).wrapping_mul(MUL);
+        for &(a, b) in &self.at_war {
+            ext = (ext ^ (((a as u64) << 32) | (b as u64))).wrapping_mul(MUL);
+        }
+        let mut active_deals = 0u64;
+        for deal in &self.active_trade_deals {
+            if deal.ends > self.turn && (deal.from == pid || deal.to == pid) {
+                active_deals += 1;
+                let mut d = ((deal.from as u64) << 16) ^ (deal.to as u64);
+                for (res, &amt) in &deal.offer.resources {
+                    let mut rh = 0xcbf2_9ce4_8422_2325u64;
+                    for &b in res.as_bytes() {
+                        rh = (rh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                    }
+                    d = (d ^ rh ^ (amt as u64)).wrapping_mul(MUL);
+                }
+                for (res, &amt) in &deal.request.resources {
+                    let mut rh = 0xcbf2_9ce4_8422_2325u64;
+                    for &b in res.as_bytes() {
+                        rh = (rh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                    }
+                    d = (d ^ rh ^ ((amt as u64).rotate_left(17))).wrapping_mul(MUL);
+                }
+                ext = (ext ^ d).wrapping_mul(MUL);
+            }
+        }
+        ext = (ext ^ active_deals).wrapping_mul(MUL);
+        ext ^= ext >> 29;
+        let key = LuxuryAllocFastKey {
+            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            pid,
+            tiles_state_id,
+            cities_owners_ptr: Arc::as_ptr(&cities_owners_arc) as usize,
+            owner_policies_sig: hash_amenity_policies(&self.players[pid].policies),
+            turn: self.turn,
+            ext_sig: ext,
+        };
+        Some((key, cities_owners_arc))
+    }
+
+    fn luxury_alloc_fast_lookup(&self, key: LuxuryAllocFastKey) -> Option<LuxuryAllocCached> {
+        let cur_units_epoch = self.units.vision_epoch();
+        let cur_units_ptr = Arc::as_ptr(&self.units.0) as usize;
+        let players_slice = self.players.0.as_slice();
+        LUXURY_ALLOC_FAST_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            let pos = cache.iter().position(|e| {
+                e.key == key
+                    && e.rules_weak.strong_count() > 0
+                    && e.cities_owners_weak.strong_count() > 0
+                    && e.players.len() == players_slice.len()
+                    && e.players.iter().zip(players_slice.iter()).all(
+                        |((wk, ptr, ep), (arc, cur_ep))| {
+                            Arc::as_ptr(arc) as usize == *ptr
+                                && *cur_ep == *ep
+                                && wk.strong_count() > 0
+                        },
+                    )
+                    && (!e.has_garrison_policy
+                        || (e.units_epoch == cur_units_epoch
+                            && e.units_ptr == cur_units_ptr
+                            && e.units_weak
+                                .as_ref()
+                                .is_some_and(|wk| wk.strong_count() > 0)))
+            })?;
+            if pos != 0 {
+                cache[..=pos].rotate_right(1);
+            }
+            let e = &cache[0];
+            Some((
+                Arc::clone(&e.alloc),
+                Arc::clone(&e.local_amenities),
+                e.no_national_parks,
+            ))
+        })
+    }
+
+    fn luxury_alloc_fast_store(
+        &self,
+        key: LuxuryAllocFastKey,
+        cities_owners_arc: &Arc<Vec<u16>>,
+        has_garrison_policy: bool,
+        alloc: Arc<BTreeMap<u32, i64>>,
+        local_amenities: Arc<Vec<(u32, i64)>>,
+        no_national_parks: bool,
+    ) {
+        let units_epoch = self.units.vision_epoch();
+        let (units_ptr, units_weak) = if has_garrison_policy {
+            (
+                Arc::as_ptr(&self.units.0) as usize,
+                Some(Arc::downgrade(&self.units.0)),
+            )
+        } else {
+            (0, None)
+        };
+        let players: Vec<(Weak<crate::game::Player>, usize, u64)> = self
+            .players
+            .0
+            .iter()
+            .map(|(arc, ep)| (Arc::downgrade(arc), Arc::as_ptr(arc) as usize, *ep))
+            .collect();
+        let entry = LuxuryAllocFastEntry {
+            key,
+            rules_weak: Arc::downgrade(&self.rules),
+            cities_owners_weak: Arc::downgrade(cities_owners_arc),
+            players,
+            has_garrison_policy,
+            units_ptr,
+            units_weak,
+            units_epoch,
+            alloc,
+            local_amenities,
+            no_national_parks,
+        };
+        LUXURY_ALLOC_FAST_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if let Some(pos) = cache.iter().position(|e| {
+                e.key == key
+                    || e.rules_weak.strong_count() == 0
+                    || e.cities_owners_weak.strong_count() == 0
+            }) {
+                cache[pos] = entry;
+                if pos != 0 {
+                    cache[..=pos].rotate_right(1);
+                }
+            } else {
+                if cache.len() >= LUXURY_ALLOC_FAST_CAP {
+                    cache.pop();
+                }
+                cache.insert(0, entry);
+            }
+        });
+    }
+
     pub(in crate::game) fn luxury_amenity_allocations_uncached(
         &self,
         pid: usize,
     ) -> BTreeMap<u32, i64> {
+        let fast_key = self.luxury_alloc_fast_key(pid);
+        if let Some((fkey, _)) = fast_key.as_ref() {
+            if let Some((alloc_arc, local_arc, no_national_parks)) =
+                self.luxury_alloc_fast_lookup(*fkey)
+            {
+                if amenity_cache_audit_enabled() {
+                    let cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
+                        cids.iter().map(|cid| &self.cities[cid]).collect()
+                    });
+                    let (fresh, _, _) =
+                        self.luxury_amenity_allocations_compute(pid, &cities, false);
+                    assert_eq!(
+                        *alloc_arc, fresh,
+                        "CIVVIS_AMENITY_CACHE_AUDIT: stale fast luxury allocation for seat {pid} on turn {}",
+                        self.turn
+                    );
+                }
+                if no_national_parks {
+                    if let Some(memo) = self.query_memo.national_parks.borrow_mut().as_mut() {
+                        memo.entry(pid).or_default();
+                    }
+                }
+                if !local_arc.is_empty() {
+                    if let Some(memo) = self.query_memo.amenities.borrow_mut().as_mut() {
+                        for &(cid, val) in local_arc.iter() {
+                            memo.insert(cid, val);
+                        }
+                    }
+                    self.keep_local_amenities_batch(pid, &local_arc);
+                }
+                return (*alloc_arc).clone();
+            }
+        }
         let cities: Vec<&City> = self.cities.with_ids_for_owner(pid, |cids| {
             cids.iter().map(|cid| &self.cities[cid]).collect()
         });
@@ -2782,8 +3015,8 @@ impl Game {
                                 || s.secondary_tiles_state_id == key.tiles_state_id)
                         {
                             let res = (
-                                s.alloc.clone(),
-                                s.local_amenities.clone(),
+                                Arc::clone(&s.alloc),
+                                Arc::clone(&s.local_amenities),
                                 s.no_national_parks,
                             );
                             let stamp = set.tick();
@@ -2889,8 +3122,8 @@ impl Game {
                             }
                             slot.last_use = stamp;
                             return Some((
-                                slot.alloc.clone(),
-                                slot.local_amenities.clone(),
+                                Arc::clone(&slot.alloc),
+                                Arc::clone(&slot.local_amenities),
                                 slot.no_national_parks,
                             ));
                         }
@@ -2898,14 +3131,24 @@ impl Game {
                 }
                 None
             });
-            if let Some((alloc, local_amenities, no_national_parks)) = cached {
+            if let Some((alloc_arc, local_arc, no_national_parks)) = cached {
                 if amenity_cache_audit_enabled() {
                     let (fresh, _, _) =
                         self.luxury_amenity_allocations_compute(pid, &cities, has_luxury_congress);
                     assert_eq!(
-                        alloc, fresh,
+                        *alloc_arc, fresh,
                         "CIVVIS_AMENITY_CACHE_AUDIT: stale luxury allocation for seat {pid} on turn {}",
                         self.turn
+                    );
+                }
+                if let Some((fkey, co_arc)) = fast_key.as_ref() {
+                    self.luxury_alloc_fast_store(
+                        *fkey,
+                        co_arc,
+                        key.garrison_sig != 0,
+                        Arc::clone(&alloc_arc),
+                        Arc::clone(&local_arc),
+                        no_national_parks,
                     );
                 }
                 if no_national_parks {
@@ -2913,20 +3156,32 @@ impl Game {
                         memo.entry(pid).or_default();
                     }
                 }
-                if !local_amenities.is_empty() {
+                if !local_arc.is_empty() {
                     if let Some(memo) = self.query_memo.amenities.borrow_mut().as_mut() {
-                        for &(cid, val) in &local_amenities {
+                        for &(cid, val) in local_arc.iter() {
                             memo.insert(cid, val);
                         }
                     }
-                    self.keep_local_amenities_batch(pid, &local_amenities);
+                    self.keep_local_amenities_batch(pid, &local_arc);
                 }
-                return alloc;
+                return (*alloc_arc).clone();
             }
         }
         let (alloc, local_amenities, no_national_parks) =
             self.luxury_amenity_allocations_compute(pid, &cities, has_luxury_congress);
         if let Some(key) = board_key {
+            let alloc_arc = Arc::new(alloc.clone());
+            let local_arc = Arc::new(local_amenities);
+            if let Some((fkey, co_arc)) = fast_key.as_ref() {
+                self.luxury_alloc_fast_store(
+                    *fkey,
+                    co_arc,
+                    key.garrison_sig != 0,
+                    Arc::clone(&alloc_arc),
+                    Arc::clone(&local_arc),
+                    no_national_parks,
+                );
+            }
             let set_idx = luxury_alloc_set_index(&key);
             LUXURY_ALLOC_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
@@ -2971,8 +3226,8 @@ impl Game {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
                     secondary_tiles_state_id: 0,
-                    alloc: alloc.clone(),
-                    local_amenities,
+                    alloc: alloc_arc,
+                    local_amenities: local_arc,
                     no_national_parks,
                     last_use: stamp,
                 });
@@ -3168,23 +3423,6 @@ impl Game {
     /// The surplus below reads through here, so the correction is applied
     /// exactly once.
     pub fn city_amenities(&self, city: &City) -> i64 {
-        // When no outer memo scope is active and the luxury split is not yet
-        // cached, `luxury_amenity_allocations_uncached` derives
-        // `city_local_amenities(city)` inside its own scope and would discard
-        // it before the local-amenity read below asks for it again. Opening a
-        // scope here lets both calls share the single derivation while reading
-        // `kept_luxury_split` at most once.
-        let (_memo, luxury) = if self.query_memo.lux_alloc.borrow().is_some() {
-            (None, self.city_luxury_amenities(city))
-        } else if let Some(amenities) = self.kept_luxury_for_city(city.owner, city.id) {
-            (None, amenities)
-        } else {
-            let memo = self.query_memo();
-            let value = self.luxury_amenity_allocations_uncached(city.owner);
-            self.keep_luxury_split(city.owner, &value);
-            let amenities = value.get(&city.id).copied().unwrap_or(0);
-            (Some(memo), amenities)
-        };
         let adj = if self.observed_city_amenity_adjustments.is_empty() {
             0
         } else {
@@ -3192,6 +3430,56 @@ impl Game {
                 .get(&city.id)
                 .copied()
                 .unwrap_or(0)
+        };
+        // When no outer memo scope is active and the luxury split is not yet
+        // cached, check the fast board-state cache first for stored cities so
+        // repeated queries read both luxury and local amenities with zero
+        // QueryMemo allocation, zero BTreeMap clone, and zero key rehashing.
+        let (_memo, luxury) = if self.query_memo.lux_alloc.borrow().is_some() {
+            (None, self.city_luxury_amenities(city))
+        } else if let Some(amenities) = self.kept_luxury_for_city(city.owner, city.id) {
+            (None, amenities)
+        } else {
+            let is_stored = self
+                .cities
+                .get(&city.id)
+                .is_some_and(|stored| std::ptr::eq(stored, city));
+            if is_stored {
+                if let Some((fkey, _)) = self.luxury_alloc_fast_key(city.owner) {
+                    if let Some((alloc_arc, local_arc, _)) = self.luxury_alloc_fast_lookup(fkey) {
+                        let lux = alloc_arc.get(&city.id).copied().unwrap_or(0);
+                        let local = local_arc
+                            .iter()
+                            .find(|&&(cid, _)| cid == city.id)
+                            .map(|&(_, v)| v);
+                        if !amenity_cache_audit_enabled() {
+                            return local.unwrap_or_else(|| self.city_local_amenities(city))
+                                + lux
+                                + adj;
+                        }
+                        let ans =
+                            local.unwrap_or_else(|| self.city_local_amenities(city)) + lux + adj;
+                        let fresh_alloc = {
+                            let _m = self.city_yields_query_memo();
+                            self.luxury_amenity_allocations_uncached(city.owner)
+                        };
+                        let fresh = self.city_local_amenities(city)
+                            + fresh_alloc.get(&city.id).copied().unwrap_or(0)
+                            + adj;
+                        assert_eq!(
+                            ans, fresh,
+                            "CIVVIS_AMENITY_CACHE_AUDIT: stale fast city_amenities for city {} (seat {}) on turn {}",
+                            city.id, city.owner, self.turn
+                        );
+                        return ans;
+                    }
+                }
+            }
+            let memo = self.city_yields_query_memo();
+            let value = self.luxury_amenity_allocations_uncached(city.owner);
+            self.keep_luxury_split(city.owner, &value);
+            let amenities = value.get(&city.id).copied().unwrap_or(0);
+            (Some(memo), amenities)
         };
         self.city_local_amenities(city) + luxury + adj
     }
