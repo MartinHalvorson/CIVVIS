@@ -3623,3 +3623,30 @@ The logit gains `OPENING` (+2.1, about eight times the odds) through raw
 turn 45. The live 6-player Deity ladder had a rival at war with our seat by
 turn 45 in 21% of games, against 3% in the proxy without the term. Later
 turns were already in step. See `src/bin/gene_screen/rival_war_pace.rs`.
+
+#### ⭐ The field races for the Great Prophet (2026-12-16)
+
+A faithful chair plays our deployment genome, and that genome keeps most of
+the field out of the Prophet race: `prophet_race_enabled_for` closes it to a
+Science seat (78% of the chairs), and at Immortal and Deity
+`immortal-skips-the-prophet-race` closes it to every seat not aiming at
+Religion. Firaxis's AI races on every lane. So the proxy's third and fourth
+religions came 17 and 29 turns behind the live field's, and a measured
+Religion seat never lost the race. Every faithful chair now races
+(`AdvancedAi::set_rival_races_for_the_prophet`, set in `faithful_rival_seat`;
+no flag). Religion founding turns, the Deity recipe on the Religion lane with
+Diplomatic off, seeds `2026121599000..029`:
+
+| Religion | Live 6P Deity (165 games) | Proxy before | Proxy now |
+|---|---|---|---|
+| 1st | t21 | t26 | t25 |
+| 2nd | t30 | t33 | t30 |
+| 3rd | t37 | t54 | t33.5 |
+| 4th | t50 | t79 | t38.5 |
+
+The measured Religion seat still founded in 27 of 30 (live: 15 of 22). On the
+Science lane with Religious and Diplomatic off (the live Science lane's shape),
+the same binary with and without the racing field ended our games 0.7 turns
+apart (standard error 3.1), with 7 and 6 of 30 lost to Culture; the live
+lane's losses end at a median t182, 5 of 33 to Culture. See
+`src/ai/advanced/rival_prophet_race.rs`.

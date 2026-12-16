@@ -1145,6 +1145,12 @@ fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> 
     // itself until a rival holds 16 points. See
     // `AdvancedAi::set_rival_votes_host_world_leader`.
     ai.set_rival_votes_host_world_leader();
+    // ...and races for the Great Prophet on every lane, as the live Deity
+    // field does: our genome keeps a Science chair out of the race and a
+    // Culture chair out of it at Deity, which left the third and fourth
+    // religions 17 and 29 turns behind the live field. See
+    // `AdvancedAi::set_rival_races_for_the_prophet`.
+    ai.set_rival_races_for_the_prophet();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }

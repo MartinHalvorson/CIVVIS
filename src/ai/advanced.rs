@@ -10434,6 +10434,11 @@ pub struct AdvancedAi {
     /// rival holds 16 points. `false` everywhere but a calibrated rival
     /// chair. See `advanced/diplomacy/host_world_leader.rs`.
     rival_votes_host_world_leader: bool,
+    /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
+    /// Prophet race on every lane, as the live Deity field does. `false`
+    /// everywhere but a calibrated rival chair, which no gene and no measured
+    /// seat sets. See `advanced/rival_prophet_race.rs`.
+    rival_races_for_the_prophet: bool,
     /// `prey-is-declared-on`: a Domination seat declares on a major rival
     /// under `prey_declaration::PREY_DECLARE_RATIO` of its military power
     /// without a home Defend row or a staged ring. See
@@ -14217,6 +14222,10 @@ mod peacetime_deterrence_ceiling_3;
 /// `gene_screen --rival-pace` on its rival chairs; see
 /// `advanced/rival_pace.rs`.
 mod rival_pace;
+/// A calibrated rival chair races for the Great Prophet on every lane, as
+/// the live Deity field does. Not a gene — set only by `gene_screen --rivals
+/// firaxis-faithful` on its rival chairs; see `advanced/rival_prophet_race.rs`.
+mod rival_prophet_race;
 mod route_policy;
 mod theology_fights;
 
