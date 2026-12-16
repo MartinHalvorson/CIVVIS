@@ -39,7 +39,11 @@ struct LensScratch {
     felt_foreign: Vec<f64>,
 }
 
-type CachedLoyaltyIndexSlot = Option<(crate::world::TileGridWeak, Arc<SettlementLoyaltyIndex>)>;
+struct CachedLoyaltyIndexSlot {
+    slot_ptr: usize,
+    slot_weak: Weak<Vec<u32>>,
+    index: Arc<SettlementLoyaltyIndex>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct LensCitySource {
@@ -67,8 +71,8 @@ const SETTLER_LENS_TLS_CAP: usize = 24;
 thread_local! {
     static LENS_SCRATCH: RefCell<LensScratch> = RefCell::new(LensScratch::default());
     static LENS_CITIES_SCRATCH: RefCell<Vec<LensCitySource>> = const { RefCell::new(Vec::new()) };
-    static LOYALTY_INDEX_CACHE: RefCell<[CachedLoyaltyIndexSlot; 2]> =
-        const { RefCell::new([None, None]) };
+    static LOYALTY_INDEX_CACHE: RefCell<[Option<CachedLoyaltyIndexSlot>; 8]> =
+        const { RefCell::new([const { None }; 8]) };
     static SETTLER_LENS_TLS: RefCell<Vec<CachedBoardSettlerLens>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -157,25 +161,31 @@ impl Game {
             .as_ref()
             .is_some_and(|index| index.matches(reading, tile_count))
         {
-            let grid_weak = self.map.tiles.weak_token();
+            let slot_arc = self.map.tiles.slot_arc();
+            let slot_ptr = Arc::as_ptr(slot_arc) as usize;
             let from_tls = LOYALTY_INDEX_CACHE.with(|cell| {
                 let Ok(mut slots) = cell.try_borrow_mut() else {
                     return None;
                 };
-                if let Some((w, idx)) = slots[0].as_ref() {
-                    if *w == grid_weak && idx.matches(reading, tile_count) {
-                        return Some(Arc::clone(idx));
+                if let Some(pos) = slots.iter().position(|slot| {
+                    slot.as_ref().is_some_and(|e| {
+                        e.slot_ptr == slot_ptr
+                            && e.slot_weak.strong_count() > 0
+                            && e.index.matches(reading, tile_count)
+                    })
+                }) {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
                     }
-                }
-                if let Some((w, idx)) = slots[1].as_ref() {
-                    if *w == grid_weak && idx.matches(reading, tile_count) {
-                        slots.swap(0, 1);
-                        return Some(Arc::clone(&slots[0].as_ref().unwrap().1));
-                    }
+                    return slots[0].as_ref().map(|e| Arc::clone(&e.index));
                 }
                 let built = Arc::new(SettlementLoyaltyIndex::build(self, reading));
-                slots[1] = slots[0].take();
-                slots[0] = Some((grid_weak, Arc::clone(&built)));
+                slots.rotate_right(1);
+                slots[0] = Some(CachedLoyaltyIndexSlot {
+                    slot_ptr,
+                    slot_weak: Arc::downgrade(slot_arc),
+                    index: Arc::clone(&built),
+                });
                 Some(built)
             });
             *cached = Some(
@@ -618,19 +628,33 @@ impl Game {
         let mut incremental_cand: Option<IncrementalCandidate> = None;
         let exact_hit = SETTLER_LENS_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
-            let hit_idx = slots.iter().position(|entry| {
-                entry.pid == pid
-                    && entry.static_stamp == static_stamp
-                    && entry.cities_stamp == cities_stamp
-                    && entry.rules_ptr == rules_ptr
-                    && entry.rules_weak.strong_count() > 0
-                    && entry.explored == *cur_explored
-                    && self.settler_lens_tiles_unchanged_since_state(
-                        pid,
-                        entry.state_id,
-                        &entry.reading,
-                    )
-            });
+            // Pass 1: exact `state_id` hit before walking tile write logs.
+            let hit_idx = slots
+                .iter()
+                .position(|entry| {
+                    entry.state_id == cur_state_id
+                        && entry.pid == pid
+                        && entry.static_stamp == static_stamp
+                        && entry.cities_stamp == cities_stamp
+                        && entry.rules_ptr == rules_ptr
+                        && entry.rules_weak.strong_count() > 0
+                        && entry.explored == *cur_explored
+                })
+                .or_else(|| {
+                    slots.iter().position(|entry| {
+                        entry.pid == pid
+                            && entry.static_stamp == static_stamp
+                            && entry.cities_stamp == cities_stamp
+                            && entry.rules_ptr == rules_ptr
+                            && entry.rules_weak.strong_count() > 0
+                            && entry.explored == *cur_explored
+                            && self.settler_lens_tiles_unchanged_since_state(
+                                pid,
+                                entry.state_id,
+                                &entry.reading,
+                            )
+                    })
+                });
             if let Some(idx) = hit_idx {
                 if idx != 0 {
                     slots[..=idx].rotate_right(1);
@@ -843,25 +867,30 @@ impl Game {
             let Some(pos) = pos_opt else {
                 return false;
             };
-            let now_eligible = explored.contains(&pos)
-                && self.map.get(pos).is_some_and(|tile| {
-                    let tf = terrain_flags
-                        .get(tile.terrain.id() as usize)
-                        .copied()
-                        .unwrap_or(0);
-                    tf & LENS_T_WATER == 0
-                        && !tile.feature.is_some_and(|f| {
-                            impassable_feature
-                                .get(f.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                        })
-                        && if tf & LENS_T_UNKNOWN != 0 {
-                            tile.assumed_traversable
-                        } else {
-                            tf & LENS_T_PASSABLE != 0
-                        }
-                });
+            // Every caller guarantees `cached`'s explored set is a subset of
+            // `explored`, so any plot not currently explored was absent from
+            // `cached.plots` too — skip tile lookup and binary search.
+            if !explored.contains(&pos) {
+                continue;
+            }
+            let now_eligible = self.map.get(pos).is_some_and(|tile| {
+                let tf = terrain_flags
+                    .get(tile.terrain.id() as usize)
+                    .copied()
+                    .unwrap_or(0);
+                tf & LENS_T_WATER == 0
+                    && !tile.feature.is_some_and(|f| {
+                        impassable_feature
+                            .get(f.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    })
+                    && if tf & LENS_T_UNKNOWN != 0 {
+                        tile.assumed_traversable
+                    } else {
+                        tf & LENS_T_PASSABLE != 0
+                    }
+            });
             let was_in_lens = cached.plots.binary_search_by_key(&pos, |&(p, _)| p).is_ok();
             if now_eligible != was_in_lens {
                 return false;
