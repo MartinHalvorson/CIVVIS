@@ -12318,6 +12318,11 @@ pub struct AdvancedAi {
     /// Engineering goal stands. See
     /// `advanced/statue_civic_before_the_match_point.rs`. Off by default.
     statue_civic_before_the_match_point: bool,
+    /// `statue-civic-before-the-spy-civics`: on a Diplomatic seat the Spy
+    /// civics of `rival-science-run-opens-the-spy-civics` wait while the
+    /// Statue of Liberty's civic road is open. See
+    /// `advanced/statue_civic_before_the_spy_civics.rs`. Off by default.
+    statue_civic_before_the_spy_civics: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13647,6 +13652,9 @@ mod diplo_wonder_takes_skyscrapers;
 /// `statue-civic-before-the-match-point`; see
 /// `advanced/statue_civic_before_the_match_point.rs`.
 mod statue_civic_before_the_match_point;
+/// `statue-civic-before-the-spy-civics`; see
+/// `advanced/statue_civic_before_the_spy_civics.rs`.
+mod statue_civic_before_the_spy_civics;
 
 #[cfg(test)]
 mod artifact_activation_tests;
