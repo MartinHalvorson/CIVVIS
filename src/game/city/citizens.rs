@@ -1499,6 +1499,33 @@ impl Game {
                     .map(|c| c.yields.food)
                     .sum::<f64>()
             } else if cands.len() <= 64 {
+                #[inline(always)]
+                fn f64_desc_key(v: f64) -> u64 {
+                    let norm = if v == 0.0 { 0.0 } else { v };
+                    let bits = norm.to_bits();
+                    let asc = if (bits >> 63) != 0 {
+                        !bits
+                    } else {
+                        bits ^ (1u64 << 63)
+                    };
+                    !asc
+                }
+                #[derive(Clone, Copy)]
+                struct CandKey {
+                    desc_val: u64,
+                    tier: u8,
+                    idx: u8,
+                }
+                #[inline(always)]
+                fn cand_key_lt(a: CandKey, b: CandKey, cands: &[CitizenJob]) -> bool {
+                    if a.tier != b.tier {
+                        a.tier < b.tier
+                    } else if a.desc_val != b.desc_val {
+                        a.desc_val < b.desc_val
+                    } else {
+                        cands[a.idx as usize].key < cands[b.idx as usize].key
+                    }
+                }
                 let n = cands.len();
                 let mask = if workers == 0 {
                     0u64
@@ -1509,87 +1536,129 @@ impl Game {
                         (1u64 << n) - 1
                     }
                 } else if workers == 1 {
-                    let mut best_idx = 0usize;
+                    let mut best = CandKey {
+                        desc_val: f64_desc_key(cands[0].value),
+                        tier: cands[0].fallback_tier,
+                        idx: 0,
+                    };
                     for i in 1..n {
-                        if cmp_citizen_job(&cands[i], &cands[best_idx]).is_lt() {
-                            best_idx = i;
+                        let k = CandKey {
+                            desc_val: f64_desc_key(cands[i].value),
+                            tier: cands[i].fallback_tier,
+                            idx: i as u8,
+                        };
+                        if cand_key_lt(k, best, &cands) {
+                            best = k;
                         }
                     }
-                    1u64 << best_idx
+                    1u64 << best.idx
                 } else if workers == 2 {
-                    let (mut b0, mut b1) = if cmp_citizen_job(&cands[1], &cands[0]).is_lt() {
-                        (1usize, 0usize)
+                    let k0 = CandKey {
+                        desc_val: f64_desc_key(cands[0].value),
+                        tier: cands[0].fallback_tier,
+                        idx: 0,
+                    };
+                    let k1 = CandKey {
+                        desc_val: f64_desc_key(cands[1].value),
+                        tier: cands[1].fallback_tier,
+                        idx: 1,
+                    };
+                    let (mut b0, mut b1) = if cand_key_lt(k1, k0, &cands) {
+                        (k1, k0)
                     } else {
-                        (0usize, 1usize)
+                        (k0, k1)
                     };
                     for i in 2..n {
-                        if cmp_citizen_job(&cands[i], &cands[b1]).is_lt() {
-                            if cmp_citizen_job(&cands[i], &cands[b0]).is_lt() {
+                        let k = CandKey {
+                            desc_val: f64_desc_key(cands[i].value),
+                            tier: cands[i].fallback_tier,
+                            idx: i as u8,
+                        };
+                        if cand_key_lt(k, b1, &cands) {
+                            if cand_key_lt(k, b0, &cands) {
                                 b1 = b0;
-                                b0 = i;
+                                b0 = k;
                             } else {
-                                b1 = i;
+                                b1 = k;
                             }
                         }
                     }
-                    (1u64 << b0) | (1u64 << b1)
+                    (1u64 << b0.idx) | (1u64 << b1.idx)
                 } else if workers == 3 {
-                    let mut top = [0usize, 1, 2];
-                    if cmp_citizen_job(&cands[top[1]], &cands[top[0]]).is_lt() {
+                    let mut top = [
+                        CandKey {
+                            desc_val: f64_desc_key(cands[0].value),
+                            tier: cands[0].fallback_tier,
+                            idx: 0,
+                        },
+                        CandKey {
+                            desc_val: f64_desc_key(cands[1].value),
+                            tier: cands[1].fallback_tier,
+                            idx: 1,
+                        },
+                        CandKey {
+                            desc_val: f64_desc_key(cands[2].value),
+                            tier: cands[2].fallback_tier,
+                            idx: 2,
+                        },
+                    ];
+                    if cand_key_lt(top[1], top[0], &cands) {
                         top.swap(0, 1);
                     }
-                    if cmp_citizen_job(&cands[top[2]], &cands[top[1]]).is_lt() {
+                    if cand_key_lt(top[2], top[1], &cands) {
                         top.swap(1, 2);
-                        if cmp_citizen_job(&cands[top[1]], &cands[top[0]]).is_lt() {
+                        if cand_key_lt(top[1], top[0], &cands) {
                             top.swap(0, 1);
                         }
                     }
                     for i in 3..n {
-                        if cmp_citizen_job(&cands[i], &cands[top[2]]).is_lt() {
-                            if cmp_citizen_job(&cands[i], &cands[top[1]]).is_lt() {
-                                if cmp_citizen_job(&cands[i], &cands[top[0]]).is_lt() {
+                        let k = CandKey {
+                            desc_val: f64_desc_key(cands[i].value),
+                            tier: cands[i].fallback_tier,
+                            idx: i as u8,
+                        };
+                        if cand_key_lt(k, top[2], &cands) {
+                            if cand_key_lt(k, top[1], &cands) {
+                                if cand_key_lt(k, top[0], &cands) {
                                     top[2] = top[1];
                                     top[1] = top[0];
-                                    top[0] = i;
+                                    top[0] = k;
                                 } else {
                                     top[2] = top[1];
-                                    top[1] = i;
+                                    top[1] = k;
                                 }
                             } else {
-                                top[2] = i;
+                                top[2] = k;
                             }
                         }
                     }
-                    (1u64 << top[0]) | (1u64 << top[1]) | (1u64 << top[2])
+                    (1u64 << top[0].idx) | (1u64 << top[1].idx) | (1u64 << top[2].idx)
                 } else {
-                    // Pack `(fallback_tier, descending IEEE-754 value bits, index)`
-                    // into an L1-resident stack array so `select_nth_unstable_by`
-                    // compares integer registers without touching 88-byte `cands`
-                    // entries except on exact `(tier, value)` ties.
-                    #[inline(always)]
-                    fn f64_desc_key(v: f64) -> u64 {
-                        let norm = if v == 0.0 { 0.0 } else { v };
-                        let bits = norm.to_bits();
-                        let asc = if (bits >> 63) != 0 {
-                            !bits
-                        } else {
-                            bits ^ (1u64 << 63)
-                        };
-                        !asc
-                    }
-                    let mut keys = [(0u8, 0u64, 0u8); 64];
+                    // Pack `(desc_val, tier, idx)` into a 16-byte struct so
+                    // `select_nth_unstable_by` fits 4 entries per cache line and
+                    // avoids touching 96-byte `cands` entries except on exact ties.
+                    let mut keys = [CandKey {
+                        desc_val: 0,
+                        tier: 0,
+                        idx: 0,
+                    }; 64];
                     for (slot, (idx, job)) in keys.iter_mut().zip(cands.iter().enumerate()).take(n)
                     {
-                        *slot = (job.fallback_tier, f64_desc_key(job.value), idx as u8);
+                        *slot = CandKey {
+                            desc_val: f64_desc_key(job.value),
+                            tier: job.fallback_tier,
+                            idx: idx as u8,
+                        };
                     }
                     keys[..n].select_nth_unstable_by(workers - 1, |a, b| {
-                        a.0.cmp(&b.0)
-                            .then_with(|| a.1.cmp(&b.1))
-                            .then_with(|| cands[a.2 as usize].key.cmp(&cands[b.2 as usize].key))
+                        a.tier
+                            .cmp(&b.tier)
+                            .then_with(|| a.desc_val.cmp(&b.desc_val))
+                            .then_with(|| cands[a.idx as usize].key.cmp(&cands[b.idx as usize].key))
                     });
                     let mut m = 0u64;
-                    for &(_, _, idx) in &keys[..workers] {
-                        m |= 1u64 << idx;
+                    for k in &keys[..workers] {
+                        m |= 1u64 << k.idx;
                     }
                     m
                 };
@@ -1683,15 +1752,29 @@ impl Game {
             };
             // Without locks or observed route overrides, all remaining fixed-food
             // sources (desert center, districts, buildings, routes, envoys, beliefs)
-            // are nonnegative. When already well above `food_target`, neither swap
-            // pass can run, so those empire/district scans can be skipped safely.
-            let skip_swaps = !has_locks
-                && !trace_policy_reads
-                && self.observed_route_yields.is_empty()
+            // are nonnegative. Check cheap building food before scanning districts,
+            // routes, or religion; when already well above `food_target`, neither
+            // swap pass can run, so those scans can be skipped safely while keeping
+            // exact original addition order whenever swaps may run.
+            let can_early_skip =
+                !has_locks && !trace_policy_reads && self.observed_route_yields.is_empty();
+            let mut cached_building_food: Option<f64> = None;
+            let skip_swaps = can_early_skip
                 && (center.food + selected_food >= food_target + 1e-6
-                    || precomputed_food.is_some_and(|(df, bf)| {
-                        center.food + df + bf + selected_food >= food_target + 1e-6
-                    }));
+                    || match precomputed_food {
+                        Some((df, bf)) => {
+                            center.food + df + bf + selected_food >= food_target + 1e-6
+                        }
+                        None if !city.buildings.is_empty() => {
+                            let mut bf = 0.0;
+                            for name in &city.buildings {
+                                bf += tables.building_food(&self.rules, *name);
+                            }
+                            cached_building_food = Some(bf);
+                            center.food + bf + selected_food >= food_target + 1e-6
+                        }
+                        None => false,
+                    });
             if skip_swaps {
                 if let Some(mask) = selected_mask {
                     return emit_from_mask(&mut cands, mask, ys_out);
@@ -1721,9 +1804,27 @@ impl Game {
                 for (name, pos) in &city.districts {
                     food += self.district_yields(name, *pos).food;
                 }
-                for name in &city.buildings {
-                    food += tables.building_food(&self.rules, *name);
+                if let Some(bf) = cached_building_food {
+                    food += bf;
+                } else {
+                    for name in &city.buildings {
+                        food += tables.building_food(&self.rules, *name);
+                    }
                 }
+            }
+            if can_early_skip && food + selected_food >= food_target + 1e-6 {
+                if let Some(mask) = selected_mask {
+                    return emit_from_mask(&mut cands, mask, ys_out);
+                }
+                return emit_selected_citizen_jobs(
+                    &cands[..workers],
+                    true,
+                    materialize_plan,
+                    has_specialists,
+                    farm_name,
+                    farm_food,
+                    ys_out,
+                );
             }
             if !self.routes.is_empty() {
                 let has_observed_routes = !self.observed_route_yields.is_empty();
