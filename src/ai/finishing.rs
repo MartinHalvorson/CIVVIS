@@ -97,6 +97,49 @@ pub struct FinishingCandidate {
     pub attacker_loss: i32,
 }
 
+/// Never pull a melee garrison out of a threatened City Center during the
+/// turn-start finishing volley when another visible enemy military unit at war
+/// stands within 3 tiles of that city and either can threaten/capture the city
+/// (melee-capable or siege) or the city has already taken damage. Ranged
+/// garrisons fire without moving, and clearing the last lone raider near an
+/// undamaged city remains allowed.
+fn vacates_threatened_city_centre(
+    g: &crate::game::Game,
+    pid: usize,
+    target: u32,
+    candidate: &FinishingCandidate,
+) -> bool {
+    if candidate.ranged {
+        return false;
+    }
+    let Some(striker) = g.units.get(&candidate.unit) else {
+        return false;
+    };
+    let Some(cid) = g.city_at(striker.pos) else {
+        return false;
+    };
+    let city = &g.cities[&cid];
+    if city.owner != pid {
+        return false;
+    }
+    let wall_max = g.city_max_wall_hp(city).max(0);
+    let city_damaged = city.hp < 200 || (wall_max > 0 && city.wall_hp < wall_max);
+    g.wdisk(city.pos, 3).into_iter().any(|tile| {
+        g.unit_ids_at(tile).iter().any(|&uid| {
+            uid != target
+                && g.units.get(&uid).is_some_and(|other| {
+                    let spec = &g.rules.units[other.kind];
+                    other.owner != pid
+                        && other.hp > 0
+                        && g.is_at_war(pid, other.owner)
+                        && spec.class == "military"
+                        && (city_damaged || spec.is_melee_capable() || spec.siege)
+                        && g.unit_visible_to(uid, pid)
+                })
+        })
+    })
+}
+
 /// A short counterattack is part of the defense. A charge into the outer
 /// field from a damaged original capital must leave the defender alive.
 /// In the Firaxis Deity Gaul loss at t100, the Knight went from one tile
@@ -676,6 +719,32 @@ pub fn finish_live_war_units_excluding(
     if mapped.is_empty() || war_mask == Some(0) {
         return WarFinishingVolley::default();
     }
+    let walled_cities: Vec<crate::Pos> = planned_game
+        .player_city_ids(pid)
+        .into_iter()
+        .filter_map(|cid| {
+            let city = &planned_game.cities[&cid];
+            (city.wall_hp > 0).then_some(city.pos)
+        })
+        .collect();
+    let target_key = |unit: &crate::game::Unit| {
+        let spec = &planned_game.rules.units[unit.kind];
+        let wall_siege = spec.siege
+            && walled_cities
+                .iter()
+                .any(|&pos| planned_game.wdist(pos, unit.pos) <= 3);
+        let threat = planned_game
+            .unit_strength(unit, true)
+            .max(spec.ranged_attack_strength())
+            .max(spec.bombard_strength);
+        (
+            !wall_siege,
+            unit.hp,
+            std::cmp::Reverse((threat * 10.0).round() as i64),
+            unit.pos,
+            unit.id,
+        )
+    };
     let mut targets = Vec::new();
     {
         let by_owner = planned_game.units.by_owner_arc();
@@ -693,7 +762,7 @@ pub fn finish_live_war_units_excluding(
                                 if unit.hp < 100
                                     && planned_game.rules.units[unit.kind].class == "military"
                                 {
-                                    targets.push((unit.hp, unit.pos, unit.id));
+                                    targets.push(target_key(unit));
                                 }
                             }
                         }
@@ -711,7 +780,7 @@ pub fn finish_live_war_units_excluding(
                             if unit.hp < 100
                                 && planned_game.rules.units[unit.kind].class == "military"
                             {
-                                targets.push((unit.hp, unit.pos, unit.id));
+                                targets.push(target_key(unit));
                             }
                         }
                     }
@@ -737,7 +806,7 @@ pub fn finish_live_war_units_excluding(
     {
         return result;
     }
-    for (_, _, target) in targets {
+    for (_, _, _, _, target) in targets {
         if !planned_game.units.contains_key(&target) {
             continue;
         }
@@ -752,6 +821,9 @@ pub fn finish_live_war_units_excluding(
             &mut board_cache,
             true,
         );
+        initial_scored.retain(|scored| {
+            !vacates_threatened_city_centre(planned_game, pid, target, &scored.candidate)
+        });
         if initial_scored.is_empty() {
             continue;
         }
@@ -766,16 +838,17 @@ pub fn finish_live_war_units_excluding(
         }
 
         // Prove that a direct volley actually removes the target before taking
-        // any unit away from the ordinary AI. Damage-only opportunities remain
-        // the ordinary tactical path's decision. Reuse the already-simulated
-        // board from `initial_scored[0]` to avoid a redundant clone + replay of
-        // the opening attacker.
-        let mut chosen = Vec::new();
-        let first_after = initial_scored[0].after.take();
-        if let Some(mut proof) = first_after {
-            let first = initial_scored[0].candidate.clone();
+        // any unit away from the ordinary AI. If the top-ranked opener fails
+        // the survival check, fall back to the next candidate openers (up to 3)
+        // so a safe shooter behind an unsafe melee striker still completes the kill.
+        let mut chosen_volley: Option<Vec<FinishingCandidate>> = None;
+        for opener in initial_scored.iter_mut().take(3) {
+            let Some(mut proof) = opener.after.take() else {
+                continue;
+            };
+            let first = opener.candidate.clone();
             let first_unit = first.unit;
-            chosen.push(first);
+            let mut chosen = vec![first];
             if proof.units.contains_key(&target) {
                 let mut proof_committed = committed.clone();
                 proof_committed.insert(first_unit);
@@ -794,7 +867,9 @@ pub fn finish_live_war_units_excluding(
                         true,
                     )
                     .into_iter()
-                    .next() else {
+                    .find(|scored| {
+                        !vacates_threatened_city_centre(&proof, pid, target, &scored.candidate)
+                    }) else {
                         break;
                     };
                     let Some(next_proof) = next_scored.after else {
@@ -808,23 +883,26 @@ pub fn finish_live_war_units_excluding(
             if proof.units.contains_key(&target) {
                 continue;
             }
-        } else {
-            continue;
+            let capital_guards: BTreeSet<_> = chosen
+                .iter()
+                .filter(|candidate| leaves_damaged_capital(planned_game, pid, target, candidate))
+                .map(|candidate| candidate.unit)
+                .collect();
+            if !ai.live_finishing_actions_survive_with_guards(
+                planned_game,
+                pid,
+                chosen.iter().flat_map(|candidate| &candidate.simulation),
+                &capital_guards,
+            ) {
+                result.survival_rejections += 1;
+                continue;
+            }
+            chosen_volley = Some(chosen);
+            break;
         }
-        let capital_guards: BTreeSet<_> = chosen
-            .iter()
-            .filter(|candidate| leaves_damaged_capital(planned_game, pid, target, candidate))
-            .map(|candidate| candidate.unit)
-            .collect();
-        if !ai.live_finishing_actions_survive_with_guards(
-            planned_game,
-            pid,
-            chosen.iter().flat_map(|candidate| &candidate.simulation),
-            &capital_guards,
-        ) {
-            result.survival_rejections += 1;
+        let Some(chosen) = chosen_volley else {
             continue;
-        }
+        };
         // Price each contribution against the original defender's health:
         // sampled earlier damage must not inflate later blows. A reserve can
         // cover a shortfall even when several primary attackers were chosen.
