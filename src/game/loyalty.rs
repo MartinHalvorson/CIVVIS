@@ -967,9 +967,10 @@ impl Game {
         }
         let (domestic_pressure, foreign_pressure, _) =
             self.citizen_pressures_inner(pid, cpos, Some(cid), false);
-        let mut base = (10.0 * (domestic_pressure - foreign_pressure)
+        let pop_delta = (10.0 * (domestic_pressure - foreign_pressure)
             / (domestic_pressure.min(foreign_pressure) + 0.5))
             .clamp(-20.0, 20.0);
+        let mut base = pop_delta;
         if self.players[pid].is_minor {
             base += 20.0;
         }
@@ -980,7 +981,7 @@ impl Game {
                 ..LoyaltyChange::default()
             };
         }
-        if cheap_total >= 4.1 {
+        if cheap_total >= -1.9 {
             let happiness = Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
             if cheap_total + happiness >= 4.1 {
                 return LoyaltyChange {
@@ -989,7 +990,7 @@ impl Game {
                 };
             }
         }
-        self.loyalty_change_for_city_with_ctx(pid, cid, None, false, ctx)
+        self.loyalty_change_for_city_with_ctx(pid, cid, Some(pop_delta), false, ctx)
     }
 
     pub fn city_loyalty_per_turn(&self, city: &City) -> f64 {

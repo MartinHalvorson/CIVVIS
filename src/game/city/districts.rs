@@ -29,8 +29,7 @@ struct DistrictYieldSlotKey {
     slot_ptr: usize,
     topology: crate::world::Topology,
     has_sphere: bool,
-    cities_loc_stamp: u64,
-    cities_len: usize,
+    nbr_city_bits: u8,
     dname: Name,
     index: usize,
     owner_sig: u64,
@@ -57,12 +56,12 @@ impl DistrictYieldSet {
 
 #[inline]
 fn district_yield_set_index(index: usize, dname: Name) -> usize {
-    (index.wrapping_mul(0x9E37_79B9) ^ (dname.id() as usize).wrapping_mul(0x517C_C1B7)) & 255
+    (index.wrapping_mul(0x9E37_79B9) ^ (dname.id() as usize).wrapping_mul(0x517C_C1B7)) & 511
 }
 
 thread_local! {
-    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<[DistrictYieldSet; 256]> =
-        const { RefCell::new([DistrictYieldSet::EMPTY; 256]) };
+    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<[DistrictYieldSet; 512]> =
+        const { RefCell::new([DistrictYieldSet::EMPTY; 512]) };
 }
 
 #[inline]
@@ -885,6 +884,54 @@ impl Game {
         })
     }
 
+    pub(super) fn district_yields_for_city(
+        &self,
+        city: &City,
+        dname: Name,
+        dpos: Pos,
+        index: Option<usize>,
+    ) -> Yields {
+        let idx_opt = index.or_else(|| self.map.tiles.index_of(dpos));
+        if let Some(idx) = idx_opt {
+            let tile = &self.map.tiles.values().as_slice()[idx];
+            if tile.owner_city == Some(city.id) {
+                if self.query_memo.keeps_rival_yields.get()
+                    && !tile.pillaged
+                    && tile.district == Some(dname)
+                {
+                    let encampment_disabled = city.encampment_pillaged
+                        && self.district_is_family(dname, crate::name!("encampment"));
+                    if !encampment_disabled {
+                        if let Some(kept) =
+                            self.kept_district_yields(city.owner, city.id, dname, dpos)
+                        {
+                            return kept;
+                        }
+                        let ys = crate::game::remembered(
+                            &self.query_memo.district_yields,
+                            (dname, dpos),
+                            || {
+                                self.district_yields_uncached_at(
+                                    dname,
+                                    dpos,
+                                    Some((idx, Some(city))),
+                                )
+                            },
+                        );
+                        self.keep_district_yields(city.owner, city.id, dname, dpos, ys);
+                        return ys;
+                    }
+                }
+                return crate::game::remembered(
+                    &self.query_memo.district_yields,
+                    (dname, dpos),
+                    || self.district_yields_uncached_at(dname, dpos, Some((idx, Some(city)))),
+                );
+            }
+        }
+        self.district_yields(dname, dpos)
+    }
+
     #[inline]
     fn district_neighbors_at(
         &self,
@@ -966,8 +1013,8 @@ impl Game {
         let gaul = player.civ == "Gaul";
         // Nan Madol only grants +2 Culture to districts on or adjacent to coast/lake.
         let nan_madol = self.player_can_have_cs_bonus(pid)
-            && self.district_tile_is_coast_or_lake(index, tiles)
-            && self.grants_city_state_unique_bonus(pid, "Nan Madol");
+            && self.grants_city_state_unique_bonus(pid, "Nan Madol")
+            && self.district_tile_is_coast_or_lake(index, tiles);
         let foreign_gold_on = info.is_some_and(|i| i.foreign_continent_gold != 0.0)
             && self.on_foreign_continent(pid, dpos);
         let mut h = (u64::from(city.id) << 16)
@@ -1085,30 +1132,76 @@ impl Game {
             && !self.query_memo.policy_reads_on.get()
             && owner_city.is_none_or(|c| self.players[c.owner].attached_modifiers.is_empty());
         if can_cache {
-            let (early_yields, owner_sig) = with_district_adj_cache(&self.rules, |cache| {
-                let c = cache.expect("shared Arc<Rules> caches district adj");
-                if owner_city.is_none() {
-                    if let Some(info) = c.info(dname) {
-                        if !info.has_adjacency {
-                            return (Some(info.yields), 0);
+            let (early_yields, has_adjacency, owner_sig) =
+                with_district_adj_cache(&self.rules, |cache| {
+                    let c = cache.expect("shared Arc<Rules> caches district adj");
+                    let has_adj = c.info(dname).is_none_or(|i| i.has_adjacency);
+                    if owner_city.is_none() && !has_adj {
+                        if let Some(info) = c.info(dname) {
+                            return (Some(info.yields), false, 0);
                         }
                     }
-                }
-                (
-                    None,
-                    self.district_yield_owner_sig(dname, dpos, index, tiles, owner_city, c),
-                )
-            });
+                    (
+                        None,
+                        has_adj,
+                        self.district_yield_owner_sig(dname, dpos, index, tiles, owner_city, c),
+                    )
+                });
             if let Some(ys) = early_yields {
                 return ys;
             }
+            // Capture the exact local city-center / neighboring-district owner
+            // counts at `index`'s 6 neighbors so founding, capturing, or razing
+            // distant cities elsewhere on the map never invalidates this cache.
+            let nbr_city_bits = if has_adjacency {
+                let fallback_nbrs;
+                let nbrs = match self.map.cached_neighbor_indices() {
+                    Some(adj) => adj[index].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(index);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                let tile_owner_city = tiles[index].owner_city;
+                let owner = owner_city.map(|city| city.owner);
+                let gaul = owner.is_some_and(|pid| self.players[pid].civ == "Gaul");
+                let mut city_centers = 0u8;
+                let mut nearby_general = 0u8;
+                for &ni_u32 in nbrs {
+                    let ni = ni_u32 as usize;
+                    let nb = &tiles[ni];
+                    let center_cid = self.city_by_pos.get_index(ni);
+                    if center_cid.is_some() && nb.owner_city == center_cid {
+                        city_centers += 1;
+                    }
+                    if !gaul {
+                        let named = nb.district.is_some() && !nb.pillaged;
+                        let cid = if named { nb.owner_city } else { center_cid };
+                        if (named || cid.is_some())
+                            && !owner.is_some_and(|pid| {
+                                cid.is_some_and(|c| {
+                                    Some(c) != tile_owner_city
+                                        && self
+                                            .cities
+                                            .owner_of(c)
+                                            .is_some_and(|other_owner| other_owner != pid)
+                                })
+                            })
+                        {
+                            nearby_general += 1;
+                        }
+                    }
+                }
+                (city_centers << 4) | nearby_general
+            } else {
+                0
+            };
             let slot_key = DistrictYieldSlotKey {
                 rules_ptr: Arc::as_ptr(&self.rules) as usize,
                 slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,
                 topology: self.map.topology,
                 has_sphere: self.map.sphere().is_some(),
-                cities_loc_stamp: self.cities.location_stamp(),
-                cities_len: self.cities.len(),
+                nbr_city_bits,
                 dname,
                 index,
                 owner_sig,
@@ -1133,7 +1226,7 @@ impl Game {
                         .tiles
                         .single_writes_since_state(slot.tiles_state_id)
                     {
-                        if written.len() <= 64 {
+                        if written.len() <= 128 {
                             let fallback_nbrs;
                             let nbrs = match self.map.cached_neighbor_indices() {
                                 Some(adj) => adj[index].as_slice(),

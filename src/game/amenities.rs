@@ -561,7 +561,6 @@ struct LuxuryAllocBoardKey {
     cities_loc_stamp: u64,
     cities_len: usize,
     other_sig: u64,
-    turn: u32,
     war_deals_pol_sig: u64,
     owner_cities_sig: u64,
     garrison_sig: u64,
@@ -590,12 +589,12 @@ impl LuxuryAllocBoardSet {
 #[inline]
 fn luxury_alloc_set_index(key: &LuxuryAllocBoardKey) -> usize {
     (key.pid.wrapping_mul(0x9E37_79B9) ^ (key.other_sig as usize) ^ (key.owner_cities_sig as usize))
-        & 31
+        & 127
 }
 
 thread_local! {
-    static LUXURY_ALLOC_BOARD_CACHE: RefCell<[LuxuryAllocBoardSet; 32]> =
-        const { RefCell::new([LuxuryAllocBoardSet::EMPTY; 32]) };
+    static LUXURY_ALLOC_BOARD_CACHE: RefCell<[LuxuryAllocBoardSet; 128]> =
+        const { RefCell::new([LuxuryAllocBoardSet::EMPTY; 128]) };
 }
 
 #[inline]
@@ -2287,11 +2286,15 @@ impl Game {
         }
         player_sig = (player_sig ^ (player.governor_roster.len() as u64)).wrapping_mul(MUL);
         for (gname, gstate) in &player.governor_roster {
+            let established = self
+                .established_roster_governor(pid, *gname, gstate)
+                .unwrap_or(u32::MAX);
+            let active = self.turn >= gstate.disabled_until;
             player_sig = (player_sig ^ u64::from(gname.id())).wrapping_mul(MUL);
             player_sig = (player_sig
                 ^ ((u64::from(gstate.city.unwrap_or(u32::MAX)) << 32)
-                    | u64::from(gstate.assigned_turn)
-                    | (u64::from(gstate.disabled_until) << 16)))
+                    | u64::from(established)
+                    | (u64::from(active) << 63)))
                 .wrapping_mul(MUL);
             for promo in &gstate.promotions {
                 mix_str(&mut player_sig, promo.as_str());
@@ -2308,11 +2311,11 @@ impl Game {
         for &(a, b) in &self.at_war {
             wdp = (wdp ^ (((a as u64) << 32) | (b as u64))).wrapping_mul(MUL);
         }
-        wdp = (wdp ^ (self.active_trade_deals.len() as u64)).wrapping_mul(MUL);
+        let mut active_deals = 0u64;
         for deal in &self.active_trade_deals {
-            if deal.ends > self.turn {
-                let mut d =
-                    (u64::from(deal.ends) << 32) ^ ((deal.from as u64) << 16) ^ (deal.to as u64);
+            if deal.ends > self.turn && (deal.from == pid || deal.to == pid) {
+                active_deals += 1;
+                let mut d = ((deal.from as u64) << 16) ^ (deal.to as u64);
                 for (res, &amt) in &deal.offer.resources {
                     let mut rh = 0xcbf2_9ce4_8422_2325u64;
                     for &b in res.as_bytes() {
@@ -2330,7 +2333,7 @@ impl Game {
                 wdp = (wdp ^ d).wrapping_mul(MUL);
             }
         }
-        wdp = (wdp ^ u64::from(player.anarchy_turns)).wrapping_mul(MUL);
+        wdp = (wdp ^ active_deals ^ (u64::from(player.anarchy_turns > 0) << 63)).wrapping_mul(MUL);
         wdp = (wdp ^ (self.war_weariness_amenity_loss(pid) as u64)).wrapping_mul(MUL);
         wdp = (wdp ^ (player.policies.len() as u64)).wrapping_mul(MUL);
         let mut has_garrison_policy = false;
@@ -2378,7 +2381,7 @@ impl Game {
                     | (c.pos.1 as u32 as u64)
                     | (u64::from(c.encampment_pillaged) << 63)))
                 .wrapping_mul(MUL);
-            oc = (oc ^ (c.original_owner as u64) ^ c.atheist_pressure.to_bits()).wrapping_mul(MUL);
+            oc = (oc ^ (c.original_owner as u64)).wrapping_mul(MUL);
             let proj_id = match c.queue.first() {
                 Some(Item::Project { project }) => project.id(),
                 _ => u32::MAX,
@@ -2402,13 +2405,10 @@ impl Game {
                 oc = (oc ^ (u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
                     .wrapping_mul(MUL);
             }
-            oc = (oc ^ (c.pressure.len() as u64)).wrapping_mul(MUL);
-            for (rel, val) in &c.pressure {
-                let mut rh = 0u64;
-                for &byte in rel.as_bytes() {
-                    rh = (rh ^ u64::from(byte)).wrapping_mul(MUL);
-                }
-                oc = (oc ^ rh ^ val.to_bits()).wrapping_mul(MUL);
+            if let Some(rel) = self.city_religion(c) {
+                mix_str(&mut oc, rel);
+            } else {
+                oc = oc.wrapping_mul(MUL);
             }
         }
         oc ^= oc >> 29;
@@ -2450,6 +2450,13 @@ impl Game {
                 }
             }
         }
+        if self.player_can_have_cs_bonus(pid) {
+            let cs_bits = u64::from(self.grants_city_state_unique_bonus(pid, "Mexico City"))
+                | (u64::from(self.grants_city_state_unique_bonus(pid, "Buenos Aires")) << 1)
+                | (u64::from(self.grants_city_state_unique_bonus(pid, "Zanzibar")) << 2)
+                | (u64::from(self.grants_city_state_unique_bonus(pid, "Muscat")) << 3);
+            other_sig = (other_sig ^ (cs_bits << 56)).wrapping_mul(MUL);
+        }
         other_sig ^= other_sig >> 29;
 
         let garrison_sig = if has_garrison_policy {
@@ -2479,7 +2486,6 @@ impl Game {
             cities_loc_stamp: self.cities.location_stamp(),
             cities_len: self.cities.len(),
             other_sig,
-            turn: self.turn,
             war_deals_pol_sig: wdp,
             owner_cities_sig: oc,
             garrison_sig,
@@ -2555,7 +2561,6 @@ impl Game {
                             && s.key.cities_loc_stamp == key.cities_loc_stamp
                             && s.key.cities_len == key.cities_len
                             && s.key.other_sig == key.other_sig
-                            && s.key.turn == key.turn
                             && s.key.war_deals_pol_sig == key.war_deals_pol_sig
                             && s.key.owner_cities_sig == key.owner_cities_sig
                             && s.key.garrison_sig == key.garrison_sig
@@ -2566,7 +2571,7 @@ impl Game {
                                 .tiles
                                 .single_writes_since_state(s.key.tiles_state_id)
                             {
-                                if writes.len() <= 32 {
+                                if writes.len() <= 128 {
                                     let tiles_slice = self.map.tiles.values().as_slice();
                                     let has_roster = !self.players[pid].governor_roster.is_empty();
                                     let max_dist = if self.cities.player_has_any_wonder(pid) {
