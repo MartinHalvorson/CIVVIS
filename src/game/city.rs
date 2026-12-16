@@ -14,6 +14,7 @@ use super::*;
 /// The citizen plan: the jobs a city's citizens work. See
 /// `game/city/citizens.rs`.
 mod citizens;
+pub(crate) use citizens::CitizenRuleTables;
 /// Native competitions: opening, closing and scoring them. See
 /// `game/city/competitions.rs`.
 mod competitions;
@@ -31,12 +32,14 @@ mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
+pub(crate) use production::ProductionRuleTables;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
+pub(crate) use yield_sources::BuildingYieldTable;
 
 #[cfg(test)]
 thread_local! {

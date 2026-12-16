@@ -14469,7 +14469,8 @@ CivvisTrade.ask = function(pid, subject, action, kind, turn, peaceCounterCap)
 		return "direct";
 	end
 	trade.sessions[subject] = { kind = kind, action = action, turn = turn, sent = false,
-		peace_counter_cap = peaceCounterCap,
+		peace_counter_cap = peaceCounterCap and peaceCounterCap > 0 and peaceCounterCap or nil,
+		peace_counter_city = peaceCounterCap and peaceCounterCap < 0 and -peaceCounterCap or nil,
 		opened_at = try(function() return CivvisClock.now(); end, nil) };
 	pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
 	DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
@@ -15243,27 +15244,79 @@ CivvisTrade.peaceCounterRate = function(deal, pid, other)
 	if peace[pid] and peace[other] then return rate; end
 end;
 
+-- Expansion2 DiplomacyDealView.lua OnClickAvailableCity / PopulateCities:
+-- SubType 1 is CEDE_OCCUPIED. The city ID is in the OTHER player's list.
+-- In Vietnam 001145Z t100 that was Đà Nẵng, held by Georgia since t39.
+-- A regular city transfer, a capital, or a different town never qualifies.
+CivvisTrade.occupiedPeaceTerms = function(deal, pid, other, wanted)
+	local count = deal:GetItemCount();
+	if count ~= 3 and count ~= 5 then return nil; end
+	local peace, occupied, favor, income, seen = {}, false, nil, nil, 0;
+	for item in deal:Items() do
+		seen = seen + 1;
+		local from, kind = item:GetFromPlayerID(), item:GetType();
+		if kind == DealItemTypes.AGREEMENTS and item:GetSubType() == DealAgreementTypes.MAKE_PEACE
+				and (from == pid or from == other) and not peace[from] and item:GetDuration() == 0 then
+			peace[from] = true;
+		elseif DealItemTypes.CITIES ~= nil and kind == DealItemTypes.CITIES and from == pid
+				and not occupied and item:GetSubType() == 1 and item:GetValueType() == wanted then
+			local city = Players[other]:GetCities():FindID(wanted);
+			if not city or city:GetOwner() ~= other or city:GetOriginalOwner() ~= pid
+					or city:IsOriginalCapital() ~= false or city:IsCapital() ~= false then return nil; end
+			occupied = true;
+		elseif DealItemTypes.FAVOR ~= nil and kind == DealItemTypes.FAVOR and from == pid
+				and favor == nil then
+			favor = item:GetAmount();
+			if type(favor) ~= "number" or favor % 1 ~= 0 or favor < 1 or favor > 15
+					or not (Players[pid]:GetFavor() >= favor) then return nil; end
+		elseif kind == DealItemTypes.GOLD and from == other and income == nil and item:GetDuration() == 30 then
+			income = item:GetAmount();
+			if type(income) ~= "number" or income % 1 ~= 0 or income < 1 then return nil; end
+		else
+			return nil;
+		end
+	end
+	if seen ~= count or not occupied or not peace[pid] or not peace[other] then return nil; end
+	-- Optional sale only when Diplomatic victory is off (checked by the
+	-- planner), at least ten Gold over the term for each point of Favor.
+	if count == 5 and (not favor or not income or 3 * income < favor) then return nil; end
+	return { occupied_city = wanted, favor = favor, receive_per_turn = income };
+end;
+
 -- DiplomacyDealView.lua:421-448 and 537-544 allow acceptance of a valid
 -- ADJUSTED deal when both copies match and there is no pending proposal.
 -- Check the live budget again because earlier orders can spend treasury.
 CivvisTrade.acceptPeaceCounter = function(pid, other, session, turn, statement)
 	local trade = CivvisTrade;
 	local wait = session.counter_wait;
-	if not session.peace_counter_cap or cfg.Hotseat == true or session.kind ~= "peace"
+	if not (session.peace_counter_cap or session.peace_counter_city) or cfg.Hotseat == true or session.kind ~= "peace"
 			or trade.peace_counter_turn == turn
 			or session.turn ~= turn or session.action ~= "PROPOSED" or not session.sent
 			or session.unasked or session.end_turn_hold_expired or session.withdraw_attempted
 			or session.peace_adjusted or (wait and (wait.silent or wait.refused or wait.answering))
 			or statement.DealAction ~= DealProposalAction.ADJUSTED then return false; end
-	local rate = try(function()
+	local terms = try(function()
 		if DiplomacyManager.GetKeyName(statement.StatementSubType) ~= "POSITIVE"
 				or Players[other]:IsHuman() ~= false or Players[other]:IsMajor() ~= true
 				or trade.peaceAtWar(pid, other) ~= true then return nil; end
 		local live = trade.dealState(pid, other, session.sessionID);
 		if live.session ~= session.sessionID or live.asked_open ~= true or live.initiator ~= pid
-				or live.pending ~= false or live.incoming ~= 3 or live.outgoing ~= 3 then return nil; end
+				or live.pending ~= false or live.incoming ~= live.outgoing then return nil; end
 		local incoming = DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
 		local outgoing = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
+		if session.peace_counter_city then
+			if live.incoming ~= incoming:GetItemCount() or live.outgoing ~= outgoing:GetItemCount() then return nil; end
+			local a = trade.occupiedPeaceTerms(incoming, pid, other, session.peace_counter_city);
+			if not a then return nil; end
+			outgoing:Validate();
+			if outgoing:IsValid() ~= true then return nil; end
+			local b = trade.occupiedPeaceTerms(outgoing, pid, other, session.peace_counter_city);
+			if not b or a.favor ~= b.favor or a.receive_per_turn ~= b.receive_per_turn
+					or DealManager.AreWorkingDealsEqual(pid, other) ~= true
+					or DealManager.HasPendingDeal(pid, other) ~= false then return nil; end
+			return a;
+		end
+		if live.incoming ~= 3 then return nil; end
 		local cost = trade.peaceCounterRate(incoming, pid, other);
 		if not cost or cost > session.peace_counter_cap then return nil; end
 		local treasury = Players[pid]:GetTreasury();
@@ -15274,9 +15327,9 @@ CivvisTrade.acceptPeaceCounter = function(pid, other, session, turn, statement)
 				or trade.peaceCounterRate(outgoing, pid, other) ~= cost
 				or DealManager.AreWorkingDealsEqual(pid, other) ~= true
 				or DealManager.HasPendingDeal(pid, other) ~= false then return nil; end
-		return cost;
+		return { gold_per_turn = cost, duration = 30, cap = session.peace_counter_cap };
 	end, nil);
-	if rate == nil or trade.sessions[other] ~= session then return false; end
+	if terms == nil or trade.sessions[other] ~= session then return false; end
 
 	-- The send can synchronously call back, including closing the session.
 	trade.peace_counter_turn = turn;
@@ -15289,8 +15342,8 @@ CivvisTrade.acceptPeaceCounter = function(pid, other, session, turn, statement)
 	local submitted = pcall(function()
 		DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, pid, other);
 	end);
-	emit("peace_counter", { turn = turn, target = other, gold_per_turn = rate,
-		duration = 30, cap = session.peace_counter_cap, submitted = submitted });
+	terms.turn, terms.target, terms.submitted = turn, other, submitted;
+	emit("peace_counter", terms);
 	if trade.sessions[other] == session then
 		if submitted then trade.pollPeace();
 		else trade.close(pid, other, "peace_counter_send_failed"); end
@@ -15406,7 +15459,8 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		CivvisTrade.pollPeace();
 		return;
 	end
-	if session.peace_counter_cap and trade.acceptPeaceCounter(pid, other, session, turn, kVariants) then
+	if (session.peace_counter_cap or session.peace_counter_city)
+			and trade.acceptPeaceCounter(pid, other, session, turn, kVariants) then
 		return;
 	end
 	-- ★★ A REFUSED ALLIANCE IS FOLLOWED BY THE RIVAL'S COUNTER. Live King
@@ -18185,12 +18239,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- session), because a session-less PROPOSED is never evaluated — 253 of
 		-- them were submitted over 42 runs without one answer. With
 		-- `DealSessions = false` this is the direct send it used to be.
-		-- y=1 asks for a city. A larger value can authorize an answer to
-		-- the AI on a recent white retry. The initial package stays free.
+		-- y=1 asks for a city. On a recent white retry, 2..5 caps our
+		-- payment and a negative ID names a city already held by the AI.
+		-- Neither permission changes the proposal.
 		local wait = cfg.PeaceRetryTurns or 5;
 		if not (type(asked) == "number" and turn - asked >= wait and turn - asked <= 2 * wait
 				and cap == 0 and not askCity and type(counterCap) == "number"
-				and counterCap >= 2 and counterCap <= 5 and counterCap % 1 == 0) then
+				and counterCap % 1 == 0 and ((counterCap >= 2 and counterCap <= 5)
+					or (counterCap <= -2 and counterCap >= -2147483647))) then
 			counterCap = nil;
 		end
 		local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "peace", turn, counterCap);

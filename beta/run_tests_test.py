@@ -311,6 +311,28 @@ class ARedRun(Fixture):
         self.assertFalse(runner.report(results, only_alone, wall=1.0, jobs=2, say=said.append))
         self.assertIn("FAILED: bad_test.py", said)
 
+    def test_in_a_workflow_the_scripts_that_failed_are_left_on_the_job_by_name(self):
+        """The merge gate reads them back (`tools/ci_gate.py`): a failure
+        `main` has too excuses the scripts `main` fails and no others."""
+        results = [result("b_test.py", returncode=1), result("good_test.py"), result("a_test.py", returncode=2)]
+        said = []
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            self.assertFalse(runner.report(results, [], wall=1.0, jobs=2, say=said.append))
+        self.assertEqual([line for line in said if line.startswith("::error")],
+                         ["::error title=site tests failed::b_test.py a_test.py"])
+        self.assertEqual(said[-1], "::error title=site tests failed::b_test.py a_test.py")
+        # A script that failed beside the others and passed alone did not fail.
+        said = []
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            self.assertTrue(runner.report([result("page_test.py")], ["page_test.py"], wall=1.0, jobs=2, say=said.append))
+        self.assertEqual([line for line in said if line.startswith("::error")], [])
+        # On a person's machine there is no job to leave it on.
+        said = []
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(runner.report(results, [], wall=1.0, jobs=2, say=said.append))
+        self.assertEqual([line for line in said if line.startswith("::")], [])
+        self.assertEqual(said[-1], "FAILED: b_test.py, a_test.py")
+
     def test_red_beside_the_others_and_green_alone_is_a_warning(self):
         seen = []
         def run(name):

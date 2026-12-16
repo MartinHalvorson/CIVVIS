@@ -68,7 +68,7 @@ LuaEvents = setmetatable({}, { __index = function(t, name)
 end })
 
 DealDirection = { OUTGOING = "outgoing", INCOMING = "incoming" }
-DealItemTypes = { RESOURCES = "resources", FAVOR = "favor", GOLD = "gold", AGREEMENTS = "agreements", GREATWORK = "greatwork" }
+DealItemTypes = { RESOURCES = "resources", FAVOR = "favor", GOLD = "gold", AGREEMENTS = "agreements", GREATWORK = "greatwork", CITIES = "cities" }
 DealAgreementTypes = { MAKE_PEACE = "make_peace", OPEN_BORDERS = "open_borders", ALLIANCE = "alliance" }
 DealProposalAction = {
 	PENDING = "pending", PROPOSED = "proposed", ACCEPTED = "accepted", REJECTED = "rejected",
@@ -620,10 +620,33 @@ do
 			}
 		end
 		local incoming, outgoing = items(4), items(4)
+		if opts.town then
+			for _, list in ipairs({ incoming, outgoing }) do
+				list[3] = item(7, "cities", 0)
+				list[3].GetSubType = function() return opts.subtype or 1 end
+				list[3].GetValueType = function() return 327684 end
+				if not opts.free then
+					list[4] = item(7, "favor", 0, opts.price or 11)
+					list[5] = item(other, "gold", 30, opts.receipt or 4)
+				end
+			end
+			player.GetFavor = function() return opts.favor or 11 end
+		end
 		if opts.mutate then opts.mutate(incoming, outgoing, trade.sessions[other], state) end
 		Players[other] = {
 			IsHuman = function() return opts.human or false end,
 			IsMajor = function() return true end,
+			GetCities = function()
+				return { FindID = function(_, id)
+					if id ~= 327684 or opts.gone then return nil end
+					return {
+						GetOriginalOwner = function() return opts.founder or 7 end,
+						GetOwner = function() return opts.owner or other end,
+						IsOriginalCapital = function() return opts.firstCapital or false end,
+						IsCapital = function() return opts.capital or false end,
+					}
+				end }
+			end,
 		}
 		player.GetTreasury = function()
 			return {
@@ -707,6 +730,47 @@ do
 	check("a thrown acceptance is never retried", #failed.sends, 2)
 	check("a thrown acceptance releases ownership", trade.sessions[other], nil)
 	check("a thrown acceptance is recorded", eventField(lastEvent("peace_counter"), "submitted"), "false")
+
+	-- 20261216T001145Z t100, after the loss of Đà Nẵng on t39.
+	local ceded, duplicate = retry({ town = true, cap = -327684 })
+	check("peace for a confirmed occupation", ceded.sends[2].action, "accepted")
+	check("only the lost city", eventField(lastEvent("peace_counter"), "occupied_city"), "327684")
+	check("eleven Favor sold", eventField(lastEvent("peace_counter"), "favor"), "11")
+	check("four Gold received per turn", eventField(lastEvent("peace_counter"), "receive_per_turn"), "4")
+	duplicate()
+	check("one answer to a repeated occupation counter", #ceded.sends, 2)
+	local free = retry({ town = true, cap = -327684, free = true })
+	check("a bare recognition has no price", free.sends[2].action, "accepted")
+	for _, test in ipairs({
+		{ "fresh offer", { first = true } },
+		{ "expired retry", { gap = 11 } },
+		{ "a normal gold permission", { cap = 4 } },
+		{ "a different town", { cap = -327685 } },
+		{ "ordinary city transfer", { subtype = 0 } },
+		{ "a city we hold", { owner = 7 } },
+		{ "a vanished holding", { gone = true } },
+		{ "a third party's city", { founder = 8 } },
+		{ "our original capital", { firstCapital = true } },
+		{ "their capital", { capital = true } },
+		{ "a human opponent", { human = true } },
+		{ "missing Favor", { favor = 10 } },
+		{ "too much Favor", { favor = 16, price = 16, receipt = 10 } },
+		{ "low price", { receipt = 3 } },
+		{ "gold payable by us", { mutate = function(a) a[5] = item(7, "gold", 30, 4) end } },
+		{ "a gratuitous gift", { mutate = function(a, b) a[5], b[5] = nil, nil end } },
+		{ "another asset", { mutate = function(a, b) a[6], b[6] = item(7, "gold", 0, 1), item(7, "gold", 0, 1) end } },
+		{ "wrong town in the outgoing copy", { mutate = function(_, b) b[3].GetValueType = function() return 327685 end end } },
+		{ "changed outgoing revenue", { mutate = function(_, b) b[5] = item(other, "gold", 30, 5) end } },
+		{ "unreadable town", { mutate = function(a) a[3].GetSubType = nil end } },
+		{ "invalid working deal", { invalid = true } },
+		{ "another deal pending", { pending = true } },
+	}) do
+		local opts = test[2]
+		opts.town, opts.cap = true, opts.cap or -327684
+		local refused = retry(opts)
+		check("no cession for " .. test[1], refused.sends[2] and refused.sends[2].action, "rejected")
+		check("one answer to " .. test[1], #refused.sends, 2)
+	end
 end
 
 -- ── Wiring: both agent pumps run the backstop ──

@@ -724,7 +724,7 @@
   // Which world's scout a request names, what it wants of it, and the
   // request without that word.
   function scoutNamed(target) {
-    if (!HOMES) return null;
+    if (!HOMES || !target.includes("scout")) return null;
     const url = new URL(target, window.location.href);
     const how = url.searchParams.get("scout"), pane = url.searchParams.get("pane");
     if (how === null || !/^[a-z]-[0-9A-Za-z]{1,22}$/.test(String(pane))) return null;
@@ -917,6 +917,7 @@
 
   // Which fork a request names, if it names one, and the request without the name.
   function forkNamed(target) {
+    if (!target.includes("fork")) return null;
     const url = new URL(target, window.location.href);
     const named = url.searchParams.get("fork");
     if (named === null) return null;
@@ -986,8 +987,20 @@
   let handedCursor = null;
 
   function queryValue(target, name) {
-    const match = new RegExp(`[?&]${name}=([^&]*)`).exec(target);
-    return match ? match[1] : null;
+    const q = target.indexOf("?");
+    if (q < 0) return null;
+    const needle = name + "=", nlen = needle.length;
+    let at = q + 1;
+    while (at <= target.length) {
+      if (target.startsWith(needle, at)) {
+        const end = target.indexOf("&", at + nlen);
+        return end < 0 ? target.slice(at + nlen) : target.slice(at + nlen, end);
+      }
+      const next = target.indexOf("&", at);
+      if (next < 0) return null;
+      at = next + 1;
+    }
+    return null;
   }
 
   function dropAhead(mispredicted) {
@@ -1746,10 +1759,16 @@
     const options_ = options || {};
     const target = typeof input === "string" ? input : (input && input.url) || "";
     let path;
-    try {
-      path = new URL(target, window.location.href).pathname;
-    } catch (error) {
-      return networkFetch(input, options);
+    if (target.charCodeAt(0) === 47 && target.charCodeAt(1) !== 47 &&
+        !target.includes("#") && !target.includes("..") && !target.includes("\\")) {
+      const q = target.indexOf("?");
+      path = q < 0 ? target : target.slice(0, q);
+    } else {
+      try {
+        path = new URL(target, window.location.href).pathname;
+      } catch (error) {
+        return networkFetch(input, options);
+      }
     }
 
     if (!ENGINE_ROUTES.has(path)) return networkFetch(input, options);

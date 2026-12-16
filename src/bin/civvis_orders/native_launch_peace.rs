@@ -142,6 +142,74 @@ pub(super) fn authorize_counter(
     None
 }
 
+/// Vietnam, 20261216T001145Z. On t100 Georgia offered four Gold per turn
+/// for eleven Favor and recognition of its occupation of Đà Nẵng. It had
+/// held the city since t39. War weariness cost four amenities in Thăng
+/// Long and another city fell next turn.
+///
+/// Negative y names one lost town on a white retry. The host still has to
+/// confirm that specific occupation and the full terms of an AI counter.
+/// Older hosts ignore the permission and propose the same white peace.
+pub(super) fn authorize_occupied_counter(
+    orders: &mut [Order],
+    state: &StateSnapshot,
+    retries: &HostPeaceRetries,
+    refusals: &HostOrderRefusals,
+) -> Option<(i64, i32)> {
+    if !orders.iter().any(|o| o.kind == "peace")
+        || !super::diplomatic_victory_off(state)
+        || state.seat.local_player < 0
+        || !state.military.is_finite()
+        || state.military < 0.0
+        || !state.cities.iter().any(|c| {
+            c.amenities_war_weariness.is_finite()
+                && c.amenities_war_weariness >= 2.0
+                && (-100.0..=STALLED_YIELD_PCT).contains(&c.happiness_yield_mult)
+        })
+    {
+        return None;
+    }
+    for order in orders {
+        if order.kind != "peace"
+            || order.verb.as_deref() != Some("MAKE_PEACE")
+            || order.pos != Some((0, 0))
+        {
+            continue;
+        }
+        let Some(target) = order.subject else {
+            continue;
+        };
+        let Some(rival) = state.rivals.iter().find(|r| r.player as i64 == target) else {
+            continue;
+        };
+        if !rival.at_war
+            || !rival.military.is_finite()
+            || state.military >= 0.75 * rival.military
+            || !refused_white(target, state.turn, retries, refusals)
+        {
+            continue;
+        }
+        // A damaged city might already be changing hands. Do not guess
+        // the town when several fit or the host omitted its capital flag.
+        let mut lost = rival.cities.iter().filter(|c| {
+            c.original_owner == Some(i64::from(state.seat.local_player))
+                && c.original_capital == Some(false)
+                && !c.capital
+                && c.damage == 0.0
+                && c.wall_damage == 0.0
+                && (2..=i64::from(i32::MAX)).contains(&c.id)
+        });
+        let Some(city) = lost.next() else { continue };
+        if lost.next().is_some() || state.cities.iter().any(|c| (c.x, c.y) == (city.x, city.y)) {
+            continue;
+        }
+        let id = city.id as i32;
+        order.pos = Some((0, -id));
+        return Some((target, id));
+    }
+    None
+}
+
 /// A changed package consumes its own outbound identity. Require the most
 /// recent paced request to have been a confirmed refusal of WHITE peace. No
 /// price on the opening offer, no fresh cap on every subsequent frame, and
@@ -300,6 +368,81 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_only_a_former_town_the_other_side_still_holds() {
+        let mut state = board();
+        state.seat.local_player = 0;
+        state.seat.victories = Some(civvis::mirror::SeatVictories {
+            diplomatic: Some(false),
+            ..Default::default()
+        });
+        state.rivals[0].cities.push(
+            serde_json::from_str(
+                r#"{"id":327684,"name":"Đà Nẵng","x":28,"y":13,
+                "pop":9,"damage":0,"wall_damage":0,
+                "original_owner":0,"capital":false,"original_capital":false}"#,
+            )
+            .unwrap(),
+        );
+        let check = |s: &StateSnapshot, reason, order: &mut Order| {
+            let (retries, refusals) = refusal(5, Some((0, 0)), reason);
+            authorize_occupied_counter(std::slice::from_mut(order), s, &retries, &refusals)
+        };
+        let mut order = peace();
+        assert_eq!(
+            check(&state, "peace_declined", &mut order),
+            Some((5, 327684))
+        );
+        assert_eq!(order.pos, Some((0, -327684)));
+        assert!(check(&state, "no_peace_response", &mut peace()).is_none());
+        for case in [
+            "our city",
+            "capital",
+            "first capital",
+            "unknown capital",
+            "different founder",
+            "recapture",
+            "unknown damage",
+            "conflict",
+            "not losing",
+            "no weariness",
+            "no penalty",
+            "diplomatic",
+            "unknown rules",
+            "ask",
+            "tribute",
+            "cooldown",
+            "invalid id",
+        ] {
+            let mut s = state.clone();
+            let mut o = peace();
+            let c = &mut s.rivals[0].cities[0];
+            match case {
+                "our city" => s.cities.push(s.rivals[0].cities[0].clone()),
+                "capital" => c.capital = true,
+                "first capital" => c.original_capital = Some(true),
+                "unknown capital" => c.original_capital = None,
+                "different founder" => c.original_owner = Some(4),
+                "recapture" => c.damage = 10.0,
+                "unknown damage" => c.wall_damage = -1.0,
+                "conflict" => s.rivals[0].at_war = false,
+                "not losing" => s.military = s.rivals[0].military,
+                "no weariness" => s.cities[0].amenities_war_weariness = 0.0,
+                "no penalty" => s.cities[0].happiness_yield_mult = 0.0,
+                "diplomatic" => s.seat.victories.as_mut().unwrap().diplomatic = Some(true),
+                "unknown rules" => s.seat.victories = None,
+                "ask" => o.pos = Some((0, 1)),
+                "tribute" => o.pos = Some((10, 0)),
+                "cooldown" => s.turn = 163,
+                "invalid id" => c.id = i64::MAX,
+                _ => unreachable!(),
+            }
+            let before = o.pos;
+            assert!(check(&s, "peace_declined", &mut o).is_none(), "{case}");
+            assert_eq!(o.pos, before, "{case}");
+        }
+    }
+
+    #[test]
     fn reply_permissions_keep_the_white_offers_refusal_cooldown() {
         let (_, mut history) = refusal(5, Some((0, 0)), "peace_declined");
         for (turn, rate) in [(167, 4), (172, 3)] {
@@ -316,7 +459,7 @@ mod tests {
                 turn,
             );
         }
-        for pos in [(0, 0), (0, 2), (0, 5)] {
+        for pos in [(0, 0), (0, 2), (0, 5), (0, -327684)] {
             let mut o = peace();
             o.pos = Some(pos);
             assert_eq!(history.withheld(&o, 177), Some("peace_declined"));
