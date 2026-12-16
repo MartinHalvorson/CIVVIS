@@ -616,9 +616,20 @@ impl TileMemory {
     pub fn mark_seen_many(&mut self, positions: impl Iterator<Item = Pos>, turn: u32) {
         if std::sync::Arc::strong_count(&self.stamps) > 1 {
             let mut dirty: Vec<(Pos, u32)> = Vec::new();
-            for pos in positions {
-                if self.contains_key(&pos) && self.seen_turn(&pos) != turn {
-                    dirty.push((pos, turn));
+            let fast_stamps = self.overrides.is_none()
+                && self.stamp_overrides.is_none()
+                && self.stamps.len() == self.tiles.len();
+            if fast_stamps {
+                for pos in positions {
+                    if self.stamps.get(&pos).is_some_and(|&last| last != turn) {
+                        dirty.push((pos, turn));
+                    }
+                }
+            } else {
+                for pos in positions {
+                    if self.contains_key(&pos) && self.seen_turn(&pos) != turn {
+                        dirty.push((pos, turn));
+                    }
                 }
             }
             if dirty.is_empty() {
@@ -627,8 +638,10 @@ impl TileMemory {
             if self.stamp_overrides.as_deref().map_or(0, Vec::len) + dirty.len()
                 <= MAX_TILE_STAMP_OVERRIDES
             {
-                dirty.sort_unstable_by_key_shared(|&(p, _)| p);
-                dirty.dedup_by_key(|&mut (p, _)| p);
+                if !dirty.windows(2).all(|w| w[0].0 < w[1].0) {
+                    dirty.sort_unstable_by_key_shared(|&(p, _)| p);
+                    dirty.dedup_by_key(|&mut (p, _)| p);
+                }
                 self.apply_sorted_stamp_updates(&dirty);
                 return;
             }
@@ -711,23 +724,42 @@ impl TileMemory {
             } else {
                 Vec::new()
             };
-            // Sort stably so any duplicate position keeps its last entry
-            // (matching `BTreeMap::insert`).
-            tiles.sort_by_key_shared(|&(p, _)| p);
-            let mut deduped: Vec<(Pos, RememberedTile)> = Vec::with_capacity(tiles.len());
-            for entry in tiles {
-                if let Some(last) = deduped.last_mut() {
-                    if last.0 == entry.0 {
-                        *last = entry;
-                        continue;
+            // Fast-path already-strictly-sorted unique batches (the common case
+            // from `refresh_visibility_snapshot_inner`) without sorting or
+            // copying every 176-byte `RememberedTile`.
+            let deduped = if tiles.windows(2).all(|w| w[0].0 < w[1].0) {
+                tiles
+            } else {
+                // Sort stably so any duplicate position keeps its last entry
+                // (matching `BTreeMap::insert`).
+                tiles.sort_by_key_shared(|&(p, _)| p);
+                let mut out: Vec<(Pos, RememberedTile)> = Vec::with_capacity(tiles.len());
+                for entry in tiles {
+                    if let Some(last) = out.last_mut() {
+                        if last.0 == entry.0 {
+                            *last = entry;
+                            continue;
+                        }
                     }
+                    out.push(entry);
                 }
-                deduped.push(entry);
-            }
+                out
+            };
             let mut res_changes: Vec<(Pos, Option<Name>)> = Vec::new();
             let mut stamp_updates: Vec<(Pos, u32)> = Vec::with_capacity(deduped.len());
+            let mut added_new_no_prev = 0usize;
+            let has_prev_overrides = self.overrides.is_some();
             for &(pos, tile) in &deduped {
-                let old_res = self.get(&pos).and_then(|prev| prev.tile.resource);
+                let prev_entry = if has_prev_overrides {
+                    self.get(&pos)
+                } else {
+                    let hit = self.tiles.get(&pos);
+                    if hit.is_none() {
+                        added_new_no_prev += 1;
+                    }
+                    hit
+                };
+                let old_res = prev_entry.and_then(|prev| prev.tile.resource);
                 let new_res = tile.tile.resource;
                 if old_res != new_res {
                     res_changes.push((pos, new_res));
@@ -768,14 +800,8 @@ impl TileMemory {
                 self.overrides = Some(std::sync::Arc::new(merged));
                 self.overrides_new_count += added_new;
             } else {
-                let mut added_new = 0usize;
-                for &(pos, _) in &deduped {
-                    if !self.tiles.contains_key(&pos) {
-                        added_new += 1;
-                    }
-                }
                 self.overrides = Some(std::sync::Arc::new(deduped));
-                self.overrides_new_count = added_new;
+                self.overrides_new_count = added_new_no_prev;
             }
             if !res_changes.is_empty() {
                 let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
