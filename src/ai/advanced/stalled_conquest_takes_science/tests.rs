@@ -26,6 +26,106 @@ fn stalled_conquest_takes_science_is_opt_in() {
     });
 }
 
+fn quiet_duel() -> (Game, AdvancedAi) {
+    let mut g = Game::new_full(2, 48, 28, 109_120_501, 250, 0, false);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    let unit = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|u| g.units[u].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit }).unwrap();
+    g.turn = g.game_speed.turn_limit() / 4;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_stalled_conquest_takes_science();
+    (g, ai)
+}
+
+#[test]
+fn an_unmet_opponent_never_supplies_the_military_comparison() {
+    let (mut g, mut ai) = quiet_duel();
+    let mut off = AdvancedAi::targeting(VictoryTarget::Domination);
+    off.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(off.victory_target, Some(VictoryTarget::Domination));
+    std::sync::Arc::make_mut(&mut g.observed_military_power).extend([(0, 550.0), (1, 10.0)]);
+    g.players[0].met.remove(&1);
+    assert!(ai.stalled_duel_can_score(&g, 0));
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(1, 1800.0);
+    ai.plan_observed_turn(&mut g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Score));
+}
+
+#[test]
+fn peace_without_a_lead_can_switch_but_a_campaign_keeps_its_target() {
+    let (mut g, mut ai) = quiet_duel();
+    g.record_contact(0, 1);
+    std::sync::Arc::make_mut(&mut g.observed_military_power).extend([(0, 350.0), (1, 100.0)]);
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(1, 350.0);
+    assert!(ai.stalled_duel_can_score(&g, 0));
+    g.at_war.insert((0, 1));
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+    g.at_war.remove(&(0, 1));
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Score));
+    ai.retarget_against(VictoryTarget::Domination, 1);
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
+}
+
+#[test]
+fn a_foothold_even_in_a_noncapital_keeps_the_conquest_plan() {
+    let (mut g, ai) = quiet_duel();
+    let home = g.player_city_ids(0)[0];
+    g.cities.get_mut(&home).unwrap().is_capital = false;
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+    g.cities.get_mut(&home).unwrap().is_capital = true;
+    let pos = g.cities[&home].pos;
+    let other = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(at, tile)| {
+            g.wdist(pos, **at) >= 6
+                && tile.owner_city.is_none()
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+        })
+        .map(|(p, _)| *p)
+        .min()
+        .unwrap();
+    let city = g.place_city(0, other, None);
+    assert!(ai.stalled_duel_can_score(&g, 0));
+    g.cities.get_mut(&city).unwrap().original_owner = 1;
+    assert!(!AdvancedAi::holds_a_rival_capital(&g, 0));
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+}
+
+#[test]
+fn only_a_normal_length_two_lane_duel_has_this_decision() {
+    let (mut g, ai) = quiet_duel();
+    g.turn -= 1;
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+    g.turn = g.game_speed.turn_limit() / 3;
+    assert!(ai.stalled_duel_can_score(&g, 0));
+    g.turn += 1;
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+    g.turn -= 1;
+    g.max_turns = 100;
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+    g.max_turns = 250;
+    g.victory_conditions.score = false;
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+    g.victory_conditions.score = true;
+    g.victory_conditions.science = true;
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+    g.victory_conditions.science = false;
+    g.players[0].team = Some(4);
+    g.players[1].team = Some(4);
+    assert!(!ai.stalled_duel_can_score(&g, 0));
+}
+
 /// No rival capital at the hand-over turn: under the gene the seat retargets
 /// to Science; off, it keeps Domination.
 #[test]
