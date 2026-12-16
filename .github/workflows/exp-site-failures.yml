@@ -1,0 +1,62 @@
+# Experiment (not for merge): can the merge gate's own token read back which
+# site test scripts a job said had failed? Removed before this pull request
+# is shipped.
+name: exp-site-failures
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/exp-site-failures.yml"
+permissions:
+  contents: read
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out
+        run: "true"
+      - name: The publish pipeline's own tests
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "beta")
+          import run_tests as runner
+          results = [runner.Result(name=name, returncode=code, tests=3, skipped=0, seconds=0.1, output="said\n")
+                     for name, code in (("idle_frames_test.py", 1), ("good_test.py", 0), ("battle_page_test.py", 1))]
+          raise SystemExit(0 if runner.report(results, [], wall=1.0, jobs=2) else 1)
+          PY
+  reads:
+    runs-on: ubuntu-latest
+    needs: names
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the other job back with the token a workflow has
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, "tools")
+          import ci_gate
+          env = os.environ
+          api = env.get("GITHUB_API_URL") or "https://api.github.com"
+          jobs = ci_gate.run_jobs(api, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], env["GH_TOKEN"])
+          here = next(job for job in jobs if job["name"] == "names")
+          print("conclusion:", here["conclusion"])
+          steps = ci_gate.failed_steps(here)
+          print("failed steps:", sorted(steps))
+          scripts = ci_gate.failed_site_tests(here, env["GH_TOKEN"])
+          print("scripts named:", sorted(scripts) if scripts is not None else None)
+          there = {**here, "check_run_url": ""}
+          print("beyond a main that named nothing:", ci_gate.beyond_main(here, there, env["GH_TOKEN"]))
+          print("beyond a main that failed another step:", ci_gate.beyond_main(here, {"steps": [{"name": "Build", "conclusion": "failure"}]}, env["GH_TOKEN"]))
+          print("beyond itself:", ci_gate.beyond_main(here, here, env["GH_TOKEN"]))
+          assert here["conclusion"] == "failure"
+          assert steps == {"The publish pipeline's own tests"}, steps
+          assert scripts == {"idle_frames_test.py", "battle_page_test.py"}, scripts
+          assert ci_gate.beyond_main(here, here, env["GH_TOKEN"]) == []
+          print("as expected")
+          PY
