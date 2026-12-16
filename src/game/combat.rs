@@ -973,6 +973,7 @@ impl Game {
             let scratch = &mut *scratch;
             scratch.flood.clear();
             let positions_buf = std::mem::take(&mut scratch.flood);
+            let mut shared_terms: Option<StepTerms> = None;
             let positions =
                 if !for_cache && !need_flood && !is_melee && has_ranged && !siege_after_move {
                     // A siege unit that cannot attack after moving can only fire from
@@ -991,12 +992,30 @@ impl Game {
                     // `AttackFootprintIndexed` sets `NEEDS_MOVEMENT_LEFT = true`,
                     // pruning terrain-exhausted `remaining == 0.0` tiles inside the
                     // Dijkstra core that the attack loop below immediately skips.
+                    let terms = self.step_terms(unit);
                     let mut footprint = AttackFootprintIndexed(positions_buf);
-                    self.flow_past_into(uid, start, max_moves, true, &mut footprint);
+                    self.flow_past_with_max_moves_and_terms_into(
+                        uid,
+                        start,
+                        max_moves,
+                        max_moves,
+                        &terms,
+                        true,
+                        &mut footprint,
+                    );
+                    if is_melee {
+                        shared_terms = Some(terms);
+                    }
                     footprint.0
                 } else {
+                    let terms = self.step_terms(unit);
                     let mut flood = IndexedFlood(positions_buf);
-                    self.flow_past_into(uid, start, max_moves, true, &mut flood);
+                    self.flow_past_with_max_moves_and_terms_into(
+                        uid, start, max_moves, max_moves, &terms, true, &mut flood,
+                    );
+                    if is_melee {
+                        shared_terms = Some(terms);
+                    }
                     flood.0
                 };
             let flood: Vec<Pos> = if need_flood {
@@ -1018,7 +1037,8 @@ impl Game {
             let min_road = tables.min_road_step_cost;
             let city_slots = self.city_by_pos.slots().as_slice();
             // Each melee edge is priced for the same unit on the same board.
-            // Share its movement terms and attack domain across the whole flood.
+            // Share its movement terms and attack domain across the whole flood,
+            // deferring `step_on_tile` until a non-fresh frontier edge needs it.
             let melee = is_melee.then(|| {
                 let land_only = (meta_flags & (CU_SEA | CU_GDR)) == 0;
                 let traversal = if land_only {
@@ -1026,13 +1046,10 @@ impl Game {
                 } else {
                     self.unit_traversal(unit.id)
                 };
-                (
-                    land_only,
-                    traversal,
-                    self.step_terms(unit),
-                    self.step_on_tile(unit),
-                )
+                let terms = shared_terms.unwrap_or_else(|| self.step_terms(unit));
+                (land_only, traversal, terms)
             });
+            let mut melee_step = None;
             let tiles = self.map.tiles.values().as_slice();
             let word_count = tiles.len().div_ceil(64);
             let words = &mut scratch.words;
@@ -1090,7 +1107,7 @@ impl Game {
             // a legal cliff/domain crossing. Pre-marking these interior tiles
             // lets the melee neighbor loop skip redundant `price_step_for_flood`
             // calls on interior edges and price only the outer frontier ring.
-            if let Some((land_only, _, _, _)) = &melee {
+            if let Some((land_only, _, _)) = &melee {
                 if *land_only {
                     for &(raw_idx, pos, remaining) in &positions {
                         if remaining > 0.0
@@ -1427,7 +1444,7 @@ impl Game {
                     }
                 }
 
-                if let Some((land_only, traversal, terms, step)) = &melee {
+                if let Some((land_only, traversal, terms)) = &melee {
                     let i = from_idx.expect("flood origin on map");
                     let fresh = from == start && remaining >= max_moves;
                     if !fresh && min_road > 0.0 && remaining < min_road {
@@ -1513,6 +1530,7 @@ impl Game {
                         {
                             continue;
                         }
+                        let step = melee_step.get_or_insert_with(|| self.step_on_tile(unit));
                         let source = *source_opt.get_or_insert_with(|| {
                             let source_is_water = tables.is_water(origin);
                             cur_river_check = origin.river_edges != [false; 6]
