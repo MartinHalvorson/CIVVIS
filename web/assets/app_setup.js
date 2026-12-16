@@ -2036,6 +2036,74 @@ function planetMiniRgbStyle(packed) {
   return style;
 }
 
+// Per-root layout epoch + target-map cache for steady-turn text fitting:
+// bumped/cleared whenever a root resizes, columns change, or childList
+// mutates, so text-only turns skip querySelectorAll scans and responsiveFitBox
+// forced layout reads when every element's text shape holds.
+const responsiveTypeRootEpoch = new WeakMap();
+function bumpResponsiveTypeEpoch(root) {
+  if (root) responsiveTypeRootEpoch.set(root, (responsiveTypeRootEpoch.get(root) || 0) + 1);
+}
+const responsiveTextTargetsCache = new WeakMap();
+function clearResponsiveTextTargetsCache(root) {
+  if (root) responsiveTextTargetsCache.delete(root);
+}
+{
+  const scanTargets = responsiveTextTargets;
+  responsiveTextTargets = function (root) {
+    const cached = responsiveTextTargetsCache.get(root);
+    if (cached) {
+      let live = true;
+      for (const el of cached.keys()) { if (!el.isConnected) { live = false; break; } }
+      if (live) return cached;
+    }
+    const fresh = scanTargets(root);
+    if (root && typeof root === "object") responsiveTextTargetsCache.set(root, fresh);
+    return fresh;
+  };
+}
+
+// Cache widestPlayerHudText span-probe widths per font-status, type size, and
+// computed face/text signature so repeated handles, ratings, and Elo deltas do
+// not append temporary DOM spans or force synchronous layout.
+const HUD_TEXT_WIDTH_CACHE = new Map();
+let hudTextWidthFontStatus = "";
+function widestPlayerHudTextCached(cells, typeSize) {
+  const fontStatus = (typeof document !== "undefined" && document.fonts?.status) || "";
+  if (fontStatus !== hudTextWidthFontStatus) { HUD_TEXT_WIDTH_CACHE.clear(); hudTextWidthFontStatus = fontStatus; }
+  const seen = new Set(), read = [];
+  let widest = 0;
+  for (const cell of cells) {
+    const style = getComputedStyle(cell), fieldStyle = getComputedStyle(cell.parentElement);
+    const inset = (parseFloat(fieldStyle.paddingLeft) || 0) + (parseFloat(fieldStyle.paddingRight) || 0) +
+      (parseFloat(fieldStyle.borderLeftWidth) || 0) + (parseFloat(fieldStyle.borderRightWidth) || 0);
+    const face = HUD_PROBE_FACE.map(name => style[name]), text = cell.textContent;
+    const sig = `${typeSize}|${face.join("|")}|${inset}|${text}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    if (HUD_TEXT_WIDTH_CACHE.has(sig)) { widest = Math.max(widest, HUD_TEXT_WIDTH_CACHE.get(sig)); continue; }
+    read.push({face, text, inset, sig});
+  }
+  if (!read.length) return widest;
+  const probes = read.map(({face, text}) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:fixed; visibility:hidden; inset:auto; display:inline-block; width:max-content; min-width:max-content; max-width:none; overflow:visible; white-space:nowrap; pointer-events:none; line-height:1;";
+    HUD_PROBE_FACE.forEach((name, at) => { probe.style[name] = face[at]; });
+    probe.style.fontSize = `${typeSize}px`; probe.textContent = text;
+    return probe;
+  });
+  document.body.append(...probes);
+  probes.forEach((probe, at) => {
+    const w = Math.ceil(probe.getBoundingClientRect().width + read[at].inset + 1);
+    if (HUD_TEXT_WIDTH_CACHE.size >= 512) HUD_TEXT_WIDTH_CACHE.clear();
+    HUD_TEXT_WIDTH_CACHE.set(read[at].sig, w);
+    if (w > widest) widest = w;
+  });
+  probes.forEach(probe => probe.remove());
+  return widest;
+}
+widestPlayerHudText = widestPlayerHudTextCached;
+
 // ---- The minimap projects each corner of the planet once a redraw
 //
 // The planet minimap is redrawn on every turn and while the camera moves

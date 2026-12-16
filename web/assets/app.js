@@ -3677,6 +3677,7 @@ function responsiveTypeBand(root, width) {
 }
 
 function syncResponsiveTypeBox(root, width, height) {
+  if (typeof bumpResponsiveTypeEpoch === "function") bumpResponsiveTypeEpoch(root);
   const band = responsiveTypeBand(root, width);
   const rebanded = root.dataset.typeSize !== band;
   root.dataset.typeSize = band;
@@ -3695,8 +3696,8 @@ function syncResponsiveTypeBox(root, width, height) {
 
 function scheduleResponsiveType(root) {
   if (!root?.isConnected) return;
-  responsiveTypeRoots.add(root);
-  responsiveTypeWholeRoots.add(root);
+  if (typeof bumpResponsiveTypeEpoch === "function") { bumpResponsiveTypeEpoch(root); clearResponsiveTextTargetsCache(root); }
+  responsiveTypeRoots.add(root); responsiveTypeWholeRoots.add(root);
   if (!responsiveTypeFrame) responsiveTypeFrame = requestAnimationFrame(fitResponsiveType);
 }
 
@@ -3737,13 +3738,14 @@ function responsiveFitBox(element) {
     `${element.scrollHeight},${parent?.clientWidth},${parent?.clientHeight}`;
 }
 
-function responsiveFitHolds(element, rule) {
+function responsiveFitHolds(element, rule, skipBox = false) {
   const fit = responsiveTypeFits.get(element);
   if (!fit || fit.rule !== rule || fit.look !== element.className ||
       fit.css !== element.style.fontSize || fit.clipped !== (element.dataset.fitClipped === "true")) return false;
   const text = element.textContent;
   if (fit.text !== text && !(typeof TABULAR_HUD_SELECTOR === "string" && typeof hudTextSameTabularShape === "function" &&
       element.matches?.(TABULAR_HUD_SELECTOR) && hudTextSameTabularShape(fit.text, text))) return false;
+  if (skipBox && fit.box !== null) return true;
   return fit.box === responsiveFitBox(element);
 }
 
@@ -3862,11 +3864,13 @@ function fitResponsiveType() {
     }
   }
   responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear();
+  const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
   let stale = [];
   for (const [element, rule] of targets) {
-    if (whole.has(element) || !responsiveFitHolds(element, rule)) {
+    const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
+    if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
       stale.push(element);
-      if (!whole.has(element)) { const r = rootOf.get(element); if (r) responsiveTypeSettling.add(r); }
+      if (!whole.has(element) && r) responsiveTypeSettling.add(r);
     }
   }
   for (let round = 0; stale.length && round < 3; round++) {
@@ -3877,7 +3881,7 @@ function fitResponsiveType() {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
       const box = responsiveFitBox(element);
-      if (fresh.has(element)) fit.box = box;
+      if (fresh.has(element)) { fit.box = box; if (hasEpoch) { const r = rootOf.get(element); fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0; } }
       else if (fit.box !== box) stale.push(element);
     }
   }
@@ -3930,7 +3934,7 @@ const responsiveTypeMutationObserver = new MutationObserver(records => {
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
       : record.target.parentElement?.closest(RESPONSIVE_TYPE_ROOT_SELECTOR);
-    if (owner) changedRoots.add(owner);
+    if (owner) { changedRoots.add(owner); if (record.type === "childList" && typeof clearResponsiveTextTargetsCache === "function") clearResponsiveTextTargetsCache(owner); }
     for (const node of record.addedNodes) {
       if (node.nodeType !== Node.ELEMENT_NODE) continue;
       if (node.matches(RESPONSIVE_TYPE_ROOT_SELECTOR)) registerResponsiveTypeRoot(node);
