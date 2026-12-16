@@ -1964,6 +1964,146 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
   };
 }
 
+// Coalesce sprite-sheet onload repaints onto one animation frame instead of
+// triggering up to four synchronous full-map + minimap renders during boot.
+let assetRepaintFrame = 0;
+let assetRepaintMini = false;
+function scheduleAssetRepaint(withMini = false) {
+  if (withMini) assetRepaintMini = true;
+  if (typeof state === "undefined" || !state) return;
+  if (typeof requestAnimationFrame !== "function") {
+    const mini = assetRepaintMini;
+    assetRepaintMini = false;
+    draw();
+    if (mini) drawMini();
+    return;
+  }
+  if (assetRepaintFrame) return;
+  assetRepaintFrame = requestAnimationFrame(() => {
+    const mini = assetRepaintMini;
+    assetRepaintFrame = 0;
+    assetRepaintMini = false;
+    if (typeof state === "undefined" || !state) return;
+    draw();
+    if (mini) drawMini();
+  });
+}
+
+// Measure one unit glyph's 64x64 cell on first draw instead of reading back
+// the whole 768x768 (2.36 MB) atlas synchronously at boot.
+function measureCiv6UnitIconCell(type) {
+  if (!CIV6_UNIT_ICON_ATLAS_READY) return CIV6_UNIT_ICON_FULL_CELL;
+  const index = CIV6_UNIT_ICON_INDEX.get(type);
+  if (index === undefined) return CIV6_UNIT_ICON_FULL_CELL;
+  const cell = CIV6_UNIT_ICON_CELL;
+  const ox = (index % CIV6_UNIT_ICON_COLUMNS) * cell;
+  const oy = Math.floor(index / CIV6_UNIT_ICON_COLUMNS) * cell;
+  const w = CIV6_UNIT_ICON_ATLAS.naturalWidth, h = CIV6_UNIT_ICON_ATLAS.naturalHeight;
+  if (!w || !h || ox + cell > w || oy + cell > h) return CIV6_UNIT_ICON_FULL_CELL;
+  const scratch = document.createElement("canvas");
+  scratch.width = scratch.height = cell;
+  const g = scratch.getContext("2d", {willReadFrequently: true});
+  g.drawImage(CIV6_UNIT_ICON_ATLAS, ox, oy, cell, cell, 0, 0, cell, cell);
+  let pixels;
+  try { pixels = g.getImageData(0, 0, cell, cell).data; }
+  catch { CIV6_UNIT_ICON_BOXES.set(type, CIV6_UNIT_ICON_FULL_CELL); return CIV6_UNIT_ICON_FULL_CELL; }
+  finally { scratch.width = scratch.height = 0; }
+  let x0 = cell, y0 = cell, x1 = -1, y1 = -1;
+  for (let y = 0; y < cell; y++) {
+    let at = y * cell * 4 + 3;
+    for (let x = 0; x < cell; x++, at += 4) {
+      if (pixels[at] < CIV6_UNIT_ICON_ALPHA_FLOOR) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  const box = x1 < x0 || y1 < y0
+    ? CIV6_UNIT_ICON_FULL_CELL
+    : {x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1};
+  CIV6_UNIT_ICON_BOXES.set(type, box);
+  return box;
+}
+
+const PLANET_MINI_RGB_STYLES = new Map();
+function planetMiniRgbStyle(packed) {
+  let style = PLANET_MINI_RGB_STYLES.get(packed);
+  if (!style) {
+    style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
+    PLANET_MINI_RGB_STYLES.set(packed, style);
+  }
+  return style;
+}
+
+// Per-root layout epoch + target-map cache for steady-turn text fitting:
+// bumped/cleared whenever a root resizes, columns change, or childList
+// mutates, so text-only turns skip querySelectorAll scans and responsiveFitBox
+// forced layout reads when every element's text shape holds.
+const responsiveTypeRootEpoch = new WeakMap();
+function bumpResponsiveTypeEpoch(root) {
+  if (root) responsiveTypeRootEpoch.set(root, (responsiveTypeRootEpoch.get(root) || 0) + 1);
+}
+const responsiveTextTargetsCache = new WeakMap();
+function clearResponsiveTextTargetsCache(root) {
+  if (root) responsiveTextTargetsCache.delete(root);
+}
+{
+  const scanTargets = responsiveTextTargets;
+  responsiveTextTargets = function (root) {
+    const cached = responsiveTextTargetsCache.get(root);
+    if (cached) {
+      let live = true;
+      for (const el of cached.keys()) { if (!el.isConnected) { live = false; break; } }
+      if (live) return cached;
+    }
+    const fresh = scanTargets(root);
+    if (root && typeof root === "object") responsiveTextTargetsCache.set(root, fresh);
+    return fresh;
+  };
+}
+
+// Cache widestPlayerHudText span-probe widths per font-status, type size, and
+// computed face/text signature so repeated handles, ratings, and Elo deltas do
+// not append temporary DOM spans or force synchronous layout.
+const HUD_TEXT_WIDTH_CACHE = new Map();
+let hudTextWidthFontStatus = "";
+function widestPlayerHudTextCached(cells, typeSize) {
+  const fontStatus = (typeof document !== "undefined" && document.fonts?.status) || "";
+  if (fontStatus !== hudTextWidthFontStatus) { HUD_TEXT_WIDTH_CACHE.clear(); hudTextWidthFontStatus = fontStatus; }
+  const seen = new Set(), read = [];
+  let widest = 0;
+  for (const cell of cells) {
+    const style = getComputedStyle(cell), fieldStyle = getComputedStyle(cell.parentElement);
+    const inset = (parseFloat(fieldStyle.paddingLeft) || 0) + (parseFloat(fieldStyle.paddingRight) || 0) +
+      (parseFloat(fieldStyle.borderLeftWidth) || 0) + (parseFloat(fieldStyle.borderRightWidth) || 0);
+    const face = HUD_PROBE_FACE.map(name => style[name]), text = cell.textContent;
+    const sig = `${typeSize}|${face.join("|")}|${inset}|${text}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    if (HUD_TEXT_WIDTH_CACHE.has(sig)) { widest = Math.max(widest, HUD_TEXT_WIDTH_CACHE.get(sig)); continue; }
+    read.push({face, text, inset, sig});
+  }
+  if (!read.length) return widest;
+  const probes = read.map(({face, text}) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:fixed; visibility:hidden; inset:auto; display:inline-block; width:max-content; min-width:max-content; max-width:none; overflow:visible; white-space:nowrap; pointer-events:none; line-height:1;";
+    HUD_PROBE_FACE.forEach((name, at) => { probe.style[name] = face[at]; });
+    probe.style.fontSize = `${typeSize}px`; probe.textContent = text;
+    return probe;
+  });
+  document.body.append(...probes);
+  probes.forEach((probe, at) => {
+    const w = Math.ceil(probe.getBoundingClientRect().width + read[at].inset + 1);
+    if (HUD_TEXT_WIDTH_CACHE.size >= 512) HUD_TEXT_WIDTH_CACHE.clear();
+    HUD_TEXT_WIDTH_CACHE.set(read[at].sig, w);
+    if (w > widest) widest = w;
+  });
+  probes.forEach(probe => probe.remove());
+  return widest;
+}
+widestPlayerHudText = widestPlayerHudTextCached;
+
 // ---- The minimap projects each corner of the planet once a redraw
 //
 // The planet minimap is redrawn on every turn and while the camera moves

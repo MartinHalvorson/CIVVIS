@@ -21,8 +21,7 @@ struct BeliefSlot {
     effect_mask: u64,
 }
 
-struct BeliefEffectTable {
-    rules: std::sync::Weak<crate::rules::Rules>,
+pub(crate) struct BeliefEffectTable {
     by_id: Vec<BeliefSlot>,
 }
 
@@ -33,7 +32,7 @@ impl BeliefEffectTable {
     const ENHANCER_CAT: u8 = 3;
     const WORSHIP_CAT: u8 = 4;
 
-    fn build(rules: &std::sync::Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut by_id: Vec<BeliefSlot> = Vec::new();
         let empty = BeliefSlot {
             cat: Self::NONE_CAT,
@@ -63,10 +62,7 @@ impl BeliefEffectTable {
         insert_map(Self::FOLLOWER_CAT, &rules.beliefs.follower);
         insert_map(Self::ENHANCER_CAT, &rules.beliefs.enhancer);
         insert_map(Self::WORSHIP_CAT, &rules.beliefs.worship);
-        Self {
-            rules: std::sync::Arc::downgrade(rules),
-            by_id,
-        }
+        Self { by_id }
     }
 
     #[inline]
@@ -98,47 +94,15 @@ impl BeliefEffectTable {
     }
 }
 
-thread_local! {
-    static BELIEF_EFFECT_TABLE: std::cell::RefCell<[Option<BeliefEffectTable>; 2]> =
-        const { std::cell::RefCell::new([None, None]) };
-}
-
 #[inline]
 fn with_belief_effect_table<R>(
-    rules: &std::sync::Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(Option<&BeliefEffectTable>) -> R,
 ) -> R {
-    if std::sync::Arc::strong_count(rules) <= 1 {
-        return f(None);
-    }
-    let ptr = std::sync::Arc::as_ptr(rules);
-    BELIEF_EFFECT_TABLE.with(|cell| {
-        if let Ok(guard) = cell.try_borrow() {
-            for slot in guard.iter() {
-                if let Some(tbl) = slot.as_ref() {
-                    if tbl.rules.strong_count() > 0 && std::ptr::eq(tbl.rules.as_ptr(), ptr) {
-                        return f(Some(tbl));
-                    }
-                }
-            }
-        }
-        let built = BeliefEffectTable::build(rules);
-        if let Ok(mut guard) = cell.try_borrow_mut() {
-            let dst = if guard[0].is_none() {
-                0
-            } else if guard[1].is_none() {
-                1
-            } else {
-                // Keep slot 0 (typically authoritative `game.rules`) and
-                // rotate slot 1 (typically `view.rules`).
-                guard.swap(0, 1);
-                0
-            };
-            guard[dst] = Some(built);
-            return f(guard[dst].as_ref());
-        }
-        f(Some(&built))
-    })
+    let table = rules
+        .belief_effect_table
+        .get_or_init(|| BeliefEffectTable::build(rules));
+    f(Some(table))
 }
 
 /// One row of a Civ VI city banner's religion list as a live host showed it

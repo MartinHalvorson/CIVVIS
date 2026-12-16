@@ -2748,11 +2748,11 @@ pub struct BasicAi {
     /// Frontier posts are identical for military units in the same movement
     /// domain. Reuse the scan for the rest of this player's turn instead of
     /// walking the whole map once per idle unit.
-    patrol_posts: HashMap<String, Vec<Pos>>,
+    patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
     /// Parallel unit snapshots can be primed before they are cloned. Keep
     /// those primed scans separate by full traversal class so a Scout that can
     /// embark does not change the post list used by a land-only unit.
-    patrol_posts_by_class: HashMap<(String, TraversalClass), Vec<Pos>>,
+    patrol_posts_by_class: std::sync::Arc<HashMap<(String, TraversalClass), Vec<Pos>>>,
     /// Colonies, especially overseas ones, need a fixed destination. Re-scoring
     /// only a short local radius each step strands settlers on shorelines and
     /// can make them reverse course after embarking.
@@ -3631,7 +3631,7 @@ pub(crate) struct BasicUnitPlanState {
     settler_target: Option<Pos>,
     memory: Option<UnitMemory>,
     last_path_step: Option<(u32, Vec<Pos>)>,
-    patrol_posts: HashMap<String, Vec<Pos>>,
+    patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
 }
 
 impl Default for BasicAi {
@@ -4730,8 +4730,8 @@ impl BasicAi {
             book_settler_pending: false,
             recovering_units: HashSet::new(),
             patrol_targets: HashMap::new(),
-            patrol_posts: HashMap::new(),
-            patrol_posts_by_class: HashMap::new(),
+            patrol_posts: std::sync::Arc::default(),
+            patrol_posts_by_class: std::sync::Arc::default(),
             settler_targets: HashMap::new(),
             open_water_navy: false,
             unit_memories: RefCell::new(BTreeMap::new()),
@@ -5278,8 +5278,7 @@ impl BasicAi {
     pub fn forget_unit_memory(&mut self) {
         self.recovering_units.clear();
         self.patrol_targets.clear();
-        self.patrol_posts.clear();
-        self.patrol_posts_by_class.clear();
+        self.clear_patrol_posts_maps();
         self.settler_targets.clear();
         self.unit_memories.get_mut().clear();
         self.unit_motion.clear();
@@ -5330,8 +5329,7 @@ impl BasicAi {
         self.patrol_targets = remap(&self.patrol_targets, map);
         // Posts are cleared every turn by `begin_movement_turn` anyway, and they are
         // claims on ground rather than memory about a unit.
-        self.patrol_posts.clear();
-        self.patrol_posts_by_class.clear();
+        self.clear_patrol_posts_maps();
         self.settler_targets = remap(&self.settler_targets, map);
         let unit_memories = std::mem::take(self.unit_memories.get_mut());
         *self.unit_memories.get_mut() = unit_memories
@@ -5404,8 +5402,7 @@ impl BasicAi {
     /// before any of them moves. Persistent destinations live across turns;
     /// the expensive all-map candidate scan does not need to.
     pub(crate) fn begin_movement_turn(&mut self, g: &Game, pid: usize) {
-        self.patrol_posts.clear();
-        self.patrol_posts_by_class.clear();
+        self.clear_patrol_posts_maps();
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);
@@ -5607,7 +5604,24 @@ impl BasicAi {
             settler_target: self.settler_targets.get(&uid).copied(),
             memory: self.unit_memory(uid),
             last_path_step: self.last_path_step_from.borrow().get(&uid).cloned(),
-            patrol_posts: self.patrol_posts.clone(),
+            patrol_posts: std::sync::Arc::clone(&self.patrol_posts),
+        }
+    }
+
+    fn clear_patrol_posts_maps(&mut self) {
+        if !self.patrol_posts.is_empty() {
+            if std::sync::Arc::strong_count(&self.patrol_posts) > 1 {
+                self.patrol_posts = std::sync::Arc::default();
+            } else {
+                std::sync::Arc::make_mut(&mut self.patrol_posts).clear();
+            }
+        }
+        if !self.patrol_posts_by_class.is_empty() {
+            if std::sync::Arc::strong_count(&self.patrol_posts_by_class) > 1 {
+                self.patrol_posts_by_class = std::sync::Arc::default();
+            } else {
+                std::sync::Arc::make_mut(&mut self.patrol_posts_by_class).clear();
+            }
         }
     }
 
@@ -5651,11 +5665,24 @@ impl BasicAi {
         }
         // Posts are immutable for the turn. A branch may have paid to build a
         // domain's list, so retain that work for later serial fallbacks.
-        self.patrol_posts.extend(state.patrol_posts);
+        if !std::sync::Arc::ptr_eq(&self.patrol_posts, &state.patrol_posts)
+            && !state.patrol_posts.is_empty()
+        {
+            let dst = std::sync::Arc::make_mut(&mut self.patrol_posts);
+            for (domain, posts) in state.patrol_posts.iter() {
+                dst.insert(domain.clone(), posts.clone());
+            }
+        }
     }
 
     pub(crate) fn clear_prepared_patrol_posts(&mut self) {
-        self.patrol_posts_by_class.clear();
+        if !self.patrol_posts_by_class.is_empty() {
+            if std::sync::Arc::strong_count(&self.patrol_posts_by_class) > 1 {
+                self.patrol_posts_by_class = std::sync::Arc::default();
+            } else {
+                std::sync::Arc::make_mut(&mut self.patrol_posts_by_class).clear();
+            }
+        }
     }
 
     /// Record this turn's starting tile for every unit, and judge each unit
@@ -9102,12 +9129,14 @@ impl BasicAi {
                 posts.clone()
             } else {
                 let posts = self.build_patrol_posts(g, pid, uid);
-                self.patrol_posts.insert(domain.to_string(), posts.clone());
+                std::sync::Arc::make_mut(&mut self.patrol_posts)
+                    .insert(domain.to_string(), posts.clone());
                 posts
             }
         } else {
             let posts = self.build_patrol_posts(g, pid, uid);
-            self.patrol_posts_by_class.insert(class_key, posts.clone());
+            std::sync::Arc::make_mut(&mut self.patrol_posts_by_class)
+                .insert(class_key, posts.clone());
             posts
         };
         // A conquest earlier in this same unit phase may have invalidated a

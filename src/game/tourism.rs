@@ -113,8 +113,7 @@ struct ImpTourismRow {
     any_direct_tourism: bool,
 }
 
-struct TourismRuleTables {
-    rules: std::sync::Weak<Rules>,
+pub(crate) struct TourismRuleTables {
     buildings: Vec<BuildingTourismRow>,
     improvements: Vec<ImpTourismRow>,
     district_after_flight: Vec<f64>,
@@ -125,7 +124,7 @@ struct TourismRuleTables {
 }
 
 impl TourismRuleTables {
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let mut max_b = 0usize;
         for &b in rules.buildings.keys() {
             max_b = max_b.max(b.id() as usize + 1);
@@ -274,7 +273,6 @@ impl TourismRuleTables {
             .unwrap_or(0.0);
 
         Self {
-            rules: Arc::downgrade(rules),
             buildings,
             improvements,
             district_after_flight,
@@ -326,48 +324,12 @@ impl TourismRuleTables {
     }
 }
 
-const TOURISM_TABLES_SLOTS: usize = 4;
-
-thread_local! {
-    static TOURISM_TABLES: RefCell<[Option<TourismRuleTables>; TOURISM_TABLES_SLOTS]> =
-        const { RefCell::new([None, None, None, None]) };
-}
-
 #[inline]
-fn with_tourism_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&TourismRuleTables) -> R) -> R {
-    let ptr = Arc::as_ptr(rules);
-    TOURISM_TABLES.with(|cell| {
-        if let Ok(slots) = cell.try_borrow() {
-            for slot in slots.iter() {
-                if let Some(t) = slot.as_ref() {
-                    if std::ptr::eq(t.rules.as_ptr(), ptr) && t.rules.strong_count() > 0 {
-                        return f(t);
-                    }
-                }
-            }
-        }
-        if let Ok(mut slots) = cell.try_borrow_mut() {
-            if let Some(i) = slots.iter().position(|slot| {
-                slot.as_ref().is_some_and(|t| {
-                    std::ptr::eq(t.rules.as_ptr(), ptr) && t.rules.strong_count() > 0
-                })
-            }) {
-                if i != 0 {
-                    slots[..=i].rotate_right(1);
-                }
-                return f(slots[0].as_ref().expect("tourism tables initialized"));
-            }
-            let built = TourismRuleTables::build(rules);
-            if Arc::strong_count(rules) > 1 {
-                slots.rotate_right(1);
-                slots[0] = Some(built);
-                return f(slots[0].as_ref().expect("tourism tables initialized"));
-            }
-            return f(&built);
-        }
-        let built = TourismRuleTables::build(rules);
-        f(&built)
-    })
+fn with_tourism_tables<R>(rules: &Rules, f: impl FnOnce(&TourismRuleTables) -> R) -> R {
+    let tables = rules
+        .tourism_rule_tables
+        .get_or_init(|| TourismRuleTables::build(rules));
+    f(tables)
 }
 
 const GW_SLOT_ART: u8 = 0;

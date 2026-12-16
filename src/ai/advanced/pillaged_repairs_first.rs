@@ -29,7 +29,10 @@
 //! head finishing this turn, or a soldier while a major is at war with us,
 //! keeps the queue. A head that is already a repair is left alone.
 //!
-//! Off, nothing changes.
+//! A war hold normally prevents repairs. A healthy rear city can restore
+//! its Campus or Industrial Zone if the host quotes at most two turns.
+//! Consider only idle cities, then check what the governor actually wants.
+//! Even a safe idle city may be about to reinforce the front.
 //!
 //! **`stuck-repair-yields-the-queue`** (opt-in, reads this claim): a repair
 //! the claim asks for turn after turn without it ever standing at the head
@@ -91,6 +94,99 @@ impl AdvancedAi {
                     owner.is_barbarian || (!owner.is_minor && g.is_at_war(pid, unit.owner))
                 })
         })
+    }
+
+    /// Keep the existing rear-city screen until the governor picks its
+    /// head. The host quotes repairs under the name of the built district.
+    pub(super) fn idle_rear_repairs(&self, g: &Game, pid: usize) -> Vec<(u32, Item)> {
+        let Some(rear) = &self.rear_cities_open_under_the_hold else {
+            return Vec::new();
+        };
+        if !self.pillaged_districts_repair_first || g.host_buildable.is_empty() {
+            return Vec::new();
+        }
+        let mut repairs = Vec::new();
+        for &cid in rear {
+            let city = &g.cities[&cid];
+            if !city.queue.is_empty() || city.hp < CITY_MAX_HP {
+                continue;
+            }
+            let best = g
+                .producible_repairs(pid, cid)
+                .into_iter()
+                .filter_map(|item| {
+                    let Item::Repair { repair, pos } = item else {
+                        return None;
+                    };
+                    if repair != "district" {
+                        return None;
+                    }
+                    let district = g.map.get(pos)?.district?;
+                    let priority = match g.district_family(district).as_str() {
+                        "campus" => 0,
+                        "industrial_zone" => 1,
+                        _ => return None,
+                    };
+                    let turns = g.host_production_turns(cid, &Item::District { district, pos })?;
+                    ((1.0..=2.0).contains(&turns) && !Self::repair_site_threatened(g, pid, pos))
+                        .then_some((priority, item))
+                })
+                .min_by_key(|(priority, _)| *priority);
+            if let Some((_, repair)) = best {
+                repairs.push((cid, repair));
+            }
+        }
+        repairs
+    }
+
+    pub(super) fn claim_rear_repairs(&self, g: &mut Game, pid: usize, repairs: Vec<(u32, Item)>) {
+        for (cid, repair) in repairs {
+            let city = &g.cities[&cid];
+            if let Some(head) = city.queue.first() {
+                let routine = match head {
+                    Item::Unit { unit } => matches!(unit.as_str(), "trader" | "builder"),
+                    Item::Building { building } => matches!(
+                        building.as_str(),
+                        "market"
+                            | "bank"
+                            | "stock_exchange"
+                            | "monument"
+                            | "zoo"
+                            | "arena"
+                            | "lighthouse"
+                    ),
+                    Item::District { district, .. } => matches!(
+                        g.district_family(*district).as_str(),
+                        "commercial_hub" | "harbor"
+                    ),
+                    _ => false,
+                };
+                if !routine
+                    || g.item_invested_production(cid, head) > 0.0
+                    || !Self::culture_theater_may_defer(g, pid, cid, head, true)
+                {
+                    continue;
+                }
+            }
+            if self.stuck_repair_withheld(g, cid, &repair)
+                || self.stuck_repair_yields(g, pid, cid, &repair)
+            {
+                continue;
+            }
+            if g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: repair,
+                },
+            )
+            .is_ok()
+            {
+                think!(self.journal(), Cities, Decision,
+                    "{} restores a district behind the front", g.cities[&cid].name;
+                    "pillaged-districts-repair-first: a short Campus or Industrial Zone repair before routine work");
+            }
+        }
     }
 
     /// The repair `cid` should produce now. `None` with the gene off, with

@@ -16,7 +16,11 @@
 //! [`STALLED_CONQUEST_STANDARD`] (live turn 120 at Online speed, about a
 //! hundred turns before our Science wins of t207-249) and no city of ours is
 //! a rival major's original capital, the seat retargets to Science (else
-//! Culture). The retarget is permanent. Off, nothing changes.
+//! Culture). A duel with only Conquest and Score has an earlier decision:
+//! after a quarter of a normal game, if we are at peace with no foothold
+//! or military advantage, develop the empire for the score count. In
+//! civvis-t12-20261215T174136Z the game ran all the way to that count.
+//! The retarget is permanent. Off, nothing changes.
 
 use super::*;
 
@@ -47,13 +51,60 @@ impl AdvancedAi {
             .find(|lane| g.victory_conditions.is_enabled(lane.as_str()))
     }
 
+    /// Give conquest its opening. Decide while investment can still pay
+    /// back, without abandoning an ongoing assault or a winning buildup.
+    fn stalled_duel_can_score(&self, g: &Game, pid: usize) -> bool {
+        let v = &g.victory_conditions;
+        if !(v.domination && v.score)
+            || v.science
+            || v.culture
+            || v.religious
+            || v.diplomatic
+            || self.forced_target_player.is_some()
+            || self.victory_portfolio
+            || self.war_plan.is_some()
+            || g.is_arena()
+        {
+            return false;
+        }
+        let normal = g.game_speed.turn_limit();
+        if !(normal / 4..=normal / 3).contains(&g.turn)
+            || g.turn_limit().is_none_or(|end| end < 4 * normal / 5)
+            || !super::duel_lead_keeps_the_offensive::two_major_world(g, pid)
+            || !Self::holds_our_capital(g, pid)
+            || g.player_city_ids(pid)
+                .iter()
+                .any(|cid| g.cities[cid].original_owner != pid)
+        {
+            return false;
+        }
+        g.players.iter().any(|other| {
+            let id = other.id;
+            id != pid && !other.is_minor && !other.is_barbarian && !other.is_free_city
+                && !g.same_team(pid, id)
+                && !g.is_at_war(pid, id)
+                // No contact means no target. Never inspect the strength of
+                // an unmet rival. Once met, keep a lead for the campaign.
+                && (!g.has_met(pid, id) || (other.alive && g.military_power(pid) <= g.military_power(id)))
+        })
+    }
+
     /// See the module. Runs once a turn, before the turn reads its target.
-    /// A no-op with the gene off, on any other target, before the standard
-    /// turn, or while a rival capital is ours.
     pub(super) fn hand_over_a_stalled_conquest(&mut self, g: &Game, pid: usize) {
         if !self.stalled_conquest_takes_science
             || self.victory_target != Some(VictoryTarget::Domination)
-            || g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD)
+        {
+            return;
+        }
+        if self.stalled_duel_can_score(g, pid) {
+            think!(self.journal(), Strategy, Strategy,
+                   "Playing the quiet duel for Score";
+                   "stalled-conquest-takes-science: no captured city or known military lead by turn {}, score counts on turn {}",
+                   g.turn, g.max_turns);
+            self.retarget(VictoryTarget::Score);
+            return;
+        }
+        if g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD)
             || Self::holds_a_rival_capital(g, pid)
         {
             return;
