@@ -97,19 +97,64 @@ impl ExploreDist {
 }
 
 impl SafeHealingTargets {
-    pub(super) fn neutral_tiles_for_with(
+    pub(super) fn build_blocked_bits(
+        g: &Game,
+        envelopes: &AttackEnvelopes,
+        struck_tiles: &crate::fast_map::FastSet<Pos>,
+    ) -> crate::world::TileBits {
+        if envelopes.is_empty() && struck_tiles.is_empty() {
+            return crate::world::TileBits::default();
+        }
+        let grid = &g.map.tiles;
+        let mut bits = crate::world::TileBits::with_capacity(grid.len());
+        for (_, reach) in envelopes.iter() {
+            for &pos in reach.iter() {
+                if let Some(idx) = grid.index_of(pos) {
+                    bits.insert(idx);
+                }
+            }
+        }
+        for &pos in struck_tiles {
+            if let Some(idx) = grid.index_of(pos) {
+                bits.insert(idx);
+            }
+        }
+        bits
+    }
+
+    pub(super) fn blocked_bits_for(
+        &self,
+        g: &Game,
+        envelopes: &AttackEnvelopes,
+    ) -> &crate::world::TileBits {
+        self.blocked_bits
+            .get_or_init(|| Self::build_blocked_bits(g, envelopes, &self.struck_tiles))
+    }
+
+    pub(super) fn neutral_tiles_for_envelopes(
         &self,
         g: &Game,
         pid: usize,
-        build_covered: impl FnOnce() -> std::sync::Arc<crate::fast_map::FastSet<Pos>>,
+        envelopes: &AttackEnvelopes,
     ) -> &crate::fast_map::FastSet<Pos> {
-        if let Some(existing) = self.neutral_tiles.get() {
-            return existing;
-        }
-        let covered = build_covered();
-        self.neutral_tiles_for(g, pid, &covered)
+        self.neutral_tiles.get_or_init(|| {
+            let has_envelopes = !envelopes.is_empty();
+            let has_struck = !self.struck_tiles.is_empty();
+            let has_blocked = has_envelopes || has_struck;
+            let blocked_bits = if has_blocked {
+                Some(self.blocked_bits_for(g, envelopes))
+            } else {
+                None
+            };
+            self.build_neutral_tiles(g, pid, blocked_bits, |position| {
+                (has_struck && self.struck_tiles.contains(&position))
+                    || (has_envelopes
+                        && envelopes.iter().any(|(_, reach)| reach.contains(&position)))
+            })
+        })
     }
 
+    #[cfg(test)]
     pub(super) fn neutral_tiles_for(
         &self,
         g: &Game,
@@ -119,26 +164,9 @@ impl SafeHealingTargets {
         self.neutral_tiles.get_or_init(|| {
             let has_covered = !covered.is_empty();
             let has_struck = !self.struck_tiles.is_empty();
-            let covered_or_struck = |position: Pos| {
-                (has_covered && covered.contains(&position))
-                    || (has_struck && self.struck_tiles.contains(&position))
-            };
-            let tiles_slice = g.map.tiles.values().as_slice();
-            let dense_flat = g.map.sphere().is_none()
-                && g.map.tiles.is_complete_dense()
-                && matches!(
-                    g.map.topology,
-                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-                );
-            let map_width = g.map.width;
-            let map_height = g.map.height;
-            let wraps = g.map.topology == crate::world::Topology::Cylinder;
-            let slot_slice = g.map.tiles.slot_slice();
-            let mut neutral_tiles = crate::fast_map::FastSet::default();
-            neutral_tiles.reserve(tiles_slice.len().saturating_sub(covered.len()));
             let has_blocked = has_covered || has_struck;
-            let blocked_bits = if has_blocked {
-                let mut bits = crate::world::TileBits::with_capacity(tiles_slice.len());
+            let local_bits = if has_blocked {
+                let mut bits = crate::world::TileBits::with_capacity(g.map.tiles.len());
                 for &pos in covered.iter() {
                     if let Some(idx) = g.map.tiles.index_of(pos) {
                         bits.insert(idx);
@@ -149,110 +177,137 @@ impl SafeHealingTargets {
                         bits.insert(idx);
                     }
                 }
-                bits
+                Some(bits)
             } else {
-                crate::world::TileBits::default()
+                None
             };
-            let (friendly_mask, friendly_healing_mask) = BasicAi::healing_friendly_masks(g, pid);
-            let is_friendly = |owner: usize| match friendly_mask {
-                Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
-                None => owner == pid || g.suzerain_of(owner) == Some(pid),
-            };
-            let is_friendly_healing = |owner: usize| match friendly_healing_mask {
-                Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
-                None => {
-                    owner == pid
-                        || (g.players.get(owner).is_some_and(|p| p.is_minor)
-                            && g.suzerain_of(owner) == Some(pid))
+            self.build_neutral_tiles(g, pid, local_bits.as_ref(), |position| {
+                (has_covered && covered.contains(&position))
+                    || (has_struck && self.struck_tiles.contains(&position))
+            })
+        })
+    }
+
+    fn build_neutral_tiles(
+        &self,
+        g: &Game,
+        pid: usize,
+        blocked_bits: Option<&crate::world::TileBits>,
+        covered_or_struck: impl Fn(Pos) -> bool,
+    ) -> crate::fast_map::FastSet<Pos> {
+        let tiles_slice = g.map.tiles.values().as_slice();
+        let dense_flat = g.map.sphere().is_none()
+            && g.map.tiles.is_complete_dense()
+            && matches!(
+                g.map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            );
+        let map_width = g.map.width;
+        let map_height = g.map.height;
+        let wraps = g.map.topology == crate::world::Topology::Cylinder;
+        let slot_slice = g.map.tiles.slot_slice();
+        let mut neutral_tiles = crate::fast_map::FastSet::default();
+        neutral_tiles.reserve(tiles_slice.len());
+        let has_blocked = blocked_bits.is_some();
+        let (friendly_mask, friendly_healing_mask) = BasicAi::healing_friendly_masks(g, pid);
+        let is_friendly = |owner: usize| match friendly_mask {
+            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+            None => owner == pid || g.suzerain_of(owner) == Some(pid),
+        };
+        let is_friendly_healing = |owner: usize| match friendly_healing_mask {
+            Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
+            None => {
+                owner == pid
+                    || (g.players.get(owner).is_some_and(|p| p.is_minor)
+                        && g.suzerain_of(owner) == Some(pid))
+            }
+        };
+        let mut last_cid = u32::MAX;
+        let mut last_owner: Option<usize> = None;
+        for (index, raw_tile) in tiles_slice.iter().enumerate() {
+            let position = raw_tile.pos;
+            let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
+                let mut col = position.0 + (position.1 >> 1);
+                if wraps {
+                    if col < 0 || col >= map_width {
+                        col = col.rem_euclid(map_width);
+                    }
+                    slot_slice[(position.1 * map_width + col) as usize] as usize == index
+                } else if col >= 0 && col < map_width {
+                    slot_slice[(position.1 * map_width + col) as usize] as usize == index
+                } else {
+                    false
                 }
+            } else {
+                g.map.tiles.index_of(position) == Some(index)
             };
-            let mut last_cid = u32::MAX;
-            let mut last_owner: Option<usize> = None;
-            for (index, raw_tile) in tiles_slice.iter().enumerate() {
-                let position = raw_tile.pos;
-                let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
-                    let mut col = position.0 + (position.1 >> 1);
-                    if wraps {
-                        if col < 0 || col >= map_width {
-                            col = col.rem_euclid(map_width);
-                        }
-                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                    } else if col >= 0 && col < map_width {
-                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                    } else {
-                        false
-                    }
-                } else {
-                    g.map.tiles.index_of(position) == Some(index)
-                };
-                let (tile, city_here) = if aligned {
-                    if raw_tile.owner_city.is_none()
-                        && raw_tile.district.is_none()
-                        && (!has_blocked || !blocked_bits.contains(index))
-                        && g.city_id_at_index(index).is_none()
-                    {
-                        neutral_tiles.insert(position);
-                        continue;
-                    }
-                    (raw_tile, g.city_id_at_index(index))
-                } else {
-                    let Some(tile) = g.map.get(position) else {
-                        continue;
-                    };
-                    (tile, g.city_at(position))
-                };
-                let is_blocked = || {
-                    if aligned {
-                        has_blocked && blocked_bits.contains(index)
-                    } else {
-                        covered_or_struck(position)
-                    }
-                };
-                if tile.owner_city.is_none() && city_here.is_none() && tile.district.is_none() {
-                    if !is_blocked() {
-                        neutral_tiles.insert(position);
-                    }
+            let (tile, city_here) = if aligned {
+                if raw_tile.owner_city.is_none()
+                    && raw_tile.district.is_none()
+                    && blocked_bits.is_none_or(|bits| !bits.contains(index))
+                    && g.city_id_at_index(index).is_none()
+                {
+                    neutral_tiles.insert(position);
                     continue;
                 }
-                let is_neutral = if aligned {
-                    let claim_owner = match tile.owner_city {
-                        None => None,
-                        Some(cid) => {
-                            if cid != last_cid {
-                                last_cid = cid;
-                                last_owner = g.cities.get(&cid).map(|city| city.owner);
-                            }
-                            last_owner
-                        }
-                    };
-                    let friendly_owner = claim_owner.is_some_and(is_friendly);
-                    let rate = if tile.district.is_some() || city_here.is_some() {
-                        20
-                    } else if let Some(owner) = claim_owner {
-                        if is_friendly_healing(owner) {
-                            15
-                        } else {
-                            5
-                        }
-                    } else {
-                        10
-                    };
-                    !friendly_owner && rate == 10
-                } else {
-                    BasicAi::healing_priority(g, pid, position, tile.owner_city, city_here)
-                        == Some(HealingPriority::Neutral)
-                };
-                if !is_neutral {
+                (raw_tile, g.city_id_at_index(index))
+            } else {
+                let Some(tile) = g.map.get(position) else {
                     continue;
+                };
+                (tile, g.city_at(position))
+            };
+            let is_blocked = || {
+                if aligned {
+                    blocked_bits.is_some_and(|bits| bits.contains(index))
+                } else {
+                    has_blocked && covered_or_struck(position)
                 }
-                let garrisoned = city_here.is_some()
-                    || (tile.district.is_some() && g.defending_district_at(position).is_some());
-                if garrisoned || !is_blocked() {
+            };
+            if tile.owner_city.is_none() && city_here.is_none() && tile.district.is_none() {
+                if !is_blocked() {
                     neutral_tiles.insert(position);
                 }
+                continue;
             }
-            neutral_tiles
-        })
+            let is_neutral = if aligned {
+                let claim_owner = match tile.owner_city {
+                    None => None,
+                    Some(cid) => {
+                        if cid != last_cid {
+                            last_cid = cid;
+                            last_owner = g.cities.get(&cid).map(|city| city.owner);
+                        }
+                        last_owner
+                    }
+                };
+                let friendly_owner = claim_owner.is_some_and(is_friendly);
+                let rate = if tile.district.is_some() || city_here.is_some() {
+                    20
+                } else if let Some(owner) = claim_owner {
+                    if is_friendly_healing(owner) {
+                        15
+                    } else {
+                        5
+                    }
+                } else {
+                    10
+                };
+                !friendly_owner && rate == 10
+            } else {
+                BasicAi::healing_priority(g, pid, position, tile.owner_city, city_here)
+                    == Some(HealingPriority::Neutral)
+            };
+            if !is_neutral {
+                continue;
+            }
+            let garrisoned = city_here.is_some()
+                || (tile.district.is_some() && g.defending_district_at(position).is_some());
+            if garrisoned || !is_blocked() {
+                neutral_tiles.insert(position);
+            }
+        }
+        neutral_tiles
     }
 }
 use crate::shared_sort::SharedSort;
@@ -402,6 +457,7 @@ impl BasicAi {
     /// to rebuild — every recovering unit of one seat-turn shares one board
     /// and therefore one union. It is only asked whether it holds a tile, so
     /// it is hashed rather than sorted.
+    #[cfg(test)]
     pub(super) fn covered_tiles(
         &self,
         envelopes: &std::sync::Arc<AttackEnvelopes>,
@@ -623,13 +679,17 @@ impl BasicAi {
                 }
             }
         }
+        let blocked_bits_lock = std::sync::OnceLock::new();
         if any_friendly_city {
-            let covered = self.covered_tiles(envelopes);
-            let has_covered = !covered.is_empty();
+            let has_envelopes = !envelopes.is_empty();
             let has_struck = !struck_tiles.is_empty();
-            let covered_or_struck = |position: Pos| {
-                (has_covered && covered.contains(&position))
-                    || (has_struck && struck_tiles.contains(&position))
+            let has_blocked = has_envelopes || has_struck;
+            let blocked_bits = if has_blocked {
+                Some(blocked_bits_lock.get_or_init(|| {
+                    SafeHealingTargets::build_blocked_bits(g, envelopes, &struck_tiles)
+                }))
+            } else {
+                None
             };
             let tiles_slice = g.map.tiles.values().as_slice();
             let dense_flat = g.map.sphere().is_none()
@@ -738,7 +798,15 @@ impl BasicAi {
                 };
                 let garrisoned = city_here.is_some()
                     || (tile.district.is_some() && g.defending_district_at(position).is_some());
-                if !garrisoned && covered_or_struck(position) {
+                let is_blocked = if aligned {
+                    blocked_bits.is_some_and(|bits| bits.contains(index))
+                } else {
+                    has_blocked
+                        && ((has_struck && struck_tiles.contains(&position))
+                            || (has_envelopes
+                                && envelopes.iter().any(|(_, reach)| reach.contains(&position))))
+                };
+                if !garrisoned && is_blocked {
                     continue;
                 }
                 match priority {
@@ -756,6 +824,7 @@ impl BasicAi {
             cities,
             friendly_tiles,
             neutral_tiles: std::sync::OnceLock::new(),
+            blocked_bits: blocked_bits_lock,
             struck_tiles,
         });
         let mut slot = self.safe_healing_targets_cache.lock();
@@ -787,6 +856,9 @@ impl BasicAi {
         }
         let has_struck = !targets.struck_tiles.is_empty();
         let has_envelopes = !envelopes.is_empty();
+        let blocked_bits =
+            (has_struck || has_envelopes).then(|| targets.blocked_bits_for(g, envelopes));
+        let dense_bits = g.map.tiles.is_complete_dense();
         if let Some(found) = g.first_route_step_bounded(uid, 12, |index, pos, tile| {
             if tile.district.is_some() || g.city_id_at_index(index).is_some() {
                 return false;
@@ -797,17 +869,27 @@ impl BasicAi {
             {
                 return false;
             }
-            if has_struck && targets.struck_tiles.contains(&pos) {
-                return false;
+            if let Some(bits) = blocked_bits {
+                if dense_bits {
+                    return !bits.contains(index);
+                }
+                if bits.contains(index) {
+                    return false;
+                }
+                if g.map.tiles.index_of(pos) != Some(index) {
+                    if has_struck && targets.struck_tiles.contains(&pos) {
+                        return false;
+                    }
+                    if has_envelopes && envelopes.iter().any(|(_, reach)| reach.contains(&pos)) {
+                        return false;
+                    }
+                }
             }
-            !(has_envelopes && envelopes.iter().any(|(_, reach)| reach.contains(&pos)))
+            true
         }) {
             return found;
         }
-        g.route_step_to_any(
-            uid,
-            targets.neutral_tiles_for_with(g, pid, || self.covered_tiles(envelopes)),
-        )
+        g.route_step_to_any(uid, targets.neutral_tiles_for_envelopes(g, pid, envelopes))
     }
 
     pub(super) fn safe_healing_step(

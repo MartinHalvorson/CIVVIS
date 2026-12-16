@@ -11,10 +11,7 @@
 
 use super::*;
 
-type EmpireLocalTileRecord<'a> = (
-    &'a mut Vec<u64>,
-    &'a mut crate::fast_map::FastMap<u32, (u64, u64)>,
-);
+type EmpireLocalTileRecord<'a> = (&'a mut Vec<u64>, &'a mut Vec<u32>, &'a mut Vec<(u64, u64)>);
 
 /// The citizen plan: the jobs a city's citizens work. See
 /// `game/city/citizens.rs`.
@@ -118,17 +115,24 @@ impl CityYieldsBoardSet {
     }
 }
 
+const CITY_YIELDS_SET_COUNT: usize = 512;
+
 #[inline]
 fn city_yields_set_index(key: &CityYieldsBoardKey) -> usize {
     ((key.cid as usize).wrapping_mul(0x9E37_79B9)
         ^ (key.city_sig as usize)
         ^ (key.owner_sig as usize))
-        & 255
+        & (CITY_YIELDS_SET_COUNT - 1)
 }
 
 thread_local! {
-    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<[CityYieldsBoardSet; 256]> =
-        const { std::cell::RefCell::new([CityYieldsBoardSet::EMPTY; 256]) };
+    static CITY_YIELDS_BOARD_CACHE: std::cell::RefCell<Box<[CityYieldsBoardSet]>> =
+        std::cell::RefCell::new(
+            (0..CITY_YIELDS_SET_COUNT)
+                .map(|_| CityYieldsBoardSet::EMPTY)
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        );
 }
 
 #[inline]
@@ -5714,15 +5718,14 @@ impl Game {
                     }
                 }
                 mix(&mut owner_sig, active_alliances);
-                for (k, &v) in player.counters.rules() {
-                    let ks = k.as_str();
+                player.counters.for_each_rule_sorted(|ks, v| {
                     if ks.starts_with("commit:")
                         || ks.starts_with("trained:")
                         || ks.starts_with("purchased:")
                         || ks.starts_with("rock_concert:")
                         || ks.starts_with("strongest_")
                     {
-                        continue;
+                        return;
                     }
                     mix_str(&mut owner_sig, ks);
                     if ks == "warlords_throne_until" {
@@ -5730,7 +5733,7 @@ impl Game {
                     } else {
                         mix(&mut owner_sig, v as u64);
                     }
-                }
+                });
                 mix(&mut owner_sig, player.great_work_pieces.len() as u64);
                 for piece in &player.great_work_pieces {
                     mix_str(&mut owner_sig, piece.kind.as_str());
@@ -5812,7 +5815,7 @@ impl Game {
         }
         let may_have_gw = !player.great_work_pieces.is_empty()
             || !player.gp_claimed.is_empty()
-            || !player.counters.rules().is_empty();
+            || !player.counters.rules_is_empty();
         let mode_flags = u8::from(has_luxury_congress) | (u8::from(may_have_gw) << 1);
         let cities_gen = self.cities.owner_generation(owner);
         let garrison_units_epoch = if has_garrison_policy {
@@ -6479,26 +6482,25 @@ impl Game {
         (h1, h2)
     }
 
-    /// Compute the exact 128-bit empire local-tiles signature from scratch,
-    /// optionally recording the membership bitset and per-tile hashes for
-    /// incremental O(writes) TLS updates.
-    fn compute_empire_local_tiles_sig_fresh(
-        &self,
-        owner: usize,
-        fallout_turn: u32,
-        record: Option<EmpireLocalTileRecord<'_>>,
-    ) -> ((u64, u64), (u64, u64), (u64, u64)) {
-        #[derive(Default)]
-        struct LocalTilesScratch {
-            gen: u32,
-            seen: Vec<u32>,
-        }
-        thread_local! {
-            static LOCAL_TILES_SCRATCH: std::cell::RefCell<LocalTilesScratch> =
-                std::cell::RefCell::new(LocalTilesScratch::default());
-        }
-        let tiles = self.map.tiles.values().as_slice();
-        let adj = self.map.cached_neighbor_indices();
+    #[inline]
+    fn empire_local_tiles_dim(&self) -> u64 {
+        let topo_bits = match self.map.topology {
+            crate::world::Topology::Rectangle => 0u64,
+            crate::world::Topology::Cylinder => 1u64,
+            crate::world::Topology::Mobius => 2u64,
+            crate::world::Topology::Globe(f) => 3u64 | ((f as u32 as u64) << 4),
+            crate::world::Topology::Solid(s, f) => {
+                4u64 | ((s as u64) << 4) | ((f as u32 as u64) << 12)
+            }
+        };
+        ((self.map.width as u32 as u64) << 32)
+            | (self.map.height as u32 as u64)
+            | (topo_bits << 56)
+            | (u64::from(self.map.sphere().is_some()) << 60)
+    }
+
+    #[inline]
+    fn empire_local_tiles_seats(&self, owner: usize) -> ([usize; 32], usize, Vec<usize>, u64) {
         let mut seat_ids = [0usize; 32];
         let mut seat_len = 0usize;
         let mut seat_overflow: Vec<usize> = Vec::new();
@@ -6532,11 +6534,78 @@ impl Game {
                 }
             }
         }
+        // Content-addressed signature of every city plot, owned tile, district,
+        // and wonder belonging to `seat_ids` (independent of per-`Cities`
+        // mutation counters that reset when `player_decision_view` replaces
+        // `view.cities`, and unaffected by unrelated player actions).
+        const MUL1: u64 = 0x9E37_79B9_7F4A_7C15;
+        const MUL2: u64 = 0xBF58_476D_1CE4_E5B9;
+        let city_stamps = self.cities.vision_stamps();
+        let mut seats_content_sig = ((seat_len + seat_overflow.len()) as u64).wrapping_mul(MUL1);
+        for &sid in seat_ids[..seat_len].iter().chain(seat_overflow.iter()) {
+            seats_content_sig = (seats_content_sig ^ (sid as u64)).wrapping_mul(MUL1);
+            seats_content_sig = (seats_content_sig ^ city_stamps.owned(sid)).wrapping_mul(MUL2);
+            seats_content_sig = (seats_content_sig ^ city_stamps.centres(sid)).wrapping_mul(MUL1);
+            self.cities.with_ids_for_owner(sid, |cids| {
+                for &ecid in cids {
+                    let Some(c) = self.cities.get(&ecid) else {
+                        continue;
+                    };
+                    if !c.districts.is_empty() {
+                        seats_content_sig = (seats_content_sig
+                            ^ ((u64::from(ecid) << 32) | (c.districts.len() as u64)))
+                            .wrapping_mul(MUL1);
+                        for (d, &dpos) in c.districts.iter() {
+                            let dp = ((dpos.0 as i64 as u64) << 32) | (dpos.1 as u32 as u64);
+                            seats_content_sig =
+                                (seats_content_sig ^ dp ^ u64::from(d.id())).wrapping_mul(MUL2);
+                        }
+                    }
+                    if !c.wonders.is_empty() {
+                        seats_content_sig = (seats_content_sig
+                            ^ ((u64::from(ecid) << 32) | (c.wonders.len() as u64) | (1u64 << 63)))
+                            .wrapping_mul(MUL1);
+                        for (&w, &wpos) in &c.wonders {
+                            let wp = ((wpos.0 as i64 as u64) << 32) | (wpos.1 as u32 as u64);
+                            seats_content_sig =
+                                (seats_content_sig ^ wp ^ u64::from(w.id())).wrapping_mul(MUL2);
+                        }
+                    }
+                }
+            });
+        }
+        seats_content_sig ^= seats_content_sig >> 29;
+        (seat_ids, seat_len, seat_overflow, seats_content_sig)
+    }
+
+    /// Compute the exact 128-bit empire local-tiles signature from scratch,
+    /// optionally recording the membership bitset and per-tile hashes for
+    /// incremental O(writes) TLS updates.
+    fn compute_empire_local_tiles_sig_fresh(
+        &self,
+        seat_ids: &[usize],
+        seat_overflow: &[usize],
+        dim: u64,
+        fallout_turn: u32,
+        record: Option<EmpireLocalTileRecord<'_>>,
+    ) -> ((u64, u64), (u64, u64), (u64, u64)) {
+        #[derive(Default)]
+        struct LocalTilesScratch {
+            gen: u32,
+            seen: Vec<u32>,
+        }
+        thread_local! {
+            static LOCAL_TILES_SCRATCH: std::cell::RefCell<LocalTilesScratch> =
+                std::cell::RefCell::new(LocalTilesScratch::default());
+        }
+        let tiles = self.map.tiles.values().as_slice();
+        let adj = self.map.cached_neighbor_indices();
         let mut record = record;
-        if let Some((bits, hashes)) = record.as_mut() {
+        if let Some((bits, indices, hashes)) = record.as_mut() {
             let word_count = tiles.len().div_ceil(64);
             bits.clear();
             bits.resize(word_count, 0);
+            indices.clear();
             hashes.clear();
         }
         let (count, sum) = LOCAL_TILES_SCRATCH.with(|cell| {
@@ -6561,9 +6630,10 @@ impl Game {
                 let th = self.empire_local_tile_hash(idx, &tiles[idx], fallout_turn);
                 sum.0 = sum.0.wrapping_add(th.0);
                 sum.1 = sum.1.wrapping_add(th.1);
-                if let Some((bits, hashes)) = record.as_mut() {
+                if let Some((bits, indices, hashes)) = record.as_mut() {
                     bits[idx >> 6] |= 1u64 << (idx & 63);
-                    hashes.insert(idx as u32, th);
+                    indices.push(idx as u32);
+                    hashes.push(th);
                 }
             };
             let mut mark_with_nbrs = |pos: Pos| {
@@ -6583,7 +6653,7 @@ impl Game {
                     visit_idx(n as usize);
                 }
             };
-            for &sid in seat_ids[..seat_len].iter().chain(seat_overflow.iter()) {
+            for &sid in seat_ids.iter().chain(seat_overflow.iter()) {
                 self.cities.with_ids_for_owner(sid, |cids| {
                     for &ecid in cids {
                         let Some(c) = self.cities.get(&ecid) else {
@@ -6606,19 +6676,6 @@ impl Game {
         });
         const MUL1: u64 = 0x9E37_79B9_7F4A_7C15;
         const MUL2: u64 = 0xBF58_476D_1CE4_E5B9;
-        let topo_bits = match self.map.topology {
-            crate::world::Topology::Rectangle => 0u64,
-            crate::world::Topology::Cylinder => 1u64,
-            crate::world::Topology::Mobius => 2u64,
-            crate::world::Topology::Globe(f) => 3u64 | ((f as u32 as u64) << 4),
-            crate::world::Topology::Solid(s, f) => {
-                4u64 | ((s as u64) << 4) | ((f as u32 as u64) << 12)
-            }
-        };
-        let dim = ((self.map.width as u32 as u64) << 32)
-            | (self.map.height as u32 as u64)
-            | (topo_bits << 56)
-            | (u64::from(self.map.sphere().is_some()) << 60);
         let h1 = ((0x517C_C1B7_2722_0A95u64 ^ dim).wrapping_mul(MUL1) ^ count).wrapping_mul(MUL1);
         let h2 = ((0x94D0_49BB_1331_11EBu64 ^ dim.rotate_left(17)).wrapping_mul(MUL2)
             ^ count.rotate_left(17))
@@ -6629,16 +6686,18 @@ impl Game {
     }
 
     /// Cached per `(owner, board)` on `self.query_memo.yields_empire_tiles_sigs`
-    /// and backed by a 24-slot incremental O(writes) TLS cache so distant tile
-    /// writes, speculative clones, and repeated queries avoid rescanning or
-    /// sorting all empire tiles.
+    /// and backed by a 32-slot incremental O(writes) TLS cache keyed on the exact
+    /// empire+suzerained-minor city generations (unaffected by unrelated player
+    /// actions) with recycled flat hash vectors so distant tile writes,
+    /// speculative clones, and repeated queries avoid rescanning or rehashing.
     fn empire_local_tiles_sig(&self, owner: usize, fallout_turn: u32) -> (u64, u64) {
-        let owner_cities_gen = self.cities.owner_generation(owner);
+        let (seat_ids, seat_len, seat_overflow, seats_gen_sig) =
+            self.empire_local_tiles_seats(owner);
         let cities_loc_stamp = self.cities.location_stamp();
         let grid = &self.map.tiles;
         let tiles_state_id = grid.state_id();
-        let players_epoch = self.players.epoch_beyond_sight();
-        if let Some((c_gen, c_loc, c_tid, c_ft, c_pe, sig)) = self
+        let dim = self.empire_local_tiles_dim();
+        if let Some((c_gen, c_loc, c_tid, c_ft, c_dim, sig)) = self
             .query_memo
             .yields_empire_tiles_sigs
             .borrow()
@@ -6646,22 +6705,36 @@ impl Game {
             .copied()
             .flatten()
         {
-            if c_gen == owner_cities_gen
+            if c_gen == seats_gen_sig
                 && c_loc == cities_loc_stamp
                 && c_tid == tiles_state_id
                 && c_ft == fallout_turn
-                && c_pe == players_epoch
+                && c_dim == dim
             {
+                if city_yields_cache_audit_enabled() {
+                    let (_, _, fresh) = self.compute_empire_local_tiles_sig_fresh(
+                        &seat_ids[..seat_len],
+                        &seat_overflow,
+                        dim,
+                        fallout_turn,
+                        None,
+                    );
+                    assert_eq!(
+                        sig, fresh,
+                        "CIVVIS_CITY_YIELDS_CACHE_AUDIT: stale memo empire_local_tiles_sig for seat {owner} turn {}",
+                        self.turn
+                    );
+                }
                 return sig;
             }
         }
         #[derive(Clone, Copy, PartialEq, Eq)]
         struct EmpireLocalTilesSigKey {
             owner: u16,
-            owner_cities_gen: u64,
+            seats_gen_sig: u64,
             cities_loc_stamp: u64,
             fallout_turn: u32,
-            players_epoch: u64,
+            dim: u64,
             rules_ptr: usize,
             slot_ptr: usize,
             tiles_len: usize,
@@ -6673,7 +6746,8 @@ impl Game {
             grid_weak: crate::world::TileGridWeak,
             tiles_state_id: u64,
             member_bits: Vec<u64>,
-            tile_hashes: crate::fast_map::FastMap<u32, (u64, u64)>,
+            tile_indices: Vec<u32>,
+            tile_hashes: Vec<(u64, u64)>,
             header: (u64, u64),
             sum: (u64, u64),
             sig: (u64, u64),
@@ -6683,14 +6757,15 @@ impl Game {
                 Vec<EmpireLocalTilesSigEntry>,
             > = const { std::cell::RefCell::new(Vec::new()) };
         }
+        const MAX_SIG_SLOTS: usize = 32;
         let sig = if tiles_state_id != 0 && owner <= usize::from(u16::MAX) {
             let slot_arc = grid.slot_arc();
             let cache_key = EmpireLocalTilesSigKey {
                 owner: owner as u16,
-                owner_cities_gen,
+                seats_gen_sig,
                 cities_loc_stamp,
                 fallout_turn,
-                players_epoch,
+                dim,
                 rules_ptr: std::sync::Arc::as_ptr(&self.rules) as usize,
                 slot_ptr: std::sync::Arc::as_ptr(slot_arc) as usize,
                 tiles_len: grid.len(),
@@ -6744,10 +6819,14 @@ impl Game {
                             .and_then(|p| grid.index_of(p))
                             .expect("validated tile index");
                         if (e.member_bits[idx >> 6] & (1u64 << (idx & 63))) != 0 {
-                            let new_h = self.empire_local_tile_hash(idx, &tiles[idx], fallout_turn);
-                            if let Some(old_h) = e.tile_hashes.insert(idx as u32, new_h) {
-                                e.sum.0 = e.sum.0.wrapping_sub(old_h.0).wrapping_add(new_h.0);
-                                e.sum.1 = e.sum.1.wrapping_sub(old_h.1).wrapping_add(new_h.1);
+                            if let Some(slot) = e.tile_indices.iter().position(|&i| i == idx as u32)
+                            {
+                                let new_h =
+                                    self.empire_local_tile_hash(idx, &tiles[idx], fallout_turn);
+                                let old = &mut e.tile_hashes[slot];
+                                e.sum.0 = e.sum.0.wrapping_sub(old.0).wrapping_add(new_h.0);
+                                e.sum.1 = e.sum.1.wrapping_sub(old.1).wrapping_add(new_h.1);
+                                *old = new_h;
                                 touched_any = true;
                             }
                         }
@@ -6764,8 +6843,13 @@ impl Game {
             match tls_sig {
                 Some(hit) => {
                     if city_yields_cache_audit_enabled() {
-                        let (_, _, fresh) =
-                            self.compute_empire_local_tiles_sig_fresh(owner, fallout_turn, None);
+                        let (_, _, fresh) = self.compute_empire_local_tiles_sig_fresh(
+                            &seat_ids[..seat_len],
+                            &seat_overflow,
+                            dim,
+                            fallout_turn,
+                            None,
+                        );
                         assert_eq!(
                             hit, fresh,
                             "CIVVIS_CITY_YIELDS_CACHE_AUDIT: stale empire_local_tiles_sig for seat {owner} turn {}",
@@ -6775,21 +6859,35 @@ impl Game {
                     hit
                 }
                 None => {
-                    let mut member_bits = Vec::new();
-                    let mut tile_hashes = crate::fast_map::FastMap::default();
+                    let (mut member_bits, mut tile_indices, mut tile_hashes) =
+                        EMPIRE_LOCAL_TILES_SIG_CACHE.with(|cell| {
+                            let mut cache = cell.borrow_mut();
+                            let recycle_idx = cache
+                                .iter()
+                                .position(|e| {
+                                    e.rules_weak.strong_count() == 0
+                                        || e.slot_weak.strong_count() == 0
+                                })
+                                .or_else(|| {
+                                    (cache.len() >= MAX_SIG_SLOTS).then(|| cache.len() - 1)
+                                });
+                            if let Some(idx) = recycle_idx {
+                                let old = cache.remove(idx);
+                                (old.member_bits, old.tile_indices, old.tile_hashes)
+                            } else {
+                                (Vec::new(), Vec::with_capacity(256), Vec::with_capacity(256))
+                            }
+                        });
                     let (header, sum, fresh) = self.compute_empire_local_tiles_sig_fresh(
-                        owner,
+                        &seat_ids[..seat_len],
+                        &seat_overflow,
+                        dim,
                         fallout_turn,
-                        Some((&mut member_bits, &mut tile_hashes)),
+                        Some((&mut member_bits, &mut tile_indices, &mut tile_hashes)),
                     );
                     EMPIRE_LOCAL_TILES_SIG_CACHE.with(|cell| {
                         let mut cache = cell.borrow_mut();
-                        const MAX_SIG_SLOTS: usize = 24;
-                        if let Some(dead) = cache.iter().position(|e| {
-                            e.rules_weak.strong_count() == 0 || e.slot_weak.strong_count() == 0
-                        }) {
-                            cache.remove(dead);
-                        } else if cache.len() >= MAX_SIG_SLOTS {
+                        if cache.len() >= MAX_SIG_SLOTS {
                             cache.pop();
                         }
                         cache.insert(
@@ -6801,6 +6899,7 @@ impl Game {
                                 grid_weak: grid.weak_token(),
                                 tiles_state_id,
                                 member_bits,
+                                tile_indices,
                                 tile_hashes,
                                 header,
                                 sum,
@@ -6812,26 +6911,32 @@ impl Game {
                 }
             }
         } else {
-            self.compute_empire_local_tiles_sig_fresh(owner, fallout_turn, None)
-                .2
+            self.compute_empire_local_tiles_sig_fresh(
+                &seat_ids[..seat_len],
+                &seat_overflow,
+                dim,
+                fallout_turn,
+                None,
+            )
+            .2
         };
         let mut table = self.query_memo.yields_empire_tiles_sigs.borrow_mut();
         if table.len() <= owner {
             table.resize(self.players.len().max(owner + 1), None);
         }
         table[owner] = Some((
-            owner_cities_gen,
+            seats_gen_sig,
             cities_loc_stamp,
             tiles_state_id,
             fallout_turn,
-            players_epoch,
+            dim,
             sig,
         ));
         sig
     }
 
     /// Modeled city yields (before any additive `observed_city_yield_adjustments`),
-    /// backed by the thread-local 256×8-way `CITY_YIELDS_BOARD_CACHE` so both
+    /// backed by the thread-local 512×8-way `CITY_YIELDS_BOARD_CACHE` so both
     /// `city_yields_model` and `city_yields` (including kept-derivation views)
     /// share cached derivations across turns, actions, distant tile edits, and
     /// concurrent authoritative/redacted boards without evicting one another.
@@ -6842,13 +6947,13 @@ impl Game {
     ) -> Yields {
         let board_key = self.city_yields_board_key(cid);
         let need_extras = kept.is_some();
-        let mut matched_way_missing_extras: Option<usize> = None;
+        let mut matched_way_missing_extras: Option<(usize, u64)> = None;
         if let Some((key, has_outgoing_route, route_walk_sensitive)) = board_key {
             let set_idx = city_yields_set_index(&key);
             let owner = key.owner as usize;
             enum CacheProbe {
                 Hit(Yields),
-                NeedExtras(usize),
+                NeedExtras(usize, u64),
                 Miss,
             }
             let probe = CITY_YIELDS_BOARD_CACHE.with(|cell| {
@@ -6857,7 +6962,7 @@ impl Game {
                 // Pass 1: exact match across all 8 ways (including a secondary
                 // board's `tiles_state_id` validated by Pass 3) before touching
                 // write logs or local-tile signatures.
-                // `match_kind`: 0 = Pass 1 exact, 1 = Pass 2 Tier-2, 2 = Pass 3 cross-board.
+                // `match_kind`: 0 = Pass 1 exact, 1 = Pass 2 primary, 2 = Pass 2/3 secondary.
                 let mut matched_way: Option<(usize, u8)> = None;
                 for (w, slot) in set.ways.iter().enumerate() {
                     if let Some(e) = slot.as_ref() {
@@ -6872,12 +6977,11 @@ impl Game {
                         }
                     }
                 }
-                // Pass 2: Tier-2 distant-write reconciliation on the same board chain.
-                // Any older entry on the same write chain has a superset of writes of
-                // a newer one, so test only the most recently used matching way whose
-                // write log still connects to `self.map.tiles`.
+                // Pass 2: Tier-2 distant-write reconciliation on either the
+                // primary or secondary board chain so distant writes on both
+                // the authoritative board and decision views stay O(writes).
                 if matched_way.is_none() && !route_walk_sensitive {
-                    let mut best_candidate: Option<(usize, u32, u64)> = None;
+                    let mut best_candidate: Option<(usize, u32, u64, bool)> = None;
                     for (w, slot) in set.ways.iter().enumerate() {
                         let Some(e) = slot.as_ref() else {
                             continue;
@@ -6888,7 +6992,7 @@ impl Game {
                         {
                             continue;
                         }
-                        if best_candidate.is_some_and(|(_, lu, _)| e.last_use <= lu) {
+                        if best_candidate.is_some_and(|(_, lu, _, _)| e.last_use <= lu) {
                             continue;
                         }
                         if self
@@ -6897,17 +7001,26 @@ impl Game {
                             .single_writes_since_state(e.key.tiles_state_id)
                             .is_some_and(|ws| ws.len() <= 256)
                         {
-                            best_candidate = Some((w, e.last_use, e.key.tiles_state_id));
+                            best_candidate = Some((w, e.last_use, e.key.tiles_state_id, false));
+                        } else if e.secondary_tiles_state_id != 0
+                            && self
+                                .map
+                                .tiles
+                                .single_writes_since_state(e.secondary_tiles_state_id)
+                                .is_some_and(|ws| ws.len() <= 256)
+                        {
+                            best_candidate =
+                                Some((w, e.last_use, e.secondary_tiles_state_id, true));
                         }
                     }
-                    if let Some((w, _, prev_tiles_state_id)) = best_candidate {
+                    if let Some((w, _, prev_tiles_state_id, is_secondary)) = best_candidate {
                         if self.distant_tile_writes_leave_city_yields_unchanged(
                             cid,
                             owner,
                             has_outgoing_route,
                             prev_tiles_state_id,
                         ) {
-                            matched_way = Some((w, 1));
+                            matched_way = Some((w, if is_secondary { 2 } else { 1 }));
                         }
                     }
                 }
@@ -6964,7 +7077,13 @@ impl Game {
                     let e = set.ways[w].as_ref().expect("matched city yields entry");
                     if need_extras {
                         let Some(extras) = e.extras.as_deref() else {
-                            return CacheProbe::NeedExtras(w);
+                            let preserved_secondary = if e.key.tiles_state_id != key.tiles_state_id
+                            {
+                                e.key.tiles_state_id
+                            } else {
+                                e.secondary_tiles_state_id
+                            };
+                            return CacheProbe::NeedExtras(w, preserved_secondary);
                         };
                         if let Some(held_cell) = kept {
                             let mut held = held_cell.borrow_mut();
@@ -7055,8 +7174,8 @@ impl Game {
                     }
                     return cached;
                 }
-                CacheProbe::NeedExtras(w) => {
-                    matched_way_missing_extras = Some(w);
+                CacheProbe::NeedExtras(w, secondary) => {
+                    matched_way_missing_extras = Some((w, secondary));
                 }
                 CacheProbe::Miss => {}
             }
@@ -7082,48 +7201,51 @@ impl Game {
             CITY_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                let slot_idx = matched_way_missing_extras.unwrap_or_else(|| {
-                    let mut target_way = None;
-                    let mut same_chain_way = None;
-                    let mut lru_way = 0usize;
-                    let mut lru_use = u32::MAX;
-                    for (w, s) in set.ways.iter().enumerate() {
-                        match s {
-                            None => {
-                                target_way = Some(w);
-                                break;
-                            }
-                            Some(e) if e.rules_weak.strong_count() == 0 => {
-                                target_way = Some(w);
-                                break;
-                            }
-                            Some(e) => {
-                                if same_chain_way.is_none()
-                                    && e.key.cid == key.cid
-                                    && e.key.owner == key.owner
-                                    && e.key.rules_ptr == key.rules_ptr
-                                    && e.key.tiles_state_id != key.tiles_state_id
-                                    && self
-                                        .map
-                                        .tiles
-                                        .single_writes_since_state(e.key.tiles_state_id)
-                                        .is_some()
-                                {
-                                    same_chain_way = Some(w);
+                let (slot_idx, secondary_tiles_state_id) = match matched_way_missing_extras {
+                    Some((w, sec)) => (w, sec),
+                    None => {
+                        let mut target_way = None;
+                        let mut same_chain_way = None;
+                        let mut lru_way = 0usize;
+                        let mut lru_use = u32::MAX;
+                        for (w, s) in set.ways.iter().enumerate() {
+                            match s {
+                                None => {
+                                    target_way = Some(w);
+                                    break;
                                 }
-                                if e.last_use < lru_use {
-                                    lru_use = e.last_use;
-                                    lru_way = w;
+                                Some(e) if e.rules_weak.strong_count() == 0 => {
+                                    target_way = Some(w);
+                                    break;
+                                }
+                                Some(e) => {
+                                    if same_chain_way.is_none()
+                                        && e.key.cid == key.cid
+                                        && e.key.owner == key.owner
+                                        && e.key.rules_ptr == key.rules_ptr
+                                        && e.key.tiles_state_id != key.tiles_state_id
+                                        && self
+                                            .map
+                                            .tiles
+                                            .single_writes_since_state(e.key.tiles_state_id)
+                                            .is_some()
+                                    {
+                                        same_chain_way = Some(w);
+                                    }
+                                    if e.last_use < lru_use {
+                                        lru_use = e.last_use;
+                                        lru_way = w;
+                                    }
                                 }
                             }
                         }
+                        (target_way.or(same_chain_way).unwrap_or(lru_way), 0)
                     }
-                    target_way.or(same_chain_way).unwrap_or(lru_way)
-                });
+                };
                 let stamp = set.tick();
                 set.ways[slot_idx] = Some(CityYieldsBoardEntry {
                     key,
-                    secondary_tiles_state_id: 0,
+                    secondary_tiles_state_id,
                     rules_weak,
                     route_walk_sensitive,
                     local_tiles_sig,
@@ -8074,7 +8196,7 @@ impl Game {
             || ((!city.buildings.is_empty()
                 || !city.wonders.is_empty()
                 || self.city_has_palace(city))
-                && (!player.gp_claimed.is_empty() || !player.counters.rules().is_empty()));
+                && (!player.gp_claimed.is_empty() || !player.counters.rules_is_empty()));
         let cs_mask = match precomputed_cs_mask {
             Some(mask) => mask,
             None => {

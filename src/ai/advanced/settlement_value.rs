@@ -2152,9 +2152,19 @@ impl AdvancedAi {
         visible: &TileBits,
     ) -> SiteThreats<'a> {
         let mut units = Vec::new();
+        let mut own_land_military = Vec::new();
         let mut war = crate::ai::WarMemo::new(g, pid);
         for unit in g.units.values() {
-            if unit.owner == pid || !g.sees(visible, unit.pos) {
+            if unit.owner == pid {
+                let spec = &g.rules.units[unit.kind];
+                if spec.class == "military"
+                    && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
+                {
+                    own_land_military.push((unit.pos, unit.hp));
+                }
+                continue;
+            }
+            if !g.sees(visible, unit.pos) {
                 continue;
             }
             let at_war = war.at_war_with(unit.owner);
@@ -2200,63 +2210,35 @@ impl AdvancedAi {
                 effective_strength: std::cell::Cell::new(None),
             });
         }
-        let barb_posts: Vec<Pos> = g
-            .barb_camps
-            .keys()
-            .copied()
-            .chain(
-                g.cities
-                    .values()
-                    .filter(|city| g.players[city.owner].is_barbarian)
-                    .map(|city| city.pos),
-            )
-            .collect();
-        let own_land_military: Vec<(Pos, i32)> = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid && {
-                    let spec = &g.rules.units[unit.kind];
-                    spec.class == "military"
-                        && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
+        let mut barb_posts: Vec<Pos> = g.barb_camps.keys().copied().collect();
+        let mut has_foreign_major_cities = false;
+        let mut support = Vec::new();
+        let mut early_rival_cities = Vec::new();
+        let want_early_rivals = self.early_cities_keep_their_distance;
+        let seat_explored = want_early_rivals
+            .then(|| g.players.get(pid).map(|seat| &seat.explored))
+            .flatten();
+        for city in g.cities.values() {
+            if city.owner == pid {
+                support.push(city.pos);
+            } else if let Some(owner) = g.players.get(city.owner) {
+                if owner.is_barbarian {
+                    barb_posts.push(city.pos);
+                } else if owner.alive && !owner.is_minor {
+                    if self.settlement_safety {
+                        has_foreign_major_cities = true;
+                    }
+                    if let Some(explored) = seat_explored {
+                        if explored.contains(&city.pos) {
+                            early_rival_cities.push(city.pos);
+                        }
+                    }
                 }
-            })
-            .map(|unit| (unit.pos, unit.hp))
-            .collect();
-        let has_foreign_major_cities = self.settlement_safety
-            && g.cities.values().any(|city| {
-                city.owner != pid
-                    && g.players
-                        .get(city.owner)
-                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
-            });
-        let support: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| city.pos)
-            .collect();
-        let early_rival_cities = if self.early_cities_keep_their_distance
-            && support.len() < super::early_city_distance::EARLY_CITY_COUNT
-        {
-            if let Some(seat) = g.players.get(pid) {
-                g.cities
-                    .values()
-                    .filter(|city| {
-                        city.owner != pid
-                            && seat.explored.contains(&city.pos)
-                            && g.players.get(city.owner).is_some_and(|owner| {
-                                owner.alive && !owner.is_minor && !owner.is_barbarian
-                            })
-                    })
-                    .map(|city| city.pos)
-                    .collect()
-            } else {
-                Vec::new()
             }
-        } else {
-            Vec::new()
-        };
+        }
+        if support.len() >= super::early_city_distance::EARLY_CITY_COUNT {
+            early_rival_cities.clear();
+        }
         let napoleon_unfriendly_cities = self.napoleon_unfriendly_cities(g, pid);
         let is_menelik = !support.is_empty()
             && g.players
@@ -3140,7 +3122,7 @@ impl AdvancedAi {
             counts: Arc<Vec<u8>>,
         }
         thread_local! {
-            static BORDER_CACHE: std::cell::RefCell<Vec<Option<ForeignBorderCache>>> =
+            static BORDER_CACHE: std::cell::RefCell<Vec<[Option<ForeignBorderCache>; 2]>> =
                 const { std::cell::RefCell::new(Vec::new()) };
         }
         let tiles_slice = g.map.tiles.values().as_slice();
@@ -3160,21 +3142,31 @@ impl AdvancedAi {
         }
         let cities_loc_stamp = g.cities.location_stamp();
 
-        // Fast check #1: identical `TileGrid` allocation (same decision view).
+        // Fast check #1: identical `TileGrid` allocation (authoritative or decision view).
         if can_cache {
             let hit = BORDER_CACHE.with(|cell| {
-                let slots = cell.borrow();
-                slots.get(pid).and_then(Option::as_ref).and_then(|entry| {
-                    (entry.tile_count == tile_count
-                        && entry.width == w
-                        && entry.height == h
-                        && entry.topology == topology
-                        && entry.has_sphere == has_sphere
-                        && entry.cities_loc_stamp == cities_loc_stamp
-                        && entry.foreign_major_mask == foreign_major_mask
-                        && entry.grid.matches(&g.map.tiles))
-                    .then(|| Arc::clone(&entry.counts))
-                })
+                let mut slots = cell.borrow_mut();
+                let pair = slots.get_mut(pid)?;
+                for way in 0..2 {
+                    if let Some(entry) = pair[way].as_ref() {
+                        if entry.tile_count == tile_count
+                            && entry.width == w
+                            && entry.height == h
+                            && entry.topology == topology
+                            && entry.has_sphere == has_sphere
+                            && entry.cities_loc_stamp == cities_loc_stamp
+                            && entry.foreign_major_mask == foreign_major_mask
+                            && entry.grid.matches(&g.map.tiles)
+                        {
+                            let out = Arc::clone(&entry.counts);
+                            if way == 1 {
+                                pair.swap(0, 1);
+                            }
+                            return Some(out);
+                        }
+                    }
+                }
+                None
             });
             if let Some(counts) = hit {
                 return counts;
@@ -3235,88 +3227,201 @@ impl AdvancedAi {
             }
         };
 
-        // Fast check #2 & #3: verify whether any tile's foreign-major ownership
-        // changed since the cached grid (either via `writes_since` or a 1-pass
-        // ownership comparison across separate decision views).
-        if can_cache {
-            let hit = BORDER_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let entry = slots.get_mut(pid).and_then(Option::as_mut)?;
-                if entry.tile_count != tile_count
-                    || entry.width != w
-                    || entry.height != h
-                    || entry.topology != topology
-                    || entry.has_sphere != has_sphere
-                    || entry.cities_loc_stamp != cities_loc_stamp
-                    || entry.foreign_major_mask != foreign_major_mask
-                    || entry.owner_is_foreign.len() != tile_count
-                {
-                    return None;
-                }
-                let unchanged = if entry.tiles_state_id != 0 {
-                    if let Some(written) =
-                        g.map.tiles.single_writes_since_state(entry.tiles_state_id)
-                    {
-                        if written.iter().all(|&(_, _, p)| p.is_some()) {
-                            written.iter().all(|&(_, _, pos_opt)| {
-                                pos_opt
-                                    .and_then(|wpos| g.map.tiles.index_of(wpos))
-                                    .is_some_and(|widx| {
-                                        let is_fm = tiles_slice[widx]
-                                            .owner_city
-                                            .is_some_and(is_foreign_city);
-                                        entry.owner_is_foreign[widx] == u8::from(is_fm)
-                                    })
-                            })
-                        } else {
-                            tiles_slice.iter().zip(entry.owner_is_foreign.iter()).all(
-                                |(t, &was)| {
-                                    let is_fm = t.owner_city.is_some_and(is_foreign_city);
-                                    was == u8::from(is_fm)
-                                },
-                            )
+        let slots = g.map.tiles.slot_slice();
+        let flat_dense = !has_sphere
+            && matches!(
+                topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            )
+            && w > 2 * FOREIGN_BORDER_RADIUS
+            && h > 0
+            && g.map.tiles.is_complete_dense()
+            && slots.len() == (w as usize) * (h as usize);
+        let wraps_ew = topology == crate::world::Topology::Cylinder;
+        let direct_disk = has_sphere
+            || (!topology.wraps_east_west() && topology != crate::world::Topology::Mobius)
+            || w > 2 * FOREIGN_BORDER_RADIUS;
+        // `FOREIGN_BORDER_RADIUS == 3` => at most 37 hexes per disk (never
+        // saturates `u8`), so `+1`/`-1` disk updates are bit-identical to a
+        // fresh full-map accumulation.
+        let apply_disk = |pos: Pos, add: bool, counts: &mut [u8]| {
+            if flat_dense {
+                let (q, r) = pos;
+                for dr in -FOREIGN_BORDER_RADIUS..=FOREIGN_BORDER_RADIUS {
+                    let nr = r + dr;
+                    if nr < 0 || nr >= h {
+                        continue;
+                    }
+                    let dq_lo = (-FOREIGN_BORDER_RADIUS).max(-dr - FOREIGN_BORDER_RADIUS);
+                    let dq_hi = FOREIGN_BORDER_RADIUS.min(-dr + FOREIGN_BORDER_RADIUS);
+                    let q_shift = q + (nr >> 1);
+                    let nc_lo = q_shift + dq_lo;
+                    let nc_hi = q_shift + dq_hi;
+                    let row_base = (nr * w) as usize;
+                    if nc_lo >= 0 && nc_hi < w {
+                        for &slot in &slots[row_base + nc_lo as usize..=row_base + nc_hi as usize] {
+                            let idx = slot as usize;
+                            counts[idx] = if add {
+                                counts[idx].saturating_add(1)
+                            } else {
+                                counts[idx].saturating_sub(1)
+                            };
                         }
-                    } else if let Some(written) = g.map.tiles.writes_since(entry.write_chain) {
-                        written.into_iter().all(|wpos| {
-                            g.map.tiles.index_of(wpos).is_some_and(|widx| {
-                                let is_fm =
-                                    tiles_slice[widx].owner_city.is_some_and(is_foreign_city);
-                                entry.owner_is_foreign[widx] == u8::from(is_fm)
-                            })
-                        })
                     } else {
-                        tiles_slice
+                        for nc_raw in nc_lo..=nc_hi {
+                            let mut nc = nc_raw;
+                            if wraps_ew {
+                                if nc < 0 {
+                                    nc += w;
+                                } else if nc >= w {
+                                    nc -= w;
+                                }
+                            } else if nc < 0 || nc >= w {
+                                continue;
+                            }
+                            let idx = slots[row_base + nc as usize] as usize;
+                            counts[idx] = if add {
+                                counts[idx].saturating_add(1)
+                            } else {
+                                counts[idx].saturating_sub(1)
+                            };
+                        }
+                    }
+                }
+            } else if direct_disk {
+                g.map.for_each_disk(pos, FOREIGN_BORDER_RADIUS, |p| {
+                    if let Some(idx) = g.map.tiles.index_of(p) {
+                        counts[idx] = if add {
+                            counts[idx].saturating_add(1)
+                        } else {
+                            counts[idx].saturating_sub(1)
+                        };
+                    }
+                });
+            } else {
+                for p in g.map.disk(pos, FOREIGN_BORDER_RADIUS) {
+                    if let Some(idx) = g.map.tiles.index_of(p) {
+                        counts[idx] = if add {
+                            counts[idx].saturating_add(1)
+                        } else {
+                            counts[idx].saturating_sub(1)
+                        };
+                    }
+                }
+            }
+        };
+
+        // Fast check #2 & #3: check cached entries for unchanged or small-delta
+        // (<= 48 flipped tiles) foreign-major ownership updates, patching
+        // `counts` incrementally instead of recomputing all 3,400 disks.
+        if can_cache {
+            const MAX_DELTA_FLIPS: usize = 48;
+            let hit = BORDER_CACHE.with(|cell| {
+                let mut slots_tbl = cell.borrow_mut();
+                let pair = slots_tbl.get_mut(pid)?;
+                for way in 0..2 {
+                    let Some(entry) = pair[way].as_mut() else {
+                        continue;
+                    };
+                    if entry.tile_count != tile_count
+                        || entry.width != w
+                        || entry.height != h
+                        || entry.topology != topology
+                        || entry.has_sphere != has_sphere
+                        || !entry.grid.same_shape(&g.map.tiles)
+                        || entry.owner_is_foreign.len() != tile_count
+                    {
+                        continue;
+                    }
+                    let same_city_meta = entry.cities_loc_stamp == cities_loc_stamp
+                        && entry.foreign_major_mask == foreign_major_mask;
+                    let mut flips: [(usize, bool); MAX_DELTA_FLIPS] = [(0, false); MAX_DELTA_FLIPS];
+                    let mut flip_len = 0usize;
+                    let mut overflow = false;
+                    let mut used_writes = false;
+                    if same_city_meta && entry.tiles_state_id != 0 {
+                        if let Some(written) =
+                            g.map.tiles.single_writes_since_state(entry.tiles_state_id)
+                        {
+                            if written.len() <= 256 && written.iter().all(|&(_, _, p)| p.is_some())
+                            {
+                                used_writes = true;
+                                for &(_, _, pos_opt) in written {
+                                    let Some(widx) =
+                                        pos_opt.and_then(|wpos| g.map.tiles.index_of(wpos))
+                                    else {
+                                        overflow = true;
+                                        break;
+                                    };
+                                    let now_fm =
+                                        tiles_slice[widx].owner_city.is_some_and(is_foreign_city);
+                                    if entry.owner_is_foreign[widx] != u8::from(now_fm) {
+                                        // Deduplicate repeated writes to the same tile index.
+                                        let mut seen = false;
+                                        for f in &mut flips[..flip_len] {
+                                            if f.0 == widx {
+                                                f.1 = now_fm;
+                                                seen = true;
+                                                break;
+                                            }
+                                        }
+                                        if !seen {
+                                            if flip_len < MAX_DELTA_FLIPS {
+                                                flips[flip_len] = (widx, now_fm);
+                                                flip_len += 1;
+                                            } else {
+                                                overflow = true;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !used_writes {
+                        for (idx, (t, &was)) in tiles_slice
                             .iter()
                             .zip(entry.owner_is_foreign.iter())
-                            .all(|(t, &was)| {
-                                let is_fm = t.owner_city.is_some_and(is_foreign_city);
-                                was == u8::from(is_fm)
-                            })
+                            .enumerate()
+                        {
+                            let now_fm = t.owner_city.is_some_and(is_foreign_city);
+                            if was != u8::from(now_fm) {
+                                if flip_len < MAX_DELTA_FLIPS {
+                                    flips[flip_len] = (idx, now_fm);
+                                    flip_len += 1;
+                                } else {
+                                    overflow = true;
+                                    break;
+                                }
+                            }
+                        }
                     }
-                } else if let Some(written) = g.map.tiles.writes_since(entry.write_chain) {
-                    written.into_iter().all(|wpos| {
-                        g.map.tiles.index_of(wpos).is_some_and(|widx| {
-                            let is_fm = tiles_slice[widx].owner_city.is_some_and(is_foreign_city);
-                            entry.owner_is_foreign[widx] == u8::from(is_fm)
-                        })
-                    })
-                } else {
-                    tiles_slice
-                        .iter()
-                        .zip(entry.owner_is_foreign.iter())
-                        .all(|(t, &was)| {
-                            let is_fm = t.owner_city.is_some_and(is_foreign_city);
-                            was == u8::from(is_fm)
-                        })
-                };
-                if unchanged {
+                    if overflow {
+                        continue;
+                    }
+                    if flip_len > 0 {
+                        let counts_mut = Arc::make_mut(&mut entry.counts);
+                        for &(idx, now_fm) in &flips[..flip_len] {
+                            let was = entry.owner_is_foreign[idx] != 0;
+                            if was != now_fm {
+                                entry.owner_is_foreign[idx] = u8::from(now_fm);
+                                apply_disk(tiles_slice[idx].pos, now_fm, counts_mut);
+                            }
+                        }
+                    }
+                    entry.cities_loc_stamp = cities_loc_stamp;
+                    entry.foreign_major_mask = foreign_major_mask;
                     entry.grid = g.map.tiles.weak_token();
                     entry.tiles_state_id = g.map.tiles.state_id();
                     entry.write_chain = g.map.tiles.write_chain();
-                    Some(Arc::clone(&entry.counts))
-                } else {
-                    None
+                    let out = Arc::clone(&entry.counts);
+                    if way == 1 {
+                        pair.swap(0, 1);
+                    }
+                    return Some(out);
                 }
+                None
             });
             if let Some(counts) = hit {
                 return counts;
@@ -3330,20 +3435,6 @@ impl AdvancedAi {
             Vec::new()
         };
         if any_foreign {
-            let slots = g.map.tiles.slot_slice();
-            let flat_dense = !has_sphere
-                && matches!(
-                    topology,
-                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-                )
-                && w > 2 * FOREIGN_BORDER_RADIUS
-                && h > 0
-                && g.map.tiles.is_complete_dense()
-                && slots.len() == (w as usize) * (h as usize);
-            let wraps_ew = topology == crate::world::Topology::Cylinder;
-            let direct_disk = has_sphere
-                || (!topology.wraps_east_west() && topology != crate::world::Topology::Mobius)
-                || w > 2 * FOREIGN_BORDER_RADIUS;
             for (tidx, tile) in tiles_slice.iter().enumerate() {
                 let Some(cid) = tile.owner_city else {
                     continue;
@@ -3354,66 +3445,19 @@ impl AdvancedAi {
                 if can_cache {
                     owner_is_foreign[tidx] = 1;
                 }
-                if flat_dense {
-                    let (q, r) = tile.pos;
-                    for dr in -FOREIGN_BORDER_RADIUS..=FOREIGN_BORDER_RADIUS {
-                        let nr = r + dr;
-                        if nr < 0 || nr >= h {
-                            continue;
-                        }
-                        let dq_lo = (-FOREIGN_BORDER_RADIUS).max(-dr - FOREIGN_BORDER_RADIUS);
-                        let dq_hi = FOREIGN_BORDER_RADIUS.min(-dr + FOREIGN_BORDER_RADIUS);
-                        let q_shift = q + (nr >> 1);
-                        let nc_lo = q_shift + dq_lo;
-                        let nc_hi = q_shift + dq_hi;
-                        let row_base = (nr * w) as usize;
-                        if nc_lo >= 0 && nc_hi < w {
-                            for &slot in
-                                &slots[row_base + nc_lo as usize..=row_base + nc_hi as usize]
-                            {
-                                let idx = slot as usize;
-                                counts[idx] = counts[idx].saturating_add(1);
-                            }
-                        } else {
-                            for nc_raw in nc_lo..=nc_hi {
-                                let mut nc = nc_raw;
-                                if wraps_ew {
-                                    if nc < 0 {
-                                        nc += w;
-                                    } else if nc >= w {
-                                        nc -= w;
-                                    }
-                                } else if nc < 0 || nc >= w {
-                                    continue;
-                                }
-                                let idx = slots[row_base + nc as usize] as usize;
-                                counts[idx] = counts[idx].saturating_add(1);
-                            }
-                        }
-                    }
-                } else if direct_disk {
-                    g.map.for_each_disk(tile.pos, FOREIGN_BORDER_RADIUS, |p| {
-                        if let Some(idx) = g.map.tiles.index_of(p) {
-                            counts[idx] = counts[idx].saturating_add(1);
-                        }
-                    });
-                } else {
-                    for p in g.map.disk(tile.pos, FOREIGN_BORDER_RADIUS) {
-                        if let Some(idx) = g.map.tiles.index_of(p) {
-                            counts[idx] = counts[idx].saturating_add(1);
-                        }
-                    }
-                }
+                apply_disk(tile.pos, true, &mut counts);
             }
         }
         let counts = Arc::new(counts);
         if can_cache {
             BORDER_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                if slots.len() <= pid {
-                    slots.resize_with(pid + 1, || None);
+                let mut slots_tbl = cell.borrow_mut();
+                if slots_tbl.len() <= pid {
+                    slots_tbl.resize_with(pid + 1, || [None, None]);
                 }
-                slots[pid] = Some(ForeignBorderCache {
+                let pair = &mut slots_tbl[pid];
+                pair.swap(0, 1);
+                pair[0] = Some(ForeignBorderCache {
                     tile_count,
                     width: w,
                     height: h,
