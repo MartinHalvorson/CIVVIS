@@ -1098,7 +1098,6 @@ impl AdvancedAi {
         if units.is_empty() {
             return;
         }
-        let _memo = g.movement_query_memo();
         let hostiles = collect_visible_hostiles(g, pid);
         let strongest = hostiles
             .iter()
@@ -1118,7 +1117,8 @@ impl AdvancedAi {
                 }
             }
         });
-        let mut field = DangerField::with_reach(g, pid, true);
+        let mut field = self.danger_field(g, pid, true);
+        let _memo = g.movement_query_memo();
         let frame = Frame::read(g, pid, &hostiles, &mut field);
         let has_combat_threat = field.has_any_combat_threat();
         let (any_map_hazard, mut min_step) = priced_risk_map_scan_cached(g);
