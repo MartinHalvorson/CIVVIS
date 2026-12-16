@@ -330,6 +330,7 @@ const TF_FRIEND_OCC: u8 = 4;
 struct SeenLeft {
     stamp: u32,
     left: u16,
+    expanded_left: u16,
 }
 
 pub struct Sim<'b> {
@@ -889,23 +890,66 @@ impl<'b> Sim<'b> {
         let b = self.b;
         let nbrs_all = &b.nbrs[..n_tiles];
         let edge_all = &b.edge[edge_base * 6..(edge_base + n_tiles) * 6];
-        let start_dist_row = &b.dist[start as usize * n_tiles..(start as usize + 1) * n_tiles];
         let flags = &self.tile_flags[..n_tiles];
         let seen_left = &mut self.seen_left[..n_tiles];
-        let queue = &mut self.queue;
         let reach = &mut self.reach;
         let mut improved_stop = false;
+        if !can_expand {
+            let start_idx = start as usize;
+            let max_cost = mp.min(IMPASSABLE - 1);
+            let nbrs = &nbrs_all[start_idx];
+            let edge_off = start_idx * 6;
+            let costs = &edge_all[edge_off..edge_off + 6];
+            for dir in 0..6 {
+                let cost = costs[dir];
+                if cost > max_cost {
+                    continue;
+                }
+                let next = nbrs[dir];
+                if next == NO_TILE {
+                    continue;
+                }
+                let next_idx = next as usize;
+                let tf = flags[next_idx];
+                if tf & TF_ENEMY_OCC != 0 {
+                    continue;
+                }
+                let kept = mp - cost;
+                let sl = &mut seen_left[next_idx];
+                let fresh = sl.stamp != stamp;
+                if !fresh && sl.left >= kept {
+                    continue;
+                }
+                if tf & TF_FRIEND_OCC == 0 {
+                    if fresh {
+                        reach.push((next, kept));
+                    } else {
+                        improved_stop = true;
+                    }
+                }
+                sl.stamp = stamp;
+                sl.left = kept;
+                sl.expanded_left = u16::MAX;
+            }
+            return improved_stop;
+        }
+        let start_dist_row = &b.dist[start as usize * n_tiles..(start as usize + 1) * n_tiles];
+        let queue = &mut self.queue;
+        queue.push(start);
         let mut head = 0;
         while head < queue.len() {
             let tile = queue[head];
             head += 1;
             let tile_idx = tile as usize;
-            let have = seen_left[tile_idx].left;
+            let sl = &mut seen_left[tile_idx];
+            let have = sl.left;
             // Keep the queue position. Another route may improve a tile
-            // before this visit, which can affect first-discovery order.
-            if have < cheapest_edge {
+            // before this visit, which can affect first-discovery order; skip
+            // only duplicate pops whose budget was already expanded.
+            if have < cheapest_edge || (sl.expanded_left == have && have != u16::MAX) {
                 continue;
             }
+            sl.expanded_left = have;
             let max_cost = have.min(IMPASSABLE - 1);
             let nbrs = &nbrs_all[tile_idx];
             let edge_off = tile_idx * 6;
@@ -937,10 +981,12 @@ impl<'b> Sim<'b> {
                         improved_stop = true;
                     }
                 }
-                sl.stamp = stamp;
+                if fresh {
+                    sl.stamp = stamp;
+                    sl.expanded_left = u16::MAX;
+                }
                 sl.left = kept;
-                if can_expand
-                    && (!CHECK_ZOC || tf & TF_ZOC == 0)
+                if (!CHECK_ZOC || tf & TF_ZOC == 0)
                     && (kept >= cheapest_edge
                         || u16::from(start_dist_row[next_idx]) < max_expand_dist)
                 {
@@ -971,13 +1017,13 @@ impl<'b> Sim<'b> {
         self.seen_left[start as usize] = SeenLeft {
             stamp: self.stamp,
             left: unit.mp,
+            expanded_left: u16::MAX,
         };
         self.reach.push((start, unit.mp));
         if unit.mp == 0 || unit.mp < self.cheapest_edge {
             return;
         }
         let ignores = unit.has(F_IGNORES_ZOC);
-        self.queue.push(start);
         let n_tiles = self.b.tiles;
         let edge_base = unit.class as usize * n_tiles;
         let improved_stop = if self.symmetric_nbrs {
@@ -988,6 +1034,7 @@ impl<'b> Sim<'b> {
                 self.flood_cached::<true>(start, unit.mp, edge_base)
             }
         } else {
+            self.queue.push(start);
             let cheapest_edge = self.cheapest_edge;
             let max_expand_dist = unit.mp.checked_div(cheapest_edge).unwrap_or(u16::MAX);
             let stamp = self.stamp;
@@ -998,10 +1045,12 @@ impl<'b> Sim<'b> {
             while head < self.queue.len() {
                 let tile = self.queue[head];
                 head += 1;
-                let have = self.seen_left[tile as usize].left;
-                if have < cheapest_edge {
+                let sl = &mut self.seen_left[tile as usize];
+                let have = sl.left;
+                if have < cheapest_edge || (sl.expanded_left == have && have != u16::MAX) {
                     continue;
                 }
+                sl.expanded_left = have;
                 if !ignores && tile != start && self.in_zoc(side, tile, false) {
                     continue;
                 }
@@ -1038,7 +1087,15 @@ impl<'b> Sim<'b> {
                             improved_stop = true;
                         }
                     }
-                    self.seen_left[next_idx] = SeenLeft { stamp, left: kept };
+                    if fresh {
+                        self.seen_left[next_idx] = SeenLeft {
+                            stamp,
+                            left: kept,
+                            expanded_left: u16::MAX,
+                        };
+                    } else {
+                        self.seen_left[next_idx].left = kept;
+                    }
                     let leaf_by_dist = kept < cheapest_edge
                         && u16::from(start_dist_row[next_idx]) >= max_expand_dist;
                     if !leaf_by_dist {
@@ -1351,32 +1408,69 @@ impl<'b> Sim<'b> {
                     } else {
                         let nbrs = self.b.nbrs[other.tile as usize];
                         if !flooded {
-                            let any_free = nbrs.iter().any(|&t| {
-                                t != NO_TILE && (self.s.occ[t as usize] == NO_UNIT || t == me.tile)
-                            });
-                            if !any_free {
-                                continue;
+                            let me_row = &self.b.dist[me_dist_base..];
+                            if range == 1 {
+                                let me_def = self.b.defense[me.tile as usize];
+                                let mut seen_me = false;
+                                let mut need_flood = false;
+                                for &t in &nbrs {
+                                    if t == me.tile {
+                                        seen_me = true;
+                                        continue;
+                                    }
+                                    if max_shoot_steps == 0
+                                        || t == NO_TILE
+                                        || self.s.occ[t as usize] != NO_UNIT
+                                        || (max_shoot_steps < i32::MAX
+                                            && me_row[t as usize] as i32 > max_shoot_steps)
+                                    {
+                                        continue;
+                                    }
+                                    let d = self.b.defense[t as usize];
+                                    if (!seen_me && d >= me_def) || (seen_me && d > me_def) {
+                                        need_flood = true;
+                                        break;
+                                    }
+                                }
+                                if seen_me && !need_flood {
+                                    stand = Some((me.tile, me_def));
+                                }
                             }
-                            self.flood(i);
-                            flooded = true;
+                            if stand.is_none() {
+                                let any_free = nbrs.iter().any(|&t| {
+                                    t == me.tile
+                                        || (t != NO_TILE
+                                            && self.s.occ[t as usize] == NO_UNIT
+                                            && max_shoot_steps > 0
+                                            && (max_shoot_steps == i32::MAX
+                                                || me_row[t as usize] as i32 <= max_shoot_steps))
+                                });
+                                if !any_free {
+                                    continue;
+                                }
+                                self.flood(i);
+                                flooded = true;
+                            }
                         }
-                        for &t in &nbrs {
-                            if t == NO_TILE {
-                                continue;
-                            }
-                            let free = self.s.occ[t as usize] == NO_UNIT || t == me.tile;
-                            if !free {
-                                continue;
-                            }
-                            let Some(kept) = self.reachable_with(t) else {
-                                continue;
-                            };
-                            if kept == 0 && t != me.tile {
-                                continue;
-                            }
-                            let score = self.b.defense[t as usize];
-                            if stand.is_none_or(|(_, s)| score > s) {
-                                stand = Some((t, score));
+                        if stand.is_none() {
+                            for &t in &nbrs {
+                                if t == NO_TILE {
+                                    continue;
+                                }
+                                let free = self.s.occ[t as usize] == NO_UNIT || t == me.tile;
+                                if !free {
+                                    continue;
+                                }
+                                let Some(kept) = self.reachable_with(t) else {
+                                    continue;
+                                };
+                                if kept == 0 && t != me.tile {
+                                    continue;
+                                }
+                                let score = self.b.defense[t as usize];
+                                if stand.is_none_or(|(_, s)| score > s) {
+                                    stand = Some((t, score));
+                                }
                             }
                         }
                     }
@@ -1449,29 +1543,61 @@ impl<'b> Sim<'b> {
                         continue;
                     }
                     let nbrs = self.b.nbrs[tile as usize];
-                    if !flooded {
-                        let any_free = nbrs.iter().any(|&t| {
-                            t != NO_TILE && (self.s.occ[t as usize] == NO_UNIT || t == me.tile)
-                        });
-                        if !any_free {
-                            continue;
-                        }
-                        self.flood(i);
-                        flooded = true;
-                    }
                     let mut stand = None;
-                    for t in nbrs {
-                        if t == NO_TILE {
-                            continue;
+                    if !flooded {
+                        let me_row = &self.b.dist[me_dist_base..];
+                        if range == 1 {
+                            let mut seen_me = false;
+                            let mut earlier_candidate = false;
+                            for &t in &nbrs {
+                                if t == me.tile {
+                                    seen_me = true;
+                                    break;
+                                }
+                                if max_shoot_steps > 0
+                                    && t != NO_TILE
+                                    && self.s.occ[t as usize] == NO_UNIT
+                                    && (max_shoot_steps == i32::MAX
+                                        || me_row[t as usize] as i32 <= max_shoot_steps)
+                                {
+                                    earlier_candidate = true;
+                                    break;
+                                }
+                            }
+                            if seen_me && !earlier_candidate {
+                                stand = Some(me.tile);
+                            }
                         }
-                        let free = self.s.occ[t as usize] == NO_UNIT || t == me.tile;
-                        if free
-                            && self
-                                .reachable_with(t)
-                                .is_some_and(|k| k > 0 || t == me.tile)
-                        {
-                            stand = Some(t);
-                            break;
+                        if stand.is_none() {
+                            let any_free = nbrs.iter().any(|&t| {
+                                t == me.tile
+                                    || (t != NO_TILE
+                                        && self.s.occ[t as usize] == NO_UNIT
+                                        && max_shoot_steps > 0
+                                        && (max_shoot_steps == i32::MAX
+                                            || me_row[t as usize] as i32 <= max_shoot_steps))
+                            });
+                            if !any_free {
+                                continue;
+                            }
+                            self.flood(i);
+                            flooded = true;
+                        }
+                    }
+                    if stand.is_none() {
+                        for t in nbrs {
+                            if t == NO_TILE {
+                                continue;
+                            }
+                            let free = self.s.occ[t as usize] == NO_UNIT || t == me.tile;
+                            if free
+                                && self
+                                    .reachable_with(t)
+                                    .is_some_and(|k| k > 0 || t == me.tile)
+                            {
+                                stand = Some(t);
+                                break;
+                            }
                         }
                     }
                     let Some(stand) = stand else { continue };
@@ -1647,12 +1773,25 @@ impl<'b> Sim<'b> {
         if max_shoot_steps < i32::MAX && distance as i32 > max_shoot_steps.saturating_add(1) {
             return None;
         }
+        let nbrs = self.b.nbrs[other.tile as usize];
         if !*flooded {
+            let me_row = &self.b.dist[me.tile as usize * self.b.tiles..];
+            let any_free = nbrs.iter().any(|&t| {
+                t == me.tile
+                    || (t != NO_TILE
+                        && self.s.occ[t as usize] == NO_UNIT
+                        && max_shoot_steps > 0
+                        && (max_shoot_steps == i32::MAX
+                            || me_row[t as usize] as i32 <= max_shoot_steps))
+            });
+            if !any_free {
+                return None;
+            }
             self.flood(i);
             *flooded = true;
         }
         let mut stand: Option<(u16, f32)> = None;
-        for t in self.b.nbrs[other.tile as usize] {
+        for t in nbrs {
             if t == NO_TILE || (self.s.occ[t as usize] != NO_UNIT && t != me.tile) {
                 continue;
             }
