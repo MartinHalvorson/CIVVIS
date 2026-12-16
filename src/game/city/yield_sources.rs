@@ -1240,11 +1240,12 @@ impl Game {
         if self.routes.is_empty() {
             return;
         }
-        let mut routes = self.routes.iter().filter(|r| r.origin == cid).peekable();
-        if routes.peek().is_none() {
+        let Some(first_idx) = self.routes.iter().position(|r| r.origin == cid) else {
             return;
-        }
+        };
         let names = yield_source_names();
+        let map_tiles = self.map.tiles.values().as_slice();
+        let res_classes = &super::worked_yield_tables(&self.rules).resource_class;
         let has_observed_routes = !self.observed_route_yields.is_empty();
         let has_city_buildings = !city.buildings.is_empty();
         let has_city_wonders = !city.wonders.is_empty();
@@ -1304,7 +1305,7 @@ impl Game {
         let mut gov_cache = None;
         let mut trading_post_ctx = None;
         let mut route_gold_wonder: Option<bool> = None;
-        for r in routes {
+        for r in self.routes[first_idx..].iter().filter(|r| r.origin == cid) {
             if let Some(dc) = self.cities.get(&r.dest) {
                 // Trade Overview's CalculateOriginYields… already includes
                 // every bonus, even from hidden districts (Ostia's +1 Science
@@ -1440,15 +1441,23 @@ impl Game {
                 }
                 if !domestic {
                     if has_venice {
-                        rys.gold +=
-                            dc.owned_tiles
-                                .iter()
-                                .filter(|position| {
-                                    self.map.tiles[position].resource.as_ref().is_some_and(
-                                        |resource| self.rules.resources[resource].class == "luxury",
-                                    )
+                        rys.gold += dc
+                            .owned_tiles
+                            .iter()
+                            .filter(|&&position| {
+                                let tile = match self.map.tiles.index_of(position) {
+                                    Some(idx) => &map_tiles[idx],
+                                    None => &self.map.tiles[&position],
+                                };
+                                tile.resource.is_some_and(|resource| {
+                                    res_classes
+                                        .get(resource.id() as usize)
+                                        .copied()
+                                        .unwrap_or(0)
+                                        == 1
                                 })
-                                .count() as f64;
+                            })
+                            .count() as f64;
                     }
                     rys.gold += *trading_dome_gold
                         .get_or_insert_with(|| self.trading_dome_origin_route_gold(cid));
@@ -1480,13 +1489,20 @@ impl Game {
                     // is worth what the far city actually owns.
                     if luxury != 0.0 || strategic != 0.0 {
                         let (mut lux_n, mut strat_n) = (0usize, 0usize);
-                        for position in &dc.owned_tiles {
-                            if let Some(resource) = self.map.tiles[position].resource {
-                                let class = self.rules.resources[resource].class.as_str();
-                                if class == "luxury" {
-                                    lux_n += 1;
-                                } else if class == "strategic" {
-                                    strat_n += 1;
+                        for &position in &dc.owned_tiles {
+                            let tile = match self.map.tiles.index_of(position) {
+                                Some(idx) => &map_tiles[idx],
+                                None => &self.map.tiles[&position],
+                            };
+                            if let Some(resource) = tile.resource {
+                                match res_classes
+                                    .get(resource.id() as usize)
+                                    .copied()
+                                    .unwrap_or(0)
+                                {
+                                    1 => lux_n += 1,
+                                    3 => strat_n += 1,
+                                    _ => {}
                                 }
                             }
                         }
@@ -1535,7 +1551,7 @@ impl Game {
                 {
                     rys.gold += 3.0 * self.city_specialty_district_count(dc) as f64;
                 }
-                if !domestic {
+                if !domestic && !owner_player.alliances.is_empty() {
                     if let Some(alliance) = self.alliance_with(owner, dc.owner) {
                         match alliance.kind.as_str() {
                             "research" => rys.science += 2.0,
@@ -1610,11 +1626,19 @@ impl Game {
                             * city
                                 .owned_tiles
                                 .iter()
-                                .filter(|position| self.wdist(city.pos, **position) <= range)
-                                .filter(|position| {
-                                    self.map.tiles[position].resource.as_ref().is_some_and(
-                                        |resource| self.rules.resources[resource].class == "bonus",
-                                    )
+                                .filter(|&&position| self.wdist(city.pos, position) <= range)
+                                .filter(|&&position| {
+                                    let tile = match self.map.tiles.index_of(position) {
+                                        Some(idx) => &map_tiles[idx],
+                                        None => &self.map.tiles[&position],
+                                    };
+                                    tile.resource.is_some_and(|resource| {
+                                        res_classes
+                                            .get(resource.id() as usize)
+                                            .copied()
+                                            .unwrap_or(0)
+                                            == 2
+                                    })
                                 })
                                 .count() as f64
                     });

@@ -114,21 +114,20 @@ impl AdvancedAi {
         true
     }
 
-    /// How many of the scouts `religion-seat-charts-the-rivals` gives the
-    /// under-charted rivals are already seekers of
-    /// `religion-seat-seeks-the-unseen-rival`: this turn's seekers. Zero with
-    /// the gene off or the seekers' gene off.
-    pub(super) fn scouts_left_to_the_seekers(
+    /// Count only seekers assigned by the active scouting policy. Their
+    /// charges are committed to searching, even when they carry more than
+    /// a fresh Missionary.
+    pub(super) fn charting_seekers(
         &self,
         g: &Game,
         pid: usize,
         religion: &str,
         offensive: bool,
-    ) -> usize {
+    ) -> Vec<u32> {
         if !self.spreads_before_it_charts() {
-            return 0;
+            return Vec::new();
         }
-        self.unseen_rival_seekers(g, pid, religion, offensive).len()
+        self.unseen_rival_seekers(g, pid, religion, offensive)
     }
 
     /// Either version of the family is on: version two carries version one.
@@ -194,13 +193,9 @@ impl AdvancedAi {
     /// `corps` as in version one, so a last-charge scout already out spends
     /// a slot there; each searcher is counted once. `None` with version two
     /// off.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn scouts_after_the_searchers(
         &self,
-        g: &Game,
-        pid: usize,
-        religion: &str,
-        offensive: bool,
+        seekers: &[u32],
         corps: &[(i32, u32)],
         under_charted: usize,
         surplus: usize,
@@ -208,7 +203,6 @@ impl AdvancedAi {
         if !self.searchers_share_one_budget() {
             return None;
         }
-        let seekers = self.unseen_rival_seekers(g, pid, religion, offensive);
         let quota = under_charted
             .min(corps.len() / SCOUT_SHARE)
             .saturating_sub(seekers.len())

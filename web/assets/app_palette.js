@@ -201,12 +201,20 @@ function planetGpuMapGroundFeature(feature) {
   return isVolcano(feature) ? "volcano" : "";
 }
 
+function sameEdgeFlags(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return (!a || !a.length) && (!b || !b.length);
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 function planetGpuMapTerrainChanged(tile, old) {
   return isWater(tile) !== isWater(old) ||
     (tile.feature !== old.feature &&
      planetGpuMapGroundFeature(tile.feature) !== planetGpuMapGroundFeature(old.feature)) ||
-    String(tile.river_edges ?? "") !== String(old.river_edges ?? "") ||
-    String(tile.cliff_edges ?? "") !== String(old.cliff_edges ?? "") ||
+    !sameEdgeFlags(tile.river_edges, old.river_edges) ||
+    !sameEdgeFlags(tile.cliff_edges, old.cliff_edges) ||
     tile.fallout_until !== old.fallout_until;
 }
 
@@ -591,9 +599,15 @@ function skyAloneFrame() {
 // the gamma-correct version would not change an answer.
 function lightness(hex) {
   if (typeof hex !== "string" || hex[0] !== "#" || hex.length !== 7) return 0.5;
+  const cache = lightness._c || (lightness._c = new Map());
+  let hit = cache.get(hex);
+  if (hit !== undefined) return hit;
   const n = parseInt(hex.slice(1), 16);
-  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255)
-          + 0.0722 * (n & 255)) / 255;
+  hit = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255)
+         + 0.0722 * (n & 255)) / 255;
+  if (cache.size > 256) cache.clear();
+  cache.set(hex, hit);
+  return hit;
 }
 
 function shade(hex, f) {
@@ -671,21 +685,31 @@ function ballMat(col) { return col; }
 // every figure wore a neon outline, which is precisely the opposite of what a
 // rim is for. Mix the material toward the colour of the sky instead.
 function skyRim(col) {
+  const cache = skyRim._c || (skyRim._c = new Map());
+  let hit = cache.get(col);
+  if (hit !== undefined) return hit;
   const [r, g, b] = rgbOf(litBase(col));
   const t = .56;
-  return `rgb(${clamp255(r + (208 - r) * t)},${clamp255(g + (226 - g) * t)},${clamp255(b + (248 - b) * t)})`;
+  hit = `rgb(${clamp255(r + (208 - r) * t)},${clamp255(g + (226 - g) * t)},${clamp255(b + (248 - b) * t)})`;
+  if (cache.size > 256) cache.clear();
+  cache.set(col, hit);
+  return hit;
 }
 
 // Positive amounts mix a district color toward white, negative toward black.
 // The dark end is the ink that the token's bars and glyphs share, so every
 // family's furniture is automatically a deep shade of its own color.
 function districtShade(color, amount) {
-  const hex = color.length === 4
-    ? "#" + [...color.slice(1)].map(ch => ch + ch).join("") : color;
-  const target = amount < 0 ? 0 : 255, weight = Math.abs(amount);
-  const mixed = [1, 3, 5].map(at => Math.round(
-    parseInt(hex.slice(at, at + 2), 16) * (1 - weight) + target * weight));
-  return `rgb(${mixed.join(",")})`;
+  const cache = districtShade._c || (districtShade._c = new Map());
+  const k = `${color}|${amount}`;
+  let hit = cache.get(k);
+  if (hit !== undefined) return hit;
+  const [r, g, b] = rgbOf(color);
+  const target = amount < 0 ? 0 : 255, weight = Math.abs(amount), keep = 1 - weight;
+  hit = `rgb(${Math.round(r * keep + target * weight)},${Math.round(g * keep + target * weight)},${Math.round(b * keep + target * weight)})`;
+  if (cache.size > 512) cache.clear();
+  cache.set(k, hit);
+  return hit;
 }
 
 // A colour at an alpha. `shade` returns an opaque `rgb()` and the tables above
@@ -693,12 +717,20 @@ function districtShade(color, amount) {
 // parser an `rgb(...)` string silently yields NaN and a fill of nothing, which
 // is a blank ring rather than an error.
 function skyAlpha(colour, a) {
+  const cache = skyAlpha._c || (skyAlpha._c = new Map());
+  const k = `${colour}|${a}`;
+  let hit = cache.get(k);
+  if (hit !== undefined) return hit;
   if (colour[0] === "#") {
     const n = parseInt(colour.slice(1), 16);
-    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+    hit = `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  } else {
+    const parts = colour.match(/-?\d+(\.\d+)?/g) || [0, 0, 0];
+    hit = `rgba(${parts[0]},${parts[1]},${parts[2]},${a})`;
   }
-  const parts = colour.match(/-?\d+(\.\d+)?/g) || [0, 0, 0];
-  return `rgba(${parts[0]},${parts[1]},${parts[2]},${a})`;
+  if (cache.size > 512) cache.clear();
+  cache.set(k, hit);
+  return hit;
 }
 
 // ── The standings row's colours ─────────────────────────────────────────────
@@ -920,6 +952,7 @@ function paintIceSheets(sheets) {
   cx.restore();
 }
 
+const FLAT_ICE_SHEET_CACHE = new WeakMap();
 function drawFlatIceSheets(tiles) {
   "use strict";
   const sheets = [];
@@ -929,23 +962,84 @@ function drawFlatIceSheets(tiles) {
     if (t.feature !== "ice") continue;
     const [x, y0] = hexXY(t.pos[0], t.pos[1]);
     const y = y0 - elev(t);
-    const corners = [], linked = [], around = [], share = [];
+    let mask = 0;
+    const linked = [], around = new Array(6);
     for (let side = 0; side < 6; side++) {
-      corners.push(corner(x, y, S, side));
       // Side `side` runs from corner `side` to the next; DIRS goes round the
       // other way (EDGE_CORNERS).
       const d = DIRS[(6 - side) % 6];
       const at = canonPos([t.pos[0] + d[0], t.pos[1] + d[1]]);
+      around[side] = at;
       const neighbor = TMAP.get(key(at));
-      around.push(at);
       linked.push(!neighbor || neighbor.feature === "ice");
+      if (linked[side]) mask |= 1 << side;
     }
+    const cached = FLAT_ICE_SHEET_CACHE.get(t);
+    if (cached && cached.mask === mask && cached.detail === detail &&
+        cached.x === x && cached.y === y) {
+      sheets.push({shape:cached.shape, unit, alpha:1});
+      continue;
+    }
+    const corners = new Array(6), share = new Array(6);
     for (let side = 0; side < 6; side++) {
+      corners[side] = corner(x, y, S, side);
       const a = around[(side + 5) % 6], b = around[side];
-      share.push(hash2(t.pos[0] + a[0] + b[0], t.pos[1] + a[1] + b[1]));
+      share[side] = hash2(t.pos[0] + a[0] + b[0], t.pos[1] + a[1] + b[1]);
     }
-    sheets.push({shape:iceSheetGeometry(corners, [x, y], linked, share,
-                                        t.pos[0], t.pos[1], detail), unit, alpha:1});
+    const shape = iceSheetGeometry(corners, [x, y], linked, share,
+                                   t.pos[0], t.pos[1], detail);
+    FLAT_ICE_SHEET_CACHE.set(t, {mask, detail, x, y, shape});
+    sheets.push({shape, unit, alpha:1});
   }
   paintIceSheets(sheets);
+}
+
+// Frame-stamped shared corner projection cache for `planetCellGeometry`.
+// Every corner on the globe is shared by three cells; caching projected (x, y, z)
+// per corner ID in flat typed arrays cuts `planetProject` calls ~3x and avoids
+// per-corner 3-element temporary array allocations.
+const PLANET_CORNER_CACHE = {
+  planet:null, lat:NaN, lon:NaN, roll:NaN, rad:NaN, chart:false,
+  scale:NaN, cx:NaN, cy:NaN, stamp:0, x:null, y:null, z:null, s:null,
+};
+const PLANET_CORNER_PT = [0, 0, 0];
+function planetCellCornerPoints(cell, camera, scale, centerX, centerY, radius) {
+  "use strict";
+  const c = PLANET_CORNER_CACHE, corners = PLANET.corners, chart = !!camera.chart;
+  if (c.planet !== PLANET || c.lat !== camera.latitude || c.lon !== camera.longitude ||
+      c.roll !== camera.roll || c.rad !== camera.radius || c.chart !== chart ||
+      c.scale !== scale || c.cx !== centerX || c.cy !== centerY) {
+    c.planet = PLANET; c.lat = camera.latitude; c.lon = camera.longitude;
+    c.roll = camera.roll; c.rad = camera.radius; c.chart = chart;
+    c.scale = scale; c.cx = centerX; c.cy = centerY;
+    c.stamp = (c.stamp + 1) | 0;
+    const count = (corners.length / 3) | 0;
+    if (!c.s || c.s.length < count) {
+      c.x = new Float64Array(count); c.y = new Float64Array(count);
+      c.z = new Float64Array(count); c.s = new Uint32Array(count);
+      c.stamp = 1;
+    } else if (c.stamp <= 0) {
+      c.s.fill(0); c.stamp = 1;
+    }
+  }
+  const stamp = c.stamp, cxA = c.x, cyA = c.y, czA = c.z, csA = c.s;
+  const ids = cell.ids, n = ids.length, points = new Array(n), pt = PLANET_CORNER_PT;
+  for (let i = 0; i < n; i++) {
+    const id = ids[i];
+    if (csA[id] === stamp) {
+      points[i] = {x:cxA[id], y:cyA[id], z:czA[id]};
+      continue;
+    }
+    pt[0] = corners[3 * id]; pt[1] = corners[3 * id + 1]; pt[2] = corners[3 * id + 2];
+    const point = planetProject(pt, camera, scale, centerX, centerY);
+    if (!chart && point.z < 0) {
+      const dx = point.x - centerX, dy = point.y - centerY;
+      const length = Math.hypot(dx, dy) || 1;
+      point.x = centerX + dx * radius / length;
+      point.y = centerY + dy * radius / length;
+    }
+    cxA[id] = point.x; cyA[id] = point.y; czA[id] = point.z; csA[id] = stamp;
+    points[i] = point;
+  }
+  return points;
 }

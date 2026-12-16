@@ -311,6 +311,7 @@ struct OwnerRatesStamp {
     stamp: u64,
     player_fast_key: u64,
     player_stamp: u64,
+    need_garrison: bool,
     cities_gen_key: u64,
     cities_stamp: u64,
     garrison_key: u64,
@@ -2159,19 +2160,36 @@ impl Game {
         cgk.u64(self.cities.generation());
         cgk.bool(need_follower_counts);
         let cities_gen_key = cgk.finish();
+        let prev = {
+            let cache = self.query_memo.public_city_rates.borrow();
+            cache
+                .entries
+                .get(other)
+                .and_then(Option::as_ref)
+                .map(|e| e.stamps)
+        };
+        let player_unchanged = prev.is_some_and(|p| p.player_fast_key == player_fast_key);
         // Garrison presence only affects city yields/amenities via
         // `garrison_amenity` (e.g. Retainers) or attached modifiers. When the
         // seat carries neither, unrelated unit moves anywhere on the board
         // cannot affect its city rates, so skip the per-city garrison scan.
-        let owner = &self.players[other];
-        let need_garrison = !owner.attached_modifiers.is_empty()
-            || (owner.anarchy_turns == 0 && !owner.policies.is_empty() && {
-                let garrison_pol = &TerrainFlagsTable::get(&self.rules).policy_has_garrison_amenity;
-                owner
-                    .policies
-                    .iter()
-                    .any(|p| garrison_pol.get(p.id() as usize).copied().unwrap_or(false))
-            });
+        // All inputs to `need_garrison` live on `self.players[other]` and
+        // `self.rules`, so reuse the cached boolean whenever `player_fast_key`
+        // matches instead of re-scanning `owner.policies`.
+        let need_garrison = if player_unchanged {
+            prev.unwrap().need_garrison
+        } else {
+            let owner = &self.players[other];
+            !owner.attached_modifiers.is_empty()
+                || (owner.anarchy_turns == 0 && !owner.policies.is_empty() && {
+                    let garrison_pol =
+                        &TerrainFlagsTable::get(&self.rules).policy_has_garrison_amenity;
+                    owner
+                        .policies
+                        .iter()
+                        .any(|p| garrison_pol.get(p.id() as usize).copied().unwrap_or(false))
+                })
+        };
         let garrison_key = if need_garrison {
             let mut gk = StampMix::new(0x676b_3031);
             gk.u64(self.cities.generation());
@@ -2181,18 +2199,10 @@ impl Game {
             0
         };
 
-        let prev = {
-            let cache = self.query_memo.public_city_rates.borrow();
-            cache
-                .entries
-                .get(other)
-                .and_then(Option::as_ref)
-                .map(|e| e.stamps)
-        };
-
-        let player_stamp = match prev {
-            Some(p) if p.player_fast_key == player_fast_key => p.player_stamp,
-            _ => self.public_city_rates_player_stamp(other),
+        let player_stamp = if player_unchanged {
+            prev.unwrap().player_stamp
+        } else {
+            self.public_city_rates_player_stamp(other)
         };
         let cities_stamp = match prev {
             Some(p) if p.cities_gen_key == cities_gen_key => p.cities_stamp,
@@ -2212,6 +2222,7 @@ impl Game {
             stamp,
             player_fast_key,
             player_stamp,
+            need_garrison,
             cities_gen_key,
             cities_stamp,
             garrison_key,
@@ -2740,7 +2751,7 @@ impl Game {
                         && cached
                             .unseen_border_cids
                             .iter()
-                            .all(|&(cid, owner)| self.cities.get(&cid).map(|c| c.owner) == owner);
+                            .all(|&(cid, owner)| self.cities.owner_of(cid) == owner);
                     if base_matches
                         && cached.src_write_chain == src_write_chain
                         && cached.mem_epoch == mem_epoch
@@ -2949,7 +2960,7 @@ impl Game {
             let mut any_unknown_flip = false;
             {
                 let prev_tiles = cached.view_tiles.values().as_slice();
-                let is_own_city = |cid: u32| view.cities.get(&cid).is_some_and(|c| c.owner == pid);
+                let is_own_city = |cid: u32| view.cities.owner_of(cid) == Some(pid);
                 for &idx in dirty_indices.iter() {
                     let src = &src_tiles[idx];
                     let pos = src.pos;
@@ -2979,7 +2990,7 @@ impl Game {
                     // `unseen_border_cids` / `unseen_major_borders` / `closed_borders`.
                     if new_tile
                         .owner_city
-                        .is_some_and(|cid| !view.cities.contains_key(&cid))
+                        .is_some_and(|cid| view.cities.owner_of(cid).is_none())
                     {
                         return false;
                     }
@@ -3241,8 +3252,8 @@ impl Game {
                     }
                 };
                 if let Some(cid) = tile.owner_city {
-                    if let Some(city) = view_cities.get(&cid) {
-                        if city.owner != pid {
+                    if let Some(city_owner) = view_cities.owner_of(cid) {
+                        if city_owner != pid {
                             if let Some(kind) = tile.district {
                                 if kind == spaceport {
                                     foreign_spaceports.push((cid, pos));
@@ -3256,7 +3267,7 @@ impl Game {
                         }
                     } else {
                         let owner = if is_seen {
-                            let o = self.cities.get(&cid).map(|c| c.owner);
+                            let o = self.cities.owner_of(cid);
                             if !unseen_border_cids.iter().any(|&(id, _)| id == cid) {
                                 unseen_border_cids.push((cid, o));
                             }
@@ -4114,6 +4125,17 @@ impl Game {
                     }
                 } else {
                     for &k in known_indices {
+                        // Skip interior explored tiles whose 6 neighbors are
+                        // all known using only the L1-resident `seen` byte
+                        // array, avoiding ~90% of 160-byte `Tile` loads and
+                        // terrain/feature table lookups.
+                        let nbrs = neighbors[k].as_slice();
+                        if !nbrs
+                            .iter()
+                            .any(|&nb| (seen[nb as usize] & SEEN_UNKNOWN) != 0)
+                        {
+                            continue;
+                        }
                         let tile = &tiles[k];
                         let tf = terrain_flags
                             .get(tile.terrain.id() as usize)
@@ -4137,7 +4159,7 @@ impl Game {
                             continue;
                         };
                         let want_mask = SEEN_UNKNOWN | bit;
-                        for &nb in neighbors[k].as_slice() {
+                        for &nb in nbrs {
                             let nb = nb as usize;
                             if (seen[nb] & want_mask) != SEEN_UNKNOWN {
                                 continue;

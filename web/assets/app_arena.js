@@ -59,11 +59,14 @@ let simStatsView = (() => {
     return SIM_STATS_VIEWS[saved] ? saved : "civs";
   } catch (_) { return "civs"; }
 })();
+let simulationStatsVersion = 0;
+let simStatsSectionCache = null;
 function saveSimulationStats() {
   try { localStorage.setItem(SIMULATION_STATS_KEY, JSON.stringify(simulationStats)); } catch (_) {}
 }
 function rememberSimStatsView(view) {
   simStatsView = SIM_STATS_VIEWS[view] ? view : "civs";
+  simulationStatsVersion++;
   try { localStorage.setItem(SIM_STATS_VIEW_KEY, simStatsView); } catch (_) {}
 }
 function simulationStatsMode(st = state) {
@@ -114,11 +117,13 @@ function recordSimulationResult(st, signature, winnerIds) {
     const strategy = simulationStrategyName(p);
     if (strategy) bumpSimulationRecord(bucket.agents, strategy, column);
   }
+  simulationStatsVersion++;
   saveSimulationStats();
   if (state) drawPlayerHud();
 }
 function clearSimulationStats(mode) {
   delete simulationStats[mode];
+  simulationStatsVersion++;
   saveSimulationStats();
   if (state) drawPlayerHud();
 }
@@ -167,7 +172,17 @@ function simulationStatsStart(since) {
 function simulationStatsSection() {
   const mode = simulationStatsMode();
   const bucket = simulationStats[mode];
-  const games = bucket?.games || 0;
+  const games = bucket?.games || 0, turns = bucket?.turns || 0, since = bucket?.since ?? null;
+  const strategies = Array.isArray(RULES?.strategies) ? RULES.strategies : null;
+  const foldBtn = hudFoldButton("simstats", "CIVVIS Arena Stats");
+  const cached = simStatsSectionCache;
+  if (cached && cached.ver === simulationStatsVersion && cached.mode === mode &&
+      cached.view === simStatsView && cached.bucket === bucket &&
+      cached.games === games && cached.turns === turns && cached.since === since &&
+      cached.strategies === strategies && cached.strategiesLen === (strategies ? strategies.length : 0) &&
+      cached.foldBtn === foldBtn) {
+    return cached.html;
+  }
   const modeLabel = mode === "tactics" ? "Tactics" : "Civvis";
   // The games alone, kept whole. The day the record began no longer stands
   // before them (operator, 2026-12-06: "drop Dec 6 starts from the arena
@@ -180,7 +195,7 @@ function simulationStatsSection() {
   const table = bucket?.[SIM_STATS_VIEWS[simStatsView].table || simStatsView] || {};
   // A Civ AI Agent's row carries the rating it plays at beside its record.
   const ratingByHandle = simStatsView !== "strategies" ? null
-    : new Map((Array.isArray(RULES?.strategies) ? RULES.strategies : [])
+    : new Map((strategies || [])
       .filter(entry => entry.elo !== null && entry.elo !== undefined)
       .map(entry => [entry.username, Math.round(Number(entry.elo))]));
   const strategyRating = name => ratingByHandle?.get(name) ?? null;
@@ -210,14 +225,14 @@ function simulationStatsSection() {
     `<button class="sim-stats-view${simStatsView === view ? " active" : ""}" type="button" ` +
     `data-sim-stats-view="${view}" aria-pressed="${simStatsView === view}" ` +
     `title="${SIM_STATS_VIEWS[view].title}">${SIM_STATS_VIEWS[view].label}</button>`;
-  return `<section class="hud-region sim-stats-region" data-key="sim-stats" aria-labelledby="sim-stats-title">` +
+  const html = `<section class="hud-region sim-stats-region" data-key="sim-stats" aria-labelledby="sim-stats-title">` +
     `<div class="hud-region-bar">` +
     `<div class="hud-section-heading widget-drag-handle" data-widget-drag tabindex="0" role="button" ` +
     `aria-label="Move CIVVIS Arena Stats; use arrow keys or drag" title="Drag to move · arrow keys also move" id="sim-stats-title">` +
     // The one place the title may break is after CIVVIS: a narrow panel sets
     // it on two lines, never three.
     `<span>CIVVIS Arena&nbsp;Stats</span></div>` +
-    hudFoldButton("simstats", "CIVVIS Arena Stats") +
+    foldBtn +
     `</div>` +
     `<div class="sim-stats-body">` +
     // Reset is written ahead of the summary because it floats: a float can sit
@@ -238,4 +253,9 @@ function simulationStatsSection() {
         (simStatsView === "strategies"
           ? `<div class="sim-stats-empty">No player strategy has finished a game here yet</div>` : ``)}</div>` : ``) +
     `</div></section>`;
+  simStatsSectionCache = {
+    ver: simulationStatsVersion, mode, view: simStatsView, bucket, games, turns, since,
+    strategies, strategiesLen: strategies ? strategies.length : 0, foldBtn, html,
+  };
+  return html;
 }
