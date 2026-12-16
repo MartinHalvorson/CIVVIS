@@ -891,8 +891,11 @@ impl BasicAi {
                 {
                     Self::movement_hazard_damage(&future, pid, survivor_pos)
                 } else {
-                    let envelopes =
-                        self.enemy_attack_envelopes_for_tile(&future, pid, survivor_pos);
+                    let envelopes = self.enemy_attack_envelopes_for_tile_speculative(
+                        &future,
+                        pid,
+                        survivor_pos,
+                    );
                     Self::evacuation_incoming_damage(&future, pid, uid, survivor_pos, &envelopes)
                 };
                 incoming + f64::from(reserve) < f64::from(survivor_hp)
