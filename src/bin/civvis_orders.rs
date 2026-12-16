@@ -3595,6 +3595,7 @@ fn append_resource_buy_order(
 // at a floor of one gold a point — the rival's own valuation sets the price.
 const FAVOR_RESERVE: f64 = 120.0;
 const FAVOR_SALE_MIN: f64 = 20.0;
+const FAVOR_MARKET_MIN: u32 = 10;
 const FAVOR_SALE_MAX: f64 = 150.0;
 const FAVOR_SALE_CADENCE: u32 = 6;
 const FAVOR_SALE_PHASE: u32 = 3;
@@ -3894,7 +3895,7 @@ fn prepare_favor_market(state: &mirror::StateSnapshot, orders: &mut [Order]) -> 
         .as_deref()
         .and_then(|verb| verb.strip_prefix("FAVOR="))
         .and_then(|amount| amount.parse::<u32>().ok())
-        .filter(|amount| *amount >= 10)
+        .filter(|amount| *amount >= FAVOR_MARKET_MIN)
     else {
         return false;
     };
@@ -4004,6 +4005,56 @@ fn defer_alliances_for_defensive_material(
     before - orders.len()
 }
 
+/// When the regular sale leaves too little to offer, the native Science
+/// opening can keep twelve Favor for votes instead of twenty. Mapuche on
+/// turn 63 had 47 Gold, negative income and eleven turns until Congress.
+/// Offering fourteen of its 26 Favor still meets the market lot minimum.
+fn append_small_science_favor_sale(
+    plan: Option<(&str, Option<&str>)>,
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    favor_value: f64,
+) -> bool {
+    const VOTE_RESERVE: f64 = 12.0;
+    let Some(favor) = state.favor else {
+        return false;
+    };
+    let lot = favor - VOTE_RESERVE;
+    lot >= f64::from(FAVOR_MARKET_MIN)
+        && favor < FAVOR_DRAIN_RESERVE + FAVOR_SALE_MIN
+        && plan.is_some_and(|(_, lane)| lane == Some("science"))
+        && diplomatic_victory_off(state)
+        && state.deals.is_none()
+        && state.frame == 0
+        && state.seat.speed == "GAMESPEED_ONLINE"
+        && state.turn <= 90
+        && state.turn % FAVOR_SALE_CADENCE == FAVOR_SALE_PHASE
+        && state.seat.victories.and_then(|v| v.religious) == Some(false)
+        && state.gold < 100
+        && state
+            .gold_per_turn
+            .is_some_and(|g| g.is_finite() && g <= 10.0)
+        && state
+            .congress_turns_left
+            .is_some_and(|t| t >= i64::from(FAVOR_SALE_CADENCE))
+        && !orders.iter().any(|o| {
+            matches!(
+                o.kind,
+                "sell"
+                    | "buy"
+                    | "deal"
+                    | "war"
+                    | "peace"
+                    | "alliance"
+                    | "friendship"
+                    | "aid_gift"
+                    | "delegation"
+                    | "denounce"
+            )
+        })
+        && append_favor_lot(state, orders, lot, favor_value).is_none()
+}
+
 /// Why no favor sale order was appended this turn, for the note; `None` when
 /// one was. `plan` is the plan report's `(strategy, victory_target)`.
 fn append_favor_sale_order(
@@ -4058,6 +4109,16 @@ fn append_favor_sale_order(
     }) {
         return Some("favor_hold:planner_sale");
     }
+    append_favor_lot(state, orders, surplus, favor_value)
+}
+
+fn append_favor_lot(
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    surplus: f64,
+    favor_value: f64,
+) -> Option<&'static str> {
+    let victory_off = diplomatic_victory_off(state);
     let buyer = state
         .rivals
         .iter()
@@ -6597,6 +6658,12 @@ fn decide(
             note_bits.push("aid_gift_hold:diplomacy_conflict".to_string());
         }
         Some(_) => {}
+    }
+
+    // Leave the regular timing of larger sales alone. Only offer the
+    // smaller lot if peace and the other requests left this turn free.
+    if append_small_science_favor_sale(plan_facts, state, &mut orders, favor_value) {
+        note_bits.push("favor_sale=1".to_string());
     }
 
     // `city-state-before-the-first-capital`: the opening's own city-state war

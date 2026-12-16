@@ -7549,6 +7549,106 @@ fn idle_favor_sells_on_every_plan_that_reports_one() {
 /// buys Favor back. The same board with the checkbox on, or unreported (an
 /// older mod, a refused read), holds exactly as before.
 #[test]
+fn science_can_sell_a_small_lot_before_congress_when_gold_is_tight() {
+    let science = Some(("science", Some("science")));
+    let board = StateSnapshot {
+        seat: civvis::mirror::Seat {
+            speed: "GAMESPEED_ONLINE".into(),
+            victories: Some(civvis::mirror::SeatVictories {
+                diplomatic: Some(false),
+                religious: Some(false),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        turn: 63,
+        gold: 47,
+        gold_per_turn: Some(-1.0),
+        favor: Some(26.0),
+        congress_turns_left: Some(11),
+        rivals: vec![StateRival {
+            player: 2,
+            gold: 230.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    for (bank, amount) in [(22, 10), (26, 14)] {
+        let mut s = board.clone();
+        s.favor = Some(f64::from(bank));
+        let mut orders = Vec::new();
+        assert_eq!(
+            append_favor_sale_order(science, &s, &mut orders, 2.0),
+            Some("favor_hold:reserve")
+        );
+        assert!(append_small_science_favor_sale(
+            science,
+            &s,
+            &mut orders,
+            2.0
+        ));
+        assert_eq!(orders.len(), 1);
+        assert_eq!(orders[0].verb, Some(format!("FAVOR={amount}")));
+        assert_eq!(orders[0].pos, Some((amount * 2, 0)));
+    }
+    let holds = |s: &StateSnapshot| {
+        let mut orders = Vec::new();
+        assert!(!append_small_science_favor_sale(
+            science,
+            s,
+            &mut orders,
+            2.0
+        ));
+        assert!(orders.is_empty());
+    };
+    for change in [
+        (|s: &mut StateSnapshot| s.seat.victories.as_mut().unwrap().religious = None)
+            as fn(&mut StateSnapshot),
+        |s| s.seat.victories.as_mut().unwrap().diplomatic = Some(true),
+        |s| s.seat.victories.as_mut().unwrap().religious = Some(true),
+        |s| s.seat.speed.clear(),
+        |s| s.turn = 93,
+        |s| s.frame = 1,
+        |s| s.turn = 64,
+        |s| s.congress_turns_left = Some(5),
+        |s| s.congress_turns_left = None,
+        |s| s.gold = 100,
+        |s| s.gold_per_turn = Some(11.0),
+        |s| s.gold_per_turn = None,
+        |s| s.favor = Some(21.0),
+        |s| s.favor = Some(40.0),
+        |s| s.rivals[0].at_war = true,
+    ] {
+        let mut s = board.clone();
+        change(&mut s);
+        holds(&s);
+    }
+    let mut orders = Vec::new();
+    assert!(!append_small_science_favor_sale(
+        Some(("culture", Some("culture"))),
+        &board,
+        &mut orders,
+        2.0
+    ));
+    assert!(orders.is_empty());
+    for kind in ["friendship", "peace", "sell", "buy"] {
+        let mut occupied = vec![Order {
+            kind,
+            subject: Some(2),
+            verb: None,
+            pos: None,
+        }];
+        assert!(!append_small_science_favor_sale(
+            science,
+            &board,
+            &mut occupied,
+            2.0
+        ));
+        assert_eq!(occupied.len(), 1);
+    }
+}
+
+#[test]
 fn favor_sells_when_the_diplomatic_victory_is_switched_off() {
     let rival = |player: usize, gold: f64, dvp: i64| StateRival {
         player,
