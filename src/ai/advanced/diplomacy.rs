@@ -481,16 +481,18 @@ impl AdvancedAi {
         // `science-seat-allies-2`: before Diplomatic Service a Science seat
         // does not wait either; it asks for a Military Alliance. See
         // `advanced/culture_seat_allies.rs`.
-        let early_military = research_lane == research_alliance::ResearchAllianceLane::Wait
-            && self.science_seat_allies_early(g, pid);
-        if research_lane == research_alliance::ResearchAllianceLane::Wait
-            && !self.culture_seat_allies_on()
-            && !early_military
-        {
+        let scheduled = nobel_peace_alliance_pays || g.turn % 12 == pid as u32 % 12;
+        let waiting = research_lane == research_alliance::ResearchAllianceLane::Wait;
+        // Keep the early Military bid on its usual turns. Between bids a
+        // declared friend can take a Research Alliance at Civil Service
+        // and boost Diplomatic Service too. The simulated lane still waits.
+        let early_military = waiting && scheduled && self.science_seat_allies_early(g, pid);
+        let research_first = research_lane == research_alliance::ResearchAllianceLane::Research
+            || (waiting && !early_military && self.native_science_alliance(g));
+        if waiting && !self.culture_seat_allies_on() && !early_military && !research_first {
             return;
         }
-        let research_first = research_lane == research_alliance::ResearchAllianceLane::Research;
-        if (!nobel_peace_alliance_pays && !research_first && g.turn % 12 != pid as u32 % 12)
+        if (!scheduled && !research_first)
             || !g.players[pid]
                 .civics
                 .contains(&crate::name!("civil_service"))
@@ -510,7 +512,8 @@ impl AdvancedAi {
                 GrandStrategy::Expansion | GrandStrategy::Diplomacy => "economic",
             }
         };
-        if kind == "research" && g.tree_effect(pid, "research_agreements") <= 0.0 {
+        if kind == "research" && !research_first && g.tree_effect(pid, "research_agreements") <= 0.0
+        {
             return;
         }
         // Empty when `science-threat-denial` is off, so the partner filter
@@ -544,7 +547,12 @@ impl AdvancedAi {
                     && other.civics.contains(&crate::name!("civil_service"))
                     && g.alliance_with(pid, other.id).is_none()
                     && !pending_with(other.id)
-                    && (kind != "research" || g.tree_effect(other.id, "research_agreements") > 0.0)
+                    && (kind != "research"
+                        || if research_first && self.native_science_alliance(g) {
+                            g.research_alliance_techs_ready(pid, other.id)
+                        } else {
+                            g.tree_effect(other.id, "research_agreements") > 0.0
+                        })
                     && !other
                         .alliances
                         .values()

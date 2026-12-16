@@ -622,6 +622,16 @@ impl Game {
         Ok(())
     }
 
+    /// Both seats have already passed the Civil Service check for all
+    /// alliances. In Gathering Storm (Expansion1_Alliances.xml), a Research
+    /// Alliance with a declared friend needs no further technology. Keep the
+    /// simulated agreement requirement for local and bundled friendship deals.
+    pub(crate) fn research_alliance_techs_ready(&self, pid: usize, other: usize) -> bool {
+        (!self.host_observed.is_empty() && self.are_friends(pid, other))
+            || (self.tree_effect(pid, "research_agreements") > 0.0
+                && self.tree_effect(other, "research_agreements") > 0.0)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn do_propose_deal(
         &mut self,
@@ -677,9 +687,7 @@ impl Game {
                 || !self.players[other]
                     .civics
                     .contains(&crate::name!("civil_service"))
-                || (kind == "research"
-                    && (self.tree_effect(pid, "research_agreements") <= 0.0
-                        || self.tree_effect(other, "research_agreements") <= 0.0))
+                || (kind == "research" && !self.research_alliance_techs_ready(pid, other))
                 || self.players[pid]
                     .alliances
                     .values()

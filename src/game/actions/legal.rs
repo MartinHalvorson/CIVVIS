@@ -3408,9 +3408,7 @@ impl Game {
                         && !self.are_allied(pid, o.id)
                     {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
-                            if kind == "research"
-                                && (self.tree_effect(pid, "research_agreements") <= 0.0
-                                    || self.tree_effect(o.id, "research_agreements") <= 0.0)
+                            if kind == "research" && !self.research_alliance_techs_ready(pid, o.id)
                             {
                                 continue;
                             }

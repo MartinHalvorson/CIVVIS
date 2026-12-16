@@ -563,3 +563,66 @@ fn a_domination_seat_does_not_ally_with_the_faith_it_must_counter() {
     assert_eq!(ask(false), vec![1], "the control asks the only partner");
     assert!(ask(true).is_empty());
 }
+
+#[test]
+fn native_science_asks_a_declared_friend_at_civil_service() {
+    let mut g = board();
+    g.turn = 61;
+    for player in g.players.iter_mut() {
+        player.techs.remove(&crate::name!("scientific_theory"));
+    }
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    Arc::make_mut(&mut g.observed_yield_adjustments)
+        .entry(1)
+        .or_default()
+        .science = 150.0;
+    let plan = plan(GrandStrategy::Science, g.turn);
+    let mut ai = ally_ai();
+    ai.enable_science_seat_allies();
+    ai.enable_science_seat_allies_2();
+
+    let can_ask = |g: &Game| {
+        g.legal_actions(0).iter().any(|action| matches!(
+        action, Action::ProposeDeal { player: 2, alliance: Some(kind), .. } if kind == "research"
+    ))
+    };
+    let waits = |ai: &mut AdvancedAi, mut b: Game| {
+        ai.propose_strategic_alliance(&mut b, 0, &plan, None);
+        assert!(proposals_from(&b, 0).is_empty());
+    };
+    // The only declared friend is the science leader.
+    g.players[0].friends_until.insert(1, 85);
+    assert!(!can_ask(&g));
+    waits(&mut ai, g.clone());
+
+    g.players[0].friends_until.insert(2, 85);
+    assert!(can_ask(&g));
+    waits(&mut ally_ai(), g.clone());
+    let mut simulated = g.clone();
+    simulated.host_observed = Arc::default();
+    assert!(!can_ask(&simulated));
+    waits(&mut ai, simulated);
+    for pid in [0, 2] {
+        let mut too_early = g.clone();
+        too_early.players[pid]
+            .civics
+            .remove(&crate::name!("civil_service"));
+        assert!(!can_ask(&too_early));
+        waits(&mut ai, too_early);
+    }
+
+    let mut scheduled = g.clone();
+    scheduled.turn = 60;
+    let mut military = ally_ai();
+    military.enable_science_seat_allies_2();
+    military.propose_strategic_alliance(&mut scheduled, 0, &plan, None);
+    assert_eq!(
+        proposals_from(&scheduled, 0),
+        vec![(2, Some("military".into()))]
+    );
+    ai.propose_strategic_alliance(&mut g, 0, &plan, None);
+    assert_eq!(proposals_from(&g, 0), vec![(2, Some("research".into()))]);
+    assert_eq!(ai.research_alliance_asked.get(&2), Some(&61));
+    g.pending_deals.clear();
+    waits(&mut ai, g);
+}
