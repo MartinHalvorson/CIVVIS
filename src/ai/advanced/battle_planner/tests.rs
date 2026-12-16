@@ -2178,3 +2178,35 @@ fn strike_candidates_breaks_equal_danger_ties_by_terrain_cover() {
         "equal-danger firing stand should prefer fortified cover"
     );
 }
+
+#[test]
+fn battle_planner_prioritizes_killing_escort_stacked_with_enemy_settler() {
+    let mut g = open_field();
+    let origin = at(10, 6);
+    let _archer = g.spawn_unit("archer", 0, origin);
+    let mut ring2: Vec<Pos> = g
+        .wring(origin, 2)
+        .into_iter()
+        .filter(|pos| g.line_of_sight_from(origin, *pos))
+        .collect();
+    ring2.sort();
+    assert!(ring2.len() >= 2);
+    // Put the plain warrior at the earlier tie-breaking coordinate and the
+    // settler escort at the later one so only the escort bonus can pick it.
+    let plain_warrior = g.spawn_unit("warrior", 1, ring2[0]);
+    let escort_warrior = g.spawn_unit("warrior", 1, ring2[1]);
+    g.spawn_unit("settler", 1, ring2[1]);
+    wound(&mut g, plain_warrior, 15);
+    wound(&mut g, escort_warrior, 15);
+    let ai = version_three();
+    let seq = ai.kill_sequence(&g, 0);
+    assert_eq!(
+        seq.len(),
+        1,
+        "archer should kill one wounded target: {seq:?}"
+    );
+    assert_eq!(
+        seq[0].target, g.units[&escort_warrior].pos,
+        "killing the escort stacked on an enemy Settler should outrank an identical bare Warrior"
+    );
+}
