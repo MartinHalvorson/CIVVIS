@@ -264,7 +264,15 @@ class SetupPage(unittest.TestCase):
         title = README.index("\n## ", start) + 1
         self.assertTrue(README.startswith("## Battle CIVVIS AI in Civ 6\n", title))
         section = README[start:README.index("\n## ", title)]
-        self.assertIn(f"]({URL})", section[title - start:])
+        # A link to the page, or to one of its two tabs: the page opens on
+        # the system a link names (`#windows`, `#mac`; the script at the
+        # foot of beta/battle.html).
+        tabs = "|".join(os for os, _ in SYSTEMS)
+        self.assertRegex(section[title - start:], rf"\]\({re.escape(URL)}(?:#(?:{tabs}))?\)")
+        for named in re.findall(rf"\]\({re.escape(URL)}#([^)]*)\)", section):
+            self.assertIn(named, [os for os, _ in SYSTEMS], "a link names a tab the page has not got")
+            self.assertIn(f'data-os="{named}"', PAGE)
+        self.assertIn("location.hash.slice(1).toLowerCase()", PAGE)
         # Platform commands stay on the linked setup page.
         self.assertNotIn("curl -L", section)
         self.assertNotIn("### Mac", section)

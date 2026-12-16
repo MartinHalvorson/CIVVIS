@@ -32,6 +32,7 @@
 //! memory touched beyond the entry itself. Padding with zero bytes is exact
 //! because a ruleset name never contains one.
 
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt;
@@ -81,6 +82,30 @@ impl Hasher for NameHasher {
 
 type Registry = HashMap<&'static str, Name, BuildHasherDefault<NameHasher>>;
 
+const TLS_CACHE_SIZE: usize = 2048;
+const TLS_CACHE_MASK: usize = TLS_CACHE_SIZE - 1;
+
+#[derive(Clone, Copy)]
+struct NameCacheSlot {
+    hash: u64,
+    text: &'static str,
+    name: Option<Name>,
+}
+
+const EMPTY_CACHE_SLOT: NameCacheSlot = NameCacheSlot {
+    hash: 0,
+    text: "",
+    name: None,
+};
+
+thread_local! {
+    /// Lock-free direct-mapped thread-local mirror of the append-only global
+    /// interning table. Eliminates global `RwLock::read()` atomic contention
+    /// across worker threads and SwissTable probes on repeated `Name::new` calls.
+    static TLS_NAME_CACHE: RefCell<Box<[NameCacheSlot]>> =
+        RefCell::new(vec![EMPTY_CACHE_SLOT; TLS_CACHE_SIZE].into_boxed_slice());
+}
+
 /// Read-write rather than exclusive: interning a name that already exists —
 /// which is what every lookup from borrowed text does — needs only a shared
 /// borrow, so seats running in parallel do not serialise on each other.
@@ -121,6 +146,34 @@ impl Name {
     /// a `Name` it was given, or use [`name!`](macro@crate::name) for a literal,
     /// which interns once and then costs an atomic load.
     pub fn new(text: &str) -> Name {
+        let hash = crate::specmap::hash_bytes(0, text.as_bytes());
+        let idx = (hash as usize) & TLS_CACHE_MASK;
+        if let Ok(Some(hit)) = TLS_NAME_CACHE.try_with(|cell| {
+            let cache = cell.borrow();
+            let slot = cache[idx];
+            if slot.hash == hash && slot.text == text {
+                slot.name
+            } else {
+                None
+            }
+        }) {
+            return hit;
+        }
+        let name = Self::new_slow(text);
+        let _ = TLS_NAME_CACHE.try_with(|cell| {
+            if let Ok(mut cache) = cell.try_borrow_mut() {
+                cache[idx] = NameCacheSlot {
+                    hash,
+                    text: name.as_str(),
+                    name: Some(name),
+                };
+            }
+        });
+        name
+    }
+
+    #[cold]
+    fn new_slow(text: &str) -> Name {
         if let Some(&name) = registry()
             .read()
             .expect("the name registry was poisoned")

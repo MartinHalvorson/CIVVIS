@@ -129,6 +129,8 @@ fn a_contested_prophet_requires_a_usable_exit() {
     g.victory_conditions.science = false;
     g.victory_conditions.culture = false;
     g.victory_conditions.domination = false;
+    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+    g.victory_conditions.score = false;
     assert_eq!(choice(&g), None);
     g.players[0].prophet_pending = true;
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
@@ -261,6 +263,8 @@ fn a_duel_needs_a_legal_race_and_a_way_out_before_committing() {
     g.victory_conditions.religious = false;
     assert_eq!(choice(&g), None);
     g.victory_conditions = VictoryConditions::parse("religious,score").unwrap();
+    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+    g.victory_conditions.score = false;
     assert_eq!(choice(&g), None);
     g.victory_conditions.science = true;
     let mut stranded = adaptive();

@@ -180,9 +180,66 @@ impl ProjectionUnitFlags {
     }
 }
 
+struct BoardMinRoadCostEntry {
+    grid: crate::world::TileGridWeak,
+    min_road_cost: f64,
+}
+
 thread_local! {
     static PROJECTION_UNIT_FLAGS: RefCell<[Option<ProjectionUnitFlags>; 2]> =
         const { RefCell::new([None, None]) };
+    static PROJ_BOARD_MIN_ROAD_COST: RefCell<[Option<BoardMinRoadCostEntry>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
+    static PROJ_HOSTILE_UNITS_SCRATCH: RefCell<Vec<(u32, u8)>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+#[inline]
+fn board_min_road_step_cost(g: &Game, table: &ProjectionUnitFlags) -> f64 {
+    let raw = PROJ_BOARD_MIN_ROAD_COST.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if let Some(idx) = slots
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(|e| e.grid.matches(&g.map.tiles)))
+        {
+            if idx != 0 {
+                slots[..=idx].rotate_right(1);
+            }
+            return slots[0].as_ref().unwrap().min_road_cost;
+        }
+        let ggb = crate::name!("golden_gate_bridge");
+        let mut max_road = 0u8;
+        let mut has_ggb = false;
+        for tile in g.map.tiles.values().as_slice() {
+            if tile.road > max_road {
+                max_road = tile.road;
+                if max_road >= 5 {
+                    break;
+                }
+            }
+            if tile.wonder == Some(ggb) {
+                has_ggb = true;
+                break;
+            }
+        }
+        let cost = if has_ggb || max_road >= 5 {
+            0.25
+        } else if max_road == 4 {
+            0.5
+        } else if max_road == 3 {
+            0.75
+        } else {
+            1.0
+        };
+        slots.rotate_right(1);
+        slots[0] = Some(BoardMinRoadCostEntry {
+            grid: g.map.tiles.weak_token(),
+            min_road_cost: cost,
+        });
+        cost
+    });
+    raw.min(table.min_non_road_step_cost)
+        .max(table.min_road_step_cost)
 }
 
 #[inline]
@@ -325,17 +382,7 @@ impl MovementReachCache {
                 return table.clone();
             }
         }
-        let war_mask = if g.players.len() <= 64 {
-            let mut mask = 0u64;
-            for other in 0..g.players.len() {
-                if other != pid && g.is_at_war(pid, other) {
-                    mask |= 1u64 << other;
-                }
-            }
-            Some(mask)
-        } else {
-            None
-        };
+        let war_mask = g.war_mask_cached(pid);
         if war_mask == Some(0) {
             let table = Projections(Rc::new(Vec::new()));
             self.table = Some((source, table.clone()));
@@ -356,22 +403,7 @@ impl MovementReachCache {
         let mut raw = source.iter().peekable();
         with_projection_unit_flags(&g.rules, |uflags| {
             let flags = uflags.flags.as_slice();
-            for unit in g.units.values() {
-                let at_war = match war_mask {
-                    Some(mask) => (mask & (1u64 << unit.owner)) != 0,
-                    None => unit.owner != pid && war.as_mut().unwrap().at_war_with(unit.owner),
-                };
-                if !at_war {
-                    continue;
-                }
-                let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
-                if (f & PROJ_U_COMBAT) == 0 {
-                    continue;
-                }
-                if uflags.is_stealthy(f, unit) && !g.unit_detected_by(unit, pid) {
-                    continue;
-                }
-                let id = unit.id;
+            let mut push_hostile = |id: u32| {
                 while raw.peek().is_some_and(|(other, _)| *other < id) {
                     raw.next();
                 }
@@ -385,7 +417,7 @@ impl MovementReachCache {
                                 hit.complete(g, pid);
                             }
                             rows.push(Rc::clone(hit));
-                            continue;
+                            return;
                         }
                     }
                 }
@@ -410,6 +442,78 @@ impl MovementReachCache {
                     self.enemies.insert((pid, id), Rc::clone(&row));
                 }
                 rows.push(row);
+            };
+            if let Some(mask) = war_mask {
+                let by_owner = g.units.by_owner_arc();
+                if mask.is_power_of_two() {
+                    let owner = mask.trailing_zeros() as usize;
+                    if let Some(uids) = by_owner.get(owner) {
+                        for &uid in uids {
+                            let Some(unit) = g.units.get(&uid) else {
+                                continue;
+                            };
+                            let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                            if (f & PROJ_U_COMBAT) == 0 {
+                                continue;
+                            }
+                            if uflags.is_stealthy(f, unit) && !g.unit_detected_by(unit, pid) {
+                                continue;
+                            }
+                            push_hostile(uid);
+                        }
+                    }
+                } else {
+                    let mut hostile = PROJ_HOSTILE_UNITS_SCRATCH
+                        .with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+                    hostile.clear();
+                    let mut m = mask;
+                    while m != 0 {
+                        let owner = m.trailing_zeros() as usize;
+                        m &= m - 1;
+                        if let Some(uids) = by_owner.get(owner) {
+                            for &uid in uids {
+                                let Some(unit) = g.units.get(&uid) else {
+                                    continue;
+                                };
+                                let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                                if (f & PROJ_U_COMBAT) != 0 {
+                                    hostile.push((uid, f));
+                                }
+                            }
+                        }
+                    }
+                    hostile.sort_unstable();
+                    for &(uid, f) in &hostile {
+                        let Some(unit) = g.units.get(&uid) else {
+                            continue;
+                        };
+                        if uflags.is_stealthy(f, unit) && !g.unit_detected_by(unit, pid) {
+                            continue;
+                        }
+                        push_hostile(uid);
+                    }
+                    hostile.clear();
+                    PROJ_HOSTILE_UNITS_SCRATCH.with(|cell| {
+                        let mut slot = cell.borrow_mut();
+                        if hostile.capacity() > slot.capacity() {
+                            *slot = hostile;
+                        }
+                    });
+                }
+            } else {
+                for unit in g.units.values() {
+                    if unit.owner == pid || !war.as_mut().unwrap().at_war_with(unit.owner) {
+                        continue;
+                    }
+                    let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                    if (f & PROJ_U_COMBAT) == 0 {
+                        continue;
+                    }
+                    if uflags.is_stealthy(f, unit) && !g.unit_detected_by(unit, pid) {
+                        continue;
+                    }
+                    push_hostile(unit.id);
+                }
             }
         });
         let table = Projections(Rc::new(rows));
@@ -429,17 +533,7 @@ impl MovementReachCache {
             return None;
         }
         let width = g.map.width;
-        let war_mask = if g.players.len() <= 64 {
-            let mut mask = 0u64;
-            for other in 0..g.players.len() {
-                if other != pid && g.is_at_war(pid, other) {
-                    mask |= 1u64 << other;
-                }
-            }
-            Some(mask)
-        } else {
-            None
-        };
+        let war_mask = g.war_mask_cached(pid);
         if war_mask == Some(0) {
             return Some(false);
         }
@@ -453,20 +547,9 @@ impl MovementReachCache {
             }
             let flags = table.flags.as_slice();
             let min_non_road = table.min_non_road_step_cost;
-            let min_road = table.min_road_step_cost;
-            for unit in g.units.values() {
-                let at_war = match war_mask {
-                    Some(mask) => (mask & (1u64 << unit.owner)) != 0,
-                    None => unit.owner != pid && war.as_mut().unwrap().at_war_with(unit.owner),
-                };
-                if !at_war {
-                    continue;
-                }
-                let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
-                if (f & PROJ_U_COMBAT) == 0 {
-                    continue;
-                }
-                let reaches_disk = if (f & PROJ_U_AIR) != 0 {
+            let min_road = board_min_road_step_cost(g, table);
+            let unit_reaches_disk = |unit: &crate::game::Unit, f: u8| -> bool {
+                if (f & PROJ_U_AIR) != 0 {
                     let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
                     let range = g.unit_attack_range(unit.id);
                     let bound = range.saturating_add(disk_radius);
@@ -504,16 +587,21 @@ impl MovementReachCache {
                                 } else {
                                     min_road
                                 };
-                                let start_road = g.map.get(unit.pos).map_or(1, |t| t.road);
-                                if start_road == 0 {
-                                    if max_moves <= min_non_road {
-                                        0
-                                    } else {
-                                        1 + (((max_moves - min_non_road) / min_step) + 1e-9).floor()
-                                            as i32
-                                    }
-                                } else {
+                                if min_step >= min_non_road {
                                     ((max_moves / min_step) + 1e-9).floor() as i32
+                                } else {
+                                    let start_road = g.map.get(unit.pos).map_or(1, |t| t.road);
+                                    if start_road == 0 {
+                                        if max_moves <= min_non_road {
+                                            0
+                                        } else {
+                                            1 + (((max_moves - min_non_road) / min_step) + 1e-9)
+                                                .floor()
+                                                as i32
+                                        }
+                                    } else {
+                                        ((max_moves / min_step) + 1e-9).floor() as i32
+                                    }
                                 }
                             };
                             let bound = max_steps
@@ -523,12 +611,38 @@ impl MovementReachCache {
                                 && crate::hex::wdistance(unit.pos, center, width) <= bound
                         }
                     }
-                };
-                if reaches_disk {
-                    return Some(true);
                 }
+            };
+            if let Some(mut mask) = war_mask {
+                let by_owner = g.units.by_owner_arc();
+                while mask != 0 {
+                    let owner = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    if let Some(uids) = by_owner.get(owner) {
+                        for &uid in uids {
+                            let Some(unit) = g.units.get(&uid) else {
+                                continue;
+                            };
+                            let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                            if (f & PROJ_U_COMBAT) != 0 && unit_reaches_disk(unit, f) {
+                                return Some(true);
+                            }
+                        }
+                    }
+                }
+                Some(false)
+            } else {
+                for unit in g.units.values() {
+                    if unit.owner == pid || !war.as_mut().unwrap().at_war_with(unit.owner) {
+                        continue;
+                    }
+                    let f = flags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                    if (f & PROJ_U_COMBAT) != 0 && unit_reaches_disk(unit, f) {
+                        return Some(true);
+                    }
+                }
+                Some(false)
             }
-            Some(false)
         })
     }
 }

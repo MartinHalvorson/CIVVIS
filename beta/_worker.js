@@ -814,9 +814,8 @@ async function asset(request, env, gated) {
     // `WebAssembly.instantiateStreaming` refuses anything else.
     headers.set("Content-Type", "application/wasm");
   }
-  const versionedBuildFile = url.searchParams.has("v") && (
-    path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/")
-  );
+  const buildFile = path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/");
+  const versionedBuildFile = url.searchParams.has("v") && buildFile;
   const held = versionedBuildFile && (response.ok || response.status === 304) ? await versionHeld(env, url) : null;
   if (held === "asked") {
     // publish.sh derives `v` from these exact bytes. They may therefore live
@@ -837,6 +836,18 @@ async function asset(request, env, gated) {
     // says the copy the browser holds is this deployment's file, which is
     // not what the address names, and a `max-age=0` on it would leave that
     // copy in place, and four hours fresh once Cloudflare has rewritten it.
+    headers.set("Cache-Control", "no-store");
+  } else if (buildFile && (response.status === 404 || response.status === 410)) {
+    // No such file: true of this deployment, and not of the address. For
+    // some seconds after a deploy the deployment before answers some of a
+    // new page's requests, and a file that is new with the build is not
+    // there. Said with `max-age=0` that answer reached a browser as four
+    // hours: Cloudflare lifts a lower `max-age` to the zone's own on a
+    // script, a picture or a `.gz` (2026-12-15: `max-age=14400` on a 404 at
+    // a `.js` address), and a browser that keeps "no such file" for four
+    // hours goes that long without a script the site has. `no-store` is
+    // passed on as it is (the same day, of the branch above), and keeps the
+    // answer out of the edge's cache too.
     headers.set("Cache-Control", "no-store");
   } else {
     // HTML and legacy/unversioned URLs are moving pointers. Revalidate them on

@@ -10,7 +10,6 @@
 //! A civic that unlocks a replacement also retires any predecessors in
 //! the current deck. The player chooses how to refill the vacant slots.
 
-use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use super::*;
@@ -27,8 +26,7 @@ struct PolicyCatalogRow {
     replaces_len: u16,
 }
 
-struct PolicyCatalog {
-    rules: Arc<Rules>,
+pub(crate) struct PolicyCatalog {
     cards: Vec<PolicyCatalogRow>,
     replaces_pool: Vec<u16>,
     /// For each retired card `Name`, the `Option<Name>` civic gate of every
@@ -37,7 +35,7 @@ struct PolicyCatalog {
 }
 
 impl PolicyCatalog {
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let mut idx_by_name: crate::fast_map::FastMap<Name, u16> =
             crate::fast_map::FastMap::default();
         idx_by_name.reserve(rules.policies.len());
@@ -68,7 +66,6 @@ impl PolicyCatalog {
             });
         }
         Self {
-            rules: Arc::clone(rules),
             cards,
             replaces_pool,
             replaced_by,
@@ -76,35 +73,12 @@ impl PolicyCatalog {
     }
 }
 
-const POLICY_CATALOG_SLOTS: usize = 4;
-
-thread_local! {
-    static POLICY_CATALOG: RefCell<[Option<PolicyCatalog>; POLICY_CATALOG_SLOTS]> =
-        const { RefCell::new([None, None, None, None]) };
-}
-
 #[inline]
-fn with_policy_catalog<R>(rules: &Arc<Rules>, f: impl FnOnce(&PolicyCatalog) -> R) -> R {
-    POLICY_CATALOG.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(cat) = slots[0].as_ref() {
-            if Arc::ptr_eq(&cat.rules, rules) {
-                return f(cat);
-            }
-        }
-        for i in 1..POLICY_CATALOG_SLOTS {
-            if slots[i]
-                .as_ref()
-                .is_some_and(|cat| Arc::ptr_eq(&cat.rules, rules))
-            {
-                slots[..=i].rotate_right(1);
-                return f(slots[0].as_ref().expect("policy catalog initialized"));
-            }
-        }
-        slots.rotate_right(1);
-        slots[0] = Some(PolicyCatalog::build(rules));
-        f(slots[0].as_ref().expect("policy catalog initialized"))
-    })
+fn with_policy_catalog<R>(rules: &Rules, f: impl FnOnce(&PolicyCatalog) -> R) -> R {
+    let cat = rules
+        .policy_catalog
+        .get_or_init(|| PolicyCatalog::build(rules));
+    f(cat)
 }
 
 struct PolicyCardNames {

@@ -20,7 +20,37 @@ use crate::game::adjacency::{
     AdjacencyNames, CompactAdjacencyRule, NeighborAdjacencySummary, NeighborDistricts,
 };
 use crate::rules::AdjacencyCount;
-use std::sync::{Arc, OnceLock};
+use std::cell::RefCell;
+use std::sync::{Arc, OnceLock, Weak};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DistrictYieldBoardKey {
+    rules_ptr: usize,
+    cities_gen: u64,
+    cities_loc_stamp: u64,
+    cities_len: usize,
+    players_epoch: u64,
+    turn: u32,
+    war_sig: u64,
+}
+
+struct DistrictYieldBoardSlot {
+    key: DistrictYieldBoardKey,
+    rules_weak: Weak<crate::rules::Rules>,
+    tiles_state_id: u64,
+    entries: crate::fast_map::FastMap<(Name, usize, u64), Yields>,
+}
+
+thread_local! {
+    static DISTRICT_YIELDS_BOARD_CACHE: RefCell<[Option<DistrictYieldBoardSlot>; 4]> =
+        const { RefCell::new([None, None, None, None]) };
+}
+
+#[inline]
+fn district_yields_audit_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_DISTRICT_YIELDS_AUDIT").is_some())
+}
 
 #[derive(Clone, Copy, Default)]
 struct CachedDistrictInfo {
@@ -873,11 +903,190 @@ impl Game {
         self.district_yields_uncached_at(dname, dpos, None)
     }
 
+    fn district_yield_board_key(&self) -> DistrictYieldBoardKey {
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut war_sig = (self.wars.len() as u64)
+            .wrapping_mul(MUL)
+            .wrapping_add(self.at_war.len() as u64);
+        for &(a, b) in &self.at_war {
+            war_sig = (war_sig ^ (((a as u64) << 32) | (b as u64))).wrapping_mul(MUL);
+            war_sig ^= war_sig >> 29;
+        }
+        DistrictYieldBoardKey {
+            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            cities_gen: self.cities.generation(),
+            cities_loc_stamp: self.cities.location_stamp(),
+            cities_len: self.cities.len(),
+            players_epoch: self.players.epoch_beyond_sight(),
+            turn: self.turn,
+            war_sig,
+        }
+    }
+
+    fn district_yield_owner_sig(&self, owner_city: Option<&City>) -> u64 {
+        let Some(city) = owner_city else {
+            return 0;
+        };
+        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut h = (u64::from(city.id) << 16)
+            ^ (city.owner as u64)
+            ^ (u64::from(city.encampment_pillaged) << 48);
+        let player = &self.players[city.owner];
+        h = (h ^ u64::from(player.anarchy_turns)).wrapping_mul(MUL);
+        h = (h ^ (player.governor_roster.len() as u64)).wrapping_mul(MUL);
+        h = (h ^ (player.policies.len() as u64)).wrapping_mul(MUL);
+        for &p in &player.policies {
+            h = (h ^ u64::from(p.id())).wrapping_mul(MUL);
+        }
+        h = (h ^ (city.buildings.len() as u64)).wrapping_mul(MUL);
+        for &b in &city.buildings {
+            h = (h ^ u64::from(b.id())).wrapping_mul(MUL);
+        }
+        h = (h ^ (city.pillaged_buildings.len() as u64)).wrapping_mul(MUL);
+        for &b in &city.pillaged_buildings {
+            h = (h ^ u64::from(b.id())).wrapping_mul(MUL);
+        }
+        if self.cities.player_has_any_wonder(city.owner) {
+            self.cities.with_ids_for_owner(city.owner, |cids| {
+                for &cid in cids {
+                    let c = &self.cities[&cid];
+                    for &w in c.wonders.keys() {
+                        h = (h ^ u64::from(w.id())).wrapping_mul(MUL);
+                    }
+                }
+            });
+        }
+        h ^ (h >> 29)
+    }
+
     fn district_yields_uncached_at(
         &self,
         dname: Name,
         dpos: Pos,
         known: Option<(usize, Option<&City>)>,
+    ) -> Yields {
+        let tiles = self.map.tiles.values().as_slice();
+        let (index, owner_city) = match known {
+            Some((index, owner_city)) => (index, owner_city),
+            None => {
+                let Some(index) = self.map.tiles.index_of(dpos) else {
+                    return with_district_adj_cache(&self.rules, |cache| {
+                        cache
+                            .and_then(|c| c.info(dname))
+                            .map_or_else(|| self.rules.districts[dname].yields, |info| info.yields)
+                    });
+                };
+                let owner_city = tiles[index]
+                    .owner_city
+                    .and_then(|city_id| self.cities.get(&city_id));
+                (index, owner_city)
+            }
+        };
+        let cur_state_id = self.map.tiles.state_id();
+        let can_cache = cur_state_id != 0
+            && !self.query_memo.policy_reads_on.get()
+            && owner_city.is_none_or(|c| self.players[c.owner].attached_modifiers.is_empty());
+        if can_cache {
+            let board_key = self.district_yield_board_key();
+            let owner_sig = self.district_yield_owner_sig(owner_city);
+            let entry_key = (dname, index, owner_sig);
+            let cached = DISTRICT_YIELDS_BOARD_CACHE.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                let pos = slots.iter().position(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|s| s.key == board_key && s.rules_weak.strong_count() > 0)
+                })?;
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                let slot = slots[0].as_mut().unwrap();
+                if slot.tiles_state_id != cur_state_id {
+                    let mut kept_incremental = false;
+                    if let Some(written) = self.map.tiles.writes_since_state(slot.tiles_state_id) {
+                        if written.len() <= 32 {
+                            let mut dirty = [usize::MAX; 32 * 7];
+                            let mut dirty_len = 0usize;
+                            for p in written {
+                                if let Some(wi) = self.map.tiles.index_of(p) {
+                                    if dirty_len < dirty.len() {
+                                        dirty[dirty_len] = wi;
+                                        dirty_len += 1;
+                                    }
+                                    for &nb in self.map.neighbor_indices(wi).as_slice() {
+                                        if dirty_len < dirty.len() {
+                                            dirty[dirty_len] = nb as usize;
+                                            dirty_len += 1;
+                                        }
+                                    }
+                                }
+                            }
+                            let dirty_slice = &dirty[..dirty_len];
+                            slot.entries
+                                .retain(|&(_, tidx, _), _| !dirty_slice.contains(&tidx));
+                            slot.tiles_state_id = cur_state_id;
+                            kept_incremental = true;
+                        }
+                    }
+                    if !kept_incremental {
+                        slot.entries.clear();
+                        slot.tiles_state_id = cur_state_id;
+                    }
+                }
+                slot.entries.get(&entry_key).copied()
+            });
+            if let Some(hit) = cached {
+                if district_yields_audit_enabled() {
+                    let fresh =
+                        self.district_yields_compute_at(dname, dpos, index, owner_city, tiles);
+                    assert_eq!(
+                        hit, fresh,
+                        "CIVVIS_DISTRICT_YIELDS_AUDIT: stale cached district yield for {dname} at {dpos:?}"
+                    );
+                }
+                return hit;
+            }
+            let ys = self.district_yields_compute_at(dname, dpos, index, owner_city, tiles);
+            DISTRICT_YIELDS_BOARD_CACHE.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                if let Some(pos) = slots.iter().position(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|s| s.key == board_key && s.rules_weak.strong_count() > 0)
+                }) {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                    let slot = slots[0].as_mut().unwrap();
+                    if slot.tiles_state_id != cur_state_id {
+                        slot.entries.clear();
+                        slot.tiles_state_id = cur_state_id;
+                    }
+                    if slot.entries.len() < 1024 {
+                        slot.entries.insert(entry_key, ys);
+                    }
+                } else {
+                    slots.rotate_right(1);
+                    let mut entries = crate::fast_map::FastMap::default();
+                    entries.insert(entry_key, ys);
+                    slots[0] = Some(DistrictYieldBoardSlot {
+                        key: board_key,
+                        rules_weak: Arc::downgrade(&self.rules),
+                        tiles_state_id: cur_state_id,
+                        entries,
+                    });
+                }
+            });
+            return ys;
+        }
+        self.district_yields_compute_at(dname, dpos, index, owner_city, tiles)
+    }
+
+    fn district_yields_compute_at(
+        &self,
+        dname: Name,
+        dpos: Pos,
+        index: usize,
+        owner_city: Option<&City>,
+        tiles: &[crate::world::Tile],
     ) -> Yields {
         with_district_adj_cache(&self.rules, |cache| {
             let cached_info = cache.and_then(|c| c.info(dname));
@@ -888,19 +1097,6 @@ impl Game {
                     let s = &self.rules.districts[dname];
                     spec_opt = Some(s);
                     s.yields
-                }
-            };
-            let tiles = self.map.tiles.values().as_slice();
-            let (index, owner_city) = match known {
-                Some((index, owner_city)) => (index, owner_city),
-                None => {
-                    let Some(index) = self.map.tiles.index_of(dpos) else {
-                        return ys;
-                    };
-                    let owner_city = tiles[index]
-                        .owner_city
-                        .and_then(|city_id| self.cities.get(&city_id));
-                    (index, owner_city)
                 }
             };
             let tile = &tiles[index];

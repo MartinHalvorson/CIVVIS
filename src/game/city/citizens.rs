@@ -16,7 +16,7 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::OnceLock;
 
 struct CitizenNames {
     encampment: Name,
@@ -58,10 +58,7 @@ struct BuildingSpecialistRow {
     bonus_yields: Yields,
 }
 
-const CITIZEN_TABLE_SLOTS: usize = 4;
-
-struct CitizenRuleTables {
-    rules: Weak<crate::rules::Rules>,
+pub(crate) struct CitizenRuleTables {
     district_family: Vec<Option<Name>>,
     district_citizen_yields: Vec<Yields>,
     building_yields: Vec<Yields>,
@@ -72,7 +69,7 @@ struct CitizenRuleTables {
 }
 
 impl CitizenRuleTables {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let names = citizen_names();
         let district_family_of = |dname: Name| -> Name {
             let mut cur = dname;
@@ -160,7 +157,6 @@ impl CitizenRuleTables {
         }
 
         Self {
-            rules: Arc::downgrade(rules),
             district_family,
             district_citizen_yields,
             building_yields,
@@ -170,54 +166,17 @@ impl CitizenRuleTables {
             unit_is_military,
         }
     }
-
-    #[inline]
-    fn matches_ptr(&self, rules_ptr: *const crate::rules::Rules) -> bool {
-        std::ptr::eq(self.rules.as_ptr(), rules_ptr)
-    }
 }
 
 #[inline]
 fn with_citizen_rule_tables<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(Option<&CitizenRuleTables>) -> R,
 ) -> R {
-    let rules_ptr = Arc::as_ptr(rules);
-    CITIZEN_RULE_TABLES.with(|cell| {
-        if let Ok(slots) = cell.try_borrow() {
-            if let Some(t) = slots[0].as_ref() {
-                if t.matches_ptr(rules_ptr) {
-                    return f(Some(t));
-                }
-            }
-            for slot in &slots[1..] {
-                if let Some(t) = slot.as_ref() {
-                    if t.matches_ptr(rules_ptr) {
-                        return f(Some(t));
-                    }
-                }
-            }
-        }
-        if Arc::strong_count(rules) <= 1 {
-            return f(None);
-        }
-        let Ok(mut slots) = cell.try_borrow_mut() else {
-            return f(None);
-        };
-        if let Some(idx) = slots
-            .iter()
-            .position(|s| s.as_ref().is_some_and(|t| t.matches_ptr(rules_ptr)))
-        {
-            if idx != 0 {
-                slots[..=idx].rotate_right(1);
-            }
-            return f(slots[0].as_ref());
-        }
-        let built = CitizenRuleTables::build(rules);
-        slots.rotate_right(1);
-        slots[0] = Some(built);
-        f(slots[0].as_ref())
-    })
+    let tables = rules
+        .citizen_rule_tables
+        .get_or_init(|| CitizenRuleTables::build(rules));
+    f(Some(tables))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -255,8 +214,6 @@ struct CitizenJob {
 type CitizenPlanSelection = (Vec<Pos>, Vec<String>);
 
 thread_local! {
-    static CITIZEN_RULE_TABLES: RefCell<[Option<CitizenRuleTables>; CITIZEN_TABLE_SLOTS]> =
-        const { RefCell::new([None, None, None, None]) };
     static CITIZEN_CANDS: RefCell<Vec<CitizenJob>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_TILE_IDX: RefCell<Vec<(Pos, u32)>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_SPEC_IDX: RefCell<Vec<(Name, u32)>> = const { RefCell::new(Vec::new()) };
