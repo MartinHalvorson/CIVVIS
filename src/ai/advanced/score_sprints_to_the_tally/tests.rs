@@ -275,7 +275,7 @@ fn native_sprint_credits_the_specialty_family_and_the_specialty_replacement() {
         ("spaceport", 0.0),
     ] {
         let district = Name::new(name);
-        assert!(g.rules.districts.contains_key(&district), "{name}");
+        assert!(g.rules.districts.contains_key(district), "{name}");
         assert_eq!(
             AdvancedAi::score_sprint_district_points(&g, 0, district),
             points,

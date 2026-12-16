@@ -347,12 +347,12 @@ impl AdvancedAi {
             return 0.0;
         }
         let native = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
-        if native && g.rules.districts.get(&family).is_some_and(|s| !s.specialty) {
+        if native && g.rules.districts.get(family).is_some_and(|s| !s.specialty) {
             return 0.0;
         }
         if g.rules
             .districts
-            .get(&district)
+            .get(district)
             .is_some_and(|s| s.unique_to.is_some() && (!native || s.specialty))
         {
             2.0 * TALLY_SPRINT_DISTRICT_POINTS
