@@ -44,6 +44,7 @@ BETA = Path(__file__).resolve().parent
 sys.path.insert(0, str(BETA.parent / "tools"))
 
 import run_tool_tests as side_by_side  # noqa: E402
+from ci_gate import SITE_TESTS_FAILED  # noqa: E402
 
 #: The two names a test script goes by in `beta/`.
 PATTERNS = ("test_*.py", "*_test.py")
@@ -204,6 +205,13 @@ def report(results: Sequence[Result], only_alone: Sequence[str], *,
         f"one at a time they took {sum(result.seconds for result in results):.1f} s")
     if failed:
         say("FAILED: " + ", ".join(result.name for result in failed))
+        if in_actions:
+            # For the merge gate (`tools/ci_gate.py`, `failed_site_tests`): a
+            # failure `main` has too is not held against a pull request, and
+            # this is how it knows which scripts that is. An annotation on
+            # the job, because that can be read back with the token a
+            # workflow has.
+            say(f"::error title={SITE_TESTS_FAILED}::" + " ".join(result.name for result in failed))
         return False
     say("OK")
     return True

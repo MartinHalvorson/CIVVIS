@@ -311,6 +311,14 @@ struct ForecastScratch {
     next_keys: Vec<(f64, u32, u16)>,
 }
 
+type SettleValueScan<'a> = (
+    &'a SiteThreats<'a>,
+    Option<i32>,
+    f64,
+    FlatDist,
+    Option<usize>,
+);
+
 impl ForecastScratch {
     const fn new() -> Self {
         Self {
@@ -343,6 +351,7 @@ struct SettlementGrowthSummary {
 #[derive(Clone)]
 struct SiteThreatUnit<'a> {
     unit: &'a crate::game::Unit,
+    pos: Pos,
     at_war: bool,
     is_sea: bool,
     is_barb_recon: bool,
@@ -361,6 +370,10 @@ pub(super) struct SiteThreats<'a> {
     barb_posts: Vec<Pos>,
     own_land_military: Vec<(Pos, i32)>,
     has_foreign_major_cities: bool,
+    is_menelik: bool,
+    has_closed_camp_stalls: bool,
+    contested_active: bool,
+    narrows_pass_tbl: Option<Arc<super::chokepoints::RulesPassableTable>>,
     border_queries: std::cell::Cell<u32>,
     foreign_border_counts: std::cell::OnceCell<Arc<Vec<u8>>>,
     early_rival_cities: Vec<Pos>,
@@ -434,12 +447,14 @@ impl AdvancedAi {
 
     #[inline]
     fn settlement_forecast_rank_with_output(
-        state: &SettlementForecastState,
+        elapsed: f64,
+        accumulated: f64,
+        reached_population: usize,
         horizon: f64,
         output: f64,
     ) -> f64 {
-        let remaining = (horizon - state.elapsed).max(0.0);
-        state.accumulated + remaining * output * 1.05 + state.reached_population as f64 * 12.0
+        let remaining = (horizon - elapsed).max(0.0);
+        accumulated + remaining * output * 1.05 + reached_population as f64 * 12.0
     }
 
     /// Forecast which four plots a new city can actually work while growing.
@@ -521,6 +536,7 @@ impl AdvancedAi {
         rules_tbl: &SettlementRulesTable,
         work_cache: Option<&mut SettlementWorkCache>,
         wonder_prox: Option<&super::settling::BoardWonderProximity>,
+        scratch: &mut ForecastScratch,
     ) -> SettlementGrowthSummary {
         self.settlement_growth_forecast_core_indexed(
             g,
@@ -534,6 +550,7 @@ impl AdvancedAi {
             work_cache,
             wonder_prox,
             None,
+            scratch,
         )
     }
 
@@ -577,19 +594,23 @@ impl AdvancedAi {
         } else {
             overflow_buf.as_slice()
         };
-        self.settlement_growth_forecast_core_indexed(
-            g,
-            pid,
-            pos,
-            g.map.tiles.index_of(pos),
-            indexed,
-            housing,
-            flat_dist,
-            rules_tbl,
-            work_cache,
-            None,
-            worked_out,
-        )
+        FORECAST_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            self.settlement_growth_forecast_core_indexed(
+                g,
+                pid,
+                pos,
+                g.map.tiles.index_of(pos),
+                indexed,
+                housing,
+                flat_dist,
+                rules_tbl,
+                work_cache,
+                None,
+                worked_out,
+                &mut scratch,
+            )
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -606,6 +627,7 @@ impl AdvancedAi {
         mut work_cache: Option<&mut SettlementWorkCache>,
         wonder_prox: Option<&super::settling::BoardWonderProximity>,
         mut worked_out: Option<&mut Vec<SettlementWorkTile>>,
+        scratch: &mut ForecastScratch,
     ) -> SettlementGrowthSummary {
         let map_tiles = g.map.tiles.values().as_slice();
         let tile = match center_idx {
@@ -621,190 +643,200 @@ impl AdvancedAi {
         center.add(self.mother_russia_tile_yields(g, pid, tile));
         center.add(g.desert_center_yields(pid, pos));
 
-        FORECAST_SCRATCH.with(|cell| {
-            let scratch = &mut *cell.borrow_mut();
-            let candidates = &mut scratch.candidates;
-            let beam = &mut scratch.beam;
-            let next_states = &mut scratch.next_states;
-            let next_keys = &mut scratch.next_keys;
-            candidates.clear();
-            for &(work, idx) in positions_indexed {
-                if work == pos {
-                    continue;
-                }
-                if let Some(cache) = work_cache.as_deref_mut() {
-                    let entry = &mut cache.entries[idx];
-                    if entry.tag != cache.tag {
-                        let tile = &map_tiles[idx];
-                        let workable = tile.owner_city.is_none()
-                            && rules_tbl.is_passable(tile)
-                            && tile.district.is_none()
-                            && tile.district_foundation.is_none()
-                            && tile.wonder.is_none()
-                            && !tile.improvement.is_some_and(|improvement| {
-                                rules_tbl.is_unworkable_improvement(improvement)
-                            });
-                        if workable {
-                            let resource_value = tile
-                                .resource
-                                .map_or(0.0, |resource| rules_tbl.resource_val(resource));
-                            let mut paid = self.site_work_yields_indexed(
-                                g,
-                                idx,
-                                tile,
-                                map_tiles,
-                                rules_tbl,
-                                wonder_prox,
-                            );
-                            // `russia-settles-the-tundra`: zero with the gene off and
-                            // for any other civilization.
-                            paid.add(self.mother_russia_tile_yields(g, pid, tile));
-                            *entry = CachedWorkTile {
-                                tag: cache.tag,
-                                workable: true,
-                                resource_value,
-                                yields: paid,
-                            };
-                        } else {
-                            entry.tag = cache.tag;
-                            entry.workable = false;
-                        }
+        let candidates = &mut scratch.candidates;
+        let beam = &mut scratch.beam;
+        let next_states = &mut scratch.next_states;
+        let next_keys = &mut scratch.next_keys;
+        candidates.clear();
+        for &(work, idx) in positions_indexed {
+            if work == pos {
+                continue;
+            }
+            if let Some(cache) = work_cache.as_deref_mut() {
+                let entry = &mut cache.entries[idx];
+                if entry.tag != cache.tag {
+                    let tile = &map_tiles[idx];
+                    let workable = tile.owner_city.is_none()
+                        && rules_tbl.is_passable(tile)
+                        && tile.district.is_none()
+                        && tile.district_foundation.is_none()
+                        && tile.wonder.is_none()
+                        && !tile.improvement.is_some_and(|improvement| {
+                            rules_tbl.is_unworkable_improvement(improvement)
+                        });
+                    if workable {
+                        let resource_value = tile
+                            .resource
+                            .map_or(0.0, |resource| rules_tbl.resource_val(resource));
+                        let mut paid = self.site_work_yields_indexed(
+                            g,
+                            idx,
+                            tile,
+                            map_tiles,
+                            rules_tbl,
+                            wonder_prox,
+                        );
+                        // `russia-settles-the-tundra`: zero with the gene off and
+                        // for any other civilization.
+                        paid.add(self.mother_russia_tile_yields(g, pid, tile));
+                        *entry = CachedWorkTile {
+                            tag: cache.tag,
+                            workable: true,
+                            resource_value,
+                            yields: paid,
+                        };
+                    } else {
+                        entry.tag = cache.tag;
+                        entry.workable = false;
                     }
-                    if !entry.workable {
-                        continue;
-                    }
-                    candidates.push(SettlementWorkTile {
-                        pos: work,
-                        ring: flat_dist.dist(g, pos, work),
-                        yields: entry.yields,
-                        resource_value: entry.resource_value,
-                    });
+                }
+                if !entry.workable {
                     continue;
                 }
-                let tile = &map_tiles[idx];
-                if tile.owner_city.is_some()
-                    || !rules_tbl.is_passable(tile)
-                    || tile.district.is_some()
-                    || tile.district_foundation.is_some()
-                    || tile.wonder.is_some()
-                    || tile
-                        .improvement
-                        .is_some_and(|improvement| rules_tbl.is_unworkable_improvement(improvement))
-                {
-                    continue;
-                }
-                let resource_value = tile
-                    .resource
-                    .map_or(0.0, |resource| rules_tbl.resource_val(resource));
-                let mut paid =
-                    self.site_work_yields_indexed(g, idx, tile, map_tiles, rules_tbl, wonder_prox);
-                // `russia-settles-the-tundra`: zero with the gene off and
-                // for any other civilization.
-                paid.add(self.mother_russia_tile_yields(g, pid, tile));
                 candidates.push(SettlementWorkTile {
                     pos: work,
                     ring: flat_dist.dist(g, pos, work),
-                    yields: paid,
-                    resource_value,
+                    yields: entry.yields,
+                    resource_value: entry.resource_value,
                 });
+                continue;
             }
-            if candidates.len() <= 24 {
-                sort_small_by(candidates, |a, b| (a.ring, a.pos).cmp(&(b.ring, b.pos)));
+            let tile = &map_tiles[idx];
+            if tile.owner_city.is_some()
+                || !rules_tbl.is_passable(tile)
+                || tile.district.is_some()
+                || tile.district_foundation.is_some()
+                || tile.wonder.is_some()
+                || tile
+                    .improvement
+                    .is_some_and(|improvement| rules_tbl.is_unworkable_improvement(improvement))
+            {
+                continue;
+            }
+            let resource_value = tile
+                .resource
+                .map_or(0.0, |resource| rules_tbl.resource_val(resource));
+            let mut paid =
+                self.site_work_yields_indexed(g, idx, tile, map_tiles, rules_tbl, wonder_prox);
+            // `russia-settles-the-tundra`: zero with the gene off and
+            // for any other civilization.
+            paid.add(self.mother_russia_tile_yields(g, pid, tile));
+            candidates.push(SettlementWorkTile {
+                pos: work,
+                ring: flat_dist.dist(g, pos, work),
+                yields: paid,
+                resource_value,
+            });
+        }
+        if candidates.len() <= 24 {
+            sort_small_by(candidates, |a, b| (a.ring, a.pos).cmp(&(b.ring, b.pos)));
+        } else {
+            candidates.sort_by_key_shared(|tile| (tile.ring, tile.pos));
+        }
+        if candidates.is_empty() {
+            return SettlementGrowthSummary {
+                score: Self::settlement_output_value(center, 1) - 20.0,
+                turns_to_four: None,
+                reached_population: 1,
+                dependable_jobs: 0.0,
+            };
+        }
+        debug_assert!(candidates.len() <= u16::MAX as usize);
+
+        let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON) as f64;
+        let ring_two_at = g.standard_duration(SETTLEMENT_SECOND_RING_DELAY) as f64;
+        let ring_one_len = candidates.partition_point(|tile| tile.ring < 2);
+        let use_mask = candidates.len() <= 32;
+        let use_packed = candidates.len() <= 255;
+        beam.clear();
+        beam.push((
+            0u32,
+            SettlementForecastState {
+                selected: [0; SETTLEMENT_FORECAST_POPULATION],
+                selected_len: 0,
+                total: center,
+                elapsed: 0.0,
+                accumulated: 0.0,
+                reached_population: 0,
+                reached_four_at: None,
+            },
+        ));
+        // The best finished state so far, by the order `Iterator::max_by`
+        // would pick it from every finished state in the order they finish
+        // (a later equal one wins), without keeping the others.
+        let mut best: Option<SettlementForecastState> = None;
+        let mut best_acc = f64::NEG_INFINITY;
+        #[inline]
+        fn finish(
+            best: &mut Option<SettlementForecastState>,
+            best_acc: &mut f64,
+            state: SettlementForecastState,
+        ) {
+            let keep = best.as_ref().is_some_and(|kept| {
+                kept.accumulated
+                    .total_cmp(&state.accumulated)
+                    .then_with(|| {
+                        state.selected[..state.selected_len]
+                            .cmp(&kept.selected[..kept.selected_len])
+                    })
+                    .is_gt()
+            });
+            if !keep {
+                *best_acc = state.accumulated;
+                *best = Some(state);
+            }
+        }
+
+        // Stop at the last job. Another expansion with no candidates would
+        // drain the entire beam, losing even the free center. The final
+        // integration below pays the jobs we found through the horizon.
+        for population in 1..=SETTLEMENT_FORECAST_POPULATION.min(candidates.len()) {
+            next_states.clear();
+            next_keys.clear();
+            let growth_cost = if population < SETTLEMENT_FORECAST_POPULATION {
+                g.growth_cost(population as i32)
             } else {
-                candidates.sort_by_key_shared(|tile| (tile.ring, tile.pos));
-            }
-            if candidates.is_empty() {
-                return SettlementGrowthSummary {
-                    score: Self::settlement_output_value(center, 1) - 20.0,
-                    turns_to_four: None,
-                    reached_population: 1,
-                    dependable_jobs: 0.0,
-                };
-            }
-
-            let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON) as f64;
-            let ring_two_at = g.standard_duration(SETTLEMENT_SECOND_RING_DELAY) as f64;
-            let ring_one_len = candidates.partition_point(|tile| tile.ring < 2);
-            let use_mask = candidates.len() <= 32;
-            let use_packed = candidates.len() <= 255;
-            beam.clear();
-            beam.push((
-                0u32,
-                SettlementForecastState {
-                    selected: [0; SETTLEMENT_FORECAST_POPULATION],
-                    selected_len: 0,
-                    total: center,
-                    elapsed: 0.0,
-                    accumulated: 0.0,
-                    reached_population: 0,
-                    reached_four_at: None,
-                },
-            ));
-            // The best finished state so far, by the order `Iterator::max_by`
-            // would pick it from every finished state in the order they finish
-            // (a later equal one wins), without keeping the others.
-            let mut best: Option<SettlementForecastState> = None;
-            #[inline]
-            fn finish(best: &mut Option<SettlementForecastState>, state: SettlementForecastState) {
-                let keep = best.as_ref().is_some_and(|kept| {
-                    kept.accumulated
-                        .total_cmp(&state.accumulated)
-                        .then_with(|| {
-                            state.selected[..state.selected_len]
-                                .cmp(&kept.selected[..kept.selected_len])
-                        })
-                        .is_gt()
-                });
-                if !keep {
-                    *best = Some(state);
+                0.0
+            };
+            let housing_mult = Game::housing_growth_mult(housing - population as f64);
+            let is_last_pop = population == SETTLEMENT_FORECAST_POPULATION;
+            for (selected_mask, mut state) in beam.drain(..) {
+                if state.elapsed >= horizon - 1e-9 {
+                    finish(&mut best, &mut best_acc, state);
+                    continue;
                 }
-            }
-
-            // Stop at the last job. Another expansion with no candidates would
-            // drain the entire beam, losing even the free center. The final
-            // integration below pays the jobs we found through the horizon.
-            for population in 1..=SETTLEMENT_FORECAST_POPULATION.min(candidates.len()) {
-                next_states.clear();
-                next_keys.clear();
-                let growth_cost = if population < SETTLEMENT_FORECAST_POPULATION {
-                    g.growth_cost(population as i32)
+                // In ring order the next job can only be in ring two once
+                // every first-ring job is taken. Accrue the output we have
+                // while the new citizen waits for the border to expand.
+                if state.elapsed + 1e-9 < ring_two_at && candidates[population - 1].ring == 2 {
+                    let output = Self::settlement_output_value(state.total, population);
+                    state.accumulated += (ring_two_at - state.elapsed) * output;
+                    state.elapsed = ring_two_at;
+                }
+                let active_candidates = if state.elapsed + 1e-9 < ring_two_at {
+                    &candidates[..ring_one_len]
                 } else {
-                    0.0
+                    candidates.as_slice()
                 };
-                let housing_mult = Game::housing_growth_mult(housing - population as f64);
-                let is_last_pop = population == SETTLEMENT_FORECAST_POPULATION;
-                for (selected_mask, mut state) in beam.drain(..) {
-                    if state.elapsed >= horizon - 1e-9 {
-                        finish(&mut best, state);
-                        continue;
-                    }
-                    // In ring order the next job can only be in ring two once
-                    // every first-ring job is taken. Accrue the output we have
-                    // while the new citizen waits for the border to expand.
-                    if state.elapsed + 1e-9 < ring_two_at && candidates[population - 1].ring == 2 {
-                        let output = Self::settlement_output_value(state.total, population);
-                        state.accumulated += (ring_two_at - state.elapsed) * output;
-                        state.elapsed = ring_two_at;
-                    }
-                    let active_candidates = if state.elapsed + 1e-9 < ring_two_at {
-                        &candidates[..ring_one_len]
+                let remaining = (horizon - state.elapsed).max(0.0);
+                if use_mask {
+                    let active_len = active_candidates.len();
+                    let all_mask = if active_len == 32 {
+                        u32::MAX
                     } else {
-                        candidates.as_slice()
+                        (1u32 << active_len) - 1
                     };
-                    let remaining = (horizon - state.elapsed).max(0.0);
-                    if is_last_pop && use_mask {
-                        for (index, tile) in active_candidates.iter().enumerate() {
-                            if (selected_mask & (1u32 << index)) != 0 {
-                                continue;
-                            }
+                    let mut avail = (!selected_mask) & all_mask;
+                    if is_last_pop {
+                        while avail != 0 {
+                            let index = avail.trailing_zeros() as usize;
+                            avail &= avail - 1;
+                            let tile = &active_candidates[index];
                             let mut total = state.total;
                             total.add(tile.yields);
                             let output = Self::settlement_output_value(total, population);
                             let acc = state.accumulated + remaining * output;
-                            if best
-                                .as_ref()
-                                .is_none_or(|kept| acc.total_cmp(&kept.accumulated).is_ge())
-                            {
+                            if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
                                 let mut branch = state;
                                 branch.selected[branch.selected_len] = index;
                                 branch.selected_len += 1;
@@ -813,49 +845,19 @@ impl AdvancedAi {
                                 branch.reached_four_at = Some(branch.elapsed);
                                 branch.accumulated = acc;
                                 branch.elapsed = horizon;
-                                finish(&mut best, branch);
+                                finish(&mut best, &mut best_acc, branch);
                             }
                         }
                         continue;
                     }
-                    for (index, tile) in active_candidates.iter().enumerate() {
-                        let already_selected = if use_mask {
-                            (selected_mask & (1u32 << index)) != 0
-                        } else {
-                            state.selected[..state.selected_len].contains(&index)
-                        };
-                        if already_selected {
-                            continue;
-                        }
-                        if is_last_pop {
-                            let mut total = state.total;
-                            total.add(tile.yields);
-                            let output = Self::settlement_output_value(total, population);
-                            let acc = state.accumulated + remaining * output;
-                            if best
-                                .as_ref()
-                                .is_none_or(|kept| acc.total_cmp(&kept.accumulated).is_ge())
-                            {
-                                let mut branch = state;
-                                branch.selected[branch.selected_len] = index;
-                                branch.selected_len += 1;
-                                branch.total = total;
-                                branch.reached_population = population;
-                                branch.reached_four_at = Some(branch.elapsed);
-                                branch.accumulated = acc;
-                                branch.elapsed = horizon;
-                                finish(&mut best, branch);
-                            }
-                            continue;
-                        }
-                        let mut branch = state;
-                        branch.selected[branch.selected_len] = index;
-                        branch.selected_len += 1;
-                        branch.total.add(tile.yields);
-                        branch.reached_population = population;
-                        let output = Self::settlement_output_value(branch.total, population);
-
-                        let surplus = branch.total.food - 2.0 * population as f64;
+                    while avail != 0 {
+                        let index = avail.trailing_zeros() as usize;
+                        avail &= avail - 1;
+                        let tile = &active_candidates[index];
+                        let mut total = state.total;
+                        total.add(tile.yields);
+                        let output = Self::settlement_output_value(total, population);
+                        let surplus = total.food - 2.0 * population as f64;
                         let growth_rate = surplus.max(0.0) * housing_mult;
                         let growth_turns = if growth_rate > 1e-9 {
                             growth_cost / growth_rate
@@ -863,115 +865,190 @@ impl AdvancedAi {
                             f64::INFINITY
                         };
                         let duration = growth_turns.min(remaining);
-                        branch.accumulated += duration * output;
-                        branch.elapsed += duration;
+                        let acc = state.accumulated + duration * output;
+                        let elapsed = state.elapsed + duration;
                         if growth_turns <= remaining + 1e-9 {
-                            let next_mask = if use_mask {
-                                selected_mask | (1u32 << index)
-                            } else {
-                                0
-                            };
+                            let mut branch = state;
+                            branch.selected[branch.selected_len] = index;
+                            branch.selected_len += 1;
+                            branch.total = total;
+                            branch.reached_population = population;
+                            branch.accumulated = acc;
+                            branch.elapsed = elapsed;
+                            let next_mask = selected_mask | (1u32 << index);
                             let rank = Self::settlement_forecast_rank_with_output(
-                                &branch, horizon, output,
+                                elapsed, acc, population, horizon, output,
                             );
-                            let sel_pack = if use_packed {
-                                u32::from_be_bytes([
-                                    branch.selected[0] as u8,
-                                    branch.selected[1] as u8,
-                                    branch.selected[2] as u8,
-                                    branch.selected[3] as u8,
-                                ])
-                            } else {
-                                0
-                            };
+                            let sel_pack = u32::from_be_bytes([
+                                branch.selected[0] as u8,
+                                branch.selected[1] as u8,
+                                branch.selected[2] as u8,
+                                branch.selected[3] as u8,
+                            ]);
                             let state_idx = next_states.len() as u16;
                             next_states.push((next_mask, branch));
                             next_keys.push((rank, sel_pack, state_idx));
-                        } else {
-                            finish(&mut best, branch);
+                        } else if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
+                            let mut branch = state;
+                            branch.selected[branch.selected_len] = index;
+                            branch.selected_len += 1;
+                            branch.total = total;
+                            branch.reached_population = population;
+                            branch.accumulated = acc;
+                            branch.elapsed = elapsed;
+                            finish(&mut best, &mut best_acc, branch);
                         }
                     }
+                    continue;
                 }
-                if next_keys.is_empty() {
-                    break;
-                }
-                if use_packed {
-                    let mut key_order =
-                        |&(left_rank, left_pack, _): &(f64, u32, u16),
-                         &(right_rank, right_pack, _): &(f64, u32, u16)| {
-                            right_rank
-                                .total_cmp(&left_rank)
-                                .then_with(|| left_pack.cmp(&right_pack))
-                        };
-                    if next_keys.len() > SETTLEMENT_FORECAST_BEAM {
-                        next_keys
-                            .select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM - 1, &mut key_order);
-                        next_keys.truncate(SETTLEMENT_FORECAST_BEAM);
+                for (index, tile) in active_candidates.iter().enumerate() {
+                    if state.selected[..state.selected_len].contains(&index) {
+                        continue;
                     }
-                    sort_small_by(next_keys, &mut key_order);
-                } else {
-                    let mut key_order =
-                        |&(left_rank, _, li): &(f64, u32, u16),
-                         &(right_rank, _, ri): &(f64, u32, u16)| {
-                            let left = &next_states[li as usize].1;
-                            let right = &next_states[ri as usize].1;
-                            right_rank.total_cmp(&left_rank).then_with(|| {
-                                left.selected[..left.selected_len]
-                                    .cmp(&right.selected[..right.selected_len])
-                            })
-                        };
-                    if next_keys.len() > SETTLEMENT_FORECAST_BEAM {
-                        next_keys
-                            .select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM - 1, &mut key_order);
-                        next_keys.truncate(SETTLEMENT_FORECAST_BEAM);
+                    if is_last_pop {
+                        let mut total = state.total;
+                        total.add(tile.yields);
+                        let output = Self::settlement_output_value(total, population);
+                        let acc = state.accumulated + remaining * output;
+                        if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
+                            let mut branch = state;
+                            branch.selected[branch.selected_len] = index;
+                            branch.selected_len += 1;
+                            branch.total = total;
+                            branch.reached_population = population;
+                            branch.reached_four_at = Some(branch.elapsed);
+                            branch.accumulated = acc;
+                            branch.elapsed = horizon;
+                            finish(&mut best, &mut best_acc, branch);
+                        }
+                        continue;
                     }
-                    sort_small_by(next_keys, &mut key_order);
-                }
-                for &(_, _, idx) in next_keys.iter() {
-                    beam.push(next_states[idx as usize]);
+                    let mut total = state.total;
+                    total.add(tile.yields);
+                    let output = Self::settlement_output_value(total, population);
+                    let surplus = total.food - 2.0 * population as f64;
+                    let growth_rate = surplus.max(0.0) * housing_mult;
+                    let growth_turns = if growth_rate > 1e-9 {
+                        growth_cost / growth_rate
+                    } else {
+                        f64::INFINITY
+                    };
+                    let duration = growth_turns.min(remaining);
+                    let acc = state.accumulated + duration * output;
+                    let elapsed = state.elapsed + duration;
+                    if growth_turns <= remaining + 1e-9 {
+                        let mut branch = state;
+                        branch.selected[branch.selected_len] = index;
+                        branch.selected_len += 1;
+                        branch.total = total;
+                        branch.reached_population = population;
+                        branch.accumulated = acc;
+                        branch.elapsed = elapsed;
+                        let rank = Self::settlement_forecast_rank_with_output(
+                            elapsed, acc, population, horizon, output,
+                        );
+                        let sel_pack = if use_packed {
+                            u32::from_be_bytes([
+                                branch.selected[0] as u8,
+                                branch.selected[1] as u8,
+                                branch.selected[2] as u8,
+                                branch.selected[3] as u8,
+                            ])
+                        } else {
+                            0
+                        };
+                        let state_idx = next_states.len() as u16;
+                        next_states.push((0, branch));
+                        next_keys.push((rank, sel_pack, state_idx));
+                    } else if best.is_none() || acc.total_cmp(&best_acc).is_ge() {
+                        let mut branch = state;
+                        branch.selected[branch.selected_len] = index;
+                        branch.selected_len += 1;
+                        branch.total = total;
+                        branch.reached_population = population;
+                        branch.accumulated = acc;
+                        branch.elapsed = elapsed;
+                        finish(&mut best, &mut best_acc, branch);
+                    }
                 }
             }
-            for (_, mut state) in beam.drain(..) {
-                let output =
-                    Self::settlement_output_value(state.total, state.reached_population.max(1));
-                state.accumulated += (horizon - state.elapsed).max(0.0) * output;
-                state.elapsed = horizon;
-                finish(&mut best, state);
+            if next_keys.is_empty() {
+                break;
             }
-            let Some(best) = best else {
-                return SettlementGrowthSummary::default();
-            };
-            let selected = &best.selected[..best.selected_len];
-            let mut resource_value = 0.0;
-            let mut dependable_jobs = 0usize;
+            if use_packed {
+                let mut key_order =
+                    |&(left_rank, left_pack, _): &(f64, u32, u16),
+                     &(right_rank, right_pack, _): &(f64, u32, u16)| {
+                        right_rank
+                            .total_cmp(&left_rank)
+                            .then_with(|| left_pack.cmp(&right_pack))
+                    };
+                if next_keys.len() > SETTLEMENT_FORECAST_BEAM {
+                    next_keys.select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM - 1, &mut key_order);
+                    next_keys.truncate(SETTLEMENT_FORECAST_BEAM);
+                }
+                sort_small_by(next_keys, &mut key_order);
+            } else {
+                let mut key_order =
+                    |&(left_rank, _, li): &(f64, u32, u16),
+                     &(right_rank, _, ri): &(f64, u32, u16)| {
+                        let left = &next_states[li as usize].1;
+                        let right = &next_states[ri as usize].1;
+                        right_rank.total_cmp(&left_rank).then_with(|| {
+                            left.selected[..left.selected_len]
+                                .cmp(&right.selected[..right.selected_len])
+                        })
+                    };
+                if next_keys.len() > SETTLEMENT_FORECAST_BEAM {
+                    next_keys.select_nth_unstable_by(SETTLEMENT_FORECAST_BEAM - 1, &mut key_order);
+                    next_keys.truncate(SETTLEMENT_FORECAST_BEAM);
+                }
+                sort_small_by(next_keys, &mut key_order);
+            }
+            for &(_, _, idx) in next_keys.iter() {
+                beam.push(next_states[idx as usize]);
+            }
+        }
+        for (_, mut state) in beam.drain(..) {
+            let output =
+                Self::settlement_output_value(state.total, state.reached_population.max(1));
+            state.accumulated += (horizon - state.elapsed).max(0.0) * output;
+            state.elapsed = horizon;
+            finish(&mut best, &mut best_acc, state);
+        }
+        let Some(best) = best else {
+            return SettlementGrowthSummary::default();
+        };
+        let selected = &best.selected[..best.selected_len];
+        let mut resource_value = 0.0;
+        let mut dependable_jobs = 0usize;
+        if let Some(worked) = worked_out.as_deref_mut() {
+            worked.clear();
+            worked.reserve(selected.len());
+        }
+        for (index, &candidate_idx) in selected.iter().enumerate() {
+            let tile = candidates[candidate_idx];
+            resource_value += tile.resource_value * (1.0 - index as f64 * 0.14);
+            if tile.yields.food >= 2.0 || tile.yields.production >= 2.0 {
+                dependable_jobs += 1;
+            }
             if let Some(worked) = worked_out.as_deref_mut() {
-                worked.clear();
-                worked.reserve(selected.len());
+                worked.push(tile);
             }
-            for (index, &candidate_idx) in selected.iter().enumerate() {
-                let tile = candidates[candidate_idx];
-                resource_value += tile.resource_value * (1.0 - index as f64 * 0.14);
-                if tile.yields.food >= 2.0 || tile.yields.production >= 2.0 {
-                    dependable_jobs += 1;
-                }
-                if let Some(worked) = worked_out.as_deref_mut() {
-                    worked.push(tile);
-                }
-            }
-            let reached_population = best.reached_population.max(1);
-            let growth_failure = SETTLEMENT_FORECAST_POPULATION.saturating_sub(reached_population);
-            SettlementGrowthSummary {
-                // Convert the forty-turn output integral back to the scale used by
-                // `settle_sites`, then make failure to reach useful population explicit.
-                score: best.accumulated / horizon.max(1.0) * 5.0
-                    + resource_value
-                    + reached_population as f64 * 3.0
-                    - growth_failure as f64 * 12.0,
-                turns_to_four: best.reached_four_at,
-                reached_population,
-                dependable_jobs: dependable_jobs as f64,
-            }
-        })
+        }
+        let reached_population = best.reached_population.max(1);
+        let growth_failure = SETTLEMENT_FORECAST_POPULATION.saturating_sub(reached_population);
+        SettlementGrowthSummary {
+            // Convert the forty-turn output integral back to the scale used by
+            // `settle_sites`, then make failure to reach useful population explicit.
+            score: best.accumulated / horizon.max(1.0) * 5.0
+                + resource_value
+                + reached_population as f64 * 3.0
+                - growth_failure as f64 * 12.0,
+            turns_to_four: best.reached_four_at,
+            reached_population,
+            dependable_jobs: dependable_jobs as f64,
+        }
     }
 
     pub(super) fn settlement_adjacency_value_from_positions(
@@ -1156,17 +1233,25 @@ impl AdvancedAi {
             other_overflow.as_slice()
         };
         let flat_dist = FlatDist::of(&g.map);
+        let wonder_prox = super::settling::board_wonder_proximity(g);
+        let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
         SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
-            self.settlement_static_value_sharing_with(
-                g,
-                pid,
-                pos,
-                plots,
-                other_cities,
-                flat_dist,
-                rules_tbl,
-                None,
-            )
+            FORECAST_SCRATCH.with(|fcell| {
+                let mut forecast_scratch = fcell.borrow_mut();
+                self.settlement_static_value_sharing_with(
+                    g,
+                    pid,
+                    pos,
+                    plots,
+                    other_cities,
+                    flat_dist,
+                    rules_tbl,
+                    None,
+                    &wonder_prox,
+                    mohenjo_daro,
+                    &mut forecast_scratch,
+                )
+            })
         })
     }
 
@@ -1181,24 +1266,32 @@ impl AdvancedAi {
         flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
         work_cache: Option<&mut SettlementWorkCache>,
+        wonder_prox: &super::settling::BoardWonderProximity,
+        mohenjo_daro: bool,
+        forecast_scratch: &mut ForecastScratch,
     ) -> f64 {
         let mut indexed_stack = [(Pos::default(), 0usize); 19];
         let mut indexed_len = 0usize;
         let mut indexed_overflow: Vec<(Pos, usize)> = Vec::new();
         let center_idx: Option<usize>;
-        if g.map.sphere().is_none()
+        let map_tiles = g.map.tiles.values().as_slice();
+        let flat_dense = g.map.sphere().is_none()
             && g.map.tiles.is_complete_dense()
             && g.map.width > 4
             && g.map.height > 4
-            && g.map.tiles.slot_slice().len() == (g.map.width * g.map.height) as usize
-            && {
-                let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
-                col >= 2 && row >= 2 && col < g.map.width - 2 && row < g.map.height - 2
-            }
+            && g.map.tiles.slot_slice().len() == (g.map.width * g.map.height) as usize;
+        let (ccol, crow) = if flat_dense {
+            crate::hex::axial_to_offset(pos.0, pos.1)
+        } else {
+            (-1, -1)
+        };
+        if flat_dense
+            && crow >= 2
+            && crow < g.map.height - 2
+            && (ccol >= 2 && ccol < g.map.width - 2)
         {
             let width = g.map.width;
             let slots = g.map.tiles.slot_slice();
-            let (ccol, crow) = crate::hex::axial_to_offset(pos.0, pos.1);
             center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
             for dq in -2..=2 {
                 let lo = (-2i32).max(-dq - 2);
@@ -1211,6 +1304,35 @@ impl AdvancedAi {
                         let col = q + (r >> 1);
                         let idx = slots[(r * width + col) as usize] as usize;
                         indexed_stack[indexed_len] = (p, idx);
+                        indexed_len += 1;
+                    }
+                }
+            }
+        } else if flat_dense
+            && g.map.topology == crate::world::Topology::Cylinder
+            && crow >= 2
+            && crow < g.map.height - 2
+            && ccol >= 0
+            && ccol < g.map.width
+        {
+            let width = g.map.width;
+            let slots = g.map.tiles.slot_slice();
+            center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
+            for dq in -2..=2 {
+                let lo = (-2i32).max(-dq - 2);
+                let hi = 2i32.min(-dq + 2);
+                let q = pos.0 + dq;
+                for dr in lo..=hi {
+                    if dq != 0 || dr != 0 {
+                        let r = pos.1 + dr;
+                        let mut col = q + (r >> 1);
+                        if col < 0 {
+                            col += width;
+                        } else if col >= width {
+                            col -= width;
+                        }
+                        let idx = slots[(r * width + col) as usize] as usize;
+                        indexed_stack[indexed_len] = (map_tiles[idx].pos, idx);
                         indexed_len += 1;
                     }
                 }
@@ -1242,7 +1364,10 @@ impl AdvancedAi {
         } else {
             indexed_overflow.as_slice()
         };
-        let (fresh, coastal) = g.city_site_water(pid, pos);
+        let (fresh, coastal) = match center_idx {
+            Some(idx) => g.city_site_water_indexed(pos, idx, mohenjo_daro),
+            None => g.city_site_water(pid, pos),
+        };
         let housing = if fresh {
             5.0
         } else if coastal {
@@ -1250,8 +1375,6 @@ impl AdvancedAi {
         } else {
             2.0
         };
-        let wonder_prox = super::settling::board_wonder_proximity(g);
-        let map_tiles = g.map.tiles.values().as_slice();
         let forecast = self.settlement_growth_forecast_summary_indexed(
             g,
             pid,
@@ -1262,7 +1385,8 @@ impl AdvancedAi {
             flat_dist,
             rules_tbl,
             work_cache,
-            Some(&wonder_prox),
+            Some(wonder_prox),
+            forecast_scratch,
         );
         let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON) as f64;
         let growth_readiness = forecast.turns_to_four.map_or_else(
@@ -1297,10 +1421,10 @@ impl AdvancedAi {
             positions_indexed,
             map_tiles,
             rules_tbl,
-            &wonder_prox,
+            wonder_prox,
         );
         value +=
-            self.water_science_wonder_site_value_with_prox(g, pid, pos, center_idx, &wonder_prox);
+            self.water_science_wonder_site_value_with_prox(g, pid, pos, center_idx, wonder_prox);
         if !fresh && !coastal {
             value += Self::early_city_water_adjustment(g, pid, pos);
         }
@@ -1361,27 +1485,35 @@ impl AdvancedAi {
                 move |(game, ai), indices| {
                     let flat_dist = FlatDist::of(&game.map);
                     let tile_count = game.map.tiles.len();
+                    let wonder_prox = super::settling::board_wonder_proximity(&game);
+                    let mohenjo_daro = game.mohenjo_daro_waters_every_city(pid);
                     PlotAdjacencies::with_scratch(|plots| {
                         SettlementRulesTable::with_rules(&game.rules, |rules_tbl| {
                             WORK_CACHE_SCRATCH.with(|cache_cell| {
                                 let mut work_cache = cache_cell.borrow_mut();
                                 work_cache.begin_batch(tile_count);
-                                indices
-                                    .map(|index| {
-                                        let pos = worker_positions[index];
-                                        let value = ai.settlement_static_value_sharing_with(
-                                            &game,
-                                            pid,
-                                            pos,
-                                            plots,
-                                            &worker_cities,
-                                            flat_dist,
-                                            rules_tbl,
-                                            Some(&mut work_cache),
-                                        );
-                                        (index, value)
-                                    })
-                                    .collect()
+                                FORECAST_SCRATCH.with(|fcell| {
+                                    let mut forecast_scratch = fcell.borrow_mut();
+                                    indices
+                                        .map(|index| {
+                                            let pos = worker_positions[index];
+                                            let value = ai.settlement_static_value_sharing_with(
+                                                &game,
+                                                pid,
+                                                pos,
+                                                plots,
+                                                &worker_cities,
+                                                flat_dist,
+                                                rules_tbl,
+                                                Some(&mut work_cache),
+                                                &wonder_prox,
+                                                mohenjo_daro,
+                                                &mut forecast_scratch,
+                                            );
+                                            (index, value)
+                                        })
+                                        .collect()
+                                })
                             })
                         })
                     })
@@ -1414,6 +1546,8 @@ impl AdvancedAi {
         };
         let flat_dist = FlatDist::of(&g.map);
         let tile_count = g.map.tiles.len();
+        let wonder_prox = super::settling::board_wonder_proximity(g);
+        let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
         PlotAdjacencies::with_scratch(|plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
                 WORK_CACHE_SCRATCH.with(|cache_cell| {
@@ -1422,25 +1556,31 @@ impl AdvancedAi {
                     if use_cache {
                         work_cache.begin_batch(tile_count);
                     }
-                    positions
-                        .iter()
-                        .copied()
-                        .map(|pos| {
-                            (
-                                pos,
-                                self.settlement_static_value_sharing_with(
-                                    g,
-                                    pid,
+                    FORECAST_SCRATCH.with(|fcell| {
+                        let mut forecast_scratch = fcell.borrow_mut();
+                        positions
+                            .iter()
+                            .copied()
+                            .map(|pos| {
+                                (
                                     pos,
-                                    plots,
-                                    other_cities,
-                                    flat_dist,
-                                    rules_tbl,
-                                    use_cache.then_some(&mut work_cache),
-                                ),
-                            )
-                        })
-                        .collect()
+                                    self.settlement_static_value_sharing_with(
+                                        g,
+                                        pid,
+                                        pos,
+                                        plots,
+                                        other_cities,
+                                        flat_dist,
+                                        rules_tbl,
+                                        use_cache.then_some(&mut work_cache),
+                                        &wonder_prox,
+                                        mohenjo_daro,
+                                        &mut forecast_scratch,
+                                    ),
+                                )
+                            })
+                            .collect()
+                    })
                 })
             })
         })
@@ -1658,26 +1798,34 @@ impl AdvancedAi {
             .map(|c| c.pos)
             .collect();
         let flat_dist = FlatDist::of(&g.map);
+        let wonder_prox = super::settling::board_wonder_proximity(g);
+        let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
         PlotAdjacencies::with_scratch(|plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
-                for &(pos, value) in kept {
-                    let derived = self.settlement_static_value_sharing_with(
-                        g,
-                        pid,
-                        pos,
-                        plots,
-                        &other_cities,
-                        flat_dist,
-                        rules_tbl,
-                        None,
-                    );
-                    assert!(
-                        derived.to_bits() == value.to_bits(),
-                        "settlement atlas kept {value} at {pos:?} for seat {pid} on turn {}, \
-                         but the site now derives {derived}",
-                        g.turn
-                    );
-                }
+                FORECAST_SCRATCH.with(|fcell| {
+                    let mut forecast_scratch = fcell.borrow_mut();
+                    for &(pos, value) in kept {
+                        let derived = self.settlement_static_value_sharing_with(
+                            g,
+                            pid,
+                            pos,
+                            plots,
+                            &other_cities,
+                            flat_dist,
+                            rules_tbl,
+                            None,
+                            &wonder_prox,
+                            mohenjo_daro,
+                            &mut forecast_scratch,
+                        );
+                        assert!(
+                            derived.to_bits() == value.to_bits(),
+                            "settlement atlas kept {value} at {pos:?} for seat {pid} on turn {}, \
+                             but the site now derives {derived}",
+                            g.turn
+                        );
+                    }
+                });
             });
         });
         SETTLEMENT_ATLAS_TEST.with(|test| {
@@ -1777,6 +1925,7 @@ impl AdvancedAi {
             };
             units.push(SiteThreatUnit {
                 unit,
+                pos: unit.pos,
                 at_war,
                 is_sea,
                 is_barb_recon,
@@ -1844,6 +1993,24 @@ impl AdvancedAi {
             Vec::new()
         };
         let napoleon_unfriendly_cities = self.napoleon_unfriendly_cities(g, pid);
+        let is_menelik = !support.is_empty()
+            && g.players
+                .get(pid)
+                .is_some_and(|seat| seat.civ == "Ethiopia")
+            && g.observed_leader_types
+                .get(&pid)
+                .is_some_and(|leader| leader == "LEADER_MENELIK");
+        let has_closed_camp_stalls = self.camp_stall_goes_home
+            && !self.camp_stalls.is_empty()
+            && self.camp_stalls.iter().any(|(camp, stall)| {
+                stall.closed_until.is_some_and(|until| g.turn < until)
+                    && g.barb_camps.contains_key(camp)
+            });
+        let contested_active = self.base.contested_land_first
+            && !self.base.minor
+            && !self.base.barb
+            && self.contested_land_frame(g, pid).posture;
+        let narrows_pass_tbl = self.prepare_narrows_for_scan(g, pid);
         SiteThreats {
             units,
             posts: Self::settlement_posts(g, pid, visible).collect(),
@@ -1851,6 +2018,10 @@ impl AdvancedAi {
             barb_posts,
             own_land_military,
             has_foreign_major_cities,
+            is_menelik,
+            has_closed_camp_stalls,
+            contested_active,
+            narrows_pass_tbl,
             border_queries: std::cell::Cell::new(0),
             foreign_border_counts: std::cell::OnceCell::new(),
             early_rival_cities,
@@ -1908,17 +2079,22 @@ impl AdvancedAi {
         shared_border_counts: Option<&'a std::cell::OnceCell<Arc<Vec<u8>>>>,
     ) -> f64 {
         let threats = threats.get_or_init(|| self.site_threats(g, pid, visible));
-        let risk = self.settlement_tile_risk_for(
-            g,
-            pid,
-            None,
-            pos,
-            visible,
-            SettlementRiskRead::Sites {
-                threats,
-                discount_support: true,
-            },
-        );
+        let pos_idx = g.map.tiles.index_of(pos);
+        let risk = if threats.units.is_empty() && threats.posts.is_empty() {
+            0.0
+        } else {
+            self.settlement_tile_risk_for(
+                g,
+                pid,
+                None,
+                pos,
+                visible,
+                SettlementRiskRead::Sites {
+                    threats,
+                    discount_support: true,
+                },
+            )
+        };
         let distance = threats
             .support
             .iter()
@@ -1930,7 +2106,10 @@ impl AdvancedAi {
         let hit = checked.get().and_then(|revision| {
             let atlas = self.settlement_atlas.borrow();
             if atlas.revision == revision && atlas.turn == Some(g.turn) {
-                atlas.values.get(&g.map.tiles, pos)
+                match pos_idx {
+                    Some(idx) => atlas.values.get_slot(&g.map.tiles, idx, pos),
+                    None => atlas.values.get(&g.map.tiles, pos),
+                }
             } else {
                 None
             }
@@ -1942,13 +2121,17 @@ impl AdvancedAi {
             }
             value
         });
-        let contested = self
-            .contested_land_front(g, pid, pos)
-            .map(|(_, credit)| credit);
+        let contested = if threats.contested_active {
+            self.contested_land_front(g, pid, pos)
+                .map(|(_, credit)| credit)
+        } else {
+            None
+        };
         let safety = self.site_safety_penalty_for_scan(
             g,
             pid,
             pos,
+            pos_idx,
             risk,
             distance,
             threats,
@@ -1961,7 +2144,13 @@ impl AdvancedAi {
             pos,
             base,
             safety,
-            Some((threats, distance, contested.unwrap_or(0.0))),
+            Some((
+                threats,
+                distance,
+                contested.unwrap_or(0.0),
+                flat_dist,
+                pos_idx,
+            )),
         )
     }
 
@@ -1984,14 +2173,17 @@ impl AdvancedAi {
         pos: Pos,
         mut value: f64,
         safety: f64,
-        scan: Option<(&SiteThreats<'_>, Option<i32>, f64)>,
+        scan: Option<SettleValueScan<'_>>,
     ) -> f64 {
-        let flat_dist = FlatDist::of(&g.map);
+        let flat_dist = match scan {
+            Some((_, _, _, fd, _)) => fd,
+            None => FlatDist::of(&g.map),
+        };
         value -= safety;
         // `early-cities-keep-their-distance`: zero with the gene off and from
         // the third city on. See `advanced/early_city_distance.rs`.
         value -= match scan {
-            Some((threats, _, _)) => {
+            Some((threats, _, _, _, _)) => {
                 if !self.early_cities_keep_their_distance || threats.early_rival_cities.is_empty() {
                     0.0
                 } else {
@@ -2013,21 +2205,24 @@ impl AdvancedAi {
         // `capital-leaves-the-frost`: the first city's frozen ground. Zero
         // with the gene off and once the empire holds a city.
         value -= match scan {
-            Some((threats, _, _)) if !threats.support.is_empty() => 0.0,
+            Some((threats, _, _, _, _)) if !threats.support.is_empty() => 0.0,
             _ => self.frost_capital_penalty(g, pid, pos),
         };
         // `camp-stall-goes-home`: a camp the army gave up clearing. Zero
         // with the gene off. See `advanced/camp_stall_goes_home.rs`.
-        value -= self.camp_stall_site_penalty(g, pos);
+        value -= match scan {
+            Some((threats, _, _, _, _)) if !threats.has_closed_camp_stalls => 0.0,
+            _ => self.camp_stall_site_penalty(g, pos),
+        };
         // `contested_land_first`: the ground between us and a neighbour,
         // while the army can hold it. Zero with the gene off.
         value += match scan {
-            Some((_, _, credit)) => credit,
+            Some((_, _, credit, _, _)) => credit,
             None => self.contested_land_credit(g, pid, pos),
         };
         if self.defensible_sites {
             value += match scan {
-                Some((threats, distance, _)) => {
+                Some((threats, distance, _, _, _)) => {
                     let camp_distance = threats
                         .barb_posts
                         .iter()
@@ -2053,13 +2248,25 @@ impl AdvancedAi {
         // `chokepoint-siting` / `canal-city`: the gates this city's own
         // ground would hold, and the two seas its center would join. Both
         // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
-        value += self.chokepoint_site_bonus(g, pid, pos);
-        value += self.canal_city_bonus(g, pid, pos);
+        match scan {
+            Some((threats, _, _, _, pos_idx)) => {
+                if let Some(pass_tbl) = threats.narrows_pass_tbl.as_deref() {
+                    let (choke, canal) =
+                        self.chokepoint_and_canal_bonus_synced(g, pid, pos, pos_idx, pass_tbl);
+                    value += choke;
+                    value += canal;
+                }
+            }
+            None => {
+                value += self.chokepoint_site_bonus(g, pid, pos);
+                value += self.canal_city_bonus(g, pid, pos);
+            }
+        }
         // `napoleon-camps-protect-each-other` and
         // `napoleon-camps-away-from-the-enemy`: zero with both off. See
         // `advanced/napoleon_campaign.rs`.
         value += match scan {
-            Some((threats, distance, _)) => self.napoleon_site_credit_for_scan(
+            Some((threats, distance, _, _, _)) => self.napoleon_site_credit_for_scan(
                 g,
                 pos,
                 distance,
@@ -2067,7 +2274,10 @@ impl AdvancedAi {
             ),
             None => self.napoleon_site_credit(g, pid, pos),
         };
-        value + Self::menelik_hill_site_credit(g, pid, pos)
+        match scan {
+            Some((threats, _, _, _, _)) if !threats.is_menelik => value,
+            _ => value + Self::menelik_hill_site_credit(g, pid, pos),
+        }
     }
 
     /// Penalize a site for threats the acting player can actually see. Hidden
@@ -2345,7 +2555,7 @@ impl AdvancedAi {
             if info.is_sea && !is_coastal() {
                 return;
             }
-            let distance = flat_dist.dist(g, unit.pos, pos);
+            let distance = flat_dist.dist(g, info.pos, pos);
             // Combat strength contributes only inside one of the threat ranges below.
             // Compute it at most once per threat unit after a range test succeeds.
             let strength = || {
@@ -2436,6 +2646,7 @@ impl AdvancedAi {
                     };
                     add_unit_info(&SiteThreatUnit {
                         unit,
+                        pos: unit.pos,
                         at_war,
                         is_sea,
                         is_barb_recon,
@@ -2811,6 +3022,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         pos: Pos,
+        pos_idx: Option<usize>,
         risk: f64,
         support_distance: Option<i32>,
         threats: &SiteThreats<'_>,
@@ -2831,7 +3043,7 @@ impl AdvancedAi {
                 let border_cell = shared_border_counts.unwrap_or(&threats.foreign_border_counts);
                 let queries = threats.border_queries.get();
                 if let Some(counts) = border_cell.get() {
-                    match g.map.tiles.index_of(pos) {
+                    match pos_idx {
                         Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
                             .min(FOREIGN_BORDER_PENALTY_CAP),
                         None => self.foreign_border_pressure(g, pid, pos),
@@ -2842,7 +3054,7 @@ impl AdvancedAi {
                 } else {
                     let counts =
                         border_cell.get_or_init(|| Self::build_foreign_border_counts(g, pid));
-                    match g.map.tiles.index_of(pos) {
+                    match pos_idx {
                         Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
                             .min(FOREIGN_BORDER_PENALTY_CAP),
                         None => self.foreign_border_pressure(g, pid, pos),

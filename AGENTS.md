@@ -208,9 +208,12 @@ green; something simply asserts a fact that nothing verifies.
 
 - Keep tasks small and single-purpose. Split independent work into independent
   branches and PRs.
-- Before you push Rust, run `python3 tools/harness_share.py --changed`: the
+- Before you push Rust, or a change to a file under `web/` or `beta/` (the
+  library has tests that read the site's script), run
+  `python3 tools/harness_share.py --changed`: the
   tests in the files your branch changed and the small test modules beside
-  them. More than half of the gate's unit-test failures are a test in a file
+  them, and the tests that read what it changed outside `src/`. More than
+  half of the gate's unit-test failures are a test in a file
   the pull request itself changed, which nobody had run. While you work,
   `python3 tools/harness_share.py --only <files or directories>` runs the
   tests you name. Either builds those tests and no others: one to three

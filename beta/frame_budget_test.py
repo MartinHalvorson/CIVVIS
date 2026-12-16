@@ -2378,6 +2378,237 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual((moments_out["writesSameTurn"], moments_out["writesNextTurn"]), (1, 2))
         self.assertTrue(moments_out["clearedAfterButton"])
 
+    def test_wave20_arena_palette_and_launches_fast_paths(self):
+        arena_src = (ASSETS / "app_arena.js").read_text(encoding="utf-8")
+        palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        launches_src = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+        def run_stdin(script: str):
+            out = subprocess.run(["node", "-"], input=script, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+            return json.loads(out)
+
+        # 1. app_arena.js: simulationStatsSection memoizes across turns and invalidates on record/view/fold changes.
+        arena_out = run_stdin(
+            "let escapeCalls = 0, folded = false;\n"
+            "const localStorage = { getItem: () => null, setItem() {} };\n"
+            "const RULES = { strategies: [{username: 'Alpha', elo: 1650}] };\n"
+            "const isBattlefieldMapScript = s => s === 'battlefield';\n"
+            "const reportedTurn = st => st.turn, victoryVerdict = t => t;\n"
+            "const escapeAttr = s => { escapeCalls++; return String(s); };\n"
+            "const hudFoldButton = () => folded ? '<f1>' : '<f0>';\n"
+            "const drawPlayerHud = () => {};\n"
+            "let state = { server_instance: 's', turn: 80, victory_type: 'Science', map: { script: 'continents' },\n"
+            "  players: [{id: 0, civ: 'Rome', ai_username: 'Alpha'}, {id: 1, civ: 'Greece'}] };\n"
+            + arena_src + "\n"
+            "recordSimulationResult(state, 'g1', [0]);\n"
+            "const h1 = simulationStatsSection(), e1 = escapeCalls;\n"
+            "const h2 = simulationStatsSection(), e2 = escapeCalls;\n"
+            "rememberSimStatsView('strategies');\n"
+            "const h3 = simulationStatsSection(), e3 = escapeCalls;\n"
+            "const h4 = simulationStatsSection(), e4 = escapeCalls;\n"
+            "folded = true;\n"
+            "const h5 = simulationStatsSection(), e5 = escapeCalls;\n"
+            "console.log(JSON.stringify({ same12: h1 === h2, e1, e2, diff23: h2 !== h3, same34: h3 === h4, e3, e4, diff45: h4 !== h5, e5 }));\n"
+        )
+        self.assertTrue(arena_out["same12"])
+        self.assertGreater(arena_out["e1"], 0)
+        self.assertEqual(arena_out["e1"], arena_out["e2"])
+        self.assertTrue(arena_out["diff23"])
+        self.assertTrue(arena_out["same34"])
+        self.assertEqual(arena_out["e3"], arena_out["e4"])
+        self.assertTrue(arena_out["diff45"])
+        self.assertGreater(arena_out["e5"], arena_out["e4"])
+
+        # 2. app_palette.js: zero-string edge comparison, memoized color helpers, WeakMap flat-ice cache.
+        pal_out = run_stdin(
+            "const document = { readyState: 'complete' };\n"
+            "class Image { getAttribute() { return ''; } }\n"
+            "const RULES = { features: {} };\n"
+            "let hashCalls = 0, painted = 0;\n"
+            "const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];\n"
+            "const canonPos = p => p, key = p => p[0] + ',' + p[1];\n"
+            "const hexXY = (q, r) => [q * 10, r * 10], elev = () => 0;\n"
+            "const corner = (x, y, s, side) => [x + Math.cos(side), y + Math.sin(side)];\n"
+            "const hash2 = (a, b) => { hashCalls++; return ((a * 31 + b * 17) & 255) / 256; };\n"
+            "const cam = { scale: 1 };\n"
+            "const cx = { globalAlpha: 1, save(){}, restore(){}, beginPath(){}, moveTo(){}, lineTo(){}, closePath(){},\n"
+            "  fill(){ painted++; }, stroke(){} };\n"
+            + palette_src + "\n"
+            "const t1 = { terrain: 'grassland', feature: null, river_edges: [true, false], cliff_edges: null, fallout_until: 0 };\n"
+            "const t2 = { terrain: 'grassland', feature: null, river_edges: [true, false], cliff_edges: [], fallout_until: 0 };\n"
+            "const t3 = { terrain: 'grassland', feature: null, river_edges: [false, false], cliff_edges: null, fallout_until: 0 };\n"
+            "const tcSame = planetGpuMapTerrainChanged(t1, t2);\n"
+            "const tcDiff = planetGpuMapTerrainChanged(t1, t3);\n"
+            "const dsSame = districtShade('#3a7', -0.25) === districtShade('#33aa77', -0.25) && districtShade._c.size === 2;\n"
+            "const saSame = skyAlpha('#112233', 0.5) === 'rgba(17,34,51,0.5)' && skyAlpha('rgb(17,34,51)', 0.5) === 'rgba(17,34,51,0.5)';\n"
+            "const rimSame = skyRim('#224466') === skyRim('#224466') && skyRim._c.size === 1;\n"
+            "const iceA = { pos: [0, 0], terrain: 'ocean', feature: 'ice' };\n"
+            "const iceB = { pos: [1, 0], terrain: 'ocean', feature: 'ice' };\n"
+            "let TMAP = new Map([['0,0', iceA], ['1,0', iceB]]);\n"
+            "drawFlatIceSheets([iceA, iceB]);\n"
+            "const hash1 = hashCalls;\n"
+            "drawFlatIceSheets([iceA, iceB]);\n"
+            "const hash2Same = hashCalls;\n"
+            # Melt neighbor iceB -> iceA's neighbor mask changes -> recomputes iceA!
+            "const waterB = { pos: [1, 0], terrain: 'ocean', feature: null };\n"
+            "TMAP = new Map([['0,0', iceA], ['1,0', waterB]]);\n"
+            "drawFlatIceSheets([iceA, waterB]);\n"
+            "const hash3Melted = hashCalls;\n"
+            "console.log(JSON.stringify({ tcSame, tcDiff, dsSame, saSame, rimSame, hash1, hash2Same, hash3Melted, painted }));\n"
+        )
+        self.assertFalse(pal_out["tcSame"])
+        self.assertTrue(pal_out["tcDiff"])
+        self.assertTrue(pal_out["dsSame"])
+        self.assertTrue(pal_out["saSame"])
+        self.assertTrue(pal_out["rimSame"])
+        self.assertGreater(pal_out["hash1"], 0)
+        self.assertEqual(pal_out["hash1"], pal_out["hash2Same"])  # 0 recomputed ice hashes on steady frame!
+        self.assertGreater(pal_out["hash3Melted"], pal_out["hash2Same"])  # neighbor melt invalidates mask!
+
+        # 3. app_launches.js: hoisted activeSkyLaunches in laser station draws + skip tile scan when city pads suffice.
+        launch_out = run_stdin(
+            "let activeCalls = 0, tileIterated = 0;\n"
+            "const SKY_LAUNCH_FLIGHTS = { laser: { project: 'lagrange' } };\n"
+            "const RULES = { districts: {} };\n"
+            "const citySpaceportPos = c => c.sp || null;\n"
+            "const activeSkyLaunches = () => { activeCalls++; return []; };\n"
+            "const skyOrbitSlot = () => 0, skySatelliteOrbit = () => ({}), skySatelliteSite = () => [0,0,1];\n"
+            "const skySatelliteAngle = () => 0, planetProject = () => ({x: 10, y: 10, z: 1});\n"
+            "const pcol = () => '#f00';\n"
+            "const cx = { globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1, beginPath(){}, moveTo(){}, lineTo(){}, closePath(){}, fill(){}, stroke(){}, arc(){}, setLineDash(){} };\n"
+            + launches_src + "\n"
+            "const crew = [{id: 0, laser_stations: 10}, {id: 1, laser_stations: 10}];\n"
+            "drawSkyLaserStations(crew, {}, 100, 100, 100, 2, 1, 500);\n"
+            "const tilesProxy = new Proxy([{owner: 0, district: 'spaceport', pos: [9,9]}], { get(t, k) { if (k === Symbol.iterator) tileIterated++; return Reflect.get(t, k); } });\n"
+            "const pads = skyLaserOrigins({cities:[]}, {cities:[{id:1, owner:0, sp:[1,1]}, {id:2, owner:0, sp:[2,2]}], map:{tiles: tilesProxy}}, 0, 2);\n"
+            "console.log(JSON.stringify({ activeCalls, tileIterated, pads }));\n"
+        )
+        # 20 laser stations across 2 players -> exactly 1 activeSkyLaunches() call (not 20!)
+        self.assertEqual(launch_out["activeCalls"], 1)
+        # 2 city spaceports already cover count=2 -> 0 full-map tile scans!
+        self.assertEqual(launch_out["tileIterated"], 0)
+        self.assertEqual(launch_out["pads"], [[1, 1], [2, 2]])
+
+    def test_wave21_planet_corner_cache_chronicle_and_log_panels(self):
+        palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        corner_block = palette_src[palette_src.index("const PLANET_CORNER_CACHE ="):]
+        out = node(
+            # 1. planetCellGeometry + planetCellCornerPoints shared corner cache
+            "let projCalls = 0;\n"
+            "const key = p => p[0] + ',' + p[1];\n"
+            "const planetChartAntipodeFloor = () => -0.9;\n"
+            "const planetProject = (p, cam, s, cx0, cy0) => { projCalls++; return {x: cx0 + p[0]*s + cam.longitude, y: cy0 + p[1]*s, z: p[2]}; };\n"
+            "const PLANET = {\n"
+            "  corners: new Float64Array([0,0,0.8,  1,0,0.8,  0,1,-0.2,  1,1,0.8]),\n"
+            "  cells: new Map([\n"
+            "    ['0,0', {center:[0.3,0.3,0.9], ids:[0,1,2]}],\n"
+            "    ['1,0', {center:[0.7,0.7,0.9], ids:[1,2,3]}],\n"
+            "  ]),\n"
+            "};\n"
+            + corner_block + "\n"
+            + function("app.js", "planetCellGeometry") + "\n}\n"
+            "const cam0 = {latitude:0, longitude:0, roll:0, radius:10, chart:false, solid:null};\n"
+            "const gA = planetCellGeometry({pos:[0,0]}, cam0, 10, 100, 100);\n"
+            "const callsA = projCalls;\n"
+            "const gB = planetCellGeometry({pos:[1,0]}, cam0, 10, 100, 100);\n"
+            "const callsB = projCalls;\n"
+            "const limbClamped = Math.abs(Math.hypot(gA.points[2].x - 100, gA.points[2].y - 100) - 100) < 1e-6;\n"
+            "const sharedMatch = gA.points[1].x === gB.points[0].x && gA.points[2].y === gB.points[1].y;\n"
+            "gA.points[1].x = -999;\n"
+            "const isolated = gB.points[0].x !== -999;\n"
+            "cam0.longitude = 0.5;\n"
+            "const gB2 = planetCellGeometry({pos:[1,0]}, cam0, 10, 100, 100);\n"
+            "const invalidatedOnTurn = gB2.points[0].x !== gB.points[0].x;\n"
+            # 2. chronicleServer raw-key-first & two-generation rotation
+            "let civTextCalls = 0, addedEvents = [];\n"
+            "let seenServerEvents = new Set(), seenServerEventsPrev = new Set();\n"
+            "const SERVER_FOUNDING = /^.+ founded .+$/;\n"
+            "const SERVER_EVENT_ICONS = {General:'*', Cities:'C'}, SERVER_EVENT_VALUES = {General:4, Cities:3};\n"
+            "const eventViewKey = () => 'spec', eventViewPlayer = () => null;\n"
+            "const civilizationEventText = t => { civTextCalls++; return t; };\n"
+            "const includeServerEventInGameLog = () => true;\n"
+            "const addEvent = (icon, text, turn) => { addedEvents.push(`${turn}:${text}`); };\n"
+            + function("app.js", "chronicleServer") + "\n}\n"
+            "const liveBatch = { events: [{turn:1, category:'General', text:'Era started'}, {turn:2, category:'Cities', text:'Rome grew'}] };\n"
+            "chronicleServer(liveBatch, true);\n"
+            "const txt1 = civTextCalls, ev1 = addedEvents.length;\n"
+            "chronicleServer(liveBatch, true);\n"
+            "const txt2 = civTextCalls, ev2 = addedEvents.length;\n"
+            # Fill past 1200 to trigger two-generation rotation, then replay liveBatch -> must NOT duplicate!
+            "for (let i = 0; i < 1205; i++) seenServerEvents.add('pad|' + i);\n"
+            "chronicleServer({ events: [{turn:3, category:'General', text:'Trigger rotate'}] }, true);\n"
+            "chronicleServer(liveBatch, true);\n"
+            "const noDupAfterRotate = addedEvents.length === 3 && seenServerEvents.size < 10 && seenServerEventsPrev.size > 1200;\n"
+            # 3. Open log panels: WorldPolitics, WarLog, Reasoning, Events
+            "let politicsPatches = 0, politicsKeyWrites = 0, warWrites = 0, reasonWrites = 0, eventWrites = 0, dsWrites = 0;\n"
+            "const makeDs = () => new Proxy({}, { set(t, k, v) { dsWrites++; t[k] = v; return true; }, deleteProperty(t, k) { delete t[k]; return true; } });\n"
+            "const makeBox = (onWrite) => ({ dataset: makeDs(), scrollTop: 0, hidden: false, textContent: '', title: '',\n"
+            "  set innerHTML(v) { onWrite(v); }, querySelector: () => null, querySelectorAll: () => [] });\n"
+            "const polList = makeBox(() => {}), polScope = makeBox(() => {}), polKey = makeBox(() => { politicsKeyWrites++; }), polCav = makeBox(() => {});\n"
+            "const warEl = makeBox(() => { warWrites++; }), warScope = makeBox(() => {});\n"
+            "const reasonEl = makeBox(() => { reasonWrites++; }), reasonScope = makeBox(() => {}), reasonCtx = makeBox(() => {}), reasonMore = makeBox(() => {});\n"
+            "const evEl = makeBox(() => { eventWrites++; }), evScope = makeBox(() => {});\n"
+            "const els = { worldpolitics: polList, politicsscope: polScope, politicskey: polKey, politicscaveat: polCav,\n"
+            "  wars: warEl, warscope: warScope, reasoning: reasonEl, reasoningscope: reasonScope, reasoningcontext: reasonCtx,\n"
+            "  reasonmore: reasonMore, events: evEl, eventscope: evScope };\n"
+            "const document = { getElementById: id => els[id] || null };\n"
+            "const inClosedSidebarSection = () => false, metPlayer = () => true, markPoliticsColumn = () => {};\n"
+            "const politicsColumn = 0, patchHudMarkup = () => { politicsPatches++; };\n"
+            "const worldPoliticsMatrix = () => '<table></table>', worldPoliticsKey = () => '<span>k</span>';\n"
+            "const syncWarOptions = () => {}, warsForLog = w => w, warIsOngoing = w => w.ended == null;\n"
+            "const measureWatchedWar = () => {}, holdWatchedWar = () => {}, warCardFor = () => null;\n"
+            "const warLogKey = w => String(w.id), warParties = () => [], warSawAction = () => 0, warMomentText = () => '';\n"
+            "const warBelligerentRows = () => '', warLossLedger = () => '', warEntityLink = () => '', WAR_MOMENT_TONE = {}, escapeAttr = s => String(s);\n"
+            "let watchedWar = null;\n"
+            "let state = { seed: 7, turn: 10, spectate: true, players: [{id:0, civ:'Rome', alive:true}, {id:1, civ:'Greece', alive:true}],\n"
+            "  world_politics: { bonds: [], wars: [], attitudes: {}, partial: false },\n"
+            "  wars: [{id: 1, started: 5, ended: 8, outcome: 'peace', highlights: [], peace_terms: []}] };\n"
+            + function("app.js", "drawWorldPolitics") + "\n}\n"
+            + function("app.js", "drawWarLog") + "\n}\n"
+            "drawWorldPolitics(); state.turn = 11; drawWorldPolitics();\n"
+            "drawWarLog(); state.turn = 12; drawWarLog();\n"
+            "const warSteadyAtPeace = warWrites;\n"
+            "state.wars = [{id: 2, started: 10, ended: null, highlights: [], peace_terms: []}];\n"
+            "drawWarLog(); state.turn = 13; drawWarLog();\n"
+            "const warUpdatesWhenOngoing = warWrites;\n"
+            # Reasoning + Events
+            "const absorbReasoning = () => {}, syncReasonOptions = () => {}, syncEventOptions = () => {};\n"
+            "const livePause = { available: false };\n"
+            "const reasoningLog = { cursor: 1, thoughts: [{id: 10, turn: 1, headline: 'A'}], dropped: 0, truncatedTurns: 0 };\n"
+            "const reasonFilters = { level: 'all', topic: 'all' }, eventFilters = { player: 'all', kind: 'all' };\n"
+            "let reasonRenderLimit = 50;\n"
+            "const reasonFilteredThoughts = () => ({ thoughts: reasoningLog.thoughts, hasMore: false, player: 0 });\n"
+            "const reasonEscape = s => s, strategyMetaHtml = (a) => a, reasonItemHtml = t => `<div data-thought-id='${t.id}'></div>`;\n"
+            "const heldEv = [{id: 1, turn: 1, icon: '*', text: 'Hi', important: false, tone: ''}];\n"
+            "const eventsFor = () => heldEv, eventMatchesFilters = () => true;\n"
+            + function("app.js", "drawReasoning") + "\n}\n"
+            + function("app.js", "drawEvents") + "\n}\n"
+            + function("app.js", "applyLogFilter") + "\n}\n"
+            "drawReasoning();\n"
+            "reasoningLog.cursor = 99;\n"  # another civ's thoughts bumped global cursor, filtered list unchanged!
+            "drawReasoning();\n"
+            "drawEvents(); drawEvents();\n"
+            "const localStorage = { setItem() {} };\n"
+            "applyLogFilter(eventFilters, 'k', 'kind', 'War', 'events', drawEvents);\n"
+            "console.log(JSON.stringify({callsA, callsB, limbClamped, sharedMatch, isolated, invalidatedOnTurn,\n"
+            "  txt1, txt2, ev1, ev2, noDupAfterRotate, politicsPatches, politicsKeyWrites,\n"
+            "  warSteadyAtPeace, warUpdatesWhenOngoing, reasonWrites, eventWrites, dsWrites}));\n"
+        )
+        # 1. Corner cache: 4 calls for cellA (center + 3 corners) + 2 calls for cellB (center + 1 uncached corner) = 6 (not 8)
+        self.assertEqual((out["callsA"], out["callsB"]), (4, 6))
+        self.assertTrue(out["limbClamped"])
+        self.assertTrue(out["sharedMatch"])
+        self.assertTrue(out["isolated"])
+        self.assertTrue(out["invalidatedOnTurn"])
+        # 2. chronicleServer: 0 extra regex runs on already-seen events + 0 duplicates after 1200-event rotation
+        self.assertEqual((out["txt1"], out["txt2"], out["ev1"], out["ev2"]), (2, 2, 2, 2))
+        self.assertTrue(out["noDupAfterRotate"])
+        # 3. Log panels: no rebuilds on steady turns, 0 dataset.signature writes, filter clears _sig
+        self.assertEqual((out["politicsPatches"], out["politicsKeyWrites"]), (1, 1))
+        self.assertEqual((out["warSteadyAtPeace"], out["warUpdatesWhenOngoing"]), (1, 3))
+        self.assertEqual(out["reasonWrites"], 1)
+        self.assertEqual(out["eventWrites"], 2)  # 1 initial + 1 after applyLogFilter cleared _sig
+        self.assertEqual(out["dsWrites"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
