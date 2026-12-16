@@ -184,7 +184,9 @@ fn the_scouts_leave_a_sought_rival_to_its_seeker() {
     assert!(!seat(true, true).religion_seat_scout_charts(&mut on, 0, corps[1], "Buddhism", true));
     assert_eq!(on.units[&corps[1]].pos, home);
     assert_eq!(
-        seat(true, true).scouts_left_to_the_seekers(&game, 0, "Buddhism", true),
+        seat(true, true)
+            .charting_seekers(&game, 0, "Buddhism", true)
+            .len(),
         1
     );
 
@@ -192,7 +194,9 @@ fn the_scouts_leave_a_sought_rival_to_its_seeker() {
     let mut alone = game.clone();
     assert!(seat(true, false).religion_seat_scout_charts(&mut alone, 0, corps[1], "Buddhism", true));
     assert_eq!(
-        seat(true, false).scouts_left_to_the_seekers(&game, 0, "Buddhism", true),
+        seat(true, false)
+            .charting_seekers(&game, 0, "Buddhism", true)
+            .len(),
         0
     );
 }
@@ -313,17 +317,17 @@ fn the_scouts_count_each_seeker_once() {
     sorted.sort();
     // The share (one rival short, two in eight) less the seeker: none.
     assert_eq!(
-        v2.scouts_after_the_searchers(&game, 0, "Buddhism", true, &sorted, 1, 0),
+        v2.scouts_after_the_searchers(&seekers, &sorted, 1, 0),
         Some(vec![])
     );
     // A surplus of three less the seeker: two, after the last-charge unit's
     // slot at the head, and never the seeker.
     assert_eq!(
-        v2.scouts_after_the_searchers(&game, 0, "Buddhism", true, &sorted, 1, 3),
+        v2.scouts_after_the_searchers(&seekers, &sorted, 1, 3),
         Some(vec![corps[3], corps[0]])
     );
     // Off: no version-two quota.
     assert!(budget_seat(false)
-        .scouts_after_the_searchers(&game, 0, "Buddhism", true, &sorted, 1, 3)
+        .scouts_after_the_searchers(&seekers, &sorted, 1, 3)
         .is_none());
 }
