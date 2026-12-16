@@ -555,6 +555,11 @@ fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
         gate: true,
     };
     let mut counts = GateCounts::default();
+    // Out of its turn the order is refused: the harness trains it in turn.
+    g.current = 0;
+    train_siege(&mut g, 1, &host, &mut counts);
+    assert_eq!(counts.siege_queued, 0, "not the chair's turn");
+    g.current = 1;
     train_siege(&mut g, 1, &host, &mut counts);
     assert_eq!(counts.siege_queued, 1);
     assert!(

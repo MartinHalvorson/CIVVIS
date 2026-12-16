@@ -683,7 +683,9 @@ fn strike_from(g: &mut Game, pid: usize, uid: u32, stand: Pos, at: Pos, shoots: 
 /// are fewer than [`LIVE_SIEGE_SHARE`] of its land fighters, and has none at
 /// the front of a queue, puts its strongest siege unit (bombard strength) at
 /// the front of the queue of the city nearest the measured seat's cities that
-/// can train one. Played after the chair's own turn, so its AI chose first.
+/// can train one. Played while the turn is the chair's, before its own AI
+/// moves (after it, the turn has passed and the order is refused): the AI
+/// fills empty queues, and `Produce` keeps the displaced item's work.
 fn train_siege(g: &mut Game, pid: usize, host: &HostTactics, counts: &mut GateCounts) {
     let foes = foes(g, pid, &host.victims);
     if foes.is_empty() {
@@ -1466,14 +1468,12 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
         if host.gate {
             govern(g, pid, &host, &mut self.census.gate, &mut self.reach_share);
             self.census.reach = self.reach_share;
+            train_siege(g, pid, &host, &mut self.census.gate);
         }
         self.inner.take_turn(g, pid);
         if let Some(gate) = g.host_gate.take() {
             self.census.gate.refusals += gate.refusals;
             self.census.gate.valves += gate.valves;
-        }
-        if host.gate {
-            train_siege(g, pid, &host, &mut self.census.gate);
         }
         watch.finish(g, pid, &mut self.census);
     }
