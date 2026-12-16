@@ -1816,28 +1816,50 @@ fn siege_posts(
 /// goal, every occupied tile, less the asker's own tile), which is exactly
 /// what [`RouteReach`] needs to answer them all from one search.
 struct SiegeRoutes {
-    ring: BTreeSet<Pos>,
-    occupied: BTreeSet<Pos>,
-    units: BTreeMap<u32, Option<(RouteReach, Pos, bool)>>,
+    occupied_bits: crate::world::TileBits,
+    ring_and_occ_bits: crate::world::TileBits,
+    ring_occ_or_water_bits: Option<crate::world::TileBits>,
+    offgrid_ring: Vec<Pos>,
+    offgrid_occupied: Vec<Pos>,
+    units: crate::fast_map::FastMap<u32, Option<(RouteReach, Pos, bool)>>,
 }
 
 impl SiegeRoutes {
     fn new(g: &Game, pid: usize, city: Pos) -> Self {
+        let len = g.map.tiles.len();
+        let mut occupied_bits = crate::world::TileBits::with_capacity(len);
+        let mut ring_and_occ_bits = crate::world::TileBits::with_capacity(len);
+        let mut offgrid_occupied = Vec::new();
+        let mut offgrid_ring = Vec::new();
         // `siege_route_step`'s avoided units, the asker included: its own
         // tile is taken back out below, as `siege_route_step` takes it out.
-        let occupied = g
-            .units
-            .values()
-            .filter(|other| {
-                g.rules.units[other.kind].domain.as_deref() != Some("air")
-                    && (other.owner != pid || g.rules.units[other.kind].class == "military")
-            })
-            .map(|other| other.pos)
-            .collect();
+        for other in g.units.values() {
+            let spec = &g.rules.units[other.kind];
+            if spec.domain.as_deref() != Some("air")
+                && (other.owner != pid || spec.class == "military")
+            {
+                if let Some(idx) = g.map.tiles.index_of(other.pos) {
+                    occupied_bits.insert(idx);
+                    ring_and_occ_bits.insert(idx);
+                } else if !offgrid_occupied.contains(&other.pos) {
+                    offgrid_occupied.push(other.pos);
+                }
+            }
+        }
+        g.map.for_each_disk(city, 1, |pos| {
+            if let Some(idx) = g.map.tiles.index_of(pos) {
+                ring_and_occ_bits.insert(idx);
+            } else if !offgrid_ring.contains(&pos) {
+                offgrid_ring.push(pos);
+            }
+        });
         SiegeRoutes {
-            ring: g.wdisk(city, 1).into_iter().collect(),
-            occupied,
-            units: BTreeMap::new(),
+            occupied_bits,
+            ring_and_occ_bits,
+            ring_occ_or_water_bits: None,
+            offgrid_ring,
+            offgrid_occupied,
+            units: crate::fast_map::FastMap::default(),
         }
     }
 
@@ -1845,8 +1867,11 @@ impl SiegeRoutes {
     /// and `city` this was built with, on the same unchanged board.
     fn reaches(&mut self, g: &Game, uid: u32, goal: Pos) -> bool {
         let SiegeRoutes {
-            ring,
-            occupied,
+            occupied_bits,
+            ring_and_occ_bits,
+            ring_occ_or_water_bits,
+            offgrid_ring,
+            offgrid_occupied,
             units,
         } = self;
         let Some((reach, start, land)) = units
@@ -1863,11 +1888,53 @@ impl SiegeRoutes {
         };
         let (start, land) = (*start, *land);
         // The goal leaves the ring's avoided tiles but not the occupied ones.
-        let target_blocked = goal != start && occupied.contains(&goal);
-        reach.reaches(g, goal, target_blocked, |pos| {
-            (pos != start && (ring.contains(&pos) || occupied.contains(&pos)))
-                || (land && g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)))
-        })
+        let target_blocked = goal != start
+            && match g.map.tiles.index_of(goal) {
+                Some(idx) => occupied_bits.contains(idx),
+                None => offgrid_occupied.contains(&goal),
+            };
+        let has_offgrid = !offgrid_ring.is_empty() || !offgrid_occupied.is_empty();
+        if land {
+            let blocked_land = ring_occ_or_water_bits.get_or_insert_with(|| {
+                let mut bits = ring_and_occ_bits.clone();
+                let tables = g.movement_tables();
+                for (idx, tile) in g.map.tiles.values().as_slice().iter().enumerate() {
+                    if tables.is_water(tile) {
+                        bits.insert(idx);
+                    }
+                }
+                bits
+            });
+            let start_water = g.map.tiles.index_of(start).is_some_and(|idx| {
+                g.movement_tables()
+                    .is_water(&g.map.tiles.values().as_slice()[idx])
+            });
+            reach.reaches(g, goal, target_blocked, |pos| {
+                if pos == start {
+                    return start_water;
+                }
+                match g.map.tiles.index_of(pos) {
+                    Some(idx) => blocked_land.contains(idx),
+                    None => {
+                        has_offgrid
+                            && (offgrid_ring.contains(&pos) || offgrid_occupied.contains(&pos))
+                    }
+                }
+            })
+        } else {
+            reach.reaches(g, goal, target_blocked, |pos| {
+                if pos == start {
+                    return false;
+                }
+                match g.map.tiles.index_of(pos) {
+                    Some(idx) => ring_and_occ_bits.contains(idx),
+                    None => {
+                        has_offgrid
+                            && (offgrid_ring.contains(&pos) || offgrid_occupied.contains(&pos))
+                    }
+                }
+            })
+        }
     }
 }
 

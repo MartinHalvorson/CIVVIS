@@ -638,12 +638,16 @@ impl AdvancedAi {
                     Some(owner) == g.barb_pid
                 }
         };
-        let in_scope_mask: Option<u64> = (g.players.len() <= 64).then(|| {
-            let mut mask = 0u64;
-            for owner in 0..g.players.len() {
-                if in_scope_slow(owner) {
-                    mask |= 1u64 << owner;
-                }
+        let in_scope_mask: Option<u64> = g.war_mask_cached(pid).map(|war_mask| {
+            let mut mask = war_mask;
+            if pid < 64 {
+                mask &= !(1u64 << pid);
+            }
+            if !current_frame_includes_all_hostiles {
+                mask = match g.barb_pid {
+                    Some(barb) if barb < 64 => mask & (1u64 << barb),
+                    _ => 0,
+                };
             }
             mask
         });
@@ -791,83 +795,146 @@ impl AdvancedAi {
                 });
             };
 
+            type AddRaiderFn<'a> =
+                dyn FnMut(&crate::name::Name, usize, Option<u32>, Pos, i32, bool) + 'a;
             let host_facts_empty = g.host_unit_facts.is_empty();
             let mut current_keys = crate::fast_map::FastSet::default();
-            for unit in g.units.values() {
-                let scoped = in_scope(unit.owner);
-                if !scoped {
-                    if !has_memory || !self.hostile_memory_3 {
-                        continue;
+            let visit_scoped_unit =
+                |unit: &crate::game::Unit,
+                 visible_cache: &mut Option<Arc<crate::world::TileBits>>,
+                 current_keys: &mut crate::fast_map::FastSet<i64>,
+                 add_raider: &mut AddRaiderFn<'_>| {
+                    if !has_memory {
+                        if can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius {
+                            return;
+                        }
+                        if flat_dist.dist(g, unit.pos, around) > radius {
+                            return;
+                        }
+                        let visible = visible_cache
+                            .get_or_insert_with(|| self.battlefront_visibility(g, pid));
+                        if !(g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid)) {
+                            return;
+                        }
+                        add_raider(&unit.kind, unit.owner, Some(unit.id), unit.pos, 0, true);
+                        return;
                     }
                     let key = if host_facts_empty {
                         unit.id as i64
                     } else {
                         super::hostile_memory_key(g, unit)
                     };
-                    if !self.hostile_last_seen.contains_key(&key) {
-                        continue;
+                    let remembered_record = self.hostile_last_seen.get(&key);
+                    if remembered_record.is_none()
+                        && ((can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius)
+                            || flat_dist.dist(g, unit.pos, around) > radius)
+                    {
+                        return;
                     }
                     let visible =
                         visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
-                    if g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                    let seen_now = g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid);
+                    // V3 gives the native hidden roster the same treatment as the
+                    // live visible-only export: unseen units are represented solely
+                    // by their records in the second pass. Their current owner,
+                    // kind and movement bonuses are not observations.
+                    if self.hostile_memory_3 && !seen_now {
+                        return;
+                    }
+                    let (from, pad) = if seen_now {
+                        if remembered_record.is_some() {
+                            current_keys.insert(key);
+                        }
+                        (unit.pos, 0)
+                    } else {
+                        let Some(record) = remembered_record else {
+                            return;
+                        };
                         current_keys.insert(key);
-                    }
-                    continue;
-                }
-                if !has_memory {
-                    if can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius {
-                        continue;
-                    }
-                    if flat_dist.dist(g, unit.pos, around) > radius {
-                        continue;
-                    }
-                    let visible =
-                        visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
-                    if !(g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid)) {
-                        continue;
-                    }
-                    add_raider(&unit.kind, unit.owner, Some(unit.id), unit.pos, 0, true);
-                    continue;
-                }
-                let key = if host_facts_empty {
-                    unit.id as i64
-                } else {
-                    super::hostile_memory_key(g, unit)
-                };
-                let remembered_record = self.hostile_last_seen.get(&key);
-                if remembered_record.is_none()
-                    && ((can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius)
-                        || flat_dist.dist(g, unit.pos, around) > radius)
-                {
-                    continue;
-                }
-                let visible =
-                    visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
-                let seen_now = g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid);
-                // V3 gives the native hidden roster the same treatment as the
-                // live visible-only export: unseen units are represented solely
-                // by their records in the second pass. Their current owner,
-                // kind and movement bonuses are not observations.
-                if self.hostile_memory_3 && !seen_now {
-                    continue;
-                }
-                let (from, pad) = if seen_now {
-                    if remembered_record.is_some() {
-                        current_keys.insert(key);
-                    }
-                    (unit.pos, 0)
-                } else {
-                    let Some(record) = remembered_record else {
-                        continue;
+                        let elapsed = g.turn.saturating_sub(record.when);
+                        if elapsed > HOSTILE_MEMORY_TURNS {
+                            return;
+                        }
+                        (record.pos, elapsed as i32)
                     };
-                    current_keys.insert(key);
-                    let elapsed = g.turn.saturating_sub(record.when);
-                    if elapsed > HOSTILE_MEMORY_TURNS {
+                    add_raider(&unit.kind, unit.owner, Some(unit.id), from, pad, seen_now);
+                };
+            if let Some(mut mask) = in_scope_mask {
+                let by_owner = g.units.by_owner_arc();
+                while mask != 0 {
+                    let owner = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    if let Some(uids) = by_owner.get(owner) {
+                        for &euid in uids {
+                            if let Some(unit) = g.units.get(&euid) {
+                                visit_scoped_unit(
+                                    unit,
+                                    &mut visible_cache,
+                                    &mut current_keys,
+                                    &mut add_raider,
+                                );
+                            }
+                        }
+                    }
+                }
+                if has_memory && self.hostile_memory_3 {
+                    if host_facts_empty {
+                        for &key in self.hostile_last_seen.keys() {
+                            if let Ok(uid_u32) = u32::try_from(key) {
+                                if let Some(unit) = g.units.get(&uid_u32) {
+                                    if !in_scope(unit.owner) {
+                                        let visible = visible_cache.get_or_insert_with(|| {
+                                            self.battlefront_visibility(g, pid)
+                                        });
+                                        if g.sees(visible, unit.pos)
+                                            && g.unit_visible_to(unit.id, pid)
+                                        {
+                                            current_keys.insert(key);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        for unit in g.units.values() {
+                            if in_scope(unit.owner) {
+                                continue;
+                            }
+                            let key = super::hostile_memory_key(g, unit);
+                            if !self.hostile_last_seen.contains_key(&key) {
+                                continue;
+                            }
+                            let visible = visible_cache
+                                .get_or_insert_with(|| self.battlefront_visibility(g, pid));
+                            if g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                                current_keys.insert(key);
+                            }
+                        }
+                    }
+                }
+            } else {
+                for unit in g.units.values() {
+                    if !in_scope(unit.owner) {
+                        if !has_memory || !self.hostile_memory_3 {
+                            continue;
+                        }
+                        let key = if host_facts_empty {
+                            unit.id as i64
+                        } else {
+                            super::hostile_memory_key(g, unit)
+                        };
+                        if !self.hostile_last_seen.contains_key(&key) {
+                            continue;
+                        }
+                        let visible = visible_cache
+                            .get_or_insert_with(|| self.battlefront_visibility(g, pid));
+                        if g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
+                            current_keys.insert(key);
+                        }
                         continue;
                     }
-                    (record.pos, elapsed as i32)
-                };
-                add_raider(&unit.kind, unit.owner, Some(unit.id), from, pad, seen_now);
+                    visit_scoped_unit(unit, &mut visible_cache, &mut current_keys, &mut add_raider);
+                }
             }
 
             // `LiveMirror::new` rebuilds the foreign roster from the visible-only
@@ -927,12 +994,16 @@ impl AdvancedAi {
                     Some(owner) == g.barb_pid
                 }
         };
-        let in_scope_mask: Option<u64> = (g.players.len() <= 64).then(|| {
-            let mut mask = 0u64;
-            for owner in 0..g.players.len() {
-                if in_scope_slow(owner) {
-                    mask |= 1u64 << owner;
-                }
+        let in_scope_mask: Option<u64> = g.war_mask_cached(pid).map(|war_mask| {
+            let mut mask = war_mask;
+            if pid < 64 {
+                mask &= !(1u64 << pid);
+            }
+            if !current_frame_includes_all_hostiles {
+                mask = match g.barb_pid {
+                    Some(barb) if barb < 64 => mask & (1u64 << barb),
+                    _ => 0,
+                };
             }
             mask
         });
