@@ -39,6 +39,55 @@ const MOV_U_IGNORES_TERRAIN: u8 = 32;
 const MOV_U_IGNORES_RIVER: u8 = 64;
 const MOV_U_EMBARKS: u8 = 128;
 
+#[cfg_attr(test, allow(dead_code))]
+struct MovementTreeEffect {
+    tech_mask: u128,
+    civic_mask: u128,
+    tech_bits: Box<[(u8, f64)]>,
+    civic_bits: Box<[(u8, f64)]>,
+}
+
+#[cfg_attr(test, allow(dead_code))]
+impl MovementTreeEffect {
+    fn from_rules(rules: &crate::rules::Rules, effect: Name) -> Option<Self> {
+        let sources = rules.tree_effects.get_key_value(effect)?.1;
+        if !sources.all_in_mask {
+            return None;
+        }
+        Some(Self {
+            tech_mask: sources.tech_mask,
+            civic_mask: sources.civic_mask,
+            tech_bits: sources.tech_bits.clone().into_boxed_slice(),
+            civic_bits: sources.civic_bits.clone().into_boxed_slice(),
+        })
+    }
+
+    #[inline]
+    fn eval(&self, tb: u128, cb: u128) -> f64 {
+        let tm = tb & self.tech_mask;
+        let cm = cb & self.civic_mask;
+        if tm == 0 && cm == 0 {
+            return -0.0;
+        }
+        let mut total = -0.0;
+        if tm != 0 {
+            for &(bit, value) in &self.tech_bits {
+                if (tm & (1u128 << bit)) != 0 {
+                    total += value;
+                }
+            }
+        }
+        if cm != 0 {
+            for &(bit, value) in &self.civic_bits {
+                if (cm & (1u128 << bit)) != 0 {
+                    total += value;
+                }
+            }
+        }
+        total
+    }
+}
+
 pub(crate) struct MovementTables {
     terrain_flags: Vec<u8>,
     terrain_move_cost: Vec<f64>,
@@ -66,6 +115,20 @@ pub(crate) struct MovementTables {
     civ_movement_special: Box<[(Box<str>, f64, f64)]>,
     /// `(unit_movement, levied_unit_movement)` indexed by `rules.civs` slot order.
     civ_movement_by_idx: Box<[(f64, f64)]>,
+    /// Pre-indexed `civ.ability == "knarr"` / `"mana"` per `rules.civs` slot.
+    civ_has_knarr: Box<[bool]>,
+    civ_has_mana: Box<[bool]>,
+    rules_grant_knarr: bool,
+    rules_grant_mana: bool,
+    ocean_nav_tree: Option<MovementTreeEffect>,
+    naval_move_tree: Option<MovementTreeEffect>,
+    embarked_move_tree: Option<MovementTreeEffect>,
+    gdr_move_tree: Option<MovementTreeEffect>,
+    builder_embark_tree: Option<MovementTreeEffect>,
+    trader_embark_tree: Option<MovementTreeEffect>,
+    land_embark_tree: Option<MovementTreeEffect>,
+    naval_move_wonders: Box<[(Name, f64)]>,
+    guru_adj_wonders: Box<[(Name, f64)]>,
     strictly_positive_moves_and_costs: bool,
     pub(super) min_non_road_step_cost: f64,
     pub(super) min_road_step_cost: f64,
@@ -298,6 +361,8 @@ impl MovementTables {
 
         let mut civ_movement_special = Vec::new();
         let mut civ_movement_by_idx = Vec::with_capacity(rules.civs.len());
+        let mut civ_has_knarr = Vec::with_capacity(rules.civs.len());
+        let mut civ_has_mana = Vec::with_capacity(rules.civs.len());
         for (civ_name, civ) in &rules.civs {
             let um = if civ.effects.is_empty() {
                 0.0
@@ -318,6 +383,34 @@ impl MovementTables {
                 civ_movement_special.push((civ_name.as_str().into(), um, lm));
             }
             civ_movement_by_idx.push((um, lm));
+            civ_has_knarr.push(civ.ability == "knarr");
+            civ_has_mana.push(civ.ability == "mana");
+        }
+        let rules_grant_knarr = rules.effect_index.grants_ability("knarr");
+        let rules_grant_mana = rules.effect_index.grants_ability("mana");
+        let ocean_nav_tree = MovementTreeEffect::from_rules(rules, names.ocean_navigation);
+        let naval_move_tree = MovementTreeEffect::from_rules(rules, names.naval_movement);
+        let embarked_move_tree = MovementTreeEffect::from_rules(rules, names.embarked_movement);
+        let gdr_move_tree = MovementTreeEffect::from_rules(rules, names.gdr_movement);
+        let builder_embark_tree = MovementTreeEffect::from_rules(rules, names.builder_embark);
+        let trader_embark_tree = MovementTreeEffect::from_rules(rules, names.trader_embark);
+        let land_embark_tree = MovementTreeEffect::from_rules(rules, names.land_unit_embark);
+        let mut naval_move_wonders = Vec::new();
+        let mut guru_adj_wonders = Vec::new();
+        for (&wonder_name, spec) in &rules.wonders {
+            if let Some(bonus) = spec.effects.get_name(names.naval_movement) {
+                if bonus != 0.0 {
+                    naval_move_wonders.push((wonder_name, bonus));
+                }
+            }
+            if let Some(bonus) = spec
+                .effects
+                .get_name(names.guru_adjacent_religious_movement)
+            {
+                if bonus != 0.0 {
+                    guru_adj_wonders.push((wonder_name, bonus));
+                }
+            }
         }
         if strictly_positive_moves_and_costs {
             for spec in rules.techs.values().chain(rules.civics.values()) {
@@ -368,6 +461,19 @@ impl MovementTables {
             any_support_adj_movement,
             civ_movement_special: civ_movement_special.into_boxed_slice(),
             civ_movement_by_idx: civ_movement_by_idx.into_boxed_slice(),
+            civ_has_knarr: civ_has_knarr.into_boxed_slice(),
+            civ_has_mana: civ_has_mana.into_boxed_slice(),
+            rules_grant_knarr,
+            rules_grant_mana,
+            ocean_nav_tree,
+            naval_move_tree,
+            embarked_move_tree,
+            gdr_move_tree,
+            builder_embark_tree,
+            trader_embark_tree,
+            land_embark_tree,
+            naval_move_wonders: naval_move_wonders.into_boxed_slice(),
+            guru_adj_wonders: guru_adj_wonders.into_boxed_slice(),
             strictly_positive_moves_and_costs,
             min_non_road_step_cost,
             min_road_step_cost,
@@ -670,37 +776,62 @@ impl MovementTables {
         let can_mountain = class.mountain;
         let can_ocean = class.ocean;
         if !class.sea {
+            const LAND_NEVER: u8 = 0;
+            const LAND_ALWAYS: u8 = 1;
+            const LAND_UNKNOWN: u8 = 2;
+            const LAND_PASSABLE: u8 = 3;
+            const LAND_IMPASSABLE: u8 = 4;
+            const LAND_WATER_GGB: u8 = 5;
+
             let can_embark = class.embark;
             let ggb = Some(self.golden_gate_bridge);
-            out.extend(tiles.iter().map(|tile| {
-                let tf = terrain_flags
+            let mut mode_stack = [LAND_IMPASSABLE; 64];
+            let mut mode_heap = Vec::new();
+            let modes: &mut [u8] = if terrain_flags.len() <= mode_stack.len() {
+                &mut mode_stack[..terrain_flags.len()]
+            } else {
+                mode_heap.resize(terrain_flags.len(), LAND_IMPASSABLE);
+                &mut mode_heap
+            };
+            for (dst, &tf) in modes.iter_mut().zip(terrain_flags.iter()) {
+                *dst = if (tf & MOV_T_UNKNOWN) != 0 {
+                    LAND_UNKNOWN
+                } else if (tf & MOV_T_WATER) != 0 {
+                    if (tf & MOV_T_OCEAN) != 0 && !can_ocean {
+                        LAND_NEVER
+                    } else if !can_embark {
+                        LAND_WATER_GGB
+                    } else if (tf & MOV_T_PASSABLE) != 0 {
+                        LAND_PASSABLE
+                    } else {
+                        LAND_IMPASSABLE
+                    }
+                } else if (tf & MOV_T_MOUNTAIN) != 0 && can_mountain {
+                    LAND_ALWAYS
+                } else if (tf & MOV_T_PASSABLE) != 0 {
+                    LAND_PASSABLE
+                } else {
+                    LAND_IMPASSABLE
+                };
+            }
+            let modes: &[u8] = modes;
+            for tile in tiles {
+                let mode = modes
                     .get(tile.terrain.id() as usize)
                     .copied()
-                    .unwrap_or(0);
-                if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE)) == MOV_T_PASSABLE
-                    && tile.feature.is_none()
-                {
-                    return 1u8;
-                }
-                let ok = if tf & MOV_T_UNKNOWN != 0 {
-                    tile.assumed_traversable
-                } else {
-                    let water = tf & MOV_T_WATER != 0;
-                    if water
-                        && (((tf & MOV_T_OCEAN != 0) && !can_ocean)
-                            || (!can_embark && tile.wonder != ggb))
-                    {
-                        false
-                    } else {
-                        let passable = (tf & MOV_T_PASSABLE != 0)
-                            && !tile.feature.is_some_and(|feature| {
-                                feature_impassable
-                                    .get(feature.id() as usize)
-                                    .copied()
-                                    .unwrap_or(false)
-                            });
+                    .unwrap_or(LAND_IMPASSABLE);
+                let ok = match mode {
+                    LAND_NEVER => false,
+                    LAND_ALWAYS => true,
+                    LAND_UNKNOWN => tile.assumed_traversable,
+                    LAND_PASSABLE => {
+                        let passable = !tile.feature.is_some_and(|feature| {
+                            feature_impassable
+                                .get(feature.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                        });
                         passable
-                            || ((tf & MOV_T_MOUNTAIN != 0) && can_mountain)
                             || (!tile.pillaged
                                 && tile.improvement.is_some_and(|improvement| {
                                     passage_improvement
@@ -709,33 +840,111 @@ impl MovementTables {
                                         .unwrap_or(false)
                                 }))
                     }
+                    LAND_WATER_GGB => {
+                        if tile.wonder != ggb {
+                            false
+                        } else {
+                            let tf = terrain_flags
+                                .get(tile.terrain.id() as usize)
+                                .copied()
+                                .unwrap_or(0);
+                            let passable = (tf & MOV_T_PASSABLE != 0)
+                                && !tile.feature.is_some_and(|feature| {
+                                    feature_impassable
+                                        .get(feature.id() as usize)
+                                        .copied()
+                                        .unwrap_or(false)
+                                });
+                            passable
+                                || (!tile.pillaged
+                                    && tile.improvement.is_some_and(|improvement| {
+                                        passage_improvement
+                                            .get(improvement.id() as usize)
+                                            .copied()
+                                            .unwrap_or(false)
+                                    }))
+                        }
+                    }
+                    _ => {
+                        !tile.pillaged
+                            && tile.improvement.is_some_and(|improvement| {
+                                passage_improvement
+                                    .get(improvement.id() as usize)
+                                    .copied()
+                                    .unwrap_or(false)
+                            })
+                    }
                 };
-                ok as u8
-            }));
+                out.push(ok as u8);
+            }
         } else {
+            const SEA_NEVER: u8 = 0;
+            const SEA_UNKNOWN: u8 = 1;
+            const SEA_WATER_PASSABLE: u8 = 2;
+            const SEA_WATER_IMPASSABLE: u8 = 3;
+            const SEA_LAND: u8 = 4;
+
             let district_flags = self.district_flags.as_slice();
             let wonder_naval_passage = self.wonder_naval_passage.as_slice();
-            out.extend(tiles.iter().enumerate().map(|(index, tile)| {
-                let tf = terrain_flags
+            let mut mode_stack = [SEA_LAND; 64];
+            let mut mode_heap = Vec::new();
+            let modes: &mut [u8] = if terrain_flags.len() <= mode_stack.len() {
+                &mut mode_stack[..terrain_flags.len()]
+            } else {
+                mode_heap.resize(terrain_flags.len(), SEA_LAND);
+                &mut mode_heap
+            };
+            for (dst, &tf) in modes.iter_mut().zip(terrain_flags.iter()) {
+                *dst = if (tf & MOV_T_UNKNOWN) != 0 {
+                    SEA_UNKNOWN
+                } else if (tf & MOV_T_WATER) != 0 {
+                    if (tf & MOV_T_OCEAN) != 0 && !can_ocean {
+                        SEA_NEVER
+                    } else if (tf & MOV_T_PASSABLE) != 0 {
+                        SEA_WATER_PASSABLE
+                    } else {
+                        SEA_WATER_IMPASSABLE
+                    }
+                } else {
+                    SEA_LAND
+                };
+            }
+            let modes: &[u8] = modes;
+            for (index, tile) in tiles.iter().enumerate() {
+                let mode = modes
                     .get(tile.terrain.id() as usize)
                     .copied()
-                    .unwrap_or(0);
-                if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE))
-                    == (MOV_T_WATER | MOV_T_PASSABLE)
-                    && tile.feature.is_none()
-                    && (can_ocean || (tf & MOV_T_OCEAN) == 0)
-                {
-                    return 1u8;
-                }
-                let ok = if tf & MOV_T_UNKNOWN != 0 {
-                    tile.assumed_traversable || tile.assumed_navigable
-                } else {
-                    let water = tf & MOV_T_WATER != 0;
-                    if water && (tf & MOV_T_OCEAN != 0) && !can_ocean {
-                        false
-                    } else {
-                        let sea_ok = water
-                            || pos_map::CityIndex::names_a_city(city_slots.get(index))
+                    .unwrap_or(SEA_LAND);
+                let ok = match mode {
+                    SEA_NEVER => false,
+                    SEA_UNKNOWN => tile.assumed_traversable || tile.assumed_navigable,
+                    SEA_WATER_PASSABLE => {
+                        let passable = !tile.feature.is_some_and(|feature| {
+                            feature_impassable
+                                .get(feature.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                        });
+                        passable
+                            || (!tile.pillaged
+                                && tile.improvement.is_some_and(|improvement| {
+                                    passage_improvement
+                                        .get(improvement.id() as usize)
+                                        .copied()
+                                        .unwrap_or(false)
+                                }))
+                    }
+                    SEA_WATER_IMPASSABLE => {
+                        !tile.pillaged
+                            && tile.improvement.is_some_and(|improvement| {
+                                passage_improvement
+                                    .get(improvement.id() as usize)
+                                    .copied()
+                                    .unwrap_or(false)
+                            })
+                    }
+                    _ => {
+                        let sea_ok = pos_map::CityIndex::names_a_city(city_slots.get(index))
                             || (!tile.pillaged
                                 && tile.district.is_some_and(|district| {
                                     (district_flags
@@ -754,6 +963,10 @@ impl MovementTables {
                         if !sea_ok {
                             false
                         } else {
+                            let tf = terrain_flags
+                                .get(tile.terrain.id() as usize)
+                                .copied()
+                                .unwrap_or(0);
                             let passable = (tf & MOV_T_PASSABLE != 0)
                                 && !tile.feature.is_some_and(|feature| {
                                     feature_impassable
@@ -773,8 +986,8 @@ impl MovementTables {
                         }
                     }
                 };
-                ok as u8
-            }));
+                out.push(ok as u8);
+            }
         }
     }
 }
@@ -822,6 +1035,9 @@ struct MovementNames {
     guru_adjacent_religious_movement: Name,
     gdr_movement: Name,
     ocean_navigation: Name,
+    builder_embark: Name,
+    trader_embark: Name,
+    land_unit_embark: Name,
     move_after_attack: Name,
     archaeologist_open_borders: Name,
     block_foreign_rock_bands: Name,
@@ -862,6 +1078,9 @@ fn movement_names() -> &'static MovementNames {
         guru_adjacent_religious_movement: Name::new("guru_adjacent_religious_movement"),
         gdr_movement: Name::new("gdr_movement"),
         ocean_navigation: Name::new("ocean_navigation"),
+        builder_embark: Name::new("builder_embark"),
+        trader_embark: Name::new("trader_embark"),
+        land_unit_embark: Name::new("land_unit_embark"),
         move_after_attack: Name::new("move_after_attack"),
         archaeologist_open_borders: Name::new("archaeologist_open_borders"),
         block_foreign_rock_bands: Name::new("block_foreign_rock_bands"),
@@ -1084,6 +1303,99 @@ impl Game {
         self.step_terms_with_tables(unit, movement_tables(&self.rules))
     }
 
+    #[inline]
+    fn player_has_knarr(&self, pid: usize, tables: &MovementTables) -> bool {
+        if let Some((Some(civ_idx), _)) = self.player_civ_and_pantheon_idx(pid) {
+            if tables.civ_has_knarr.get(civ_idx).copied().unwrap_or(false)
+                && self.uses_civ6_content(pid)
+            {
+                return true;
+            }
+            if !tables.rules_grant_knarr
+                && self
+                    .players
+                    .get(pid)
+                    .is_none_or(|p| p.attached_modifiers.is_empty())
+            {
+                return false;
+            }
+        }
+        self.has_ability(pid, "knarr")
+    }
+
+    #[inline]
+    fn player_has_mana(&self, pid: usize, tables: &MovementTables) -> bool {
+        if let Some((Some(civ_idx), _)) = self.player_civ_and_pantheon_idx(pid) {
+            if tables.civ_has_mana.get(civ_idx).copied().unwrap_or(false)
+                && self.uses_civ6_content(pid)
+            {
+                return true;
+            }
+            if !tables.rules_grant_mana
+                && self
+                    .players
+                    .get(pid)
+                    .is_none_or(|p| p.attached_modifiers.is_empty())
+            {
+                return false;
+            }
+        }
+        self.has_ability(pid, "mana")
+    }
+
+    #[inline]
+    fn eval_movement_tree_effect(
+        &self,
+        pid: usize,
+        cached: Option<&MovementTreeEffect>,
+        effect: Name,
+    ) -> f64 {
+        #[cfg(not(test))]
+        if let Some(src) = cached {
+            if let Some((tb, cb)) = self.player_tech_civic_bits(pid) {
+                return src.eval(tb, cb);
+            }
+        }
+        #[cfg(test)]
+        let _ = cached;
+        self.tree_effect(pid, effect)
+    }
+
+    #[inline]
+    fn eval_embark_from_research(
+        &self,
+        owner: usize,
+        kind: Name,
+        is_builder: bool,
+        names: &MovementNames,
+        tables: &MovementTables,
+    ) -> bool {
+        #[cfg(not(test))]
+        {
+            let cached = if is_builder {
+                tables.builder_embark_tree.as_ref()
+            } else if kind == names.trader {
+                tables.trader_embark_tree.as_ref()
+            } else {
+                tables.land_embark_tree.as_ref()
+            };
+            if let Some(src) = cached {
+                if let Some((tb, cb)) = self.player_tech_civic_bits(owner) {
+                    return src.eval(tb, cb) > 0.0;
+                }
+            }
+        }
+        #[cfg(test)]
+        let _ = (
+            is_builder,
+            names,
+            &tables.builder_embark_tree,
+            &tables.trader_embark_tree,
+            &tables.land_embark_tree,
+        );
+        self.embarkation_from_research(owner, &kind)
+    }
+
     fn step_terms_with_tables(&self, unit: &Unit, tables: &MovementTables) -> StepTerms {
         if let Some(terms) = self
             .query_memo
@@ -1110,7 +1422,7 @@ impl Game {
                 + MovementTables::promo_sum(&tables.promo_hills_move_cost, &unit.promotions),
             amphibious: MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions),
             has_knarr: ((uflags & MOV_U_EMBARKS) != 0 || unit.host_embarked.is_some())
-                && self.has_ability(unit.owner, "knarr"),
+                && self.player_has_knarr(unit.owner, tables),
         };
         if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
             memo.entry(unit.id).or_default().step = Some(terms);
@@ -1207,7 +1519,15 @@ impl Game {
                     }
                 };
                 check_slot(origin);
-                for &neighbor in self.map.neighbor_indices(origin).as_slice() {
+                let fallback_nbrs;
+                let nbr_slice = match self.map.cached_neighbor_indices() {
+                    Some(adj) => adj[origin].as_slice(),
+                    None => {
+                        fallback_nbrs = self.map.neighbor_indices(origin);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                for &neighbor in nbr_slice {
                     check_slot(neighbor as usize);
                 }
                 best
@@ -1232,13 +1552,20 @@ impl Game {
                                 && u.religion == unit.religion
                         })
                     };
-                    has_guru(origin)
-                        || self
-                            .map
-                            .neighbor_indices(origin)
-                            .as_slice()
-                            .iter()
-                            .any(|&neighbor| has_guru(neighbor as usize))
+                    if has_guru(origin) {
+                        return true;
+                    }
+                    let fallback_nbrs;
+                    let nbr_slice = match self.map.cached_neighbor_indices() {
+                        Some(adj) => adj[origin].as_slice(),
+                        None => {
+                            fallback_nbrs = self.map.neighbor_indices(origin);
+                            fallback_nbrs.as_slice()
+                        }
+                    };
+                    nbr_slice
+                        .iter()
+                        .any(|&neighbor| has_guru(neighbor as usize))
                 }),
             monumentality_builder: unit.kind == names.builder
                 && !owner_player.dedications.is_empty()
@@ -1252,6 +1579,40 @@ impl Game {
             memo.entry(unit.id).or_default().moves = Some(terms);
         }
         terms
+    }
+
+    #[inline]
+    fn eval_movement_wonder_effect(&self, pid: usize, wonders: &[(Name, f64)]) -> f64 {
+        if wonders.is_empty() || !self.cities.player_has_any_wonder(pid) {
+            return 0.0;
+        }
+        self.cities.with_ids_for_owner(pid, |ids| {
+            let mut total = 0.0;
+            if let [(target, bonus)] = wonders {
+                for &cid in ids {
+                    if let Some(city) = self.cities.get(&cid) {
+                        if !city.wonders.is_empty() && city.wonders.contains_key(target) {
+                            total += *bonus;
+                        }
+                    }
+                }
+            } else {
+                for &cid in ids {
+                    if let Some(city) = self.cities.get(&cid) {
+                        if !city.wonders.is_empty() {
+                            for wonder in city.wonders.keys() {
+                                if let Some(&(_, bonus)) =
+                                    wonders.iter().find(|(name, _)| name == wonder)
+                                {
+                                    total += bonus;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            total
+        })
     }
 
     /// The movement unlocks a naval or embarked unit adds. Derived only from
@@ -1268,11 +1629,21 @@ impl Game {
             return terms;
         }
         let names = movement_names();
+        let tables = movement_tables(&self.rules);
         let terms = NavalMoveTerms {
-            naval_movement_tree: self.tree_effect(unit.owner, names.naval_movement),
-            embarked_movement_tree: self.tree_effect(unit.owner, names.embarked_movement),
-            mana: self.has_ability(unit.owner, "mana"),
-            naval_movement_wonder: self.empire_wonder_effect(unit.owner, names.naval_movement),
+            naval_movement_tree: self.eval_movement_tree_effect(
+                unit.owner,
+                tables.naval_move_tree.as_ref(),
+                names.naval_movement,
+            ),
+            embarked_movement_tree: self.eval_movement_tree_effect(
+                unit.owner,
+                tables.embarked_move_tree.as_ref(),
+                names.embarked_movement,
+            ),
+            mana: self.player_has_mana(unit.owner, tables),
+            naval_movement_wonder: self
+                .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
         };
         if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
             memo.entry(unit.id).or_default().naval = Some(terms);
@@ -1285,16 +1656,21 @@ impl Game {
     /// asks for it once per tile it examines — hence the memo above.
     fn traversal_class_for(&self, unit: &Unit, sea: bool) -> TraversalClass {
         let names = movement_names();
+        let tables = movement_tables(&self.rules);
         // Cartography is the stock gate for every naval and embarked unit.
         // Knarr substitutes Shipbuilding for Norway; Mana lets Māori cross
         // Ocean from the opening turn.
         let crosses_without_research =
-            unit.kind == names.giant_death_robot || self.has_ability(unit.owner, "mana");
+            unit.kind == names.giant_death_robot || self.player_has_mana(unit.owner, tables);
         let ocean = crosses_without_research
-            || self.tree_effect(unit.owner, names.ocean_navigation) > 0.0
+            || self.eval_movement_tree_effect(
+                unit.owner,
+                tables.ocean_nav_tree.as_ref(),
+                names.ocean_navigation,
+            ) > 0.0
             || (sea
                 && self.players[unit.owner].techs.contains(&names.shipbuilding)
-                && self.has_ability(unit.owner, "knarr"));
+                && self.player_has_knarr(unit.owner, tables));
         let is_builder = unit.kind == names.builder;
         let mountain = if is_builder || unit.kind == names.military_engineer {
             let bits = self.player_tech_civic_bits(unit.owner);
@@ -1328,11 +1704,13 @@ impl Game {
         } else {
             false
         };
+        let embark = !sea
+            && (crosses_without_research
+                || self
+                    .eval_embark_from_research(unit.owner, unit.kind, is_builder, names, tables));
         TraversalClass {
             sea,
-            embark: !sea
-                && (crosses_without_research
-                    || self.embarkation_from_research(unit.owner, &unit.kind)),
+            embark,
             ocean,
             mountain,
         }
@@ -1815,10 +2193,14 @@ impl Game {
             moves += naval.naval_movement_wonder;
         }
         if terms.guru_adjacent {
-            moves += self.empire_wonder_effect(u.owner, names.guru_adjacent_religious_movement);
+            moves += self.eval_movement_wonder_effect(u.owner, &tables.guru_adj_wonders);
         }
         if u.kind == names.giant_death_robot {
-            moves += self.tree_effect(u.owner, names.gdr_movement);
+            moves += self.eval_movement_tree_effect(
+                u.owner,
+                tables.gdr_move_tree.as_ref(),
+                names.gdr_movement,
+            );
         }
         let clear_bonus = tables.unit_clear_terrain_start_movement(u.kind);
         if clear_bonus > 0.0
@@ -2542,10 +2924,35 @@ impl Game {
             return None;
         }
         let p = &self.players[pid];
+        let p_team = p.team;
         let mut mask = 0u64;
         if p.is_free_city || self.barb_pid == Some(pid) || self.is_arena() {
             for other in 0..n {
-                if other != pid && !(p.team.is_some() && p.team == self.players[other].team) {
+                if other != pid && !(p_team.is_some() && p_team == self.players[other].team) {
+                    mask |= 1u64 << other;
+                }
+            }
+            return Some(mask);
+        }
+        let last_civ = self.plays_to_the_last_civ();
+        if self.at_war.is_empty() {
+            if let Some(barb) = self.barb_pid {
+                if barb != pid
+                    && barb < n
+                    && !(p_team.is_some() && p_team == self.players[barb].team)
+                {
+                    mask |= 1u64 << barb;
+                }
+            }
+            for other in 0..n {
+                if other == pid {
+                    continue;
+                }
+                let op = &self.players[other];
+                if p_team.is_some() && p_team == op.team {
+                    continue;
+                }
+                if op.is_free_city || (last_civ && self.major_diplomatic_counterpart(pid, other)) {
                     mask |= 1u64 << other;
                 }
             }
@@ -2554,12 +2961,21 @@ impl Game {
         let p_client = p.is_minor && !p.is_barbarian;
         let mut direct_mask = 0u64;
         let mut ctrl_mask = 0u64;
-        let pid_ctrl = if !self.at_war.is_empty() && p_client {
+        let pid_ctrl = if p_client {
             self.suzerain_of(pid).unwrap_or(pid)
         } else {
             pid
         };
-        if !self.at_war.is_empty() {
+        if pid_ctrl == pid {
+            for &(a, b) in &self.at_war {
+                if a == pid && b < n {
+                    direct_mask |= 1u64 << b;
+                } else if b == pid && a < n {
+                    direct_mask |= 1u64 << a;
+                }
+            }
+            ctrl_mask = direct_mask;
+        } else {
             for &(a, b) in &self.at_war {
                 if a == pid && b < n {
                     direct_mask |= 1u64 << b;
@@ -2573,13 +2989,12 @@ impl Game {
                 }
             }
         }
-        let last_civ = self.plays_to_the_last_civ();
         for other in 0..n {
             if other == pid {
                 continue;
             }
             let op = &self.players[other];
-            if p.team.is_some() && p.team == op.team {
+            if p_team.is_some() && p_team == op.team {
                 continue;
             }
             let at_war = self.barb_pid == Some(other)
@@ -2667,16 +3082,6 @@ impl Game {
         let unit_is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
         let unit_is_military = (uflags & MOV_U_MILITARY) != 0;
         move |_from_index, to_index, from_tile, to_tile| {
-            let owner_of = |cid: u32| -> Option<usize> {
-                match city_owners.as_deref() {
-                    Some(table) => table
-                        .get(cid as usize)
-                        .copied()
-                        .filter(|&o| o != u16::MAX)
-                        .map(usize::from),
-                    None => self.cities.get(&cid).map(|c| c.owner),
-                }
-            };
             let Some(u) = unit else {
                 return self.entry_at_neighbor(uid, from_tile.pos, to_tile.pos, through_units)
                     != Entry::Blocked;
@@ -2709,8 +3114,21 @@ impl Game {
             {
                 return false;
             }
+            let owner_of = |cid: u32| -> Option<usize> {
+                match city_owners.as_deref() {
+                    Some(table) => table
+                        .get(cid as usize)
+                        .copied()
+                        .filter(|&o| o != u16::MAX)
+                        .map(usize::from),
+                    None => self.cities.get(&cid).map(|c| c.owner),
+                }
+            };
+            let mut resolved_tile_owner: Option<Option<usize>> = None;
             if any_territory_denied || check_closed_borders {
-                match to_tile.owner_city.and_then(owner_of) {
+                let to_owner = to_tile.owner_city.and_then(owner_of);
+                resolved_tile_owner = Some(to_owner);
+                match to_owner {
                     Some(owner) => {
                         if let Some(access) = territory_access_fallback.as_ref() {
                             if !access[owner] {
@@ -2735,12 +3153,14 @@ impl Game {
             }
             if let Some(district) = to_tile.district {
                 if !to_tile.pillaged && tables.district_is_defensible(district) {
-                    if let Some(cid) = to_tile.owner_city {
-                        if owner_of(cid).is_some_and(|owner| owner != u.owner)
-                            && self.defending_district_at(pos).is_some()
-                        {
-                            return false;
-                        }
+                    let dist_owner = match resolved_tile_owner {
+                        Some(owner) => owner,
+                        None => to_tile.owner_city.and_then(owner_of),
+                    };
+                    if dist_owner.is_some_and(|owner| owner != u.owner)
+                        && self.defending_district_at(pos).is_some()
+                    {
+                        return false;
                     }
                 }
             }
@@ -2756,24 +3176,27 @@ impl Game {
                 return false;
             }
             if war_mask != Some(0) {
-                for oid in self.occ.get_index(to_index) {
-                    let o = &self.units[oid];
-                    if o.owner == u.owner
-                        || !match war_mask {
-                            Some(mask) => (mask & (1u64 << o.owner)) != 0,
-                            None => self.is_at_war(u.owner, o.owner),
+                let occ = self.occ.get_index(to_index);
+                if !occ.is_empty() {
+                    for oid in occ {
+                        let o = &self.units[oid];
+                        if o.owner == u.owner
+                            || !match war_mask {
+                                Some(mask) => (mask & (1u64 << o.owner)) != 0,
+                                None => self.is_at_war(u.owner, o.owner),
+                            }
+                        {
+                            continue;
                         }
-                    {
-                        continue;
-                    }
-                    let oflags = tables.unit_flags(o.kind);
-                    if (oflags & MOV_U_AIR) != 0
-                        || unit_is_religious != ((oflags & MOV_U_RELIGIOUS) != 0)
-                    {
-                        continue;
-                    }
-                    if (oflags & MOV_U_MILITARY) != 0 || !unit_is_military {
-                        return false;
+                        let oflags = tables.unit_flags(o.kind);
+                        if (oflags & MOV_U_AIR) != 0
+                            || unit_is_religious != ((oflags & MOV_U_RELIGIOUS) != 0)
+                        {
+                            continue;
+                        }
+                        if (oflags & MOV_U_MILITARY) != 0 || !unit_is_military {
+                            return false;
+                        }
                     }
                 }
             }
