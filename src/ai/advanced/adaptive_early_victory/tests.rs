@@ -72,7 +72,49 @@ fn disabled_assignment_yields_to_a_live_race_and_neither_disabled_race_is_chosen
     ai.plan_observed_turn(&mut g, 0);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
     g.victory_conditions.religious = false;
+    g.victory_conditions.score = true;
+    assert_eq!(choice(&g), Some(VictoryTarget::Science));
+    g.victory_conditions.science = false;
     assert_eq!(choice(&g), None);
+}
+
+#[test]
+fn large_tables_can_start_the_space_race_after_releasing_a_disabled_assignment() {
+    let mut g = opening(6);
+    g.victory_conditions = VictoryConditions::parse("science,culture,domination,score").unwrap();
+    for assigned in [VictoryTarget::Diplomacy, VictoryTarget::Religion] {
+        let mut ai = adaptive();
+        ai.retarget(assigned);
+        ai.plan_observed_turn(&mut g.clone(), 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+    }
+    for assigned in [
+        VictoryTarget::Culture,
+        VictoryTarget::Domination,
+        VictoryTarget::Score,
+    ] {
+        let mut ai = adaptive();
+        ai.retarget(assigned);
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(assigned));
+    }
+}
+
+#[test]
+fn the_space_opening_stays_inside_the_adaptive_lobby_and_clock() {
+    for players in [2, 3, 4, 6, 8] {
+        let mut g = opening(players);
+        g.victory_conditions = VictoryConditions::parse("science,score").unwrap();
+        assert_eq!(choice(&g), (players >= 4).then_some(VictoryTarget::Science));
+        g.victory_conditions.score = false;
+        assert_eq!(choice(&g), None);
+        g.victory_conditions.score = true;
+        g.max_turns = 120;
+        assert_eq!(choice(&g), None);
+        g.max_turns = 250;
+        g.turn = 26;
+        assert_eq!(choice(&g), None);
+    }
 }
 
 #[test]
