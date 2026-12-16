@@ -5782,13 +5782,15 @@ impl Game {
         if writes.len() > 16 {
             return false;
         }
+        let tiles = self.map.tiles.values().as_slice();
         for &(_, _, pos_opt) in writes {
             let Some(wpos) = pos_opt else {
                 return false;
             };
-            let Some(tile) = self.map.get(wpos) else {
+            let Some(widx) = self.map.tiles.index_of(wpos) else {
                 return false;
             };
+            let tile = &tiles[widx];
             if tile.wonder.is_some() {
                 return false;
             }
@@ -5797,11 +5799,36 @@ impl Game {
                     return false;
                 }
             }
+            // Any tile adjacent to a plot owned by `owner` (or a suzerained city-state)
+            // can change appeal (Neighborhoods/Public Transport/National Parks/Resorts)
+            // or district adjacency even if placed past ring 4 in synthetic tests.
+            let adj_to_owner = self
+                .map
+                .neighbor_indices(widx)
+                .as_slice()
+                .iter()
+                .any(|&nidx| {
+                    tiles[nidx as usize]
+                        .owner_city
+                        .and_then(|ocid| self.cities.owner_of(ocid))
+                        .is_some_and(|towner| {
+                            towner == owner || self.suzerain_of(towner) == Some(owner)
+                        })
+                });
+            if adj_to_owner {
+                return false;
+            }
             let near_owner_city = self.cities.with_ids_for_owner(owner, |cids| {
                 cids.iter().any(|&ecid| {
-                    self.cities
-                        .get(&ecid)
-                        .is_some_and(|c| self.wdist_capped(wpos, c.pos, 5) <= 4)
+                    self.cities.get(&ecid).is_some_and(|c| {
+                        self.wdist_capped(wpos, c.pos, 5) <= 4
+                            || c.districts
+                                .iter()
+                                .any(|(_, &dpos)| self.wdist_capped(wpos, dpos, 2) <= 1)
+                            || c.wonders
+                                .values()
+                                .any(|&wp| self.wdist_capped(wpos, wp, 2) <= 1)
+                    })
                 })
             });
             if near_owner_city {
