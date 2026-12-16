@@ -883,9 +883,6 @@ impl Game {
         need_foreign_pressure: bool,
         ctx: Option<&LoyaltyEmpireCtx>,
     ) -> LoyaltyChange {
-        // Loyalty weighs this city against every other within range, and asks
-        // several of them the same empire-wide questions.
-        let _memo = self.query_memo();
         let city = &self.cities[&cid];
         let cpos = city.pos;
         if self.loyalty_is_wonder_protected(pid, cpos, ctx) {
@@ -895,6 +892,9 @@ impl Game {
                 ..LoyaltyChange::default()
             };
         }
+        // Loyalty weighs this city against every other within range, and asks
+        // several of them the same empire-wide questions.
+        let _memo = self.city_yields_query_memo();
 
         let (mut delta, pressure_by_civ) =
             if let (Some(pressure), false) = (population_pressure, need_foreign_pressure) {
@@ -1292,7 +1292,7 @@ impl Game {
             if speculative_loyalty_audit_enabled() {
                 let mut forecast = self.speculative_clone();
                 let cid = forecast.found_city_for_loyalty_forecast(pid, site);
-                let _memo = forecast.query_memo();
+                let _memo = forecast.city_yields_query_memo();
                 let fresh = forecast
                     .settlement_loyalty_per_turn_with_ctx(&forecast.cities[&cid], Some(ctx_ref));
                 assert_eq!(
@@ -1310,7 +1310,7 @@ impl Game {
         }
         let mut forecast = self.speculative_clone();
         let cid = forecast.found_city_for_loyalty_forecast(pid, site);
-        let _memo = forecast.query_memo();
+        let _memo = forecast.city_yields_query_memo();
         forecast.settlement_loyalty_per_turn_with_ctx(&forecast.cities[&cid], Some(ctx_ref))
     }
 
@@ -1587,39 +1587,53 @@ impl Game {
         // pressure a city exerts reads its population, palace, age and
         // projects, and the luxury split reads Amenities and population.
         // Cities change hands only after the loop.
+        let city_ids = self.player_city_ids(pid);
+        if city_ids.is_empty() {
+            return;
+        }
         let changes: Vec<(u32, LoyaltyChange)> = {
-            let _memo = self.query_memo();
-            let city_ids = self.player_city_ids(pid);
-            let ctx = (!city_ids.is_empty()).then(|| self.loyalty_empire_ctx(pid));
+            let _memo = self.city_yields_query_memo();
+            let ctx = self.loyalty_empire_ctx(pid);
             city_ids
                 .into_iter()
                 .map(|cid| {
                     (
                         cid,
-                        self.loyalty_change_for_city_for_process(pid, cid, ctx.as_ref()),
+                        self.loyalty_change_for_city_for_process(pid, cid, Some(&ctx)),
                     )
                 })
                 .collect()
         };
+        let is_free_city = self.players[pid].is_free_city;
         let mut flips = Vec::new();
         for (cid, change) in changes {
             if change.locked {
-                self.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+                if self.cities[&cid].loyalty.to_bits() != 100.0f64.to_bits() {
+                    self.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+                }
                 continue;
             }
-            if self.players[pid].is_free_city {
+            if is_free_city {
                 let city = self.cities.get_mut(&cid).unwrap();
                 for (civilization, pressure) in change.foreign_pressure {
                     *city.free_city_pressure.entry(civilization).or_insert(0.0) += pressure;
                 }
+                city.loyalty = (city.loyalty + change.delta).clamp(0.0, 100.0);
+                if city.loyalty > 0.0 {
+                    continue;
+                }
+            } else {
+                let current = self.cities[&cid].loyalty;
+                let next = (current + change.delta).clamp(0.0, 100.0);
+                if next.to_bits() != current.to_bits() {
+                    self.cities.get_mut(&cid).unwrap().loyalty = next;
+                }
+                if next > 0.0 {
+                    continue;
+                }
             }
-            let city = self.cities.get_mut(&cid).unwrap();
-            city.loyalty = (city.loyalty + change.delta).clamp(0.0, 100.0);
-            if city.loyalty > 0.0 {
-                continue;
-            }
-            if self.players[pid].is_free_city {
-                let new_owner = city
+            if is_free_city {
+                let new_owner = self.cities[&cid]
                     .free_city_pressure
                     .iter()
                     .filter(|(owner, _)| {
