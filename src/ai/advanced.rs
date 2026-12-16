@@ -12998,6 +12998,11 @@ pub struct AdvancedAi {
     /// a Domination seat or at war with a major. See
     /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
     wanted_deposit_outruns_the_near_job: bool,
+    /// `world-leader-outvotes-the-self-votes`: below the field's veto line a
+    /// Diplomatic seat takes World Leader with one vote more than the
+    /// field's largest self-vote, when it can afford it. See
+    /// `advanced/world_leader_outvotes_the_self_votes.rs`. Opt-in.
+    world_leader_outvotes_the_self_votes: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13755,6 +13760,9 @@ mod statue_claims_run_behind_the_front;
 /// `statue-civic-skips-the-tier-two-wait`; see
 /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
 mod statue_civic_skips_the_tier_two_wait;
+/// `world-leader-outvotes-the-self-votes`; see
+/// `advanced/world_leader_outvotes_the_self_votes.rs`.
+mod world_leader_outvotes_the_self_votes;
 
 #[cfg(test)]
 mod artifact_activation_tests;
