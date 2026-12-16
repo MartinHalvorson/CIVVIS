@@ -617,23 +617,93 @@ pub(crate) struct PlotAdjacencies {
 
 const NON_PLAIN_ENTRY_BIT: u32 = 1u32 << 31;
 
+const PLOT_ADJACENCIES_POOL_CAP: usize = 8;
+
 impl PlotAdjacencies {
     /// Run `f` with a thread-local persistent `PlotAdjacencies` table. Entries
     /// stay hot across consecutive scans on the same board state and across
-    /// turns via incremental `TileGrid::writes_since_state` invalidation of
-    /// mutated tiles and their six neighbors.
+    /// turns via incremental `TileGrid::single_writes_since_state` invalidation
+    /// of mutated tiles and their six neighbors.
     pub(crate) fn with_scratch<R>(f: impl FnOnce(&mut Self) -> R) -> R {
+        Self::with_scratch_slot(None, f)
+    }
+
+    /// Seat-aware variant of [`Self::with_scratch`] backed by an 8-slot MRU TLS
+    /// pool so multi-seat turns keep each seat's cached plot adjacencies warm
+    /// across turns instead of evicting one another on every seat switch.
+    pub(crate) fn with_scratch_for<R>(
+        game: &Game,
+        pid: usize,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        Self::with_scratch_slot(Some((game, pid)), f)
+    }
+
+    fn with_scratch_slot<R>(target: Option<(&Game, usize)>, f: impl FnOnce(&mut Self) -> R) -> R {
         thread_local! {
-            static SCRATCH: std::cell::RefCell<PlotAdjacencies> =
-                std::cell::RefCell::new(PlotAdjacencies {
-                    persistent: true,
-                    ..PlotAdjacencies::default()
-                });
+            static SCRATCH_POOL: std::cell::RefCell<Vec<PlotAdjacencies>> =
+                const { std::cell::RefCell::new(Vec::new()) };
         }
-        SCRATCH.with(|cell| match cell.try_borrow_mut() {
-            Ok(mut plots) => {
+        SCRATCH_POOL.with(|cell| match cell.try_borrow_mut() {
+            Ok(mut pool) => {
+                if let Some((game, pid)) = target {
+                    let civ = game.players[pid].civ.as_str();
+                    let cur_rules_ptr = Arc::as_ptr(&game.rules) as usize;
+                    let cur_state_id = game.map.tiles.state_id();
+                    let cur_cities_sig = Self::settlement_cities_sig(game);
+                    let pos = if cur_state_id != 0 {
+                        pool.iter()
+                            .position(|p| {
+                                p.pid == Some(pid)
+                                    && p.rules_ptr == cur_rules_ptr
+                                    && p.tiles_state_id == cur_state_id
+                                    && p.cities_sig == cur_cities_sig
+                                    && p.civ == civ
+                            })
+                            .or_else(|| {
+                                pool.iter().position(|p| {
+                                    p.pid == Some(pid)
+                                        && p.rules_ptr == cur_rules_ptr
+                                        && p.cities_sig == cur_cities_sig
+                                        && p.civ == civ
+                                })
+                            })
+                            .or_else(|| {
+                                pool.iter().position(|p| {
+                                    p.pid == Some(pid)
+                                        && p.rules_ptr == cur_rules_ptr
+                                        && p.civ == civ
+                                })
+                            })
+                    } else {
+                        pool.iter().position(|p| {
+                            p.pid == Some(pid) && p.rules_ptr == cur_rules_ptr && p.civ == civ
+                        })
+                    };
+                    if let Some(idx) = pos {
+                        if idx != 0 {
+                            pool[..=idx].rotate_right(1);
+                        }
+                    } else if pool.len() < PLOT_ADJACENCIES_POOL_CAP {
+                        pool.insert(
+                            0,
+                            PlotAdjacencies {
+                                persistent: true,
+                                ..PlotAdjacencies::default()
+                            },
+                        );
+                    } else {
+                        pool.rotate_right(1);
+                    }
+                } else if pool.is_empty() {
+                    pool.push(PlotAdjacencies {
+                        persistent: true,
+                        ..PlotAdjacencies::default()
+                    });
+                }
+                let plots = &mut pool[0];
                 plots.batch_verified = false;
-                f(&mut plots)
+                f(plots)
             }
             Err(_) => {
                 let mut fallback = PlotAdjacencies::default();
@@ -726,7 +796,8 @@ impl PlotAdjacencies {
                 .single_writes_since_state(self.tiles_state_id)
             {
                 let max_entries = tile_count.saturating_mul(16);
-                if written.len() <= 64 && self.entries.len() <= max_entries {
+                if written.len() <= 128 && self.entries.len() <= max_entries {
+                    let adj = game.map.cached_neighbor_indices();
                     for &(_, _, pos_opt) in written {
                         let Some(pos) = pos_opt else {
                             continue;
@@ -734,7 +805,15 @@ impl PlotAdjacencies {
                         if let Some(idx) = game.map.tiles.index_of(pos) {
                             self.slots[idx].0 = 0;
                             self.slots_adj[idx].0 = 0;
-                            for &nb in game.map.neighbor_indices(idx).as_slice() {
+                            let fallback_nbrs;
+                            let nbrs = match adj {
+                                Some(a) => a[idx].as_slice(),
+                                None => {
+                                    fallback_nbrs = game.map.neighbor_indices(idx);
+                                    fallback_nbrs.as_slice()
+                                }
+                            };
+                            for &nb in nbrs {
                                 let ni = nb as usize;
                                 self.slots[ni].0 = 0;
                                 self.slots_adj[ni].0 = 0;
@@ -1024,10 +1103,17 @@ impl Game {
         plots: &mut PlotAdjacencies,
     ) -> Yields {
         let tiles = self.map.tiles.values().as_slice();
-        let center_nbrs = center_idx.map(|ci| self.map.neighbor_indices(ci));
-        let cn_fixed: Option<[u32; 6]> = center_nbrs.as_ref().map(|cn| {
+        let cn_fixed: Option<[u32; 6]> = center_idx.map(|ci| {
+            let fallback_nbrs;
+            let nbrs = match self.map.cached_neighbor_indices() {
+                Some(adj) => adj[ci].as_slice(),
+                None => {
+                    fallback_nbrs = self.map.neighbor_indices(ci);
+                    fallback_nbrs.as_slice()
+                }
+            };
             let mut arr = [u32::MAX; 6];
-            for (dst, &src) in arr.iter_mut().zip(cn.as_slice().iter()) {
+            for (dst, &src) in arr.iter_mut().zip(nbrs.iter()) {
                 *dst = src;
             }
             arr

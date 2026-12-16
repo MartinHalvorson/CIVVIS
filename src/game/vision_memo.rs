@@ -932,20 +932,37 @@ impl Game {
                 rules_ptr: usize,
                 rules_weak: std::sync::Weak<crate::rules::Rules>,
                 grid_weak: crate::world::TileGridWeak,
+                slot_ptr: usize,
+                slot_weak: std::sync::Weak<Vec<u32>>,
                 tiles_len: usize,
                 pid: usize,
                 input_stamp: u64,
+                last_use: u32,
                 visible: Arc<TileBits>,
             }
             struct TlsVisionFrameSet {
-                ways: [Option<TlsVisionFrameEntry>; 2],
-                mru: u8,
+                ways: [Option<TlsVisionFrameEntry>; 8],
+                clock: u32,
             }
             impl TlsVisionFrameSet {
                 const EMPTY: Self = Self {
-                    ways: [None, None],
-                    mru: 0,
+                    ways: [const { None }; 8],
+                    clock: 0,
                 };
+
+                #[inline]
+                fn tick(&mut self) -> u32 {
+                    if self.clock == u32::MAX {
+                        for (i, slot) in self.ways.iter_mut().enumerate() {
+                            if let Some(e) = slot.as_mut() {
+                                e.last_use = (i as u32) + 1;
+                            }
+                        }
+                        self.clock = 9;
+                    }
+                    self.clock += 1;
+                    self.clock
+                }
             }
             thread_local! {
                 static VISION_FRAME_TLS: std::cell::RefCell<[TlsVisionFrameSet; 64]> =
@@ -953,22 +970,35 @@ impl Game {
             }
             let rules_ptr = Arc::as_ptr(&self.rules) as usize;
             let grid = &self.map.tiles;
+            let slot_arc = grid.slot_arc();
+            let slot_ptr = Arc::as_ptr(slot_arc) as usize;
             let tiles_len = grid.len();
             let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 63;
             let tls_hit = VISION_FRAME_TLS.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for (w, slot) in set.ways.iter().enumerate() {
-                    if let Some(e) = slot {
+                for w in 0..set.ways.len() {
+                    if let Some(e) = set.ways[w].as_ref() {
+                        // `input_stamp` already folds the exact tile vision-geometry
+                        // content stamp (`vision_geometry_stamp`) plus all viewer
+                        // unit/city/spy/diplomacy inputs; matching `slot_arc` + shape
+                        // keeps the cached `TileBits` valid across non-geometry tile
+                        // writes (farms, mines, roads, borders) and across views.
                         if e.input_stamp == input_stamp
                             && e.pid == pid
                             && e.tiles_len == tiles_len
                             && e.rules_ptr == rules_ptr
+                            && e.slot_ptr == slot_ptr
                             && e.rules_weak.strong_count() > 0
-                            && e.grid_weak.matches(grid)
+                            && e.slot_weak.strong_count() > 0
+                            && e.grid_weak.same_shape(grid)
                         {
-                            set.mru = w as u8;
-                            return Some(Arc::clone(&e.visible));
+                            let vis = Arc::clone(&e.visible);
+                            let stamp = set.tick();
+                            if let Some(entry) = set.ways[w].as_mut() {
+                                entry.last_use = stamp;
+                            }
+                            return Some(vis);
                         }
                     }
                 }
@@ -997,17 +1027,41 @@ impl Game {
                 VISION_FRAME_TLS.with(|cell| {
                     let mut sets = cell.borrow_mut();
                     let set = &mut sets[set_idx];
-                    let victim = usize::from(set.mru ^ 1);
+                    let mut victim = 0usize;
+                    let mut lru_use = u32::MAX;
+                    for (w, s) in set.ways.iter().enumerate() {
+                        match s {
+                            None => {
+                                victim = w;
+                                break;
+                            }
+                            Some(e)
+                                if e.rules_weak.strong_count() == 0
+                                    || e.slot_weak.strong_count() == 0 =>
+                            {
+                                victim = w;
+                                break;
+                            }
+                            Some(e) if e.last_use < lru_use => {
+                                lru_use = e.last_use;
+                                victim = w;
+                            }
+                            _ => {}
+                        }
+                    }
+                    let stamp = set.tick();
                     set.ways[victim] = Some(TlsVisionFrameEntry {
                         rules_ptr,
                         rules_weak: Arc::downgrade(&self.rules),
                         grid_weak: grid.weak_token(),
+                        slot_ptr,
+                        slot_weak: Arc::downgrade(slot_arc),
                         tiles_len,
                         pid,
                         input_stamp,
+                        last_use: stamp,
                         visible: Arc::clone(&visible),
                     });
-                    set.mru = victim as u8;
                 });
                 self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
                 visible

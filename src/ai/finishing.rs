@@ -398,6 +398,7 @@ fn live_finishing_candidates_scored(
         .get(target_pos)
         .is_none_or(|tile| game.rules.is_water(tile));
     let _memo = game.query_memo();
+    let _move_memo = game.movement_query_memo();
     let mut candidates: Vec<ScoredFinishingCandidate> = Vec::new();
     let friendly_count = cache.eligible_friendlies.as_ref().map_or(0, Vec::len);
 
@@ -478,13 +479,17 @@ fn live_finishing_candidates_scored(
                 distance <= *max_reach_dist + 1
                     && match target_idx {
                         Some(ti) => {
-                            reach_bits.contains(ti)
-                                || game
-                                    .map
-                                    .neighbor_indices(ti)
-                                    .as_slice()
-                                    .iter()
-                                    .any(|&ni| reach_bits.contains(ni as usize))
+                            reach_bits.contains(ti) || {
+                                let fallback_nbrs;
+                                let nbrs = match game.map.cached_neighbor_indices() {
+                                    Some(adj) => adj[ti].as_slice(),
+                                    None => {
+                                        fallback_nbrs = game.map.neighbor_indices(ti);
+                                        fallback_nbrs.as_slice()
+                                    }
+                                };
+                                nbrs.iter().any(|&ni| reach_bits.contains(ni as usize))
+                            }
                         }
                         None => false,
                     }
@@ -499,6 +504,7 @@ fn live_finishing_candidates_scored(
             // contacts or fog memory, so it need not publish sight after
             // every simulated step (`Game::speculative_clone`).
             let mut approach = game.speculative_clone();
+            approach.adopt_routing_zones_of(game);
             let mut simulation = Vec::new();
             for _ in 0..game.map.tiles.len() {
                 if approach.wdist(approach.units[&unit].pos, target_pos) <= 1 {
@@ -791,20 +797,54 @@ pub fn finish_live_war_units_excluding(
     if targets.is_empty() {
         return WarFinishingVolley::default();
     }
-    targets.sort_unstable();
-
-    let withdrawing = ai.live_wounded_unit_reservations(planned_game, pid);
     let excluded_opt = (!excluded.is_empty()).then_some(excluded);
-    let withdrawing_opt = (!withdrawing.is_empty()).then_some(&withdrawing);
-
     let mut result = WarFinishingVolley::default();
     let mut committed = std::collections::BTreeSet::new();
     let mut board_cache = FinishingBoardCache::default();
-    if board_cache
-        .ensure_friendlies_filtered(planned_game, pid, mapped, excluded_opt, withdrawing_opt)
-        .is_empty()
-    {
+    // Check whether any eligible friendly can reach any wounded hostile before
+    // paying for `live_wounded_unit_reservations` (which computes enemy attack
+    // envelopes and refuge scans across the map).
+    let (any_reachable_target, any_open_in_reach_friendly) = {
+        let friendlies =
+            board_cache.ensure_friendlies_filtered(planned_game, pid, mapped, excluded_opt, None);
+        if friendlies.is_empty() {
+            return result;
+        }
+        targets.retain(|&(_, _, _, target_pos, _)| {
+            friendlies
+                .iter()
+                .any(|f| planned_game.wdist(f.pos, target_pos) <= f.max_reach)
+        });
+        if targets.is_empty() {
+            return result;
+        }
+        let open_in_reach = friendlies.iter().any(|f| {
+            planned_game.city_at(f.pos).is_none()
+                && planned_game.defending_district_at(f.pos).is_none()
+                && targets
+                    .iter()
+                    .any(|&(_, _, _, tpos, _)| planned_game.wdist(f.pos, tpos) <= f.max_reach)
+        });
+        (true, open_in_reach)
+    };
+    if !any_reachable_target {
         return result;
+    }
+    targets.sort_unstable();
+
+    let withdrawing = if any_open_in_reach_friendly {
+        ai.live_wounded_unit_reservations(planned_game, pid)
+    } else {
+        BTreeSet::new()
+    };
+    let withdrawing_opt = (!withdrawing.is_empty()).then_some(&withdrawing);
+    if !withdrawing.is_empty() {
+        if let Some(friendlies) = board_cache.eligible_friendlies.as_mut() {
+            friendlies.retain(|f| !withdrawing.contains(&f.uid));
+            if friendlies.is_empty() {
+                return result;
+            }
+        }
     }
     for (_, _, _, _, target) in targets {
         if !planned_game.units.contains_key(&target) {

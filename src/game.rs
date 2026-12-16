@@ -2639,11 +2639,14 @@ pub struct QueryCache {
     /// Per-owner epoch-validated folds for `city_yields_board_key`, indexed by
     /// `owner` so interleaved `self.cities.values()` walks do not thrash a
     /// single-owner slot.
-    /// `(seat_epoch, players_epoch_beyond_sight, turn, owner_base_sig, owner_envoys_sig)`.
+    /// `(seat_epoch, cities_location_stamp, turn, owner_base_sig, owner_envoys_sig)`.
     yields_owner_sigs: std::cell::RefCell<Vec<Option<YieldsOwnerSigEntry>>>,
     /// Per-owner epoch-validated empire-cities folds for `city_yields_board_key`,
-    /// indexed by `owner`: `(cities_gen, garrison_units_epoch, empire_cities_sig)`.
+    /// indexed by `owner`: `(cities_gen, garrison_units_epoch, mode_flags, empire_cities_sig)`.
     yields_empire_cities_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireSigEntry>>>,
+    /// Cached `(tiles_state_id, max_fallout_until)` for `map_max_fallout_until`
+    /// so repeated `city_yields_board_key` probes avoid TLS lock traffic.
+    yields_max_fallout: std::cell::Cell<(u64, u32)>,
     /// Epoch-validated minor city-state suzerain fold for `envelope_belligerence_fingerprint`:
     /// `(players_epoch_beyond_sight, cities_location_stamp, turn, fold)`.
     minor_suzerain_fold: std::cell::Cell<Option<(u64, u64, u32, u64)>>,
@@ -2970,7 +2973,7 @@ impl Clone for QueryCache {
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
 type YieldsWorldSigCache = (u64, u64, u32, usize, u64, u64);
 type YieldsOwnerSigEntry = (u64, u64, u32, u64, u64);
-type YieldsEmpireSigEntry = (u64, u64, u64);
+type YieldsEmpireSigEntry = (u64, u64, u8, u64);
 /// `true` at `Name::id` for improvements that grant passage — see
 /// `Game::passage_improvements`.
 type PassageTable = Arc<Vec<bool>>;
@@ -5840,6 +5843,15 @@ mod city_roster {
         /// and shared-vision-viewer caches key off this in addition to the
         /// roster epoch.
         generation: u64,
+        /// Global bump on structural mutations (`insert`, `remove`, `clear`,
+        /// `values_mut`, or an owner change through `get_mut`).
+        global_owner_gen: u64,
+        /// Per-owner generation counters (`owner < 32`) bumped on `get_mut`,
+        /// allowing unrelated seats' city caches to survive own city writes.
+        owner_gens: [u64; 32],
+        /// Last `(cid, owner)` handed out by `get_mut`, verified on read or
+        /// next `get_mut` in case `city.owner` was edited directly.
+        last_mut_city: Option<(u32, usize)>,
     }
 
     impl Cities {
@@ -5862,6 +5874,8 @@ mod city_roster {
             *self.vision.get_mut() = None;
             self.vision_base = None;
             self.vision_dirty_len = 0;
+            self.global_owner_gen = self.global_owner_gen.wrapping_add(1);
+            self.last_mut_city = None;
             self.invalidate_non_vision();
         }
 
@@ -5992,6 +6006,25 @@ mod city_roster {
             self.generation
         }
 
+        /// Per-owner city generation counter: stays unchanged when only
+        /// another owner's existing city is mutated via `get_mut`, while
+        /// bumping on any structural mutation, owner transfer, or mutation to
+        /// a city owned by `owner`.
+        #[inline]
+        pub(super) fn owner_generation(&self, owner: usize) -> u64 {
+            if let Some((prev_cid, prev_owner)) = self.last_mut_city {
+                if self.map.get(&prev_cid).map(|c| c.owner) != Some(prev_owner) {
+                    return self.generation;
+                }
+            }
+            if owner < self.owner_gens.len() {
+                self.global_owner_gen.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    ^ self.owner_gens[owner].wrapping_mul(0x517C_C1B7_2722_0A95)
+            } else {
+                self.generation
+            }
+        }
+
         /// Whether `pid` currently owns any city with at least one completed
         /// world wonder. Cached in a single `u64` mask on the roster.
         #[inline]
@@ -6118,6 +6151,19 @@ mod city_roster {
 
         #[inline]
         pub fn get_mut(&mut self, id: &u32) -> Option<&mut City> {
+            if let Some((prev_cid, prev_owner)) = self.last_mut_city.take() {
+                if self.map.get(&prev_cid).map(|c| c.owner) != Some(prev_owner) {
+                    self.global_owner_gen = self.global_owner_gen.wrapping_add(1);
+                }
+            }
+            if let Some(owner) = self.map.get(id).map(|c| c.owner) {
+                if owner < self.owner_gens.len() {
+                    self.owner_gens[owner] = self.owner_gens[owner].wrapping_add(1);
+                    self.last_mut_city = Some((*id, owner));
+                } else {
+                    self.global_owner_gen = self.global_owner_gen.wrapping_add(1);
+                }
+            }
             if let Some(current) = self.vision.get_mut().take() {
                 self.vision_base = Some(current);
                 self.vision_dirty_len = 0;
@@ -6204,6 +6250,9 @@ mod city_roster {
                 palace_by_owner: std::cell::RefCell::new(self.palace_by_owner.borrow().clone()),
                 owner_by_id: std::cell::RefCell::new(self.owner_by_id.borrow().clone()),
                 generation: self.generation,
+                global_owner_gen: self.global_owner_gen,
+                owner_gens: self.owner_gens,
+                last_mut_city: self.last_mut_city,
             }
         }
     }
@@ -6243,6 +6292,9 @@ mod city_roster {
                 palace_by_owner: std::cell::RefCell::new(None),
                 owner_by_id: std::cell::RefCell::new(None),
                 generation: 0,
+                global_owner_gen: 0,
+                owner_gens: [0; 32],
+                last_mut_city: None,
             }
         }
     }

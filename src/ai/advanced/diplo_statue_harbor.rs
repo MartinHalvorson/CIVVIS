@@ -260,12 +260,27 @@ impl AdvancedAi {
     /// The city that should build the Statue's Harbor and the Harbor item,
     /// with its build turns. `None` with the gene off, for another target,
     /// once a strong enough city of ours holds or queues one, or when no city
-    /// can build one in time.
+    /// can build one in time. The claim itself reads
+    /// [`Self::statue_harbor_item_in`].
+    #[cfg(test)]
     pub(super) fn statue_harbor_item(
         &self,
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
+    ) -> Option<(u32, Item, f64)> {
+        self.statue_harbor_item_in(g, pid, plan, None)
+    }
+
+    /// [`Self::statue_harbor_item`] among the cities in `only` when given
+    /// (`statue-claims-run-behind-the-front`: the rear cities under the
+    /// war hold). Every city of ours with `None`.
+    pub(super) fn statue_harbor_item_in(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        only: Option<&BTreeSet<u32>>,
     ) -> Option<(u32, Item, f64)> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
@@ -280,6 +295,7 @@ impl AdvancedAi {
                 let city = &g.cities[cid];
                 plan.threatened_city != Some(*cid)
                     && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+                    && only.is_none_or(|rear| rear.contains(cid))
             })
             .filter_map(|cid| {
                 Self::statue_harbor_site(g, pid, cid)
@@ -287,9 +303,11 @@ impl AdvancedAi {
             })
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(production, cid, item, turns)| (production, cid, (item, turns)))?;
+        // Among `only` too: a Statue Harbor at the front serves no rear claim.
         let served = ours.iter().any(|other| {
             let city = &g.cities[other];
-            Self::has_statue_harbor(g, city)
+            only.is_none_or(|rear| rear.contains(other))
+                && Self::has_statue_harbor(g, city)
                 && g.city_yields(*other).production
                     >= STATUE_HARBOR_PRODUCTION_SHARE * best_production
         });
@@ -324,7 +342,19 @@ impl AdvancedAi {
 
     /// See the module. Exact no-op with the gene off or for another target.
     pub(super) fn claim_statue_harbor(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let Some((cid, harbor, turns)) = self.statue_harbor_item(g, pid, plan) else {
+        self.claim_statue_harbor_in(g, pid, plan, None);
+    }
+
+    /// [`Self::claim_statue_harbor`] among the cities in `only` when given;
+    /// see [`Self::statue_harbor_item_in`].
+    pub(super) fn claim_statue_harbor_in(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        only: Option<&BTreeSet<u32>>,
+    ) {
+        let Some((cid, harbor, turns)) = self.statue_harbor_item_in(g, pid, plan, only) else {
             return;
         };
         let at_major_war = g.players.iter().any(|other| {

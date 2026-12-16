@@ -1980,7 +1980,11 @@ impl Game {
             return cache.max_fallout_until >= self.turn
                 || !self.chronicle.nuclear_strikes.is_empty();
         }
-        let Some(written) = self.map.tiles.writes_since(cache.last_write_chain) else {
+        let Some(written) = self
+            .map
+            .tiles
+            .single_writes_since_chain(cache.last_write_chain)
+        else {
             cache.entries.clear();
             cache.city_tile_epoch.clear();
             cache.global_tile_epoch = cache.global_tile_epoch.wrapping_add(1);
@@ -1995,13 +1999,30 @@ impl Game {
             return cache.max_fallout_until >= self.turn
                 || !self.chronicle.nuclear_strikes.is_empty();
         };
+        if written.iter().any(|&(_, _, pos)| pos.is_none()) {
+            cache.entries.clear();
+            cache.global_tile_epoch = cache.global_tile_epoch.wrapping_add(1);
+            cache.last_write_chain = cur_chain;
+            cache.max_fallout_until = self
+                .map
+                .tiles
+                .values()
+                .map(|t| t.fallout_until)
+                .max()
+                .unwrap_or(0);
+            return cache.max_fallout_until >= self.turn
+                || !self.chronicle.nuclear_strikes.is_empty();
+        }
         cache.last_write_chain = cur_chain;
         let tf_table = TerrainFlagsTable::get(&self.rules);
         let feitoria = crate::name!("feitoria");
         let national_park = crate::name!("national_park");
         let monopolies_mode = self.game_mode("monopolies");
         let mut global_cleared = false;
-        for pos in written {
+        for &(_, _, pos_opt) in written {
+            let Some(pos) = pos_opt else {
+                unreachable!("checked above");
+            };
             let Some(tile) = self.map.get(pos) else {
                 cache.entries.clear();
                 cache.city_tile_epoch.clear();
@@ -2728,6 +2749,7 @@ impl Game {
     ) -> (OwnerRatesStamp, bool, bool) {
         let player_fast_key = self.public_city_rates_player_fast_key(other);
         let need_follower_counts = ctx.need_follower_counts(self, other);
+        let owner_city_gen = self.cities.owner_generation(other);
         let (prev, global_tile_epoch, owner_shared_tile_epoch, owner_tile_epoch) = {
             let cache = self.query_memo.public_city_rates.borrow();
             (
@@ -2767,7 +2789,7 @@ impl Game {
             self.public_city_rates_player_stamp(other)
         };
         let mut cgk = StampMix::new(0x6367_6b31);
-        cgk.u64(self.cities.generation());
+        cgk.u64(owner_city_gen);
         cgk.bool(need_follower_counts);
         cgk.bool(need_garrison);
         cgk.u64(owner_tile_epoch);
@@ -3725,7 +3747,10 @@ impl Game {
         resource_hidden: &impl Fn(Name) -> bool,
         unknown_terrain: Name,
     ) -> Option<RedactedViewTilesResult> {
-        let src_written = self.map.tiles.writes_since(cached.src_write_chain)?;
+        let src_written = self
+            .map
+            .tiles
+            .single_writes_since_chain(cached.src_write_chain)?;
         if src_written.len() > 256 {
             return None;
         }
@@ -3768,7 +3793,10 @@ impl Game {
                 }
             }
             let has_cached_wonders = !cached.tile_wonder_indices.is_empty();
-            for &pos in src_written.iter() {
+            for &(_, _, pos_opt) in src_written.iter() {
+                let Some(pos) = pos_opt else {
+                    return false;
+                };
                 let Some(idx) = self.map.tiles.index_of(pos) else {
                     return false;
                 };
@@ -4298,22 +4326,29 @@ impl Game {
         if slot.last_view_tiles_chain == cur_chain {
             return slot.own_tile_epoch;
         }
-        let written_owned: Option<Vec<Pos>>;
-        let written_slice: &[Pos] = if let Some((prev_chain, positions)) =
+        let single_writes_opt: Option<&[(u64, u64, Option<Pos>)]>;
+        let delta_slice_opt: Option<&[Pos]>;
+        if let Some((prev_chain, positions)) =
             view_tiles_delta.filter(|&(pc, _)| pc == slot.last_view_tiles_chain)
         {
             let _ = prev_chain;
-            positions
-        } else if let Some(w) = view.map.tiles.writes_since(slot.last_view_tiles_chain) {
-            written_owned = Some(w);
-            written_owned.as_deref().unwrap()
+            delta_slice_opt = Some(positions);
+            single_writes_opt = None;
+        } else if let Some(w) = view
+            .map
+            .tiles
+            .single_writes_since_chain(slot.last_view_tiles_chain)
+            .filter(|w| w.iter().all(|&(_, _, p)| p.is_some()))
+        {
+            delta_slice_opt = None;
+            single_writes_opt = Some(w);
         } else {
             slot.own = None;
             slot.rivals.clear();
             slot.own_tile_epoch = slot.own_tile_epoch.wrapping_add(1);
             slot.last_view_tiles_chain = cur_chain;
             return slot.own_tile_epoch;
-        };
+        }
         slot.last_view_tiles_chain = cur_chain;
         let tf_table = TerrainFlagsTable::get(&view.rules);
         let feitoria = crate::name!("feitoria");
@@ -4321,7 +4356,15 @@ impl Game {
         let has_routes = !view.routes.is_empty();
         let mut own_dirty = false;
         let mut any_rival = slot.rivals.iter().any(Option::is_some);
-        for &pos in written_slice {
+        let written_len = delta_slice_opt
+            .map(<[Pos]>::len)
+            .unwrap_or_else(|| single_writes_opt.map_or(0, <[(u64, u64, Option<Pos>)]>::len));
+        for wi in 0..written_len {
+            let pos = if let Some(s) = delta_slice_opt {
+                s[wi]
+            } else {
+                single_writes_opt.unwrap()[wi].2.unwrap()
+            };
             let Some(tile) = view.map.get(pos) else {
                 slot.own = None;
                 slot.rivals.clear();
@@ -4429,7 +4472,7 @@ impl Game {
         slot.own_tile_epoch
     }
 
-    fn hash_view_public_city(h: &mut StampMix, c: &City) {
+    fn hash_view_public_city(view: &Game, h: &mut StampMix, c: &City, need_follower_counts: bool) {
         h.u64(u64::from(c.id));
         h.usize(c.owner);
         h.pos(c.pos);
@@ -4449,13 +4492,21 @@ impl Game {
             h.pos(d.pos);
             h.bool(d.pillaged);
         }
-        h.usize(c.pressure.len());
-        for (rel, amt) in &c.pressure {
+        if need_follower_counts {
+            h.u64(c.atheist_pressure.to_bits());
+            h.usize(c.pressure.len());
+            for (rel, amt) in &c.pressure {
+                h.bytes(rel.as_bytes());
+                h.u64(amt.to_bits());
+            }
+        } else if let Some(rel) = view.city_religion(c) {
             h.bytes(rel.as_bytes());
-            h.u64(amt.to_bits());
+        } else {
+            h.u64(0);
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn view_own_modeled_stamps(
         view: &Game,
         pid: usize,
@@ -4464,6 +4515,7 @@ impl Game {
         view_suzerains_stamp: u64,
         own_tile_epoch: u64,
         view_has_route_gold_wonder: bool,
+        need_follower_counts: bool,
     ) -> (u64, u64) {
         let mut base = StampMix::new(0x766f_776e_3031);
         base.u64(own_tile_epoch);
@@ -4471,7 +4523,7 @@ impl Game {
         if view.game_mode("monopolies") {
             for city in view.cities.values() {
                 if city.owner != pid {
-                    Self::hash_view_public_city(&mut base, city);
+                    Self::hash_view_public_city(view, &mut base, city, need_follower_counts);
                 }
             }
         } else if !view.routes.is_empty() {
@@ -4482,7 +4534,7 @@ impl Game {
             for r in &view.routes {
                 if let Some(city) = view.cities.get(&r.dest) {
                     if city.owner != pid {
-                        Self::hash_view_public_city(&mut base, city);
+                        Self::hash_view_public_city(view, &mut base, city, need_follower_counts);
                         let dp = &view.players[city.owner];
                         base.bytes(dp.civ.as_bytes());
                         base.bool(dp.is_minor);
@@ -4509,6 +4561,7 @@ impl Game {
         own_rates_stamp: Option<u64>,
         rctx: &ViewRivalStampCtx,
         unit_is_military: &[bool],
+        need_follower_counts: bool,
     ) -> u64 {
         let mut h = StampMix::new(global_stamp);
         h.usize(other);
@@ -4595,7 +4648,7 @@ impl Game {
             h.usize(cids.len());
             for &cid in cids {
                 let c = &view.cities[&cid];
-                Self::hash_view_public_city(&mut h, c);
+                Self::hash_view_public_city(view, &mut h, c, need_follower_counts);
                 let occupants = view
                     .map
                     .tiles
@@ -4660,6 +4713,7 @@ impl Game {
         let view_suzerains_stamp = rctx.populate(view, met_minors);
 
         // 1. Own modeled yields on `view`
+        let own_need_followers = ctx.need_follower_counts(view, pid);
         let own_stamps = (!own_cities.is_empty())
             .then(|| {
                 own_resolved_stamps.map(|ors| {
@@ -4671,6 +4725,7 @@ impl Game {
                         view_suzerains_stamp,
                         own_tile_epoch,
                         view_has_route_gold_wonder,
+                        own_need_followers,
                     )
                 })
             })
@@ -4923,6 +4978,7 @@ impl Game {
                 own_rates_stamp,
                 &rctx,
                 unit_is_military,
+                ctx.need_follower_counts(view, other),
             );
             let r_hit = {
                 let cache = self.query_memo.public_city_rates.borrow();

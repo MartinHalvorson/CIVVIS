@@ -447,33 +447,41 @@ struct Frame {
 }
 
 impl Frame {
-    fn read(g: &Game, pid: usize, field: &mut DangerField) -> Self {
-        let mut strikers: HashMap<u32, Striker> = visible_hostiles(g, pid)
+    fn read(g: &Game, pid: usize, hostiles: &[u32], field: &mut DangerField) -> Self {
+        let mut strikers: HashMap<u32, Striker> = hostiles
+            .iter()
+            .copied()
             .map(|id| (id, Striker::read(g, id)))
             .collect();
+        let has_unit_reaches = field.has_unit_reaches();
         let mut exposed = Vec::new();
-        for uid in g.player_unit_ids(pid) {
-            let unit = &g.units[&uid];
-            let spec = &g.rules.units[unit.kind];
-            if spec.class != "military"
-                || matches!(spec.domain.as_deref(), Some("air"))
-                || g.is_embarked(unit)
-                || g.city_at(unit.pos).is_some()
-                || g.defending_district_at(unit.pos).is_some()
-            {
-                continue;
-            }
-            exposed.push((uid, unit.pos));
-            for (source, pair) in field.blow_pairs_at_hp(unit.pos, uid, unit.hp) {
-                let (Some(id), BlowPair::Strike { att, def }) = (source, pair) else {
+        g.units.with_owner_ids(pid, |own_ids| {
+            for &uid in own_ids {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                if spec.class != "military"
+                    || matches!(spec.domain.as_deref(), Some("air"))
+                    || g.is_embarked(unit)
+                    || g.city_at(unit.pos).is_some()
+                    || g.defending_district_at(unit.pos).is_some()
+                {
                     continue;
-                };
-                if let Some(striker) = strikers.get_mut(&id) {
-                    let (utility, edge, still) = striker.target(g, uid, unit.pos, att, def);
-                    striker.targets.push((uid, utility, edge, still));
+                }
+                exposed.push((uid, unit.pos));
+                if !has_unit_reaches {
+                    continue;
+                }
+                for (source, pair) in field.blow_pairs_at_hp(unit.pos, uid, unit.hp) {
+                    let (Some(id), BlowPair::Strike { att, def }) = (source, pair) else {
+                        continue;
+                    };
+                    if let Some(striker) = strikers.get_mut(&id) {
+                        let (utility, edge, still) = striker.target(g, uid, unit.pos, att, def);
+                        striker.targets.push((uid, utility, edge, still));
+                    }
                 }
             }
-        }
+        });
         Frame { strikers, exposed }
     }
 
@@ -486,9 +494,9 @@ impl Frame {
         let others = self
             .exposed
             .iter()
-            .filter(|(other, pos)| *other != uid && g.wdist(*pos, city.pos) <= 2)
+            .filter(|(other, pos)| *other != uid && g.wdist_capped(*pos, city.pos, 3) <= 2)
             .count();
-        let me = usize::from(g.wdist(at, city.pos) <= 2);
+        let me = usize::from(g.wdist_capped(at, city.pos, 3) <= 2);
         CITY_STRIKE_P / (others + me).max(1) as f64
     }
 }
@@ -631,16 +639,46 @@ fn covered_unit(g: &Game, uid: u32) -> bool {
 }
 
 /// Visible at-war hostile soldiers, as the danger field counts them.
-fn visible_hostiles(g: &Game, pid: usize) -> impl Iterator<Item = u32> + '_ {
-    g.units.values().filter_map(move |unit| {
-        let spec = &g.rules.units[unit.kind];
-        (unit.owner != pid
-            && g.is_at_war(pid, unit.owner)
-            && spec.class == "military"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
-            && g.unit_visible_to(unit.id, pid))
-        .then_some(unit.id)
-    })
+fn collect_visible_hostiles(g: &Game, pid: usize) -> Vec<u32> {
+    let mut out = Vec::new();
+    let by_owner = g.units.by_owner_arc();
+    if let Some(mut war_mask) = g.war_mask_cached(pid) {
+        while war_mask != 0 {
+            let other = war_mask.trailing_zeros() as usize;
+            war_mask &= war_mask - 1;
+            if let Some(uids) = by_owner.get(other) {
+                for &uid in uids {
+                    let unit = &g.units[&uid];
+                    let spec = &g.rules.units[unit.kind];
+                    if spec.class == "military"
+                        && (spec.is_melee_capable() || spec.has_ranged_attack())
+                        && g.unit_visible_to(unit.id, pid)
+                    {
+                        out.push(uid);
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        return out;
+    }
+    for (other, uids) in by_owner.iter().enumerate() {
+        if other == pid || uids.is_empty() || !g.is_at_war(pid, other) {
+            continue;
+        }
+        for &uid in uids {
+            let unit = &g.units[&uid];
+            let spec = &g.rules.units[unit.kind];
+            if spec.class == "military"
+                && (spec.is_melee_capable() || spec.has_ranged_attack())
+                && g.unit_visible_to(unit.id, pid)
+            {
+                out.push(uid);
+            }
+        }
+    }
+    out.sort_unstable();
+    out
 }
 
 impl AdvancedAi {
@@ -778,40 +816,90 @@ impl AdvancedAi {
             return;
         }
         self.clear_priced_risk();
-        let at_war = g
-            .players
-            .iter()
-            .any(|player| player.id != pid && player.alive && g.is_at_war(pid, player.id));
+        let at_war = match g.war_mask_cached(pid) {
+            Some(mask) => mask != 0,
+            None => g
+                .players
+                .iter()
+                .any(|player| player.id != pid && player.alive && g.is_at_war(pid, player.id)),
+        };
         if !at_war {
             return;
         }
-        let units: Vec<u32> = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| self.priced_risk_covers(g, *uid))
-            .collect();
+        let mut units = Vec::new();
+        g.units.with_owner_ids(pid, |own_ids| {
+            for &uid in own_ids {
+                if self.priced_risk_covers(g, uid) {
+                    units.push(uid);
+                }
+            }
+        });
         if units.is_empty() {
             return;
         }
-        let hostiles: Vec<u32> = visible_hostiles(g, pid).collect();
+        let _memo = g.movement_query_memo();
+        let hostiles = collect_visible_hostiles(g, pid);
         let strongest = hostiles
             .iter()
             .map(|id| fighting_strength(g, *id))
             .fold(0.0_f64, f64::max);
-        let contested: Vec<Pos> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
-            .map(|city| city.pos)
-            .filter(|at| {
-                hostiles
-                    .iter()
-                    .any(|id| g.wdist(g.units[id].pos, *at) <= HOME_THREAT_RADIUS)
-            })
-            .collect();
+        let mut contested = Vec::new();
+        g.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let Some(city) = g.cities.get(&cid) else {
+                    continue;
+                };
+                if hostiles.iter().any(|id| {
+                    g.wdist_capped(g.units[id].pos, city.pos, HOME_THREAT_RADIUS + 1)
+                        <= HOME_THREAT_RADIUS
+                }) {
+                    contested.push(city.pos);
+                }
+            }
+        });
         let mut field = DangerField::with_reach(g, pid, true);
-        let frame = Frame::read(g, pid, &mut field);
-        let mut map = HashMap::new();
+        let frame = Frame::read(g, pid, &hostiles, &mut field);
+        let has_combat_threat = field.has_any_combat_threat();
+        let burning_forest = crate::name!("burning_forest");
+        let burning_jungle = crate::name!("burning_jungle");
+        let ggb = crate::name!("golden_gate_bridge");
+        let mut any_map_hazard = !g.storms.is_empty();
+        let mut max_road = 0u8;
+        let mut has_ggb = false;
+        for t in g.map.tiles.values().as_slice() {
+            if !any_map_hazard
+                && (t.fallout_until > g.turn
+                    || matches!(t.feature, Some(f) if f == burning_forest || f == burning_jungle))
+            {
+                any_map_hazard = true;
+            }
+            if t.road > max_road {
+                max_road = t.road;
+            }
+            if t.wonder == Some(ggb) {
+                has_ggb = true;
+            }
+        }
+        let mut min_step: f64 = if has_ggb || max_road >= 5 {
+            0.25
+        } else if max_road == 4 {
+            0.5
+        } else if max_road == 3 {
+            0.75
+        } else {
+            1.0
+        };
+        let mut zero_cost_terrain = false;
+        for spec in g.rules.terrains.values() {
+            if spec.passable {
+                if spec.move_cost <= 0.0 {
+                    zero_cost_terrain = true;
+                } else if spec.move_cost < min_step {
+                    min_step = spec.move_cost;
+                }
+            }
+        }
+        let mut map = HashMap::with_capacity(units.len());
         for uid in units {
             let unit = &g.units[&uid];
             let hp = unit.hp;
@@ -822,17 +910,27 @@ impl AdvancedAi {
             let cost = g.rules.units[unit.kind].cost.max(1.0);
             let price = unit_price(g, uid, strongest);
             let mut tiles = HashMap::new();
-            let mut stands = vec![unit.pos];
-            stands.extend(g.reachable(uid));
-            for tile in stands {
-                if tiles.contains_key(&tile) {
-                    continue;
+            let skip_flood = !any_map_hazard && {
+                if !has_combat_threat {
+                    true
+                } else if zero_cost_terrain {
+                    false
+                } else {
+                    let max_steps =
+                        ((unit.moves_left.max(0.0) / min_step).ceil() as i32).saturating_add(1);
+                    !field.may_threaten_within(g, unit.pos, max_steps)
                 }
-                let pairs = field.blow_pairs_at_hp(tile, uid, hp);
-                if pairs.is_empty() {
-                    continue;
+            };
+            if !skip_flood {
+                for tile in std::iter::once(unit.pos)
+                    .chain(g.reachable(uid).into_iter().filter(|&p| p != unit.pos))
+                {
+                    let pairs = field.blow_pairs_at_hp(tile, uid, hp);
+                    if pairs.is_empty() {
+                        continue;
+                    }
+                    tiles.insert(tile, TileRisk::read(g, &frame, uid, tile, &pairs, hp));
                 }
-                tiles.insert(tile, TileRisk::read(g, &frame, uid, tile, &pairs, hp));
             }
             map.insert(
                 uid,

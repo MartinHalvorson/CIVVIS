@@ -10434,6 +10434,11 @@ pub struct AdvancedAi {
     /// rival holds 16 points. `false` everywhere but a calibrated rival
     /// chair. See `advanced/diplomacy/host_world_leader.rs`.
     rival_votes_host_world_leader: bool,
+    /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
+    /// Prophet race on every lane, as the live Deity field does. `false`
+    /// everywhere but a calibrated rival chair, which no gene and no measured
+    /// seat sets. See `advanced/rival_prophet_race.rs`.
+    rival_races_for_the_prophet: bool,
     /// `prey-is-declared-on`: a Domination seat declares on a major rival
     /// under `prey_declaration::PREY_DECLARE_RATIO` of its military power
     /// without a home Defend row or a staged ring. See
@@ -12323,6 +12328,11 @@ pub struct AdvancedAi {
     /// Statue of Liberty's civic road is open. See
     /// `advanced/statue_civic_before_the_spy_civics.rs`. Off by default.
     statue_civic_before_the_spy_civics: bool,
+    /// `statue-claims-run-behind-the-front`: under the threatened war's
+    /// claim hold, the Statue of Liberty's Harbor and the Statue itself are
+    /// still claimed in the rear cities. See
+    /// `advanced/statue_claims_run_behind_the_front.rs`. Off by default.
+    statue_claims_run_behind_the_front: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13655,6 +13665,9 @@ mod statue_civic_before_the_match_point;
 /// `statue-civic-before-the-spy-civics`; see
 /// `advanced/statue_civic_before_the_spy_civics.rs`.
 mod statue_civic_before_the_spy_civics;
+/// `statue-claims-run-behind-the-front`; see
+/// `advanced/statue_claims_run_behind_the_front.rs`.
+mod statue_claims_run_behind_the_front;
 
 #[cfg(test)]
 mod artifact_activation_tests;
@@ -14209,6 +14222,10 @@ mod peacetime_deterrence_ceiling_3;
 /// `gene_screen --rival-pace` on its rival chairs; see
 /// `advanced/rival_pace.rs`.
 mod rival_pace;
+/// A calibrated rival chair races for the Great Prophet on every lane, as
+/// the live Deity field does. Not a gene — set only by `gene_screen --rivals
+/// firaxis-faithful` on its rival chairs; see `advanced/rival_prophet_race.rs`.
+mod rival_prophet_race;
 mod route_policy;
 mod theology_fights;
 
@@ -30161,11 +30178,19 @@ impl AdvancedAi {
                 .filter(|(seat, _)| *seat == pid)
                 .map(|(_, action)| action.clone())
                 .collect();
+            let planned_posts = self.snapshot_planned_post_positions(&proposed);
+            let proposed_food_bias = proposed.players[pid].citizen_food_bias;
+            let proposed_directives = std::mem::take(&mut proposed.players[pid].city_directives);
+            let proposed_heist_menu = proposed.heist_reads_the_host_menu;
+            // Release `proposed` before preservation checks and replay so `g`
+            // regains unique `Arc` ownership of tiles/players/units/cities/memory
+            // instead of deep-cloning them on every replayed action.
+            drop(proposed);
             let actions = self.preserve_unit_actions(g, pid, &actions);
             // These preferences are decisions rather than simulated turn yields.
-            g.players[pid].citizen_food_bias = proposed.players[pid].citizen_food_bias;
-            g.players[pid].city_directives = proposed.players[pid].city_directives.clone();
-            g.heist_reads_the_host_menu = proposed.heist_reads_the_host_menu;
+            g.players[pid].citizen_food_bias = proposed_food_bias;
+            g.players[pid].city_directives = proposed_directives;
+            g.heist_reads_the_host_menu = proposed_heist_menu;
             g.board_written();
             g.with_deferred_visibility_pool(pool.as_deref(), |g| {
                 for action in actions {
@@ -30174,7 +30199,7 @@ impl AdvancedAi {
             });
             // `defend-force-holds-the-city`: the hold drew its posts on the
             // proposal; a soldier whose orders were held back never took its post.
-            self.drop_unheld_posts(&proposed, g);
+            self.drop_unheld_posts_from_snapshot(&planned_posts, g);
         } else {
             g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
         }

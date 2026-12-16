@@ -99,7 +99,6 @@ impl BasicAi {
         target: Pos,
         members: Option<&[u32]>,
     ) -> MovementRiskFrame {
-        let envelopes = MOVEMENT_REACH.with(|slot| slot.borrow_mut().project(self, g, pid));
         let target_city = g.city_at(target).filter(|cid| {
             let city = &g.cities[cid];
             city.owner != pid
@@ -108,6 +107,18 @@ impl BasicAi {
                 && (g.players[pid].explored.contains(&target) || g.player_can_see(pid, target))
                 && g.wdist(g.units[&uid].pos, target) <= 6
         });
+        let envelopes = if target_city.is_none() && !self.envelope_cache_across_own_moves {
+            if let Some(unit) = g.units.get(&uid) {
+                MOVEMENT_REACH.with(|slot| {
+                    slot.borrow_mut()
+                        .project_for_disk(self, g, pid, unit.pos, 1, target)
+                })
+            } else {
+                MOVEMENT_REACH.with(|slot| slot.borrow_mut().project(self, g, pid))
+            }
+        } else {
+            MOVEMENT_REACH.with(|slot| slot.borrow_mut().project(self, g, pid))
+        };
         let mut assault_positions = BTreeSet::new();
         let mut assault_units = BTreeSet::new();
         let mut ready = 0;

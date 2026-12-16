@@ -381,7 +381,7 @@ impl Game {
         let mut specialty = Yields::default();
         let mut district_food = 0.0;
         for (name, pos) in &city.districts {
-            let dy = self.district_yields(name, *pos);
+            let dy = self.district_yields_for_city(city, *name, *pos, None);
             district_food += dy.food;
             specialty.add(dy);
         }

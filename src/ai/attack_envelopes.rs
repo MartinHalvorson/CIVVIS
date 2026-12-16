@@ -234,7 +234,24 @@ impl EnvelopeUnitFlags {
 
 struct BoardMinRoadCostEntry {
     grid: crate::world::TileGridWeak,
+    max_road: u8,
+    max_road_pos: Option<Pos>,
+    has_ggb: bool,
+    ggb_pos: Option<Pos>,
     min_road_cost: f64,
+}
+
+#[inline]
+fn min_road_cost_from_state(has_ggb: bool, max_road: u8) -> f64 {
+    if has_ggb || max_road >= 5 {
+        0.25
+    } else if max_road == 4 {
+        0.5
+    } else if max_road == 3 {
+        0.75
+    } else {
+        1.0
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -242,31 +259,44 @@ struct HostileBoundEntry {
     uid: u32,
     flags: u8,
     origin: Pos,
+    unit_pos: Pos,
     /// `i32::MAX` means unbounded (non-finite `max_moves`).
     bound: i32,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct HostileDiskCandidate {
+    pub(super) uid: u32,
+    pub(super) flags: u8,
+    pub(super) origin: Pos,
+    pub(super) bound: i32,
+}
+
+impl HostileDiskCandidate {
+    #[inline]
+    pub(super) fn is_air(self) -> bool {
+        (self.flags & ENV_U_AIR) != 0
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct HostileBoundsKey {
     rules_ptr: usize,
-    by_owner_ptr: usize,
     turn: u32,
     current: usize,
     pid: usize,
     war_mask: u64,
     width: i32,
     board_min_road_bits: u64,
-    map_epoch: u64,
-    map_chain: u64,
     cities_stamp: u64,
     players_sig: u64,
+    hostile_units_sig: u64,
 }
 
 struct HostileBoundsCacheEntry {
     key: HostileBoundsKey,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
     grid: crate::world::TileGridWeak,
-    by_owner_weak: std::sync::Weak<Vec<Vec<u32>>>,
     any_stealth_enemy: bool,
     units: Vec<HostileBoundEntry>,
 }
@@ -276,19 +306,19 @@ thread_local! {
         const { RefCell::new(SensitiveScratch::new()) };
     static ENVELOPE_UNIT_FLAGS: RefCell<[Option<EnvelopeUnitFlags>; 4]> =
         const { RefCell::new([None, None, None, None]) };
-    static BOARD_MIN_ROAD_COST: RefCell<[Option<BoardMinRoadCostEntry>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
+    static BOARD_MIN_ROAD_COST: RefCell<[Option<BoardMinRoadCostEntry>; 16]> =
+        const { RefCell::new([const { None }; 16]) };
     static HOSTILE_ENVELOPE_UNITS_SCRATCH: RefCell<Vec<(u32, u8)>> =
         const { RefCell::new(Vec::new()) };
-    static HOSTILE_BOUNDS_CACHE: RefCell<[Option<HostileBoundsCacheEntry>; 4]> =
-        const { RefCell::new([const { None }; 4]) };
+    static HOSTILE_BOUNDS_CACHE: RefCell<[Option<HostileBoundsCacheEntry>; 16]> =
+        const { RefCell::new([const { None }; 16]) };
 }
 
 /// Exact lower bound on a single road step cost on `g`'s current tile grid:
 /// Ancient/Medieval roads (`road <= 2`) cost 1.0 MP, Industrial (`3`) 0.75,
 /// Modern (`4`) 0.5, Railroad (`5`) or Golden Gate Bridge 0.25. Cached per
-/// `TileGridWeak` in TLS so Ancient-Renaissance eras tighten single-tile
-/// envelope candidate radii by 4x without scanning tiles per call.
+/// `TileGridWeak` in TLS with incremental single-tile write reconciliation so
+/// routine tile writes never rescan the full map.
 #[inline]
 fn board_min_road_step_cost(g: &Game, table: &EnvelopeUnitFlags) -> f64 {
     let raw = BOARD_MIN_ROAD_COST.with(|cell| {
@@ -303,38 +333,288 @@ fn board_min_road_step_cost(g: &Game, table: &EnvelopeUnitFlags) -> f64 {
             return slots[0].as_ref().unwrap().min_road_cost;
         }
         let ggb = crate::name!("golden_gate_bridge");
+        let mut reconciled: Option<BoardMinRoadCostEntry> = None;
+        for slot in slots.iter() {
+            let Some(e) = slot.as_ref() else {
+                continue;
+            };
+            if !e.grid.same_shape(&g.map.tiles) {
+                continue;
+            }
+            let Some(writes) = g.map.tiles.single_writes_since_state(e.grid.state_id()) else {
+                continue;
+            };
+            if writes.len() > 256 {
+                continue;
+            }
+            let mut max_road = e.max_road;
+            let mut max_road_pos = e.max_road_pos;
+            let mut has_ggb = e.has_ggb;
+            let mut ggb_pos = e.ggb_pos;
+            let mut exact = true;
+            for &(_, _, pos_opt) in writes {
+                let Some(pos) = pos_opt else {
+                    exact = false;
+                    break;
+                };
+                let Some(tile) = g.map.get(pos) else {
+                    exact = false;
+                    break;
+                };
+                if ggb_pos == Some(pos) && tile.wonder != Some(ggb) {
+                    exact = false;
+                    break;
+                }
+                if max_road_pos == Some(pos) && tile.road < max_road {
+                    exact = false;
+                    break;
+                }
+                if tile.wonder == Some(ggb) {
+                    has_ggb = true;
+                    ggb_pos = Some(pos);
+                }
+                if tile.road > max_road {
+                    max_road = tile.road;
+                    max_road_pos = Some(pos);
+                }
+            }
+            if exact {
+                reconciled = Some(BoardMinRoadCostEntry {
+                    grid: g.map.tiles.weak_token(),
+                    max_road,
+                    max_road_pos,
+                    has_ggb,
+                    ggb_pos,
+                    min_road_cost: min_road_cost_from_state(has_ggb, max_road),
+                });
+                break;
+            }
+        }
+        if let Some(entry) = reconciled {
+            let cost = entry.min_road_cost;
+            slots.rotate_right(1);
+            slots[0] = Some(entry);
+            return cost;
+        }
         let mut max_road = 0u8;
+        let mut max_road_pos = None;
         let mut has_ggb = false;
+        let mut ggb_pos = None;
         for tile in g.map.tiles.values().as_slice() {
             if tile.road > max_road {
                 max_road = tile.road;
+                max_road_pos = Some(tile.pos);
                 if max_road >= 5 {
                     break;
                 }
             }
             if tile.wonder == Some(ggb) {
                 has_ggb = true;
+                ggb_pos = Some(tile.pos);
                 break;
             }
         }
-        let cost = if has_ggb || max_road >= 5 {
-            0.25
-        } else if max_road == 4 {
-            0.5
-        } else if max_road == 3 {
-            0.75
-        } else {
-            1.0
-        };
+        let cost = min_road_cost_from_state(has_ggb, max_road);
         slots.rotate_right(1);
         slots[0] = Some(BoardMinRoadCostEntry {
             grid: g.map.tiles.weak_token(),
+            max_road,
+            max_road_pos,
+            has_ggb,
+            ggb_pos,
             min_road_cost: cost,
         });
         cost
     });
     raw.min(table.min_non_road_step_cost)
         .max(table.min_road_step_cost)
+}
+
+#[inline]
+fn hostile_units_bound_signature(g: &Game, war_mask: u64, by_owner: &[Vec<u32>]) -> u64 {
+    let mut h = FINGERPRINT_SEED;
+    #[inline(always)]
+    fn mix(mut h: u64, v: u64) -> u64 {
+        h = (h ^ v).wrapping_mul(FINGERPRINT_SEED);
+        h ^ (h >> 29)
+    }
+    let mut m = war_mask;
+    while m != 0 {
+        let owner = m.trailing_zeros() as usize;
+        m &= m - 1;
+        let Some(uids) = by_owner.get(owner) else {
+            continue;
+        };
+        h = mix(h, ((owner as u64) << 32) | (uids.len() as u64));
+        for &uid in uids {
+            let Some(u) = g.units.get(&uid) else {
+                continue;
+            };
+            let w0 = (u64::from(u.id) << 32) | u64::from(u.kind.id());
+            let w1 = (u64::from(u.pos.0 as u32) << 32) | u64::from(u.pos.1 as u32);
+            let w2 = u.bonus_moves.to_bits()
+                ^ ((u.promotions.len() as u64) << 1)
+                ^ u64::from(u.air_patrol)
+                ^ (u64::from(u.linked_to.unwrap_or(u32::MAX)) << 16)
+                ^ (u64::from(u.levied_until) << 48);
+            h = mix(h, w0);
+            h = mix(h, w1);
+            h = mix(h, w2);
+            if !u.promotions.is_empty() {
+                for p in &u.promotions {
+                    h = mix(h, u64::from(p.id()));
+                }
+            }
+            if let Some((q, r)) = u.air_patrol_pos {
+                h = mix(h, (u64::from(q as u32) << 32) | u64::from(r as u32));
+            }
+            if let Some(lf) = u.levied_from {
+                h = mix(h, (lf as u64).wrapping_add(1));
+            }
+            if let Some(((hq, hr), emb)) = u.host_embarked {
+                h = mix(
+                    h,
+                    (u64::from(hq as u32) << 32) | u64::from(hr as u32) | (u64::from(emb) << 63),
+                );
+            }
+        }
+    }
+    h
+}
+
+#[inline]
+fn hostile_bounds_players_sig(g: &Game, war_mask: u64) -> u64 {
+    let mut players_sig: u64 = 0x517c_c1b7_2722_0a95
+        ^ (g.active_congress_effects.len() as u64)
+        ^ ((g.active_emergencies.len() as u64) << 12);
+    let mut pm = war_mask;
+    while pm != 0 {
+        let owner = pm.trailing_zeros() as usize;
+        pm &= pm - 1;
+        let p = &g.players[owner];
+        players_sig = players_sig.rotate_left(7)
+            ^ (std::ptr::from_ref(p) as usize as u64)
+            ^ ((p.techs.len() as u64) << 16)
+            ^ ((p.civics.len() as u64) << 28)
+            ^ ((p.policies.len() as u64) << 40)
+            ^ ((p.great_people.len() as u64) << 48)
+            ^ ((p.attached_modifiers.len() as u64) << 56)
+            ^ (p.age.len() as u64);
+    }
+    players_sig
+}
+
+fn with_hostile_bounds_entry<R>(
+    g: &Game,
+    pid: usize,
+    war_mask: u64,
+    width: i32,
+    table: &EnvelopeUnitFlags,
+    board_min_road: f64,
+    f: impl FnOnce(&HostileBoundsCacheEntry) -> R,
+) -> R {
+    let by_owner = g.units.by_owner_arc();
+    let players_sig = hostile_bounds_players_sig(g, war_mask);
+    let hostile_units_sig = hostile_units_bound_signature(g, war_mask, by_owner.as_slice());
+    let bkey = HostileBoundsKey {
+        rules_ptr: std::sync::Arc::as_ptr(&g.rules) as usize,
+        turn: g.turn,
+        current: g.current,
+        pid,
+        war_mask,
+        width,
+        board_min_road_bits: board_min_road.to_bits(),
+        cities_stamp: g.cities.location_stamp(),
+        players_sig,
+        hostile_units_sig,
+    };
+    HOSTILE_BOUNDS_CACHE.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        let mut hit_pos = None;
+        for (pos, slot) in slots.iter_mut().enumerate() {
+            let Some(e) = slot.as_mut() else {
+                continue;
+            };
+            if e.key != bkey
+                || e.rules_weak.strong_count() == 0
+                || !std::ptr::eq(e.rules_weak.as_ptr(), std::sync::Arc::as_ptr(&g.rules))
+            {
+                continue;
+            }
+            if e.grid.matches(&g.map.tiles) {
+                hit_pos = Some(pos);
+                break;
+            }
+            if e.grid.same_shape(&g.map.tiles) {
+                if let Some(writes) = g.map.tiles.single_writes_since_state(e.grid.state_id()) {
+                    if writes.len() <= 256
+                        && writes.iter().all(|&(_, _, pos_opt)| {
+                            pos_opt.is_some_and(|wp| e.units.iter().all(|u| u.unit_pos != wp))
+                        })
+                    {
+                        e.grid = g.map.tiles.weak_token();
+                        hit_pos = Some(pos);
+                        break;
+                    }
+                }
+            }
+        }
+        let entry = if let Some(pos) = hit_pos {
+            if pos != 0 {
+                slots[..=pos].rotate_right(1);
+            }
+            slots[0].as_ref().unwrap()
+        } else {
+            let _bounds_memo = g.movement_query_memo();
+            let uflags = table.flags.as_slice();
+            let single_owner = war_mask.is_power_of_two();
+            let mut units = Vec::new();
+            let mut stealth = false;
+            let mut m = war_mask;
+            while m != 0 {
+                let owner = m.trailing_zeros() as usize;
+                m &= m - 1;
+                if let Some(uids) = by_owner.get(owner) {
+                    for &uid in uids {
+                        let Some(unit) = g.units.get(&uid) else {
+                            continue;
+                        };
+                        let flags = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                        if (flags & ENV_U_COMBAT) == 0 {
+                            continue;
+                        }
+                        if !stealth && table.is_stealthy_with_flags(flags, unit) {
+                            stealth = true;
+                        }
+                        if let Some((origin, bound)) =
+                            BasicAi::enemy_tile_reach_bound(g, unit, flags, table, board_min_road)
+                        {
+                            units.push(HostileBoundEntry {
+                                uid: unit.id,
+                                flags,
+                                origin,
+                                unit_pos: unit.pos,
+                                bound,
+                            });
+                        }
+                    }
+                }
+            }
+            if !single_owner && units.len() > 1 {
+                units.sort_unstable();
+            }
+            slots.rotate_right(1);
+            slots[0] = Some(HostileBoundsCacheEntry {
+                key: bkey,
+                rules_weak: std::sync::Arc::downgrade(&g.rules),
+                grid: g.map.tiles.weak_token(),
+                any_stealth_enemy: stealth,
+                units,
+            });
+            slots[0].as_ref().unwrap()
+        };
+        f(entry)
+    })
 }
 
 #[inline]
@@ -733,13 +1013,22 @@ impl BasicAi {
             // tile — so its own tile and their neighbours are always sensitive,
             // flood or no flood. The same goes for a linked peer, whose lock locks
             // the leader.
+            let adj = g.map.cached_neighbor_indices();
             let mut seed = |pos: Pos| {
                 if let Some(index) = g.map.tiles.index_of(pos) {
                     if seen_gen[index] != cur_gen {
                         seen_gen[index] = cur_gen;
                         touched.push(index as u32);
                     }
-                    for &neighbor in g.map.neighbor_indices(index).as_slice() {
+                    let fallback_nbrs;
+                    let nbr_slice = match adj {
+                        Some(a) => a[index].as_slice(),
+                        None => {
+                            fallback_nbrs = g.map.neighbor_indices(index);
+                            fallback_nbrs.as_slice()
+                        }
+                    };
+                    for &neighbor in nbr_slice {
                         let nb = neighbor as usize;
                         if seen_gen[nb] != cur_gen {
                             seen_gen[nb] = cur_gen;
@@ -759,14 +1048,22 @@ impl BasicAi {
             for &tile in flood {
                 seed(tile);
             }
-            let mut positions = Vec::with_capacity(touched.len() + extra.len());
-            for &index in touched.iter() {
-                positions.push(tiles[index as usize].pos);
-            }
             if extra.is_empty() {
-                positions.sort_unstable();
+                // `TileGrid::values()` is strictly ordered by ascending `Pos`,
+                // so sorting 4-byte tile indices establishes exact ascending
+                // `Pos` order faster than sorting `(i32, i32)` pairs.
+                touched.sort_unstable();
+                let mut positions = Vec::with_capacity(touched.len());
+                for &index in touched.iter() {
+                    positions.push(tiles[index as usize].pos);
+                }
+                debug_assert!(positions.windows(2).all(|w| w[0] < w[1]));
                 EnvelopeReach::from_shared_tiles(std::sync::Arc::from(positions))
             } else {
+                let mut positions = Vec::with_capacity(touched.len() + extra.len());
+                for &index in touched.iter() {
+                    positions.push(tiles[index as usize].pos);
+                }
                 positions.extend(extra);
                 EnvelopeReach::from_tiles(positions)
             }
@@ -1679,6 +1976,279 @@ impl BasicAi {
         Some((unit.pos, max_steps.saturating_add(strike_range)))
     }
 
+    /// Exact mathematical upper bound `(origin, max_hex_distance)` on every
+    /// tile `unit` could attack on a fresh turn, or `None` when rules allow
+    /// non-positive movement costs or `unit` cannot attack.
+    pub(super) fn single_unit_reach_bound(
+        g: &Game,
+        unit: &crate::game::Unit,
+    ) -> Option<(Pos, i32)> {
+        with_envelope_unit_flags(&g.rules, |table| {
+            if !table.strictly_positive_moves_and_costs
+                || table.min_non_road_step_cost <= 0.0
+                || table.min_road_step_cost <= 0.0
+            {
+                return None;
+            }
+            let f = table.unit_flags(unit.kind);
+            if (f & ENV_U_COMBAT) == 0 {
+                return None;
+            }
+            let board_min_road = board_min_road_step_cost(g, table);
+            Self::enemy_tile_reach_bound(g, unit, f, table, board_min_road)
+        })
+    }
+
+    /// Populate `out` (in ascending unit ID order) with every hostile combat
+    /// unit whose mathematical next-turn attack upper bound intersects
+    /// `disk(center, disk_radius)`, returning `Some(any_stealth_enemy)`.
+    /// Returns `None` when the fast flat-cylinder bounds cache cannot apply.
+    pub(super) fn hostile_disk_candidates(
+        g: &Game,
+        pid: usize,
+        center: Pos,
+        disk_radius: i32,
+        out: &mut Vec<HostileDiskCandidate>,
+    ) -> Option<bool> {
+        out.clear();
+        if g.map.sphere().is_some()
+            || g.map.topology != crate::world::Topology::Cylinder
+            || g.map.turns_over()
+            || !g.host_unit_facts.is_empty()
+        {
+            return None;
+        }
+        let war_mask = Self::envelope_war_mask(g, pid)?;
+        if war_mask == 0 {
+            return Some(false);
+        }
+        let width = g.map.width;
+        with_envelope_unit_flags(&g.rules, |table| {
+            if !table.strictly_positive_moves_and_costs
+                || table.min_non_road_step_cost <= 0.0
+                || table.min_road_step_cost <= 0.0
+            {
+                return None;
+            }
+            let board_min_road = board_min_road_step_cost(g, table);
+            let any_stealth = with_hostile_bounds_entry(
+                g,
+                pid,
+                war_mask,
+                width,
+                table,
+                board_min_road,
+                |entry| {
+                    for e in &entry.units {
+                        if disk_radius == 0 && (e.flags & ENV_U_AIR) != 0 && e.origin == center {
+                            continue;
+                        }
+                        let limit = e.bound.saturating_add(disk_radius);
+                        if e.bound == i32::MAX
+                            || ((e.origin.1 - center.1).abs() <= limit
+                                && crate::hex::wdistance(e.origin, center, width) <= limit)
+                        {
+                            out.push(HostileDiskCandidate {
+                                uid: e.uid,
+                                flags: e.flags,
+                                origin: e.origin,
+                                bound: e.bound,
+                            });
+                        }
+                    }
+                    entry.any_stealth_enemy
+                },
+            );
+            Some(any_stealth)
+        })
+    }
+
+    /// Cached fast check for whether any hostile combatant's upper-bound reach
+    /// intersects `disk(center, disk_radius)`, backed by `HOSTILE_BOUNDS_CACHE`.
+    pub(super) fn any_hostile_combatant_can_reach_disk_cached(
+        g: &Game,
+        pid: usize,
+        center: Pos,
+        disk_radius: i32,
+    ) -> Option<bool> {
+        if g.map.sphere().is_some()
+            || g.map.topology != crate::world::Topology::Cylinder
+            || g.map.turns_over()
+            || !g.host_unit_facts.is_empty()
+        {
+            return None;
+        }
+        let war_mask = Self::envelope_war_mask(g, pid)?;
+        if war_mask == 0 {
+            return Some(false);
+        }
+        let width = g.map.width;
+        with_envelope_unit_flags(&g.rules, |table| {
+            if !table.strictly_positive_moves_and_costs
+                || table.min_non_road_step_cost <= 0.0
+                || table.min_road_step_cost <= 0.0
+            {
+                return None;
+            }
+            let board_min_road = board_min_road_step_cost(g, table);
+            let found = with_hostile_bounds_entry(
+                g,
+                pid,
+                war_mask,
+                width,
+                table,
+                board_min_road,
+                |entry| {
+                    entry.units.iter().any(|e| {
+                        let limit = e.bound.saturating_add(disk_radius);
+                        e.bound == i32::MAX
+                            || ((e.origin.1 - center.1).abs() <= limit
+                                && crate::hex::wdistance(e.origin, center, width) <= limit)
+                    })
+                },
+            );
+            Some(found)
+        })
+    }
+
+    /// Resolve enemy attack envelopes only for `candidates` (computed via
+    /// [`Self::hostile_disk_candidates`]), returning `(envelopes, is_full_table)`.
+    /// When the full-table outer cache already holds the exact board snapshot (or
+    /// survives with zero invalidations), returns `(full_table, true)` in O(1);
+    /// otherwise resolves only `candidates` into `enemy_envelope_cache` and returns
+    /// `(subset, false)`.
+    pub(super) fn enemy_attack_envelopes_for_disk_candidates(
+        &self,
+        g: &Game,
+        pid: usize,
+        candidates: &[HostileDiskCandidate],
+        any_stealth_enemy: bool,
+    ) -> (std::sync::Arc<AttackEnvelopes>, bool) {
+        let flat_cylinder_width = (g.map.sphere().is_none()
+            && g.map.topology == crate::world::Topology::Cylinder)
+            .then_some(g.map.width);
+        let belligerence = Self::envelope_belligerence_fingerprint(g);
+        let city_fp = Self::envelope_city_fingerprint(g);
+        let units_fold = g.units_fold_kept(None, || Self::envelope_units_fold(g, None));
+        let full_fingerprint = Self::attack_envelope_fingerprint_with_units_fold_and_city(
+            g,
+            belligerence,
+            city_fp,
+            units_fold,
+        );
+        let key = (g.turn, pid, full_fingerprint);
+        let reach_key = (g.turn, full_fingerprint);
+
+        let mut slot = self
+            .attack_envelope_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut prior_envelopes: Option<std::sync::Arc<AttackEnvelopes>> = None;
+        if let Some(cache) = slot.as_ref() {
+            if cache.key == key {
+                if Self::envelope_audit_enabled() {
+                    for (uid, reach) in cache.envelopes.iter() {
+                        let fresh = EnvelopeReach::from_tiles(g.attack_reach(*uid));
+                        if fresh != **reach {
+                            if let Some(unit) = g.units.get(uid) {
+                                Self::report_stale_envelope(g, unit, reach, &fresh);
+                            }
+                        }
+                    }
+                }
+                return (std::sync::Arc::clone(&cache.envelopes), true);
+            }
+            if cache.key.0 == g.turn && cache.key.1 == pid {
+                prior_envelopes = Some(std::sync::Arc::clone(&cache.envelopes));
+            }
+        }
+        *slot = None;
+
+        let mut store = self
+            .enemy_envelope_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (
+            EnvelopeChange {
+                touched: mut delta,
+                written,
+                removed,
+            },
+            reuse_ok,
+        ) = self.envelope_board_change_with_belligerence(
+            g,
+            Some(pid),
+            belligerence,
+            city_fp,
+            Some(units_fold),
+        );
+        if let Some(touched) = delta.as_mut() {
+            if touched.len() == 2 && touched[0] == touched[1] {
+                touched.pop();
+            } else if touched.len() > 2 {
+                touched.sort_unstable();
+                touched.dedup();
+            }
+        }
+        let store_len_before = store.len();
+        Self::retain_valid_envelopes(
+            g,
+            &mut store,
+            delta.as_deref(),
+            &written,
+            removed,
+            flat_cylinder_width,
+        );
+        if reuse_ok
+            && !removed
+            && store.len() == store_len_before
+            && !any_stealth_enemy
+            && !Self::envelope_audit_enabled()
+            && g.host_observed.is_empty()
+        {
+            if let Some(prior_out) = prior_envelopes {
+                *slot = Some(std::sync::Arc::new(AttackEnvelopeCache {
+                    key,
+                    envelopes: std::sync::Arc::clone(&prior_out),
+                }));
+                return (prior_out, true);
+            }
+        }
+
+        let mut out = AttackEnvelopes::with_capacity(candidates.len());
+        let mut memo = None;
+        let has_delta = delta.is_some();
+        with_envelope_unit_flags(&g.rules, |table| {
+            for cand in candidates {
+                let Some(unit) = g.units.get(&cand.uid) else {
+                    continue;
+                };
+                if table.is_stealthy_with_flags(cand.flags, unit) && !g.unit_detected_by(unit, pid)
+                {
+                    continue;
+                }
+                let reach = Self::resolve_enemy_envelope(
+                    g,
+                    unit,
+                    cand.flags,
+                    reach_key,
+                    has_delta,
+                    flat_cylinder_width,
+                    &mut store,
+                    &mut memo,
+                );
+                if !reach.is_empty() {
+                    out.push((cand.uid, reach));
+                }
+            }
+        });
+        if out.is_empty() {
+            (empty_attack_envelopes(), false)
+        } else {
+            (std::sync::Arc::new(out), false)
+        }
+    }
+
     #[inline]
     fn enemy_can_possibly_attack_tile(
         g: &Game,
@@ -1784,126 +2354,30 @@ impl BasicAi {
             }
             let board_min_road = board_min_road_step_cost(g, table);
             let uflags = table.flags.as_slice();
-            if let Some(mask) = war_mask {
-                let by_owner = g.units.by_owner_arc();
-                let mut players_sig: u64 =
-                    0x517c_c1b7_2722_0a95 ^ (g.active_congress_effects.len() as u64);
-                let mut pm = mask;
-                while pm != 0 {
-                    let owner = pm.trailing_zeros() as usize;
-                    pm &= pm - 1;
-                    let p = &g.players[owner];
-                    players_sig = players_sig.rotate_left(7)
-                        ^ (std::ptr::from_ref(p) as usize as u64)
-                        ^ ((p.techs.len() as u64) << 16)
-                        ^ ((p.civics.len() as u64) << 28)
-                        ^ ((p.policies.len() as u64) << 40)
-                        ^ ((p.great_people.len() as u64) << 48)
-                        ^ (p.age.len() as u64);
-                }
-                let bkey = HostileBoundsKey {
-                    rules_ptr: std::sync::Arc::as_ptr(&g.rules) as usize,
-                    by_owner_ptr: std::sync::Arc::as_ptr(&by_owner) as usize,
-                    turn: g.turn,
-                    current: g.current,
+            if let Some(mask) = war_mask.filter(|_| g.host_unit_facts.is_empty()) {
+                any_stealth_enemy = with_hostile_bounds_entry(
+                    g,
                     pid,
-                    war_mask: mask,
+                    mask,
                     width,
-                    board_min_road_bits: board_min_road.to_bits(),
-                    map_epoch: g.map.tiles.epoch(),
-                    map_chain: g.map.tiles.write_chain(),
-                    cities_stamp: g.cities.location_stamp(),
-                    players_sig,
-                };
-                HOSTILE_BOUNDS_CACHE.with(|cell| {
-                    let mut slots = cell.borrow_mut();
-                    let hit_pos = slots.iter().position(|slot| {
-                        slot.as_ref().is_some_and(|e| {
-                            e.key == bkey
-                                && e.rules_weak.strong_count() > 0
-                                && std::ptr::eq(
-                                    e.rules_weak.as_ptr(),
-                                    std::sync::Arc::as_ptr(&g.rules),
-                                )
-                                && e.by_owner_weak.strong_count() > 0
-                                && std::ptr::eq(
-                                    e.by_owner_weak.as_ptr(),
-                                    std::sync::Arc::as_ptr(&by_owner),
-                                )
-                                && e.grid.matches(&g.map.tiles)
-                        })
-                    });
-                    let entry = if let Some(pos) = hit_pos {
-                        if pos != 0 {
-                            slots[..=pos].rotate_right(1);
-                        }
-                        slots[0].as_ref().unwrap()
-                    } else {
-                        let _bounds_memo = g.movement_query_memo();
-                        let single_owner = mask.is_power_of_two();
-                        let mut units = Vec::new();
-                        let mut stealth = false;
-                        let mut m = mask;
-                        while m != 0 {
-                            let owner = m.trailing_zeros() as usize;
-                            m &= m - 1;
-                            if let Some(uids) = by_owner.get(owner) {
-                                for &uid in uids {
-                                    let Some(unit) = g.units.get(&uid) else {
-                                        continue;
-                                    };
-                                    let f =
-                                        uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
-                                    if (f & ENV_U_COMBAT) == 0 {
-                                        continue;
-                                    }
-                                    if !stealth && table.is_stealthy_with_flags(f, unit) {
-                                        stealth = true;
-                                    }
-                                    if let Some((origin, bound)) = Self::enemy_tile_reach_bound(
-                                        g,
-                                        unit,
-                                        f,
-                                        table,
-                                        board_min_road,
-                                    ) {
-                                        units.push(HostileBoundEntry {
-                                            uid: unit.id,
-                                            flags: f,
-                                            origin,
-                                            bound,
-                                        });
-                                    }
-                                }
+                    table,
+                    board_min_road,
+                    |entry| {
+                        for e in &entry.units {
+                            if (e.flags & ENV_U_AIR) != 0 && e.origin == target_pos {
+                                continue;
+                            }
+                            if e.bound == i32::MAX
+                                || ((e.origin.1 - target_pos.1).abs() <= e.bound
+                                    && crate::hex::wdistance(e.origin, target_pos, width)
+                                        <= e.bound)
+                            {
+                                candidates.push((e.uid, e.flags));
                             }
                         }
-                        if !single_owner && units.len() > 1 {
-                            units.sort_unstable();
-                        }
-                        slots.rotate_right(1);
-                        slots[0] = Some(HostileBoundsCacheEntry {
-                            key: bkey,
-                            rules_weak: std::sync::Arc::downgrade(&g.rules),
-                            grid: g.map.tiles.weak_token(),
-                            by_owner_weak: std::sync::Arc::downgrade(&by_owner),
-                            any_stealth_enemy: stealth,
-                            units,
-                        });
-                        slots[0].as_ref().unwrap()
-                    };
-                    any_stealth_enemy = entry.any_stealth_enemy;
-                    for e in &entry.units {
-                        if (e.flags & ENV_U_AIR) != 0 && e.origin == target_pos {
-                            continue;
-                        }
-                        if e.bound == i32::MAX
-                            || ((e.origin.1 - target_pos.1).abs() <= e.bound
-                                && crate::hex::wdistance(e.origin, target_pos, width) <= e.bound)
-                        {
-                            candidates.push((e.uid, e.flags));
-                        }
-                    }
-                });
+                        entry.any_stealth_enemy
+                    },
+                );
             } else {
                 for unit in g.units.values() {
                     if unit.owner == pid || !war.as_mut().unwrap().at_war_with(unit.owner) {
@@ -2001,7 +2475,7 @@ impl BasicAi {
                 }
                 return std::sync::Arc::clone(&cache.envelopes);
             }
-            if cache.key.1 == pid {
+            if cache.key.0 == g.turn && cache.key.1 == pid {
                 prior_envelopes = Some(std::sync::Arc::clone(&cache.envelopes));
             }
         }

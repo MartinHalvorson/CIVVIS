@@ -80,20 +80,35 @@ struct CityYieldsBoardEntry {
     key: CityYieldsBoardKey,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
     route_walk_sensitive: bool,
+    last_use: u32,
     yields: Yields,
-    extras: Option<CityYieldsKeptExtras>,
+    extras: Option<Box<CityYieldsKeptExtras>>,
 }
 
 struct CityYieldsBoardSet {
-    ways: [Option<CityYieldsBoardEntry>; 2],
-    mru: u8,
+    ways: [Option<CityYieldsBoardEntry>; 8],
+    clock: u32,
 }
 
 impl CityYieldsBoardSet {
     const EMPTY: Self = Self {
-        ways: [None, None],
-        mru: 0,
+        ways: [const { None }; 8],
+        clock: 0,
     };
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 9;
+        }
+        self.clock += 1;
+        self.clock
+    }
 }
 
 #[inline]
@@ -1066,6 +1081,12 @@ pub(crate) struct WorkedYieldTables {
     building_tile_yield_slot: Vec<Option<u16>>,
     building_tile_yield_entries: Vec<BuildingTileYieldEffects>,
     building_food: Vec<f64>,
+    /// Bitflags indexed by building `Name::id()` for `CITY_YIELDS_BOARD_CACHE`'s
+    /// `empire_cities_sig`:
+    /// - bit 0: regional/power/government-plaza/empire-wide effect (always hashed)
+    /// - bit 1: amenity or worship-belief building (hashed when `cities > 4` or luxury congress)
+    /// - bit 2: has Great Work slots (hashed when owner may hold Great Works)
+    building_empire_flags: Vec<u8>,
     palace_yields: Yields,
     wonder_tile_yield_slot: Vec<Option<u16>>,
     wonder_tile_yield_entries: Vec<WonderTileYieldEffects>,
@@ -1390,12 +1411,45 @@ impl WorkedYieldTables {
             }
         }
         let mut building_food = vec![0.0; building_tile_yield_slot.len()];
+        let mut building_empire_flags = vec![0u8; building_tile_yield_slot.len()];
+        let gov_plaza = names.government_plaza;
         for (&name, spec) in &rules.buildings {
             let id = name.id() as usize;
             if id >= building_food.len() {
                 building_food.resize(id + 1, 0.0);
+                building_empire_flags.resize(id + 1, 0);
             }
             building_food[id] = spec.yields.food;
+            let mut eflags = 0u8;
+            if spec.regional_range > 0
+                || !spec.regional_group.is_empty()
+                || spec.power != 0.0
+                || spec.district == Some(gov_plaza)
+                || spec.effects.iter_named().any(|(k, _)| {
+                    let ks = k.as_str();
+                    ks.contains("regional")
+                        || ks.contains("power")
+                        || ks.contains("empire")
+                        || ks.contains("settler_production")
+                        || ks.contains("adjacent")
+                        || ks.contains("luxury")
+                })
+            {
+                eflags |= 1;
+            }
+            if spec.amenity != 0.0
+                || spec.worship_belief.is_some()
+                || spec
+                    .effects
+                    .iter_named()
+                    .any(|(k, _)| k.as_str().contains("amenit"))
+            {
+                eflags |= 2;
+            }
+            if !spec.great_work_slots.is_empty() {
+                eflags |= 4;
+            }
+            building_empire_flags[id] = eflags;
         }
         let palace_yields = rules
             .buildings
@@ -1799,6 +1853,7 @@ impl WorkedYieldTables {
             building_tile_yield_slot,
             building_tile_yield_entries,
             building_food,
+            building_empire_flags,
             palace_yields,
             wonder_tile_yield_slot,
             wonder_tile_yield_entries,
@@ -5157,7 +5212,7 @@ impl Game {
     /// Lightweight query memo for standalone single-city yield derivations.
     /// Leaves `tile_yields` disabled (avoiding one-shot map inserts/parks) and
     /// skips the 9 movement/production/tourism maps never read by `city_yields_inner`.
-    fn city_yields_query_memo(&self) -> QueryMemo<'_> {
+    pub(super) fn city_yields_query_memo(&self) -> QueryMemo<'_> {
         let outermost = self.query_memo.yields.borrow().is_none();
         if outermost {
             let q = &self.query_memo;
@@ -5241,10 +5296,16 @@ impl Game {
         }
         let grid = &self.map.tiles;
         let state_id = grid.state_id();
+        if state_id != 0 {
+            let (cached_state, cached_max) = self.query_memo.yields_max_fallout.get();
+            if cached_state == state_id {
+                return cached_max;
+            }
+        }
         let chain = grid.write_chain();
         let tiles_len = grid.len();
         let tiles = grid.values().as_slice();
-        FALLOUT_MAX_TLS.with(|cell| {
+        let max_fallout = FALLOUT_MAX_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
             if let Some(pos) = slots.iter().position(|slot| {
                 slot.as_ref().is_some_and(|e| {
@@ -5316,7 +5377,13 @@ impl Game {
                 max_fallout,
             });
             max_fallout
-        })
+        });
+        if state_id != 0 {
+            self.query_memo
+                .yields_max_fallout
+                .set((state_id, max_fallout));
+        }
+        max_fallout
     }
 
     #[inline]
@@ -5370,19 +5437,7 @@ impl Game {
 
         let mut settings_sig = (u64::from(self.human_seats.contains(&owner)) << 8)
             ^ (u64::from(self.handicap_exempt.contains(&owner)) << 9)
-            ^ (u64::from(self.plays_to_the_last_civ()) << 10)
-            ^ ((self.barb_pid.unwrap_or(usize::MAX) as u64) << 16);
-        mix_str(&mut settings_sig, self.base_ruleset.id());
-        mix_str(&mut settings_sig, self.difficulty.as_str());
-        mix_str(&mut settings_sig, self.speed.as_str());
-        mix(&mut settings_sig, self.game_speed.scale(100.0).to_bits());
-        if let Some(rung) = self.ai_yield_rung.as_deref() {
-            mix(&mut settings_sig, 1);
-            mix_str(&mut settings_sig, rung);
-        }
-        if let Some(late) = self.ai_late_science_pct {
-            mix(&mut settings_sig, (u64::from(late) << 1) | 1);
-        }
+            ^ (u64::from(self.plays_to_the_last_civ()) << 10);
         if let Some(&cheat) = self.seat_cheat_levels.get(&owner) {
             mix(&mut settings_sig, ((cheat as u64) << 1) | 1);
         }
@@ -5414,7 +5469,21 @@ impl Game {
             &mut city_sig,
             city.great_person_foreign_route_gold.to_bits(),
         );
-        mix(&mut city_sig, city.atheist_pressure.to_bits());
+        if !city.pressure.is_empty() {
+            if let Some(rel) = self.city_religion(city) {
+                mix_str(&mut city_sig, rel);
+            }
+            if !player.alliances.is_empty() {
+                if let Some(partner) = self.alliance_partner(owner, "religious", 3) {
+                    if let Some(religion) = self.players[partner].religion.as_deref() {
+                        mix(
+                            &mut city_sig,
+                            self.religious_followers_in_city(city, religion).to_bits() ^ 0x51A1,
+                        );
+                    }
+                }
+            }
+        }
         if let Some(head) = city.queue.first() {
             match head {
                 Item::Unit { unit } => {
@@ -5472,6 +5541,28 @@ impl Game {
         for (&b, &era) in &city.building_eras {
             mix(&mut city_sig, (u64::from(b.id()) << 32) | (era as u64));
         }
+        mix(&mut city_sig, city.districts.len() as u64);
+        for (d, p) in city.districts.iter() {
+            mix(
+                &mut city_sig,
+                u64::from(d.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64),
+            );
+        }
+        mix(&mut city_sig, city.buildings.len() as u64);
+        for &b in &city.buildings {
+            mix(&mut city_sig, u64::from(b.id()));
+        }
+        mix(&mut city_sig, city.pillaged_buildings.len() as u64);
+        for &b in &city.pillaged_buildings {
+            mix(&mut city_sig, u64::from(b.id()));
+        }
+        mix(&mut city_sig, city.wonders.len() as u64);
+        for (&w, p) in &city.wonders {
+            mix(
+                &mut city_sig,
+                u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64),
+            );
+        }
         mix(&mut city_sig, city.products.len() as u64);
         for prod in &city.products {
             mix_str(&mut city_sig, prod.as_str());
@@ -5501,6 +5592,7 @@ impl Game {
         city_sig ^= city_sig >> 29;
 
         let players_epoch = self.players.epoch_beyond_sight();
+        let cities_loc_stamp = self.cities.location_stamp();
         let seat_epoch = self.players.seat_epoch(owner).unwrap_or(0);
         let cached_owner_sig = self
             .query_memo
@@ -5509,8 +5601,8 @@ impl Game {
             .get(owner)
             .copied()
             .flatten()
-            .filter(|&(c_se, c_pe, c_turn, _, _)| {
-                c_se == seat_epoch && c_pe == players_epoch && c_turn == self.turn
+            .filter(|&(c_se, c_cl, c_turn, _, _)| {
+                c_se == seat_epoch && c_cl == cities_loc_stamp && c_turn == self.turn
             });
         let (owner_base_sig, owner_envoys_sig) = match cached_owner_sig {
             Some((_, _, _, c_osig, c_esig)) => (c_osig, c_esig),
@@ -5519,7 +5611,30 @@ impl Game {
                 let mut owner_sig = (tech_bits as u64)
                     ^ ((tech_bits >> 64) as u64).rotate_left(13)
                     ^ (civic_bits as u64).rotate_left(29)
-                    ^ ((civic_bits >> 64) as u64).rotate_left(43);
+                    ^ ((civic_bits >> 64) as u64).rotate_left(43)
+                    ^ ((self.barb_pid.unwrap_or(usize::MAX) as u64) << 16);
+                mix_str(&mut owner_sig, self.base_ruleset.id());
+                mix_str(&mut owner_sig, self.difficulty.as_str());
+                mix_str(&mut owner_sig, self.speed.as_str());
+                mix(&mut owner_sig, self.game_speed.scale(100.0).to_bits());
+                if let Some(rung) = self.ai_yield_rung.as_deref() {
+                    mix(&mut owner_sig, 1);
+                    mix_str(&mut owner_sig, rung);
+                }
+                if let Some(late) = self.ai_late_science_pct {
+                    mix(&mut owner_sig, (u64::from(late) << 1) | 1);
+                }
+                mix(
+                    &mut owner_sig,
+                    self.home_continent(owner).map_or(u64::MAX, |c| c as u64),
+                );
+                if !player.governor_roster.is_empty() {
+                    let amani_owner = self
+                        .established_governor_city(owner, CityYieldNames::get().amani)
+                        .and_then(|gcid| self.cities.owner_of(gcid))
+                        .map_or(u64::MAX, |o| o as u64);
+                    mix(&mut owner_sig, amani_owner ^ 0xA4A1);
+                }
                 mix(
                     &mut owner_sig,
                     ((player.techs.len() as u64) << 32) | (player.civics.len() as u64),
@@ -5632,7 +5747,7 @@ impl Game {
                 }
                 table[owner] = Some((
                     seat_epoch,
-                    players_epoch,
+                    cities_loc_stamp,
                     self.turn,
                     owner_sig,
                     owner_envoys_sig,
@@ -5660,8 +5775,39 @@ impl Game {
             }
         }
         owner_sig ^= owner_sig >> 29;
+        if has_garrison_policy {
+            let has_mil = self.unit_ids_at(city.pos).iter().any(|&uid| {
+                let u = &self.units[&uid];
+                u.owner == owner
+                    && tables
+                        .unit_is_military
+                        .get(u.kind.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+            });
+            mix(&mut city_sig, u64::from(has_mil) ^ 0x6A22);
+            city_sig ^= city_sig >> 29;
+        }
 
-        let cities_gen = self.cities.generation();
+        let mut congress_sig = 0u64;
+        let mut has_luxury_congress = false;
+        if !self.active_congress_effects.is_empty() {
+            for eff in &self.active_congress_effects {
+                if eff.expires > self.turn {
+                    if eff.resolution == "luxury_policy" {
+                        has_luxury_congress = true;
+                    }
+                    mix_str(&mut congress_sig, eff.resolution.as_str());
+                    mix_str(&mut congress_sig, eff.outcome.as_str());
+                    mix_str(&mut congress_sig, eff.target.as_str());
+                }
+            }
+        }
+        let may_have_gw = !player.great_work_pieces.is_empty()
+            || !player.gp_claimed.is_empty()
+            || !player.counters.rules().is_empty();
+        let mode_flags = u8::from(has_luxury_congress) | (u8::from(may_have_gw) << 1);
+        let cities_gen = self.cities.owner_generation(owner);
         let garrison_units_epoch = if has_garrison_policy {
             self.units.sight_epoch().wrapping_add(1).max(1)
         } else {
@@ -5674,73 +5820,109 @@ impl Game {
             .get(owner)
             .copied()
             .flatten()
-            .filter(|&(c_cgen, c_ue, _)| c_cgen == cities_gen && c_ue == garrison_units_epoch);
+            .filter(|&(c_cgen, c_ue, c_mf, _)| {
+                c_cgen == cities_gen && c_ue == garrison_units_epoch && c_mf == mode_flags
+            });
         let empire_cities_sig = match cached_empire_sig {
-            Some((_, _, c_sig)) => c_sig,
+            Some((_, _, _, c_sig)) => c_sig,
             None => {
-                let mut sig = 0u64;
+                let palace_cid = self.cities.palace_city_id(owner).unwrap_or(u32::MAX);
+                let mut sig = u64::from(palace_cid) ^ (u64::from(mode_flags) << 56);
                 self.cities.with_ids_for_owner(owner, |cids| {
+                    let need_luxury_split = has_luxury_congress || cids.len() > 4;
+                    let bldg_mask = 1u8
+                        | if need_luxury_split { 2u8 } else { 0u8 }
+                        | if may_have_gw { 4u8 } else { 0u8 };
                     mix(&mut sig, cids.len() as u64);
                     for &ecid in cids {
                         let Some(c) = self.cities.get(&ecid) else {
                             continue;
                         };
-                        mix(
-                            &mut sig,
-                            (u64::from(c.id) << 32)
-                                | (u64::from(c.pop as u32) << 16)
-                                | (c.owned_tiles.len() as u64)
-                                | (u64::from(c.is_capital) << 62)
-                                | (u64::from(c.encampment_pillaged) << 63),
-                        );
-                        mix(
-                            &mut sig,
-                            ((c.pos.0 as i64 as u64) << 32) | (c.pos.1 as u32 as u64),
-                        );
-                        mix(&mut sig, c.original_owner as u64);
-                        mix(
-                            &mut sig,
-                            ((c.occupied_from.unwrap_or(usize::MAX) as u64) << 32)
-                                ^ (c.captured_from.unwrap_or(usize::MAX) as u64),
-                        );
-                        mix(&mut sig, c.districts.len() as u64);
-                        for (d, p) in c.districts.iter() {
+                        let cpos_bits = ((c.pos.0 as i64 as u64) << 32) | (c.pos.1 as u32 as u64);
+                        if !c.wonders.is_empty() {
+                            mix(&mut sig, (u64::from(c.id) << 32) ^ (c.wonders.len() as u64));
+                            mix(&mut sig, cpos_bits);
+                            for (&w, p) in &c.wonders {
+                                mix(
+                                    &mut sig,
+                                    u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64),
+                                );
+                            }
+                        }
+                        if !c.buildings.is_empty() {
+                            for &b in &c.buildings {
+                                if (tables
+                                    .building_empire_flags
+                                    .get(b.id() as usize)
+                                    .copied()
+                                    .unwrap_or(1)
+                                    & bldg_mask)
+                                    != 0
+                                {
+                                    mix(&mut sig, (u64::from(c.id) << 32) | u64::from(b.id()));
+                                    mix(&mut sig, cpos_bits);
+                                }
+                            }
+                        }
+                        if !c.pillaged_buildings.is_empty() {
+                            for &b in &c.pillaged_buildings {
+                                if (tables
+                                    .building_empire_flags
+                                    .get(b.id() as usize)
+                                    .copied()
+                                    .unwrap_or(1)
+                                    & bldg_mask)
+                                    != 0
+                                {
+                                    mix(
+                                        &mut sig,
+                                        (u64::from(c.id) << 32) | u64::from(b.id()) | 0x8000_0000,
+                                    );
+                                }
+                            }
+                        }
+                        if need_luxury_split {
                             mix(
                                 &mut sig,
-                                u64::from(d.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64),
+                                (u64::from(c.id) << 32)
+                                    | (u64::from(c.pop as u32) << 16)
+                                    | (u64::from(c.is_capital) << 62)
+                                    | (u64::from(c.encampment_pillaged) << 63),
                             );
-                        }
-                        mix(&mut sig, c.buildings.len() as u64);
-                        for &b in &c.buildings {
-                            mix(&mut sig, u64::from(b.id()));
-                        }
-                        mix(&mut sig, c.pillaged_buildings.len() as u64);
-                        for &b in &c.pillaged_buildings {
-                            mix(&mut sig, u64::from(b.id()));
-                        }
-                        mix(&mut sig, c.wonders.len() as u64);
-                        for (&w, p) in &c.wonders {
+                            mix(&mut sig, cpos_bits);
+                            mix(&mut sig, c.original_owner as u64);
                             mix(
                                 &mut sig,
-                                u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64),
+                                ((c.occupied_from.unwrap_or(usize::MAX) as u64) << 32)
+                                    ^ (c.captured_from.unwrap_or(usize::MAX) as u64),
                             );
-                        }
-                        mix(&mut sig, c.pressure.len() as u64);
-                        for (rel, val) in &c.pressure {
-                            mix_str(&mut sig, rel.as_str());
-                            mix(&mut sig, val.to_bits());
-                        }
-                        if has_garrison_policy {
-                            let has_mil = self.unit_ids_at(c.pos).iter().any(|&uid| {
-                                let u = &self.units[&uid];
-                                u.owner == owner
-                                    && tables
-                                        .unit_is_military
-                                        .get(u.kind.id() as usize)
-                                        .copied()
-                                        .unwrap_or(false)
-                            });
-                            mix(&mut sig, u64::from(has_mil));
+                            if let Some(Item::Project { project }) = c.queue.first() {
+                                mix(&mut sig, u64::from(project.id()) ^ 0x5070_0000);
+                            }
+                            mix(&mut sig, c.districts.len() as u64);
+                            for (d, p) in c.districts.iter() {
+                                mix(
+                                    &mut sig,
+                                    u64::from(d.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64),
+                                );
+                            }
+                            if !c.pressure.is_empty() {
+                                if let Some(rel) = self.city_religion(c) {
+                                    mix_str(&mut sig, rel);
+                                }
+                            }
+                            if has_garrison_policy {
+                                let has_mil = self.unit_ids_at(c.pos).iter().any(|&uid| {
+                                    let u = &self.units[&uid];
+                                    u.owner == owner
+                                        && tables
+                                            .unit_is_military
+                                            .get(u.kind.id() as usize)
+                                            .copied()
+                                            .unwrap_or(false)
+                                });
+                                mix(&mut sig, u64::from(has_mil));
+                            }
                         }
                     }
                 });
@@ -5749,37 +5931,23 @@ impl Game {
                 if table.len() <= owner {
                     table.resize(self.players.len().max(owner + 1), None);
                 }
-                table[owner] = Some((cities_gen, garrison_units_epoch, sig));
+                table[owner] = Some((cities_gen, garrison_units_epoch, mode_flags, sig));
                 sig
             }
         };
 
-        let mut congress_sig = 0u64;
-        if !self.active_congress_effects.is_empty() {
-            for eff in &self.active_congress_effects {
-                if eff.expires > self.turn {
-                    mix_str(&mut congress_sig, eff.resolution.as_str());
-                    mix_str(&mut congress_sig, eff.outcome.as_str());
-                    mix_str(&mut congress_sig, eff.target.as_str());
-                }
-            }
-        }
-        let cities_loc_stamp = self.cities.location_stamp();
         let world_global_sig = match self.query_memo.yields_world_sig.get().filter(
             |&(c_pe, c_cl, c_turn, c_wl, c_csig, _)| {
                 c_pe == players_epoch
                     && c_cl == cities_loc_stamp
                     && c_turn == self.turn
-                    && c_wl == self.wars.len()
+                    && c_wl == 0
                     && c_csig == congress_sig
             },
         ) {
             Some((_, _, _, _, _, c_wsig)) => c_wsig,
             None => {
-                let mut ws = (self.cities.len() as u64)
-                    ^ ((self.players.len() as u64) << 24)
-                    ^ ((self.wars.len() as u64) << 40);
-                mix(&mut ws, cities_loc_stamp);
+                let mut ws = (self.players.len() as u64) << 24;
                 mix(&mut ws, congress_sig);
                 for m in &self.players {
                     if m.is_minor && !m.is_barbarian {
@@ -5809,7 +5977,7 @@ impl Game {
                     players_epoch,
                     cities_loc_stamp,
                     self.turn,
-                    self.wars.len(),
+                    0,
                     congress_sig,
                     ws,
                 )));
@@ -5819,6 +5987,35 @@ impl Game {
 
         let mut world_sig = world_global_sig;
         mix(&mut world_sig, owner_envoys_sig);
+        // Hash owned-tile stamps only for city-states suzerained by `owner`
+        // (or hosting `owner`'s established Amani) so unrelated rival city
+        // foundings/captures and redacted decision views share cache hits.
+        let city_stamps = self.cities.vision_stamps();
+        for &(m_id, raw) in &player.envoys {
+            if raw >= 3 && self.suzerain_of(m_id) == Some(owner) {
+                mix(
+                    &mut world_sig,
+                    ((m_id as u64) << 32) ^ city_stamps.owned(m_id) ^ 0x5023,
+                );
+            }
+        }
+        if !player.governor_roster.is_empty() {
+            if let Some(amani_cid) =
+                self.established_governor_city(owner, CityYieldNames::get().amani)
+            {
+                if let Some(m_id) = self.cities.owner_of(amani_cid) {
+                    if self.players.get(m_id).is_some_and(|m| m.is_minor) {
+                        mix(
+                            &mut world_sig,
+                            ((m_id as u64) << 32) ^ city_stamps.owned(m_id) ^ 0xA4A5,
+                        );
+                    }
+                }
+            }
+        }
+        if player.civ == "Canada" {
+            mix(&mut world_sig, cities_loc_stamp);
+        }
         // Hash active wars touching `owner` and alive status of enemies.
         for &(a, b) in &self.at_war {
             if a == owner || b == owner {
@@ -5891,11 +6088,6 @@ impl Game {
                             ((dc.pos.0 as i64 as u64) << 32) | (dc.pos.1 as u32 as u64),
                         );
                         mix(&mut world_sig, dc.great_person_foreign_route_gold.to_bits());
-                        mix(&mut world_sig, dc.atheist_pressure.to_bits());
-                        for (rel, val) in &dc.pressure {
-                            mix_str(&mut world_sig, rel.as_str());
-                            mix(&mut world_sig, val.to_bits());
-                        }
                         for (d, p) in dc.districts.iter() {
                             mix(
                                 &mut world_sig,
@@ -5919,11 +6111,30 @@ impl Game {
                 }
             }
         }
-        world_sig ^= world_sig >> 29;
+        if has_outgoing_route
+            && !city.pressure.is_empty()
+            && self.player_can_have_cs_bonus(owner)
+            && self.grants_city_state_unique_bonus(owner, "Chinguetti")
+        {
+            if let Some(religion) = player
+                .religion
+                .as_deref()
+                .or_else(|| self.city_religion(city))
+            {
+                mix(
+                    &mut world_sig,
+                    self.religious_followers_in_city(city, religion).to_bits() ^ 0xC419,
+                );
+            }
+        }
         let route_walk_sensitive = has_outgoing_route && {
             let tp = self.trading_post_route_ctx(owner);
             tp.free_own_posts || tp.has_foreign_posts || self.route_gold_wonder_stands()
         };
+        if route_walk_sensitive {
+            mix(&mut world_sig, cities_loc_stamp);
+        }
+        world_sig ^= world_sig >> 29;
         let fallout_turn = if self.map_max_fallout_until() > self.turn {
             self.turn
         } else {
@@ -5945,8 +6156,8 @@ impl Game {
                 empire_cities_sig,
                 world_sig,
             },
-            route_walk_sensitive,
             has_outgoing_route,
+            route_walk_sensitive,
         ))
     }
 
@@ -5982,11 +6193,79 @@ impl Game {
         else {
             return false;
         };
-        if writes.len() > 16 {
+        if writes.len() > 256 {
             return false;
         }
         let tiles = self.map.tiles.values().as_slice();
         let adj = self.map.cached_neighbor_indices();
+
+        // Hoist `owner`'s city centers (and any rare past-ring-3 district or
+        // wonder anchors) plus outgoing route destinations once outside the
+        // write loop so validating up to 128 writes does zero repeated
+        // BTreeMap lookups.
+        let mut centers_stack = [(0i32, 0i32); 32];
+        let mut centers_len = 0usize;
+        let mut centers_overflow: Vec<Pos> = Vec::new();
+        let mut extra_anchors: Vec<Pos> = Vec::new();
+        self.cities.with_ids_for_owner(owner, |cids| {
+            for &ecid in cids {
+                let Some(c) = self.cities.get(&ecid) else {
+                    continue;
+                };
+                if centers_len < centers_stack.len() {
+                    centers_stack[centers_len] = c.pos;
+                    centers_len += 1;
+                } else {
+                    centers_overflow.push(c.pos);
+                }
+                for (_, &dpos) in c.districts.iter() {
+                    if self.wdist_capped(c.pos, dpos, 4) > 3 {
+                        extra_anchors.push(dpos);
+                    }
+                }
+                for &wp in c.wonders.values() {
+                    if self.wdist_capped(c.pos, wp, 4) > 3 {
+                        extra_anchors.push(wp);
+                    }
+                }
+            }
+        });
+        let centers = &centers_stack[..centers_len];
+
+        let mut route_dests_stack = [0u32; 16];
+        let mut route_dests_len = 0usize;
+        let mut route_dests_overflow: Vec<u32> = Vec::new();
+        if has_outgoing_route {
+            for r in &self.routes {
+                if r.origin == cid {
+                    if route_dests_len < route_dests_stack.len() {
+                        route_dests_stack[route_dests_len] = r.dest;
+                        route_dests_len += 1;
+                    } else {
+                        route_dests_overflow.push(r.dest);
+                    }
+                }
+            }
+        }
+        let route_dests = &route_dests_stack[..route_dests_len];
+        let owner_and_suz_mask = (self.players.len() <= 64).then(|| {
+            let mut mask = 1u64 << owner;
+            for m in &self.players {
+                if m.is_minor && self.suzerain_of(m.id) == Some(owner) {
+                    mask |= 1u64 << m.id;
+                }
+            }
+            mask
+        });
+        let is_owner_or_suzerained = |towner: usize| -> bool {
+            if let Some(mask) = owner_and_suz_mask {
+                (mask & (1u64 << towner)) != 0
+            } else {
+                towner == owner
+                    || (self.players[towner].is_minor && self.suzerain_of(towner) == Some(owner))
+            }
+        };
+
         for &(_, _, pos_opt) in writes {
             let Some(wpos) = pos_opt else {
                 return false;
@@ -6000,15 +6279,14 @@ impl Game {
             }
             if let Some(ocid) = tile.owner_city {
                 if has_outgoing_route
-                    && self
-                        .routes
-                        .iter()
-                        .any(|r| r.origin == cid && r.dest == ocid)
+                    && (route_dests.contains(&ocid)
+                        || (!route_dests_overflow.is_empty()
+                            && route_dests_overflow.contains(&ocid)))
                 {
                     return false;
                 }
                 if let Some(towner) = self.cities.owner_of(ocid) {
-                    if towner == owner || self.suzerain_of(towner) == Some(owner) {
+                    if is_owner_or_suzerained(towner) {
                         return false;
                     }
                 }
@@ -6028,26 +6306,19 @@ impl Game {
                 tiles[nidx as usize]
                     .owner_city
                     .and_then(|ocid| self.cities.owner_of(ocid))
-                    .is_some_and(|towner| {
-                        towner == owner || self.suzerain_of(towner) == Some(owner)
-                    })
+                    .is_some_and(is_owner_or_suzerained)
             });
             if adj_to_owner {
                 return false;
             }
-            let near_owner_city = self.cities.with_ids_for_owner(owner, |cids| {
-                cids.iter().any(|&ecid| {
-                    self.cities.get(&ecid).is_some_and(|c| {
-                        self.wdist_capped(wpos, c.pos, 5) <= 4
-                            || c.districts
-                                .iter()
-                                .any(|(_, &dpos)| self.wdist_capped(wpos, dpos, 2) <= 1)
-                            || c.wonders
-                                .values()
-                                .any(|&wp| self.wdist_capped(wpos, wp, 2) <= 1)
-                    })
-                })
-            });
+            let near_owner_city = centers
+                .iter()
+                .chain(centers_overflow.iter())
+                .any(|&cpos| self.wdist_capped(wpos, cpos, 5) <= 4)
+                || (!extra_anchors.is_empty()
+                    && extra_anchors
+                        .iter()
+                        .any(|&apos| self.wdist_capped(wpos, apos, 2) <= 1));
             if near_owner_city {
                 return false;
             }
@@ -6056,9 +6327,10 @@ impl Game {
     }
 
     /// Modeled city yields (before any additive `observed_city_yield_adjustments`),
-    /// backed by the thread-local 512-slot `CITY_YIELDS_BOARD_CACHE` so both
+    /// backed by the thread-local 256×8-way `CITY_YIELDS_BOARD_CACHE` so both
     /// `city_yields_model` and `city_yields` (including kept-derivation views)
-    /// share cached derivations across turns, actions, and distant tile edits.
+    /// share cached derivations across turns, actions, distant tile edits, and
+    /// concurrent authoritative/redacted boards without evicting one another.
     fn city_yields_modeled_cached(
         &self,
         cid: u32,
@@ -6067,7 +6339,7 @@ impl Game {
         let board_key = self.city_yields_board_key(cid);
         let need_extras = kept.is_some();
         let mut matched_way_missing_extras: Option<usize> = None;
-        if let Some((key, route_walk_sensitive, has_outgoing_route)) = board_key {
+        if let Some((key, has_outgoing_route, route_walk_sensitive)) = board_key {
             let set_idx = city_yields_set_index(&key);
             let owner = key.owner as usize;
             enum CacheProbe {
@@ -6078,90 +6350,129 @@ impl Game {
             let probe = CITY_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for (w, slot) in set.ways.iter_mut().enumerate() {
-                    let Some(e) = slot.as_mut() else {
-                        continue;
-                    };
-                    if e.rules_weak.strong_count() == 0 {
-                        continue;
+                // Pass 1: exact match across all 8 ways before touching write logs.
+                let mut matched_way: Option<(usize, bool)> = None;
+                for (w, slot) in set.ways.iter().enumerate() {
+                    if let Some(e) = slot.as_ref() {
+                        if e.key == key && e.rules_weak.strong_count() > 0 {
+                            matched_way = Some((w, false));
+                            break;
+                        }
                     }
-                    let exact = e.key == key;
-                    let tier2 = !exact
-                        && !route_walk_sensitive
-                        && !e.route_walk_sensitive
-                        && Self::city_yields_key_matches_ignoring_tiles(&e.key, &key)
-                        && self.distant_tile_writes_leave_city_yields_unchanged(
+                }
+                // Pass 2: Tier-2 distant-write reconciliation on the same board chain.
+                // Any older entry on the same write chain has a superset of writes of
+                // a newer one, so test only the most recently used matching way whose
+                // write log still connects to `self.map.tiles`.
+                if matched_way.is_none() && !route_walk_sensitive {
+                    let mut best_candidate: Option<(usize, u32, u64)> = None;
+                    for (w, slot) in set.ways.iter().enumerate() {
+                        let Some(e) = slot.as_ref() else {
+                            continue;
+                        };
+                        if e.route_walk_sensitive
+                            || e.rules_weak.strong_count() == 0
+                            || !Self::city_yields_key_matches_ignoring_tiles(&e.key, &key)
+                        {
+                            continue;
+                        }
+                        if best_candidate.is_some_and(|(_, lu, _)| e.last_use <= lu) {
+                            continue;
+                        }
+                        if self
+                            .map
+                            .tiles
+                            .single_writes_since_state(e.key.tiles_state_id)
+                            .is_some_and(|ws| ws.len() <= 256)
+                        {
+                            best_candidate = Some((w, e.last_use, e.key.tiles_state_id));
+                        }
+                    }
+                    if let Some((w, _, prev_tiles_state_id)) = best_candidate {
+                        if self.distant_tile_writes_leave_city_yields_unchanged(
                             cid,
                             owner,
                             has_outgoing_route,
-                            e.key.tiles_state_id,
-                        );
-                    if exact || tier2 {
-                        if tier2 {
-                            e.key.tiles_state_id = key.tiles_state_id;
+                            prev_tiles_state_id,
+                        ) {
+                            matched_way = Some((w, true));
                         }
-                        if need_extras {
-                            let Some(extras) = e.extras.as_ref() else {
-                                return CacheProbe::NeedExtras(w);
-                            };
-                            if let Some(held_cell) = kept {
-                                let mut held = held_cell.borrow_mut();
-                                if let Some(plan) = extras.plan.as_ref() {
-                                    match held.plans.entry(cid) {
-                                        std::collections::btree_map::Entry::Occupied(_) => {
-                                            let m = &self.query_memo;
-                                            m.kept_plans_reused.set(m.kept_plans_reused.get() + 1);
-                                        }
-                                        std::collections::btree_map::Entry::Vacant(slot) => {
-                                            slot.insert(plan.clone());
-                                        }
-                                    }
-                                }
-                                if let Some(lux) = extras.luxuries.as_ref() {
-                                    let lux_in_memo = self
-                                        .query_memo
-                                        .lux_alloc
-                                        .borrow()
-                                        .as_ref()
-                                        .is_some_and(|m| m.contains_key(&owner));
-                                    match held.luxuries.entry(owner) {
-                                        std::collections::btree_map::Entry::Occupied(_) => {
-                                            if !lux_in_memo {
-                                                let m = &self.query_memo;
-                                                m.kept_luxuries_reused
-                                                    .set(m.kept_luxuries_reused.get() + 1);
-                                            }
-                                        }
-                                        std::collections::btree_map::Entry::Vacant(slot) => {
-                                            slot.insert(lux.clone());
-                                        }
-                                    }
-                                    if !lux_in_memo {
-                                        if let Some(memo_lux) =
-                                            self.query_memo.lux_alloc.borrow_mut().as_mut()
-                                        {
-                                            memo_lux.insert(owner, lux.clone());
-                                        }
-                                    }
-                                }
-                                if let Some(h) = extras.housing {
-                                    held.housing.entry(cid).or_insert(h);
-                                }
-                                if let Some(la) = extras.local_amenities {
-                                    held.local_amenities.entry(cid).or_insert(la);
-                                }
-                                if let Some(dy) = extras.district_yields.as_ref() {
-                                    held.district_yields
-                                        .entry(cid)
-                                        .or_insert_with(|| dy.clone());
-                                }
-                            }
-                        }
-                        set.mru = w as u8;
-                        return CacheProbe::Hit(e.yields);
                     }
                 }
-                CacheProbe::Miss
+                let Some((w, is_tier2)) = matched_way else {
+                    return CacheProbe::Miss;
+                };
+                if is_tier2 {
+                    if let Some(e) = set.ways[w].as_mut() {
+                        e.key.tiles_state_id = key.tiles_state_id;
+                    }
+                }
+                let hit_yields = {
+                    let e = set.ways[w].as_ref().expect("matched city yields entry");
+                    if need_extras {
+                        let Some(extras) = e.extras.as_deref() else {
+                            return CacheProbe::NeedExtras(w);
+                        };
+                        if let Some(held_cell) = kept {
+                            let mut held = held_cell.borrow_mut();
+                            if let Some(plan) = extras.plan.as_ref() {
+                                match held.plans.entry(cid) {
+                                    std::collections::btree_map::Entry::Occupied(_) => {
+                                        let m = &self.query_memo;
+                                        m.kept_plans_reused.set(m.kept_plans_reused.get() + 1);
+                                    }
+                                    std::collections::btree_map::Entry::Vacant(slot) => {
+                                        slot.insert(plan.clone());
+                                    }
+                                }
+                            }
+                            if let Some(lux) = extras.luxuries.as_ref() {
+                                let lux_in_memo = self
+                                    .query_memo
+                                    .lux_alloc
+                                    .borrow()
+                                    .as_ref()
+                                    .is_some_and(|m| m.contains_key(&owner));
+                                match held.luxuries.entry(owner) {
+                                    std::collections::btree_map::Entry::Occupied(_) => {
+                                        if !lux_in_memo {
+                                            let m = &self.query_memo;
+                                            m.kept_luxuries_reused
+                                                .set(m.kept_luxuries_reused.get() + 1);
+                                        }
+                                    }
+                                    std::collections::btree_map::Entry::Vacant(slot) => {
+                                        slot.insert(lux.clone());
+                                    }
+                                }
+                                if !lux_in_memo {
+                                    if let Some(memo_lux) =
+                                        self.query_memo.lux_alloc.borrow_mut().as_mut()
+                                    {
+                                        memo_lux.insert(owner, lux.clone());
+                                    }
+                                }
+                            }
+                            if let Some(h) = extras.housing {
+                                held.housing.entry(cid).or_insert(h);
+                            }
+                            if let Some(la) = extras.local_amenities {
+                                held.local_amenities.entry(cid).or_insert(la);
+                            }
+                            if let Some(dy) = extras.district_yields.as_ref() {
+                                held.district_yields
+                                    .entry(cid)
+                                    .or_insert_with(|| dy.clone());
+                            }
+                        }
+                    }
+                    e.yields
+                };
+                let stamp = set.tick();
+                if let Some(e) = set.ways[w].as_mut() {
+                    e.last_use = stamp;
+                }
+                CacheProbe::Hit(hit_yields)
             });
             match probe {
                 CacheProbe::Hit(cached) => {
@@ -6199,33 +6510,70 @@ impl Game {
         }
         let _memo = self.city_yields_query_memo();
         let yields = self.city_yields_inner(cid, None, false);
-        if let Some((key, route_walk_sensitive, _)) = board_key {
+        if let Some((key, _has_outgoing_route, route_walk_sensitive)) = board_key {
             let owner = key.owner as usize;
             let extras = kept.map(|held_cell| {
                 let held = held_cell.borrow();
-                CityYieldsKeptExtras {
+                Box::new(CityYieldsKeptExtras {
                     plan: held.plans.get(&cid).cloned(),
                     luxuries: held.luxuries.get(&owner).cloned(),
                     housing: held.housing.get(&cid).copied(),
                     local_amenities: held.local_amenities.get(&cid).copied(),
                     district_yields: held.district_yields.get(&cid).cloned(),
-                }
+                })
             });
             let set_idx = city_yields_set_index(&key);
             let rules_weak = std::sync::Arc::downgrade(&self.rules);
             CITY_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                let slot_idx =
-                    matched_way_missing_extras.unwrap_or_else(|| usize::from(set.mru ^ 1));
+                let slot_idx = matched_way_missing_extras.unwrap_or_else(|| {
+                    let mut target_way = None;
+                    let mut same_chain_way = None;
+                    let mut lru_way = 0usize;
+                    let mut lru_use = u32::MAX;
+                    for (w, s) in set.ways.iter().enumerate() {
+                        match s {
+                            None => {
+                                target_way = Some(w);
+                                break;
+                            }
+                            Some(e) if e.rules_weak.strong_count() == 0 => {
+                                target_way = Some(w);
+                                break;
+                            }
+                            Some(e) => {
+                                if same_chain_way.is_none()
+                                    && e.key.cid == key.cid
+                                    && e.key.owner == key.owner
+                                    && e.key.rules_ptr == key.rules_ptr
+                                    && e.key.tiles_state_id != key.tiles_state_id
+                                    && self
+                                        .map
+                                        .tiles
+                                        .single_writes_since_state(e.key.tiles_state_id)
+                                        .is_some()
+                                {
+                                    same_chain_way = Some(w);
+                                }
+                                if e.last_use < lru_use {
+                                    lru_use = e.last_use;
+                                    lru_way = w;
+                                }
+                            }
+                        }
+                    }
+                    target_way.or(same_chain_way).unwrap_or(lru_way)
+                });
+                let stamp = set.tick();
                 set.ways[slot_idx] = Some(CityYieldsBoardEntry {
                     key,
                     rules_weak,
                     route_walk_sensitive,
+                    last_use: stamp,
                     yields,
                     extras,
                 });
-                set.mru = slot_idx as u8;
             });
         }
         yields
@@ -7187,7 +7535,8 @@ impl Game {
         if !city.districts.is_empty() {
             let map_tiles = self.map.tiles.values().as_slice();
             for (dname, dpos) in &city.districts {
-                let tile = match self.map.tiles.index_of(*dpos) {
+                let idx_opt = self.map.tiles.index_of(*dpos);
+                let tile = match idx_opt {
                     Some(index) => &map_tiles[index],
                     None => &self.map.tiles[dpos],
                 };
@@ -7197,7 +7546,7 @@ impl Game {
                 {
                     continue;
                 }
-                ys.add(self.district_yields(dname, *dpos));
+                ys.add(self.district_yields_for_city(city, *dname, *dpos, idx_opt));
             }
         }
         // Nan Madol's `MODIFIER_PLAYER_DISTRICTS_ADJUST_YIELD_CHANGE` reaches
@@ -7792,7 +8141,8 @@ impl Game {
                                         && self.district_is_active(city, district, **position)
                                 })
                                 .map(|(district, position)| {
-                                    self.district_yields(district, *position).faith
+                                    self.district_yields_for_city(city, *district, *position, None)
+                                        .faith
                                 })
                                 .sum::<f64>()
                                 * work_ethic;

@@ -165,18 +165,57 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
-        let city_defense = g.city_strength(cid).max(1.0);
-        g.units.values().any(|unit| {
-            unit.owner != pid
-                && g.is_at_war(pid, unit.owner)
-                && g.wdist(city.pos, unit.pos) <= THREAT_RELIEF_RADIUS
-                && g.sees(visible, unit.pos)
-                && g.unit_visible_to(unit.id, pid)
-                && g.rules.units[unit.kind].class == "military"
-                && g.attack_reach(unit.id).contains(&city.pos)
-                && crate::game::effective_strength(g.unit_strength(unit, false), unit.hp)
-                    >= city_defense * IMMINENT_ATTACK_STRENGTH_RATIO
-        })
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            return false;
+        }
+        let city_pos = city.pos;
+        let min_strength = g.city_strength(cid).max(1.0) * IMMINENT_ATTACK_STRENGTH_RATIO;
+        let mut memo = None;
+        let mut threatens = |unit: &crate::game::Unit| -> bool {
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" || (!spec.is_melee_capable() && !spec.has_ranged_attack()) {
+                return false;
+            }
+            if g.wdist_capped(city_pos, unit.pos, THREAT_RELIEF_RADIUS) > THREAT_RELIEF_RADIUS
+                || !g.sees(visible, unit.pos)
+                || !g.unit_visible_to(unit.id, pid)
+            {
+                return false;
+            }
+            if crate::game::effective_strength(g.unit_strength(unit, false), unit.hp) < min_strength
+            {
+                return false;
+            }
+            if let Some((origin, bound)) = crate::ai::BasicAi::single_unit_reach_bound(g, unit) {
+                if bound < i32::MAX && g.wdist_capped(origin, city_pos, bound) > bound {
+                    return false;
+                }
+            }
+            let _ = memo.get_or_insert_with(|| g.movement_query_memo());
+            g.attack_reach(unit.id).binary_search(&city_pos).is_ok()
+        };
+        if let Some(mut mask) = war_mask {
+            let by_owner = g.units.by_owner_arc();
+            while mask != 0 {
+                let owner = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                if let Some(uids) = by_owner.get(owner) {
+                    for &uid in uids {
+                        if let Some(unit) = g.units.get(&uid) {
+                            if threatens(unit) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            false
+        } else {
+            g.units
+                .values()
+                .any(|unit| unit.owner != pid && g.is_at_war(pid, unit.owner) && threatens(unit))
+        }
     }
 
     /// The stock pressure calculation sees only live contacts. The evaluator
