@@ -1294,6 +1294,7 @@ impl EnvelopeReach {
             && self.tiles.binary_search(position).is_ok()
     }
 
+    #[cfg(test)]
     fn len(&self) -> usize {
         self.tiles.len()
     }
@@ -1323,6 +1324,7 @@ pub(crate) type AttackEnvelopes = Vec<(u32, std::sync::Arc<EnvelopeReach>)>;
 /// reader can tell whether the union still describes the table it holds. See
 /// [`BasicAi::covered_tiles`]. The union is only ever asked whether it holds
 /// a tile, so it is a hashed set: no sort, no dedup, no binary search.
+#[cfg(test)]
 type CoveredTiles = (
     std::sync::Arc<AttackEnvelopes>,
     std::sync::Arc<crate::fast_map::FastSet<Pos>>,
@@ -1333,12 +1335,24 @@ type CoveredTiles = (
 /// can share one scan instead of repeating it per unit. `neutral_tiles` (which
 /// spans most of the fogged map) is built lazily only when both `cities` and
 /// `friendly_tiles` fail to find a route.
-#[derive(Debug)]
 struct SafeHealingTargets {
     cities: crate::fast_map::FastSet<Pos>,
     friendly_tiles: crate::fast_map::FastSet<Pos>,
     neutral_tiles: std::sync::OnceLock<crate::fast_map::FastSet<Pos>>,
+    blocked_bits: std::sync::OnceLock<crate::world::TileBits>,
     struck_tiles: crate::fast_map::FastSet<Pos>,
+}
+
+impl std::fmt::Debug for SafeHealingTargets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SafeHealingTargets")
+            .field("cities", &self.cities)
+            .field("friendly_tiles", &self.friendly_tiles)
+            .field("neutral_tiles", &self.neutral_tiles)
+            .field("blocked_bits_init", &self.blocked_bits.get().is_some())
+            .field("struck_tiles", &self.struck_tiles)
+            .finish()
+    }
 }
 
 impl PartialEq for SafeHealingTargets {
@@ -2786,6 +2800,7 @@ pub struct BasicAi {
     envelope_board: std::sync::Arc<std::sync::Mutex<Option<EnvelopeBoard>>>,
     /// Every tile any hostile envelope covers, unioned once and kept against
     /// the exact envelope table it was built from. See [`Self::covered_tiles`].
+    #[cfg(test)]
     covered_tiles_cache: std::sync::Arc<std::sync::Mutex<Option<CoveredTiles>>>,
     /// Safe recovery destinations, reused across this seat's own recovering
     /// units while the board state and hostile-envelope table stay identical.
@@ -4741,6 +4756,7 @@ impl BasicAi {
                 crate::fast_map::FastMap::default(),
             )),
             envelope_board: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(test)]
             covered_tiles_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
             safe_healing_targets_cache: FreshOnClone::default(),
             envelope_cache_across_own_moves: false,
