@@ -621,3 +621,77 @@ fn the_spy_civics_wait_for_the_statues_civic_on_a_diplomatic_seat() {
         "the Statue stands"
     );
 }
+
+/// `statue-claims-run-behind-the-front`: under the threatened war's hold
+/// the Harbor claim runs, among the rear cities only; off, or without the
+/// hold, it claims nothing.
+#[test]
+fn the_statues_harbor_is_claimed_behind_the_front_under_the_war_hold() {
+    let (game, ranked) = coastal_empire();
+    let harbor_city = *ranked
+        .iter()
+        .find(|cid| AdvancedAi::statue_harbor_site(&game, 0, **cid).is_some())
+        .unwrap();
+    let mut ai = seat(VictoryTarget::Diplomacy, true);
+    let plan = ai.assess(&game, 0);
+
+    let mut off = game.clone();
+    ai.claim_statue_harbor_behind_the_front(&mut off, 0, &plan, true);
+    for cid in &ranked {
+        assert!(off.cities[cid].queue.is_empty(), "off: no claim");
+    }
+
+    ai.enable_statue_claims_run_behind_the_front();
+    let mut calm = game.clone();
+    ai.claim_statue_harbor_behind_the_front(&mut calm, 0, &plan, false);
+    for cid in &ranked {
+        assert!(
+            calm.cities[cid].queue.is_empty(),
+            "no hold: the ordinary claim's turn"
+        );
+    }
+
+    let mut held = game.clone();
+    ai.claim_statue_harbor_behind_the_front(&mut held, 0, &plan, true);
+    let head = held.cities[&harbor_city].queue.first().cloned();
+    assert!(
+        is_harbor(&held, head.as_ref()),
+        "every city is in the rear: the strongest coastal city claims it"
+    );
+
+    // The rear filter: a city outside it is passed over.
+    let none = BTreeSet::new();
+    assert!(ai
+        .statue_harbor_item_in(&game, 0, &plan, Some(&none))
+        .is_none());
+    let only: BTreeSet<u32> = [harbor_city].into_iter().collect();
+    assert_eq!(
+        ai.statue_harbor_item_in(&game, 0, &plan, Some(&only))
+            .map(|(cid, _, _)| cid),
+        Some(harbor_city)
+    );
+    let without: BTreeSet<u32> = ranked
+        .iter()
+        .copied()
+        .filter(|cid| *cid != harbor_city)
+        .collect();
+    assert_ne!(
+        ai.statue_harbor_item_in(&game, 0, &plan, Some(&without))
+            .map(|(cid, _, _)| cid),
+        Some(harbor_city)
+    );
+
+    // A Statue Harbor at the front serves the Statue, but not the rear.
+    assert!(ai.statue_harbor_item_in(&held, 0, &plan, None).is_none());
+    assert_eq!(
+        ai.statue_harbor_item_in(&held, 0, &plan, Some(&without)),
+        ai.statue_harbor_item_in(&game, 0, &plan, Some(&without))
+    );
+
+    // The Statue's own claim under the hold.
+    assert!(ai.statue_runs_behind_the_front(&game));
+    let mut diplo_off = game.clone();
+    diplo_off.victory_conditions.diplomatic = false;
+    assert!(!ai.statue_runs_behind_the_front(&diplo_off));
+    assert!(!seat(VictoryTarget::Diplomacy, true).statue_runs_behind_the_front(&game));
+}

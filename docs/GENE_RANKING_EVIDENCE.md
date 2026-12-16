@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `statue-civic-before-the-spy-civics` | off (unmeasured) | Opt-in gene `statue-civic-before-the-spy-civics`; see `advanced/statue_civic_before_the_spy_civics.rs`. | 1 \| 1 |
+| `statue-claims-run-behind-the-front` | off (unmeasured) | Opt-in gene `statue-claims-run-behind-the-front`; see `advanced/statue_claims_run_behind_the_front.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
