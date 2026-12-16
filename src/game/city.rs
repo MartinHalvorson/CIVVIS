@@ -5443,7 +5443,11 @@ impl Game {
                 return yields;
             }
         }
-        let board_key = self.city_yields_board_key(cid);
+        let board_key = if kept.is_none() {
+            self.city_yields_board_key(cid)
+        } else {
+            None
+        };
         if let Some(key) = board_key {
             let hit = CITY_YIELDS_BOARD_CACHE.with(|cell| {
                 let mut slots = cell.borrow_mut();
@@ -5488,9 +5492,6 @@ impl Game {
                 }
                 if let Some(memo) = self.query_memo.yields.borrow_mut().as_mut() {
                     memo.insert(cid, cached);
-                }
-                if let Some(kept) = kept {
-                    kept.borrow_mut().yields.insert(cid, cached);
                 }
                 return cached;
             }
