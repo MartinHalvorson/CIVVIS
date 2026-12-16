@@ -222,6 +222,7 @@ impl WalkMoveTable {
 /// `TileGrid`'s strong count) so every repeat scan or walk flood on the same
 /// unchanged board reuses its `settleable_base` bitset and `Arc<[u16]>`
 /// walk-flood results.
+#[derive(Clone)]
 struct CachedWalkFlood {
     start: Pos,
     class: crate::game::TraversalClass,
@@ -244,7 +245,7 @@ pub(super) struct BoardWonderProximity {
     pub(super) wonder_indices: Vec<usize>,
 }
 
-const BOARD_SETTLING_CACHE_CAP: usize = 24;
+const BOARD_SETTLING_CACHE_CAP: usize = 48;
 
 #[inline]
 fn settling_board_cache_audit() -> bool {
@@ -453,6 +454,7 @@ struct BoardSettlingCache {
     rules_ptr: usize,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
     grid: crate::world::TileGridWeak,
+    write_chain: u64,
     state_id: u64,
     width: i32,
     height: i32,
@@ -558,6 +560,7 @@ impl BoardSettlingCache {
             return false;
         }
         self.grid = g.map.tiles.weak_token();
+        self.write_chain = g.map.tiles.write_chain();
         self.state_id = cur_state_id;
         if settleable_changed {
             self.settleable_base = None;
@@ -581,6 +584,7 @@ impl BoardSettlingCache {
         self.rules_ptr = Arc::as_ptr(&g.rules) as usize;
         self.rules_weak = Arc::downgrade(&g.rules);
         self.grid = g.map.tiles.weak_token();
+        self.write_chain = g.map.tiles.write_chain();
         self.state_id = g.map.tiles.state_id();
         self.width = g.map.width;
         self.height = g.map.height;
@@ -660,6 +664,7 @@ impl BoardSettlingCache {
             rules_ptr: Arc::as_ptr(&g.rules) as usize,
             rules_weak: Arc::downgrade(&g.rules),
             grid: g.map.tiles.weak_token(),
+            write_chain: g.map.tiles.write_chain(),
             state_id: g.map.tiles.state_id(),
             width: g.map.width,
             height: g.map.height,
@@ -695,7 +700,38 @@ impl BoardSettlingCache {
         Some(arc)
     }
 
+    fn clone_and_reconcile_delta(&self, g: &Game) -> Option<Self> {
+        let cur_state_id = g.map.tiles.state_id();
+        if cur_state_id == 0 || !self.same_rules_and_shape(g) {
+            return None;
+        }
+        let writes = g.map.tiles.single_writes_since_state(self.state_id)?;
+        if writes.len() > 256 {
+            return None;
+        }
+        let mut cloned = Self {
+            rules_ptr: self.rules_ptr,
+            rules_weak: self.rules_weak.clone(),
+            grid: self.grid,
+            write_chain: self.write_chain,
+            state_id: self.state_id,
+            width: self.width,
+            height: self.height,
+            topology: self.topology,
+            has_sphere: self.has_sphere,
+            tile_sigs: self.tile_sigs.clone(),
+            tile_coords: self.tile_coords.clone(),
+            settleable_base: self.settleable_base.clone(),
+            wonder_proximity: self.wonder_proximity.clone(),
+            river_neighbor_mask: self.river_neighbor_mask.clone(),
+            walk_step_tables: self.walk_step_tables.clone(),
+            walk_floods: self.walk_floods.clone(),
+        };
+        cloned.try_reconcile_delta(g).then_some(cloned)
+    }
+
     fn with_board<R>(g: &Game, f: impl FnOnce(&mut Self) -> R) -> R {
+        let cur_chain = g.map.tiles.write_chain();
         BOARD_SETTLING_CACHE.with(|cell| {
             let mut slots = cell.borrow_mut();
             if let Some(pos) = slots.iter().position(|cached| cached.matches(g)) {
@@ -704,10 +740,20 @@ impl BoardSettlingCache {
                 }
             } else if let Some(pos) = slots
                 .iter_mut()
-                .position(|cached| cached.try_reconcile_delta(g))
+                .position(|cached| cached.write_chain == cur_chain && cached.try_reconcile_delta(g))
             {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
+                }
+            } else if let Some(forked) = slots
+                .iter()
+                .find_map(|cached| cached.clone_and_reconcile_delta(g))
+            {
+                if slots.len() < BOARD_SETTLING_CACHE_CAP {
+                    slots.insert(0, forked);
+                } else {
+                    slots.rotate_right(1);
+                    slots[0] = forked;
                 }
             } else if slots.len() < BOARD_SETTLING_CACHE_CAP {
                 slots.insert(0, Self::new(g));
