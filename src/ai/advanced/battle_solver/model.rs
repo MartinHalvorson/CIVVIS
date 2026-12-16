@@ -884,6 +884,7 @@ impl<'b> Sim<'b> {
         let n_tiles = self.b.tiles;
         let cheapest_edge = self.cheapest_edge;
         let max_expand_dist = mp.checked_div(cheapest_edge).unwrap_or(u16::MAX);
+        let can_expand = max_expand_dist > 1;
         let stamp = self.stamp;
         let b = self.b;
         let nbrs_all = &b.nbrs[..n_tiles];
@@ -938,7 +939,8 @@ impl<'b> Sim<'b> {
                 }
                 sl.stamp = stamp;
                 sl.left = kept;
-                if (!CHECK_ZOC || tf & TF_ZOC == 0)
+                if can_expand
+                    && (!CHECK_ZOC || tf & TF_ZOC == 0)
                     && (kept >= cheapest_edge
                         || u16::from(start_dist_row[next_idx]) < max_expand_dist)
                 {
@@ -1257,6 +1259,20 @@ impl<'b> Sim<'b> {
                     continue;
                 }
                 if me.shoots() {
+                    // When a strike has already beaten `best_value`, `contact`
+                    // no longer affects retreat fallback (`best.is_none()` is
+                    // false), so price the blow before flooding or scanning
+                    // `self.reach` for a firing stand.
+                    let mut pre_v: Option<f32> = None;
+                    if best.is_some() {
+                        let (att, def) = self.ranged_strengths(i, j);
+                        let dealt = mean_damage(att, def);
+                        let v = self.blow_value(i, dealt, 0.0, other.hp, other.value);
+                        if v <= best_value {
+                            continue;
+                        }
+                        pre_v = Some(v);
+                    }
                     // The shooter's stand: its own tile if in range, else the
                     // nearest reach tile that is, movement left to fire.
                     let stand = if range as i32 <= me.range as i32 {
@@ -1277,7 +1293,7 @@ impl<'b> Sim<'b> {
                         let me_range = me.range;
                         let mut best_stand: Option<(u16, u8)> = None;
                         let mut best_d = u8::MAX;
-                        for &(t, kept) in &self.reach {
+                        for &(t, kept) in self.reach.get(1..).unwrap_or(&[]) {
                             if kept > 0 {
                                 let d = me_row[t as usize];
                                 if d < best_d && other_row[t as usize] <= me_range {
@@ -1295,9 +1311,11 @@ impl<'b> Sim<'b> {
                         continue;
                     };
                     contact = true;
-                    let (att, def) = self.ranged_strengths(i, j);
-                    let dealt = mean_damage(att, def);
-                    let v = self.blow_value(i, dealt, 0.0, other.hp, other.value);
+                    let v = pre_v.unwrap_or_else(|| {
+                        let (att, def) = self.ranged_strengths(i, j);
+                        let dealt = mean_damage(att, def);
+                        self.blow_value(i, dealt, 0.0, other.hp, other.value)
+                    });
                     if v > best_value {
                         best_value = v;
                         best = Some((stand, Aim::Unit(j as u16)));
@@ -1306,23 +1324,43 @@ impl<'b> Sim<'b> {
                     if breaking {
                         continue;
                     }
+                    if holds {
+                        if range != 1 {
+                            continue;
+                        }
+                    } else if max_shoot_steps < i32::MAX
+                        && range as i32 > max_shoot_steps.saturating_add(1)
+                    {
+                        continue;
+                    }
+                    let mut pre_v: Option<f32> = None;
+                    if best.is_some() {
+                        let (att, def) = self.melee_strengths(i, j);
+                        let dealt = mean_damage(att, def);
+                        let taken = mean_damage(def, att);
+                        let v = self.blow_value(i, dealt, taken, other.hp, other.value);
+                        if v <= best_value {
+                            continue;
+                        }
+                        pre_v = Some(v);
+                    }
                     // The cheapest stand beside the target, preferring cover.
                     let mut stand: Option<(u16, f32)> = None;
                     if holds {
-                        if range == 1 {
-                            stand = Some((me.tile, self.b.defense[me.tile as usize]));
-                        }
+                        stand = Some((me.tile, self.b.defense[me.tile as usize]));
                     } else {
-                        if max_shoot_steps < i32::MAX
-                            && range as i32 > max_shoot_steps.saturating_add(1)
-                        {
-                            continue;
-                        }
+                        let nbrs = self.b.nbrs[other.tile as usize];
                         if !flooded {
+                            let any_free = nbrs.iter().any(|&t| {
+                                t != NO_TILE && (self.s.occ[t as usize] == NO_UNIT || t == me.tile)
+                            });
+                            if !any_free {
+                                continue;
+                            }
                             self.flood(i);
                             flooded = true;
                         }
-                        for &t in &self.b.nbrs[other.tile as usize] {
+                        for &t in &nbrs {
                             if t == NO_TILE {
                                 continue;
                             }
@@ -1346,10 +1384,12 @@ impl<'b> Sim<'b> {
                         continue;
                     };
                     contact = true;
-                    let (att, def) = self.melee_strengths(i, j);
-                    let dealt = mean_damage(att, def);
-                    let taken = mean_damage(def, att);
-                    let v = self.blow_value(i, dealt, taken, other.hp, other.value);
+                    let v = pre_v.unwrap_or_else(|| {
+                        let (att, def) = self.melee_strengths(i, j);
+                        let dealt = mean_damage(att, def);
+                        let taken = mean_damage(def, att);
+                        self.blow_value(i, dealt, taken, other.hp, other.value)
+                    });
                     if v > best_value {
                         best_value = v;
                         best = Some((stand, Aim::Unit(j as u16)));
@@ -1391,25 +1431,36 @@ impl<'b> Sim<'b> {
                     {
                         continue;
                     }
-                    let taken = mean_damage(
-                        self.city_strength(c),
-                        effective_strength(
-                            self.b.city_melee[i * self.b.cities.len() + c],
-                            me.hp as i32,
-                        ),
+                    let city_str = self.city_strength(c);
+                    let me_city_att = effective_strength(
+                        self.b.city_melee[i * self.b.cities.len() + c],
+                        me.hp as i32,
                     );
+                    let taken = mean_damage(city_str, me_city_att);
                     if self.s.city_wall[c] > 0
                         && self.s.city_hp[c] > 30
                         && taken * 2.0 > me.hp as f32
                     {
                         continue;
                     }
+                    let dealt = mean_damage(me_city_att, city_str);
+                    let v = (dealt - taken) * 0.5 + self.city_pull(c, side);
+                    if v <= best_value {
+                        continue;
+                    }
+                    let nbrs = self.b.nbrs[tile as usize];
                     if !flooded {
+                        let any_free = nbrs.iter().any(|&t| {
+                            t != NO_TILE && (self.s.occ[t as usize] == NO_UNIT || t == me.tile)
+                        });
+                        if !any_free {
+                            continue;
+                        }
                         self.flood(i);
                         flooded = true;
                     }
                     let mut stand = None;
-                    for t in self.b.nbrs[tile as usize] {
+                    for t in nbrs {
                         if t == NO_TILE {
                             continue;
                         }
@@ -1424,18 +1475,8 @@ impl<'b> Sim<'b> {
                         }
                     }
                     let Some(stand) = stand else { continue };
-                    let dealt = mean_damage(
-                        effective_strength(
-                            self.b.city_melee[i * self.b.cities.len() + c],
-                            me.hp as i32,
-                        ),
-                        self.city_strength(c),
-                    );
-                    let v = (dealt - taken) * 0.5 + self.city_pull(c, side);
-                    if v > best_value {
-                        best_value = v;
-                        best = Some((stand, Aim::City(c as u8)));
-                    }
+                    best_value = v;
+                    best = Some((stand, Aim::City(c as u8)));
                 }
             }
         }

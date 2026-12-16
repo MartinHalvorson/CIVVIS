@@ -293,16 +293,41 @@ struct CachedWorkTile {
     yields: Yields,
 }
 
-#[derive(Default)]
 struct SettlementWorkCache {
     tag: u32,
+    rules_ptr: usize,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    grid_weak: Option<crate::world::TileGridWeak>,
+    tiles_state_id: u64,
+    wonder_adj_on: bool,
+    russia_tundra_on: bool,
     entries: Vec<CachedWorkTile>,
 }
 
+const WORK_CACHE_POOL_CAP: usize = 8;
+
+impl Default for SettlementWorkCache {
+    fn default() -> Self {
+        Self {
+            tag: 0,
+            rules_ptr: 0,
+            rules_weak: std::sync::Weak::new(),
+            grid_weak: None,
+            tiles_state_id: 0,
+            wonder_adj_on: false,
+            russia_tundra_on: false,
+            entries: Vec::new(),
+        }
+    }
+}
+
 impl SettlementWorkCache {
-    fn begin_batch(&mut self, tile_count: usize) {
-        if self.entries.len() < tile_count {
+    fn bump_tag(&mut self, tile_count: usize) {
+        if self.entries.len() != tile_count {
+            self.entries.clear();
             self.entries.resize(tile_count, CachedWorkTile::default());
+            self.tag = 1;
+            return;
         }
         self.tag = self.tag.wrapping_add(1);
         if self.tag == 0 {
@@ -311,6 +336,129 @@ impl SettlementWorkCache {
             }
             self.tag = 1;
         }
+    }
+
+    fn prepare(&mut self, g: &Game, wonder_adj_on: bool, russia_tundra_on: bool) {
+        let tile_count = g.map.tiles.len();
+        let cur_rules_ptr = Arc::as_ptr(&g.rules) as usize;
+        let cur_state_id = g.map.tiles.state_id();
+        let same_mode = self.rules_ptr == cur_rules_ptr
+            && self.rules_weak.strong_count() > 0
+            && self.wonder_adj_on == wonder_adj_on
+            && self.russia_tundra_on == russia_tundra_on
+            && self.entries.len() == tile_count
+            && cur_state_id != 0
+            && self.tiles_state_id != 0;
+        if same_mode {
+            if self.tiles_state_id == cur_state_id
+                && self
+                    .grid_weak
+                    .as_ref()
+                    .is_some_and(|gw| gw.matches(&g.map.tiles))
+            {
+                return;
+            }
+            if self
+                .grid_weak
+                .as_ref()
+                .is_some_and(|gw| gw.same_shape(&g.map.tiles))
+            {
+                if let Some(writes) = g.map.tiles.single_writes_since_state(self.tiles_state_id) {
+                    if writes.len() <= 128 {
+                        let adj = g.map.cached_neighbor_indices();
+                        for &(_, _, pos_opt) in writes {
+                            let Some(pos) = pos_opt else {
+                                continue;
+                            };
+                            if let Some(idx) = g.map.tiles.index_of(pos) {
+                                self.entries[idx].tag = 0;
+                                let fallback_nbrs;
+                                let nbrs = match adj {
+                                    Some(a) => a[idx].as_slice(),
+                                    None => {
+                                        fallback_nbrs = g.map.neighbor_indices(idx);
+                                        fallback_nbrs.as_slice()
+                                    }
+                                };
+                                for &nb in nbrs {
+                                    self.entries[nb as usize].tag = 0;
+                                }
+                            }
+                        }
+                        self.grid_weak = Some(g.map.tiles.weak_token());
+                        self.tiles_state_id = cur_state_id;
+                        return;
+                    }
+                }
+            }
+        }
+        self.rules_ptr = cur_rules_ptr;
+        self.rules_weak = Arc::downgrade(&g.rules);
+        self.grid_weak = Some(g.map.tiles.weak_token());
+        self.tiles_state_id = cur_state_id;
+        self.wonder_adj_on = wonder_adj_on;
+        self.russia_tundra_on = russia_tundra_on;
+        self.bump_tag(tile_count);
+    }
+
+    fn with_for<R>(
+        g: &Game,
+        wonder_adj_on: bool,
+        russia_tundra_on: bool,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let cur_rules_ptr = Arc::as_ptr(&g.rules) as usize;
+        let cur_state_id = g.map.tiles.state_id();
+        WORK_CACHE_POOL.with(|cell| match cell.try_borrow_mut() {
+            Ok(mut pool) => {
+                let pos = if cur_state_id != 0 {
+                    pool.iter()
+                        .position(|c| {
+                            c.rules_ptr == cur_rules_ptr
+                                && c.tiles_state_id == cur_state_id
+                                && c.wonder_adj_on == wonder_adj_on
+                                && c.russia_tundra_on == russia_tundra_on
+                                && c.grid_weak
+                                    .as_ref()
+                                    .is_some_and(|gw| gw.matches(&g.map.tiles))
+                        })
+                        .or_else(|| {
+                            pool.iter().position(|c| {
+                                c.rules_ptr == cur_rules_ptr
+                                    && c.wonder_adj_on == wonder_adj_on
+                                    && c.russia_tundra_on == russia_tundra_on
+                                    && c.tiles_state_id != 0
+                                    && c.grid_weak
+                                        .as_ref()
+                                        .is_some_and(|gw| gw.same_shape(&g.map.tiles))
+                                    && g.map
+                                        .tiles
+                                        .single_writes_since_state(c.tiles_state_id)
+                                        .is_some_and(|w| w.len() <= 128)
+                            })
+                        })
+                } else {
+                    None
+                };
+                if let Some(idx) = pos {
+                    if idx != 0 {
+                        pool[..=idx].rotate_right(1);
+                    }
+                } else if pool.len() < WORK_CACHE_POOL_CAP {
+                    pool.insert(0, Self::default());
+                } else {
+                    pool.rotate_right(1);
+                }
+                let cache = &mut pool[0];
+                cache.prepare(g, wonder_adj_on, russia_tundra_on);
+                f(cache)
+            }
+            Err(_) => {
+                let mut fallback = Self::default();
+                fallback.prepare(g, wonder_adj_on, russia_tundra_on);
+                f(&mut fallback)
+            }
+        })
     }
 }
 
@@ -347,8 +495,8 @@ impl ForecastScratch {
 thread_local! {
     static FORECAST_SCRATCH: std::cell::RefCell<ForecastScratch> =
         const { std::cell::RefCell::new(ForecastScratch::new()) };
-    static WORK_CACHE_SCRATCH: std::cell::RefCell<SettlementWorkCache> =
-        const { std::cell::RefCell::new(SettlementWorkCache { tag: 0, entries: Vec::new() }) };
+    static WORK_CACHE_POOL: std::cell::RefCell<Vec<SettlementWorkCache>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Compact summary of the settlement growth forecast for the hot static-value
@@ -1284,7 +1432,7 @@ impl AdvancedAi {
     /// of the settler's origin and of current unit positions. The caller adds
     /// live safety/support terms after retrieving this value from the atlas.
     pub(super) fn settlement_static_value_uncached(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        PlotAdjacencies::with_scratch(|plots| {
+        PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             self.settlement_static_value_sharing(g, pid, pos, plots)
         })
     }
@@ -1325,22 +1473,27 @@ impl AdvancedAi {
         let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
+        let wonder_adj_on = self.wonder_adjacent_sites_on();
+        let russia_tundra_on = self.russia_settles_the_tundra
+            && g.players.get(pid).is_some_and(|seat| seat.civ == "Russia");
         SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
-            FORECAST_SCRATCH.with(|fcell| {
-                let mut forecast_scratch = fcell.borrow_mut();
-                self.settlement_static_value_sharing_with(
-                    g,
-                    pid,
-                    pos,
-                    plots,
-                    other_cities,
-                    flat_dist,
-                    rules_tbl,
-                    None,
-                    &wonder_prox,
-                    mohenjo_daro,
-                    &mut forecast_scratch,
-                )
+            SettlementWorkCache::with_for(g, wonder_adj_on, russia_tundra_on, |work_cache| {
+                FORECAST_SCRATCH.with(|fcell| {
+                    let mut forecast_scratch = fcell.borrow_mut();
+                    self.settlement_static_value_sharing_with(
+                        g,
+                        pid,
+                        pos,
+                        plots,
+                        other_cities,
+                        flat_dist,
+                        rules_tbl,
+                        Some(work_cache),
+                        &wonder_prox,
+                        mohenjo_daro,
+                        &mut forecast_scratch,
+                    )
+                })
             })
         })
     }
@@ -1583,37 +1736,46 @@ impl AdvancedAi {
                 states,
                 move |(game, ai), indices| {
                     let flat_dist = FlatDist::of(&game.map);
-                    let tile_count = game.map.tiles.len();
                     let wonder_prox = super::settling::board_wonder_proximity(&game);
                     let mohenjo_daro = game.mohenjo_daro_waters_every_city(pid);
-                    PlotAdjacencies::with_scratch(|plots| {
+                    let wonder_adj_on = ai.wonder_adjacent_sites_on();
+                    let russia_tundra_on = ai.russia_settles_the_tundra
+                        && game
+                            .players
+                            .get(pid)
+                            .is_some_and(|seat| seat.civ == "Russia");
+                    PlotAdjacencies::with_scratch_for(&game, pid, |plots| {
                         SettlementRulesTable::with_rules(&game.rules, |rules_tbl| {
-                            WORK_CACHE_SCRATCH.with(|cache_cell| {
-                                let mut work_cache = cache_cell.borrow_mut();
-                                work_cache.begin_batch(tile_count);
-                                FORECAST_SCRATCH.with(|fcell| {
-                                    let mut forecast_scratch = fcell.borrow_mut();
-                                    indices
-                                        .map(|index| {
-                                            let pos = worker_positions[index];
-                                            let value = ai.settlement_static_value_sharing_with(
-                                                &game,
-                                                pid,
-                                                pos,
-                                                plots,
-                                                &worker_cities,
-                                                flat_dist,
-                                                rules_tbl,
-                                                Some(&mut work_cache),
-                                                &wonder_prox,
-                                                mohenjo_daro,
-                                                &mut forecast_scratch,
-                                            );
-                                            (index, value)
-                                        })
-                                        .collect()
-                                })
-                            })
+                            SettlementWorkCache::with_for(
+                                &game,
+                                wonder_adj_on,
+                                russia_tundra_on,
+                                |work_cache| {
+                                    FORECAST_SCRATCH.with(|fcell| {
+                                        let mut forecast_scratch = fcell.borrow_mut();
+                                        indices
+                                            .map(|index| {
+                                                let pos = worker_positions[index];
+                                                let value = ai
+                                                    .settlement_static_value_sharing_with(
+                                                        &game,
+                                                        pid,
+                                                        pos,
+                                                        plots,
+                                                        &worker_cities,
+                                                        flat_dist,
+                                                        rules_tbl,
+                                                        Some(work_cache),
+                                                        &wonder_prox,
+                                                        mohenjo_daro,
+                                                        &mut forecast_scratch,
+                                                    );
+                                                (index, value)
+                                            })
+                                            .collect()
+                                    })
+                                },
+                            )
                         })
                     })
                 },
@@ -1644,17 +1806,14 @@ impl AdvancedAi {
             other_overflow.as_slice()
         };
         let flat_dist = FlatDist::of(&g.map);
-        let tile_count = g.map.tiles.len();
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
-        PlotAdjacencies::with_scratch(|plots| {
+        let wonder_adj_on = self.wonder_adjacent_sites_on();
+        let russia_tundra_on = self.russia_settles_the_tundra
+            && g.players.get(pid).is_some_and(|seat| seat.civ == "Russia");
+        PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
-                WORK_CACHE_SCRATCH.with(|cache_cell| {
-                    let mut work_cache = cache_cell.borrow_mut();
-                    let use_cache = positions.len() > 1;
-                    if use_cache {
-                        work_cache.begin_batch(tile_count);
-                    }
+                SettlementWorkCache::with_for(g, wonder_adj_on, russia_tundra_on, |work_cache| {
                     FORECAST_SCRATCH.with(|fcell| {
                         let mut forecast_scratch = fcell.borrow_mut();
                         positions
@@ -1671,7 +1830,7 @@ impl AdvancedAi {
                                         other_cities,
                                         flat_dist,
                                         rules_tbl,
-                                        use_cache.then_some(&mut work_cache),
+                                        Some(work_cache),
                                         &wonder_prox,
                                         mohenjo_daro,
                                         &mut forecast_scratch,
@@ -1899,7 +2058,7 @@ impl AdvancedAi {
         let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
-        PlotAdjacencies::with_scratch(|plots| {
+        PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
                 FORECAST_SCRATCH.with(|fcell| {
                     let mut forecast_scratch = fcell.borrow_mut();
