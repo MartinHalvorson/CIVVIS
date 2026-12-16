@@ -375,7 +375,6 @@ fn bump_housed_work(housed: &mut BTreeMap<u32, BTreeMap<String, usize>>, city: u
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct GwSlotsBoardKey {
     rules_ptr: usize,
-    tiles_state_id: u64,
     pid: usize,
     palace_cid: u32,
     sig: u64,
@@ -385,26 +384,41 @@ struct GwSlotsBoardEntry {
     key: GwSlotsBoardKey,
     rules_weak: std::sync::Weak<Rules>,
     slots: Arc<Vec<(u32, String)>>,
+    last_use: u32,
 }
 
 struct GwSlotsBoardSet {
-    ways: [Option<GwSlotsBoardEntry>; 2],
-    mru: u8,
+    ways: [Option<GwSlotsBoardEntry>; 8],
+    clock: u32,
 }
 
 impl GwSlotsBoardSet {
     const fn empty() -> Self {
         Self {
-            ways: [None, None],
-            mru: 0,
+            ways: [const { None }; 8],
+            clock: 0,
         }
+    }
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 9;
+        }
+        self.clock += 1;
+        self.clock
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct HousedGwBoardKey {
     slots_key: GwSlotsBoardKey,
-    cities_gen: u64,
+    owner_cities_gen: u64,
     counts: [usize; 6],
     legacy_artists: i64,
     tech_bits: u128,
@@ -417,19 +431,34 @@ struct HousedGwBoardEntry {
     key: HousedGwBoardKey,
     rules_weak: std::sync::Weak<Rules>,
     housed: Arc<GreatWorksByCity>,
+    last_use: u32,
 }
 
 struct HousedGwBoardSet {
-    ways: [Option<HousedGwBoardEntry>; 2],
-    mru: u8,
+    ways: [Option<HousedGwBoardEntry>; 8],
+    clock: u32,
 }
 
 impl HousedGwBoardSet {
     const fn empty() -> Self {
         Self {
-            ways: [None, None],
-            mru: 0,
+            ways: [const { None }; 8],
+            clock: 0,
         }
+    }
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 9;
+        }
+        self.clock += 1;
+        self.clock
     }
 }
 
@@ -444,19 +473,34 @@ struct HousedGwPiecesBoardEntry {
     key: HousedGwPiecesBoardKey,
     rules_weak: std::sync::Weak<Rules>,
     pieces: Arc<GreatWorkPiecesByCity>,
+    last_use: u32,
 }
 
 struct HousedGwPiecesBoardSet {
-    ways: [Option<HousedGwPiecesBoardEntry>; 2],
-    mru: u8,
+    ways: [Option<HousedGwPiecesBoardEntry>; 8],
+    clock: u32,
 }
 
 impl HousedGwPiecesBoardSet {
     const fn empty() -> Self {
         Self {
-            ways: [None, None],
-            mru: 0,
+            ways: [const { None }; 8],
+            clock: 0,
         }
+    }
+
+    #[inline]
+    fn tick(&mut self) -> u32 {
+        if self.clock == u32::MAX {
+            for (i, slot) in self.ways.iter_mut().enumerate() {
+                if let Some(e) = slot.as_mut() {
+                    e.last_use = (i as u32) + 1;
+                }
+            }
+            self.clock = 9;
+        }
+        self.clock += 1;
+        self.clock
     }
 }
 
@@ -489,12 +533,12 @@ struct GreatWorkScratch {
 
 thread_local! {
     static GW_SCRATCH: RefCell<GreatWorkScratch> = RefCell::new(GreatWorkScratch::default());
-    static GW_SLOTS_BOARD_CACHE: RefCell<[GwSlotsBoardSet; 8]> =
-        const { RefCell::new([const { GwSlotsBoardSet::empty() }; 8]) };
-    static HOUSED_GW_BOARD_CACHE: RefCell<[HousedGwBoardSet; 8]> =
-        const { RefCell::new([const { HousedGwBoardSet::empty() }; 8]) };
-    static HOUSED_GW_PIECES_BOARD_CACHE: RefCell<[HousedGwPiecesBoardSet; 8]> =
-        const { RefCell::new([const { HousedGwPiecesBoardSet::empty() }; 8]) };
+    static GW_SLOTS_BOARD_CACHE: RefCell<[GwSlotsBoardSet; 32]> =
+        const { RefCell::new([const { GwSlotsBoardSet::empty() }; 32]) };
+    static HOUSED_GW_BOARD_CACHE: RefCell<[HousedGwBoardSet; 32]> =
+        const { RefCell::new([const { HousedGwBoardSet::empty() }; 32]) };
+    static HOUSED_GW_PIECES_BOARD_CACHE: RefCell<[HousedGwPiecesBoardSet; 32]> =
+        const { RefCell::new([const { HousedGwPiecesBoardSet::empty() }; 32]) };
 }
 
 impl Game {
@@ -729,12 +773,9 @@ impl Game {
         {
             return None;
         }
-        let tiles_state_id = self.map.tiles.state_id();
-        if tiles_state_id == 0 {
-            return None;
-        }
         const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
         let palace_cid = self.cities.palace_city_id(pid).unwrap_or(u32::MAX);
+        let tiles = self.map.tiles.values().as_slice();
         let mut sig = (pid as u64).wrapping_mul(MUL) ^ u64::from(palace_cid);
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
@@ -763,8 +804,18 @@ impl Game {
                                 }
                             }
                             for (d, pos) in city.districts.iter() {
+                                let tile_pillaged = u64::from(
+                                    self.map
+                                        .tiles
+                                        .index_of(*pos)
+                                        .is_some_and(|idx| tiles[idx].pillaged),
+                                );
                                 let pword = ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64);
-                                sig = (sig ^ (3u64 << 48) ^ u64::from(d.id())).wrapping_mul(MUL);
+                                sig = (sig
+                                    ^ (3u64 << 48)
+                                    ^ (tile_pillaged << 56)
+                                    ^ u64::from(d.id()))
+                                .wrapping_mul(MUL);
                                 sig = (sig ^ pword).wrapping_mul(MUL);
                             }
                         }
@@ -782,7 +833,6 @@ impl Game {
         sig ^= sig >> 29;
         Some(GwSlotsBoardKey {
             rules_ptr: Arc::as_ptr(&self.rules) as usize,
-            tiles_state_id,
             pid,
             palace_cid,
             sig,
@@ -810,7 +860,9 @@ impl Game {
         let world_era_modern = self.world_era >= 5;
         let names = TourismNames::get();
         const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mut extra_sig = (player.policies.len() as u64).wrapping_mul(MUL);
+        let mut extra_sig =
+            ((player.policies.len() as u64) << 1) | u64::from(player.anarchy_turns == 0);
+        extra_sig = extra_sig.wrapping_mul(MUL);
         for &pol in &player.policies {
             extra_sig = (extra_sig ^ u64::from(pol.id())).wrapping_mul(MUL);
         }
@@ -841,6 +893,7 @@ impl Game {
         }
         let check_relics = counts[3] > 0 || legacy_artists > 0;
         if world_era_modern || check_relics {
+            let tiles = self.map.tiles.values().as_slice();
             with_tourism_tables(&self.rules, |tables| {
                 self.cities.with_ids_for_owner(pid, |cids| {
                     for &cid in cids {
@@ -860,10 +913,19 @@ impl Game {
                             }
                             if has_modern {
                                 for (d, pos) in city.districts.iter() {
+                                    let tile_pillaged = u64::from(
+                                        self.map
+                                            .tiles
+                                            .index_of(*pos)
+                                            .is_some_and(|idx| tiles[idx].pillaged),
+                                    );
                                     let pword =
                                         ((pos.0 as i64 as u64) << 32) | (pos.1 as u32 as u64);
-                                    extra_sig = (extra_sig ^ (5u64 << 48) ^ u64::from(d.id()))
-                                        .wrapping_mul(MUL);
+                                    extra_sig = (extra_sig
+                                        ^ (5u64 << 48)
+                                        ^ (tile_pillaged << 56)
+                                        ^ u64::from(d.id()))
+                                    .wrapping_mul(MUL);
                                     extra_sig = (extra_sig ^ pword).wrapping_mul(MUL);
                                 }
                             }
@@ -886,7 +948,7 @@ impl Game {
         extra_sig ^= extra_sig >> 29;
         Some(HousedGwBoardKey {
             slots_key,
-            cities_gen: self.cities.generation(),
+            owner_cities_gen: self.cities.owner_generation(pid),
             counts,
             legacy_artists,
             tech_bits,
@@ -904,18 +966,19 @@ impl Game {
 
     fn great_work_slots_arc(&self, pid: usize) -> Arc<Vec<(u32, String)>> {
         if let Some(key) = self.gw_slots_board_key(pid) {
-            let set_idx = (key.pid.wrapping_mul(0x9E37_79B9)
-                ^ (key.tiles_state_id as usize)
-                ^ (key.sig as usize))
-                & 7;
+            let set_idx = (key.pid.wrapping_mul(0x9E37_79B9) ^ (key.sig as usize)) & 31;
             let hit = GW_SLOTS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for (w, slot) in set.ways.iter().enumerate() {
-                    if let Some(entry) = slot {
+                for w in 0..set.ways.len() {
+                    if let Some(entry) = set.ways[w].as_ref() {
                         if entry.key == key && entry.rules_weak.strong_count() > 0 {
-                            set.mru = w as u8;
-                            return Some(Arc::clone(&entry.slots));
+                            let res = Arc::clone(&entry.slots);
+                            let stamp = set.tick();
+                            if let Some(e) = set.ways[w].as_mut() {
+                                e.last_use = stamp;
+                            }
+                            return Some(res);
                         }
                     }
                 }
@@ -936,13 +999,32 @@ impl Game {
             GW_SLOTS_BOARD_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                let victim = usize::from(set.mru ^ 1);
+                let mut victim = 0usize;
+                let mut lru_use = u32::MAX;
+                for (w, s) in set.ways.iter().enumerate() {
+                    match s {
+                        None => {
+                            victim = w;
+                            break;
+                        }
+                        Some(e) if e.rules_weak.strong_count() == 0 => {
+                            victim = w;
+                            break;
+                        }
+                        Some(e) if e.last_use < lru_use => {
+                            lru_use = e.last_use;
+                            victim = w;
+                        }
+                        _ => {}
+                    }
+                }
+                let stamp = set.tick();
                 set.ways[victim] = Some(GwSlotsBoardEntry {
                     key,
                     rules_weak: Arc::downgrade(&self.rules),
                     slots: Arc::clone(&built),
+                    last_use: stamp,
                 });
-                set.mru = victim as u8;
             });
             return built;
         }
@@ -1494,15 +1576,19 @@ impl Game {
                     let set_idx = (key.slots_key.pid.wrapping_mul(0x9E37_79B9)
                         ^ (key.slots_key.sig as usize)
                         ^ (key.extra_sig as usize))
-                        & 7;
+                        & 31;
                     let hit = HOUSED_GW_BOARD_CACHE.with(|cell| {
                         let mut sets = cell.borrow_mut();
                         let set = &mut sets[set_idx];
-                        for (w, slot) in set.ways.iter().enumerate() {
-                            if let Some(entry) = slot {
+                        for w in 0..set.ways.len() {
+                            if let Some(entry) = set.ways[w].as_ref() {
                                 if entry.key == key && entry.rules_weak.strong_count() > 0 {
-                                    set.mru = w as u8;
-                                    return Some(Arc::clone(&entry.housed));
+                                    let res = Arc::clone(&entry.housed);
+                                    let stamp = set.tick();
+                                    if let Some(e) = set.ways[w].as_mut() {
+                                        e.last_use = stamp;
+                                    }
+                                    return Some(res);
                                 }
                             }
                         }
@@ -1529,13 +1615,32 @@ impl Game {
                     HOUSED_GW_BOARD_CACHE.with(|cell| {
                         let mut sets = cell.borrow_mut();
                         let set = &mut sets[set_idx];
-                        let victim = usize::from(set.mru ^ 1);
+                        let mut victim = 0usize;
+                        let mut lru_use = u32::MAX;
+                        for (w, s) in set.ways.iter().enumerate() {
+                            match s {
+                                None => {
+                                    victim = w;
+                                    break;
+                                }
+                                Some(e) if e.rules_weak.strong_count() == 0 => {
+                                    victim = w;
+                                    break;
+                                }
+                                Some(e) if e.last_use < lru_use => {
+                                    lru_use = e.last_use;
+                                    victim = w;
+                                }
+                                _ => {}
+                            }
+                        }
+                        let stamp = set.tick();
                         set.ways[victim] = Some(HousedGwBoardEntry {
                             key,
                             rules_weak: Arc::downgrade(&self.rules),
                             housed: Arc::clone(&built),
+                            last_use: stamp,
                         });
-                        set.mru = victim as u8;
                     });
                     return built;
                 }
@@ -2260,15 +2365,19 @@ impl Game {
                     let set_idx = (key.housed_key.slots_key.pid.wrapping_mul(0x9E37_79B9)
                         ^ (key.pieces_sig as usize)
                         ^ (key.housed_key.slots_key.sig as usize))
-                        & 7;
+                        & 31;
                     let hit = HOUSED_GW_PIECES_BOARD_CACHE.with(|cell| {
                         let mut sets = cell.borrow_mut();
                         let set = &mut sets[set_idx];
-                        for (w, slot) in set.ways.iter().enumerate() {
-                            if let Some(entry) = slot {
+                        for w in 0..set.ways.len() {
+                            if let Some(entry) = set.ways[w].as_ref() {
                                 if entry.key == key && entry.rules_weak.strong_count() > 0 {
-                                    set.mru = w as u8;
-                                    return Some(Arc::clone(&entry.pieces));
+                                    let res = Arc::clone(&entry.pieces);
+                                    let stamp = set.tick();
+                                    if let Some(e) = set.ways[w].as_mut() {
+                                        e.last_use = stamp;
+                                    }
+                                    return Some(res);
                                 }
                             }
                         }
@@ -2294,13 +2403,32 @@ impl Game {
                     HOUSED_GW_PIECES_BOARD_CACHE.with(|cell| {
                         let mut sets = cell.borrow_mut();
                         let set = &mut sets[set_idx];
-                        let victim = usize::from(set.mru ^ 1);
+                        let mut victim = 0usize;
+                        let mut lru_use = u32::MAX;
+                        for (w, s) in set.ways.iter().enumerate() {
+                            match s {
+                                None => {
+                                    victim = w;
+                                    break;
+                                }
+                                Some(e) if e.rules_weak.strong_count() == 0 => {
+                                    victim = w;
+                                    break;
+                                }
+                                Some(e) if e.last_use < lru_use => {
+                                    lru_use = e.last_use;
+                                    victim = w;
+                                }
+                                _ => {}
+                            }
+                        }
+                        let stamp = set.tick();
                         set.ways[victim] = Some(HousedGwPiecesBoardEntry {
                             key,
                             rules_weak: Arc::downgrade(&self.rules),
                             pieces: Arc::clone(&built),
+                            last_use: stamp,
                         });
-                        set.mru = victim as u8;
                     });
                     return built;
                 }
