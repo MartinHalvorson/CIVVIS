@@ -75,6 +75,8 @@ fn disabled_assignment_yields_to_a_live_race_and_neither_disabled_race_is_chosen
     g.victory_conditions.score = true;
     assert_eq!(choice(&g), Some(VictoryTarget::Science));
     g.victory_conditions.science = false;
+    assert_eq!(choice(&g), Some(VictoryTarget::Score));
+    g.victory_conditions.score = false;
     assert_eq!(choice(&g), None);
 }
 
@@ -228,7 +230,7 @@ fn points_opening_covers_any_table_left_to_the_tally() {
 }
 
 #[test]
-fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
+fn points_opening_needs_score_a_full_clock_and_no_earlier_race() {
     let mut g = opening(2);
     for enabled in [
         "domination",
@@ -242,7 +244,7 @@ fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
     for players in [3, 4, 6] {
         let mut g = opening(players);
         g.victory_conditions = VictoryConditions::parse("domination,score,culture").unwrap();
-        assert_eq!(choice(&g), None);
+        assert_eq!(choice(&g), (players >= 4).then_some(VictoryTarget::Score));
         g.victory_conditions = VictoryConditions::parse("score").unwrap();
         g.max_turns = 199;
         assert_eq!(choice(&g), None);
@@ -257,6 +259,32 @@ fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
     g.turn = 1;
     g.players[0].team = Some(5);
     g.players[1].team = Some(5);
+    assert_eq!(choice(&g), None);
+}
+
+#[test]
+fn a_large_field_can_plan_for_the_tally_alongside_tourism() {
+    for players in [2, 3, 4, 6, 8] {
+        let mut g = opening(players);
+        for enabled in ["culture,score", "domination,culture,score"] {
+            g.victory_conditions = VictoryConditions::parse(enabled).unwrap();
+            let expected = (players >= 4).then_some(VictoryTarget::Score);
+            assert_eq!(choice(&g), expected, "{players} players with {enabled}");
+            g.victory_conditions.score = false;
+            assert_eq!(choice(&g), None);
+        }
+    }
+    let mut g = opening(6);
+    g.victory_conditions = VictoryConditions::parse("culture,score").unwrap();
+    let mut assigned = adaptive();
+    assigned.retarget(VictoryTarget::Culture);
+    assigned.choose_early_victory(&g, 0);
+    assert_eq!(assigned.victory_target, Some(VictoryTarget::Culture));
+    g.max_turns = 199;
+    assert_eq!(choice(&g), None);
+    g.max_turns = 250;
+    g.players[0].team = Some(2);
+    g.players[1].team = Some(2);
     assert_eq!(choice(&g), None);
 }
 

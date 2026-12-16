@@ -6,6 +6,10 @@
 //! city queues and spending all follow the same plan. When the only other
 //! way to win before the tally is to take every capital, or there is none,
 //! open for Score. The duel planner can still take a winning offensive.
+//! From four players, also open for Score if tourism is the only other
+//! peaceful finish. In the six-player trial with Culture, Domination and
+//! Score, most starts reached the turn limit. The points opening can
+//! still defend against tourism by building up domestic Culture.
 //! With only one or two rivals, start the Prophet race when we can switch
 //! out of it. We need at most two foreign majorities to win, even in a
 //! lobby that also allows Diplomacy.
@@ -55,7 +59,8 @@ impl AdvancedAi {
         // make that plan at least as relevant as it is in a duel.
         let target = if majors >= 2
             && rules.score
-            && !(rules.religious || rules.diplomatic || rules.science || rules.culture)
+            && !(rules.religious || rules.diplomatic || rules.science)
+            && (!rules.culture || majors >= 4)
         {
             VictoryTarget::Score
         } else if majors >= 4 && rules.diplomatic {
