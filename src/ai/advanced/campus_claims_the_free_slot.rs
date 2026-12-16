@@ -65,6 +65,8 @@
 
 use super::*;
 
+mod ocean;
+
 /// The fewest citizens a city holds before its free slot goes to a Campus:
 /// a smaller city's slot is its only one and its Campus its slowest.
 pub(super) const FREE_SLOT_CAMPUS_MIN_POP: i32 = 3;
@@ -377,8 +379,12 @@ impl AdvancedAi {
 
     /// See the module: the city that finishes its first Campus soonest puts
     /// it at the head of its queue, idle or over a deferrable item. One claim
-    /// a turn. Exact no-op with the gene off.
+    /// a turn. A founder still charting rivals can ask for its first Campus
+    /// independently of the general reservations.
     pub(super) fn claim_free_slot_campus(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if self.claim_ocean_campus(g, pid, plan) {
+            return;
+        }
         if !self.campus_claims_the_free_slot
             && !self.campus_claims_the_free_slot_2
             && !self.science_campus_before_repeat_settler
