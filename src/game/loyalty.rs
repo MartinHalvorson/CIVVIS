@@ -919,7 +919,16 @@ impl Game {
             delta += 20.0;
         }
         delta += Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
-        if self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
+        // Every non-arena city center floors its own Food at 2.0 and stock
+        // rules carry no negative Food modifiers, so a size-1 city without
+        // host yield adjustments, runtime attachments, or Monopolies mode
+        // cannot starve (`food >= 2.0 == 2.0 * pop`).
+        let cannot_starve = city.pop <= 1
+            && !self.is_arena()
+            && self.observed_city_yield_adjustments.is_empty()
+            && self.players[pid].attached_modifiers.is_empty()
+            && (self.game_modes.is_empty() || !self.game_mode("monopolies"));
+        if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
             delta -= 4.0;
         }
         delta = self.loyalty_post_starvation_terms(pid, cid, city, cpos, delta, ctx);
