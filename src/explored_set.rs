@@ -113,6 +113,48 @@ impl ExploredSnapshot {
                 .iter()
                 .all(|pos| other.sets.overflow.contains(pos))
     }
+
+    /// Append every position present in exactly one of `self` or `other`.
+    /// When neither set has out-of-range overflow coordinates (100% of
+    /// standard maps), runs a single ~92-word XOR scan over the inline 2D
+    /// bitsets instead of walking a 1,500-node `BTreeSet::symmetric_difference`.
+    pub(crate) fn symmetric_difference_into(&self, other: &ExploredSet, out: &mut Vec<Pos>) {
+        if self.state_id != 0 && self.state_id == other.sets.state_id {
+            return;
+        }
+        let a_bits = &self.bits;
+        let b_bits = &other.sets.bits;
+        let n = a_bits.len().max(b_bits.len());
+        for w in 0..n {
+            let aw = a_bits.get(w).copied().unwrap_or(0);
+            let bw = b_bits.get(w).copied().unwrap_or(0);
+            let mut diff = aw ^ bw;
+            if diff != 0 {
+                let row = (w >> 1) as i32;
+                let col_hi = ((w & 1) << 6) as i32;
+                let row_half = row >> 1;
+                while diff != 0 {
+                    let bit = diff.trailing_zeros() as i32;
+                    diff &= diff - 1;
+                    let col = col_hi | bit;
+                    let q = col.wrapping_sub(row_half);
+                    out.push((q, row));
+                }
+            }
+        }
+        if !self.overflow.is_empty() || !other.sets.overflow.is_empty() {
+            for &pos in &self.overflow {
+                if !other.sets.overflow.contains(&pos) {
+                    out.push(pos);
+                }
+            }
+            for &pos in &other.sets.overflow {
+                if self.overflow.binary_search(&pos).is_err() {
+                    out.push(pos);
+                }
+            }
+        }
+    }
 }
 
 impl Sets {
@@ -595,5 +637,24 @@ mod tests {
         let mut diff = Vec::new();
         assert!(inline_set.diff_from_snapshot(&inline_snap, 4, &mut diff));
         assert_eq!(diff, vec![(4, 10)]);
+
+        // Symmetric difference matches BTreeSet::symmetric_difference for both
+        // inline and overflow coordinates (additions and removals).
+        let mut a = ExploredSet::new();
+        for pos in [(0, 0), (-1, 2), (51, 45), (-200, 300)] {
+            a.insert(pos);
+        }
+        let snap_a = a.snapshot();
+        let mut b = a.clone();
+        b.remove(&(-1, 2));
+        b.remove(&(-200, 300));
+        b.insert((10, 12));
+        b.insert((500, 600));
+        let mut sym = Vec::new();
+        snap_a.symmetric_difference_into(&b, &mut sym);
+        sym.sort();
+        let mut expected: Vec<crate::Pos> = a.symmetric_difference(&b).copied().collect();
+        expected.sort();
+        assert_eq!(sym, expected);
     }
 }
