@@ -2937,6 +2937,70 @@ impl AdvancedAi {
         }
         field
     }
+
+    /// Speculative-clone counterpart to [`Self::danger_field`]: reuses every
+    /// unaffected hostile's cached live attack reach and `KEPT_STRIKE_REACH`
+    /// entry read-only via [`BasicAi::peek_speculative_hostile_envelopes`]
+    /// without mutating `attack_envelope_cache`, `envelope_board`,
+    /// `enemy_envelope_cache`, or `KEPT_STRIKE_REACH`.
+    pub(super) fn danger_field_speculative(
+        &self,
+        g: &Game,
+        pid: usize,
+        strike_reach: bool,
+    ) -> DangerField {
+        if self.base.envelope_cache_across_own_moves {
+            return DangerField::with_reach(g, pid, strike_reach);
+        }
+        let hostile_ids = DangerField::collect_hostile_unit_ids(g, pid);
+        if hostile_ids.is_empty() {
+            return DangerField::from_shared_hostiles(g, pid, Vec::new());
+        }
+        let cached = self
+            .base
+            .peek_speculative_hostile_envelopes(g, pid, &hostile_ids);
+        let field = KEPT_STRIKE_REACH.with(|slot| {
+            let kept = slot.borrow();
+            let mut memo = None;
+            let hostiles = hostile_ids
+                .into_iter()
+                .zip(cached)
+                .map(|(id, env_opt)| match env_opt {
+                    Some(envelope) => {
+                        let strike = strike_reach.then(|| match kept.get(&(pid, id)) {
+                            Some((seen, strike)) if Arc::ptr_eq(seen, &envelope) => {
+                                Arc::clone(strike)
+                            }
+                            _ => {
+                                let _ = memo.get_or_insert_with(|| g.movement_query_memo());
+                                strike_reach_of_shared(g, pid, id)
+                            }
+                        });
+                        (id, envelope.shared(), strike)
+                    }
+                    None => {
+                        let _ = memo.get_or_insert_with(|| g.movement_query_memo());
+                        let flood: Arc<[Pos]> = Arc::from(g.attack_reach(id));
+                        let strike = strike_reach.then(|| strike_reach_of_shared(g, pid, id));
+                        (id, flood, strike)
+                    }
+                })
+                .collect();
+            DangerField::from_shared_hostiles(g, pid, hostiles)
+        });
+        if danger_field_audit_enabled() {
+            let fresh = DangerField::with_reach(g, pid, strike_reach);
+            assert!(
+                field.same_reaches_as(&fresh),
+                "danger-field-speculative: STALE field, seat {pid} turn {}: kept {} hostiles, fresh {}",
+                g.turn,
+                field.reaches.len(),
+                fresh.reaches.len()
+            );
+            return fresh;
+        }
+        field
+    }
 }
 
 impl AdvancedAi {
@@ -3061,7 +3125,7 @@ impl AdvancedAi {
                 strikers.insert(unit);
             }
         }
-        let mut field = DangerField::with_reach(&after, pid, self.strike_reach);
+        let mut field = self.danger_field_speculative(&after, pid, self.strike_reach);
         strikers.into_iter().all(|uid| {
             after.units.get(&uid).is_some_and(|unit| {
                 // Each source rounds independently; rounding only their sum
@@ -3950,7 +4014,7 @@ impl AdvancedAi {
                 rejected.insert(blow.unit);
             }
         }
-        let mut field = DangerField::with_reach(&after, pid, self.strike_reach);
+        let mut field = self.danger_field_speculative(&after, pid, self.strike_reach);
         for blow in blows {
             let survives = after.units.get(&blow.unit).is_some_and(|unit| {
                 let incoming =
