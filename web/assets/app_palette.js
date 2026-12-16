@@ -993,3 +993,53 @@ function drawFlatIceSheets(tiles) {
   }
   paintIceSheets(sheets);
 }
+
+// Frame-stamped shared corner projection cache for `planetCellGeometry`.
+// Every corner on the globe is shared by three cells; caching projected (x, y, z)
+// per corner ID in flat typed arrays cuts `planetProject` calls ~3x and avoids
+// per-corner 3-element temporary array allocations.
+const PLANET_CORNER_CACHE = {
+  planet:null, lat:NaN, lon:NaN, roll:NaN, rad:NaN, chart:false,
+  scale:NaN, cx:NaN, cy:NaN, stamp:0, x:null, y:null, z:null, s:null,
+};
+const PLANET_CORNER_PT = [0, 0, 0];
+function planetCellCornerPoints(cell, camera, scale, centerX, centerY, radius) {
+  "use strict";
+  const c = PLANET_CORNER_CACHE, corners = PLANET.corners, chart = !!camera.chart;
+  if (c.planet !== PLANET || c.lat !== camera.latitude || c.lon !== camera.longitude ||
+      c.roll !== camera.roll || c.rad !== camera.radius || c.chart !== chart ||
+      c.scale !== scale || c.cx !== centerX || c.cy !== centerY) {
+    c.planet = PLANET; c.lat = camera.latitude; c.lon = camera.longitude;
+    c.roll = camera.roll; c.rad = camera.radius; c.chart = chart;
+    c.scale = scale; c.cx = centerX; c.cy = centerY;
+    c.stamp = (c.stamp + 1) | 0;
+    const count = (corners.length / 3) | 0;
+    if (!c.s || c.s.length < count) {
+      c.x = new Float64Array(count); c.y = new Float64Array(count);
+      c.z = new Float64Array(count); c.s = new Uint32Array(count);
+      c.stamp = 1;
+    } else if (c.stamp <= 0) {
+      c.s.fill(0); c.stamp = 1;
+    }
+  }
+  const stamp = c.stamp, cxA = c.x, cyA = c.y, czA = c.z, csA = c.s;
+  const ids = cell.ids, n = ids.length, points = new Array(n), pt = PLANET_CORNER_PT;
+  for (let i = 0; i < n; i++) {
+    const id = ids[i];
+    if (csA[id] === stamp) {
+      points[i] = {x:cxA[id], y:cyA[id], z:czA[id]};
+      continue;
+    }
+    pt[0] = corners[3 * id]; pt[1] = corners[3 * id + 1]; pt[2] = corners[3 * id + 2];
+    const point = planetProject(pt, camera, scale, centerX, centerY);
+    if (!chart && point.z < 0) {
+      const dx = point.x - centerX, dy = point.y - centerY;
+      const length = Math.hypot(dx, dy) || 1;
+      point.x = centerX + dx * radius / length;
+      point.y = centerY + dy * radius / length;
+    }
+    cxA[id] = point.x; cyA[id] = point.y; czA[id] = point.z; csA[id] = stamp;
+    points[i] = point;
+  }
+  return points;
+}
