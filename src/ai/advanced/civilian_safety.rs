@@ -643,7 +643,13 @@ impl AdvancedAi {
             if pid < 64 {
                 mask &= !(1u64 << pid);
             }
-            if !current_frame_includes_all_hostiles {
+            if war_only {
+                for (owner, player) in g.players.iter().enumerate() {
+                    if player.is_barbarian {
+                        mask &= !(1u64 << owner);
+                    }
+                }
+            } else if !current_frame_includes_all_hostiles {
                 mask = match g.barb_pid {
                     Some(barb) if barb < 64 => mask & (1u64 << barb),
                     _ => 0,
