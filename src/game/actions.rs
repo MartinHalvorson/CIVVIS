@@ -3036,6 +3036,45 @@ impl Game {
         Ok(())
     }
 
+    #[inline]
+    fn band_already_played_at(&self, pid: usize, uid: u32, position: Pos) -> bool {
+        use std::fmt::Write as _;
+        struct StackBuf {
+            buf: [u8; 64],
+            len: usize,
+        }
+        impl std::fmt::Write for StackBuf {
+            #[inline]
+            fn write_str(&mut self, s: &str) -> std::fmt::Result {
+                let bytes = s.as_bytes();
+                if self.len + bytes.len() > self.buf.len() {
+                    return Err(std::fmt::Error);
+                }
+                self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+                self.len += bytes.len();
+                Ok(())
+            }
+        }
+        let counters = &self.players[pid].counters;
+        if counters.is_empty() {
+            return false;
+        }
+        let mut key = StackBuf {
+            buf: [0u8; 64],
+            len: 0,
+        };
+        if write!(key, "rock_concert:{uid}:{},{}", position.0, position.1).is_ok() {
+            let s = std::str::from_utf8(&key.buf[..key.len]).unwrap();
+            counters.get(s).copied().unwrap_or(0) > 0
+        } else {
+            counters
+                .get(&format!("rock_concert:{uid}:{},{}", position.0, position.1))
+                .copied()
+                .unwrap_or(0)
+                > 0
+        }
+    }
+
     pub(super) fn rock_concert_venue_details(
         &self,
         pid: usize,
@@ -3062,114 +3101,107 @@ impl Game {
         {
             return None;
         }
-        // ★ A band plays a venue once. Asked after the tile tests above, not
-        // before them: every test here only reads, and each of them answers
-        // `None`, so their order cannot change the answer, while this one
-        // formats a key and searches the seat's counters by string. A venue
-        // sweep (`rock_concert_ai_value` over every explored tile, in
-        // `tourism_opportunity` and the band's own tour) paid it for every
-        // tile of the map, and nearly every tile is no foreign city's at all:
-        // 2% of a gene-screen game.
-        if let Some(unit) = band {
-            if self.players[pid]
-                .counters
-                .get(&format!(
-                    "rock_concert:{}:{},{}",
-                    unit.id, position.0, position.1
-                ))
-                .copied()
-                .unwrap_or(0)
-                > 0
+        let effect = |name| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
+        // ★ A band plays a venue once. Resolve whether the tile is even a valid
+        // venue before checking the seat's per-venue counter: most foreign city
+        // tiles hold no wonder, resort, park, or concert district at all, so
+        // deferring the counter probe (and formatting the key on the stack)
+        // skips both the heap allocation and the B-tree lookup on ~95% of
+        // scanned foreign tiles.
+        let venue = if tile.wonder.is_some() {
+            (1_000.0, effect("rock_wonder_levels") as i32, city.id)
+        } else {
+            let natural_wonder = tile.feature.as_ref().is_some_and(|feature| {
+                self.rules
+                    .features
+                    .get(feature)
+                    .is_some_and(|spec| spec.natural_wonder)
+            });
+            if (natural_wonder || tile.improvement.as_deref() == Some("national_park"))
+                && effect("rock_nature_venue") > 0.0
             {
+                (1_000.0, effect("rock_nature_levels") as i32, city.id)
+            } else if !tile.pillaged
+                && tile.improvement.as_deref() == Some("seaside_resort")
+                && effect("rock_surf_venue") > 0.0
+            {
+                (500.0, effect("rock_surf_levels") as i32, city.id)
+            } else {
+                let district = tile.district?;
+                if tile.pillaged {
+                    return None;
+                }
+                let family = self.district_family(district);
+                let building_tourism = city
+                    .buildings
+                    .iter()
+                    .filter(|building| !city.pillaged_buildings.contains(*building))
+                    .filter(|building| {
+                        self.rules.buildings[building]
+                            .district
+                            .is_some_and(|family| self.district_is_family(district, family))
+                    })
+                    .filter_map(|building| {
+                        self.rules.buildings[building]
+                            .effects
+                            .get("rock_concert_tourism")
+                            .copied()
+                    })
+                    .fold(0.0_f64, f64::max);
+                // SelectedUnit_Expansion2.lua:65-70 uses the RockBand component's
+                // activation highlights. An affirmative native venue remains usable
+                // when public foreign-city data omits its buildings. Estimate its
+                // unknown tier with the least valuable compatible modeled building;
+                // do not invent buildings or discard a known higher-tier value.
+                let building_tourism = if building_tourism <= 0.0 && native_plots.is_some() {
+                    self.rules
+                        .buildings
+                        .values()
+                        .filter(|spec| {
+                            spec.district
+                                .is_some_and(|required| self.district_is_family(district, required))
+                        })
+                        .filter_map(|spec| spec.effects.get("rock_concert_tourism").copied())
+                        .filter(|value| value.is_finite() && *value > 0.0)
+                        .min_by(f64::total_cmp)
+                        .unwrap_or(0.0)
+                } else {
+                    building_tourism
+                };
+                let (base, level_bonus) = match family.as_str() {
+                    "entertainment_complex" if building_tourism > 0.0 => {
+                        (building_tourism, effect("rock_entertainment_levels"))
+                    }
+                    "theater_square" if building_tourism > 0.0 => {
+                        (building_tourism, effect("rock_theater_levels"))
+                    }
+                    "water_park" if building_tourism > 0.0 => {
+                        (building_tourism, effect("rock_water_park_levels"))
+                    }
+                    "campus" if effect("rock_space_venue") > 0.0 => {
+                        (500.0 + building_tourism, effect("rock_space_levels"))
+                    }
+                    "spaceport" if effect("rock_space_venue") > 0.0 => {
+                        (500.0, effect("rock_space_levels"))
+                    }
+                    "harbor" if effect("rock_surf_venue") > 0.0 => {
+                        (500.0 + building_tourism, effect("rock_surf_levels"))
+                    }
+                    // Building_TourismBombs_XP2 gives Universities (and replacements)
+                    // and Shipyards a concert of their own. Only the district bonus
+                    // and extra performance level above require Space or Surf Rock.
+                    "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
+                    _ => return None,
+                };
+                (base, level_bonus as i32, city.id)
+            }
+        };
+        if let Some(unit) = band {
+            if self.band_already_played_at(pid, unit.id, position) {
                 return None;
             }
         }
-        let effect = |name| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
-        if tile.wonder.is_some() {
-            return Some((1_000.0, effect("rock_wonder_levels") as i32, city.id));
-        }
-        let natural_wonder = tile.feature.as_ref().is_some_and(|feature| {
-            self.rules
-                .features
-                .get(feature)
-                .is_some_and(|spec| spec.natural_wonder)
-        });
-        if (natural_wonder || tile.improvement.as_deref() == Some("national_park"))
-            && effect("rock_nature_venue") > 0.0
-        {
-            return Some((1_000.0, effect("rock_nature_levels") as i32, city.id));
-        }
-        if !tile.pillaged
-            && tile.improvement.as_deref() == Some("seaside_resort")
-            && effect("rock_surf_venue") > 0.0
-        {
-            return Some((500.0, effect("rock_surf_levels") as i32, city.id));
-        }
-        let district = tile.district?;
-        if tile.pillaged {
-            return None;
-        }
-        let family = self.district_family(district);
-        let building_tourism = city
-            .buildings
-            .iter()
-            .filter(|building| !city.pillaged_buildings.contains(*building))
-            .filter(|building| {
-                self.rules.buildings[building]
-                    .district
-                    .is_some_and(|family| self.district_is_family(district, family))
-            })
-            .filter_map(|building| {
-                self.rules.buildings[building]
-                    .effects
-                    .get("rock_concert_tourism")
-                    .copied()
-            })
-            .fold(0.0_f64, f64::max);
-        // SelectedUnit_Expansion2.lua:65-70 uses the RockBand component's
-        // activation highlights. An affirmative native venue remains usable
-        // when public foreign-city data omits its buildings. Estimate its
-        // unknown tier with the least valuable compatible modeled building;
-        // do not invent buildings or discard a known higher-tier value.
-        let building_tourism = if building_tourism <= 0.0 && native_plots.is_some() {
-            self.rules
-                .buildings
-                .values()
-                .filter(|spec| {
-                    spec.district
-                        .is_some_and(|required| self.district_is_family(district, required))
-                })
-                .filter_map(|spec| spec.effects.get("rock_concert_tourism").copied())
-                .filter(|value| value.is_finite() && *value > 0.0)
-                .min_by(f64::total_cmp)
-                .unwrap_or(0.0)
-        } else {
-            building_tourism
-        };
-        let (base, level_bonus) = match family.as_str() {
-            "entertainment_complex" if building_tourism > 0.0 => {
-                (building_tourism, effect("rock_entertainment_levels"))
-            }
-            "theater_square" if building_tourism > 0.0 => {
-                (building_tourism, effect("rock_theater_levels"))
-            }
-            "water_park" if building_tourism > 0.0 => {
-                (building_tourism, effect("rock_water_park_levels"))
-            }
-            "campus" if effect("rock_space_venue") > 0.0 => {
-                (500.0 + building_tourism, effect("rock_space_levels"))
-            }
-            "spaceport" if effect("rock_space_venue") > 0.0 => (500.0, effect("rock_space_levels")),
-            "harbor" if effect("rock_surf_venue") > 0.0 => {
-                (500.0 + building_tourism, effect("rock_surf_levels"))
-            }
-            // Building_TourismBombs_XP2 gives Universities (and replacements)
-            // and Shipyards a concert of their own. Only the district bonus
-            // and extra performance level above require Space or Surf Rock.
-            "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
-            _ => return None,
-        };
-        Some((base, level_bonus as i32, city.id))
+        Some(venue)
     }
 
     pub(super) fn rock_performance_weights(effective_level: i32) -> [f64; 6] {
@@ -3246,21 +3278,42 @@ impl Game {
             self.promotion_effect(unit, crate::name!("rock_nearby_tourism_pct")) / 100.0;
         let host = self.cities[&host_city].owner;
         let nearby = if nearby_pct > 0.0 {
-            self.cities
-                .values()
-                .filter(|city| {
-                    city.owner != pid
-                        && city.owner != host
-                        && self.players[city.owner].alive
-                        && !self.players[city.owner].is_minor
-                        && !self.players[city.owner].is_barbarian
-                        && self.has_met(pid, city.owner)
+            if self.players.len() <= 64 {
+                let mut mask = 0u64;
+                for city in self.cities.values() {
+                    let owner = city.owner;
+                    if owner == pid || owner == host || (mask & (1u64 << owner)) != 0 {
+                        continue;
+                    }
+                    let p = &self.players[owner];
+                    if p.alive
+                        && !p.is_minor
+                        && !p.is_barbarian
+                        && self.has_met(pid, owner)
                         && self.players[pid].explored.contains(&city.pos)
                         && self.wdist(position, city.pos) <= 10
-                })
-                .map(|city| city.owner)
-                .collect::<BTreeSet<_>>()
-                .len()
+                    {
+                        mask |= 1u64 << owner;
+                    }
+                }
+                mask.count_ones() as usize
+            } else {
+                self.cities
+                    .values()
+                    .filter(|city| {
+                        city.owner != pid
+                            && city.owner != host
+                            && self.players[city.owner].alive
+                            && !self.players[city.owner].is_minor
+                            && !self.players[city.owner].is_barbarian
+                            && self.has_met(pid, city.owner)
+                            && self.players[pid].explored.contains(&city.pos)
+                            && self.wdist(position, city.pos) <= 10
+                    })
+                    .map(|city| city.owner)
+                    .collect::<BTreeSet<_>>()
+                    .len()
+            }
         } else {
             0
         };
