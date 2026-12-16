@@ -8,6 +8,8 @@ use crate::name::Name;
 use crate::sphere::trig;
 use crate::{hex, Pos};
 
+type WriteLogSlice<'a> = &'a [(u64, u64, Option<Pos>)];
+
 /// A district site that has been placed but has not finished construction.
 /// Placement locks both the chosen district and its production cost.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -1028,8 +1030,12 @@ pub struct TileGrid {
     /// whenever a shared `TileGrid` forks on write. Unlike `write_chain`, two
     /// clones that write the same tiles with different values never share a
     /// `state_id`, so `differing_positions` can safely use the write log only
-    /// along a single unbranched lineage.
+    /// along a single unbranched lineage or from a shared common ancestor.
     state_id: u64,
+    /// `state_id` immediately before `writes[0]` (or equal to `state_id` when
+    /// `writes` is empty), updated whenever `writes` drains old entries so
+    /// ancestry checks and common-ancestor diffs remain exact at the log head.
+    base_state_id: u64,
     /// Pending fork nonce saved when `indexed_edits` unshares `writes` before
     /// any tile is opened, consumed on the next actual write.
     pending_fork: u64,
@@ -1080,7 +1086,7 @@ const EMPTY_SLOT: u32 = u32::MAX;
 /// How many writes [`TileGrid::writes_since`] can look back over. A reader
 /// that has fallen further behind is told nothing is known, which is what
 /// every reader of the bare epoch is told about any write at all.
-const WRITE_LOG: usize = 256;
+const WRITE_LOG: usize = 1024;
 
 /// Tile-vector indices for one tile's in-map neighbors. The position form is
 /// retained separately for public callers; movement floods already need these
@@ -1111,6 +1117,7 @@ pub(crate) struct IndexedTileEdits<'a> {
     epoch: &'a mut u64,
     chain: &'a mut u64,
     state_id: &'a mut u64,
+    base_state_id: &'a mut u64,
     pending_fork: &'a mut u64,
     log: &'a mut Vec<(u64, u64, Option<Pos>)>,
 }
@@ -1128,6 +1135,7 @@ impl IndexedTileEdits<'_> {
             self.epoch,
             self.chain,
             self.state_id,
+            self.base_state_id,
             self.log,
             fork,
             Some(tile.pos),
@@ -1148,6 +1156,7 @@ impl TileGrid {
     }
 
     fn from_tiles(width: i32, height: i32, tiles: Vec<Tile>) -> TileGrid {
+        let init_state = next_tile_state_nonce();
         let mut grid = TileGrid {
             width,
             height,
@@ -1156,7 +1165,8 @@ impl TileGrid {
             slot: std::sync::Arc::new(Vec::new()),
             complete: false,
             write_chain: 0,
-            state_id: next_tile_state_nonce(),
+            state_id: init_state,
+            base_state_id: init_state,
             pending_fork: 0,
             writes: std::sync::Arc::new(Vec::new()),
         };
@@ -1248,6 +1258,7 @@ impl TileGrid {
             &mut self.epoch,
             &mut self.write_chain,
             &mut self.state_id,
+            &mut self.base_state_id,
             std::sync::Arc::make_mut(&mut self.writes),
             fork,
             at,
@@ -1261,6 +1272,7 @@ impl TileGrid {
         epoch: &mut u64,
         write_chain: &mut u64,
         state_id: &mut u64,
+        base_state_id: &mut u64,
         log: &mut Vec<(u64, u64, Option<Pos>)>,
         fork: u64,
         at: Option<Pos>,
@@ -1277,7 +1289,9 @@ impl TileGrid {
         sid = (sid ^ tile).wrapping_mul(SEED);
         *state_id = (sid ^ (sid >> 29)).max(1);
         if log.len() >= WRITE_LOG {
-            log.drain(..WRITE_LOG / 2);
+            let drain = WRITE_LOG / 2;
+            *base_state_id = log[drain - 1].1;
+            log.drain(..drain);
         }
         log.push((*write_chain, *state_id, at));
     }
@@ -1327,14 +1341,85 @@ impl TileGrid {
         if state_id == self.state_id {
             return Some(Vec::new());
         }
-        let at = self
+        if let Some(at) = self
             .writes
             .iter()
-            .rposition(|&(_, seen, _)| seen == state_id)?;
-        self.writes[at + 1..]
-            .iter()
-            .map(|&(_, _, tile)| tile)
-            .collect()
+            .rposition(|&(_, seen, _)| seen == state_id)
+        {
+            return self.writes[at + 1..]
+                .iter()
+                .map(|&(_, _, tile)| tile)
+                .collect();
+        }
+        if self.base_state_id == state_id {
+            return self.writes.iter().map(|&(_, _, tile)| tile).collect();
+        }
+        None
+    }
+
+    /// Epoch of the earliest state in `self`'s write log from which every
+    /// subsequent entry is a single-tile write (`Some(pos)`), so the suffix
+    /// after any state at or above this epoch names every possibly-mutated tile.
+    #[inline]
+    fn min_single_tile_ancestor_epoch(&self) -> Option<u64> {
+        if self.state_id == 0 {
+            return None;
+        }
+        let len = self.writes.len();
+        if len as u64 > self.epoch {
+            return None;
+        }
+        let base_epoch = self.epoch - len as u64;
+        if let Some(last_whole) = self.writes.iter().rposition(|&(_, _, pos)| pos.is_none()) {
+            Some(base_epoch + (last_whole + 1) as u64)
+        } else {
+            Some(base_epoch)
+        }
+    }
+
+    /// The `state_id` at `target_epoch` within `[epoch - writes.len(), epoch]`.
+    #[inline]
+    fn state_id_at_epoch(&self, target_epoch: u64) -> u64 {
+        let len = self.writes.len();
+        let base_epoch = self.epoch - len as u64;
+        if target_epoch == base_epoch {
+            self.base_state_id
+        } else {
+            self.writes[(target_epoch - base_epoch - 1) as usize].1
+        }
+    }
+
+    /// Find the latest common ancestor in `self` and `other`'s write logs where
+    /// all subsequent writes on both branches are single-tile writes, returning
+    /// the write slices `(self_after, other_after)` in `O(delta)` time via
+    /// epoch alignment.
+    fn common_ancestor_write_slices<'a>(
+        &'a self,
+        other: &'a TileGrid,
+    ) -> Option<(WriteLogSlice<'a>, WriteLogSlice<'a>)> {
+        let min_self = self.min_single_tile_ancestor_epoch()?;
+        let min_other = other.min_single_tile_ancestor_epoch()?;
+        let lo = min_self.max(min_other);
+        let hi = self.epoch.min(other.epoch);
+        if lo > hi {
+            return None;
+        }
+        let self_base = self.epoch - self.writes.len() as u64;
+        let other_base = other.epoch - other.writes.len() as u64;
+        let mut e = hi;
+        loop {
+            let sid_self = self.state_id_at_epoch(e);
+            if sid_self != 0 && sid_self == other.state_id_at_epoch(e) {
+                let self_after = (e - self_base) as usize;
+                let other_after = (e - other_base) as usize;
+                return Some((&self.writes[self_after..], &other.writes[other_after..]));
+            }
+            if e == lo {
+                break;
+            }
+            e -= 1;
+        }
+        None
     }
 
     #[inline]
@@ -1429,19 +1514,23 @@ impl TileGrid {
             return None;
         }
         if std::sync::Arc::ptr_eq(&self.slot, &other.slot) {
-            if let Some(written) = self
-                .writes_since_state(other.state_id)
-                .or_else(|| other.writes_since_state(self.state_id))
-            {
-                if written.is_empty() {
+            if let Some((self_after, other_after)) = self.common_ancestor_write_slices(other) {
+                let total = self_after.len() + other_after.len();
+                if total == 0 {
                     return Some(Vec::new());
                 }
-                let mut indices: Vec<usize> = written
-                    .into_iter()
-                    .filter_map(|pos| self.index_of(pos))
-                    .collect();
-                indices.sort_unstable();
-                indices.dedup();
+                let mut indices = Vec::with_capacity(total);
+                for &(_, _, pos) in self_after.iter().chain(other_after.iter()) {
+                    if let Some(pos) = pos {
+                        if let Some(idx) = self.index_of(pos) {
+                            indices.push(idx);
+                        }
+                    }
+                }
+                if indices.len() > 1 {
+                    indices.sort_unstable();
+                    indices.dedup();
+                }
                 let mut changed = Vec::with_capacity(indices.len());
                 for idx in indices {
                     let tile = &self.tiles[idx];
@@ -1484,10 +1573,12 @@ impl TileGrid {
             std::mem::take(&mut self.pending_fork)
         };
         let mut log = Vec::with_capacity(1);
+        self.base_state_id = self.state_id;
         Self::record_write(
             &mut self.epoch,
             &mut self.write_chain,
             &mut self.state_id,
+            &mut self.base_state_id,
             &mut log,
             fork,
             None,
@@ -1926,6 +2017,7 @@ impl WorldMap {
                 epoch: &mut grid.epoch,
                 chain: &mut grid.write_chain,
                 state_id: &mut grid.state_id,
+                base_state_id: &mut grid.base_state_id,
                 pending_fork: &mut grid.pending_fork,
                 log: std::sync::Arc::make_mut(&mut grid.writes),
             },
@@ -3074,5 +3166,57 @@ mod cow_overlay_tests {
                 assert!(dst.contains(w * 64 + (w % 64)));
             }
         }
+    }
+
+    #[test]
+    fn differing_positions_uses_common_ancestor_across_diverged_branches() {
+        let mut base = TileGrid::new(10, 8);
+        base.get_mut(&(0, 0)).unwrap().road = 1;
+        base.get_mut(&(1, 0)).unwrap().hills = true;
+
+        // Fork two branches from `base` and mutate distinct, overlapping, and
+        // reverted tiles on both sides so neither is a linear ancestor of the other.
+        let mut left = base.clone();
+        let mut right = base.clone();
+
+        left.get_mut(&(2, 0)).unwrap().road = 2;
+        left.get_mut(&(3, 0)).unwrap().hills = true;
+        left.get_mut(&(4, 0)).unwrap().road = 3;
+        left.get_mut(&(4, 0)).unwrap().road = 0; // reverted back to base
+
+        right.get_mut(&(3, 0)).unwrap().hills = true; // identical mutation on both
+        right.get_mut(&(5, 0)).unwrap().road = 1;
+        right.get_mut(&(0, 0)).unwrap().road = 2;
+
+        // Verify common-ancestor fast path actually engages.
+        assert!(left.common_ancestor_write_slices(&right).is_some());
+        let expected: Vec<Pos> = left
+            .values()
+            .zip(right.values())
+            .filter(|(a, b)| !a.same_contents(b))
+            .map(|(a, _)| a.pos)
+            .collect();
+        assert_eq!(left.differing_positions(&right), Some(expected.clone()));
+        assert_eq!(right.differing_positions(&left), Some(expected));
+
+        // Verify `base_state_id` remains exact even after a branch drains WRITE_LOG.
+        let mut drained = base.clone();
+        let mut sibling = base.clone();
+        sibling.get_mut(&(1, 1)).unwrap().road = 2;
+        for step in 0..(WRITE_LOG + 16) {
+            drained.get_mut(&(2, 2)).unwrap().road = (step % 3) as u8;
+        }
+        // `base` is older than `drained`'s drained log window, so common-ancestor
+        // safely falls back to the full comparison and still returns exact diffs.
+        let expected_drained: Vec<Pos> = drained
+            .values()
+            .zip(sibling.values())
+            .filter(|(a, b)| !a.same_contents(b))
+            .map(|(a, _)| a.pos)
+            .collect();
+        assert_eq!(
+            drained.differing_positions(&sibling),
+            Some(expected_drained)
+        );
     }
 }
