@@ -2151,7 +2151,7 @@ impl Game {
         if u.linked_to.is_some() && !self.is_linked_leader(uid) {
             return None;
         }
-        if self.wdist(u.pos, pos) != 1 {
+        if self.wdist_capped(u.pos, pos, 1) != 1 {
             return None;
         }
         if !zoc_checked && self.formation_movement_locked_by_zoc_for(u) {
@@ -2195,7 +2195,7 @@ impl Game {
         if let Some(peer) = u.linked_to {
             let peer_unit = &self.units[&peer];
             let peer_pos = peer_unit.pos;
-            if self.wdist(peer_pos, pos) != 1 {
+            if self.wdist_capped(peer_pos, pos, 1) != 1 {
                 return None;
             }
             let peer_entry = self.entry_at_neighbor_resolved(
