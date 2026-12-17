@@ -198,19 +198,6 @@ impl BasicAi {
         g.unit_era(unit) + OBSOLETE_BUY_ERAS_BEHIND <= g.world_era
     }
 
-    /// `parity-upgrades-before-it-buys-3`: whether `unit` is
-    /// [`OBSOLETE_BUY_TECH_ERAS_BEHIND`] or more eras behind the newest
-    /// technology `pid` knows. The world era is no measure of the army's age:
-    /// at Online speed it runs on a clock (live 2026-11-05: era 2 at turn 51,
-    /// 3 at 71, 4 at 91, 5 at 111, 6 at 131, whatever anyone had researched),
-    /// so [`Self::obsolete_buy`] refuses Ancient defenders from turn 51 and
-    /// Renaissance ones from 111. Measured against our own technology, the
-    /// Spearman of a turn-60 war is bought and the Heavy Chariot of turn 142
-    /// is not.
-    pub(crate) fn obsolete_by_our_techs(g: &Game, pid: usize, unit: &str) -> bool {
-        Self::obsolete_by_tech_era(g, unit, Self::newest_owned_tech_era(g, pid))
-    }
-
     fn newest_owned_tech_era(g: &Game, pid: usize) -> usize {
         g.players[pid]
             .techs

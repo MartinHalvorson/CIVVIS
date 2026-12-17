@@ -60,7 +60,7 @@ impl AdvancedAi {
     pub(super) fn faith_war_lane(&self, g: &Game) -> bool {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
-            Some(VictoryTarget::Diplomacy) => self.faith_war_defends_the_diplomat,
+            Some(VictoryTarget::Diplomacy) => false,
             _ => false,
         }
     }

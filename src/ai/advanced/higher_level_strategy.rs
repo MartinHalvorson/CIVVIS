@@ -131,7 +131,7 @@ impl AdvancedAi {
             .min_by(|a, b| {
                 let cost = |node: crate::name::Name| {
                     g.host_remaining_research_cost(pid, node)
-                        .unwrap_or_else(|| self.beeline_step_cost(g, pid, node.as_str(), true))
+                        .unwrap_or_else(|| self.beeline_step_cost(g, node.as_str(), true))
                 };
                 cost(*a).total_cmp(&cost(*b)).then(a.cmp(b))
             })

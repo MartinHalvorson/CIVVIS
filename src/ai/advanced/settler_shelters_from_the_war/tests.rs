@@ -72,15 +72,8 @@ fn tile_at(game: &Game, at: Pos, distance: i32, avoid: Pos) -> Pos {
 
 fn sheltering() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_settler_shelters_from_the_war();
+    ai.enable_settler_shelters_from_the_war_2();
     ai
-}
-
-#[test]
-fn settler_shelters_from_the_war_is_opt_in() {
-    opt_in_off_in_both_controllers("settler-shelters-from-the-war", |ai| {
-        ai.settler_shelters_from_the_war
-    });
 }
 
 /// civvis-20261105T044106Z t98-t100: at war, an enemy soldier three tiles
@@ -190,56 +183,6 @@ fn a_settler_on_its_foundable_site_is_left_to_found() {
     );
 }
 
-/// civvis-20261105T074444Z t31: at peace, a rival soldier stood beside the
-/// Settler and took it on the turn its empire declared. A non-friend's
-/// soldier within two tiles sends the Settler home; a declared friend's
-/// does not.
-#[test]
-fn a_non_friends_soldier_beside_the_settler_at_peace_sends_it_home() {
-    let (base, home, rival) = board();
-    let here = open_tile(&base, home, rival, 3);
-
-    let mut stranger = base.clone();
-    let settler = stranger.spawn_test_unit("settler", 0, here);
-    stranger.spawn_test_unit(
-        "warrior",
-        1,
-        tile_at(&stranger, here, SURPRISE_SHELTER_RADIUS, home),
-    );
-    assert_eq!(
-        sheltering().settler_shelters_from_the_war_step(&mut stranger, 0, settler),
-        Some(true)
-    );
-
-    let mut friend = base.clone();
-    let settler = friend.spawn_test_unit("settler", 0, here);
-    friend.spawn_test_unit(
-        "warrior",
-        1,
-        tile_at(&friend, here, SURPRISE_SHELTER_RADIUS, home),
-    );
-    let until = friend.turn + 30;
-    friend.players[0].friends_until.insert(1, until);
-    friend.players[1].friends_until.insert(0, until);
-    assert_eq!(
-        sheltering().settler_shelters_from_the_war_step(&mut friend, 0, settler),
-        None
-    );
-}
-
-/// Version two is a family version: opt-in, and enabling it turns version
-/// one off.
-#[test]
-fn version_two_is_opt_in_and_replaces_version_one() {
-    opt_in_off_in_both_controllers("settler-shelters-from-the-war-2", |ai| {
-        ai.settler_shelters_from_the_war_2
-    });
-    let mut ai = AdvancedAi::new();
-    ai.enable_settler_shelters_from_the_war();
-    ai.enable_settler_shelters_from_the_war_2();
-    assert!(ai.settler_shelters_from_the_war_2 && !ai.settler_shelters_from_the_war);
-}
-
 /// civvis-20261105T132817Z t16-23: a neighbour's Warrior beside the Settler
 /// at peace. Version one shelters; version two leaves the walk alone. At war,
 /// version two still shelters.
@@ -252,15 +195,7 @@ fn version_two_shelters_only_from_a_war() {
 
     let mut peace = base.clone();
     let settler = peace.spawn_test_unit("settler", 0, here);
-    peace.spawn_test_unit(
-        "warrior",
-        1,
-        tile_at(&peace, here, SURPRISE_SHELTER_RADIUS, home),
-    );
-    assert_eq!(
-        sheltering().settler_shelters_from_the_war_step(&mut peace.clone(), 0, settler),
-        Some(true)
-    );
+    peace.spawn_test_unit("warrior", 1, tile_at(&peace, here, 2, home));
     assert_eq!(
         two.settler_shelters_from_the_war_step(&mut peace, 0, settler),
         None
@@ -298,22 +233,17 @@ fn toward_rival(game: &Game, home: Pos, rival: Pos, from_home: i32) -> Pos {
     tiles[0]
 }
 
-/// Version three is a family version: opt-in, and enabling it turns versions
-/// one and two off.
+/// Version three is a family version: opt-in, and enabling it turns version
+/// two off.
 #[test]
-fn version_three_is_opt_in_and_replaces_versions_one_and_two() {
+fn version_three_is_opt_in_and_replaces_version_two() {
     opt_in_off_in_both_controllers("settler-shelters-from-the-war-3", |ai| {
         ai.settler_shelters_from_the_war_3
     });
     let mut ai = AdvancedAi::new();
-    ai.enable_settler_shelters_from_the_war();
     ai.enable_settler_shelters_from_the_war_2();
     ai.enable_settler_shelters_from_the_war_3();
-    assert!(
-        ai.settler_shelters_from_the_war_3
-            && !ai.settler_shelters_from_the_war_2
-            && !ai.settler_shelters_from_the_war
-    );
+    assert!(ai.settler_shelters_from_the_war_3 && !ai.settler_shelters_from_the_war_2);
 }
 
 /// Hotseat rhai5-match-20261217T100113Z, TouristTrap t149-t170: the Settler
@@ -521,11 +451,7 @@ fn version_three_without_a_site_tests_the_pickers_site_and_stands_aside_at_peace
     let here = open_tile(&base, home, rival, 3);
     let mut peace = base.clone();
     let settler = peace.spawn_test_unit("settler", 0, here);
-    peace.spawn_test_unit(
-        "warrior",
-        1,
-        tile_at(&peace, here, SURPRISE_SHELTER_RADIUS, home),
-    );
+    peace.spawn_test_unit("warrior", 1, tile_at(&peace, here, 2, home));
     assert_eq!(
         version(3).settler_shelters_from_the_war_step(&mut peace, 0, settler),
         None

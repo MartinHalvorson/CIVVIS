@@ -4,7 +4,7 @@
 //! remain authoritative. No win-rate uplift is assumed by these constants.
 
 use super::*;
-use crate::game::{expected_damage, QuickDeal};
+use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
 use std::collections::VecDeque;
 
@@ -22,10 +22,6 @@ pub(super) struct ConversionState {
     pub(super) parks: BTreeSet<Pos>,
     pub(super) resorts: BTreeSet<Pos>,
     woods: BTreeSet<Pos>,
-    pub(super) upgrade_goal: Option<Name>,
-    pub(super) upgrade_units: Vec<u32>,
-    pub(super) upgrade_reserve: f64,
-    upgrade_started: Option<u32>,
 }
 
 /// At least five turns of movement in the *same* victory counter are needed.
@@ -141,7 +137,6 @@ impl AdvancedAi {
             self.conversion.horizon = rival.filter(|eta| *eta < ours);
         }
         self.plan_tourism_land(g, pid);
-        self.plan_upgrade_window(g, pid);
     }
 
     pub(super) fn conversion_horizon(&self, g: &Game) -> f64 {
@@ -158,52 +153,6 @@ impl AdvancedAi {
         } else {
             remaining.max(1.0)
         }
-    }
-
-    /// A legal building preview uses the engine's real housing, theming,
-    /// power and tourism modifiers. The delta is native-model minus native-
-    /// model, so live yield corrections cannot masquerade as an improvement.
-    fn building_tourism_gain(g: &Game, pid: usize, cid: u32, building: Name) -> (f64, bool) {
-        if g.cities[&cid].buildings.contains(&building) {
-            return (0.0, false);
-        }
-        let mut after = g.speculative_clone();
-        // A live housing snapshot pins existing placements. Compare both
-        // counterfactuals using automatic housing, so adding a legal slot can
-        // activate a work without claiming credit for unrelated rearranging.
-        let (before, housing) = if g.observed_great_work_housing.is_none() {
-            let _memo = g.query_memo();
-            (g.tourism_per_turn_model(pid), g.housed_great_works(pid))
-        } else {
-            after.observed_great_work_housing = None;
-            let _memo = after.query_memo();
-            (
-                after.tourism_per_turn_model(pid),
-                after.housed_great_works(pid),
-            )
-        };
-        after.cities.get_mut(&cid).unwrap().buildings.push(building);
-        // A host-reported blocked creator is concrete supply. Count one
-        // usable work conservatively; do not fabricate creator/era metadata
-        // and thus do not invent a theme from an unidentified work.
-        for need in &g.players[pid].live_great_person_activation_needs {
-            if let Some(kind) = &need.required_great_work {
-                let slots = &g.rules.buildings[building].great_work_slots;
-                if (slots.contains_key(kind) || slots.contains_key("any"))
-                    && after.can_house_additional_great_work(pid, kind)
-                {
-                    *after.players[pid]
-                        .counters
-                        .entry(format!("great_work:{kind}"))
-                        .or_default() += 1;
-                }
-            }
-        }
-        let _memo = after.query_memo();
-        (
-            (after.tourism_per_turn_model(pid) - before).max(0.0),
-            after.housed_great_works(pid) != housing,
-        )
     }
 
     pub(super) fn conversion_production_adjustment(
@@ -245,43 +194,6 @@ impl AdvancedAi {
                 }
             }
         }
-        if culture && (self.culture_tourism_payback || self.great_work_completion_value) {
-            if let Item::Building { building } = item {
-                let spec = &g.rules.buildings[*building];
-                if !spec.great_work_slots.is_empty()
-                    || spec.effects.keys().any(|k| k.contains("tourism"))
-                {
-                    let (gain, completes_housing) =
-                        Self::building_tourism_gain(g, pid, cid, *building);
-                    if self.culture_tourism_payback {
-                        let markets: f64 = g
-                            .players
-                            .iter()
-                            .filter(|p| {
-                                p.id != pid
-                                    && p.alive
-                                    && !p.is_minor
-                                    && !p.is_barbarian
-                                    && !g.same_team(pid, p.id)
-                                    && g.has_met(pid, p.id)
-                            })
-                            .map(|p| g.international_tourism_multiplier(pid, p.id, false))
-                            .sum();
-                        bonus += (gain * (horizon - turns).max(0.0) * markets * 2.0).min(raw * 1.5);
-                        if gain == 0.0 && spec.great_person_points.is_empty() {
-                            bonus -= raw * 0.25;
-                        }
-                    }
-                    if self.great_work_completion_value
-                        && gain > 0.0
-                        && !spec.great_work_slots.is_empty()
-                        && completes_housing
-                    {
-                        bonus += (gain * 100.0).min(raw * 0.75);
-                    }
-                }
-            }
-        }
         if domination && (self.reinforce_before_stall || self.siege_positive_damage_budget) {
             bonus += self.conversion_reinforcement_bonus(g, pid, cid, item, plan, quote);
         }
@@ -309,40 +221,6 @@ impl AdvancedAi {
             }
         }
         bonus.clamp(-raw * 0.9, raw * 2.5)
-    }
-
-    /// Price the exact offered work transfer, including identity-based themes.
-    /// The hypothetical trade never executes on the real game.
-    pub(super) fn completion_deal_bonus(&self, g: &Game, pid: usize, deal: &QuickDeal) -> f64 {
-        if !self.great_work_completion_value
-            || !self.conversion_culture(g)
-            || deal.category != "great_work"
-            || deal.direction != "buy"
-        {
-            return 0.0;
-        }
-        let mut after = g.speculative_clone();
-        if after
-            .apply(
-                pid,
-                &Action::Trade {
-                    player: deal.partner,
-                    offer: Box::new(deal.offer.clone()),
-                    request: Box::new(deal.request.clone()),
-                },
-            )
-            .is_err()
-        {
-            return 0.0;
-        }
-        let after_tourism = {
-            let _memo = after.query_memo();
-            after.tourism_per_turn_model(pid)
-        };
-        let delta = (after_tourism - g.tourism_per_turn_model(pid)).max(0.0);
-        let cost = deal.offer.gold.max(0.0)
-            + deal.offer.gold_per_turn.max(0.0) * g.standard_duration(30) as f64;
-        delta * self.conversion_horizon(g) / (1.0 + cost)
     }
 
     /// Reserve only for usable sites, shortly before their unlock. The clone
@@ -872,130 +750,6 @@ impl AdvancedAi {
             .map(|(_, cid)| cid)
     }
 
-    fn plan_upgrade_window(&mut self, g: &Game, pid: usize) {
-        let old_goal = self.conversion.upgrade_goal;
-        self.conversion.upgrade_goal = None;
-        self.conversion.upgrade_units.clear();
-        self.conversion.upgrade_reserve = 0.0;
-        if !self.upgrade_window_campaign || !self.conversion_domination(g) {
-            return;
-        }
-        let mut packages: BTreeMap<Name, Vec<(u32, f64)>> = BTreeMap::new();
-        for uid in g.player_unit_ids(pid) {
-            let unit = &g.units[&uid];
-            let spec = &g.rules.units[unit.kind];
-            if spec.class != "military" || unit.hp < 60 {
-                continue;
-            }
-            let Some(next) = spec.upgrade_to.map(|n| g.player_unit_replacement(pid, n)) else {
-                continue;
-            };
-            let Some(tech) = g.rules.units[next].tech else {
-                continue;
-            };
-            if Self::war_remaining_research_cost(g, pid, tech) / Self::war_science_per_turn(g, pid)
-                > g.standard_duration(15).max(5) as f64
-            {
-                continue;
-            }
-            let Some((gold, _)) =
-                g.unit_upgrade_price_in_formation(pid, unit.kind, next, unit.formation)
-            else {
-                continue;
-            };
-            packages.entry(tech).or_default().push((uid, gold));
-        }
-        let best = packages
-            .into_iter()
-            .filter(|(_, units)| units.len() >= 2)
-            .min_by(|a, b| {
-                let value = |(tech, units): &(Name, Vec<(u32, f64)>)| {
-                    (Self::war_remaining_research_cost(g, pid, *tech)
-                        / Self::war_science_per_turn(g, pid)
-                        + units.iter().map(|(_, gold)| gold).sum::<f64>() / 100.0)
-                        / units.len() as f64
-                };
-                value(a).total_cmp(&value(b)).then(a.0.cmp(&b.0))
-            });
-        if let Some((tech, units)) = best {
-            if old_goal != Some(tech) {
-                self.conversion.upgrade_started = Some(g.turn);
-            }
-            self.conversion.upgrade_goal = Some(tech);
-            // An unaffordable or resource-starved upgrade cannot freeze war
-            // forever. A timed-out package relinquishes its spending reserve.
-            if self
-                .conversion
-                .upgrade_started
-                .is_some_and(|turn| g.turn.saturating_sub(turn) > g.standard_duration(20).max(5))
-            {
-                return;
-            }
-            self.conversion.upgrade_goal = Some(tech);
-            for (uid, gold) in units.into_iter().take(4) {
-                self.conversion.upgrade_units.push(uid);
-                self.conversion.upgrade_reserve += gold;
-            }
-        }
-    }
-
-    pub(super) fn conversion_upgrade_research(&self) -> Option<&str> {
-        (self.upgrade_window_campaign && !self.conversion.upgrade_units.is_empty())
-            .then_some(self.conversion.upgrade_goal)
-            .flatten()
-            .map(|n| n.as_str())
-    }
-
-    pub(super) fn conversion_upgrade_first(&self, g: &mut Game, pid: usize) {
-        if !self.upgrade_window_campaign {
-            return;
-        }
-        let Some(goal) = self.conversion.upgrade_goal else {
-            return;
-        };
-        if !g.players[pid].techs.contains(&goal) {
-            return;
-        }
-        for uid in &self.conversion.upgrade_units {
-            let Some((target, _, resources)) = g.unit_gold_upgrade_offer(pid, *uid) else {
-                continue;
-            };
-            if !self.air_resource_upgrade_preserves_wing(g, pid, *uid, target, resources) {
-                continue;
-            }
-            let _ = g.apply(pid, &Action::UpgradeUnit { unit: *uid });
-        }
-    }
-
-    pub(super) fn conversion_upgrade_launch_ready(&self, g: &Game, pid: usize) -> bool {
-        if !self.upgrade_window_campaign || self.threatened_city(g, pid).is_some() {
-            return true;
-        }
-        let Some(goal) = self.conversion.upgrade_goal else {
-            return true;
-        };
-        if self.conversion.upgrade_units.is_empty() {
-            return true;
-        }
-        if !g.players[pid].techs.contains(&goal) {
-            return false;
-        }
-        let waiting = self
-            .conversion
-            .upgrade_units
-            .iter()
-            .filter(|id| {
-                g.units.get(id).is_some_and(|u| {
-                    g.rules.units[u.kind]
-                        .upgrade_to
-                        .map(|n| g.player_unit_replacement(pid, n))
-                        .is_some_and(|n| g.rules.units[n].tech == Some(goal))
-                })
-            })
-            .count();
-        waiting <= self.conversion.upgrade_units.len() / 3
-    }
-
     pub(super) fn conversion_hold_cost(&self, g: &Game, pid: usize, cid: u32) -> f64 {
         if !self.capture_hold_chain || !self.conversion_domination(g) {
             return 0.0;
@@ -1129,31 +883,6 @@ impl AdvancedAi {
         // once the city is low (see `finishing_blow` below).
         let mut finishing_blow = 0.0_f64;
         let counts_what_fires = self.siege_budget_counts_what_fires;
-        // `unwalled-city-takes-the-swarm`: a city with no standing wall,
-        // never built (`walls 0/0`) or breached to 0, has nothing to absorb a
-        // melee blow and cannot strike (`Game::city_can_strike`), so every fit
-        // melee member swings each turn (`siege_train::swarm_blow`) and its
-        // blow is per-turn fire, not only the last one. A breached wall is
-        // repaired only after three turns unattacked.
-        let swarm = self.unwalled_city_takes_the_swarm && wall_hp <= 0;
-        // `unwalled-city-spares-the-train`: the same city strikes nobody
-        // (`Game::city_can_strike`, `BasicAi::city_centre_strikes`), so on
-        // the entry reads its strike costs the train no endurance, unless a
-        // walled Encampment shoots in its place. Charged a strike at the
-        // owner's best ranged strength, a train read about three turns of
-        // endurance a member: over the 10-13 Immortal control runs 21
-        // objectives stood unwalled at full health, a shooter in range on 2,
-        // and 30 of the 70 muster holds read a finite budget short of its
-        // endurance — Jenne (civvis-20261013T184508Z) at turn 110 met its
-        // bill, 166 against 115, and held at 6.2 turns against 3.5.
-        let spared = entry
-            && self.unwalled_city_spares_the_train
-            && wall_hp <= 0
-            && !(city.encampment_hp > 0
-                && city.encampment_wall_hp > 0
-                && !city.encampment_pillaged
-                && g.city_district_family_position(city, crate::name!("encampment"))
-                    .is_some());
         // `siege-counts-posted-shooters`: a shooter with no firing post fires
         // nothing, and one with a hostile unit in reach shoots that first
         // while the walls stand. See `siege_train::posted_shooters`.
@@ -1175,9 +904,6 @@ impl AdvancedAi {
         };
         let mut tower_city_dps = 0.0;
         let mut tower_swingers = false;
-        // The fit melee that swarm the city once a Ram has opened its walls
-        // (`unwalled-city-takes-the-swarm`, `siege_train::swarm_blow`).
-        let mut ram_swarm_dps = 0.0;
         for uid in force {
             let Some(unit) = g
                 .units
@@ -1229,27 +955,13 @@ impl AdvancedAi {
             {
                 continue;
             }
-            // `unwalled-city-takes-the-swarm`: the city's reply to this
-            // member's blow, when the member swings every turn: it stands at
-            // `ROTATE_HP` (`siege_member_fit`) and the reply leaves it at
-            // `ASSAULT_SURVIVOR_HP`. A wounded member rotates out instead and
-            // stays the shipped finishing blow.
-            let melee_reply = (swarm && !ranged && spec.is_melee_capable())
-                .then(|| expected_damage(g.city_strength(cid), attack));
             // `siege-budget-counts-the-ram`: a melee member able to swing
             // beside the train's Ram or Tower.
             let supported = (ram_at_hand || tower_at_hand)
                 && !ranged
                 && spec.is_melee_capable()
                 && super::siege_train::breach_support_user(g, *uid);
-            let swarm_reply = melee_reply.filter(|reply| {
-                self.siege_member_fit(g, *uid)
-                    && f64::from(unit.hp) - reply
-                        >= f64::from(super::siege_train::ASSAULT_SURVIVOR_HP)
-            });
-            if swarm_reply.is_some() {
-                city_dps += damage;
-            } else if counts_what_fires && !ranged {
+            if counts_what_fires && !ranged {
                 // The train holds melee on the ring until a blow pays
                 // (`siege_blow`): against a healthy city that is the last
                 // one, not one every turn.
@@ -1283,24 +995,11 @@ impl AdvancedAi {
                 tower_city_dps += damage;
                 tower_swingers = true;
             }
-            if ram_at_hand
-                && self.unwalled_city_takes_the_swarm
-                && !ranged
-                && spec.is_melee_capable()
-                && self.siege_member_fit(g, *uid)
-            {
-                ram_swarm_dps += damage;
-            }
-            let mut incoming = if spared {
-                0.0
-            } else {
-                expected_damage(g.city_ranged_strength(cid), g.unit_strength(unit, false))
-            };
+            let mut incoming =
+                expected_damage(g.city_ranged_strength(cid), g.unit_strength(unit, false));
             // `unwalled-city-takes-the-swarm`: a member that swings every turn
             // takes the city's reply on every swing.
-            if let Some(reply) = if spared { melee_reply } else { swarm_reply } {
-                incoming += reply;
-            } else if supported {
+            if supported {
                 // `siege-budget-counts-the-ram`: a supported member swings
                 // every turn and takes the city's reply on each swing.
                 incoming += expected_damage(g.city_strength(cid), attack);
@@ -1361,9 +1060,9 @@ impl AdvancedAi {
         } else {
             f64::INFINITY
         };
-        let rammed = if ram_at_hand && taker && wall_dps > 0.0 && city_dps + ram_swarm_dps > heal {
+        let rammed = if ram_at_hand && taker && wall_dps > 0.0 && city_dps > heal {
             f64::from(wall_hp.max(0)) / wall_dps.max(1.0)
-                + f64::from(city_hp.max(0)) / (city_dps + ram_swarm_dps - heal)
+                + f64::from(city_hp.max(0)) / (city_dps - heal)
                 + 1.0
         } else {
             f64::INFINITY

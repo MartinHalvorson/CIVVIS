@@ -122,7 +122,6 @@ fn the_opening_band_keeps_a_two_city_science_seat_expanding() {
 
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_live_bridge_universe();
-    ai.enable_science_opening_band();
 
     game.turn = 1;
     let inside_band = ai.assess(&game, 0);

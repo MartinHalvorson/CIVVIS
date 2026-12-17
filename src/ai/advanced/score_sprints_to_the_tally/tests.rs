@@ -6,7 +6,7 @@ const LIMIT: u32 = 180;
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
     if gene {
-        ai.enable_score_seat_sprints_to_the_tally();
+        ai.enable_score_seat_sprints_to_the_tally_2();
     }
     ai
 }
@@ -64,20 +64,6 @@ fn left(game: &Game) -> u32 {
     LIMIT - game.turn + 1
 }
 
-#[test]
-fn score_seat_sprints_to_the_tally_is_opt_in() {
-    assert!(!AdvancedAi::new().score_seat_sprints_to_the_tally);
-    let (game, _) = late_city();
-    let mut ai = seat(false);
-    assert!(!ai.score_sprint_on());
-    assert_eq!(ai.score_sprint_left(&game), None);
-    ai.enable_score_seat_sprints_to_the_tally();
-    assert_eq!(ai.score_sprint_left(&game), Some(21));
-    let mut other = AdvancedAi::targeting(VictoryTarget::Science);
-    other.enable_score_seat_sprints_to_the_tally();
-    assert!(!other.score_sprint_on(), "only a Score seat");
-}
-
 /// The window opens `TALLY_SPRINT_STANDARD_TURNS` standard turns before the
 /// limit and closes after it; a game without a limit never opens it.
 #[test]
@@ -96,33 +82,6 @@ fn the_window_runs_from_its_opening_turn_to_the_limit() {
     game.max_turns = 0;
     game.turn = 170;
     assert_eq!(ai.score_sprint_left(&game), None);
-}
-
-/// Off, on another target and before the window, neither pass moves a queue
-/// or a coin.
-#[test]
-fn off_the_gene_is_an_exact_no_op() {
-    let (mut game, city) = late_city();
-    head(&mut game, city, project());
-    game.players[0].gold = 5_000.0;
-    game.players[0].faith = 5_000.0;
-    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_score_seat_sprints_to_the_tally();
-    let early = {
-        let mut early = game.clone();
-        early.turn = 100;
-        early
-    };
-    for (ai, board) in [(seat(false), &game), (science, &game), (seat(true), &early)] {
-        let mut g = board.clone();
-        let plan = ai.assess(&g, 0);
-        ai.claim_score_sprint_queues(&mut g, 0, &plan);
-        ai.score_sprint_purchases(&mut g, 0, &plan);
-        assert_eq!(g.cities[&city].queue, vec![project()]);
-        assert_eq!(g.cities[&city].buildings, board.cities[&city].buildings);
-        assert_eq!(g.players[0].gold, 5_000.0);
-        assert_eq!(g.players[0].faith, 5_000.0);
-    }
 }
 
 /// A project scores nothing: the claim replaces it with the menu's best
@@ -556,57 +515,6 @@ fn great_person_buy<'a>(buys: &'a [SprintBuy], kind: &str) -> &'a SprintBuy {
         .expect("the class is on the menu")
 }
 
-#[test]
-fn version_two_is_opt_in_and_turns_version_one_off() {
-    assert!(!AdvancedAi::new().score_seat_sprints_to_the_tally_2);
-    let mut ai = seat(true);
-    ai.enable_score_seat_sprints_to_the_tally_2();
-    assert!(!ai.score_seat_sprints_to_the_tally, "one version plays");
-    assert!(ai.score_sprint_on());
-    assert_eq!(ai.score_sprint_tag(), "score-seat-sprints-to-the-tally-2");
-    ai.disable_score_seat_sprints_to_the_tally_2();
-    assert!(!ai.score_sprint_on());
-    assert_eq!(
-        seat(true).score_sprint_tag(),
-        "score-seat-sprints-to-the-tally"
-    );
-    let mut other = AdvancedAi::targeting(VictoryTarget::Science);
-    other.enable_score_seat_sprints_to_the_tally_2();
-    assert!(!other.score_sprint_on(), "only a Score seat");
-}
-
-/// Version 1 is unchanged: its menu carries no Era Score, it names no
-/// currency for a class, and its Great People open with the rest of it.
-#[test]
-fn version_one_is_unchanged() {
-    let (mut game, _) = late_city();
-    let kind = one_great_person(&mut game);
-    game.players[0].gold = 100_000.0;
-    let ai = seat(true);
-    let plan = ai.assess(&game, 0);
-    let menu = ai.score_sprint_menu(&game, 0, "gold", true, &BTreeMap::new());
-    let stock = AdvancedAi::score_sprint_buys(&game, 0, "gold");
-    assert_eq!(menu.len(), stock.len());
-    for (a, b) in menu.iter().zip(&stock) {
-        assert_eq!((a.points, a.era, a.price), (b.points, 0.0, b.price));
-    }
-    assert_eq!(
-        great_person_buy(&menu, &kind).points,
-        TALLY_SPRINT_GREAT_PERSON_POINTS
-    );
-    assert!(ai
-        .score_sprint_patrons(&game, 0, &plan, left(&game), true)
-        .is_empty());
-    for turn in [LIMIT - 30, LIMIT - 21, LIMIT - 20, LIMIT] {
-        game.turn = turn;
-        assert_eq!(
-            ai.score_sprint_great_person_left(&game),
-            ai.score_sprint_left(&game)
-        );
-    }
-    assert_eq!(ai.score_sprint_era_note(3.0), "");
-}
-
 /// Off, on another target and before its window, version 2 moves no coin.
 #[test]
 fn version_two_off_its_window_is_an_exact_no_op() {
@@ -770,7 +678,6 @@ fn the_great_person_window_opens_at_thirty() {
         None,
         "the queues keep version 1's window"
     );
-    assert_eq!(seat(true).score_sprint_great_person_left(&game), None);
     game.turn = LIMIT - 31;
     assert_eq!(ai.score_sprint_great_person_left(&game), None);
     game.turn = LIMIT - 25;

@@ -265,34 +265,6 @@ impl AdvancedAi {
         })
     }
 
-    /// `faith-strike-spares-the-stages`: whether a live Culture target's band
-    /// economy has begun: Cold War is known, or the band bank is open
-    /// (`culture_band_bank`). `false` with the gene off.
-    fn faith_strike_stages_live(&self, g: &Game, pid: usize) -> bool {
-        self.faith_strike_spares_the_stages
-            && !self.lane_lost
-            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
-            && (g.players[pid].civics.contains(&crate::name!("cold_war"))
-                || self.culture_band_bank(g, pid) > 0.0)
-    }
-
-    /// `faith-strike-spares-the-stages`: whether the faith war on record with
-    /// `rival` is a heretic strike's war that now ends as soon as the host
-    /// signs: the strike opened it and the band economy has begun. `false`
-    /// with the gene off.
-    pub(crate) fn faith_strike_war_spares_the_stages(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> bool {
-        self.faith_strike_spares_the_stages
-            && self.faith_war_before_the_flip_war.is_some_and(|war| {
-                war.rival == rival && self.faith_strike_last.get(&rival) == Some(&war.opened)
-            })
-            && self.faith_strike_stages_live(g, pid)
-    }
-
     /// `faith-strike-fears-the-tech-lead`: the techs `rival` leads a live
     /// Culture target by, when that is [`FAITH_STRIKE_TECH_LEAD`] or more, with
     /// both counts. `None` with the gene off.
@@ -322,17 +294,6 @@ impl AdvancedAi {
     ) -> Option<(&'static str, String)> {
         if !self.campaign_target_legal(g, pid, rival) {
             return Some(("legal", "not a legal target".to_string()));
-        }
-        if self.faith_strike_stages_live(g, pid) {
-            let live = if g.players[pid].civics.contains(&crate::name!("cold_war")) {
-                "Cold War is known"
-            } else {
-                "the band bank is open"
-            };
-            return Some((
-                "stages",
-                format!("{live}, and its land holds the stages our Rock Bands play"),
-            ));
         }
         if let Some((lead, theirs, ours)) = self.faith_strike_tech_lead(g, pid, rival) {
             return Some((
@@ -531,13 +492,6 @@ impl AdvancedAi {
             // a faith at match point. `false` with the gene off. See
             // `advanced/score_seat_holds_its_faith_strikes.rs`.
             if self.score_seat_holds_the_strike(g, pid, rival) {
-                continue;
-            }
-            // `faithless-seat-holds-its-faith-strikes`: a seat that founded
-            // no religion strikes only a faith at match point. `false` with
-            // the gene off. See
-            // `advanced/faithless_seat_holds_its_faith_strikes.rs`.
-            if self.faithless_seat_holds_the_strike(g, pid, rival) {
                 continue;
             }
             if let Some((gate, reason)) = self.faith_strike_gate(g, pid, rival) {

@@ -9,7 +9,7 @@
 //! (`barbarian_defense_gap`, `barbarian_defense_item`,
 //! `opening_barbarian_defense_item`, `barbarian_military_research_goal`), and
 //! clearing camps (`camp_party`, `camp_bounty_target`,
-//! `camp_is_a_neighbours_problem`, `clear_adjacent_empty_barbarian_camp`).
+//! `clear_adjacent_empty_barbarian_camp`).
 //! And how a barbarian unit itself acts (`barbarian_raid_action`).
 //!
 //! Moved verbatim out of the `impl BasicAi` blocks in `ai.rs` (2026-11-06).
@@ -320,18 +320,14 @@ impl BasicAi {
         pid: usize,
         camp_radius: i32,
     ) -> bool {
-        Self::barbarian_presence_at_home_inner(g, pid, camp_radius, false, false)
+        Self::barbarian_presence_at_home_inner(g, pid, camp_radius, false)
     }
 
-    /// `leave_neighbours_camps` is `enemy_of_my_enemy`'s reading: a camp
-    /// that is a neighbour's problem (`camp_is_a_neighbours_problem_inner`)
-    /// raises no alarm at home; a raider inside the ring still does.
     pub(super) fn barbarian_presence_at_home_inner(
         g: &Game,
         pid: usize,
         camp_radius: i32,
         naval_threat_triage: bool,
-        leave_neighbours_camps: bool,
     ) -> bool {
         let Some(_barb) = g.barb_pid else {
             return false;
@@ -347,11 +343,10 @@ impl BasicAi {
         }
         let near_home =
             |pos: Pos, radius: i32| my_cities.iter().any(|city| g.wdist(pos, *city) <= radius);
-        if g.barb_camps.keys().any(|camp| {
-            near_home(*camp, camp_radius)
-                && !(leave_neighbours_camps
-                    && Self::camp_is_a_neighbours_problem_inner(g, pid, *camp))
-        }) {
+        if g.barb_camps
+            .keys()
+            .any(|camp| near_home(*camp, camp_radius))
+        {
             return true;
         }
         g.units.values().any(|unit| {
@@ -906,10 +901,6 @@ impl BasicAi {
             if my_cities.iter().map(|c| g.wdist(*camp, *c)).min().unwrap() > camp_radius {
                 continue;
             }
-            // `enemy_of_my_enemy`: the neighbour's camp is not our errand.
-            if self.camp_is_a_neighbours_problem(g, pid, *camp) {
-                continue;
-            }
             let d = g.wdist(upos, *camp);
             if d > BARBARIAN_RESPONSE_RECALL_RANGE {
                 continue;
@@ -926,52 +917,6 @@ impl BasicAi {
         let (_, _, camp) = best?;
         self.camp_bounty_claims.insert(camp, (turn, uid));
         Some(camp)
-    }
-
-    /// `enemy_of_my_enemy`: whether this camp is a neighbour's problem more
-    /// than ours, so that every deliberate clear leaves it standing. A
-    /// camp's Scout reports the nearest major settlement it sees and the
-    /// camp raises its party against that report, so the camp whose nearest
-    /// major city is a rival's raids the rival: the test is that a living
-    /// major we are not allied with has a city strictly nearer the camp than
-    /// any of ours, and that the camp is outside our own worked ring
-    /// (`ENEMY_OF_MY_ENEMY_HOME_RING`), inside which its raiders pillage us
-    /// whoever they were raised against. Always false with the gene off and
-    /// for minors and barbarians. See `advanced/enemy_of_my_enemy.rs`.
-    pub(crate) fn camp_is_a_neighbours_problem(&self, g: &Game, pid: usize, camp: Pos) -> bool {
-        if !self.enemy_of_my_enemy || self.minor || self.barb {
-            return false;
-        }
-        Self::camp_is_a_neighbours_problem_inner(g, pid, camp)
-    }
-
-    /// The geometry of `camp_is_a_neighbours_problem`, without the flag.
-    pub(crate) fn camp_is_a_neighbours_problem_inner(g: &Game, pid: usize, camp: Pos) -> bool {
-        let Some(ours) = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| g.wdist(city.pos, camp))
-            .min()
-        else {
-            return false;
-        };
-        if ours <= crate::ai::advanced::enemy_of_my_enemy::ENEMY_OF_MY_ENEMY_HOME_RING {
-            return false;
-        }
-        g.cities
-            .values()
-            .filter(|city| city.owner != pid)
-            .filter(|city| {
-                let owner = &g.players[city.owner];
-                owner.alive
-                    && !owner.is_minor
-                    && !owner.is_barbarian
-                    && !g.are_allied(pid, city.owner)
-            })
-            .map(|city| g.wdist(city.pos, camp))
-            .min()
-            .is_some_and(|theirs| theirs < ours)
     }
 
     /// Enter a visible, undefended barbarian camp that is one legal step
@@ -1014,19 +959,9 @@ impl BasicAi {
             .filter(|position| g.unit_ids_at(*position).is_empty())
             .filter(|position| g.can_move(uid, *position))
             .collect();
-        // `enemy_of_my_enemy`: a camp that raids the neighbour is left to it.
-        let camp = clearable
-            .iter()
-            .copied()
-            .filter(|position| !self.camp_is_a_neighbours_problem(g, pid, *position))
-            .min();
-        if camp.is_none() && !clearable.is_empty() {
-            *g.players[pid]
-                .counters
-                .entry("eoe:camps_left".to_string())
-                .or_insert(0) += 1;
-            return false;
-        }
-        camp.is_some_and(|to| g.apply(pid, &Action::Move { unit: uid, to }).is_ok())
+        clearable
+            .into_iter()
+            .min()
+            .is_some_and(|to| g.apply(pid, &Action::Move { unit: uid, to }).is_ok())
     }
 }

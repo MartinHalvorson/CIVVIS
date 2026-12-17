@@ -72,40 +72,6 @@ fn target_plan(game: &Game, target: u32) -> StrategicPlan {
 }
 
 #[test]
-fn road_tally_follows_city_and_surviving_units_without_the_envoy_treatment() {
-    let (previous, old_target, old_warrior, old_archer) = rebuilt_board(0, 60);
-    let (next, target, warrior, archer) = rebuilt_board(1, 61);
-    assert_ne!(old_target, target);
-    assert_ne!(old_warrior, warrior);
-    assert_ne!(old_archer, archer);
-    let mut agent = AdvancedAi::new();
-    agent.enable_siege_target_needs_a_road();
-    assert!(!agent.envoys_open_the_siege_road);
-    agent.siege_road_tally.insert(
-        old_target,
-        RoadTally {
-            turn: 60,
-            held: [(old_warrior, Some(1)), (u32::MAX, None)].into(),
-            marched: [old_archer, u32::MAX - 1].into(),
-            counted: 60,
-            streak: 2,
-        },
-    );
-    let identities = [(old_warrior, warrior), (old_archer, archer)].into();
-    agent.remap_siege_memory(&previous, &next, &identities);
-    agent.remap_unit_memory(&identities);
-    assert_eq!(agent.siege_road_tally.len(), 1);
-    let tally = agent
-        .siege_road_tally
-        .get(&target)
-        .expect("the same city's road tally");
-    assert_eq!(tally.held, [(warrior, Some(1))].into());
-    assert_eq!(tally.marched, [archer].into());
-    assert_eq!((tally.turn, tally.counted, tally.streak), (60, 60, 2));
-    assert!(!agent.siege_road_tally.contains_key(&old_target));
-}
-
-#[test]
 fn stood_down_road_follows_its_city_and_still_reopens_with_the_border() {
     let (previous, old_target, old_warrior, old_archer) = rebuilt_board(0, 60);
     let (mut next, target, warrior, archer) = rebuilt_board(1, 65);
@@ -146,7 +112,6 @@ fn three_blocked_turns_stand_down_even_when_each_rebuild_renumbers_cities() {
     for renumber in [false, true] {
         let (mut game, mut target, mut warrior, mut archer) = rebuilt_board(0, 60);
         let mut agent = AdvancedAi::targeting(VictoryTarget::Domination);
-        agent.enable_capture_go_or_stand_down_2();
         agent.enable_siege_target_needs_a_road();
         for elapsed in 0..ROAD_HOLD_TURNS {
             agent.plan = Some(target_plan(&game, target));

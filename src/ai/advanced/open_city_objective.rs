@@ -31,7 +31,7 @@
 //! bring it to nothing within [`OPEN_CITY_TURNS`] turns: blows by
 //! `expected_damage`, each taker paying the centre's return blow and
 //! stopping under [`OPEN_CITY_STRIKE_HP`], the city healing
-//! `FIRST_CAPITAL_CITY_HEAL` a turn. It also needs the centre within
+//! `CITY_HEAL` a turn. It also needs the centre within
 //! `OPEN_CITY_TIER_MARGIN` of our best taker, and the owner's soldiers in
 //! sight within [`OPEN_CITY_DEFENDER_REACH`] tiles no stronger than the
 //! takers. With the gene on, on the Domination lane or a Score seat (a
@@ -57,13 +57,15 @@
 //!
 //! Exact no-op with the gene off.
 
-use super::first_capital_strikes_the_open_window::FIRST_CAPITAL_CITY_HEAL;
 use super::open_city_front::{OPEN_CITY_MARCH, OPEN_CITY_ROAD_STEPS, OPEN_CITY_TIER_MARGIN};
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
 use super::{one_war, AdvancedAi, CITY_MAX_HP};
 use crate::game::{effective_strength, expected_damage, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;
+
+/// What a city heals each turn in the engine (`game/turn.rs`: `city.hp + 20`).
+const CITY_HEAL: i32 = 20;
 
 /// Turns, the march included, within which the takers must bring the city
 /// to nothing. Live melee captures of open cities took one to four turns
@@ -104,7 +106,7 @@ pub(crate) struct OpenCityTake {
 /// given as (attack strength, health, first turn it can strike). Every
 /// taker at [`OPEN_CITY_STRIKE_HP`] or more strikes once a turn from its
 /// first turn and pays the centre's return blow; the centre heals
-/// `FIRST_CAPITAL_CITY_HEAL` at the end of a turn it survives. `None` when it
+/// [`CITY_HEAL`] at the end of a turn it survives. `None` when it
 /// stands after `horizon` turns.
 pub(crate) fn open_city_take_turns(
     takers: &[(f64, i32, u32)],
@@ -129,7 +131,7 @@ pub(crate) fn open_city_take_turns(
                 return Some(turn);
             }
         }
-        city = (city + f64::from(FIRST_CAPITAL_CITY_HEAL)).min(f64::from(CITY_MAX_HP));
+        city = (city + f64::from(CITY_HEAL)).min(f64::from(CITY_MAX_HP));
     }
     None
 }

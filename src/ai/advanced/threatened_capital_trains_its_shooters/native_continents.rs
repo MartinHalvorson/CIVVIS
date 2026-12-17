@@ -15,8 +15,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(u32, Item)> {
-        if self.threatened_capital_trains_its_shooters
-            || pid != MIRRORED_SEAT
+        if pid != MIRRORED_SEAT
             || g.host_observed.is_empty()
             || g.is_arena()
             || g.difficulty != "deity"

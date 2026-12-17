@@ -1,6 +1,5 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-use crate::ai::advanced::trade_district_follows_the_campus::TradeClaim;
 use crate::ai::industrial_zones::tests::producer_empire;
 use crate::rules::Yields;
 use std::sync::Arc;
@@ -92,7 +91,6 @@ fn board(production: f64, gene: bool) -> (Game, Vec<u32>, AdvancedAi, StrategicP
     }
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_campus_building_claims_the_queue();
-    ai.enable_campus_and_library_before_the_claims();
     ai.disable_near_done_work_finishes();
     if gene {
         ai.enable_science_universities_pass_the_claims();
@@ -258,30 +256,6 @@ fn a_slow_university_another_target_or_a_threatened_city_keeps_the_zone() {
     }
 }
 
-/// Once the gene's University holds the head, the trade-district claim's
-/// Market or Lighthouse may not pass it, and the writers that read
-/// `campus_and_library_holds` leave it alone even with the Domination gene
-/// off.
-#[test]
-fn the_university_holds_against_the_trade_claim_and_the_writers() {
-    for gene in [false, true] {
-        let (mut g, ranked, mut ai, plan) = board(15.0, gene);
-        ai.disable_campus_and_library_before_the_claims();
-        let cid = ranked[0];
-        set_head(&mut g, cid, &university(), 0.0);
-        assert_eq!(
-            ai.trade_claim_may_pass(&g, 0, cid, &plan, &university(), TradeClaim::Building),
-            !gene,
-            "gene {gene}"
-        );
-        assert_eq!(
-            ai.campus_and_library_holds(&g, 0, cid, &plan, &university()),
-            gene,
-            "gene {gene}"
-        );
-    }
-}
-
 /// The University passes the economy's buildings (a Workshop, a Market, a
 /// Lighthouse) and districts, never a Builder, a soldier, Walls, a Shrine or
 /// a wonder.
@@ -322,25 +296,6 @@ fn the_university_passes_the_economy_items_only() {
         ai.science_university_passes(&insolvent, 0, cid, &building("workshop"))
             .is_some(),
         "non-income workshop is still passable"
-    );
-}
-
-#[test]
-fn research_lab_is_also_held_when_opened_by_science_universities_pass_the_claims() {
-    let (mut g, ranked, mut ai, plan) = board(20.0, true);
-    ai.disable_campus_and_library_before_the_claims();
-    let cid = ranked[0];
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .buildings
-        .push(crate::name!("university"));
-    g.players[0].techs.insert(crate::name!("chemistry"));
-    let lab = building("research_lab");
-    set_head(&mut g, cid, &lab, 0.0);
-    assert!(
-        ai.science_university_holds(&g, 0, cid, &plan, &lab),
-        "Research Lab opened by science_university_opens must also be held"
     );
 }
 

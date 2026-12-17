@@ -11162,19 +11162,6 @@ pub struct HostMirror {
     /// two 10-13 games and refused every move that ended on one, while the
     /// board routed Builders across them. Set by the seat each turn.
     pub observed_builders_avoid_mountains: bool,
-    /// `exploration-replans-need-a-sighting`, for the acting seat's frame
-    /// executor (`ai::player`): set by the seat each turn, read only there.
-    pub exploration_replans_need_a_sighting: bool,
-    /// `culture-denial-heist`: a Great Work heist the HOST lists on a spy's
-    /// operation menu is offered, though the board cannot see the works. The
-    /// mirror carries only our own Great Works, so a rival city's
-    /// `spy_city_has_stealable_work` always read false and the heist was
-    /// never legal live: the host offered it for 8-14 turns in the culture
-    /// winner's city in three of today's eight culture losses
-    /// (civvis-20261008T062856Z St. Petersburg, T083432Z Tokyo, T090439Z
-    /// Mistahi-Sipihk) and it was never sent. Set by the seat each turn;
-    /// native games have no host menu, so it changes nothing there.
-    pub heist_reads_the_host_menu: bool,
     /// `spies-steal-the-lead`: a district mission the host offers at a plot
     /// (`HostUnitFacts::spy_targets`) is offered there though the board has
     /// not seen the district. The board learns a rival Campus only once the
@@ -12592,8 +12579,6 @@ impl From<GameSer> for Game {
                 lump_quote_viewer: None,
                 nusantara_site_planner: None,
                 observed_builders_avoid_mountains: false,
-                exploration_replans_need_a_sighting: false,
-                heist_reads_the_host_menu: false,
                 spy_targets_read_the_host: false,
                 congress_host_joiners: BTreeSet::new(),
                 // Not carried in a save: host refusals are rebuilt from the run's event
@@ -13421,8 +13406,6 @@ impl Game {
                 lump_quote_viewer: None,
                 nusantara_site_planner: None,
                 observed_builders_avoid_mountains: false,
-                exploration_replans_need_a_sighting: false,
-                heist_reads_the_host_menu: false,
                 spy_targets_read_the_host: false,
                 congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),

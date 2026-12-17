@@ -535,7 +535,6 @@ pub(super) struct SiteThreats<'a> {
     /// Per-row bitmask of `posts` within radius 3 of row `r`.
     post_row_masks: Vec<u64>,
     support: Vec<Pos>,
-    barb_posts: Vec<Pos>,
     own_land_military: Vec<(Pos, i32)>,
     has_foreign_major_cities: bool,
     is_menelik: bool,
@@ -1929,7 +1928,7 @@ impl AdvancedAi {
             can_annex: g.annexes_tiles_with_own_yields(pid),
             coastal: self.coastal_city_sites_on(),
             coastal_resources: self.coastal_city_sites_2,
-            fresh_water: self.fresh_water_prices_the_site,
+            fresh_water: false,
             nusantara: self.nusantara_settles_the_shore,
             tundra: self.russia_settles_the_tundra,
         }
@@ -2210,7 +2209,6 @@ impl AdvancedAi {
                 effective_strength: std::cell::Cell::new(None),
             });
         }
-        let mut barb_posts: Vec<Pos> = g.barb_camps.keys().copied().collect();
         let mut has_foreign_major_cities = false;
         let mut support = Vec::new();
         let mut early_rival_cities = Vec::new();
@@ -2222,9 +2220,7 @@ impl AdvancedAi {
             if city.owner == pid {
                 support.push(city.pos);
             } else if let Some(owner) = g.players.get(city.owner) {
-                if owner.is_barbarian {
-                    barb_posts.push(city.pos);
-                } else if owner.alive && !owner.is_minor {
+                if !owner.is_barbarian && owner.alive && !owner.is_minor {
                     if self.settlement_safety {
                         has_foreign_major_cities = true;
                     }
@@ -2306,7 +2302,6 @@ impl AdvancedAi {
             unit_row_masks,
             post_row_masks,
             support,
-            barb_posts,
             own_land_military,
             has_foreign_major_cities,
             is_menelik,
@@ -2520,46 +2515,16 @@ impl AdvancedAi {
             Some((_, _, credit, _, _)) => credit,
             None => self.contested_land_credit(g, pid, pos),
         };
-        if self.defensible_sites {
-            value += match scan {
-                Some((threats, distance, _, _, _)) => {
-                    let camp_distance = threats
-                        .barb_posts
-                        .iter()
-                        .map(|&camp| flat_dist.dist_capped(g, pos, camp, 6))
-                        .min()
-                        .unwrap_or(20);
-                    let exposure = if camp_distance < 6 {
-                        (6 - camp_distance) as f64 * 7.0
-                    } else {
-                        0.0
-                    };
-                    let support_distance = distance.unwrap_or(0);
-                    let isolation = if support_distance > 6 {
-                        (support_distance - 6).min(6) as f64 * 5.0
-                    } else {
-                        0.0
-                    };
-                    -(exposure + isolation)
-                }
-                None => self.defensibility(g, pid, pos),
-            };
-        }
-        // `chokepoint-siting` / `canal-city`: the gates this city's own
-        // ground would hold, and the two seas its center would join. Both
-        // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
+        // `chokepoint-siting`: the gates this city's own ground would hold.
+        // 0.0 with the gene off. See `advanced/chokepoints.rs`.
         match scan {
             Some((threats, _, _, _, pos_idx)) => {
                 if let Some(pass_tbl) = threats.narrows_pass_tbl.as_deref() {
-                    let (choke, canal) =
-                        self.chokepoint_and_canal_bonus_synced(g, pid, pos, pos_idx, pass_tbl);
-                    value += choke;
-                    value += canal;
+                    value += self.chokepoint_site_bonus_synced(g, pid, pos, pos_idx, pass_tbl);
                 }
             }
             None => {
                 value += self.chokepoint_site_bonus(g, pid, pos);
-                value += self.canal_city_bonus(g, pid, pos);
             }
         }
         // `napoleon-camps-protect-each-other` and
@@ -3580,50 +3545,6 @@ impl AdvancedAi {
                 })
         });
         (owned as f64 * FOREIGN_BORDER_TILE_PENALTY).min(FOREIGN_BORDER_PENALTY_CAP)
-    }
-
-    /// How well a site can be held, on the same scale `settle_value` uses for
-    /// everything else. Never positive: this only ever discounts a site.
-    ///
-    /// Two terms, for the two things the shipped score is silent about. A camp
-    /// or barbarian city nearby is what actually takes new cities, and it is
-    /// filtered out of the rival-proximity penalty above. Distance from the
-    /// empire's own nearest city decides whether help can arrive at all: the
-    /// measured loss lands at city age ten, which is less time than a soldier
-    /// needs to cross open ground.
-    ///
-    /// Six tiles is the same threshold the rival-proximity penalty uses, and
-    /// the isolation term is capped so a first city — which has no other city
-    /// to be near — cannot be discounted without bound.
-    pub(super) fn defensibility(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        let camp_distance = g
-            .barb_camps
-            .keys()
-            .chain(
-                g.cities
-                    .values()
-                    .filter(|city| g.players[city.owner].is_barbarian)
-                    .map(|city| &city.pos),
-            )
-            .map(|camp| g.wdist_capped(pos, *camp, 6))
-            .min()
-            .unwrap_or(20);
-        let exposure = match camp_distance < 6 {
-            true => (6 - camp_distance) as f64 * 7.0,
-            false => 0.0,
-        };
-        let support_distance = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| g.wdist_capped(pos, city.pos, 12))
-            .min()
-            .unwrap_or(0);
-        let isolation = match support_distance > 6 {
-            true => (support_distance - 6).min(6) as f64 * 5.0,
-            false => 0.0,
-        };
-        -(exposure + isolation)
     }
 
     /// Rank settleable ground the way this agent would, for a caller outside the

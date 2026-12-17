@@ -180,13 +180,7 @@ impl AdvancedAi {
         if !self.capital_walls_before_the_surprise {
             return None;
         }
-        // `surprise-watch-holds-its-ratio`: a 2x major seen within ten tiles
-        // keeps the walls armed through a dip in the live ratio. `None` with
-        // the gene off. See `advanced/surprise_watch_latch.rs`.
-        if let Some((rival, ratio)) = self
-            .capital_watched_major_power(g, pid)
-            .or_else(|| self.capital_surprise_latched(g, pid))
-        {
+        if let Some((rival, ratio)) = self.capital_watched_major_power(g, pid) {
             return Some(CapitalWallWarning {
                 rival,
                 ratio,

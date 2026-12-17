@@ -224,7 +224,6 @@ fn the_door_stays_inside_the_opening_window() {
     assert!(ai.deterrence_threat(&war, 0).is_none(), "at war: the war's");
 
     let mut late_ai = armed();
-    late_ai.enable_near_rival_deterrence_holds_late();
     let mut late = game.clone();
     late.turn = late.standard_duration(DETERRENCE_END_STANDARD) + 1;
     late_ai.observe_turn_start_hostiles(&late, 0);

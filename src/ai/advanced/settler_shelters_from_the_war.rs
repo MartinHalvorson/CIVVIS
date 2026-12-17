@@ -22,23 +22,13 @@
 //! - a Settler standing on its own target, which it can found this turn, is
 //!   left to found: a city is the shelter.
 //!
-//! The same holds at peace for a soldier of a major that is neither a
-//! declared friend nor an ally, within [`SURPRISE_SHELTER_RADIUS`]. Deity
-//! rivals walk a soldier next to a Settler and declare on the turn they take
-//! it. Of the declaration-turn captures, 3 of 5 had the captor within 2 tiles
-//! the turn before. In `civvis-20261105T074444Z` the first Settler was taken
-//! at t31 from beside a soldier that had stood adjacent at peace. That empire
-//! never founded a second city and was eliminated at t65.
-//!
-//! **Version two** (`settler-shelters-from-the-war-2`) drops the peace
-//! clause. In the first five live carriers, it fired in the opening in three
-//! of them, from roaming Deity Warriors and Slingers at peace:
-//! `civvis-20261105T132817Z` t16-23 and `civvis-20261105T133505Z` t13-18.
-//! Each time the second Settler walked back and forth for up to ten turns,
-//! and both games were later eliminated. Persia declared some 50 turns after
-//! its Warrior stood beside the Settler, so the proximity was no warning. The
-//! clause bought about 3 captures in 44 games at that price. Version two
-//! shelters only from a major at war with us.
+//! **Version two** (`settler-shelters-from-the-war-2`) is that rule.
+//! Version one, now removed, also sheltered at peace from a soldier within two
+//! tiles. In three of its first five live carriers that fired in the opening,
+//! from roaming Deity Warriors and Slingers: the second Settler walked back
+//! and forth for up to ten turns, and Persia declared some 50 turns after its
+//! Warrior stood beside it, so the soldier was no warning. It bought about 3
+//! captures in 44 games at that price.
 //!
 //! **Version three** (`settler-shelters-from-the-war-3`) shelters only from
 //! a war soldier that can reach the walk. In the hotseat series against RHAI
@@ -74,17 +64,10 @@ use super::*;
 /// capture is the step after the move.
 pub(super) const WAR_SHELTER_RADIUS: i32 = 6;
 
-/// Tiles inside which a soldier of a major at peace with us, but neither a
-/// declared friend nor an ally, sends the Settler to shelter: one step and a
-/// capture away.
-pub(super) const SURPRISE_SHELTER_RADIUS: i32 = 2;
-
 impl AdvancedAi {
-    /// The nearest visible soldier of a living major that threatens a Settler
-    /// at `at`: within [`WAR_SHELTER_RADIUS`] for a major at war with `pid`,
-    /// within [`SURPRISE_SHELTER_RADIUS`] for one at peace that is neither a
-    /// declared friend nor an ally. `(owner, distance)`.
-    pub(super) fn war_shelter_threat(&self, g: &Game, pid: usize, at: Pos) -> Option<(usize, i32)> {
+    /// The nearest visible soldier of a living major at war with `pid`
+    /// within [`WAR_SHELTER_RADIUS`] of a Settler at `at`: `(owner, distance)`.
+    fn war_shelter_threat(g: &Game, pid: usize, at: Pos) -> Option<(usize, i32)> {
         g.units
             .values()
             .filter(|unit| {
@@ -92,23 +75,13 @@ impl AdvancedAi {
                     && g.players
                         .get(unit.owner)
                         .is_some_and(|owner| owner.alive && !owner.is_minor && !owner.is_barbarian)
+                    && g.is_at_war(pid, unit.owner)
                     && g.rules.units[unit.kind].class == "military"
                     && g.rules.units[unit.kind].domain.as_deref() != Some("air")
                     && g.unit_visible_to(unit.id, pid)
             })
             .map(|unit| (unit.owner, g.wdist(unit.pos, at)))
-            .filter(|(owner, distance)| {
-                if g.is_at_war(pid, *owner) {
-                    *distance <= WAR_SHELTER_RADIUS
-                } else {
-                    // Versions two and three shelter only from a war.
-                    !self.settler_shelters_from_the_war_2
-                        && !self.settler_shelters_from_the_war_3
-                        && *distance <= SURPRISE_SHELTER_RADIUS
-                        && !g.are_friends(pid, *owner)
-                        && g.alliance_with(pid, *owner).is_none()
-                }
-            })
+            .filter(|(_, distance)| *distance <= WAR_SHELTER_RADIUS)
             .min_by_key(|(owner, distance)| (*distance, *owner))
     }
 
@@ -120,20 +93,17 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.settler_shelters_from_the_war
-            && !self.settler_shelters_from_the_war_2
-            && !self.settler_shelters_from_the_war_3
-        {
+        if !self.settler_shelters_from_the_war_2 && !self.settler_shelters_from_the_war_3 {
             return None;
         }
         let current = g.units.get(&uid)?.pos;
-        let (mut enemy, mut distance) = self.war_shelter_threat(g, pid, current)?;
+        let (mut enemy, mut distance) = Self::war_shelter_threat(g, pid, current)?;
         // Standing on its own site with the city legal: founding is shelter.
         if self.settler_targets.get(&uid) == Some(&current) && g.can_found_city(uid) {
             return None;
         }
         // Version three: only a soldier that can reach the walk. `three`
-        // names the reading in the journal; empty under versions one and two.
+        // names the reading in the journal; empty under version two.
         let mut three = String::new();
         if self.settler_shelters_from_the_war_3 {
             let site = self.settler_targets.get(&uid).copied().or_else(|| {

@@ -485,12 +485,6 @@ impl CommitmentLedger {
         turn + (hexes.max(0) as u32).div_ceil(2)
     }
 
-    /// `commitment-patience`: a commitment the gene gave up on. Ends as
-    /// `retired`, counted with the abandoned.
-    pub(super) fn retire(&mut self, key: (Kind, Owner), turn: u32) -> bool {
-        self.end_open(key, "retired", turn)
-    }
-
     /// `commitment-owner-acts`: a commitment the gene released because its
     /// next step was illegal or its owner stood inside a hostile's reach.
     /// Ends as `released`, counted with the abandoned.
@@ -1067,25 +1061,6 @@ impl AdvancedAi {
                 })
             })
         };
-        // `capture-waits-on-the-march`: see `advanced/capture_march.rs`.
-        let march_target = self
-            .war_plan
-            .as_ref()
-            .map(|plan| plan.objective_city)
-            .or_else(|| {
-                self.plan
-                    .as_ref()
-                    .filter(|plan| plan.strategy == GrandStrategy::Conquest)
-                    .and_then(|plan| plan.target_city)
-            });
-        let marching = march_target
-            .filter(|cid| self.capture_marching(g, pid, *cid))
-            .map(|cid| (cid, "while its army marches in"));
-        let march_note = |cid: u32| {
-            marching
-                .filter(|(city, _)| *city == cid)
-                .map(|(_, why)| why)
-        };
         let appointed = self.war_plan.as_ref().and_then(|plan| {
             let city = g.cities.get(&plan.objective_city)?;
             let phases_to_go = match plan.phase {
@@ -1108,7 +1083,6 @@ impl AdvancedAi {
                 waiting: declared
                     .then(|| {
                         self.capture_waits_on_the_train(g, pid, plan.objective_city)
-                            .or_else(|| march_note(plan.objective_city))
                             .or_else(|| self.muster_after_the_breaker(g, pid, plan.objective_city))
                     })
                     .flatten(),
@@ -1139,7 +1113,6 @@ impl AdvancedAi {
                 waiting: declared
                     .then(|| {
                         self.capture_waits_on_the_train(g, pid, cid)
-                            .or_else(|| march_note(cid))
                             .or_else(|| self.muster_after_the_breaker(g, pid, cid))
                     })
                     .flatten(),
@@ -1297,72 +1270,19 @@ impl AdvancedAi {
         ledger.reconcile_units(g, pid, Kind::Settle, &self.settler_targets, &ctx);
         ledger.reconcile_units(g, pid, Kind::Improve, &self.builder_targets, &ctx);
         ledger.reconcile_capture(g, pid, war);
-        // `commitment-patience`: a settle or improve decision forgotten for
-        // COMMITMENT_PATIENCE turns running is retired — target dropped and
-        // parked for the hysteresis window — instead of held for ever.
-        if self.commitment_patience {
-            self.builder_avoid.retain(|_, (_, until)| g.turn < *until);
-            let expired: Vec<(Kind, u32, Pos)> = self
-                .commitments
-                .open()
-                .filter(|c| c.forgotten_streak >= COMMITMENT_PATIENCE)
-                .filter_map(|c| match (c.kind, c.owner, c.target) {
-                    (Kind::Capture, _, _) => None,
-                    (kind, Owner::Unit(uid), Target::Tile(site)) => Some((kind, uid, site)),
-                    _ => None,
-                })
-                .collect();
-            for (kind, uid, site) in expired {
-                let until = g.turn + g.standard_duration(super::SETTLER_TARGET_HYSTERESIS_TURNS);
-                match kind {
-                    Kind::Settle => {
-                        self.settler_targets.remove(&uid);
-                        self.settler_dead_sites
-                            .entry(uid)
-                            .or_default()
-                            .insert(site, until);
-                    }
-                    Kind::Improve => {
-                        self.builder_targets.remove(&uid);
-                        self.builder_avoid.insert(uid, (site, until));
-                    }
-                    Kind::Capture => continue,
-                }
-                self.commitments.retire((kind, Owner::Unit(uid)), g.turn);
-                let retired_key = match kind {
-                    Kind::Settle => "commit:settle:retired",
-                    Kind::Improve => "commit:improve:retired",
-                    Kind::Capture => "commit:capture:retired",
-                };
-                let counters = &mut g.players[pid].counters;
-                if let Some(slot) = counters.get_mut(retired_key) {
-                    *slot += 1;
-                } else {
-                    counters.insert(retired_key.to_string(), 1);
-                }
-                think!(self.journal(), Expansion, Detail, "Giving up a target nobody is walking to";
-                       "{} {uid} held {site:?} for {COMMITMENT_PATIENCE} turns without acting on it; the site is set aside until turn {until}",
-                       kind.as_str(); site);
-            }
-        }
         let ledger = &mut self.commitments;
         // `capture-go-or-stand-down`: the one place the ledger acts. A
         // declared objective forgotten for CAPTURE_GO_TURNS running is stood
         // down: out of the ranking until the stand-down expires, and
         // `plan_stale` re-assesses the strategy next turn.
-        if self.capture_go_or_stand_down || self.capture_go_or_stand_down_2 {
+        if self.capture_go_or_stand_down {
             self.capture_stood_down.retain(|_, until| g.turn < *until);
             if let Some(c) = ledger.open_for(Kind::Capture, Owner::Empire) {
                 let Target::City(cid) = c.target else {
                     unreachable!("a capture targets a city")
                 };
                 let nobody_went = c.forgotten_streak >= CAPTURE_GO_TURNS;
-                // Version 2: bodies at the objective and the city not pushed
-                // to a new low for CAPTURE_STALL_TURNS stalled readings — a
-                // siege that is not winning is stood down the same way.
-                let not_winning =
-                    self.capture_go_or_stand_down_2 && c.stalled_streak >= CAPTURE_STALL_TURNS;
-                if (nobody_went || not_winning) && !self.capture_stood_down.contains_key(&cid) {
+                if nobody_went && !self.capture_stood_down.contains_key(&cid) {
                     let (turns_open, forgotten, stalled) =
                         (c.turns_open, c.forgotten_streak, c.stalled_streak);
                     self.capture_stood_down
@@ -1406,9 +1326,7 @@ impl AdvancedAi {
 
     /// `capture-go-or-stand-down` family: either version is on.
     pub(super) fn capture_stand_down_on(&self) -> bool {
-        self.capture_go_or_stand_down
-            || self.capture_go_or_stand_down_2
-            || self.siege_target_needs_a_road
+        self.capture_go_or_stand_down || self.siege_target_needs_a_road
     }
 
     /// `capture-go-or-stand-down`: whether the gene holds this city out of

@@ -65,7 +65,7 @@ impl AdvancedAi {
     pub(super) fn mark_gun_lethal_tiles(&mut self, g: &Game, pid: usize) {
         self.base.gun_lethal_tiles.clear();
         self.base.unit_lethal_blows.clear();
-        let every_unit = self.guns_stay_out_of_reach_2 || self.guns_stay_out_of_reach_3;
+        let every_unit = self.guns_stay_out_of_reach_3;
         // Version three: the members of a Defend or Relieve task force close
         // on the attackers of our own city whatever the blow.
         let defenders: std::collections::BTreeSet<u32> = if self.guns_stay_out_of_reach_3 {

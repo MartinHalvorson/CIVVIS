@@ -87,15 +87,6 @@ fn the_declaring_frame_does_not_read_as_peace() {
     }
 }
 
-#[test]
-fn the_declaring_frame_grace_is_version_two_only() {
-    let (g, mut ai, _) = fixture();
-    ai.disable_air_surge_2();
-    ai.air_surge = true;
-    ai.maintain_air_surge(&g, 0);
-    assert!(ai.air_surge_plan.is_none());
-}
-
 fn at_war(g: &mut Game) {
     g.at_war.insert((0, 1));
     g.at_war.insert((1, 0));
@@ -123,27 +114,6 @@ fn the_surge_front_is_held_once_the_wing_is_near() {
     assert!(ai.air_surge_holds_front(&g, 0, 1));
     g.players[0].techs.remove(&crate::name!("flight"));
     assert!(!ai.air_surge_holds_front(&g, 0, 1));
-}
-
-#[test]
-fn the_front_hold_needs_the_domination_surge_on_that_rival() {
-    for case in ["peace", "legacy", "lane", "no_plan", "other_target"] {
-        let (mut g, mut ai, _) = fixture();
-        at_war(&mut g);
-        ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
-        match case {
-            "peace" => g.at_war.clear(),
-            "legacy" => {
-                ai.disable_air_surge_2();
-                ai.air_surge = true;
-            }
-            "lane" => ai.victory_target = Some(VictoryTarget::Science),
-            "no_plan" => ai.air_surge_plan = None,
-            "other_target" => ai.air_surge_plan.as_mut().unwrap().target_player = 0,
-            _ => unreachable!(),
-        }
-        assert!(!ai.air_surge_holds_front(&g, 0, 1), "{case}");
-    }
 }
 
 /// Turns 132 and 168 of the live game: "the war has stalled" at 2.7x and
@@ -238,62 +208,6 @@ fn a_stalled_war_on_the_rival_closest_to_winning_is_not_offered_peace() {
     assert!(
         !offers(true),
         "the war on the rival closest to winning is kept"
-    );
-}
-
-/// Live King civvis-20261004T025448Z: the conquest opening declared on Spain
-/// at turn 51, and at 81 the fatigue clause offered "the war has stalled"
-/// peace with 9 bodies on Barcelona's ring. The opening's war is ended only by
-/// the opening's own peace rules.
-#[test]
-fn a_stalled_war_the_conquest_opening_declared_is_not_offered_peace() {
-    let offers = |opening: bool| {
-        let (mut g, mut ai, target) = fixture();
-        at_war(&mut g);
-        for pos in [(36, 20), (36, 21), (35, 20), (35, 21)] {
-            g.spawn_test_unit("cuirassier", 1, pos);
-        }
-        g.players[0].gold = 0.0;
-        g.players[0].gold_per_turn = -11.0;
-        ai.enable_peace_when_war_does_not_pay();
-        ai.major_war_since = Some(g.turn - 40);
-        ai.last_campaign_progress = g.turn - 40;
-        ai.air_surge_plan = None;
-        ai.air_surge_status = AirSurgeStatus::default();
-        if opening {
-            ai.early_conquest_opening = true;
-            ai.conquest_opening = Some(crate::ai::advanced::early_conquest::ConquestOpening {
-                target: 1,
-                city: target,
-                opened: g.turn - 45,
-                preparing_since: None,
-                grace_until: None,
-                rally: (30, 12),
-                force: Default::default(),
-                assembled: Some(g.turn - 42),
-                declared: Some(g.turn - 40),
-                kills_at_war: 0,
-                losses: 0,
-                taken: 0,
-            });
-            assert!(ai.conquest_opening_war(1));
-        }
-        let plan = StrategicPlan {
-            strategy: GrandStrategy::Conquest,
-            target_player: Some(1),
-            target_city: Some(target),
-            threatened_city: None,
-            desired_cities: 4,
-            assessed_turn: g.turn,
-            rush: false,
-        };
-        ai.advanced_diplomacy(&mut g, 0, &plan);
-        ai.peace_offers.contains(&1)
-    };
-    assert!(offers(false), "the control: this war is stalled and unpaid");
-    assert!(
-        !offers(true),
-        "the opening's war is not offered the stall peace"
     );
 }
 
@@ -432,48 +346,6 @@ fn a_domination_wing_prefers_a_walled_capital_to_a_border_town() {
         air(&other, &capital_city),
         other.campaign_city_value(&g, 0, &capital_city, GrandStrategy::Conquest)
     );
-}
-
-/// Live King 20260930T225143Z: losing the one base in range of Groningen
-/// stood the surge down with its cooldown while three other Dutch cities
-/// were still under the wing. Before the declaration it re-aims instead.
-#[test]
-fn an_objective_out_of_reach_re_aims_the_undeclared_surge() {
-    let (g, mut ai, capital) = fixture();
-    let far = g
-        .cities
-        .values()
-        .find(|city| city.owner == 1 && !city.is_capital)
-        .unwrap()
-        .clone();
-    assert!(!AdvancedAi::air_surge_in_range(&g, 0, far.pos));
-    {
-        let plan = ai.air_surge_plan.as_mut().unwrap();
-        plan.objective_city = far.id;
-        plan.objective_pos = far.pos;
-        plan.declared_turn = None;
-        plan.phase = AirSurgePhase::Arm;
-    }
-    ai.maintain_air_surge(&g, 0);
-    let plan = ai.air_surge_plan.as_ref().expect("the surge re-aims");
-    assert_eq!(plan.objective_city, capital);
-    assert_eq!(plan.appointed_turn, 150, "the clocks carry over");
-    assert_eq!(plan.tech_turn, Some(160));
-    assert!(ai.air_surge_census.aborts.is_empty());
-
-    // Version one keeps its stand-down.
-    let (g, mut legacy, _) = fixture();
-    legacy.disable_air_surge_2();
-    legacy.air_surge = true;
-    {
-        let plan = legacy.air_surge_plan.as_mut().unwrap();
-        plan.objective_city = far.id;
-        plan.objective_pos = far.pos;
-        plan.declared_turn = None;
-        plan.phase = AirSurgePhase::Arm;
-    }
-    legacy.maintain_air_surge(&g, 0);
-    assert!(legacy.air_surge_plan.is_none());
 }
 
 /// A counter-surge whose war ends in peace re-arms against a legal target
@@ -650,7 +522,6 @@ fn the_wing_turns_on_the_rival_whose_victory_must_be_denied() {
     observed.entry(1).or_default().foreign_tourists = Some(85);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_deny_while_targeted();
-    ai.enable_denial_outranks_expansion();
     ai.enable_counter_in_lane();
     ai.enable_air_surge_2();
     assert_eq!(
@@ -882,4 +753,50 @@ fn an_in_flight_declaration_keeps_its_objective_beside_another_war() {
         plan.objective_pos, g.cities[&other].pos,
         "the objective holds"
     );
+}
+
+/// Live King 20260930T225143Z: losing the one base in range of Groningen
+/// stood the surge down with its cooldown while three other Dutch cities
+/// were still under the wing. Before the declaration it re-aims instead.
+#[test]
+fn an_objective_out_of_reach_re_aims_the_undeclared_surge() {
+    let (g, mut ai, capital) = fixture();
+    let far = g
+        .cities
+        .values()
+        .find(|city| city.owner == 1 && !city.is_capital)
+        .unwrap()
+        .clone();
+    assert!(!AdvancedAi::air_surge_in_range(&g, 0, far.pos));
+    {
+        let plan = ai.air_surge_plan.as_mut().unwrap();
+        plan.objective_city = far.id;
+        plan.objective_pos = far.pos;
+        plan.declared_turn = None;
+        plan.phase = AirSurgePhase::Arm;
+    }
+    ai.maintain_air_surge(&g, 0);
+    let plan = ai.air_surge_plan.as_ref().expect("the surge re-aims");
+    assert_eq!(plan.objective_city, capital);
+    assert_eq!(plan.appointed_turn, 150, "the clocks carry over");
+    assert_eq!(plan.tech_turn, Some(160));
+    assert!(ai.air_surge_census.aborts.is_empty());
+}
+
+#[test]
+fn the_front_hold_needs_the_domination_surge_on_that_rival() {
+    for case in ["peace", "off", "lane", "no_plan", "other_target"] {
+        let (mut g, mut ai, _) = fixture();
+        at_war(&mut g);
+        ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
+        match case {
+            "peace" => g.at_war.clear(),
+            "off" => ai.disable_air_surge_2(),
+            "lane" => ai.victory_target = Some(VictoryTarget::Science),
+            "no_plan" => ai.air_surge_plan = None,
+            "other_target" => ai.air_surge_plan.as_mut().unwrap().target_player = 0,
+            _ => unreachable!(),
+        }
+        assert!(!ai.air_surge_holds_front(&g, 0, 1), "{case}");
+    }
 }

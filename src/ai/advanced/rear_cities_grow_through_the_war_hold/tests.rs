@@ -1,11 +1,13 @@
-use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
 use crate::ai::industrial_zones::tests::producer_empire;
 
-fn building(name: &str) -> Item {
-    Item::Building {
-        building: Name::new(name),
-    }
+use super::super::test_support::opt_in_off_in_both_controllers;
+
+#[test]
+fn rear_cities_grow_through_the_war_hold_is_opt_in() {
+    opt_in_off_in_both_controllers("rear-cities-grow-through-the-war-hold", |ai| {
+        ai.rear_cities_grow_through_the_war_hold
+    });
 }
 
 /// A routine head both claims may displace: a non-wonder building outside
@@ -14,34 +16,10 @@ fn bank() -> Item {
     building("bank")
 }
 
-fn head(game: &Game, cid: u32) -> Option<Item> {
-    game.cities[&cid].queue.first().cloned()
-}
-
-/// Recovery holds the claims while the war lasts; no city is named.
-fn recovery() -> StrategicPlan {
-    StrategicPlan {
-        strategy: GrandStrategy::Recovery,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 6,
-        assessed_turn: 0,
-        rush: false,
+fn building(name: &str) -> Item {
+    Item::Building {
+        building: Name::new(name),
     }
-}
-
-/// The hold, the Granary and Campus building claims, and this gene when
-/// `rear`.
-fn seat(rear: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
-    ai.enable_threatened_war_holds_the_claims();
-    ai.enable_granary_claims_the_bound_queue();
-    ai.enable_campus_building_claims_the_queue();
-    if rear {
-        ai.enable_rear_cities_grow_through_the_war_hold();
-    }
-    ai
 }
 
 /// Two majors at war, a capital each, every unit removed, turn 60. Our
@@ -120,81 +98,34 @@ fn front_and_rear() -> (Game, u32, u32) {
     (game, front, rear)
 }
 
-#[test]
-fn rear_cities_grow_through_the_war_hold_is_opt_in() {
-    opt_in_off_in_both_controllers("rear-cities-grow-through-the-war-hold", |ai| {
-        ai.rear_cities_grow_through_the_war_hold
-    });
+fn head(game: &Game, cid: u32) -> Option<Item> {
+    game.cities[&cid].queue.first().cloned()
 }
 
-/// Under the hold, the housing-bound rear city claims its Granary while the
-/// front city, which a hostile presses, keeps its queue. On its own rules the
-/// front city's Granary is due, so the rear filter is what holds it.
-#[test]
-fn under_the_hold_the_rear_city_claims_its_granary_and_the_front_does_not() {
-    let (mut game, front, rear) = front_and_rear();
-    let plan = recovery();
-    let mut ai = seat(true);
-    assert!(
-        ai.threatened_war_holds_the_claims_holds(&game, 0, &plan),
-        "fixture: the war holds the claims"
-    );
-    assert!(
-        ai.bound_granary_item(&game, 0, front, &plan).is_some(),
-        "fixture: on the claim's own rules the front city's Granary is due"
-    );
-    assert_eq!(
-        ai.rear_cities_under_the_war_hold(&game, 0, &plan),
-        BTreeSet::from([rear]),
-        "the pressed city is the front, the far one the rear"
-    );
-    ai.run_idle_queue_claims(&mut game, 0, &plan);
-    assert_eq!(head(&game, rear), Some(building("granary")));
-    assert_eq!(head(&game, front), Some(bank()), "the front keeps the hold");
-    assert!(
-        ai.claim_open_behind_the_front(front),
-        "the pass closes its rear set"
-    );
+/// Recovery holds the claims while the war lasts; no city is named.
+fn recovery() -> StrategicPlan {
+    StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: 0,
+        rush: false,
+    }
 }
 
-/// With the gene off the hold is what it was: neither city claims.
-#[test]
-fn off_the_hold_keeps_every_city() {
-    let (mut game, front, rear) = front_and_rear();
-    let plan = recovery();
-    let mut ai = seat(false);
-    assert!(ai.threatened_war_holds_the_claims_holds(&game, 0, &plan));
-    ai.run_idle_queue_claims(&mut game, 0, &plan);
-    assert_eq!(head(&game, rear), Some(bank()));
-    assert_eq!(head(&game, front), Some(bank()));
-}
-
-/// A city attacked two turns ago is the front, as is the plan's threatened
-/// city; one attacked five turns ago is the rear again.
-#[test]
-fn a_city_attacked_two_turns_ago_counts_as_front() {
-    let (mut game, front, rear) = front_and_rear();
-    let plan = recovery();
-    let mut ai = seat(true);
-    game.cities.get_mut(&rear).unwrap().last_attacked = game.turn - 2;
-    assert!(ai
-        .rear_cities_under_the_war_hold(&game, 0, &plan)
-        .is_empty());
-    let mut claimed = game.clone();
-    ai.run_idle_queue_claims(&mut claimed, 0, &plan);
-    assert_eq!(head(&claimed, rear), Some(bank()));
-    assert_eq!(head(&claimed, front), Some(bank()));
-
-    game.cities.get_mut(&rear).unwrap().last_attacked = game.turn - 5;
-    assert_eq!(
-        ai.rear_cities_under_the_war_hold(&game, 0, &plan),
-        BTreeSet::from([rear])
-    );
-    let mut named = recovery();
-    named.threatened_city = Some(rear);
-    assert!(ai
-        .rear_cities_under_the_war_hold(&game, 0, &named)
-        .is_empty());
+/// The hold, the Granary and Campus building claims, and this gene when
+/// `rear`.
+fn seat(rear: bool) -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.enable_threatened_war_holds_the_claims();
+    ai.enable_granary_claims_the_bound_queue();
+    ai.enable_campus_building_claims_the_queue();
+    if rear {
+        ai.enable_rear_cities_grow_through_the_war_hold();
+    }
+    ai
 }
 
 /// Six Campus cities with Education at war, the quickest named threatened:
@@ -251,43 +182,72 @@ fn under_the_hold_a_rear_city_claims_its_campus_building_and_the_front_does_not(
     );
 }
 
+/// A city attacked two turns ago is the front, as is the plan's threatened
+/// city; one attacked five turns ago is the rear again.
 #[test]
-fn under_the_hold_a_rear_culture_city_claims_its_theater_and_the_front_does_not() {
+fn a_city_attacked_two_turns_ago_counts_as_front() {
     let (mut game, front, rear) = front_and_rear();
-    game.players[0].civics.insert(crate::name!("drama_poetry"));
-    // Keep cities below the Granary housing cap so Theater claims decide.
-    for cid in [front, rear] {
-        game.cities
-            .get_mut(&cid)
-            .unwrap()
-            .buildings
-            .push(crate::name!("granary"));
-        game.cities.get_mut(&cid).unwrap().pop = 2;
-        game.cities.get_mut(&cid).unwrap().queue = vec![bank()];
-    }
     let plan = recovery();
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_threatened_war_holds_the_claims();
-    ai.enable_culture_seat_theater_first();
-    ai.enable_rear_cities_grow_through_the_war_hold();
+    let mut ai = seat(true);
+    game.cities.get_mut(&rear).unwrap().last_attacked = game.turn - 2;
+    assert!(ai
+        .rear_cities_under_the_war_hold(&game, 0, &plan)
+        .is_empty());
+    let mut claimed = game.clone();
+    ai.run_idle_queue_claims(&mut claimed, 0, &plan);
+    assert_eq!(head(&claimed, rear), Some(bank()));
+    assert_eq!(head(&claimed, front), Some(bank()));
+
+    game.cities.get_mut(&rear).unwrap().last_attacked = game.turn - 5;
+    assert_eq!(
+        ai.rear_cities_under_the_war_hold(&game, 0, &plan),
+        BTreeSet::from([rear])
+    );
+    let mut named = recovery();
+    named.threatened_city = Some(rear);
+    assert!(ai
+        .rear_cities_under_the_war_hold(&game, 0, &named)
+        .is_empty());
+}
+
+/// With the gene off the hold is what it was: neither city claims.
+#[test]
+fn off_the_hold_keeps_every_city() {
+    let (mut game, front, rear) = front_and_rear();
+    let plan = recovery();
+    let mut ai = seat(false);
     assert!(ai.threatened_war_holds_the_claims_holds(&game, 0, &plan));
-    assert!(
-        ai.culture_theater_item(&game, 0, front, &plan).is_some(),
-        "fixture: front city has a legal Theater site"
-    );
-    assert!(
-        ai.culture_theater_item(&game, 0, rear, &plan).is_some(),
-        "fixture: rear city has a legal Theater site"
-    );
     ai.run_idle_queue_claims(&mut game, 0, &plan);
+    assert_eq!(head(&game, rear), Some(bank()));
+    assert_eq!(head(&game, front), Some(bank()));
+}
+
+/// Under the hold, the housing-bound rear city claims its Granary while the
+/// front city, which a hostile presses, keeps its queue. On its own rules the
+/// front city's Granary is due, so the rear filter is what holds it.
+#[test]
+fn under_the_hold_the_rear_city_claims_its_granary_and_the_front_does_not() {
+    let (mut game, front, rear) = front_and_rear();
+    let plan = recovery();
+    let mut ai = seat(true);
     assert!(
-        matches!(head(&game, rear), Some(Item::District { district, .. }) if game.district_family(district) == "theater_square"),
-        "rear city keeps building its Theater Square under the war hold, got {:?}",
-        head(&game, rear)
+        ai.threatened_war_holds_the_claims_holds(&game, 0, &plan),
+        "fixture: the war holds the claims"
+    );
+    assert!(
+        ai.bound_granary_item(&game, 0, front, &plan).is_some(),
+        "fixture: on the claim's own rules the front city's Granary is due"
     );
     assert_eq!(
-        head(&game, front),
-        Some(bank()),
-        "pressed front city stays under the war hold"
+        ai.rear_cities_under_the_war_hold(&game, 0, &plan),
+        BTreeSet::from([rear]),
+        "the pressed city is the front, the far one the rear"
+    );
+    ai.run_idle_queue_claims(&mut game, 0, &plan);
+    assert_eq!(head(&game, rear), Some(building("granary")));
+    assert_eq!(head(&game, front), Some(bank()), "the front keeps the hold");
+    assert!(
+        ai.claim_open_behind_the_front(front),
+        "the pass closes its rear set"
     );
 }

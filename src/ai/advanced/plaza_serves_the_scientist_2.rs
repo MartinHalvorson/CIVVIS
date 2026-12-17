@@ -83,9 +83,7 @@ impl AdvancedAi {
     /// Whether the Science tier list is in force: either version on, on a
     /// Science aim.
     pub(super) fn plaza_serves_science_on(&self) -> bool {
-        (self.plaza_serves_the_scientist
-            || self.plaza_serves_the_scientist_2
-            || self.plaza_serves_the_scientist_3)
+        (self.plaza_serves_the_scientist || self.plaza_serves_the_scientist_3)
             && self.victory_target == Some(VictoryTarget::Science)
     }
 
@@ -102,8 +100,6 @@ impl AdvancedAi {
                 .queue
                 .first()
                 .is_none_or(|head| Self::spy_displaces(g, head))
-            // `claimed-granary-keeps-the-queue`: always false with that gene off.
-            && !self.claimed_granary_heads(g, city.owner, cid, plan)
     }
 
     /// Version 3 (see the module): the Government Plaza district claims the
@@ -133,7 +129,6 @@ impl AdvancedAi {
         });
         let at_capital = capital
             .filter(|cid| !campus_first && self.plaza_may_claim(g, plan, *cid))
-            .filter(|cid| !self.plaza_takes_the_campus_slot(g, *cid))
             .and_then(|cid| BasicAi::plaza_site_item(g, pid, cid).map(|item| (cid, item)));
         let claim = at_capital.or_else(|| {
             city_ids
@@ -143,9 +138,6 @@ impl AdvancedAi {
                 // The city's first Campus at its head keeps it, as it does
                 // against the tier building: the Plaza would take the slot.
                 .filter(|cid| !Self::plaza_city_owes_its_first_campus(g, *cid))
-                // `plaza-keeps-the-campus-slot`: nor a city whose only slot
-                // its first Campus still needs.
-                .filter(|cid| !self.plaza_takes_the_campus_slot(g, *cid))
                 .filter_map(|cid| {
                     BasicAi::plaza_site_item(g, pid, cid)
                         .map(|item| (g.city_yields(cid).production, cid, item))
@@ -206,8 +198,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !(self.plaza_serves_the_scientist_2 || self.plaza_serves_the_scientist_3)
-            || self.victory_target != Some(VictoryTarget::Science)
+        if !self.plaza_serves_the_scientist_3 || self.victory_target != Some(VictoryTarget::Science)
         {
             return;
         }
@@ -220,16 +211,10 @@ impl AdvancedAi {
                 && plan.threatened_city != Some(cid)
                 && !attacked
                 && !Self::plaza_city_owes_its_first_campus(g, cid)
-                && !self.plaza_tier_waits_for_the_campus(g, pid, cid)
-                && city
-                    .queue
-                    .first()
-                    .is_none_or(|head| {
-                        Self::spy_displaces(g, head)
-                            && !self.campus_building_claim_holds(g, pid, cid, plan, head)
-                    })
-                // `claimed-granary-keeps-the-queue`: always false with that gene off.
-                && !self.claimed_granary_heads(g, pid, cid, plan)
+                && city.queue.first().is_none_or(|head| {
+                    Self::spy_displaces(g, head)
+                        && !self.campus_building_claim_holds(g, pid, cid, plan, head)
+                })
                 && g.can_produce(pid, cid, &item))
             .then_some((cid, item))
         });

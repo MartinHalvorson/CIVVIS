@@ -356,12 +356,6 @@ impl Game {
             ("spaceport", "disrupt_rocketry"),
             ("dam", "breach_dam"),
         ] {
-            // The board's own district, else the named plot in the host's
-            // legal menu. Heist permission must not depend on a different
-            // treatment for stealing research, or on seeing the whole district.
-            let host_lists_heist = mission == "great_work_heist"
-                && self.heist_reads_the_host_menu
-                && host_menu.is_some_and(|menu| menu.contains(mission));
             let host_target = || {
                 host_facts
                     .and_then(|facts| facts.spy_targets.as_ref())
@@ -394,21 +388,13 @@ impl Game {
             });
             let Some(target) = native_pad
                 .or_else(|| self.active_spy_target_position(city, Name::new(family)))
-                .or_else(|| {
-                    (self.spy_targets_read_the_host || host_lists_heist)
-                        .then(host_target)
-                        .flatten()
-                })
+                .or_else(|| self.spy_targets_read_the_host.then(host_target).flatten())
             else {
                 continue;
             };
             let useful = match mission {
                 "steal_tech_boost" => self.spy_city_has_stealable_tech(spy.owner, city.owner),
-                "great_work_heist" => {
-                    self.spy_city_has_stealable_work(spy.owner, city.id)
-                        // See `heist_reads_the_host_menu`.
-                        || host_lists_heist
-                }
+                "great_work_heist" => self.spy_city_has_stealable_work(spy.owner, city.id),
                 "recruit_partisans" => self.barb_pid.is_some(),
                 _ => true,
             };

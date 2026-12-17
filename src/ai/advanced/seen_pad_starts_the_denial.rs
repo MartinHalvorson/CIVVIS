@@ -317,7 +317,7 @@ impl AdvancedAi {
 
     /// Rule 1: the pad city `spy`, standing at `current_city`, goes to, and
     /// the racer it belongs to. `None` when the Spy stands in a racer's pad
-    /// city already or in one of `keep`'s cities, when every pad city is
+    /// city already, when every pad city is
     /// held, or with the gene off (`racers` empty). Only cities the host lets
     /// us post to (`legal`) count, and only racers at or above `min_stages`.
     #[allow(clippy::too_many_arguments)]
@@ -327,7 +327,7 @@ impl AdvancedAi {
         spy: u32,
         current_city: Option<u32>,
         racers: &[SeenPadRacer],
-        keep: &BTreeSet<usize>,
+
         legal: &[Action],
         min_stages: usize,
         co_leaders: &[usize],
@@ -336,9 +336,6 @@ impl AdvancedAi {
             return None;
         }
         let here = current_city.and_then(|city| g.cities.get(&city));
-        if here.is_some_and(|city| keep.contains(&city.owner)) {
-            return None;
-        }
         let from = here.map(|city| city.pos);
         let post = |entry: &SeenPadRacer| {
             if min_stages > 0 && Self::science_denial_stages(g, entry.racer) < min_stages {
@@ -422,7 +419,6 @@ impl AdvancedAi {
         pid: usize,
         spy: u32,
         racers: &[SeenPadRacer],
-        keep: &BTreeSet<usize>,
     ) -> bool {
         if racers.is_empty() {
             return false;
@@ -442,7 +438,6 @@ impl AdvancedAi {
                 spy,
                 agent.city,
                 racers,
-                keep,
                 &g.legal_spy_actions(pid, spy),
                 0,
                 &[],
