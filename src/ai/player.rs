@@ -86,6 +86,13 @@ impl ViewYieldKeeping {
 }
 
 impl AdvancedAi {
+    /// `gene_screen --rivals firaxis-faithful`: this chair plays the Firaxis
+    /// AI, which plans on the game's drawn future tree rather than on the
+    /// nodes the host has shown. See `game/hidden_future_tree.rs`.
+    pub fn set_rival_knows_the_drawn_tree(&mut self) {
+        self.research_belief.knows_the_drawn_tree = true;
+    }
+
     /// How this seat's planning views answer for city yields. See
     /// [`ViewYields`]; every mode plays the same game.
     pub fn set_view_yields(&mut self, mode: ViewYields) {
@@ -244,6 +251,10 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         }
         game.flush_deferred_visibility_if_pending();
         let mut view = open_view(ai, game, &refused);
+        // The live seat plans on the future tree the host has shown it, with
+        // its own guess for every hidden node. See
+        // `game/hidden_future_tree.rs`.
+        view.plan_on_the_shown_research_tree(pid, &mut ai.research_belief);
         let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
         let movement_memory = ai.observed_movement_memory();
         let finishing = begin_player_turn(ai, &mut view, pid, &mapped);

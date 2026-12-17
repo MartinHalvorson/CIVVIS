@@ -2561,6 +2561,90 @@ fn second_continent_distance(wm: &WorldMap, pos: Pos) -> Option<i32> {
 
 /// Plots a second continent reaches, with the range at which it does.
 fn continent_seams(wm: &WorldMap) -> BTreeMap<Pos, i32> {
+    if !wm.turns_over() && wm.width > 6 && (wm.tiles.is_complete_dense() || wm.sphere().is_some()) {
+        if let Some(adj) = wm.cached_neighbor_indices() {
+            const NONE: u32 = u32::MAX;
+            let tiles = wm.tiles.values().as_slice();
+            let n = tiles.len();
+            let mut c1 = vec![NONE; n];
+            let mut c2 = vec![NONE; n];
+            let mut dist = vec![0u8; n];
+            for (i, tile) in tiles.iter().enumerate() {
+                if let Some(cid) = tile.continent {
+                    c1[i] = cid as u32;
+                }
+            }
+            let mut next_c1 = vec![NONE; n];
+            let mut next_c2 = vec![NONE; n];
+            #[inline]
+            fn merge(a1: &mut u32, a2: &mut u32, v: u32) {
+                if v == NONE || v == *a1 {
+                    return;
+                }
+                if *a1 == NONE {
+                    *a1 = v;
+                } else if *a2 == NONE {
+                    *a2 = v;
+                }
+            }
+            for r in 1u8..=3 {
+                if r < 3 {
+                    for i in 0..n {
+                        let mut a1 = c1[i];
+                        let mut a2 = c2[i];
+                        if a2 == NONE {
+                            for &nb_u32 in adj[i].as_slice() {
+                                let nb = nb_u32 as usize;
+                                merge(&mut a1, &mut a2, c1[nb]);
+                                if a2 != NONE {
+                                    break;
+                                }
+                                merge(&mut a1, &mut a2, c2[nb]);
+                                if a2 != NONE {
+                                    break;
+                                }
+                            }
+                            if a2 != NONE && dist[i] == 0 {
+                                dist[i] = r;
+                            }
+                        }
+                        next_c1[i] = a1;
+                        next_c2[i] = a2;
+                    }
+                    std::mem::swap(&mut c1, &mut next_c1);
+                    std::mem::swap(&mut c2, &mut next_c2);
+                } else {
+                    for i in 0..n {
+                        if dist[i] != 0 {
+                            continue;
+                        }
+                        let mut a1 = c1[i];
+                        let mut a2 = c2[i];
+                        for &nb_u32 in adj[i].as_slice() {
+                            let nb = nb_u32 as usize;
+                            merge(&mut a1, &mut a2, c1[nb]);
+                            if a2 != NONE {
+                                dist[i] = 3;
+                                break;
+                            }
+                            merge(&mut a1, &mut a2, c2[nb]);
+                            if a2 != NONE {
+                                dist[i] = 3;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let mut seams = BTreeMap::new();
+            for (i, &d) in dist.iter().enumerate() {
+                if d != 0 {
+                    seams.insert(tiles[i].pos, i32::from(d));
+                }
+            }
+            return seams;
+        }
+    }
     wm.tiles
         .keys()
         .filter_map(|pos| second_continent_distance(wm, *pos).map(|range| (*pos, range)))
@@ -3555,6 +3639,48 @@ fn assign_continents(wm: &mut WorldMap, land: &BTreeSet<Pos>, requested: usize, 
 }
 
 fn connected_components(wm: &WorldMap, cells: &BTreeSet<Pos>) -> Vec<BTreeSet<Pos>> {
+    if let Some(adj) = wm.cached_neighbor_indices() {
+        let tiles = wm.tiles.values().as_slice();
+        let n = tiles.len();
+        let mut member = crate::world::TileBits::with_capacity(n);
+        let mut all_on_map = true;
+        for &pos in cells {
+            if let Some(idx) = wm.tiles.index_of(pos) {
+                member.insert(idx);
+            } else {
+                all_on_map = false;
+                break;
+            }
+        }
+        if all_on_map {
+            let mut visited = crate::world::TileBits::with_capacity(n);
+            let mut stack: Vec<usize> = Vec::new();
+            let mut components: Vec<BTreeSet<Pos>> = Vec::new();
+            for start in 0..n {
+                if !member.contains(start) || visited.contains(start) {
+                    continue;
+                }
+                visited.insert(start);
+                stack.clear();
+                stack.push(start);
+                let mut comp: BTreeSet<Pos> = BTreeSet::new();
+                comp.insert(tiles[start].pos);
+                while let Some(cur) = stack.pop() {
+                    for &nb_u32 in adj[cur].as_slice() {
+                        let nb = nb_u32 as usize;
+                        if member.contains(nb) && !visited.contains(nb) {
+                            visited.insert(nb);
+                            comp.insert(tiles[nb].pos);
+                            stack.push(nb);
+                        }
+                    }
+                }
+                components.push(comp);
+            }
+            components.sort_by_key_shared(|component| std::cmp::Reverse(component.len()));
+            return components;
+        }
+    }
     let mut seen: BTreeSet<Pos> = BTreeSet::new();
     let mut components = Vec::new();
     for start in cells {

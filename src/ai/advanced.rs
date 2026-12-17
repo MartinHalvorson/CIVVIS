@@ -2478,6 +2478,9 @@ pub struct AdvancedAi {
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
+    /// This seat's guess at the future tree it has not been shown, and the
+    /// last planning tree built on it. See `game/hidden_future_tree.rs`.
+    pub(crate) research_belief: crate::game::SeatResearchBelief,
     base: BasicAi,
     plan: Option<StrategicPlan>,
     /// Preserve victory objectives across temporary expansion and war postures.
@@ -10150,6 +10153,11 @@ pub struct AdvancedAi {
     /// window's civic. See `advanced/statue_civic_skips_the_tier_two_wait.rs`.
     /// Off by default.
     statue_civic_skips_the_tier_two_wait: bool,
+    /// `spies-mass-on-the-leading-racer`: once the leading space racer has
+    /// landed a project, a Spy in another racer's city leaves for a free
+    /// city of the leader with a Spaceport we have seen standing. See
+    /// `advanced/spies_mass_on_the_leading_racer.rs`. Opt-in.
+    spies_mass_on_the_leading_racer: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -11213,6 +11221,9 @@ mod diplo_wonder_leans_on_production;
 /// `diplo-wonder-takes-skyscrapers`: see
 /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
 mod diplo_wonder_takes_skyscrapers;
+/// `spies-mass-on-the-leading-racer`; see
+/// `advanced/spies_mass_on_the_leading_racer.rs`.
+mod spies_mass_on_the_leading_racer;
 /// `statue-civic-before-the-match-point`; see
 /// `advanced/statue_civic_before_the_match_point.rs`.
 mod statue_civic_before_the_match_point;

@@ -224,6 +224,16 @@ impl Game {
     /// Allocate renewable Power first, then burn the most efficient reachable
     /// fuel. Equal-efficiency fuels follow the Civilopedia tie breakers:
     /// largest stockpile, highest income, then most advanced resource.
+    ///
+    /// Each city draws the fraction of a unit its shortfall needs, and the
+    /// empire burns each fuel once a turn, rounded up to whole units. The
+    /// host does the same. In civvis-t12-20261215T123133Z six cities drew 25
+    /// to 31 Power from coal at t151-t158, and the stockpile fell by income
+    /// minus 7 or 8 a turn (ceil(25/4) = 7, ceil(31/4) = 8). Rounding each
+    /// city up would have burned 10 to 12. Over 173 turn pairs of 25 live
+    /// coal-only Deity games, the pooled burn exceeded the observed burn in
+    /// 5. The per-city burn exceeded it in 52, which other coal draws (unit
+    /// upkeep) cannot explain.
     pub(super) fn process_power(&mut self, pid: usize) {
         self.players[pid].city_power.clear();
         self.players[pid].power_fuel_consumed.clear();
@@ -239,8 +249,8 @@ impl Game {
                     .map(|(plant, power, co2, priority)| (resource, plant, power, co2, priority))
             })
             .collect();
-        let mut emitted = 0.0;
-        let mut total_consumed = 0.0;
+        // Units of each fuel the empire's cities have drawn this turn.
+        let mut drawn: BTreeMap<&str, f64> = BTreeMap::new();
 
         for city_id in city_ids {
             let city = &self.cities[&city_id];
@@ -301,33 +311,47 @@ impl Game {
                     .then_with(|| b.3.cmp(&a.3))
             });
 
-            for (resource, power_per_unit, co2_per_power, _) in candidates {
+            for (resource, power_per_unit, _, _) in candidates {
                 if remaining <= f64::EPSILON {
                     break;
                 }
                 let stock = self.strategic_stockpile(pid, Name::new(resource));
-                let available = stock.floor();
-                if available <= 0.0 {
+                let already = drawn.get(resource).copied().unwrap_or(0.0);
+                let available = stock.floor() - already;
+                if available <= f64::EPSILON {
                     continue;
                 }
-                let consumed = (remaining / power_per_unit).ceil().min(available);
-                if consumed <= 0.0 {
-                    continue;
-                }
-                self.players[pid]
-                    .strategic_resources
-                    .insert(Name::new(resource), stock - consumed);
-                *self.players[pid]
-                    .power_fuel_consumed
-                    .entry(resource.to_string())
-                    .or_insert(0.0) += consumed;
-                total_consumed += consumed;
-                let generated = consumed * power_per_unit;
-                emitted += generated * co2_per_power;
+                let units = (remaining / power_per_unit).min(available);
+                *drawn.entry(resource).or_insert(0.0) += units;
+                let generated = units * power_per_unit;
                 supply += generated;
                 remaining = (remaining - generated).max(0.0);
             }
             self.players[pid].city_power.insert(city_id, supply);
+        }
+
+        let mut emitted = 0.0;
+        let mut total_consumed = 0.0;
+        for (resource, _, power, co2_per_power, _) in &fuel_specs {
+            let Some(units) = drawn.get(resource) else {
+                continue;
+            };
+            let stock = self.strategic_stockpile(pid, Name::new(resource));
+            // A drawn fraction burns a whole unit. 1e-9 keeps a float sum such
+            // as 0.25 * 4 from rounding up to a second unit.
+            let consumed = (units - 1e-9).ceil().clamp(0.0, stock.floor());
+            if consumed <= 0.0 {
+                continue;
+            }
+            self.players[pid]
+                .strategic_resources
+                .insert(Name::new(resource), stock - consumed);
+            *self.players[pid]
+                .power_fuel_consumed
+                .entry(resource.to_string())
+                .or_insert(0.0) += consumed;
+            total_consumed += consumed;
+            emitted += consumed * power * co2_per_power;
         }
 
         self.players[pid].co2_emissions += emitted;

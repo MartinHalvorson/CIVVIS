@@ -89,7 +89,7 @@ fn slot_value(hash: u64, index: usize) -> u64 {
 /// more than the rest of the hash. Two overlapping reads cover every byte, so
 /// two runs of the same length give the same word only when they are equal.
 #[inline]
-fn short_word(bytes: &[u8]) -> u64 {
+pub(crate) fn short_word(bytes: &[u8]) -> u64 {
     let n = bytes.len();
     debug_assert!((1..8).contains(&n), "{n} bytes is not a short word");
     if n >= 4 {
@@ -113,6 +113,13 @@ pub(crate) fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     }
     if n < 8 {
         return n == 0 || short_word(a) == short_word(b);
+    }
+    if n <= 16 {
+        let a0 = u64::from_ne_bytes(a[..8].try_into().unwrap());
+        let b0 = u64::from_ne_bytes(b[..8].try_into().unwrap());
+        let a1 = u64::from_ne_bytes(a[n - 8..].try_into().unwrap());
+        let b1 = u64::from_ne_bytes(b[n - 8..].try_into().unwrap());
+        return ((a0 ^ b0) | (a1 ^ b1)) == 0;
     }
     let last = |bytes: &[u8]| u64::from_ne_bytes(bytes[n - 8..].try_into().unwrap());
     let (a_words, _) = a.as_chunks::<8>();

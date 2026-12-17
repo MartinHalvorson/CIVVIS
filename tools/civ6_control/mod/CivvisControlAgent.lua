@@ -16874,11 +16874,39 @@ end;
 -- AI answers on its own turn, as it answers any ask. If either deal is still
 -- pending nothing is proposed (`peace_ai_offer` phase `still_pending`). Once
 -- per `PeaceRetryTurns` an AI. Off with `HotseatTakesAiPeace = false`.
+--
+-- ★★ THE CLEAR LANDS ON A LATER FRAME, SO THE OFFER WAITS FOR IT. Hotseat
+-- rhai5-match-20261217T191328Z: Khmer declared on TouristTrap at turn 93,
+-- the seat asked for peace at 131, and Khmer countered at 134 with peace
+-- plus its own Dyes and 34 Gold a turn for thirty turns (`deal_incoming`,
+-- counter_of our ask). The arm runs only inside the peace order, and the
+-- decider's next peace order came at 141. There the withdrawal and the
+-- refusal both went out (`withdrawn`, `refused`), yet both deals still read
+-- pending in the same frame (`still_pending`, `ours_left`, `theirs_left`):
+-- the engine closes a deal after the call returns (our ask's `deal_outcome`
+-- `closed` follows later that turn). So the arm spent its retry window and
+-- proposed nothing, the refusal had removed Khmer's package, our own ask that
+-- turn returned `pending`, and the war ran on. Now a clear that has not landed
+-- keeps what they asked of us (`CivvisTrade.aiPeaceQueued`) and the same
+-- proposal goes out on the first later frame that finds both deals gone
+-- (`peace_ai_offer` phase `queued`, then `offered` with `queued_turn`), for at
+-- most `HotseatAiPeaceQueueTurns` (default 2) turns, the price checked again
+-- before it is sent. And `CivvisHotseatAiPeaceTick`, at the end of every
+-- frame's orders, runs the arm for an AI whose peace package is pending while
+-- our own peace ask to it is recent (within `HotseatAiPeaceAskedTurns`,
+-- default three retry windows), so a counter is answered on the frame it is
+-- read rather than at the decider's next peace order. Both keep every guard
+-- of the peace arm: not while we win (`CivvisHotseatPeaceHeld`), the price
+-- budget, and nothing paid to a side losing ground. Off with
+-- `HotseatAiPeaceWaits = false`.
 CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	if cfg.Hotseat ~= true or cfg.HotseatTakesAiPeace == false then return false; end
 	if CivvisTrade.seatKind(subject) ~= "ai" then return false; end
 	local tried = CivvisTrade.aiPeaceTried or {};
 	CivvisTrade.aiPeaceTried = tried;
+	if CivvisTrade.aiPeaceQueued ~= nil and CivvisTrade.aiPeaceQueued[subject] ~= nil then
+		return CivvisTrade.aiPeaceSendQueued(pid, subject, turn);
+	end
 	local last = tried[subject];
 	if last ~= nil and turn - last < (tonumber(cfg.PeaceRetryTurns) or 5) then return false; end
 	local theirs, deal = CivvisTrade.seatTheirs(pid, subject);
@@ -16919,29 +16947,47 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	local row = { turn = turn, target = subject, gold = price.gold,
 		gold_per_turn = price.gold_per_turn, towns = price.towns, favor = price.favor,
 		strategic = price.strategic, terms = #terms, gifts_left = gifts };
-	local function pendingPair()
-		return try(function() return DealManager.HasPendingDeal(pid, subject); end, nil) == true,
-			try(function() return DealManager.HasPendingDeal(subject, pid); end, nil) == true;
-	end
-	local ours, theirsLeft = pendingPair();
+	local ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
 	row.ours_pending = ours;
 	if ours then
 		row.withdrawn = CivvisK.attempt(function()
 			DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, subject);
 		end) == true;
-		ours, theirsLeft = pendingPair();
+		ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
 	end
 	if theirsLeft then
 		row.refused = CivvisK.attempt(function()
 			DealManager.SendWorkingDeal(DealProposalAction.REJECTED, pid, subject);
 		end) == true;
-		ours, theirsLeft = pendingPair();
+		ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
 	end
 	if ours or theirsLeft then
 		row.phase, row.ours_left, row.theirs_left = "still_pending", ours, theirsLeft;
+		-- The clear lands after this call returns: keep the offer for a
+		-- later frame instead of spending the retry window on it.
+		if cfg.HotseatAiPeaceWaits ~= false and (row.withdrawn == true or row.refused == true) then
+			CivvisTrade.aiPeaceQueued = CivvisTrade.aiPeaceQueued or {};
+			CivvisTrade.aiPeaceQueued[subject] = { turn = turn, terms = terms, price = price,
+				gifts = gifts };
+			tried[subject] = last;
+			row.phase = "queued";
+		end
 		emit("peace_ai_offer", row);
 		return false;
 	end
+	local why = CivvisTrade.aiPeacePropose(pid, subject, terms, row);
+	row.phase, row.why = why == nil and "offered" or "not_offered", why;
+	emit("peace_ai_offer", row);
+	return why == nil;
+end;
+-- Whether our deal to `subject`, and theirs to us, still read pending.
+CivvisTrade.aiPeacePair = function(pid, subject)
+	return try(function() return DealManager.HasPendingDeal(pid, subject); end, nil) == true,
+		try(function() return DealManager.HasPendingDeal(subject, pid); end, nil) == true;
+end;
+-- Our locked MAKE_PEACE and every item of ours they asked (`terms`), sent as
+-- a proposal. Returns nil once sent, else why not; `row.error` on a throw.
+CivvisTrade.aiPeacePropose = function(pid, subject, terms, row)
 	local ran, why = pcall(function()
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		local offer = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
@@ -16971,9 +17017,82 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	if why ~= nil then
 		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
 	end
+	return why;
+end;
+-- A kept offer (`CivvisHotseatAiPeace`, above): sent on the first frame both
+-- deals are gone, dropped after `HotseatAiPeaceQueueTurns` turns, or when
+-- the price no longer fits the peace budget. True once sent.
+CivvisTrade.aiPeaceSendQueued = function(pid, subject, turn)
+	local queued = CivvisTrade.aiPeaceQueued[subject];
+	local tried = CivvisTrade.aiPeaceTried or {};
+	CivvisTrade.aiPeaceTried = tried;
+	local row = { turn = turn, target = subject, queued_turn = queued.turn,
+		gold = queued.price.gold, gold_per_turn = queued.price.gold_per_turn,
+		towns = queued.price.towns, favor = queued.price.favor,
+		strategic = queued.price.strategic, terms = #queued.terms, gifts_left = queued.gifts };
+	local ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
+	if ours or theirsLeft then
+		if turn - queued.turn < (tonumber(cfg.HotseatAiPeaceQueueTurns) or 2) then return false; end
+		CivvisTrade.aiPeaceQueued[subject] = nil;
+		tried[subject] = turn;
+		row.phase, row.ours_left, row.theirs_left = "queue_expired", ours, theirsLeft;
+		emit("peace_ai_offer", row);
+		return false;
+	end
+	CivvisTrade.aiPeaceQueued[subject] = nil;
+	tried[subject] = turn;
+	if try(function() return CivvisTrade.peaceAffordable(pid, queued.price); end, false) ~= true then
+		row.phase = "queue_unaffordable";
+		emit("peace_ai_offer", row);
+		return false;
+	end
+	local why = CivvisTrade.aiPeacePropose(pid, subject, queued.terms, row);
 	row.phase, row.why = why == nil and "offered" or "not_offered", why;
 	emit("peace_ai_offer", row);
 	return why == nil;
+end;
+-- ★★ HOTSEAT: AN AI'S PEACE IS ANSWERED ON THE FRAME IT IS READ. See
+-- `CivvisHotseatAiPeace`'s note on rhai5-match-20261217T191328Z: Khmer's
+-- package waited from turn 134 for the decider's next peace order at 141.
+-- At the end of every frame's orders, for each Firaxis AI at war with us
+-- whose peace package is pending (or whose kept offer waits), while our own
+-- peace ask to it is recent (`peaceAsked`, within `HotseatAiPeaceAskedTurns`,
+-- default three `PeaceRetryTurns`), the peace arm's checks run as the peace
+-- order runs them: not while we win, then the offer back. Off with
+-- `HotseatAiPeaceWaits = false` or `HotseatTakesAiPeace = false`.
+CivvisHotseatAiPeaceTick = function(player, pid, turn)
+	if cfg.Hotseat ~= true or cfg.HotseatTakesAiPeace == false or cfg.HotseatAiPeaceWaits == false then
+		return 0;
+	end
+	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
+	if diplomacy == nil then return 0; end
+	local window = tonumber(cfg.HotseatAiPeaceAskedTurns)
+		or 3 * (tonumber(cfg.PeaceRetryTurns) or 5);
+	local sent = 0;
+	for _, subject in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, nil) or {}) do
+		CivvisK.guard(function()
+			if subject == pid or CivvisTrade.seatKind(subject) ~= "ai" then return; end
+			if try(function() return diplomacy:IsAtWarWith(subject); end, false) ~= true then
+				if CivvisTrade.aiPeaceQueued ~= nil then CivvisTrade.aiPeaceQueued[subject] = nil; end
+				return;
+			end
+			local queued = CivvisTrade.aiPeaceQueued ~= nil and CivvisTrade.aiPeaceQueued[subject] ~= nil;
+			local asked = peaceAsked[subject];
+			if not queued then
+				if asked == nil or turn - asked > window then return; end
+				if CivvisTrade.seatTheirs(pid, subject) ~= true then return; end
+			end
+			if CivvisHotseatPeaceHeld(pid, subject, turn) then
+				if CivvisTrade.aiPeaceQueued ~= nil then CivvisTrade.aiPeaceQueued[subject] = nil; end
+				return;
+			end
+			if CivvisHotseatAiPeace(player, pid, subject, turn) then
+				peaceAsked[subject] = turn;
+				sent = sent + 1;
+			end
+		end);
+	end
+	return sent;
 end;
 -- Inside the session (`CivvisOnDiplomacyStatement`, our own opening
 -- statement): send, record what the engine holds right after, close.
@@ -31585,6 +31704,8 @@ local function applyOrders(player, pid, turn, rows)
 
 	-- `--watch`: ...and after: what changed is shown before the units move.
 	CivvisPace.batch(pid, turn, "after");
+	-- Hotseat: an AI's pending peace is answered on the frame it is read.
+	CivvisK.guard(function() CivvisHotseatAiPeaceTick(player, pid, turn); end);
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
 		seen = #rows - deferred - verdicts - shadowRows,

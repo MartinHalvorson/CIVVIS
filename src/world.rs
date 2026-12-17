@@ -165,31 +165,32 @@ impl Tile {
         fn opt_usize(v: Option<usize>) -> usize {
             v.unwrap_or(usize::MAX)
         }
-        let opts_diff = (opt_u32(*owner_city) ^ opt_u32(other.owner_city))
+        #[inline]
+        fn opt_name(v: Option<Name>) -> u64 {
+            v.map_or(0, |n| n.slot() as u64)
+        }
+        let diff = (opt_u32(*owner_city) ^ opt_u32(other.owner_city))
             | ((opt_usize(*continent) ^ opt_usize(other.continent)) as u64)
-            | ((opt_usize(*improvement_owner) ^ opt_usize(other.improvement_owner)) as u64);
-        let plain_eq = (opts_diff == 0)
-            & (*terrain == other.terrain)
-            & (*feature == other.feature)
-            & (*resource == other.resource)
-            & (*improvement == other.improvement)
-            & (*district == other.district)
-            & (*wonder == other.wonder)
-            & (*storm == other.storm)
-            & (*road == other.road)
-            & (*coastal_lowland == other.coastal_lowland)
-            & (*fallout_until == other.fallout_until)
-            & (*hills == other.hills)
-            & (*pillaged == other.pillaged)
-            & (*riverside == other.riverside)
-            & (*drought == other.drought)
-            & (*flooded == other.flooded)
-            & (*submerged == other.submerged)
-            & (*assumed_traversable == other.assumed_traversable)
-            & (*assumed_navigable == other.assumed_navigable)
-            & (*river_edges == other.river_edges)
-            & (*cliff_edges == other.cliff_edges);
-        if !plain_eq {
+            | ((opt_usize(*improvement_owner) ^ opt_usize(other.improvement_owner)) as u64)
+            | ((terrain.slot() ^ other.terrain.slot()) as u64)
+            | (opt_name(*feature) ^ opt_name(other.feature))
+            | (opt_name(*resource) ^ opt_name(other.resource))
+            | (opt_name(*improvement) ^ opt_name(other.improvement))
+            | (opt_name(*district) ^ opt_name(other.district))
+            | (opt_name(*wonder) ^ opt_name(other.wonder))
+            | (opt_name(*storm) ^ opt_name(other.storm))
+            | u64::from(*fallout_until ^ other.fallout_until)
+            | u64::from(*road ^ other.road)
+            | u64::from(*coastal_lowland ^ other.coastal_lowland)
+            | u64::from(*hills ^ other.hills)
+            | u64::from(*pillaged ^ other.pillaged)
+            | u64::from(*riverside ^ other.riverside)
+            | u64::from(*drought ^ other.drought)
+            | u64::from(*flooded ^ other.flooded)
+            | u64::from(*submerged ^ other.submerged)
+            | u64::from(*assumed_traversable ^ other.assumed_traversable)
+            | u64::from(*assumed_navigable ^ other.assumed_navigable);
+        if diff != 0 || *river_edges != other.river_edges || *cliff_edges != other.cliff_edges {
             return false;
         }
         let float_bits_diff = (disaster_faith.to_bits() ^ other.disaster_faith.to_bits())
@@ -202,7 +203,14 @@ impl Tile {
         {
             return false;
         }
-        *district_foundation == other.district_foundation
+        match (district_foundation, &other.district_foundation) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                a.district == b.district
+                    && (a.cost.to_bits() == b.cost.to_bits() || a.cost == b.cost)
+            }
+            _ => false,
+        }
     }
 }
 
@@ -374,8 +382,10 @@ impl TileMemory {
     #[inline]
     pub fn get(&self, pos: &Pos) -> Option<&RememberedTile> {
         if let Some(ov) = self.overrides.as_deref() {
-            if let Ok(i) = ov.binary_search_by_key(pos, |&(p, _)| p) {
-                return Some(&ov[i].1);
+            if !ov.is_empty() && *pos >= ov[0].0 && *pos <= ov[ov.len() - 1].0 {
+                if let Ok(i) = ov.binary_search_by_key(pos, |&(p, _)| p) {
+                    return Some(&ov[i].1);
+                }
             }
         }
         self.tiles.get(pos)
@@ -1097,6 +1107,21 @@ impl Tile {
 /// `tiles` is kept sorted by `Pos` so iteration matches the ordering the map
 /// has always had — saves, observations, and per-seed determinism all depend
 /// on it — while `slot` indexes that vector by offset coordinates.
+/// Tile buffer and per-64-tile chunk version vector co-located behind one
+/// `Arc` so cloning/dropping a [`TileGrid`] performs no extra refcount atomic
+/// and copy-on-write unshares both in a single check.
+#[derive(Clone, Default)]
+struct TileData {
+    tiles: Vec<Tile>,
+    /// Per-64-tile chunk version stamped with `state_id` whenever any tile in
+    /// that chunk is opened for writing (or all chunks on a bulk write).
+    /// Equal nonzero chunk versions across two grids sharing `slot` prove all
+    /// 64 tiles in that chunk are identical even after `WRITE_LOG` drains.
+    chunk_ver: Vec<u64>,
+}
+
+/// A flat tile storage kept sorted by `Pos` for deterministic iteration while
+/// indexing by offset coordinates.
 #[derive(Clone, Default)]
 pub struct TileGrid {
     width: i32,
@@ -1108,7 +1133,7 @@ pub struct TileGrid {
     /// Shared until written to. A game cloned to look ahead usually never
     /// touches the map at all — units move, tiles do not — so the hexes are
     /// copied only when something actually changes one.
-    tiles: std::sync::Arc<Vec<Tile>>,
+    tiles: std::sync::Arc<TileData>,
     /// `row * width + col` -> index into `tiles`, or `u32::MAX` when a save
     /// omitted that hex.
     ///
@@ -1128,19 +1153,14 @@ pub struct TileGrid {
     /// epochs on the two can name different maps, and equal chains cannot
     /// unless the two wrote the same tiles in the same order.
     write_chain: u64,
-    /// Process-unique state identifier that additionally mixes a fresh nonce
-    /// whenever a shared `TileGrid` forks on write. Unlike `write_chain`, two
-    /// clones that write the same tiles with different values never share a
-    /// `state_id`, so `differing_positions` can safely use the write log only
-    /// along a single unbranched lineage or from a shared common ancestor.
+    /// Process-unique monotonic state identifier advanced on every write.
+    /// Two grids share a nonzero `state_id` only if neither has been written
+    /// since they shared the exact same tile vector.
     state_id: u64,
     /// `state_id` immediately before `writes[0]` (or equal to `state_id` when
     /// `writes` is empty), updated whenever `writes` drains old entries so
     /// ancestry checks and common-ancestor diffs remain exact at the log head.
     base_state_id: u64,
-    /// Pending fork nonce saved when `indexed_edits` unshares `writes` before
-    /// any tile is opened, consumed on the next actual write.
-    pending_fork: u64,
     /// The most recent writes, each with `(write_chain, state_id, pos)` just
     /// after it, and `None` for a route that opened the whole map. See
     /// [`TileGrid::writes_since`]. Shared until written, like `tiles`.
@@ -1171,7 +1191,7 @@ impl TileGridWeak {
             && self.state_id == grid.state_id
             && self.epoch == grid.epoch
             && self.write_chain == grid.write_chain
-            && self.tiles_len == grid.tiles.len()
+            && self.tiles_len == grid.tiles.tiles.len()
             && self.width == grid.width
             && self.height == grid.height
     }
@@ -1183,7 +1203,9 @@ impl TileGridWeak {
 
     #[inline]
     pub(crate) fn same_shape(&self, grid: &TileGrid) -> bool {
-        self.tiles_len == grid.tiles.len() && self.width == grid.width && self.height == grid.height
+        self.tiles_len == grid.tiles.tiles.len()
+            && self.width == grid.width
+            && self.height == grid.height
     }
 }
 
@@ -1199,6 +1221,63 @@ const EMPTY_SLOT: u32 = u32::MAX;
 /// that has fallen further behind is told nothing is known, which is what
 /// every reader of the bare epoch is told about any write at all.
 const WRITE_LOG: usize = 1024;
+const TILE_DIFF_CACHE_SLOTS: usize = 16;
+
+struct TileDiffCacheEntry {
+    a_sid: u64,
+    b_sid: u64,
+    diff: Option<Vec<Pos>>,
+}
+
+struct TileDiffCache {
+    entries: Vec<TileDiffCacheEntry>,
+    next_evict: usize,
+}
+
+impl TileDiffCache {
+    const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            next_evict: 0,
+        }
+    }
+
+    fn get(&self, a_sid: u64, b_sid: u64) -> Option<Option<Vec<Pos>>> {
+        for e in &self.entries {
+            if e.a_sid == a_sid && e.b_sid == b_sid {
+                return Some(e.diff.clone());
+            }
+        }
+        None
+    }
+
+    fn put(&mut self, a_sid: u64, b_sid: u64, diff: Option<Vec<Pos>>) {
+        for e in &mut self.entries {
+            if e.a_sid == a_sid && e.b_sid == b_sid {
+                e.diff = diff;
+                return;
+            }
+        }
+        let entry = TileDiffCacheEntry { a_sid, b_sid, diff };
+        if self.entries.len() < TILE_DIFF_CACHE_SLOTS {
+            self.entries.push(entry);
+        } else {
+            self.entries[self.next_evict] = entry;
+            self.next_evict = (self.next_evict + 1) % TILE_DIFF_CACHE_SLOTS;
+        }
+    }
+}
+
+thread_local! {
+    static TILE_DIFF_CACHE: std::cell::RefCell<TileDiffCache> =
+        const { std::cell::RefCell::new(TileDiffCache::new()) };
+}
+
+#[inline]
+fn world_diff_audit_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_WORLD_DIFF_AUDIT").is_some())
+}
 
 /// Tile-vector indices for one tile's in-map neighbors. The position form is
 /// retained separately for public callers; movement floods already need these
@@ -1230,7 +1309,7 @@ pub(crate) struct IndexedTileEdits<'a> {
     chain: &'a mut u64,
     state_id: &'a mut u64,
     base_state_id: &'a mut u64,
-    pending_fork: &'a mut u64,
+    chunk_ver: &'a mut [u64],
     log: &'a mut Vec<(u64, u64, Option<Pos>)>,
 }
 
@@ -1242,16 +1321,17 @@ impl IndexedTileEdits<'_> {
     #[inline]
     pub(crate) fn open(&mut self, index: usize) -> &mut Tile {
         let tile = &mut self.tiles[index];
-        let fork = std::mem::take(self.pending_fork);
         TileGrid::record_write(
             self.epoch,
             self.chain,
             self.state_id,
             self.base_state_id,
             self.log,
-            fork,
             Some(tile.pos),
         );
+        if let Some(ver) = self.chunk_ver.get_mut(index >> 6) {
+            *ver = *self.state_id;
+        }
         tile
     }
 }
@@ -1273,17 +1353,25 @@ impl TileGrid {
             width,
             height,
             epoch: 0,
-            tiles: std::sync::Arc::new(Vec::new()),
+            tiles: std::sync::Arc::new(TileData::default()),
             slot: std::sync::Arc::new(Vec::new()),
             complete: false,
             write_chain: 0,
             state_id: init_state,
             base_state_id: init_state,
-            pending_fork: 0,
             writes: std::sync::Arc::new(Vec::new()),
         };
         grid.rebuild(tiles);
         grid
+    }
+
+    #[inline]
+    fn make_tiles_mut_bulk(&mut self) -> &mut Vec<Tile> {
+        let data = std::sync::Arc::make_mut(&mut self.tiles);
+        let chunks = data.tiles.len().div_ceil(64);
+        data.chunk_ver.resize(chunks, self.state_id);
+        data.chunk_ver.fill(self.state_id);
+        &mut data.tiles
     }
 
     fn rebuild(&mut self, mut tiles: Vec<Tile>) {
@@ -1298,13 +1386,15 @@ impl TileGrid {
             }
         }
         self.complete = !slot.is_empty() && !slot.contains(&EMPTY_SLOT);
+        let chunks = tiles.len().div_ceil(64);
+        let chunk_ver = vec![self.state_id; chunks];
         self.slot = std::sync::Arc::new(slot);
-        self.tiles = std::sync::Arc::new(tiles);
+        self.tiles = std::sync::Arc::new(TileData { tiles, chunk_ver });
     }
 
     #[inline]
     pub(crate) fn is_complete_dense(&self) -> bool {
-        self.complete && self.tiles.len() == self.slot.len()
+        self.complete && self.tiles.tiles.len() == self.slot.len()
     }
 
     #[inline]
@@ -1341,14 +1431,19 @@ impl TileGrid {
 
     #[inline]
     pub fn get(&self, pos: &Pos) -> Option<&Tile> {
-        self.index_of(*pos).map(|index| &self.tiles[index])
+        self.index_of(*pos).map(|index| &self.tiles.tiles[index])
     }
 
     #[inline]
     pub fn get_mut(&mut self, pos: &Pos) -> Option<&mut Tile> {
         self.note_write(Some(*pos));
         let index = self.index_of(*pos)?;
-        Some(&mut std::sync::Arc::make_mut(&mut self.tiles)[index])
+        let data = std::sync::Arc::make_mut(&mut self.tiles);
+        let chunk = index >> 6;
+        if chunk < data.chunk_ver.len() {
+            data.chunk_ver[chunk] = self.state_id;
+        }
+        Some(&mut data.tiles[index])
     }
 
     /// How many times this map has been opened for writing. Only compare on
@@ -1360,19 +1455,12 @@ impl TileGrid {
 
     #[inline]
     fn note_write(&mut self, at: Option<Pos>) {
-        let pending = std::mem::take(&mut self.pending_fork);
-        let fork = if std::sync::Arc::strong_count(&self.writes) > 1 {
-            next_tile_state_nonce()
-        } else {
-            pending
-        };
         Self::record_write(
             &mut self.epoch,
             &mut self.write_chain,
             &mut self.state_id,
             &mut self.base_state_id,
             std::sync::Arc::make_mut(&mut self.writes),
-            fork,
             at,
         );
     }
@@ -1386,7 +1474,6 @@ impl TileGrid {
         state_id: &mut u64,
         base_state_id: &mut u64,
         log: &mut Vec<(u64, u64, Option<Pos>)>,
-        fork: u64,
         at: Option<Pos>,
     ) {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -1397,9 +1484,7 @@ impl TileGrid {
         let mut chain = (*write_chain ^ *epoch).wrapping_mul(SEED);
         chain = (chain ^ tile).wrapping_mul(SEED);
         *write_chain = chain ^ (chain >> 29);
-        let mut sid = (*state_id ^ *epoch ^ fork).wrapping_mul(SEED);
-        sid = (sid ^ tile).wrapping_mul(SEED);
-        *state_id = (sid ^ (sid >> 29)).max(1);
+        *state_id = next_tile_state_nonce();
         if log.len() >= WRITE_LOG {
             let drain = WRITE_LOG / 2;
             *base_state_id = log[drain - 1].1;
@@ -1563,7 +1648,7 @@ impl TileGrid {
     }
 
     pub fn len(&self) -> usize {
-        self.tiles.len()
+        self.tiles.tiles.len()
     }
 
     /// `positions` in ascending order without repeats: what `sort_unstable`
@@ -1580,7 +1665,7 @@ impl TileGrid {
         if positions.len() < BITS_FROM {
             return fallback(positions);
         }
-        let mut bits = vec![0u64; self.tiles.len().div_ceil(64)];
+        let mut bits = vec![0u64; self.tiles.tiles.len().div_ceil(64)];
         for pos in positions.iter() {
             let Some(index) = self.index_of(*pos) else {
                 return fallback(positions);
@@ -1592,21 +1677,21 @@ impl TileGrid {
             while word != 0 {
                 let bit = word.trailing_zeros() as usize;
                 word &= word - 1;
-                positions.push(self.tiles[word_index * 64 + bit].pos);
+                positions.push(self.tiles.tiles[word_index * 64 + bit].pos);
             }
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tiles.is_empty()
+        self.tiles.tiles.is_empty()
     }
 
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &Pos> + ExactSizeIterator + '_ {
-        self.tiles.iter().map(|tile| &tile.pos)
+        self.tiles.tiles.iter().map(|tile| &tile.pos)
     }
 
     pub fn values(&self) -> std::slice::Iter<'_, Tile> {
-        self.tiles.iter()
+        self.tiles.tiles.iter()
     }
 
     /// Whether this grid and `other` still share one tile allocation, which
@@ -1626,10 +1711,23 @@ impl TileGrid {
             state_id: self.state_id,
             epoch: self.epoch,
             write_chain: self.write_chain,
-            tiles_len: self.tiles.len(),
+            tiles_len: self.tiles.tiles.len(),
             width: self.width,
             height: self.height,
         }
+    }
+
+    fn differing_positions_brute(&self, other: &TileGrid) -> Option<Vec<Pos>> {
+        let mut changed = Vec::new();
+        for (tile, before) in self.tiles.tiles.iter().zip(other.tiles.tiles.iter()) {
+            if tile.pos != before.pos {
+                return None;
+            }
+            if !tile.same_contents(before) {
+                changed.push(tile.pos);
+            }
+        }
+        Some(changed)
     }
 
     /// Every position whose tile differs between this grid and `other`, in
@@ -1644,69 +1742,126 @@ impl TileGrid {
         }
         if self.width != other.width
             || self.height != other.height
-            || self.tiles.len() != other.tiles.len()
+            || self.tiles.tiles.len() != other.tiles.tiles.len()
         {
             return None;
         }
-        if std::sync::Arc::ptr_eq(&self.slot, &other.slot) {
+        if self.state_id != 0 && self.state_id == other.state_id {
+            return Some(Vec::new());
+        }
+        let shared_slot = std::sync::Arc::ptr_eq(&self.slot, &other.slot);
+        let cache_key = if shared_slot && self.state_id != 0 && other.state_id != 0 {
+            Some(if self.state_id <= other.state_id {
+                (self.state_id, other.state_id)
+            } else {
+                (other.state_id, self.state_id)
+            })
+        } else {
+            None
+        };
+        if let Some((a_sid, b_sid)) = cache_key {
+            if let Ok(Some(cached)) = TILE_DIFF_CACHE.try_with(|c| c.borrow().get(a_sid, b_sid)) {
+                if world_diff_audit_enabled() {
+                    let expected = self.differing_positions_brute(other);
+                    assert_eq!(cached, expected, "TileGrid diff cache mismatch");
+                }
+                return cached;
+            }
+        }
+        let result = if shared_slot {
             if let Some((self_after, other_after)) = self.common_ancestor_write_slices(other) {
                 let total = self_after.len() + other_after.len();
                 if total == 0 {
-                    return Some(Vec::new());
-                }
-                let mut indices = Vec::with_capacity(total);
-                for &(_, _, pos) in self_after.iter().chain(other_after.iter()) {
-                    if let Some(pos) = pos {
-                        if let Some(idx) = self.index_of(pos) {
-                            indices.push(idx);
+                    Some(Vec::new())
+                } else {
+                    let mut indices = Vec::with_capacity(total);
+                    for &(_, _, pos) in self_after.iter().chain(other_after.iter()) {
+                        if let Some(pos) = pos {
+                            if let Some(idx) = self.index_of(pos) {
+                                indices.push(idx);
+                            }
                         }
                     }
-                }
-                if indices.len() > 1 {
-                    indices.sort_unstable();
-                    indices.dedup();
-                }
-                let mut changed = Vec::with_capacity(indices.len());
-                for idx in indices {
-                    let tile = &self.tiles[idx];
-                    let before = &other.tiles[idx];
-                    if tile.pos != before.pos {
-                        return None;
+                    if indices.len() > 1 {
+                        indices.sort_unstable();
+                        indices.dedup();
                     }
-                    if !tile.same_contents(before) {
-                        changed.push(tile.pos);
+                    let mut changed = Vec::with_capacity(indices.len());
+                    let mut ok = true;
+                    for idx in indices {
+                        let tile = &self.tiles.tiles[idx];
+                        let before = &other.tiles.tiles[idx];
+                        if tile.pos != before.pos {
+                            ok = false;
+                            break;
+                        }
+                        if !tile.same_contents(before) {
+                            changed.push(tile.pos);
+                        }
                     }
+                    ok.then_some(changed)
                 }
-                return Some(changed);
+            } else {
+                let a_tiles = self.tiles.tiles.as_slice();
+                let b_tiles = other.tiles.tiles.as_slice();
+                let a_cv = self.tiles.chunk_ver.as_slice();
+                let b_cv = other.tiles.chunk_ver.as_slice();
+                let n = a_tiles.len();
+                let chunks = n.div_ceil(64);
+                if a_cv.len() == chunks && b_cv.len() == chunks {
+                    let mut changed = Vec::new();
+                    let mut ok = true;
+                    for c in 0..chunks {
+                        let av = a_cv[c];
+                        if av != 0 && av == b_cv[c] {
+                            continue;
+                        }
+                        let start = c * 64;
+                        let end = (start + 64).min(n);
+                        for (tile, before) in a_tiles[start..end].iter().zip(&b_tiles[start..end]) {
+                            if tile.pos != before.pos {
+                                ok = false;
+                                break;
+                            }
+                            if !tile.same_contents(before) {
+                                changed.push(tile.pos);
+                            }
+                        }
+                        if !ok {
+                            break;
+                        }
+                    }
+                    ok.then_some(changed)
+                } else {
+                    self.differing_positions_brute(other)
+                }
+            }
+        } else {
+            self.differing_positions_brute(other)
+        };
+        if world_diff_audit_enabled() {
+            let expected = self.differing_positions_brute(other);
+            assert_eq!(result, expected, "TileGrid differing_positions mismatch");
+        }
+        if let Some((a_sid, b_sid)) = cache_key {
+            if result.as_ref().is_none_or(|v| v.len() <= 256) {
+                let _ =
+                    TILE_DIFF_CACHE.try_with(|c| c.borrow_mut().put(a_sid, b_sid, result.clone()));
             }
         }
-        let mut changed = Vec::new();
-        for (tile, before) in self.tiles.iter().zip(other.tiles.iter()) {
-            if tile.pos != before.pos {
-                return None;
-            }
-            if !tile.same_contents(before) {
-                changed.push(tile.pos);
-            }
-        }
-        Some(changed)
+        result
     }
 
     pub fn values_mut(&mut self) -> std::slice::IterMut<'_, Tile> {
         self.note_write(None);
-        std::sync::Arc::make_mut(&mut self.tiles).iter_mut()
+        self.make_tiles_mut_bulk().iter_mut()
     }
 
     /// Replace every tile in the grid with a freshly built vector in identical
-    /// `Pos` order without first cloning the previously shared `Arc<Vec<Tile>>`
+    /// `Pos` order without first cloning the previously shared `Arc<TileData>`
     /// or its write-history ring buffer.
     pub(crate) fn replace_tiles_in_order(&mut self, tiles: Vec<Tile>) {
-        debug_assert_eq!(tiles.len(), self.tiles.len());
-        let fork = if std::sync::Arc::strong_count(&self.writes) > 1 {
-            next_tile_state_nonce()
-        } else {
-            std::mem::take(&mut self.pending_fork)
-        };
+        debug_assert_eq!(tiles.len(), self.tiles.tiles.len());
         let mut log = Vec::with_capacity(1);
         self.base_state_id = self.state_id;
         Self::record_write(
@@ -1715,21 +1870,22 @@ impl TileGrid {
             &mut self.state_id,
             &mut self.base_state_id,
             &mut log,
-            fork,
             None,
         );
+        let chunks = tiles.len().div_ceil(64);
+        let chunk_ver = vec![self.state_id; chunks];
         self.writes = std::sync::Arc::new(log);
-        self.tiles = std::sync::Arc::new(tiles);
+        self.tiles = std::sync::Arc::new(TileData { tiles, chunk_ver });
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&Pos, &Tile)> + '_ {
-        self.tiles.iter().map(|tile| (&tile.pos, tile))
+        self.tiles.tiles.iter().map(|tile| (&tile.pos, tile))
     }
 
     pub fn into_values(self) -> std::vec::IntoIter<Tile> {
         match std::sync::Arc::try_unwrap(self.tiles) {
-            Ok(tiles) => tiles.into_iter(),
-            Err(shared) => shared.as_slice().to_vec().into_iter(),
+            Ok(data) => data.tiles.into_iter(),
+            Err(shared) => shared.tiles.as_slice().to_vec().into_iter(),
         }
     }
 }
@@ -1970,7 +2126,7 @@ impl<'a> IntoIterator for &'a TileGrid {
     type IntoIter = std::iter::Map<std::slice::Iter<'a, Tile>, fn(&'a Tile) -> (&'a Pos, &'a Tile)>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.tiles.iter().map(|tile| (&tile.pos, tile))
+        self.tiles.tiles.iter().map(|tile| (&tile.pos, tile))
     }
 }
 
@@ -1984,7 +2140,7 @@ impl<'a> IntoIterator for &'a mut TileGrid {
 
     fn into_iter(self) -> Self::IntoIter {
         self.note_write(None);
-        std::sync::Arc::make_mut(&mut self.tiles)
+        self.make_tiles_mut_bulk()
             .iter_mut()
             .map(|tile| (tile.pos, tile))
     }
@@ -2001,7 +2157,11 @@ impl std::ops::Index<&Pos> for TileGrid {
 
 impl PartialEq for TileGrid {
     fn eq(&self, other: &Self) -> bool {
-        self.width == other.width && self.height == other.height && self.tiles == other.tiles
+        self.width == other.width
+            && self.height == other.height
+            && (std::sync::Arc::ptr_eq(&self.tiles, &other.tiles)
+                || (self.state_id != 0 && self.state_id == other.state_id)
+                || self.tiles.tiles == other.tiles.tiles)
     }
 }
 
@@ -2142,18 +2302,16 @@ impl WorldMap {
         {
             return None;
         }
-        if std::sync::Arc::strong_count(&grid.writes) > 1 {
-            grid.pending_fork = next_tile_state_nonce();
-        }
+        let data = std::sync::Arc::make_mut(&mut grid.tiles);
         Some((
             &self.adjacency_indices,
             IndexedTileEdits {
-                tiles: std::sync::Arc::make_mut(&mut grid.tiles).as_mut_slice(),
+                tiles: data.tiles.as_mut_slice(),
                 epoch: &mut grid.epoch,
                 chain: &mut grid.write_chain,
                 state_id: &mut grid.state_id,
                 base_state_id: &mut grid.base_state_id,
-                pending_fork: &mut grid.pending_fork,
+                chunk_ver: data.chunk_ver.as_mut_slice(),
                 log: std::sync::Arc::make_mut(&mut grid.writes),
             },
         ))
@@ -2177,7 +2335,7 @@ impl WorldMap {
         grid.note_write(None);
         Some((
             &self.adjacency_indices,
-            std::sync::Arc::make_mut(&mut grid.tiles).as_mut_slice(),
+            grid.make_tiles_mut_bulk().as_mut_slice(),
         ))
     }
 
@@ -3261,7 +3419,7 @@ impl TileGrid {
         covered: Option<&'a TileBits>,
     ) -> impl Iterator<Item = Pos> + 'a {
         bits.iter_except(covered)
-            .filter_map(|index| self.tiles.get(index).map(|tile| tile.pos))
+            .filter_map(|index| self.tiles.tiles.get(index).map(|tile| tile.pos))
     }
 }
 
@@ -3463,7 +3621,21 @@ mod cow_overlay_tests {
             .collect();
         assert_eq!(
             drained.differing_positions(&sibling),
+            Some(expected_drained.clone())
+        );
+        // Repeated queries hit the TLS diff cache symmetrically and stay exact
+        // after further mutations advance `state_id`.
+        assert_eq!(
+            sibling.differing_positions(&drained),
             Some(expected_drained)
         );
+        sibling.get_mut(&(3, 3)).unwrap().hills = true;
+        let expected_after: Vec<Pos> = drained
+            .values()
+            .zip(sibling.values())
+            .filter(|(a, b)| !a.same_contents(b))
+            .map(|(a, _)| a.pos)
+            .collect();
+        assert_eq!(drained.differing_positions(&sibling), Some(expected_after));
     }
 }
