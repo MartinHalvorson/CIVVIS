@@ -545,10 +545,13 @@ fn the_race_takes_a_busy_queue_for_its_holy_site() {
 /// production hint chose a Granary. The hint must run the same Faith claim.
 #[test]
 fn faith_economy_survives_the_full_turn_and_production_hint() {
-    for temple in [false, true] {
+    for (temple, hint_claims) in [(false, false), (true, false), (false, true), (true, true)] {
         let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
         ai.skip_opening_book();
         ai.enable_religion_seat_builds_holy_sites();
+        if hint_claims {
+            ai.enable_hint_runs_the_claims();
+        }
         g.players[0].techs.insert(crate::name!("astrology"));
         g.players[0].civics.insert(crate::name!("theology"));
         g.players[0].pantheon = Some("divine_spark".into());
@@ -960,26 +963,34 @@ fn source_recovery_resumes_one_foundation_then_builds_its_shrine() {
 #[test]
 fn source_recovery_survives_complete_turns_and_requested_city_hints() {
     for delegated in [false, true] {
-        let (mut g, mut ai, home) = stranded_founder(2);
-        if delegated {
-            ai.enable_lane_delegates_production_2();
-        }
-        ai.enable_granary_claims_the_bound_queue();
-        let target = g
-            .player_city_ids(0)
-            .into_iter()
-            .find(|cid| *cid != home)
-            .unwrap();
-        ai.plan = Some(recovery_plan(&ai, &g));
-        assert!(matches!(ai.preview_live_production(&g, 0, target),
+        for hints in [false, true] {
+            let (mut g, mut ai, home) = stranded_founder(2);
+            if delegated {
+                ai.enable_lane_delegates_production_2();
+            }
+            if hints {
+                ai.enable_hint_runs_the_claims();
+            }
+            ai.enable_granary_claims_the_bound_queue();
+            let target = g
+                .player_city_ids(0)
+                .into_iter()
+                .find(|cid| *cid != home)
+                .unwrap();
+            ai.plan = Some(recovery_plan(&ai, &g));
+            assert!(matches!(ai.preview_live_production(&g, 0, target),
                 Some(Item::District { district, .. }) if district == "lavra"));
-        assert_eq!(
-            recovery_claims(&g),
-            0,
-            "preview does not mutate the native board"
-        );
-        ai.take_turn(&mut g, 0);
-        assert!(recovery_claims(&g) >= 1, "delegated={delegated}");
+            assert_eq!(
+                recovery_claims(&g),
+                0,
+                "preview does not mutate the native board"
+            );
+            ai.take_turn(&mut g, 0);
+            assert!(
+                recovery_claims(&g) >= 1,
+                "delegated={delegated}, hints={hints}"
+            );
+        }
     }
 }
 

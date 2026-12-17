@@ -5848,6 +5848,11 @@ pub struct AdvancedAi {
     /// Science seat does under `science-seat-builds-the-statue`. See
     /// `advanced/diplo_wonder_claim.rs`.
     culture_and_religion_build_the_statue: bool,
+    /// `culture-and-religion-race-the-congress`: a Culture or Religious
+    /// seat's Diplomatic Victory ballot runs the racer too. Live only, like
+    /// `science_seat_races_the_congress`: the simulator never reads it.
+    #[allow(dead_code)]
+    culture_and_religion_race_the_congress: bool,
     /// `domination-seat-appoints-pingala-first`: a Domination target spends
     /// its first Governor titles on Pingala in its largest city and her
     /// Researcher promotion instead of the opening's Magnus, and keeps her
@@ -6690,6 +6695,10 @@ pub struct AdvancedAi {
     /// party in any era while it stands, so it is cleared while its guard is
     /// small. Off by default.
     camps_close_the_age_3: bool,
+    /// `captives-come-home`: the live bridge buys our captured Spies back
+    /// when the network needs their slots. See
+    /// `advanced/captives_come_home.rs`. Off by default.
+    captives_come_home: bool,
     /// `denounce-only-to-declare`: the science-threat rung no longer
     /// denounces; the war opening does, when a war follows. See
     /// `advanced/denounce_only_to_declare.rs`. Off by default.
@@ -7076,6 +7085,11 @@ pub struct AdvancedAi {
     /// razed under any plan and at any size. See
     /// `advanced/doomed_capture_reads_the_host.rs`. Opt-in.
     doomed_capture_reads_the_host: bool,
+    /// `captives-come-home-3`: version 3 of the family, carrying versions 1
+    /// and 2. While a rival races to space, the ransom ceiling counts half our
+    /// net Gold a turn at the mod's 25-turn book. See
+    /// `advanced/captives_come_home.rs`. Off by default.
+    captives_come_home_3: bool,
     /// `delegated-settler-asks-the-walker`: the delegated city governor
     /// starts a Settler only from a city the site gate would admit one from.
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
@@ -8211,6 +8225,10 @@ pub struct AdvancedAi {
     /// Science and a Farm +1 Food per adjacent own Seowon (Three Kingdoms).
     /// See `advanced/korea_mines_beside_the_seowon.rs`. Off by default.
     korea_mines_beside_the_seowon: bool,
+    /// `hint-runs-the-claims`: the live production hint runs the idle-queue
+    /// claim chain before the strategic governor, as the main path does. See
+    /// `advanced/hint_runs_the_claims.rs`. Off by default.
+    hint_runs_the_claims: bool,
     /// `good-land-lifts-the-city-target`: the plan's city target rises above
     /// the shared ten, to at most twelve, by one city for each good seat the
     /// empire can hold, while a city founded now still repays. See
@@ -8322,6 +8340,10 @@ pub struct AdvancedAi {
     /// victory-lane Economic multipliers or Amenity cards, and desired cards in
     /// that set may reclaim Medina Quarter's slot. See `advanced/medina_quarter.rs`.
     medina_spares_the_lane_multipliers: bool,
+    /// `luxury-asks-pay-in-strategics`: with no spare copy that fits, the
+    /// luxury slot asks a partner for a type we lack and pays in strategics
+    /// the army does not need. See `advanced/luxury_asks_pay_in_strategics.rs`.
+    luxury_asks_pay_in_strategics: bool,
     /// `military-alliance-shield`: a Military Alliance with the empire
     /// fighting our enemy or the strongest neighbour at our border. See
     /// `advanced/military_alliance_shield.rs`. Off by default.
@@ -8823,6 +8845,10 @@ pub struct AdvancedAi {
     /// `outclassed-siege-stands-down`: by city tile, the first and the last
     /// turn of the field's current outclassed streak. Empty with the gene off.
     outclassed_sieges: BTreeMap<Pos, (u32, u32)>,
+    /// `nusantara-reads-the-coast`: an Indonesian seat's district site
+    /// pickers price Great Nusantara's Coast adjacency. See
+    /// `advanced/nusantara_reads_the_coast.rs`. Off by default.
+    nusantara_reads_the_coast: bool,
     /// `open-city-is-the-objective`: at war with a major for any reason, an
     /// open city our land melee in reach would take within a few turns is
     /// the campaign's objective and the war's front, no peace is offered or
@@ -10736,6 +10762,12 @@ pub struct AdvancedAi {
     /// shooters can fire. See `advanced/stacked_shooter_steps_out.rs`. Off by
     /// default.
     stacked_shooter_steps_out: bool,
+    /// `settler-pump-leans-on-production`: `civvis_orders` asks the host for
+    /// a Production focus in a city training a Settler on a Food surplus of 4
+    /// or more and a Production of 5 or less, and releases its own focus
+    /// once the Settler is done. See
+    /// `advanced/settler_pump_leans_on_production.rs`. Off by default.
+    settler_pump_leans_on_production: bool,
     /// `settler-walk-clock-runs-all-game`: the Settler walk clock that
     /// `settler-walk-deadline` and `stalled-settler-takes-a-safe-site` read
     /// ticks on every turn the Settler is stepped (retreats, flights and
@@ -11239,6 +11271,11 @@ pub struct AdvancedAi {
     /// paid from the whole treasury. See
     /// `advanced/tribute_buys_the_friendship.rs`. Off by default.
     tribute_buys_the_friendship_2: bool,
+    /// `tribute-and-friendship-land`: the tribute priced at what Gold buys in
+    /// the world's era, a friendship ask sent without a same-frame mission to
+    /// that rival, and never withheld by the refused-order rule. See
+    /// `advanced/tribute_and_friendship_land.rs`. Off by default.
+    tribute_and_friendship_land: bool,
     /// `tagma-timing-needs-the-edge`: Basil's Tagma timing takes the plan to
     /// Conquest only with the army the elective war asks for against the
     /// weakest rival. See `advanced/tagma_timing_needs_the_edge.rs`. Off by
@@ -12892,6 +12929,9 @@ mod trader_braves_the_far_raid;
 #[cfg(test)]
 mod trader_braves_the_far_raid_tests;
 mod trader_fills_the_idle_route;
+/// `tribute-and-friendship-land`: see
+/// `advanced/tribute_and_friendship_land.rs`.
+mod tribute_and_friendship_land;
 /// `tribute-buys-the-friendship`: see
 /// `advanced/tribute_buys_the_friendship.rs`.
 mod tribute_buys_the_friendship;
@@ -13840,6 +13880,7 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
+            culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
@@ -22856,7 +22897,7 @@ impl AdvancedAi {
         let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);
         // `nusantara-reads-the-coast`: the hint plans on a fresh board, so it
         // names its own planner, as `take_turn_inner` does.
-        preview.seat_nusantara_site_planner(&mut board);
+        preview.seat_nusantara_site_planner(&mut board, pid);
         let queue = &mut board.cities.get_mut(&city)?.queue;
         let incoming_settler =
             matches!(queue.first(), Some(Item::Unit { unit }) if unit == "settler");
@@ -22880,6 +22921,17 @@ impl AdvancedAi {
         if !incoming_settler {
             preview.reserve_air_resource_colony(&mut board, pid, &plan);
         }
+        // `hint-runs-the-claims`: the idle-queue claims see the cleared queue
+        // first, as they do on the main path. See
+        // `advanced/hint_runs_the_claims.rs`.
+        // A city the war can reach keeps the governor's own choice (its Walls
+        // or defender): -78's 523-board census found 10 of 12 lost Walls hints
+        // in cities with a hostile within six.
+        let claims_and_writers =
+            self.hint_runs_the_claims && self.base.book_pos >= 4 && !in_reach_of_war;
+        if claims_and_writers {
+            preview.run_idle_queue_claims(&mut board, pid, &plan);
+        }
         // A Religion founder's Faith infrastructure must reach the hint even
         // when the independent hint-runs-the-claims treatment is off.
         if !in_reach_of_war {
@@ -22887,7 +22939,7 @@ impl AdvancedAi {
         }
         // `diplo-seat-statue-harbor-2`: so must the Statue's Harbor. Exact
         // no-op with the gene off. See `advanced/diplo_seat_statue_harbor_2.rs`.
-        if !in_reach_of_war && self.base.book_pos >= 4 {
+        if !claims_and_writers && !in_reach_of_war && self.base.book_pos >= 4 {
             preview.claim_statue_harbor_for_the_hint(&mut board, pid, &plan);
         }
         // `edge-unit-rushes-from-the-capital`: the hint for a rush queue is
@@ -22906,6 +22958,12 @@ impl AdvancedAi {
             return Some(monument);
         }
         preview.advanced_production(&mut board, pid, &plan, false);
+        // `hint-runs-the-claims`: the defensive writers that follow the
+        // governors on the main path, in the same order, so the hint is never
+        // "claims without the Walls". See `advanced/hint_runs_the_claims.rs`.
+        if claims_and_writers {
+            preview.run_hint_defence_writers(&mut board, pid, &plan);
+        }
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         let choice = board.cities.get(&city)?.queue.first()?;
@@ -27737,7 +27795,7 @@ impl AdvancedAi {
             g.board_written();
         }
         // `nusantara-reads-the-coast`: see `Game::nusantara_site_planner`.
-        self.seat_nusantara_site_planner(g);
+        self.seat_nusantara_site_planner(g, pid);
         // See `defeated_majors` (`defeated-majors-leave-the-board`): before
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);

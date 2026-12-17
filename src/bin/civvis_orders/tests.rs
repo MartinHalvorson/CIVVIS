@@ -12400,3 +12400,88 @@ fn aztec_district_command_sends_each_observed_builder_charge_once_per_turn() {
         0
     );
 }
+
+/// `tribute-and-friendship-land`: a delegation or embassy to a rival this
+/// frame asks for a friendship is dropped; one to any other rival stays.
+#[test]
+fn tribute_and_friendship_land_sends_the_friendship_ask_alone() {
+    let ask = |kind: &'static str, subject: i64, verb: &str| Order {
+        kind,
+        subject: Some(subject),
+        verb: Some(verb.to_string()),
+        pos: None,
+    };
+    let mut orders = vec![
+        ask("friendship", 4, "DECLARE_FRIEND"),
+        ask("delegation", 4, "DIPLOMATIC_DELEGATION"),
+        ask("delegation", 5, "DIPLOMATIC_DELEGATION"),
+        ask("sell", 4, "RESOURCE_IRON=1"),
+        ask("delegation", 4, "RESIDENT_EMBASSY"),
+    ];
+    assert_eq!(friendship_asks_alone(&mut orders), 2);
+    let left: Vec<(&str, Option<i64>)> = orders
+        .iter()
+        .map(|order| (order.kind, order.subject))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            ("friendship", Some(4)),
+            ("delegation", Some(5)),
+            ("sell", Some(4))
+        ]
+    );
+    let mut orders = vec![ask("delegation", 4, "DIPLOMATIC_DELEGATION")];
+    assert_eq!(friendship_asks_alone(&mut orders), 0, "no ask, no drop");
+}
+
+/// `tribute-and-friendship-land`: a friendship order that has struck out is
+/// still sent when spared; every other struck order is withheld as before.
+#[test]
+fn tribute_and_friendship_land_spares_the_struck_friendship_ask() {
+    let issued = |kind: &str, verb: &str| IssuedOrder {
+        kind: kind.to_string(),
+        subject: Some(4),
+        verb: Some(verb.to_string()),
+        pos: None,
+    };
+    let friendship = issued("friendship", "DECLARE_FRIEND");
+    let denounce = issued("denounce", "DENOUNCE");
+    let mut refusals = HostOrderRefusals::default();
+    for turn in 51..51 + ORDER_REFUSAL_STRIKES {
+        let checks: Vec<OrderCheck> = [(&friendship, "not_friends"), (&denounce, "not_denounced")]
+            .into_iter()
+            .map(|(order, why)| OrderCheck {
+                order: order.clone(),
+                verdict: Verdict::Failed(why.to_string()),
+            })
+            .collect();
+        refusals.observe(&checks, turn);
+    }
+    let wire = |order: &IssuedOrder| Order {
+        kind: if order.kind == "friendship" {
+            "friendship"
+        } else {
+            "denounce"
+        },
+        subject: order.subject,
+        verb: order.verb.clone(),
+        pos: order.pos,
+    };
+    let state = StateSnapshot {
+        turn: 54,
+        ..StateSnapshot::default()
+    };
+    let orders = || vec![wire(&friendship), wire(&denounce)];
+    let (allowed, withheld, spared) =
+        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |_| false);
+    assert!(allowed.is_empty(), "off: both struck orders are withheld");
+    assert_eq!((withheld.len(), spared), (2, 0));
+    let (allowed, withheld, spared) =
+        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |order| {
+            order.kind == "friendship"
+        });
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed[0].kind, "friendship");
+    assert_eq!((withheld.len(), spared), (1, 1));
+}

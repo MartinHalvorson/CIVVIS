@@ -49,6 +49,6 @@ impl AdvancedAi {
     /// host for a Production focus in a slow settler pump. See the module
     /// notes.
     pub fn settler_pump_leans_on_production(&self) -> bool {
-        false
+        self.settler_pump_leans_on_production
     }
 }

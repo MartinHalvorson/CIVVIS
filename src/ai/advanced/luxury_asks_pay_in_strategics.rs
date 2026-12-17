@@ -49,7 +49,7 @@ pub(crate) const LUXURY_BARTER_SHORT_STANDARD: u32 = 30;
 impl AdvancedAi {
     /// Whether `luxury-asks-pay-in-strategics` is on.
     pub fn luxury_asks_pay_in_strategics_enabled(&self) -> bool {
-        self.luxury_asks_pay_in_strategics_2
+        self.luxury_asks_pay_in_strategics || self.luxury_asks_pay_in_strategics_2
     }
 
     /// Whether `luxury-asks-pay-in-strategics-2` is on: the ask skips a
@@ -120,7 +120,7 @@ impl AdvancedAi {
         pid: usize,
         held: &BTreeSet<String>,
     ) -> Vec<BarterSpare> {
-        if !self.luxury_asks_pay_in_strategics_2 {
+        if !self.luxury_asks_pay_in_strategics && !self.luxury_asks_pay_in_strategics_2 {
             return Vec::new();
         }
         Self::barter_spares(g, pid, held)

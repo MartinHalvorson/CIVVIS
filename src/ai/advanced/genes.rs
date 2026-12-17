@@ -4337,6 +4337,14 @@ pub const GENES: &[Gene] = &[
     // camp now gets version two's premium and armed party in any era, so it
     // is cleared while it is small. See `advanced/camps_close_the_age.rs`.
     Gene { tag: "camps-close-the-age-3", field: "camps_close_the_age_3", kind: Kind::OptIn, enable: AdvancedAi::enable_camps_close_the_age_3, disable: AdvancedAi::disable_camps_close_the_age_3 },
+    // `luxury-asks-pay-in-strategics`: live Lv 8 Deity Korea Online, 28 games
+    // 11-04/05: Amenities cost 6.7% of production at t90-110 (the retire
+    // gate's margin); the luxury swap held 74 times with a city short, 51 for
+    // want of any spare copy; Gold alone closed 0 of 16 luxury asks, barter
+    // 22; 56 of the 74 holds stocked 10+ of a strategic. With no spare that
+    // fits, the slot asks for a type we lack and pays in strategics the army
+    // does not need. See `advanced/luxury_asks_pay_in_strategics.rs`.
+    Gene { tag: "luxury-asks-pay-in-strategics", field: "luxury_asks_pay_in_strategics", kind: Kind::OptIn, enable: AdvancedAi::enable_luxury_asks_pay_in_strategics, disable: AdvancedAi::disable_luxury_asks_pay_in_strategics },
     // Version two of `luxury-asks-pay-in-strategics`: after version one's
     // arming 29 of 61 strategic asks died in the Lua arm as barter_short,
     // the same partners every time (24 of 27), mostly on Horses (22 of 42;
@@ -4496,6 +4504,13 @@ pub const GENES: &[Gene] = &[
     // matching `korea-reads-three-kingdoms` on the district side. See
     // `advanced/korea_mines_beside_the_seowon.rs`.
     Gene { tag: "korea-mines-beside-the-seowon", field: "korea_mines_beside_the_seowon", kind: Kind::OptIn, enable: AdvancedAi::enable_korea_mines_beside_the_seowon, disable: AdvancedAi::disable_korea_mines_beside_the_seowon },
+    // Live Lv 8 Deity Korea (11-05): consumed produce_next hints decide about
+    // a quarter of live production choices (the bridge's production_next_*
+    // counters: 50-75 consumed against 170-280 direct orders a game), and each
+    // hint came from `advanced_production` alone, so the idle-queue claims
+    // never saw those queues. Under the gene the hint's preview runs the same
+    // claim chain first. See `advanced/hint_runs_the_claims.rs`.
+    Gene { tag: "hint-runs-the-claims", field: "hint_runs_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_hint_runs_the_claims, disable: AdvancedAi::disable_hint_runs_the_claims },
     // Version one of the drain fires below one turn of runway. Live Deity
     // 111305Z t194 fell from +11.8 to -76.6 Gold a turn with 243 Gold (3.2
     // turns), started a Bank, went bankrupt at t199, and lost science 352 to
@@ -4503,6 +4518,10 @@ pub const GENES: &[Gene] = &[
     // turns and never disbands a unit within six tiles of an enemy soldier.
     // See `solvency.rs`.
     Gene { tag: "bankruptcy-exits-the-drain-2", field: "bankruptcy_exits_the_drain_2", kind: Kind::OptIn, enable: AdvancedAi::enable_bankruptcy_exits_the_drain_2, disable: AdvancedAi::disable_bankruptcy_exits_the_drain_2 },
+    // `captives-come-home`: the live bridge buys our captured Spies back from
+    // their captors while the network is short of its capacity, so their
+    // slots fill again. See `advanced/captives_come_home.rs`.
+    Gene { tag: "captives-come-home", field: "captives_come_home", kind: Kind::OptIn, enable: AdvancedAi::enable_captives_come_home, disable: AdvancedAi::disable_captives_come_home },
     // Version one's peace clause fired in the opening of 3 of the first 5
     // live carriers, on roaming Warriors at peace, and held the second
     // Settler up to ten turns (132817Z t16-23, 133505Z t13-18; both
@@ -4546,6 +4565,14 @@ pub const GENES: &[Gene] = &[
     // carries). The ransom of our captured Spies pays in Diplomatic Favor
     // beside Gold. See `advanced/captives_come_home.rs`.
     Gene { tag: "captives-come-home-2", field: "captives_come_home_2", kind: Kind::OptIn, enable: AdvancedAi::enable_captives_come_home_2, disable: AdvancedAi::disable_captives_come_home_2 },
+    // The operator moved the live seat to Indonesia (Gitarja), Science only,
+    // on 11-05. Great Nusantara (shipped TRAIT_CIVILIZATION_INDONESIA_NUSANTARA)
+    // gives a Campus, Holy Site, Industrial Zone and Theater Square +1 yield
+    // per two adjacent Coast tiles; data/civs.json carries a flat placeholder,
+    // so every district site picker ranks the Coast at nothing. Under the gene
+    // the seat's pickers rank by district_site_yields, which adds the Coast
+    // term. Ranking only. See `advanced/nusantara_reads_the_coast.rs`.
+    Gene { tag: "nusantara-reads-the-coast", field: "nusantara_reads_the_coast", kind: Kind::OptIn, enable: AdvancedAi::enable_nusantara_reads_the_coast, disable: AdvancedAi::disable_nusantara_reads_the_coast },
     // `tribute-buys-the-friendship`: the live bridge gifts Gold to the
     // strongest neighbour at peace while it reads Unfriendly or Neutral, up
     // to the opinion a Friendly rival holds, so the friendship ask (sent only
@@ -4848,6 +4875,14 @@ pub const GENES: &[Gene] = &[
     // 15 points and Canada (Culture) on 17, both lost to a rival Science
     // Victory, neither held the Statue's four. See `advanced/diplo_wonder_claim.rs`.
     Gene { tag: "culture-and-religion-build-the-statue", field: "culture_and_religion_build_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_and_religion_build_the_statue, disable: AdvancedAi::disable_culture_and_religion_build_the_statue },
+    // `culture-and-religion-race-the-congress`: a seat aiming at Culture or
+    // Religion runs the same racer's ballot and joins every competition and
+    // Aid Request. Live Deity 2026-11-18 (`congress_kpi.py`, 38 games): final
+    // Diplomatic Victory points, median ours / best rival, culture 3 / 12 and
+    // religious 4 / 14 with no seat at 16+, against 8 / 11 and three of 13 at
+    // 16+ on the Science seats that race; Religious seats cast no join vote
+    // and left a median 8 first-place points uncontested. Live only.
+    Gene { tag: "culture-and-religion-race-the-congress", field: "culture_and_religion_race_the_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_and_religion_race_the_congress, disable: AdvancedAi::disable_culture_and_religion_race_the_congress },
     // Live 11-09/10: 68 of 74 religious units rival Apostles killed were at
     // 60 hit points or less. See `advanced/apostle_army.rs`.
     Gene { tag: "corps-comes-home-alive", field: "corps_comes_home_alive", kind: Kind::OptIn, enable: AdvancedAi::enable_corps_comes_home_alive, disable: AdvancedAi::disable_corps_comes_home_alive },
@@ -5304,6 +5339,14 @@ pub const GENES: &[Gene] = &[
     // and below a development of 50. Razes on the host's own reading under
     // any plan. See `advanced/doomed_capture_reads_the_host.rs`.
     Gene { tag: "doomed-capture-reads-the-host", field: "doomed_capture_reads_the_host", kind: Kind::OptIn, enable: AdvancedAi::enable_doomed_capture_reads_the_host, disable: AdvancedAi::disable_doomed_capture_reads_the_host },
+    // `captives-come-home-3`: version 2 of `captives-come-home` (which it
+    // carries), and while a rival races to space the ransom ceiling also
+    // counts Gold a turn. Live Emperor-Deity 12-11..13: 196 asks for our
+    // captured Spies in 38 games, 5 closed; the captors named a median 990
+    // in the race (95 Gold and 36 a turn) against the 200 cap, and their
+    // captives held the Spy slots for the rest of the game. See
+    // `advanced/captives_come_home.rs`.
+    Gene { tag: "captives-come-home-3", field: "captives_come_home_3", kind: Kind::OptIn, enable: AdvancedAi::enable_captives_come_home_3, disable: AdvancedAi::disable_captives_come_home_3 },
     // `delegated-settler-asks-the-walker` (2026-12-13): 166 of the 172 live
     // Settlers started from t60 on (12-12..13) came from the delegated city
     // governor, whose only site test is any legal tile within eight steps, or
@@ -6484,6 +6527,14 @@ pub const GENES: &[Gene] = &[
     // seat from its third city; science heads keep their queue. Opt-in; see
     // `advanced/culture_monuments.rs`.
     Gene { tag: "science-seat-monuments", field: "science_seat_monuments", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_monuments, disable: AdvancedAi::disable_science_seat_monuments },
+    // Hotseat `hotseat-20261128T031456Z`, seat p3 (Cree, Science): the
+    // capital trained its first Settler from turn 7 past turn 16 at 3-4
+    // Production on a Food surplus of 4-8, with no citizen preference set.
+    // A Settler pump with Food to spare and Production of 5 or less asks the
+    // host for a Production focus until the Settler is done. Native seat
+    // only, and inert until the agent mod takes a Production focus. Opt-in;
+    // see `advanced/settler_pump_leans_on_production.rs`.
+    Gene { tag: "settler-pump-leans-on-production", field: "settler_pump_leans_on_production", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_pump_leans_on_production, disable: AdvancedAi::disable_settler_pump_leans_on_production },
     // Live Tournament 7 (4 of 40 reviewed games, 2026-11-27): Settlers
     // walked 20 to 112 turns without founding while the two armed walk
     // limits never fired. The walk clock ticked only on turns that reached
@@ -6720,6 +6771,13 @@ pub const GENES: &[Gene] = &[
     // 131 gifts. Aims at +7 and may spend the treasury. See
     // `advanced/tribute_buys_the_friendship.rs`.
     Gene { tag: "tribute-buys-the-friendship-2", field: "tribute_buys_the_friendship_2", kind: Kind::OptIn, enable: AdvancedAi::enable_tribute_buys_the_friendship_2, disable: AdvancedAi::disable_tribute_buys_the_friendship_2 },
+    // Live Deity 11-19/20: before the fourth world era a tribute bought 0.60
+    // to 0.78 points per ten Gold, not the 0.9 it is priced at, and 38 of 88
+    // gifts to an Unfriendly rival stayed under +5 and bought nothing; a
+    // friendship ask beside a delegation to the same rival landed 3 times in
+    // 32, and a refused ask withheld the next for ten turns. See
+    // `advanced/tribute_and_friendship_land.rs`.
+    Gene { tag: "tribute-and-friendship-land", field: "tribute_and_friendship_land", kind: Kind::OptIn, enable: AdvancedAi::enable_tribute_and_friendship_land, disable: AdvancedAi::disable_tribute_and_friendship_land },
     // T7 benchmark 2026-11-25: trade capacity 1 at turns 50, 75 and 100 in 7
     // of 40 reviewed games of 9-11 cities; no Commercial Hub or Harbor stood
     // at turn 100 in four of them. The trade claim waited for each city's

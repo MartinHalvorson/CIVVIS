@@ -59,7 +59,24 @@ impl AdvancedAi {
         {
             return None;
         }
-        let site_yields = |pos| g.district_yields(district, pos);
+        // Host-offered district sites supply legality and unique replacements.
+        // The ordinary production menu keeps only two fresh sites: filtering
+        // that shortlist could hide every safe alternative behind lowlands.
+        // Among safe offers retain the ordinary Campus picker's yield ranking
+        // and positional tie-break, rather than choosing an arbitrary safe tile.
+        // A fresh native mirror has not gone through AI turn setup. Seed the
+        // optional Indonesia ranking context on a private copy, without
+        // changing the caller's board or the ordinary gene-off ranking.
+        let nusantara_board = (self.nusantara_reads_the_coast && g.players[pid].civ == "Indonesia")
+            .then(|| {
+                let mut board = g.clone();
+                self.seat_nusantara_site_planner(&mut board, pid);
+                board
+            });
+        let site_yields = |pos| match &nusantara_board {
+            Some(board) => board.district_site_yields(district, pos),
+            None => g.district_yields(district, pos),
+        };
         g.district_sites(cid, district)
             .into_iter()
             .filter(|pos| {

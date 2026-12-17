@@ -2589,6 +2589,25 @@ fn neighbour_tribute_points(rival: &civvis::mirror::StateRival) -> Result<f64, &
     Ok(points)
 }
 
+/// `tribute-and-friendship-land`: drop every delegation or embassy order to a
+/// rival this frame also asks for a friendship. The agent opens both as
+/// `DiplomacyManager.RequestSession` sessions (the shipped friendship call,
+/// `Base/Assets/UI/DiplomacyActionView.lua:473`), and on the live Deity lane
+/// an ask that shared its frame with one was accepted 3 times in 32. Returns
+/// how many were dropped.
+fn friendship_asks_alone(orders: &mut Vec<Order>) -> usize {
+    let asked: Vec<i64> = orders
+        .iter()
+        .filter(|order| order.kind == "friendship")
+        .filter_map(|order| order.subject)
+        .collect();
+    let before = orders.len();
+    orders.retain(|order| {
+        order.kind != "delegation" || !order.subject.is_some_and(|rival| asked.contains(&rival))
+    });
+    before - orders.len()
+}
+
 fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
     state
         .cities
@@ -5602,7 +5621,7 @@ fn decide(
         state,
         ai.food_focus_grows_the_small_city(),
         citizen_growth::ProductionLeans {
-            settler_pump: false,
+            settler_pump: ai.settler_pump_leans_on_production(),
             space_city: ai.space_city_leans_on_production(),
             diplo_wonder: ai.diplo_wonder_leans_on_production(),
             capped_city: ai.capped_city_leans_on_production(),
@@ -6026,7 +6045,10 @@ fn decide(
             .then(|| state.favor.unwrap_or(0.0).floor() as i64 - reserve)
             .filter(|points| *points >= RANSOM_FAVOR_MIN)
             .map(|points| points.min(RANSOM_FAVOR_CAP) as u32);
-            match append_captive_ransom_order_priced(state, &mut orders, favor, false) {
+            // `captives-come-home-3`: a space race prices Gold a turn too.
+            let race = ai.captives_come_home_prices_the_race(&mirror_state.game, 0);
+            match append_captive_ransom_order_priced(state, &mut orders, favor, race) {
+                None if race => note_bits.push("captive_ransom=1 ransom_race=1".to_string()),
                 None => note_bits.push("captive_ransom=1".to_string()),
                 Some(why) if why != "ransom_hold:no_captor" => note_bits.push(why.to_string()),
                 Some(_) => {}
@@ -6037,6 +6059,9 @@ fn decide(
     // while it is too cold for the friendship ask. See `append_tribute_order`.
     // `tribute-and-friendship-land`: both tributes price a point at what Gold
     // buys in the world's era. Ten with the gene off.
+    let tribute_gold_per_point = ai
+        .tribute_gold_per_point(state.world_era)
+        .unwrap_or(TRIBUTE_GOLD_PER_POINT);
     if ai.tribute_buys_the_friendship_enabled() {
         match append_tribute_order_priced(
             state,
@@ -6825,6 +6850,24 @@ fn decide(
             note_bits.push("native_space_chop=1".to_owned());
         }
     }
+
+    // ⭐ THE ACTUATION CONTRACT. An order that has come back Failed with the
+    // same reason `ORDER_REFUSAL_STRIKES` times running is not sent again for
+    // `ORDER_REFUSAL_COOLDOWN_TURNS`. Placed after every other suppressor, so
+    // the strike list is applied to the orders that would really have gone,
+    // and before `record`, which is the ledger of what was actually sent.
+    //
+    // `tribute-and-friendship-land`: a friendship ask goes alone, without a
+    // delegation or embassy session to the same rival this frame, and is
+    // never withheld here: its three "failures" are one refusal and the two
+    // turns after it, which the mod's own five-turn window refuses unasked.
+    let friendship_lands = ai.tribute_and_friendship_land_enabled();
+    if friendship_lands {
+        let missions_held = friendship_asks_alone(&mut orders);
+        if missions_held > 0 {
+            note_bits.push(format!("mission_held_for_friendship={missions_held}"));
+        }
+    }
     if mirror_state.game.victory_conditions.science {
         host_peace_retries.observe(state);
         if let Some((target, cap)) = native_launch_peace::price_retry(
@@ -6840,7 +6883,13 @@ fn decide(
     if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
         orders.push(swap);
     }
-    let (mut orders, refused_before) = withhold_refused_orders(orders, state, host_order_refusals);
+    let (mut orders, refused_before, friendship_spared) =
+        withhold_refused_orders_sparing(orders, state, host_order_refusals, |order| {
+            friendship_lands && order.kind == "friendship"
+        });
+    if friendship_spared > 0 {
+        note_bits.push(format!("friendship_ask_spared={friendship_spared}"));
+    }
     if !refused_before.is_empty() {
         note_bits.push(format!(
             "withheld_refused={} [{}]",

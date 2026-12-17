@@ -179,6 +179,34 @@ fn fresh_indonesia() -> (Game, AdvancedAi, u32, Pos, Pos, Pos) {
 }
 
 #[test]
+fn fresh_mirror_safe_campus_honors_nusantara_when_both_genes_are_on() {
+    let (mut g, mut ai, cid, low, coastal, plain) = fresh_indonesia();
+    assert_eq!(g.nusantara_site_planner, None);
+    assert_eq!(
+        ai.native_campus_above_sea_position(&g, 0, cid, low),
+        Some(plain),
+        "with Nusantara off, retain the ordinary positional tie-break"
+    );
+    ai.enable_nusantara_reads_the_coast();
+    assert_eq!(
+        ai.native_campus_above_sea_position(&g, 0, cid, low),
+        Some(coastal),
+        "the fresh native mirror must price two adjacent Coast tiles among safe offers"
+    );
+    assert_eq!(
+        g.nusantara_site_planner, None,
+        "the caller's board stays unchanged"
+    );
+    ai.disable_nusantara_reads_the_coast();
+    g.nusantara_site_planner = Some(0);
+    assert_eq!(
+        ai.native_campus_above_sea_position(&g, 0, cid, low),
+        Some(plain),
+        "with the gene off, ignore stale planner context on the caller's board"
+    );
+}
+
+#[test]
 fn a_safe_legal_site_outside_the_two_site_production_shortlist_is_considered() {
     let (mut g, ai, cid, _, _, _) = fresh_indonesia();
     let district = crate::name!("campus");

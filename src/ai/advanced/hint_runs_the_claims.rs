@@ -44,6 +44,17 @@ use super::*;
 pub(crate) const HINT_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
+    /// The claim chain as the main path runs it, for a production hint's
+    /// throwaway board.
+    pub(super) fn run_idle_queue_claims(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        self.run_idle_queue_claims_with_repairs(g, pid, plan).0
+    }
+
     /// The turn keeps the affordable repairs until both governors have
     /// filled the queues. A next-production preview has no final head yet.
     pub(super) fn run_idle_queue_claims_with_repairs(
@@ -400,6 +411,25 @@ impl AdvancedAi {
             return true;
         }
         return false;
+    }
+
+    /// The defensive writers that follow the governors on the main path, in
+    /// the same order, for a production hint's throwaway board.
+    pub(super) fn run_hint_defence_writers(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        self.claim_capital_walls_before_the_surprise(g, pid);
+        // `watched-capital-trains-its-defender`: no-op with the gene off.
+        self.claim_watched_capital_defender(g, pid);
+        // `capital-archers-before-the-surprise-2`: no-op with the gene off.
+        self.claim_capital_archers_before_the_surprise(g, pid);
+        self.claim_frontier_walls_before_the_surprise(g, pid);
+        // `border-cities-wall-against-the-stronger`: no-op with the gene off.
+        self.claim_border_cities_wall_against_the_stronger(g, pid);
+        // `walls-for-the-war-front`: no-op with the gene off.
+        self.claim_walls_for_the_war_front(g, pid);
+        // `raided-city-builds-its-walls`: no-op with the gene off.
+        self.claim_raided_city_walls(g, pid);
+        self.mobilize_surprise_defense_production(g, pid);
+        self.redirect_unsafe_city_queue_for_defense(g, pid, plan.threatened_city);
     }
 
     /// Whether the city a hint is for stands in the war's reach: hit within

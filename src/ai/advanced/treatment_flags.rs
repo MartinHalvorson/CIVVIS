@@ -246,6 +246,11 @@ impl AdvancedAi {
         /// `advanced/diplo_wonder_claim.rs`.
         culture_and_religion_build_the_statue => enable_culture_and_religion_build_the_statue,
             disable_culture_and_religion_build_the_statue;
+        /// Opt-in gene `culture-and-religion-race-the-congress`: the same
+        /// live-only ballot change for a Culture or Religious seat; see
+        /// `CivvisCongressRacer` in `CivvisControlAgent.lua`.
+        culture_and_religion_race_the_congress => enable_culture_and_religion_race_the_congress,
+            disable_culture_and_religion_race_the_congress;
         /// `domination-seat-appoints-pingala-first`: Pingala and Researcher
         /// take a Domination seat's first Governor titles. See
         /// `advanced/domination_governors.rs`.
@@ -459,6 +464,10 @@ impl AdvancedAi {
         /// Opt-in gene `doomed-capture-reads-the-host`; see
         /// `advanced/doomed_capture_reads_the_host.rs`.
         doomed_capture_reads_the_host => enable_doomed_capture_reads_the_host, disable_doomed_capture_reads_the_host;
+        /// Opt-in gene `captives-come-home-3` (version 3, carrying versions
+        /// 1 and 2): the ransom counts Gold a turn while a rival races to
+        /// space; see `advanced/captives_come_home.rs`.
+        captives_come_home_3 => enable_captives_come_home_3, disable_captives_come_home_3;
         /// Opt-in gene `delegated-settler-asks-the-walker`: the delegated city
         /// governor starts a Settler only from a city the site gate admits
         /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
@@ -1067,6 +1076,10 @@ impl AdvancedAi {
         /// claim their Monument from the third city; see
         /// `advanced/culture_monuments.rs`.
         science_seat_monuments => enable_science_seat_monuments, disable_science_seat_monuments;
+        /// Opt-in gene `settler-pump-leans-on-production`: a slow settler pump
+        /// asks the host for a Production focus until the Settler is done;
+        /// see `advanced/settler_pump_leans_on_production.rs`.
+        settler_pump_leans_on_production => enable_settler_pump_leans_on_production, disable_settler_pump_leans_on_production;
         /// Opt-in gene `settler-walk-clock-runs-all-game`: every stepped turn
         /// out counts on the Settler walk clock, and the walk deadline holds
         /// past the band turn; see `advanced/settler_walk_deadline.rs`.
@@ -1195,6 +1208,9 @@ impl AdvancedAi {
         /// Opt-in gene `tribute-buys-the-friendship-2`; see
         /// `advanced/tribute_buys_the_friendship.rs`.
         tribute_buys_the_friendship_2 => enable_tribute_buys_the_friendship_2, disable_tribute_buys_the_friendship_2;
+        /// Opt-in gene `tribute-and-friendship-land`; see
+        /// `advanced/tribute_and_friendship_land.rs`.
+        tribute_and_friendship_land => enable_tribute_and_friendship_land, disable_tribute_and_friendship_land;
         /// Opt-in gene `tagma-timing-needs-the-edge`; see
         /// `advanced/tagma_timing_needs_the_edge.rs`.
         tagma_timing_needs_the_edge => enable_tagma_timing_needs_the_edge, disable_tagma_timing_needs_the_edge;
@@ -3060,6 +3076,12 @@ impl AdvancedAi {
         free_slot_campus_clock => enable_free_slot_campus_clock, disable_free_slot_campus_clock;
         /// Opt-in gene `camps-close-the-age`; see [`Self::camps_close_the_age`].
         camps_close_the_age => enable_camps_close_the_age, disable_camps_close_the_age;
+        /// Opt-in gene `hint-runs-the-claims`; see
+        /// [`Self::hint_runs_the_claims`].
+        hint_runs_the_claims => enable_hint_runs_the_claims, disable_hint_runs_the_claims;
+        /// Opt-in gene `luxury-asks-pay-in-strategics`; see
+        /// `advanced/luxury_asks_pay_in_strategics.rs`.
+        luxury_asks_pay_in_strategics => enable_luxury_asks_pay_in_strategics, disable_luxury_asks_pay_in_strategics;
         /// Opt-in gene `luxury-asks-pay-in-strategics-2`; see
         /// `advanced/luxury_asks_pay_in_strategics.rs`.
         luxury_asks_pay_in_strategics_2 => enable_luxury_asks_pay_in_strategics_2, disable_luxury_asks_pay_in_strategics_2;
@@ -3111,6 +3133,9 @@ impl AdvancedAi {
         /// Opt-in gene `korea-mines-beside-the-seowon`; see
         /// `advanced/korea_mines_beside_the_seowon.rs`.
         korea_mines_beside_the_seowon => enable_korea_mines_beside_the_seowon, disable_korea_mines_beside_the_seowon;
+        /// Opt-in gene `captives-come-home`; see
+        /// `advanced/captives_come_home.rs`.
+        captives_come_home => enable_captives_come_home, disable_captives_come_home;
         /// Opt-in gene `captives-come-home-2` (version 2, carrying version
         /// 1); see `advanced/captives_come_home.rs`.
         captives_come_home_2 => enable_captives_come_home_2, disable_captives_come_home_2;
@@ -5527,6 +5552,17 @@ impl AdvancedAi {
     /// The twin of `enable_military_alliance_shield_2`.
     pub fn disable_military_alliance_shield_2(&mut self) {
         self.military_alliance_shield_2 = false;
+    }
+
+    /// Opt-in gene `nusantara-reads-the-coast`; see
+    /// [`Self::nusantara_reads_the_coast`].
+    pub fn enable_nusantara_reads_the_coast(&mut self) {
+        self.nusantara_reads_the_coast = true;
+    }
+
+    /// The twin of `enable_nusantara_reads_the_coast`.
+    pub fn disable_nusantara_reads_the_coast(&mut self) {
+        self.nusantara_reads_the_coast = false;
     }
 
     /// Opt-in committed launch relocation; see `governor_dividends/pingala_launch`.

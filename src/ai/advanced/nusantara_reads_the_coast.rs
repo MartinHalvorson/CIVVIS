@@ -99,8 +99,9 @@ impl Game {
 impl AdvancedAi {
     /// Name this seat as the turn's Nusantara planner when the gene is on and
     /// it plays Indonesia; clear the slot otherwise.
-    pub(super) fn seat_nusantara_site_planner(&self, g: &mut Game) {
-        g.nusantara_site_planner = None;
+    pub(super) fn seat_nusantara_site_planner(&self, g: &mut Game, pid: usize) {
+        g.nusantara_site_planner =
+            (self.nusantara_reads_the_coast && g.players[pid].civ == "Indonesia").then_some(pid);
     }
 }
 

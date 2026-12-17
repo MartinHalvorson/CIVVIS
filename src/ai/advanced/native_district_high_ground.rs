@@ -68,7 +68,20 @@ impl AdvancedAi {
         {
             return None;
         }
-        let price = |pos| g.district_yields(district, pos);
+
+        // The bridge consults the fresh observed board, where the optional
+        // Indonesia site planner has not run. Price its normal special
+        // adjacency without modifying that board.
+        let nusantara =
+            (self.nusantara_reads_the_coast && g.players[pid].civ == "Indonesia").then(|| {
+                let mut board = g.clone();
+                self.seat_nusantara_site_planner(&mut board, pid);
+                board
+            });
+        let price = |pos| match &nusantara {
+            Some(board) => board.district_site_yields(district, pos),
+            None => g.district_yields(district, pos),
+        };
         let previous = price(proposed);
         menu.iter()
             .copied()
