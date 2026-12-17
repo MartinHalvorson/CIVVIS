@@ -101,30 +101,7 @@ fn bleeding_capital(loyalty: f64, rate: f64) -> (Game, u32, u32) {
 
 fn loyalty_armed() -> BasicAi {
     let mut ai = BasicAi::new();
-    ai.enable_bleeding_city_garrisons_for_limitanei();
     ai
-}
-
-/// Pest, civvis-t11-20261206T073307Z t59: 53 Loyalty at -2.8 a turn under
-/// Magnus, no soldier inside, Limitanei available and never slotted; it
-/// flipped at t73. The gene walks an idle soldier in; off, nothing moves.
-#[test]
-fn a_bleeding_city_draws_an_idle_soldier() {
-    let (mut g, cid, warrior) = bleeding_capital(53.0, -2.8);
-    assert!(g.available_policies(0).contains(&crate::name!("limitanei")));
-    let mut off = BasicAi::new();
-    assert_eq!(
-        off.retainers_garrison_step(&mut g.clone(), 0, warrior),
-        None
-    );
-    assert!(off.bleeding_city_ids(&g, 0).is_empty());
-
-    let start = g.wdist(g.units[&warrior].pos, g.cities[&cid].pos);
-    let mut ai = loyalty_armed();
-    assert_eq!(ai.bleeding_city_ids(&g, 0), vec![cid]);
-    assert_eq!(ai.retainers_garrison_step(&mut g, 0, warrior), Some(true));
-    assert_eq!(ai.retainers_garrison_claims.get(&cid), Some(&warrior));
-    assert!(g.wdist(g.units[&warrior].pos, g.cities[&cid].pos) <= start);
 }
 
 #[test]

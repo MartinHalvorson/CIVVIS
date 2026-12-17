@@ -1845,19 +1845,6 @@ fn kill_only_shots_join_a_sequence_that_kills_and_nothing_less() {
     assert!(sequence.is_empty());
 }
 
-#[test]
-fn field_reads_the_tile_it_leaves_ships_off_and_is_registered() {
-    let ai = AdvancedAi::new();
-    assert!(!ai.field_reads_the_tile_it_leaves, "an opt-in ships off");
-    assert!(super::super::GENES
-        .iter()
-        .any(|gene| gene.opt_in() && gene.field == "field_reads_the_tile_it_leaves"));
-    super::super::test_support::opt_in_off_in_both_controllers(
-        "field-reads-the-tile-it-leaves",
-        |ai| ai.field_reads_the_tile_it_leaves,
-    );
-}
-
 /// Live 045954Z t87 on the live constructor: with `strike-reach` the field's
 /// reach stops at the tile our unit holds, so the only approach to the tile
 /// it steps back to reads no danger. Under the gene the hostile stepping into

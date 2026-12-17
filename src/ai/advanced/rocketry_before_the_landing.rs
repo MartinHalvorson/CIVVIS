@@ -118,20 +118,6 @@ impl AdvancedAi {
             .map(|(lead, std::cmp::Reverse(rival))| RocketryRaceSignal::TechLead(rival, lead))
     }
 
-    /// `Some("rocketry")` while the gene is on, this seat races for Science
-    /// with the space race open and Rocketry unknown, and the race reads open
-    /// ([`Self::rocketry_race_signal`]). Before any landing, a wartime
-    /// modernization goal that is researchable now keeps the slot.
-    pub(super) fn rocketry_before_the_landing_goal(
-        &self,
-        g: &Game,
-        pid: usize,
-        wartime_modernization_goal: Option<&str>,
-    ) -> Option<&'static str> {
-        let rocketry = crate::name!("rocketry");
-        None
-    }
-
     /// Whether the open Rocketry goal takes the air arm's slot: the gene is
     /// on, its goal is open, and the air arm's own pick is Advanced Flight
     /// (not a ground recovery hand-off).

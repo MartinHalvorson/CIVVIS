@@ -34,21 +34,7 @@
 use super::{AdvancedAi, StrategicPlan};
 use crate::game::{Game, Item};
 
-impl AdvancedAi {
-    /// Whether the trade claims leave `head` at `cid` alone: an Industrial
-    /// Zone or Workshop the producer claim holds. Always false with the gene
-    /// off.
-    pub(super) fn trade_claim_spares_the_zone(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        head: &Item,
-    ) -> bool {
-        false
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

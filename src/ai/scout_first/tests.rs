@@ -149,60 +149,7 @@ fn comes_back() -> (Game, BasicAi, u32) {
     let (g, mut ai, capital) = opening();
     ai.scout_first_opening = false;
     ai.book_pos = 2;
-    ai.opening_scout_comes_back = true;
     (g, ai, capital)
-}
-
-/// Decision 1, recorded: live 230722Z t4 "slinger takes the queue before
-/// scout". Only a displaced recon unit is owed, on the city's tile.
-#[test]
-fn a_scout_the_barbarian_defence_displaces_is_owed_on_the_city_tile() {
-    let (g, mut ai, capital) = opening();
-    let home = g.cities[&capital].pos;
-    let slinger = Item::Unit {
-        unit: crate::name!("slinger"),
-    };
-    ai.note_opening_scout_displaced(&g, capital, Some(&scout()));
-    assert_eq!(ai.opening_scout_owed_at, None, "off: nothing is owed");
-
-    ai.opening_scout_comes_back = true;
-    ai.note_opening_scout_displaced(&g, capital, Some(&slinger));
-    ai.note_opening_scout_displaced(&g, capital, Some(&settler()));
-    ai.note_opening_scout_displaced(&g, capital, None);
-    assert_eq!(ai.opening_scout_owed_at, None, "only a Scout is owed");
-
-    ai.note_opening_scout_displaced(&g, capital, Some(&scout()));
-    assert_eq!(ai.opening_scout_owed_at, Some(home));
-}
-
-/// Decision 1, paid: the owed Scout waits for the defender, then is the
-/// next build; a recon unit that came another way clears the debt.
-#[test]
-fn the_owed_scout_is_the_next_build_once_the_defender_leaves_the_queue() {
-    let (mut g, mut ai, capital) = comes_back();
-    let home = g.cities[&capital].pos;
-    let slinger = Item::Unit {
-        unit: crate::name!("slinger"),
-    };
-    ai.opening_scout_owed_at = Some(home);
-    g.cities.get_mut(&capital).unwrap().queue = vec![slinger];
-    ai.cities(&mut g, 0);
-    assert_ne!(g.cities[&capital].queue.first(), Some(&scout()));
-    assert_eq!(ai.opening_scout_owed_at, Some(home), "still owed");
-
-    g.cities.get_mut(&capital).unwrap().queue.clear();
-    ai.cities(&mut g, 0);
-    assert_eq!(g.cities[&capital].queue[0], scout());
-    assert_eq!(ai.opening_scout_owed_at, None, "paid");
-
-    // Owed again, but a Scout already stands: the debt is dropped.
-    let (mut g, mut ai, capital) = comes_back();
-    let home = g.cities[&capital].pos;
-    ai.opening_scout_owed_at = Some(home);
-    g.spawn_test_unit("scout", 0, home);
-    g.cities.get_mut(&capital).unwrap().queue.clear();
-    ai.cities(&mut g, 0);
-    assert_eq!(ai.opening_scout_owed_at, None);
 }
 
 /// Decision 2: live 223549Z lost its Scout at about turn 7 and had none

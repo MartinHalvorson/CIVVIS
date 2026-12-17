@@ -43,9 +43,7 @@ fn assaulting(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_siege_train();
     ai.enable_breach_assault();
-    if gene {
-        ai.enable_melee_storms_an_open_city();
-    }
+    if gene {}
     ai
 }
 

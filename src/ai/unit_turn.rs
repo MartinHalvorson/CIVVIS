@@ -320,27 +320,6 @@ enum HealingPriority {
 }
 
 impl BasicAi {
-    /// A remembered capture objective is actionable only while the city still
-    /// belongs to a hostile civilization. It can be retained before a formal
-    /// declaration, but never pulls a unit through a peace treaty.
-    pub(crate) fn capture_objective_target(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        None
-    }
-
-    /// Remember that entering `position` would expose this unit to a serious
-    /// counterattack. The warning always survives briefly; it becomes a real
-    /// retreat when that damage would cross the controller's own withdrawal
-    /// floor.
-    pub(crate) fn remember_dangerous_approach(
-        &self,
-        g: &Game,
-        uid: u32,
-        position: Pos,
-        expected_damage: f64,
-    ) -> bool {
-        false
-    }
-
     /// The largest single blow anything the controller can see would land on
     /// `uid` at `position` next turn, at the top of the engine's damage roll
     /// and under the engine's own ceiling on one blow. A unit whose hit points

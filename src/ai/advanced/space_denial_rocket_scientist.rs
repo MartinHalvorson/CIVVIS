@@ -25,13 +25,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// Whether this seat's Spies take Rocket Scientist first: the gene on, a
-    /// Culture or Domination aim, the Science Victory on, and a racer the
-    /// spy network answers.
-    pub(super) fn denial_wants_the_rocket_scientist(&self, g: &Game, pid: usize) -> bool {
-        false
-    }
-
     /// `priority` with Rocket Scientist moved to the front.
     pub(super) fn rocket_scientist_first<'a>(priority: &[&'a str]) -> Vec<&'a str> {
         std::iter::once("rocket_scientist")

@@ -960,36 +960,6 @@ impl AdvancedAi {
         })
     }
 
-    /// `peace-waits-for-the-foothold`: the plan's objective is an unwalled
-    /// city of `other` with one of our land takers in reach, on the terms
-    /// that let the campaign seize it as an open foothold
-    /// (`capture_opportunity_city`). An untouched city is not at
-    /// [`ONE_WAR_FINISH_HP`], so `one_war_capture_at_hand` passes it by. The
-    /// capture ledger bounds the wait: an objective nobody takes is stood
-    /// down and the plan moves on. Live King civvis-20261004T212049Z (game
-    /// 80) seized the open foothold Umgungundlovu (population 2, no walls) at
-    /// turn 140, offered the Zulu peace at 141 at 312 power against 177 to
-    /// counter Portugal, and declared on Portugal the same turn at 312
-    /// against 311. Coimbra's 400 walls stood for the next 23 turns.
-    fn one_war_foothold_at_hand(&self, g: &Game, pid: usize, other: usize) -> bool {
-        false
-    }
-
-    /// `peace-waits-for-unseen-prey`: a living major at war with a
-    /// Domination seat, with no city the seat can see, and outgunned
-    /// [`ONE_WAR_WINNING_RATIO`] times over. Its cities are in the fog, not
-    /// gone, and `one_war_enemies` drops a rival without a known city, so
-    /// the front's guards against peace lapse with the last city we saw.
-    /// Live King civvis-20261004T213648Z (game 81) declared on Babylon at
-    /// turn 78 at 396 power against 65 and took Mashkan-shapir, the only
-    /// Babylonian city it knew, at 81. The campaign then offered "has taken
-    /// its 1 city" peace, and the Recovery plan "this is not the war the
-    /// recovery plan is fighting" at 381 against 114. Babylon still held six
-    /// cities at turn 207.
-    pub(crate) fn unseen_prey(&self, g: &Game, pid: usize, other: usize) -> bool {
-        false
-    }
-
     /// `last-capital-war-kept`: the war on the one rival that still holds an
     /// original capital a Domination seat needs, every other one already
     /// ours, is offered no peace while we are at least its equal. That war
@@ -1285,25 +1255,6 @@ impl AdvancedAi {
             && self.urgent_victory_threat(g, rival)
             && self.culture_lane_threat(g, rival)
             && g.military_power(pid) >= CULTURE_COUNTER_RATIO * g.military_power(rival).max(1.0)
-    }
-
-    /// `counter-war-needs-the-emperor-edge`: whether a counter war that opens
-    /// without a staged siege may open on `rival`: always with the gene off,
-    /// and under it at [`COUNTER_WAR_EMPEROR_EDGE`] times the rival's steady
-    /// power (`steady_rival_power`). Emperor G188
-    /// (civvis-20261006T031849Z) declared the culture counter on the
-    /// Mapuche at turn 170 at 1,062 against 662; our military stood at 732
-    /// thirty turns on and 320 by 225, the Mapuche's at 1,659. G192
-    /// (civvis-20261006T041656Z) declared it on Greece at 160 at 1,075
-    /// against 693; ours was 454 ten turns on, Greece rebuilt to 1,732 by
-    /// 190 and held four of our ten cities by 200.
-    pub(crate) fn counter_war_has_the_emperor_edge(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> bool {
-        true
     }
 
     /// `culture-counter-declares`: a culture rival at match point, at peace
@@ -1931,21 +1882,6 @@ impl AdvancedAi {
             })
             .map(|city| (city.owner, city.id))
             .min()
-    }
-
-    /// `declaration-needs-the-edge`: whether a plain staged declaration on
-    /// `target` has the edge -- our military at [`DECLARATION_EDGE_RATIO`]
-    /// times its steady reading (`steady_rival_power`). Always with the gene
-    /// off. The declaration's urgent clock and its counters (religion,
-    /// culture, air, overwhelming power) keep their own waivers. Of the 186
-    /// live declarations of October 4-5, the 25 made under 1.5 times the
-    /// target's power took a city of theirs within 20 turns twice (0 of 15
-    /// after turn 100); one was declared at 0.24 times (game 74, t185, on
-    /// Mali behind 400 walls). Live King civvis-20261005T141932Z (game 135)
-    /// opened a surprise war on the Maya at turn 48 at 196 power against 193
-    /// because the army stood staged within reach.
-    pub(crate) fn declaration_has_the_edge(&self, g: &Game, pid: usize, target: usize) -> bool {
-        true
     }
 
     /// `declaration-needs-the-edge-2`: the readings the version-2 edge

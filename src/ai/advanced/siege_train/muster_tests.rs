@@ -34,9 +34,7 @@ fn train(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_siege_train();
     ai.enable_shared_danger();
-    if gene {
-        ai.enable_stage_musters_out_of_reach();
-    }
+    if gene {}
     ai
 }
 
@@ -193,7 +191,6 @@ fn mustered_train(with_breaker: bool) -> (Game, u32, AdvancedAi, ForceGroup, Str
     ai.enable_siege_train();
     ai.enable_siege_needs_a_breaker();
     ai.enable_siege_positive_damage_budget();
-    ai.enable_stage_musters_out_of_reach();
     ai.force_groups.push(group.clone());
     ai.sieges.insert(
         cid,
@@ -334,36 +331,6 @@ fn the_raids_read_this_turns_siege_under_the_gene() {
     }
 }
 
-/// `weak-target-skips-the-muster`: a gunless train holds at the muster
-/// line, but under the gene, against a target whose military is under
-/// `MUSTER_WEAK_TARGET_SHARE` of ours, it closes. Live Emperor game 330 held
-/// before Cartagena 12-16 tiles out with Spain at 105 power against 1,419.
-#[test]
-fn a_train_against_a_weak_target_skips_the_muster_under_the_gene() {
-    let (g, cid, mut ai, group, plan) = mustered_train(false);
-    let owner = g.cities[&cid].owner;
-    assert!(
-        g.military_power(owner) <= MUSTER_WEAK_TARGET_SHARE * g.military_power(0),
-        "fixture: the target is weak ({} vs {})",
-        g.military_power(owner),
-        g.military_power(0)
-    );
-    let mut on = ai.clone();
-    ai.assess_siege(&g, 0, cid, &plan, &group);
-    assert_eq!(
-        ai.stage_muster_ready.get(&cid).copied(),
-        Some(false),
-        "off: holds"
-    );
-    on.enable_weak_target_skips_the_muster();
-    on.assess_siege(&g, 0, cid, &plan, &group);
-    assert_eq!(
-        on.stage_muster_ready.get(&cid).copied(),
-        Some(true),
-        "on: closes"
-    );
-}
-
 #[test]
 fn a_gathered_train_without_a_breaker_holds_however_long_it_waits() {
     let (mut g, cid, mut ai, group, plan) = mustered_train(false);
@@ -458,45 +425,6 @@ fn behind_a_bay() -> (Game, u32, u32, Pos) {
     (g, cid, warrior, start)
 }
 
-#[test]
-fn a_member_behind_a_bay_walks_the_road_only_under_the_gene() {
-    for gene in [false, true] {
-        let (mut g, cid, warrior, start) = behind_a_bay();
-        let city = g.cities[&cid].pos;
-        assert!(
-            g.reachable(warrior).into_iter().all(|pos| {
-                g.wdist(pos, city) >= g.wdist(start, city)
-                    || g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile))
-            }),
-            "fixture: no dry tile in reach is nearer by straight distance"
-        );
-        let road = g.dry_road_steps(warrior, city, STAGING_FAR, MUSTER_ROAD_STEPS);
-        let from = *road
-            .get(&start)
-            .expect("fixture: a dry road leads round the bay");
-        let view = CityView::of(&g, cid).unwrap();
-        let plan = plan_against(&g, cid);
-        let mut ai = train(true);
-        if gene {
-            ai.enable_muster_walks_the_road();
-        }
-        ai.stage_muster_ready.insert(cid, false);
-        ai.siege_stage_step(&mut g, 0, warrior, &view, &plan);
-        let at = g.units[&warrior].pos;
-        if gene {
-            let now = *road.get(&at).expect("the member stands on the road map");
-            assert!(
-                now < from,
-                "the member walks the road: {from} -> {now} steps at {at:?}"
-            );
-            assert!(g.map.get(at).is_some_and(|tile| !g.rules.is_water(tile)));
-            assert!(g.wdist(at, city) > CITY_STRIKE_RANGE);
-        } else {
-            assert_eq!(at, start, "today the member holds at the muster line");
-        }
-    }
-}
-
 /// The road map leaves out water and reads no tile farther than its limit.
 #[test]
 fn the_dry_road_map_keeps_to_land_within_its_limit() {
@@ -572,95 +500,6 @@ fn muster_detour_board() -> (Game, u32, u32, Pos, Vec<Pos>) {
     );
     assert_eq!(g.wdist(start, city), 12);
     (g, cid, uid, start, detour)
-}
-
-#[test]
-fn a_stalled_muster_walks_around_a_neighboring_city() {
-    let (mut g, cid, uid, start, detour) = muster_detour_board();
-    let view = CityView::of(&g, cid).unwrap();
-    let mut ai = train(true);
-    ai.enable_muster_walks_the_road();
-    let mut move_probe = g.speculative_clone();
-    let move_result = move_probe.apply(
-        0,
-        &Action::MoveTo {
-            unit: uid,
-            to: detour[2],
-        },
-    );
-    assert!(
-        move_result.is_ok(),
-        "fixture's safe first march must execute: {move_result:?}; current={}, winner={:?}",
-        g.current,
-        g.winner
-    );
-    assert_eq!(move_probe.units[&uid].pos, detour[2]);
-    let road = g.dry_road_steps(uid, view.pos, STAGING_FAR, MUSTER_ROAD_STEPS);
-    assert!(road.contains_key(&start));
-    let mut field = super::super::battle_planner::DangerField::with_reach(&g, 0, true);
-    field.share(&g);
-    assert_eq!(field.rotation_danger(start, uid), 0.0);
-    assert!(
-        g.reachable(uid)
-            .into_iter()
-            .filter(|pos| { road.get(pos).is_some_and(|steps| *steps < road[&start]) })
-            .all(
-                |pos| field.contributions(pos, uid).iter().any(|(source, blow)| {
-                    *blow > 0.0
-                        && source.is_some_and(|id| {
-                            id & super::super::battle_planner::STRUCTURE_SOURCE != 0
-                        })
-                })
-            ),
-        "every step that shortens the terrain road enters city fire"
-    );
-    for _ in 0..8 {
-        ai.muster_step(&mut g, 0, uid, &view);
-        let pos = g.units[&uid].pos;
-        assert!(
-            detour.contains(&pos),
-            "the member keeps the safe road: {pos:?}"
-        );
-        let mut check = super::super::battle_planner::DangerField::with_reach(&g, 0, true);
-        check.share(&g);
-        let blows = check.contributions(pos, uid);
-        assert_eq!(
-            check.rotation_danger(pos, uid),
-            0.0,
-            "no turn ends under fire at {pos:?}: {blows:?}; units={:?}",
-            g.units
-                .values()
-                .map(|u| (u.id, u.owner, u.kind, u.pos))
-                .collect::<Vec<_>>()
-        );
-        if g.wdist(pos, view.pos) <= MUSTER_BREACH_FAR {
-            break;
-        }
-        g.apply(0, &Action::EndTurn).unwrap();
-        g.apply(1, &Action::EndTurn).unwrap();
-    }
-    assert_ne!(
-        g.units[&uid].pos, start,
-        "a safe detour must replace the indefinite hold"
-    );
-    assert!(
-        g.wdist(g.units[&uid].pos, view.pos) <= MUSTER_BREACH_FAR,
-        "the member reaches the band that counts toward muster readiness"
-    );
-}
-
-#[test]
-fn a_muster_without_a_safe_detour_holds() {
-    let (mut g, cid, uid, start, detour) = muster_detour_board();
-    g.map.tiles.get_mut(&detour[1]).unwrap().terrain = crate::name!("mountain");
-    let view = CityView::of(&g, cid).unwrap();
-    let mut ai = train(true);
-    ai.enable_muster_walks_the_road();
-    ai.muster_step(&mut g, 0, uid, &view);
-    assert_eq!(
-        g.units[&uid].pos, start,
-        "the fallback cannot cross enemy fire or impassable ground"
-    );
 }
 
 #[test]

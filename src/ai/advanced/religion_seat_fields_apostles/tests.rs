@@ -124,25 +124,6 @@ fn the_managed_corps_spends_its_bank_when_the_apostle_is_funded() {
     assert_eq!(g.players[0].faith, 100.0);
 }
 
-#[test]
-fn every_gene_is_opt_in() {
-    opt_in_off_in_both_controllers("religion-seat-builds-holy-sites", |ai| {
-        ai.religion_seat_builds_holy_sites
-    });
-    opt_in_off_in_both_controllers("religion-seat-presses-the-campaign", |ai| {
-        ai.religion_seat_presses_the_campaign
-    });
-    opt_in_off_in_both_controllers("religion-seat-races-the-prophet", |ai| {
-        ai.religion_seat_races_the_prophet
-    });
-    opt_in_off_in_both_controllers("religion-seat-fields-apostles", |ai| {
-        ai.religion_seat_fields_apostles
-    });
-    opt_in_off_in_both_controllers("religion-seat-takes-the-faith-beliefs", |ai| {
-        ai.religion_seat_takes_the_faith_beliefs
-    });
-}
-
 /// The cap reads the shipped value off, on another target and on the
 /// defensive; with the gene it rises per six unconverted major cities and
 /// stops at the ceiling.
@@ -484,46 +465,6 @@ fn runs_prayers(g: &Game, city: u32) -> bool {
         Some(Item::Project { project }) if project == "holy_site_prayers")
 }
 
-/// Prayers take the head of a Holy Site city's queue while the race is open.
-#[test]
-fn the_race_runs_prayers_ahead_of_the_queue() {
-    let (mut g, ai, home, plan) = racing_seat();
-    ai.claim_religion_seat_prayers(&mut g, 0, &plan);
-    assert!(!runs_prayers(&g, home), "gene off");
-
-    let (mut g, mut ai, home, plan) = racing_seat();
-    ai.enable_religion_seat_races_the_prophet();
-    ai.claim_religion_seat_prayers(&mut g, 0, &plan);
-    assert!(runs_prayers(&g, home), "{:?}", g.cities[&home].queue);
-}
-
-/// A threatened city, a pending Prophet, a founded faith and another lane all
-/// leave the queue alone.
-#[test]
-fn the_race_yields_when_it_should() {
-    let run = |tweak: &dyn Fn(&mut Game, &mut StrategicPlan, u32)| {
-        let (mut g, mut ai, home, mut plan) = racing_seat();
-        ai.enable_religion_seat_races_the_prophet();
-        tweak(&mut g, &mut plan, home);
-        ai.claim_religion_seat_prayers(&mut g, 0, &plan);
-        runs_prayers(&g, home)
-    };
-    assert!(!run(&|_, plan, home| plan.threatened_city = Some(home)));
-    assert!(!run(&|g, _, _| g.players[0].prophet_pending = true));
-    assert!(!run(
-        &|g, _, _| g.players[0].religion = Some("Buddhism".into())
-    ));
-    assert!(!run(&|g, _, home| {
-        g.cities.get_mut(&home).unwrap().last_attacked = g.turn;
-    }));
-
-    let (mut g, _, home, plan) = racing_seat();
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_religion_seat_races_the_prophet();
-    ai.claim_religion_seat_prayers(&mut g, 0, &plan);
-    assert!(!runs_prayers(&g, home), "a Culture seat");
-}
-
 /// With the gene on the founding site may take a queue that holds a Settler.
 #[test]
 fn the_race_takes_a_busy_queue_for_its_holy_site() {
@@ -531,9 +472,7 @@ fn the_race_takes_a_busy_queue_for_its_holy_site() {
         let (mut g, mut ai, home, plan) = racing_seat();
         g.cities.get_mut(&home).unwrap().districts.clear();
         ai.enable_religion_seat_founds_first();
-        if gene {
-            ai.enable_religion_seat_races_the_prophet();
-        }
+        if gene {}
         ai.religion_seat_holy_site(&g, 0, &plan)
             .map(|(city, _)| city)
     };
@@ -637,81 +576,6 @@ fn faith_building_reservation_keeps_its_safety_and_scope_gates() {
     };
     assert!(g.can_produce(0, home, &prasat));
     assert!(holds(&ai, &g, &plan, &prasat));
-}
-
-#[test]
-fn a_quick_first_native_temple_keeps_its_claim_ahead_of_the_monument() {
-    let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
-    g.players[0].civ = "Arabia".into();
-    g.game_speed = crate::setup::GameSpeed::Online;
-    for pos in [(6, 14), (6, 20), (12, 14), (12, 20)] {
-        g.found_city_for(0, pos, None);
-    }
-    assert_eq!(g.player_city_ids(0).len(), 5);
-    ai.skip_opening_book();
-    ai.enable_religion_seat_builds_holy_sites();
-    ai.enable_capital_monument_after_the_second_city();
-    g.players[0].techs.insert(crate::name!("astrology"));
-    g.players[0].civics.insert(crate::name!("theology"));
-    build_temple(&mut g, home, "shrine");
-    let temple = Item::Building {
-        building: crate::name!("temple"),
-    };
-    let monument = Item::Building {
-        building: crate::name!("monument"),
-    };
-    let mut plan = ai.assess(&g, 0);
-    plan.threatened_city = None;
-    let city = g.cities.get_mut(&home).unwrap();
-    // The fixture founds its home before assigning Arabia, so a starting
-    // Roman leader can already have granted its automatic Monument.
-    city.buildings.retain(|building| *building != "monument");
-    city.building_eras.remove(&crate::name!("monument"));
-    city.queue = vec![temple.clone()];
-    // A model ETA isn't a witness for this particular choice.
-    assert!(!ai.first_religion_temple_holds_queue(&g, 0, home, &plan));
-    g.replace_host_menus(
-        [(
-            home,
-            [(&temple, 60.0, 4.0), (&monument, 28.0, 2.0)]
-                .into_iter()
-                .map(|(item, cost, turns)| {
-                    (
-                        Game::production_block_key(item),
-                        crate::game::HostMenuEntry {
-                            cost: Some(cost),
-                            turns: Some(turns),
-                        },
-                    )
-                })
-                .collect(),
-        )]
-        .into(),
-        Default::default(),
-        Default::default(),
-    );
-    assert!(ai.first_religion_temple_holds_queue(&g, 0, home, &plan));
-    assert!(g.can_produce(0, home, &monument));
-    assert_eq!(
-        ai.capital_monument_item(&g, 0, home, &plan),
-        Some((monument.clone(), 2.0))
-    );
-    let mut no_walker = g.clone();
-    ai.claim_capital_monument(&mut no_walker, 0, &plan);
-    assert_eq!(no_walker.cities[&home].queue.first(), Some(&monument));
-    g.spawn_test_unit("settler", 0, (8, 11));
-    ai.claim_capital_monument(&mut g, 0, &plan);
-    assert_eq!(g.cities[&home].queue.first(), Some(&temple));
-    let mut threatened = plan.clone();
-    threatened.threatened_city = Some(home);
-    assert!(!ai.first_religion_temple_holds_queue(&g, 0, home, &threatened));
-    let other = g
-        .player_city_ids(0)
-        .into_iter()
-        .find(|city| *city != home)
-        .unwrap();
-    build_temple(&mut g, other, "temple");
-    assert!(!ai.first_religion_temple_holds_queue(&g, 0, home, &plan));
 }
 
 #[test]

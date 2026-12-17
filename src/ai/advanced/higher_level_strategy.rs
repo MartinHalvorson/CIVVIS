@@ -373,8 +373,6 @@ impl AdvancedAi {
     pub fn enable_expansion_best_idle_city(&mut self) {
         self.expansion_best_idle_city_2 = false;
     }
-    /// Withhold `expansion-best-idle-city`.
-    pub fn disable_expansion_best_idle_city(&mut self) {}
     /// Enable `research-building-catchup` for screening.
     pub fn enable_research_building_catchup(&mut self) {
         self.research_building_catchup = true;

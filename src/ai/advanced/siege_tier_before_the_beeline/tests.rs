@@ -39,7 +39,6 @@ fn board(walls: i32, science: f64) -> (Game, AdvancedAi, StrategicPlan) {
     let target = g.player_city_ids(1)[0];
     g.cities.get_mut(&target).unwrap().wall_hp = walls;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_domination_siege_research_2();
     ai.battlefront_observation = false;
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,

@@ -240,7 +240,6 @@ fn a_covered_shrine_is_bought() {
 fn a_covered_shrine_keeps_the_upkeep_reserve() {
     let (mut g, mut ai, caracas) = g425_turn_88();
     ai.enable_counterweight_finishes_one_shrine();
-    ai.enable_purchases_keep_the_upkeep_reserve();
     Arc::make_mut(&mut g.host_maintenance).insert(
         0,
         crate::game::HostMaintenance {

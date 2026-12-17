@@ -1068,9 +1068,7 @@ fn the_backlog_builder_is_not_given_to_the_siege_gun_under_the_gene() {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
         ai.enable_builders_cover_the_worked_backlog();
         ai.enable_backlog_builder_takes_the_queue();
-        if gene {
-            ai.enable_breaker_spares_the_backlog_builder();
-        }
+        if gene {}
         ai.reserve_delegated_domination_siege(g, 0, plan)
     };
 

@@ -269,7 +269,6 @@ fn a_science_seat_asks_a_military_alliance_before_diplomatic_service() {
     let mut g = board();
     science(&mut g, 1, 90.0);
     let mut ai = science_stock();
-    ai.enable_science_seat_allies_2();
     ai.enable_research_alliance_first();
     assert!(
         ai.seat_allies_armed(),
@@ -292,7 +291,6 @@ fn a_science_seat_asks_a_military_alliance_before_diplomatic_service() {
         .civics
         .insert(crate::name!("diplomatic_service"));
     let mut v2 = science_stock();
-    v2.enable_science_seat_allies_2();
     v2.enable_research_alliance_first();
     v2.propose_strategic_alliance(&mut later, 0, &plan, None);
     assert_eq!(

@@ -190,7 +190,6 @@ fn the_window_yields_an_off_path_goal_to_the_bombers_under_the_gene() {
     );
     assert_eq!(ai.air_surge_research_goal(&g, 0), None);
 
-    ai.enable_siege_tier_yields_to_the_bombers();
     assert_eq!(ai.air_surge_research_goal(&g, 0), Some("industrialization"));
     assert!(ai.window_yields_to_the_bombers(&g, 0, goal));
     assert_eq!(ai.decisive_window_research_goal(&g, 0, Some(&window)), None);
@@ -199,7 +198,6 @@ fn the_window_yields_an_off_path_goal_to_the_bombers_under_the_gene() {
     assert!(!ai.window_yields_to_the_bombers(&g, 0, name!("advanced_flight")));
     // Version 2 alone keeps the Ballistics waiver, but with Industrialization
     // still unknown the Bomber is too far for the window to yield.
-    ai.disable_siege_tier_yields_to_the_bombers();
     ai.enable_siege_tier_yields_to_the_bombers_2();
     assert_eq!(ai.air_surge_research_goal(&g, 0), Some("industrialization"));
     assert!(AdvancedAi::air_surge_missing_techs(&g, 0) > BOMBER_YIELD_TECHS);
@@ -209,7 +207,6 @@ fn the_window_yields_an_off_path_goal_to_the_bombers_under_the_gene() {
         Some(goal)
     );
     ai.disable_siege_tier_yields_to_the_bombers_2();
-    ai.enable_siege_tier_yields_to_the_bombers();
     g.players[0].research = None;
     ai.advanced_research(&mut g, 0, &plan);
     let picked = g.players[0].research.clone().expect("a research pick");
@@ -764,7 +761,6 @@ fn the_window_keeps_its_goal_while_the_bomber_is_far_under_version_2() {
     }
     quote_cheap(&mut g, 0);
     ai.enable_air_surge_2();
-    ai.enable_siege_tier_yields_to_the_bombers();
     let goal = name!("military_science");
     assert!(!ancestors.contains(goal.as_str()));
     assert_eq!(
@@ -776,7 +772,6 @@ fn the_window_keeps_its_goal_while_the_bomber_is_far_under_version_2() {
     // Four technologies out, both versions yield. A family holds one version
     // on at a time, so version 2 stands alone.
     assert!(ai.window_yields_to_the_bombers(&g, 0, goal));
-    ai.disable_siege_tier_yields_to_the_bombers();
     ai.enable_siege_tier_yields_to_the_bombers_2();
     assert!(ai.window_yields_to_the_bombers(&g, 0, goal));
 
@@ -788,6 +783,5 @@ fn the_window_keeps_its_goal_while_the_bomber_is_far_under_version_2() {
     );
     assert!(!ai.window_yields_to_the_bombers(&g, 0, goal));
     ai.disable_siege_tier_yields_to_the_bombers_2();
-    ai.enable_siege_tier_yields_to_the_bombers();
     assert!(ai.window_yields_to_the_bombers(&g, 0, goal));
 }

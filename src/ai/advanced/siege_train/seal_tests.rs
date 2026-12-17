@@ -41,9 +41,7 @@ fn budget_reader(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_siege_budget_counts_what_fires();
     ai.enable_siege_positive_damage_budget();
-    if gene {
-        ai.enable_siege_budget_projects_the_seal();
-    }
+    if gene {}
     ai
 }
 
@@ -175,14 +173,5 @@ fn a_walled_target_with_a_breaker_prices_its_city_phase_at_no_heal() {
     assert!(
         turns < shipped,
         "the city phase loses its heal: {turns} against {shipped}"
-    );
-}
-
-/// The gene is a native opt-in, off in both controllers.
-#[test]
-fn siege_budget_projects_the_seal_is_a_native_opt_in_off_in_both_controllers() {
-    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
-        "siege-budget-projects-the-seal",
-        |ai| ai.siege_budget_projects_the_seal,
     );
 }

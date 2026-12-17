@@ -43,12 +43,4 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Whether this seat withholds the space-race war on `rival`. `false`
-    /// with the gene off, off the Religion target, with Religious Victory
-    /// disabled, before the seat owns a religion, or when `rival` already
-    /// follows it (the reading `religion-finishes-majorities` uses).
-    pub(super) fn launcher_is_spared(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        false
-    }
-}
+impl AdvancedAi {}

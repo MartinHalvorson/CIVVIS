@@ -45,27 +45,7 @@ fn launch_items() -> [Item; 4] {
     ]
 }
 
-impl AdvancedAi {
-    /// The pad city and the launch the hold would put at its head: `None`
-    /// with the gene off, when no standing pad of ours can build an unlanded
-    /// launch, or while a pad already leads with one.
-    pub(super) fn every_launch_hold(&self, g: &Game, pid: usize) -> Option<(u32, Item)> {
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
-        None
-    }
-
-    /// See the module: put our next launch back at the head of the best pad
-    /// city. Exact no-op while the gene is off.
-    pub(super) fn claim_every_launch_holds_the_pad(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) {
-        return;
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

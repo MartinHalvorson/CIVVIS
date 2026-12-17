@@ -445,7 +445,6 @@ fn a_blocked_route_step_waits_before_it_gives_the_site_up() {
     let (mut game, settler, unreachable) = fixture();
     let mut ai = AdvancedAi::new();
     ai.enable_commitment_owner_acts();
-    ai.enable_route_block_is_a_wait();
     ai.settler_targets.insert(settler, unreachable);
     round(&mut ai, &mut game, 1);
     assert_eq!(
@@ -466,7 +465,6 @@ fn a_blocked_route_step_waits_before_it_gives_the_site_up() {
     let (mut game, settler, unreachable) = fixture();
     let mut bounded = AdvancedAi::new();
     bounded.enable_commitment_owner_acts();
-    bounded.enable_route_block_is_a_wait();
     bounded.settler_targets.insert(settler, unreachable);
     // One round registers the commitment; COMMITMENT_PATIENCE forgotten
     // readings then accumulate on it before the release is due.

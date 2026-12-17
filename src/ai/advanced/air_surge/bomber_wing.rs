@@ -55,79 +55,11 @@ pub(crate) type HeldRefusals = (
 );
 
 impl AdvancedAi {
-    /// `surge-fields-the-bombers` acts only while the wing can be fuelled:
-    /// the surge's Bomber goal (`air_surge_bomber_goal`, the Aluminum income
-    /// and bank) is above zero, or the Bomber's resource is not yet revealed
-    /// (Aluminum comes with Radio, one technology before the Bomber), when
-    /// no goal can be read yet. -d8, live pin 6dd56c11d: the slot hold fired
-    /// 47-160 lines a game with a goal of 0, which is every game without
-    /// Aluminum (26% of the games reaching Advanced Flight), holding district
-    /// slots for a wing that could never fly. Before Radio the hold stays:
-    /// live Emperor game 349 lost Bogota's slot at turn 130, before Flight. A
-    /// bought Aluminum stock raises the goal, so a gun-resource want for it
-    /// reopens the gene.
-    pub(crate) fn surge_wing_fuelled(&self, g: &Game, pid: usize) -> bool {
-        false
-    }
-
-    /// `surge-fields-the-bombers`: the districts that would take the air
-    /// plan's reserved airfield slot, per city: every district the city could
-    /// start that `air_surge_reserves_field_slot` vetoes, less any it already
-    /// has a foundation for. Empty with the gene off, outside Domination, or
-    /// with no slot reserved.
-    pub(crate) fn surge_field_slot_refusals(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> BTreeMap<u32, Vec<Item>> {
-        let mut refusals = BTreeMap::new();
-        refusals
-    }
-
-    /// Enter the reserved slot's refusals for the production pass. Returns
-    /// the board's own refusals to restore with
-    /// [`Self::surge_release_field_slot`]; `None` when nothing was held.
-    pub(crate) fn surge_hold_field_slot(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-    ) -> Option<HeldRefusals> {
-        None
-    }
-
     /// Restore the board's own refusals after the pass.
     pub(crate) fn surge_release_field_slot(g: &mut Game, held: Option<HeldRefusals>) {
         if let Some((production, districts)) = held {
             g.blocked_districts = districts;
             g.replace_blocked_production((*production).clone());
         }
-    }
-
-    /// Turns the launch wing takes in `cid` once it holds the field: the
-    /// launch Bombers at the city's own rate for them. `0.0` with the gene
-    /// off or no Bomber in the catalogue.
-    pub(super) fn surge_launch_wing_turns(&self, g: &Game, pid: usize, cid: u32) -> f64 {
-        0.0
-    }
-
-    /// The Bombers a second field may be raised for: the launch pair as
-    /// shipped, or the whole wing still missing with the gene on. A goal of
-    /// zero leaves `goal_missing` zero, so an unfuelled wing raises nothing
-    /// beyond the shipped launch pair.
-    pub(super) fn surge_wing_missing(&self, launch_missing: usize, goal_missing: usize) -> usize {
-        launch_missing
-    }
-
-    /// `surge-fields-the-bombers`: buy one Bomber in an airfield city when
-    /// the host prices it and the treasury keeps
-    /// [`SURGE_BOMBER_BUY_RESERVE`] after it. The cheapest such city; one a
-    /// turn. `false` with the gene off or nothing bought.
-    pub(super) fn surge_buy_a_bomber(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        threatened: Option<u32>,
-    ) -> bool {
-        false
     }
 }

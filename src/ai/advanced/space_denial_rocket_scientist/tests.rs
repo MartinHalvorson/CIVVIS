@@ -91,13 +91,6 @@ fn promoted(g: &Game, spy: u32) -> Vec<String> {
 }
 
 #[test]
-fn the_gene_ships_off() {
-    opt_in_off_in_both_controllers("space-denial-promotes-the-rocket-scientist", |ai| {
-        ai.space_denial_promotes_the_rocket_scientist
-    });
-}
-
-#[test]
 fn rocket_scientist_goes_first_and_the_list_keeps_its_order() {
     assert_eq!(
         AdvancedAi::rocket_scientist_first(&["cat_burglar", "con_artist", "disguise"]),
@@ -107,61 +100,4 @@ fn rocket_scientist_goes_first_and_the_list_keeps_its_order() {
         AdvancedAi::rocket_scientist_first(&["technologist", "rocket_scientist", "linguist"]),
         vec!["rocket_scientist", "technologist", "linguist"]
     );
-}
-
-#[test]
-fn a_culture_seat_takes_rocket_scientist_only_with_the_gene() {
-    let (g, spy) = board();
-    let mut off = g.clone();
-    live(VictoryTarget::Culture).advanced_spies(&mut off, 0, &plan(GrandStrategy::Culture));
-    assert_eq!(
-        promoted(&off, spy),
-        vec!["ace_driver"],
-        "off: the first offered"
-    );
-
-    let mut ai = live(VictoryTarget::Culture);
-    ai.enable_space_denial_promotes_the_rocket_scientist();
-    assert!(ai.denial_wants_the_rocket_scientist(&g, 0));
-    let mut on = g.clone();
-    ai.advanced_spies(&mut on, 0, &plan(GrandStrategy::Culture));
-    assert_eq!(promoted(&on, spy), vec!["rocket_scientist"]);
-}
-
-#[test]
-fn a_domination_seat_takes_rocket_scientist_over_ace_driver() {
-    let (g, spy) = board();
-    let mut off = g.clone();
-    live(VictoryTarget::Domination).advanced_spies(&mut off, 0, &plan(GrandStrategy::Conquest));
-    assert_eq!(
-        promoted(&off, spy),
-        vec!["ace_driver"],
-        "off: Conquest list"
-    );
-
-    let mut ai = live(VictoryTarget::Domination);
-    ai.enable_space_denial_promotes_the_rocket_scientist();
-    let mut on = g.clone();
-    ai.advanced_spies(&mut on, 0, &plan(GrandStrategy::Conquest));
-    assert_eq!(promoted(&on, spy), vec!["rocket_scientist"]);
-}
-
-#[test]
-fn a_science_seat_and_a_board_without_a_racer_read_as_off() {
-    let (g, _) = board();
-    let mut science = live(VictoryTarget::Science);
-    science.enable_space_denial_promotes_the_rocket_scientist();
-    assert!(!science.denial_wants_the_rocket_scientist(&g, 0));
-
-    let mut culture = live(VictoryTarget::Culture);
-    culture.enable_space_denial_promotes_the_rocket_scientist();
-    let mut quiet = g.clone();
-    quiet.players[1].techs.clear();
-    quiet.players[1].science_projects.clear();
-    assert!(culture.denial_spy_racers(&quiet, 0).is_empty());
-    assert!(!culture.denial_wants_the_rocket_scientist(&quiet, 0));
-
-    let mut no_science = g.clone();
-    no_science.victory_conditions.science = false;
-    assert!(!culture.denial_wants_the_rocket_scientist(&no_science, 0));
 }

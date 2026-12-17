@@ -334,7 +334,6 @@ fn rear_statue() -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
     plan.threatened_city = g.player_city_ids(0).into_iter().find(|cid| *cid != city);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     ai.enable_diplo_seat_wonder_claim();
-    ai.enable_threatened_war_holds_the_claims();
     ai.enable_rear_cities_grow_through_the_war_hold();
     ai.enable_statue_claim_outlasts_the_army_hold();
     ai.enable_statue_claim_counts_to_twenty();

@@ -162,11 +162,6 @@ fn melee_taker(spec: &crate::rules::UnitSpec) -> bool {
 }
 
 impl AdvancedAi {
-    /// The gene is on and the seat plays the Domination lane.
-    pub(super) fn hopeless_army_active(&self, g: &Game) -> bool {
-        false
-    }
-
     /// Whether `pid` can lay `kind` down in any of its cities. A unit whose
     /// tech is unknown is skipped before the per-city menu is asked.
     fn hopeless_army_buildable(g: &Game, pid: usize, kind: Name) -> bool {
@@ -276,35 +271,6 @@ impl AdvancedAi {
             breach_support,
             taker,
         })
-    }
-
-    /// The plan's offensive, read hopeless: the gene acts for this seat, the
-    /// plan's target city is held by another player we are at war with (or
-    /// the plan is Conquest against it), and its walls are
-    /// [`Self::walls_nothing_breaches`]. `None` otherwise.
-    pub(super) fn hopeless_offensive(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<HopelessWalls> {
-        None
-    }
-
-    /// The strategic scorer's land army target under the gene: the per-city
-    /// garrison (`city_count`) while the plan's offensive is hopeless and
-    /// neither this city (`threatened`) nor any home city the plan names is
-    /// under threat; `desired` otherwise.
-    pub(super) fn hopeless_army_target(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        threatened: bool,
-        city_count: usize,
-        desired: usize,
-    ) -> usize {
-        desired
     }
 }
 

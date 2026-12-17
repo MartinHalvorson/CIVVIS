@@ -607,7 +607,6 @@ fn foundation_spy_fixture(
     plan.strategy = GrandStrategy::Science;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_seen_pad_starts_the_denial();
-    ai.enable_spies_steal_the_lead();
     ai.enable_racer_keeps_the_spies();
     ai.enable_space_denial_spies_from_rocketry();
     (g, city, agent, plan, ai)

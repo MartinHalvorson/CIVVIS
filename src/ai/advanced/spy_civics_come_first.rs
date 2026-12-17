@@ -25,13 +25,7 @@ use super::*;
 /// Service.
 pub(crate) const SPY_CIVIC_VALUE: f64 = super::research::STEAL_CIVIC_VALUE;
 
-impl AdvancedAi {
-    /// The term `civic_value` adds for `civic` under the gene: zero off, off a
-    /// Science aim, and for every other civic.
-    pub(super) fn spy_civic_value(&self, strategy: GrandStrategy, civic: &str) -> f64 {
-        0.0
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests {
@@ -39,60 +33,7 @@ mod tests {
     use super::super::{AdvancedAi, GrandStrategy, VictoryTarget};
     use crate::game::Game;
 
-    #[test]
-    fn spy_civics_come_first_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("spy-civics-come-first", |ai| ai.spy_civics_come_first);
-    }
-
     fn value(ai: &AdvancedAi, g: &Game, civic: &str, strategy: GrandStrategy) -> f64 {
         ai.civic_value(g, 0, civic, strategy)
-    }
-
-    #[test]
-    fn a_science_seat_values_the_spy_civics_sooner() {
-        let g = Game::new_full(2, 24, 16, 91_771, 250, 0, false);
-        let off = AdvancedAi::targeting(VictoryTarget::Science);
-        let mut on = AdvancedAi::targeting(VictoryTarget::Science);
-        on.enable_spy_civics_come_first();
-        let science = GrandStrategy::Science;
-        for civic in [
-            "nationalism",
-            "ideology",
-            "cold_war",
-            "the_enlightenment",
-            "mass_media",
-            "mobilization",
-        ] {
-            assert!(
-                value(&on, &g, civic, science) > value(&off, &g, civic, science),
-                "{civic}"
-            );
-        }
-        assert_eq!(
-            on.spy_civic_value(science, "nationalism"),
-            2.0 * on.spy_civic_value(science, "the_enlightenment")
-        );
-        for civic in ["diplomatic_service", "guilds", "feudalism", "civil_service"] {
-            assert_eq!(
-                value(&on, &g, civic, science),
-                value(&off, &g, civic, science),
-                "{civic} is untouched"
-            );
-        }
-    }
-
-    #[test]
-    fn off_a_science_aim_the_civics_are_untouched() {
-        let g = Game::new_full(2, 24, 16, 91_771, 250, 0, false);
-        let off = AdvancedAi::targeting(VictoryTarget::Domination);
-        let mut on = AdvancedAi::targeting(VictoryTarget::Domination);
-        on.enable_spy_civics_come_first();
-        for civic in ["nationalism", "ideology", "cold_war"] {
-            assert_eq!(
-                value(&on, &g, civic, GrandStrategy::Conquest),
-                value(&off, &g, civic, GrandStrategy::Conquest),
-                "{civic}"
-            );
-        }
     }
 }

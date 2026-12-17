@@ -58,7 +58,6 @@ fn board() -> (Game, u32, Item) {
 
 fn seat(hint_claims: bool, book_done: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_capital_monument_after_the_second_city();
     if hint_claims {
         ai.enable_hint_runs_the_claims();
     }

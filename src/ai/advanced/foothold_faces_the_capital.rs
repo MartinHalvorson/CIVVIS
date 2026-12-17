@@ -30,20 +30,7 @@ pub(super) const FOOTHOLD_REACH: i32 = 10;
 /// [`FOOTHOLD_REACH`] of a rival capital. See the module.
 pub(super) const FOOTHOLD_VALUE: f64 = 90.0;
 
-impl AdvancedAi {
-    /// [`FOOTHOLD_VALUE`] for a major rival's town within [`FOOTHOLD_REACH`]
-    /// of a rival original capital no city of ours reaches yet, under a
-    /// Domination conquest; else 0. Always 0 with the gene off.
-    pub(super) fn foothold_value(
-        &self,
-        g: &Game,
-        pid: usize,
-        city: &City,
-        strategy: GrandStrategy,
-    ) -> f64 {
-        0.0
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

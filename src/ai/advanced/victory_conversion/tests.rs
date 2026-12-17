@@ -576,7 +576,6 @@ fn tour_probes_include_the_close_stage_even_when_its_city_was_founded_fourth() {
     g.players[0].explored.extend(g.map.tiles.keys().copied());
     ai.enable_culture_faith_reservation();
     assert_ne!(ai.tourism_opportunity(&g, 0).unwrap().2, front);
-    ai.enable_band_buys_near_the_stage();
     assert_eq!(ai.tourism_opportunity(&g, 0).unwrap().2, front);
     assert!(ai.conversion_culture_purchase(&mut g, 0));
     assert!(g

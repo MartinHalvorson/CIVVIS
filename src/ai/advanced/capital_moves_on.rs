@@ -138,19 +138,6 @@ impl AdvancedAi {
             .map(|(rival, _)| rival)
     }
 
-    /// Part 2: whether the elimination front on `contender` yields, under
-    /// the gene: we hold its original capital, and another living major's
-    /// concrete Science or Culture clock runs out [`CLOCK_MARGIN_TURNS`]
-    /// standard turns before the contender can reach 20 points.
-    pub(crate) fn elimination_yields_to_a_shorter_clock(
-        &self,
-        g: &Game,
-        pid: usize,
-        contender: usize,
-    ) -> bool {
-        false
-    }
-
     /// `elimination-yields-to-a-launch`: whether the elimination front on
     /// `contender` yields to another living major already at war with us
     /// whose race is past the point an army can wait out: its Mars stage or
@@ -198,13 +185,6 @@ impl AdvancedAi {
         g.cities
             .values()
             .any(|city| city.owner == pid && city.is_capital && city.original_owner == rival)
-    }
-
-    /// The rival the army moves on to from the current front, whether or not
-    /// we are at war with it yet; `None` with the gene off or while the
-    /// front still has a reason to hold the army. See the module docs.
-    pub(crate) fn capital_moves_on_next(&self, g: &Game, pid: usize) -> Option<usize> {
-        None
     }
 
     /// The next capital's owner after `beaten`: the shortest-clock rival when
@@ -257,13 +237,6 @@ impl AdvancedAi {
                     .then(left.id.cmp(&right.id))
             })
             .map(|city| city.owner)
-    }
-
-    /// Part 1's second front: the next capital's owner, still at peace,
-    /// legal, and passing the version-2 declaration edge.
-    pub(crate) fn capital_moves_on_second_front(&self, g: &Game, pid: usize) -> Option<usize> {
-        let front = self.one_war_front()?;
-        None
     }
 }
 

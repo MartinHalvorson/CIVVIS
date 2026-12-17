@@ -453,39 +453,6 @@ mod tests {
         }
     }
 
-    /// Every one of the five is off in production and comes back off.
-    #[test]
-    fn the_five_victory_lane_genes_are_native_opt_ins() {
-        let mut ai = AdvancedAi::new();
-        assert!(!ai.lane_great_people);
-        assert!(!ai.lane_policy_deck);
-        assert!(!ai.lane_culture_spending);
-        assert!(!ai.lane_space_race);
-        assert!(!ai.competition_victory_points);
-
-        ai.enable_lane_great_people();
-        ai.enable_lane_policy_deck();
-        ai.enable_lane_culture_spending();
-        ai.enable_lane_space_race();
-        ai.enable_competition_victory_points();
-        assert!(ai.lane_great_people);
-        assert!(ai.lane_policy_deck);
-        assert!(ai.lane_culture_spending);
-        assert!(ai.lane_space_race);
-        assert!(ai.competition_victory_points);
-
-        ai.disable_lane_great_people();
-        ai.disable_lane_policy_deck();
-        ai.disable_lane_culture_spending();
-        ai.disable_lane_space_race();
-        ai.disable_competition_victory_points();
-        assert!(!ai.lane_great_people);
-        assert!(!ai.lane_policy_deck);
-        assert!(!ai.lane_culture_spending);
-        assert!(!ai.lane_space_race);
-        assert!(!ai.competition_victory_points);
-    }
-
     /// The premise, stated as a test: a seat told to play for Culture and
     /// still settling hands every remaining lane decider `Expansion`, and the raced
     /// lane is `Culture` the whole time.
@@ -501,7 +468,6 @@ mod tests {
         );
         let mut armed = AdvancedAi::targeting(VictoryTarget::Culture);
         armed.enable_lane_great_people();
-        armed.enable_lane_policy_deck();
         armed.enable_lane_culture_spending();
         assert_eq!(
             armed.great_person_lane(&g, 0, &plan),
@@ -635,23 +601,6 @@ mod tests {
             ..plan
         };
         assert!(!adaptive.culture_lane_spends(&g, 0, &recovery));
-    }
-
-    /// A war posture is a decision, not a gap: the policy-deck gene leaves it
-    /// alone.
-    #[test]
-    fn a_war_plan_keeps_its_own_strategy_under_the_policy_gene() {
-        let g = game();
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-        ai.enable_lane_policy_deck();
-        for strategy in [GrandStrategy::Conquest, GrandStrategy::Recovery] {
-            let plan = StrategicPlan {
-                strategy,
-                ..expansion_plan()
-            };
-            assert_eq!(ai.raced_lane(&g, 0, &plan), None, "{strategy:?}");
-            assert_eq!(ai.policy_lane(&g, 0, &plan), strategy);
-        }
     }
 
     /// `lane-great-people` is the exception, and says so: it overrides a

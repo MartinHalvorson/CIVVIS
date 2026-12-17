@@ -45,33 +45,6 @@ pub(crate) const CAPITAL_MONUMENT_MAX_STANDARD: u32 = 20;
 pub(crate) const CAPITAL_MONUMENT_MIN_CITIES: usize = 2;
 
 impl AdvancedAi {
-    /// The capital's Monument and its build turns when the gene wants it in
-    /// `cid`: the capital, the second city standing, no threat, buildable in
-    /// time. `None` otherwise and with the gene off.
-    pub(super) fn capital_monument_item(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-    ) -> Option<(Item, f64)> {
-        None
-    }
-
-    /// Whether `item` at the head of `cid` is the Monument this gene claims
-    /// and the capital still wants it: the delegated governor's rescoring
-    /// leaves it alone. Always false with the gene off.
-    pub(super) fn capital_monument_holds(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        item: &Item,
-    ) -> bool {
-        false
-    }
-
     /// Whether the capital's queue head `item` may wait for the Monument:
     /// not a Settler, Walls, a wonder, a project or a repair, and not
     /// finishing this turn.
@@ -96,12 +69,6 @@ impl AdvancedAi {
             Item::District { .. } => true,
             _ => false,
         }
-    }
-
-    /// See the module: the capital claims its Monument once the second city
-    /// stands. Exact no-op with the gene off.
-    pub(super) fn claim_capital_monument(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        return;
     }
 }
 

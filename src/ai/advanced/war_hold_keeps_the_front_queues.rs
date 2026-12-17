@@ -43,21 +43,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// `war-hold-keeps-the-front-queues`: the cities of `pid` the gated claims
-    /// may not take this turn: every city outside
-    /// [`Self::rear_cities_under_the_war_hold`] while
-    /// `threatened-war-holds-the-claims`' hold reads. `None` with this gene or
-    /// that one off, at peace with every major, or with no home city
-    /// threatened.
-    pub(super) fn war_hold_front_cities(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<BTreeSet<u32>> {
-        None
-    }
-
     /// The journal line for a front city a gated claim passed over.
     pub(super) fn journal_war_hold_front_city(&self, g: &Game, cid: u32, claim: &str) {
         if let Some(city) = g.cities.get(&cid) {

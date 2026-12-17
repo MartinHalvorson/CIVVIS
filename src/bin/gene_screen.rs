@@ -12062,89 +12062,6 @@ mod tests {
         );
     }
 
-    /// The analyze split on a synthetic masked batch: a lane gene that pays
-    /// only when its lane is open reads larger open than closed, the mask
-    /// counts come back from the rows, and the report lands in the JSON.
-    #[test]
-    fn the_mask_split_reads_a_lane_gene_open_against_closed() {
-        let mask = VictoryMask::parse("rotate:2").expect("parses");
-        let all = civvis::game::VictoryConditions::default();
-        let mut header = screen_header(&["lane-space-race", "lane-policy-deck", "settler-guard"]);
-        header.victory_mask = mask.id();
-        let probabilities = vec![0.5; 3];
-        let mut rows = Vec::new();
-        let games = 400;
-        for game in 0..games {
-            let seed = 500_000 + game as u64;
-            let closed: Vec<String> = mask
-                .closed(seed, all)
-                .iter()
-                .map(|s| s.to_string())
-                .collect();
-            let science_open = !closed.iter().any(|lane| lane == "science");
-            // Six seats; the winner is the lowest seat with the space-race gene
-            // on when science is open, else a fixed rotation independent of it.
-            let genomes: Vec<Vec<bool>> = (0..6)
-                .map(|seat| draw_genome(7, game, 6, seat, &probabilities, &[]))
-                .collect();
-            let winner = if science_open {
-                genomes.iter().position(|bits| bits[0]).unwrap_or(game % 6)
-            } else {
-                game % 6
-            };
-            for (seat, bits) in genomes.iter().enumerate() {
-                let mut row = test_row(game, seat, &genome_string(bits), seat == winner);
-                row.seed = seed;
-                row.victories_off = closed.clone();
-                rows.push(row);
-            }
-        }
-        let report = mask_report(&header, &rows).expect("a masked batch reports");
-        assert_eq!(report.games, games);
-        assert_eq!(report.by_mask.len(), 10);
-        assert!(
-            report.by_mask.values().all(|&n| n == 40),
-            "{:?}",
-            report.by_mask
-        );
-        let science = report
-            .lanes
-            .iter()
-            .find(|(lane, _, _)| *lane == "science")
-            .expect("science");
-        assert_eq!((science.1, science.2), (240, 160));
-        // One split for the space race (science), five for the policy deck,
-        // none for settler-guard.
-        assert_eq!(
-            report.splits.len(),
-            6,
-            "{:?}",
-            report
-                .splits
-                .iter()
-                .map(|s| (&s.tag, s.lane))
-                .collect::<Vec<_>>()
-        );
-        let race = report
-            .splits
-            .iter()
-            .find(|s| s.tag == "lane-space-race")
-            .expect("space race");
-        assert_eq!(race.lane, "science");
-        assert!(race.open.0 > 0.3, "open Δ {:+.3}", race.open.0);
-        assert!(race.closed.0.abs() < 0.1, "closed Δ {:+.3}", race.closed.0);
-        assert!(race.difference().0 > 0.3);
-        assert!(report.splits.iter().all(|s| s.tag != "settler-guard"));
-        let json = report.json();
-        assert_eq!(json["mask"], "rotate:2");
-        assert_eq!(json["lane_genes"].as_array().expect("array").len(), 6);
-        // And an unmasked batch reports nothing at all.
-        let plain = screen_header(&["lane-space-race"]);
-        let plain_rows = vec![test_row(0, 0, "1", true), test_row(0, 1, "0", false)];
-        assert!(mask_report(&plain, &plain_rows).is_none());
-        print_victory_masks(&header, &rows);
-    }
-
     /// ⭐ `king:1,emperor:2,immortal:1` over a thousand consecutive seeds is
     /// 250 / 500 / 250 exactly, the same seed always the same rung, and the
     /// header pre-registers what the seeds play.
@@ -12979,27 +12896,6 @@ mod tests {
         assert_eq!(live_ending("VICTORY_TECHNOLOGY"), Some("science"));
         assert_eq!(live_ending("VICTORY_CONQUEST"), Some("domination"));
         assert_eq!(live_ending("VICTORY_DEFAULT"), None);
-    }
-
-    /// A lane gene's lane is read off the registry's own words; a version is
-    /// read as its base; a gene of no lane has no split.
-    #[test]
-    fn lane_genes_map_to_their_lanes() {
-        assert_eq!(lane_gene_lanes("lane-space-race"), Some(vec!["science"]));
-        assert_eq!(
-            lane_gene_lanes("lane-culture-spending-2"),
-            Some(vec!["culture"])
-        );
-        assert_eq!(lane_gene_lanes("holy-lane-parity"), Some(vec!["religious"]));
-        assert_eq!(
-            lane_gene_lanes("competition-victory-points"),
-            Some(vec!["diplomatic"])
-        );
-        assert_eq!(
-            lane_gene_lanes("lane-policy-deck"),
-            Some(MASKABLE_LANES.to_vec())
-        );
-        assert_eq!(lane_gene_lanes("settler-guard"), None);
     }
 
     /// The pinned positions rotate with the game index, because seat position

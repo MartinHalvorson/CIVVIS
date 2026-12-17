@@ -43,14 +43,6 @@ impl AdvancedAi {
             .max_by(|left, right| left.1.cmp(&right.1).then_with(|| right.0.cmp(&left.0)))
     }
 
-    /// `Some("rocketry")` while the gene is on, this seat races for Science
-    /// with the space race open, Rocketry is unknown, and a rival has landed a
-    /// space project. `None` otherwise.
-    pub(super) fn rival_launch_rocketry_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        let rocketry = crate::name!("rocketry");
-        None
-    }
-
     /// The journal reason for a research step this gene chose.
     pub(super) fn rival_launch_research_reason(&self, g: &Game, pid: usize, step: &str) -> String {
         let (civ, landed) = Self::rival_launch_leader(g, pid)

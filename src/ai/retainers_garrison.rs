@@ -56,12 +56,6 @@ impl BasicAi {
             && city.loyalty / -rate <= BLEEDING_CITY_RUNWAY_TURNS
     }
 
-    /// Our cities [`Self::city_bleeds_loyalty`] reads as bleeding, in id
-    /// order. Empty with the gene off.
-    pub(crate) fn bleeding_city_ids(&self, g: &Game, pid: usize) -> Vec<u32> {
-        Vec::new()
-    }
-
     /// A garrison pays this player Loyalty now (a card or a civ ability), or
     /// a card that would is unlocked for the deck to slot.
     fn garrison_loyalty_reachable(g: &Game, pid: usize) -> bool {

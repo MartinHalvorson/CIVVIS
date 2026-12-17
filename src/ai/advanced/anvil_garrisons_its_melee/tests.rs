@@ -77,17 +77,8 @@ fn play(ai: &mut AdvancedAi, g: &mut Game, pid: usize, plan: &StrategicPlan) {
 fn anvil(garrisons: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_anvil();
-    if garrisons {
-        ai.enable_anvil_garrisons_its_melee();
-    }
+    if garrisons {}
     ai
-}
-
-#[test]
-fn anvil_garrisons_its_melee_is_opt_in() {
-    opt_in_off_in_both_controllers("anvil-garrisons-its-melee", |ai| {
-        ai.anvil_garrisons_its_melee
-    });
 }
 
 /// 201608Z t26-27: a Warrior inside the unwalled Corinth, a Slinger two
@@ -174,27 +165,6 @@ fn walls_standing_keep_the_shooter_in_the_city() {
     play(&mut ai, &mut g, 1, &plan);
     assert_eq!(ai.anvil_orders.get(&slinger), Some(&city));
     assert_ne!(ai.anvil_orders.get(&warrior), Some(&city));
-}
-
-/// The garrison holds rather than strikes: a wounded hostile beside the
-/// town is left for the ring and the Slinger.
-#[test]
-fn the_garrison_does_not_attack_out() {
-    let (mut g, cid) = unwalled_town();
-    let city = g.cities[&cid].pos;
-    let warrior = g.spawn_unit("warrior", 1, city);
-    let prey = g.spawn_unit("warrior", 0, at_distance(&g, cid, 1)[0]);
-    g.units.get_mut(&prey).unwrap().hp = 15;
-    let mut ai = anvil(true);
-    let plan = holding(&g, cid);
-    play(&mut ai, &mut g, 1, &plan);
-    assert_eq!(g.units[&warrior].pos, city);
-    assert!(g.units.contains_key(&prey), "no blow out of the town");
-    assert!(ai.anvil_garrison_holds(&g, warrior, city, city, 0));
-    assert!(
-        !ai.anvil_garrison_holds(&g, warrior, city, city, 50),
-        "walls up"
-    );
 }
 
 /// Only a soldier that lifts the town's defence takes the post: a Scout

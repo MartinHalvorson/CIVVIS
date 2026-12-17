@@ -2,7 +2,6 @@ use super::*;
 
 fn armed() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_denial_target_leads_the_fronts();
     ai
 }
 

@@ -37,19 +37,7 @@ use super::*;
 /// reached at t31-t60.
 pub(super) const RELIGION_CORE_CITIES: usize = 3;
 
-impl AdvancedAi {
-    /// See the module: an assigned Religion lane that holds a religion and its
-    /// core of cities. False with the gene off, for any other lane, before
-    /// founding, or below the core.
-    pub(super) fn religion_core_ends_expansion_for(
-        &self,
-        target: Option<VictoryTarget>,
-        founded: bool,
-        cities: usize,
-    ) -> bool {
-        false
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

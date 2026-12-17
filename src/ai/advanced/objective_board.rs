@@ -1038,21 +1038,6 @@ impl AdvancedAi {
         (lost > 0.0).then_some(lost)
     }
 
-    /// `city-under-fire-ranks-first`: our city `cid` is under fire. It is
-    /// damaged (hit points or walls), the board has read it losing health
-    /// within the last three turns (`damage_rate` keeps a rate until the city
-    /// goes three turns unstruck), and an observed hostile soldier stands
-    /// within [`CAPITAL_DEFENSE_CONTACT`]. False with the gene off.
-    pub(super) fn city_under_fire(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        visible: &crate::world::TileBits,
-    ) -> bool {
-        false
-    }
-
     /// Hostile military strength within `radius` of `at`, visible in the
     /// turn-start frame, with the remembered term the belief arm adds.
     fn hostile_strength_near(
@@ -4209,48 +4194,6 @@ mod tests {
             far_row.requirement.bodies, 0,
             "a far camp keeps the plain rule"
         );
-    }
-
-    /// `home-war-calls-off-the-camp`: with a major's army at our capital and
-    /// its Defend row short, the board posts no ClearCamp row; off, it does.
-    /// Barbarian raiders alone at the capital never call the camp off.
-    #[test]
-    fn a_home_war_calls_off_the_camp() {
-        let board = |gene: bool, raiders: bool| {
-            let mut g = flat_board(17, &[at(6, 8), at(30, 8)], true);
-            war(&mut g, 0, 1);
-            let home = city_of(&g, 0, at(6, 8));
-            let camp = at(12, 10);
-            g.barb_camps.insert(camp, g.turn);
-            let attacker = if raiders {
-                g.barb_pid.expect("barbarians")
-            } else {
-                1
-            };
-            for pos in [at(7, 8), at(7, 9), at(7, 7)] {
-                spawn(&mut g, "warrior", attacker, pos);
-            }
-            spawn(&mut g, "warrior", 0, at(11, 10));
-            let mut ai = on();
-            if gene {
-                ai.enable_home_war_calls_off_the_camp();
-            }
-            let plan = conquest(&g, None);
-            ai.rebuild_force_groups(&g, 0, &plan);
-            g.cities.get_mut(&home).unwrap().hp = 140;
-            g.cities.get_mut(&home).unwrap().last_attacked = g.turn;
-            g.turn += 1;
-            ai.rebuild_force_groups(&g, 0, &plan);
-            let defend = row(&ai, ObjectiveKey::Defend(home))
-                .expect("a Defend row")
-                .requirement
-                .strength;
-            assert!(defend > 0.0, "the Defend row is short");
-            row(&ai, ObjectiveKey::Camp(camp)).is_some()
-        };
-        assert!(board(false, false), "off, the camp keeps its row");
-        assert!(!board(true, false), "on, a major's army calls it off");
-        assert!(board(true, true), "raiders alone leave the camp row");
     }
 
     /// A camp within nine of a city is a row before turn 100 and not after.

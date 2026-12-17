@@ -2,13 +2,6 @@ use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
 #[test]
-fn war_threat_holds_recovery_is_opt_in() {
-    opt_in_off_in_both_controllers("war-threat-holds-recovery", |ai| {
-        ai.war_threat_holds_recovery
-    });
-}
-
-#[test]
 fn a_threat_holds_for_its_window_only() {
     assert!(!threat_still_held(None, 100, 5));
     assert!(threat_still_held(Some(100), 100, 5));
@@ -87,35 +80,4 @@ fn a_recent_threat_keeps_a_stale_losing_war_in_recovery() {
     // No threat ever seen: shipped behaviour.
     let never = stale_war_ai(true, None).assess(&game, 0);
     assert_eq!(never.strategy, shipped.strategy);
-}
-
-/// The observer stamps a threatened turn only during a major war with the
-/// gene on, and peace forgets it.
-#[test]
-fn the_observer_stamps_threats_and_peace_forgets_them() {
-    let mut game = outgunned_at_war();
-    game.turn = 50;
-    let city = game.player_city_ids(0)[0];
-    let home = game.cities[&city].pos;
-    for position in game.wdisk(home, 1) {
-        if position != home
-            && game.unit_ids_at(position).is_empty()
-            && !game.rules.is_water(&game.map.tiles[&position])
-        {
-            game.spawn_test_unit("swordsman", 1, position);
-        }
-    }
-    let mut ai = stale_war_ai(true, None);
-    assert!(
-        ai.threatened_city(&game, 0).is_some(),
-        "the fixture needs a threatened city"
-    );
-    ai.observe_war_threat(&game, 0, true);
-    assert_eq!(ai.war_threat_seen, Some(50));
-    ai.observe_war_threat(&game, 0, false);
-    assert_eq!(ai.war_threat_seen, None, "peace forgets the threat");
-
-    let mut off = stale_war_ai(false, None);
-    off.observe_war_threat(&game, 0, true);
-    assert_eq!(off.war_threat_seen, None, "off, nothing is recorded");
 }

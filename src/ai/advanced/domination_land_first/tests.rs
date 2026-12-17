@@ -35,33 +35,3 @@ fn two_shores() -> Game {
     g.turn = 60;
     g
 }
-
-#[test]
-fn domination_targets_land_first_is_opt_in() {
-    opt_in_off_in_both_controllers("domination-targets-land-first", |ai| {
-        ai.domination_targets_land_first
-    });
-}
-
-/// Under the gene, on a Domination seat, the rival across the water ranks
-/// after the one on our land; off, or on another lane, both rank alike.
-#[test]
-fn a_rival_across_water_ranks_after_one_on_our_land() {
-    let g = two_shores();
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(
-        ai.rival_reachable_by_land(&g, 0, 1),
-        "fixture: rival 1 shares our land"
-    );
-    assert!(
-        !ai.rival_reachable_by_land(&g, 0, 2),
-        "fixture: rival 2 is overseas"
-    );
-    assert_eq!(ai.domination_land_rank(&g, 0, 2), 0, "off");
-    ai.enable_domination_targets_land_first();
-    assert_eq!(ai.domination_land_rank(&g, 0, 1), 0);
-    assert_eq!(ai.domination_land_rank(&g, 0, 2), 1);
-    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
-    culture.enable_domination_targets_land_first();
-    assert_eq!(culture.domination_land_rank(&g, 0, 2), 0, "a Culture seat");
-}

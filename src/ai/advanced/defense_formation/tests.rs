@@ -188,7 +188,6 @@ fn the_later_movement_score_cannot_restore_a_denied_outward_shot() {
         .filter(|p| g.map.get(*p).is_some())
         .min_by_key(|p| g.wdist(*p, far))
         .unwrap();
-    ai.strike_opening = false;
     let score = |g: &Game, ai: &AdvancedAi, tile| {
         ai.strike_opening_value(super::super::StrikeOpening {
             g,

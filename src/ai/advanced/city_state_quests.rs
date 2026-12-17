@@ -619,47 +619,6 @@ mod tests {
         );
     }
 
-    /// ★ The two boost genes are independent prices on one table: the quest
-    /// Envoy is paid with `eureka-chasing-production` off.
-    #[test]
-    fn quest_boost_pays_the_envoy_with_the_eureka_gene_off() {
-        let mut g = Game::new(2, 24, 16, 19, 80, 4);
-        let minor = g
-            .players
-            .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
-            .map(|player| player.id)
-            .expect("a city-state");
-        g.record_contact(0, minor);
-        let mut ai = AdvancedAi::new();
-        ai.enable_quest_boost();
-        // Whatever the archer trigger completes on this board, ask for it.
-        let chase = ai
-            .eureka_chases(&g, 0)
-            .iter()
-            .find(|chase| chase.trigger == "units_of:archer")
-            .cloned();
-        let Some(chase) = chase else {
-            return; // no archer boost on this ruleset; the other tests cover the path
-        };
-        g.players[0]
-            .quests
-            .insert(minor, quest("trigger_tech_boost", chase.node.as_ref()));
-        assert!(!ai.eureka_chasing_production, "the eureka gene stays off");
-        let paid = ai.quest_boost_premium(
-            &g,
-            0,
-            &Item::Unit {
-                unit: name!("archer"),
-            },
-            GrandStrategy::Science,
-        );
-        assert!(
-            paid > 0.0,
-            "the Envoy rides on the trigger whether or not the research gene is on"
-        );
-    }
-
     /// A board with two Barbarian Outposts, the nearer one unnamed and the
     /// farther one named by a city-state's quest.
     fn two_camps(seed: u64) -> (Game, usize, usize, Pos, Pos, u32) {

@@ -4,13 +4,6 @@
 use super::*;
 use crate::game::install_test_district;
 
-#[test]
-fn theater_keeps_its_amphitheater_is_a_native_opt_in_off_in_both_controllers() {
-    super::test_support::opt_in_off_in_both_controllers("theater-keeps-its-amphitheater", |ai| {
-        ai.theater_keeps_its_amphitheater
-    });
-}
-
 fn plan(strategy: GrandStrategy) -> StrategicPlan {
     StrategicPlan {
         strategy,
@@ -28,9 +21,7 @@ fn controller(target: VictoryTarget, gene: bool) -> AdvancedAi {
     // The live seat carries the Theater Square's debt; the veto is what
     // kept it from ever applying.
     ai.enable_culture_building_debt();
-    if gene {
-        ai.enable_theater_keeps_its_amphitheater();
-    }
+    if gene {}
     ai
 }
 

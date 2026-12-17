@@ -116,26 +116,4 @@ impl AdvancedAi {
                 && unit.kind != "guru"
         })
     }
-
-    /// `religious_units_heal_first`: whether this religious unit should spend
-    /// the turn standing still so the engine heals it, instead of spending a
-    /// charge at a fraction of its strength.
-    ///
-    /// Three conditions, all of them narrow on purpose:
-    ///
-    /// - it is below [`SPREADER_HEALTH_FLOOR`], so a charge spent now is
-    ///   measurably discounted;
-    /// - `Game::unit_heal_rate` is positive **here**, which for a religious
-    ///   unit means it is already standing in its own Holy Site's ring — the
-    ///   hold can never strand a unit somewhere it would not recover;
-    /// - and no city within reach of this turn's Spread is one it is needed
-    ///   in. A city already losing its majority cannot wait three turns, and
-    ///   the defensive conversion is the whole point of holding a corps.
-    ///
-    /// The caller returns `false` from its step, which is how this controller
-    /// says "no action": `plan_general_unit_turn` breaks its loop, the unit
-    /// never sets `acted`, and `end_turn` heals it.
-    pub(super) fn religious_unit_holds_to_heal(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        false
-    }
 }

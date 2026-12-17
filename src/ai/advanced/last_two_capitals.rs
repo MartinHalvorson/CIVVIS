@@ -87,18 +87,6 @@ impl AdvancedAi {
         }
         Some(needed)
     }
-
-    /// The remaining capital `target` holds that the campaign aims at first:
-    /// see the module. The nearest to a city of ours, then the lowest id.
-    /// `None` with the gene off.
-    pub(super) fn last_two_capitals_objective(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: Option<usize>,
-    ) -> Option<u32> {
-        None
-    }
 }
 
 #[cfg(test)]

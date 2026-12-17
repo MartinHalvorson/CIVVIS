@@ -136,19 +136,6 @@ impl AdvancedAi {
         self.reserve_for_the_threatened_city(g, pid, plan, upkeep)
             .min(reserve)
     }
-
-    /// `gun-resource-buys-the-tile`: buy the deposit, or the step to it.
-    /// True when a tile was bought. An exact no-op with the gene off. See the
-    /// module header.
-    pub(super) fn gun_resource_tile_purchase(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        reserve: f64,
-    ) -> bool {
-        false
-    }
 }
 
 #[cfg(test)]

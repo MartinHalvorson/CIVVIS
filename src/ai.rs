@@ -1897,20 +1897,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `front-weighted-floor`.
     pub(crate) front_weighted_floor: bool,
-    /// While the military floor is unmet, a city within
-    /// `FRONT_NEAR_TILES` of the campaign's target whose arrival (build plus
-    /// walk) is within `FRONT_ARRIVAL_MARGIN` of the best city's builds the
-    /// floor's unit ahead of the Granary and Campus steps; cities farther out
-    /// keep their order, so the army is never built slower. Version 1 only
-    /// stopped far cities, and only while the army held three quarters of its
-    /// floor: live King 2026-10-04T235724Z ran at 7-15 units against a lent
-    /// floor of 18-30, so it never bound (74% of the siege army still built
-    /// more than 12 tiles out). The near cities are the ones to move: in
-    /// 160213Z they spent about three quarters of their siege turns on
-    /// buildings and districts while the floor stood unmet.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `front-weighted-floor-2`.
-    pub(crate) front_weighted_floor_2: bool,
     /// The campaign's target city, set by `AdvancedAi` for
     /// `front_weighted_floor` and `front_weighted_floor_2`; `None` with both
     /// off or no target.
@@ -2605,14 +2591,6 @@ pub struct BasicAi {
     /// `promoted_policy_envoy`; `advanced_unscreened_candidates` in
     /// `src/elo.rs` is the withholding twin that keeps the axis measurable.
     pub(crate) legal_tactical_candidates: bool,
-    /// Let a controller retain one unit's campaign objective, dangerous
-    /// approaches, and a short retreat commitment across turns.
-    ///
-    /// Off for Basic and the frozen `advanced_v1` anchor, and since 2026-08-14
-    /// off for production Advanced too (the war-half removal; see
-    /// `AdvancedAi::promoted_policy_envoy`). Evaluator arms opt in through
-    /// `AdvancedAi::enable_unit_objective_memory`.
-    unit_objective_memory: bool,
     /// Evacuate a unit when the exact attacks the enemy can make next turn
     /// are lethal, and use those same envelopes to choose recovery ground.
     ///
@@ -3068,11 +3046,6 @@ pub struct BasicAi {
     /// Runtime state for `retainers_garrison_the_short_cities`: the city each
     /// claiming soldier holds.
     pub(crate) retainers_garrison_claims: BTreeMap<u32, u32>,
-    /// `bleeding-city-garrisons-for-limitanei`: an idle land soldier
-    /// garrisons each city bleeding Loyalty, and the claim map above holds
-    /// it there. See `bleeding_city_garrison.rs`. Set by the Advanced gene;
-    /// off by default.
-    pub(crate) bleeding_city_garrisons_for_limitanei: bool,
     /// `retainers-prices-the-coming-garrisons`: the policy review prices
     /// Retainers on the board the garrison walk will make. See
     /// `ai/retainers_prices_the_coming_garrisons.rs`. Set by the Advanced
@@ -3413,16 +3386,6 @@ pub struct BasicAi {
     pub(crate) first_pad_in_the_forge: bool,
     /// Independent first-slot exploration experiment.
     pub(crate) scout_first_opening: bool,
-    /// `opening-scout-comes-back`: the opening Scout the barbarian defence
-    /// displaced is the next build in that city, and a Scout lost before
-    /// `OPENING_SCOUT_LOSS_TURNS` standard turns, while no rival capital is
-    /// charted, is replaced at once, once a game. See `ai/scout_first.rs`.
-    /// Set through `AdvancedAi::enable_opening_scout_comes_back`.
-    pub(crate) opening_scout_comes_back: bool,
-    /// `opening-scout-comes-back`: the tile of the city whose opening Scout
-    /// the barbarian defence displaced. A tile, not a city id: the live
-    /// mirror renumbers cities when it rebuilds the board.
-    pub(crate) opening_scout_owed_at: Option<Pos>,
     /// `opening-scout-comes-back`: a recon unit of ours has stood on the
     /// board this game, so its absence is a loss.
     pub(crate) opening_recon_fielded: bool,
@@ -4518,7 +4481,6 @@ impl BasicAi {
             settler_before_the_navy: false,
             front_weighted_floor: false,
             front_objective: None,
-            front_weighted_floor_2: false,
             activation_resume_waits: false,
             activation_keeps_its_building: false,
             stranded_scientist_frees_the_queue: false,
@@ -4574,7 +4536,6 @@ impl BasicAi {
             live_motion_turn_accounting: false,
             whole_turn_backtrack_guard: false,
             legal_tactical_candidates: false,
-            unit_objective_memory: false,
             precise_evacuation: true,
             veteran_retreat_margin: false,
             ranged_hp_reserve: false,
@@ -4631,7 +4592,6 @@ impl BasicAi {
             deck_reads_player_income: false,
             retainers_garrison_the_short_cities: false,
             retainers_garrison_claims: BTreeMap::new(),
-            bleeding_city_garrisons_for_limitanei: false,
             retainers_prices_the_coming_garrisons: false,
             garrison_before_the_surprise: false,
             garrison_call_cache: None,
@@ -4684,8 +4644,6 @@ impl BasicAi {
             banked_builder_resumed: None,
             first_pad_in_the_forge: false,
             scout_first_opening: false,
-            opening_scout_comes_back: false,
-            opening_scout_owed_at: None,
             opening_recon_fielded: false,
             opening_scout_replaced: false,
             scout_scout_opening: false,
@@ -4788,13 +4746,6 @@ impl BasicAi {
     /// mutable handle to the controller's internal maps.
     pub fn unit_memory(&self, uid: u32) -> Option<UnitMemory> {
         self.unit_memories.borrow().get(&uid).cloned()
-    }
-
-    /// Assign a military unit to the city the current campaign means to take.
-    /// Reconfirming the same job preserves its original start turn, which is
-    /// how an observer can distinguish a long-running siege from a retarget.
-    pub(crate) fn remember_capture_objective(&self, g: &Game, pid: usize, uid: u32, city: u32) {
-        return;
     }
 
     /// See `envelope_cache_across_own_moves`. Evaluator arm only.

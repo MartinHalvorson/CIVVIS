@@ -10,11 +10,7 @@ use super::*;
 
 const HEALTHY_SLINGER_HP: i32 = 75;
 
-impl AdvancedAi {
-    pub(super) fn capital_watch_slinger_upgrade(&mut self, g: &mut Game, pid: usize) -> bool {
-        false
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

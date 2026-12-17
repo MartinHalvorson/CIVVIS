@@ -41,21 +41,7 @@ pub(super) fn threat_still_held(seen: Option<u32>, turn: u32, window: u32) -> bo
     seen.is_some_and(|seen| turn.saturating_sub(seen) < window.max(1))
 }
 
-impl AdvancedAi {
-    /// See the module: stamp the turn a city was threatened during a major
-    /// war, and forget it at peace. Exact no-op with the gene off.
-    pub(super) fn observe_war_threat(&mut self, g: &Game, pid: usize, major_war: bool) {
-        return;
-    }
-
-    /// See the module: whether the war's last threatened turn still holds
-    /// Recovery. `live` is whether a city is threatened this assessment; the
-    /// journal names only the turns the hold, not a live threat, carries.
-    /// `false` with the gene off.
-    pub(super) fn war_threat_holds(&self, g: &Game, live: bool) -> bool {
-        false
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

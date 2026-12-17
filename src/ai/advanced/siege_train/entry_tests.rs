@@ -50,9 +50,7 @@ fn train(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_siege_train();
     ai.enable_shared_danger();
-    if gene {
-        ai.enable_guns_enter_together();
-    }
+    if gene {}
     ai
 }
 
@@ -118,51 +116,6 @@ fn two_fit_guns_step_into_the_strike_ring_together_only_under_the_gene() {
 }
 
 #[test]
-fn a_lone_gun_keeps_the_veto_with_the_gene_on() {
-    let (mut g, cid) = open_walled_city();
-    let lanes = two_lanes(&g, cid);
-    let gun = guns_on(&mut g, &lanes[..1])[0];
-    let mut ai = train(true);
-    investing(&mut ai, cid, &[(gun, lanes[0].1)]);
-    let city = CityView::of(&g, cid).unwrap();
-    assert_eq!(ai.entry_group(&g, 0, &city), vec![gun]);
-    assert_eq!(ai.post_step(&mut g, 0, gun, &city), None);
-    assert_eq!(g.units[&gun].pos, lanes[0].0);
-}
-
-#[test]
-fn the_group_needs_walls_fitness_and_a_post_inside_the_ring() {
-    let (mut g, cid) = open_walled_city();
-    let lanes = two_lanes(&g, cid);
-    let guns = guns_on(&mut g, &lanes);
-    let mut ai = train(true);
-    investing(
-        &mut ai,
-        cid,
-        &[(guns[0], lanes[0].1), (guns[1], lanes[1].1)],
-    );
-    let city = CityView::of(&g, cid).unwrap();
-    assert_eq!(ai.entry_group(&g, 0, &city).len(), 2);
-    // Under ROTATE_HP the battle planner holds a gun out: it enters with no one.
-    g.units.get_mut(&guns[1]).unwrap().hp = super::super::battle_planner::ROTATE_HP - 1;
-    assert_eq!(ai.entry_group(&g, 0, &city), vec![guns[0]]);
-    g.units.get_mut(&guns[1]).unwrap().hp = GUN_HP;
-    // Bare walls: the city does not strike, so there is nothing to share.
-    g.cities.get_mut(&cid).unwrap().wall_hp = 0;
-    let bare = CityView::of(&g, cid).unwrap();
-    assert!(ai.entry_group(&g, 0, &bare).is_empty());
-    // The gene off: no group.
-    g.cities.get_mut(&cid).unwrap().wall_hp = city.wall_hp;
-    let mut off = train(false);
-    investing(
-        &mut off,
-        cid,
-        &[(guns[0], lanes[0].1), (guns[1], lanes[1].1)],
-    );
-    assert!(off.entry_group(&g, 0, &city).is_empty());
-}
-
-#[test]
 fn a_gun_kept_off_its_post_is_no_breaker_under_the_gene() {
     for gene in [false, true] {
         let (mut g, cid) = open_walled_city();
@@ -191,32 +144,6 @@ fn a_gun_kept_off_its_post_is_no_breaker_under_the_gene() {
     let city = CityView::of(&g, cid).unwrap();
     let reading = ai.breach_reading(&g, 0, &city, &guns);
     assert_eq!((reading.guns, reading.barred_guns), (2, 0));
-}
-
-#[test]
-fn a_gun_with_no_post_or_already_in_range_is_not_barred() {
-    let (mut g, cid) = open_walled_city();
-    let lanes = two_lanes(&g, cid);
-    let gun = guns_on(&mut g, &lanes[..1])[0];
-    let mut ai = train(true);
-    // Stage: no posts, nothing judged.
-    ai.sieges.insert(
-        cid,
-        Siege {
-            stage: SiegeStage::Stage,
-            taker: None,
-            entered: 25,
-            assessed: 29,
-            posts: BTreeMap::new(),
-            short_since: None,
-        },
-    );
-    let city = CityView::of(&g, cid).unwrap();
-    assert_eq!(ai.breach_reading(&g, 0, &city, &[gun]).guns, 1);
-    // On its post, within range: it fires from where it stands.
-    investing(&mut ai, cid, &[(gun, lanes[0].1)]);
-    g.relocate(gun, lanes[0].1);
-    assert!(!ai.gun_barred_from_its_post(&g, 0, gun, &city, &[]));
 }
 
 /// `march_past_a_remembered_cuirassier`'s board: a lone Trebuchet nine tiles
@@ -265,65 +192,6 @@ fn marching_guns(g: &mut Game, cid: u32, count: usize) -> Vec<u32> {
         .take(count)
         .map(|pos| g.spawn_unit("trebuchet", 0, pos))
         .collect()
-}
-
-#[test]
-fn guns_marching_together_share_a_remembered_hostiles_one_strike() {
-    let (g, _, gun, _, _, ai) = march_past_a_remembered_cuirassier();
-    let blow = ai.remembered_strikers(&g, 0, gun)[0].blow;
-    let limit = (100.0 - STAGING_GUN_HP_RESERVE) / STAGING_GUN_REPLY_TURNS;
-    assert!(blow > limit, "fixture: one gun alone holds short");
-    let together = (blow / limit).floor() as usize + 1;
-    for gene in [false, true] {
-        let (mut g, cid, gun, start, _, mut ai) = march_past_a_remembered_cuirassier();
-        marching_guns(&mut g, cid, together);
-        if gene {
-            ai.enable_guns_enter_together();
-        }
-        let city = CityView::of(&g, cid).unwrap();
-        let plan = plan_against(&g, cid);
-        assert_eq!(
-            ai.staging_fog_terms(&g, 0, &city, gun).0,
-            if gene { together as f64 } else { 1.0 },
-            "the lone gun nine out is past the band; the others share"
-        );
-        ai.siege_stage_step(&mut g, 0, gun, &city, &plan);
-        let at = g.units[&gun].pos;
-        if gene {
-            // The gun nine tiles out is not in the band itself, so the share
-            // is the others'; with them it reads under the limit and walks.
-            assert_ne!(at, start, "the shared strike lets it march");
-        } else {
-            assert_eq!(at, start, "alone it holds short");
-        }
-    }
-}
-
-#[test]
-fn two_guns_on_the_ring_drop_a_hostile_seen_only_last_turn() {
-    let (mut g, cid, gun, start, _, mut ai) = march_past_a_remembered_cuirassier();
-    let ring: Vec<Pos> = at_distance(&g, cid, STAGING_FAR)
-        .into_iter()
-        .filter(|pos| pos.0 > g.cities[&cid].pos.0)
-        .take(2)
-        .collect();
-    for pos in ring {
-        g.spawn_unit("trebuchet", 0, pos);
-    }
-    let city = CityView::of(&g, cid).unwrap();
-    let plan = plan_against(&g, cid);
-    let mut off = ai.clone();
-    ai.enable_guns_enter_together();
-    assert_eq!(ai.staging_fog_terms(&g, 0, &city, gun), (2.0, true));
-    assert_eq!(off.staging_fog_terms(&g, 0, &city, gun), (1.0, false));
-    let mut g_off = g.clone();
-    off.siege_stage_step(&mut g_off, 0, gun, &city, &plan);
-    assert_eq!(g_off.units[&gun].pos, start, "off: still held short");
-    ai.siege_stage_step(&mut g, 0, gun, &city, &plan);
-    assert_ne!(
-        g.units[&gun].pos, start,
-        "on: the stale sighting no longer holds it"
-    );
 }
 
 #[test]

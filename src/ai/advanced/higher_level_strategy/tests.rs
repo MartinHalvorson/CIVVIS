@@ -73,22 +73,6 @@ fn district(g: &mut Game, cid: u32, kind: &str) {
 }
 
 #[test]
-fn registered_independent_opt_ins() {
-    use super::super::test_support::opt_in_off_in_both_controllers as check;
-    check("builder-workforce-recovery", |ai| {
-        ai.builder_workforce_recovery
-    });
-    check("culture-building-catchup", |ai| ai.culture_building_catchup);
-    check("expansion-best-idle-city", |ai| ai.expansion_best_idle_city);
-    check("research-building-catchup", |ai| {
-        ai.research_building_catchup
-    });
-    check("trade-building-before-bankruptcy", |ai| {
-        ai.trade_building_before_bankruptcy
-    });
-}
-
-#[test]
 fn culture_debt_issues_one_legal_order_and_stops_at_parity() {
     for v2 in [false, true] {
         let (mut g, mut ai, plan, cid) = board();
@@ -261,7 +245,6 @@ fn expansion_requires_pace_and_a_real_site_and_stops_with_a_walker() {
         if v2 {
             ai.enable_expansion_best_idle_city_2();
         } else {
-            ai.enable_expansion_best_idle_city();
         }
         g.cities.get_mut(&cid).unwrap().pop = 4;
         g.turn = 25;
@@ -336,7 +319,6 @@ fn expansion_v2_rejects_late_or_population_poor_launches() {
         g.players[0].explored.insert(pos);
     }
     g.turn = 59;
-    ai.enable_expansion_best_idle_city();
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
     ai.enable_expansion_best_idle_city_2();
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());

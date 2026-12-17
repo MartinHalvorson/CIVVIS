@@ -58,34 +58,6 @@ pub(crate) const CAPITAL_WALK_TURNS: u32 = 2;
 pub(crate) const CAPITAL_DEADLINE_TURNS: u32 = 3;
 
 impl AdvancedAi {
-    /// Rules 1 and 2, ahead of every retreat: `true` when the Settler founded
-    /// (where it stood, or one step away). `false` with the gene off, for a
-    /// seat that holds a city, and for a Settler that cannot act.
-    pub(super) fn capital_founds_before_it_flees_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-    ) -> bool {
-        false
-    }
-
-    /// Rule 3, in the opening branch once its target is known (`planned`
-    /// before the threat detour, `target` after it): a walk longer than
-    /// [`CAPITAL_WALK_TURNS`], a detour or no site at all gives way to
-    /// founding where the Settler stands. `false` with the gene off and
-    /// whenever the walk stands.
-    pub(super) fn capital_founds_instead_of_walking(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        planned: Option<Pos>,
-        target: Option<Pos>,
-    ) -> bool {
-        false
-    }
-
     /// Found where the Settler stands, or, where the engine refuses that
     /// plot, on the best neighbouring plot it can still found this turn
     /// (movement left after the step). Under a threat each city must also

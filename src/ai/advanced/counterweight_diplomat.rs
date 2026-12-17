@@ -82,30 +82,6 @@ impl AdvancedAi {
                 .iter()
                 .any(|cid| g.city_religion(&g.cities[cid]) == Some(own))
     }
-
-    /// `counterweight-builds-its-source`: a faithless Domination or
-    /// Diplomacy seat that a rival faith presses (`rival_faith_presses_us`:
-    /// at its lane's early-warning bar or match point) and that holds a city
-    /// on a safe counterfaith but no Holy Site in any such city claims one
-    /// there, the biggest city first: bought with Gold when the treasury
-    /// covers it, otherwise put at the front of that city's queue.
-    ///
-    /// A counterweight Missionary is bought only in a city that follows the
-    /// counterfaith and holds a Holy Site (`unit_purchase_cost`), and
-    /// `counterweight-finishes-one-shrine` only finishes a Shrine where the
-    /// district stands. Across the 13 live religious losses of 2026-10-30 a
-    /// counterfaith city of ours stood in 7, and one with a Holy Site in 1.
-    /// Live Immortal 171157Z (diplomatic, 16 DVP at turn 160): Buddhism held
-    /// Argos and Rhodes from turn 70 to the loss at 168, neither with a Holy
-    /// Site, while 337-718 Faith sat in the bank and Islam took 8 of 10.
-    pub(super) fn counterweight_builds_its_source(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) {
-        return;
-    }
 }
 
 #[cfg(test)]

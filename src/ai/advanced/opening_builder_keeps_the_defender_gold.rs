@@ -28,12 +28,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// The Gold the opening Builder purchase leaves for the watched capital's
-    /// defenders. Zero with the gene off.
-    pub(super) fn opening_builder_defender_reserve(&self, g: &Game, pid: usize) -> f64 {
-        0.0
-    }
-
     /// Journal a Builder the reserve held back: one priced within the bank
     /// above the floor but not above the reserve too.
     pub(super) fn note_opening_builder_held_for_the_defender(

@@ -71,130 +71,14 @@ fn refused_for(ai: &mut AdvancedAi, g: &Game, turns: u32) {
     ai.one_war.as_mut().expect("the front").closure_wanted_since = Some(g.turn - turns);
 }
 
-#[test]
-fn a_refused_capital_peace_moves_the_army_on_under_the_gene() {
-    for gene in [false, true] {
-        let (mut g, mut ai, plan) = captured_front();
-        if gene {
-            ai.enable_capital_taken_moves_on();
-        }
-        assert_eq!(
-            ai.one_war_peace(&g, 0, 1),
-            Some(OneWarPeace::CapitalSecured),
-            "fixture: the beaten rival is offered the capital-secure peace"
-        );
-        refused_for(&mut ai, &g, 1);
-        assert_eq!(
-            ai.capital_moves_on_next(&g, 0),
-            None,
-            "a fresh refusal waits"
-        );
-        refused_for(&mut ai, &g, CAPITAL_MOVES_ON_TURNS);
-        assert_eq!(
-            ai.capital_moves_on_next(&g, 0),
-            if gene { Some(2) } else { None },
-            "three refused turns name the next capital's owner only under the gene"
-        );
-        for _ in 0..12 {
-            if g.is_at_war(0, 2) {
-                break;
-            }
-            ai.advanced_diplomacy(&mut g, 0, &plan);
-            g.turn += 1;
-            g.current = 0;
-            ai.one_war_observe(&g, 0);
-            refused_for(&mut ai, &g, CAPITAL_MOVES_ON_TURNS);
-        }
-        if gene {
-            assert!(
-                g.is_at_war(0, 2),
-                "gene on: the next capital's owner is declared on"
-            );
-            assert!(g.is_at_war(0, 1), "the remnant war is held, not abandoned");
-            ai.one_war_observe(&g, 0);
-            assert_eq!(
-                ai.one_war_front(),
-                Some(2),
-                "the front moves to the next capital's war"
-            );
-        } else {
-            assert!(
-                !g.is_at_war(0, 2),
-                "gene off: no staged siege, no declaration"
-            );
-        }
-    }
-}
-
 /// Player 1 a crushed Diplomatic Victory contender at 15 points, its capital
 /// ours; player 2 holds the next capital.
 fn contender_front() -> (Game, AdvancedAi) {
     let (mut g, mut ai, _) = captured_front();
     g.players[1].dvp = 15;
     ai.enable_diplomatic_contender_eliminated();
-    ai.enable_capital_taken_moves_on();
     ai.one_war_observe(&g, 0);
     (g, ai)
-}
-
-#[test]
-fn a_contender_with_no_shorter_clock_keeps_the_elimination_front() {
-    let (g, ai) = contender_front();
-    assert_eq!(
-        ai.diplomatic_contender_base(&g, 0),
-        Some(1),
-        "fixture: the contender"
-    );
-    assert!(!ai.elimination_yields_to_a_shorter_clock(&g, 0, 1));
-    assert_eq!(ai.diplomatic_contender_to_eliminate(&g, 0), Some(1));
-    assert_eq!(
-        ai.capital_moves_on_next(&g, 0),
-        None,
-        "the elimination front holds the army"
-    );
-}
-
-#[test]
-fn a_shorter_science_clock_makes_the_elimination_front_yield() {
-    let (mut g, mut ai) = contender_front();
-    let stats = Arc::make_mut(&mut g.observed_public_empire_stats)
-        .entry(2)
-        .or_default();
-    stats.science_victory_points = Some(20.0);
-    stats.science_victory_points_needed = Some(25.0);
-    stats.science_victory_points_per_turn = Some(1.0);
-    assert!(
-        ai.moves_on_race_clock(&g, 2).unwrap() + f64::from(g.standard_duration(5))
-            < ai.moves_on_dvp_clock(&g, 1),
-        "fixture: the science clock runs out first"
-    );
-    assert!(ai.elimination_yields_to_a_shorter_clock(&g, 0, 1));
-    assert_eq!(
-        ai.diplomatic_contender_to_eliminate(&g, 0),
-        None,
-        "the front yields"
-    );
-    assert_eq!(
-        ai.capital_moves_on_next(&g, 0),
-        Some(2),
-        "to the shorter clock's capital"
-    );
-    ai.disable_capital_taken_moves_on();
-    assert_eq!(
-        ai.diplomatic_contender_to_eliminate(&g, 0),
-        Some(1),
-        "gene off: the elimination front holds"
-    );
-}
-
-#[test]
-fn capital_taken_moves_on_is_a_reversible_opt_in() {
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.capital_taken_moves_on);
-    ai.enable_capital_taken_moves_on();
-    assert!(ai.capital_taken_moves_on);
-    ai.disable_capital_taken_moves_on();
-    assert!(!ai.capital_taken_moves_on);
 }
 
 /// `elimination-yields-to-a-launch`: the contender front of
@@ -204,7 +88,6 @@ fn capital_taken_moves_on_is_a_reversible_opt_in() {
 /// read.
 fn launch_front() -> (Game, AdvancedAi) {
     let (mut g, mut ai) = contender_front();
-    ai.disable_capital_taken_moves_on();
     for city in g.cities.values_mut() {
         if city.owner == 0 && city.original_owner == 1 {
             city.original_owner = 0;

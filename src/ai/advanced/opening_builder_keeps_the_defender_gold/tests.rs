@@ -72,9 +72,7 @@ fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_gold_buys_the_opening_builder();
     ai.enable_watched_capital_keeps_its_defender_gold();
-    if gene {
-        ai.enable_opening_builder_keeps_the_defender_gold();
-    }
+    if gene {}
     ai
 }
 
@@ -94,14 +92,6 @@ fn prices(ai: &mut AdvancedAi, game: &Game, capital: u32) -> (f64, f64, f64) {
         .unit_purchase_cost(0, capital, "builder", "gold")
         .expect("fixture: the capital sells a Builder");
     (floor, builder, ai.watched_capital_defender_reserve(game, 0))
-}
-
-#[test]
-fn opening_builder_keeps_the_defender_gold_is_opt_in() {
-    super::super::test_support::opt_in_off_in_both_controllers(
-        "opening-builder-keeps-the-defender-gold",
-        |ai| ai.opening_builder_keeps_the_defender_gold,
-    );
 }
 
 /// The Niani case: the bank covers the Builder but not the Builder and the

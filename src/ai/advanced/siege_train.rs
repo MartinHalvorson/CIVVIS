@@ -5398,12 +5398,6 @@ impl AdvancedAi {
         None
     }
 
-    /// `guns-post-for-a-near-breach`: the size of the near-breach group `uid`
-    /// belongs to at the city on `city_pos`, or 0.
-    fn near_breach_size(&self, g: &Game, pid: usize, uid: u32, city_pos: Pos) -> usize {
-        0
-    }
-
     /// `guns-post-for-a-near-breach`: one line for a gun that steps inside the
     /// strike ring the approach's [`ENTRY_HP_MARGIN`] would have kept it out
     /// of.
@@ -5443,26 +5437,6 @@ impl AdvancedAi {
             city.pos);
     }
 
-    /// `guns-enter-together`: the size of the group `uid` enters with when
-    /// it walks toward its post at the city on `city_pos`, or 0 when it walks
-    /// alone (the gene off, an unwalled city, or a unit outside the group).
-    fn entering_with(&self, g: &Game, pid: usize, uid: u32, city_pos: Pos) -> usize {
-        0
-    }
-
-    /// `guns-enter-together`: the fit siege guns of a walled siege whose
-    /// posts lie inside the city's strike ring and that stand on them, within
-    /// one tile of the ring, or within this turn's reach of them. The city
-    /// strikes once a turn, so two or more stepping in together share its
-    /// blow; alone, each read the whole of it and none entered. Live King
-    /// civvis-20261005T051413Z (game 102): four fit Bombards at 100 hp stood
-    /// three tiles from walled Toronto from turn 137 to 145 with posts at
-    /// two, the approach read ~108 on every post against a Bombard, and not
-    /// one Bombard fired in twenty turns; the walls went 400 -> 391.
-    fn entry_group(&self, g: &Game, pid: usize, city: &CityView) -> Vec<u32> {
-        Vec::new()
-    }
-
     /// Whether a fit gun near a walled siege serves it whatever row the
     /// board gave it (`nearby_gun_city`): `breach-counts-nearby-guns`, and
     /// `guns-enter-together`, whose group a gun the board holds in its
@@ -5485,24 +5459,6 @@ impl AdvancedAi {
     /// of 27", twelve times between turns 150 and 174.
     fn staging_fog_terms(&self, g: &Game, pid: usize, city: &CityView, uid: u32) -> (f64, bool) {
         (1.0, false)
-    }
-
-    /// `guns-enter-together`: whether a fit gun of the train can put a shot
-    /// on the walls from where it stands or from its post. A gun whose post
-    /// sits inside the strike ring and whose entry the approach would refuse
-    /// — it is not part of an entering group — fires nothing however many
-    /// turns it stands three tiles out, so the breach reading does not count
-    /// it as a breaker. A gun with no post (the siege still in Stage) is not
-    /// judged here.
-    fn gun_barred_from_its_post(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        city: &CityView,
-        group: &[u32],
-    ) -> bool {
-        false
     }
 
     /// Walk to the first goal reachable this turn, else one step toward the

@@ -24,17 +24,4 @@
 use super::objective_board::{Objective, ObjectiveKind};
 use super::*;
 
-impl AdvancedAi {
-    /// True when the gene is on and a Defend row in `rows` is short while a
-    /// major civilization at war with `pid` has an observed soldier within
-    /// relief range of that city.
-    pub(super) fn home_war_calls_off_the_camps(
-        &self,
-        g: &Game,
-        pid: usize,
-        rows: &[Objective],
-        visible: &crate::world::TileBits,
-    ) -> bool {
-        false
-    }
-}
+impl AdvancedAi {}

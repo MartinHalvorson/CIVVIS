@@ -292,33 +292,6 @@ fn domination_finishes_a_breached_city_before_peace_for_another_rival() {
     assert_eq!(ai.one_war_peace(&g, 0, 1), Some(OneWarPeace::VictoryThreat));
 }
 
-/// See `one_war_foothold_at_hand`: under the gene, an unwalled objective
-/// with a taker beside it holds the victory-threat peace; walls, another
-/// objective, or a taker four tiles out release it.
-#[test]
-fn an_open_foothold_holds_the_counter_peace_under_the_gene() {
-    let (mut g, mut ai) = two_fronts();
-    arm_the_front(&mut g);
-    convert(&mut g, &[0, 1, 2]);
-    g.at_war.remove(&(0, 2));
-    let city = g.player_city_ids(1)[0];
-    assert_eq!(g.cities[&city].wall_hp, 0, "the fixture's city is unwalled");
-    let taker = g.spawn_test_unit("modern_armor", 0, (13, 12));
-    let counter = Some(OneWarPeace::VictoryThreat);
-    assert_eq!(ai.one_war_peace(&g, 0, 1), counter, "off");
-    ai.enable_peace_waits_for_the_foothold();
-    assert_eq!(ai.one_war_peace(&g, 0, 1), None, "held");
-    g.cities.get_mut(&city).unwrap().wall_hp = 100;
-    assert_eq!(ai.one_war_peace(&g, 0, 1), counter, "walls");
-    g.cities.get_mut(&city).unwrap().wall_hp = 0;
-    ai.plan.as_mut().unwrap().target_city = None;
-    assert_eq!(ai.one_war_peace(&g, 0, 1), counter, "not the objective");
-    ai.plan.as_mut().unwrap().target_city = Some(city);
-    g.remove_unit(taker);
-    g.spawn_test_unit("modern_armor", 0, (10, 12));
-    assert_eq!(ai.one_war_peace(&g, 0, 1), counter, "too far");
-}
-
 /// On the live Cree front, peace was offered for a stale war counter while
 /// the capital had 41 HP, no walls, and a healthy infantry four tiles away.
 /// The same bounded capture window must hold against fatigue as well as an
@@ -670,32 +643,6 @@ fn a_faith_holding_our_majority_is_religious_for_the_power_floor() {
     }
 }
 
-#[test]
-fn a_disabled_faith_does_not_change_the_score_leaders_counter_floor() {
-    let (mut g, mut ai) = two_fronts();
-    convert(&mut g, &[0, 2]);
-    assert!(g.civ_follows_religion(0, "islam"));
-    let mut row = 2;
-    while g.military_power(0) >= COUNTER_WAR_POWER_FLOOR * g.military_power(2) {
-        g.spawn_test_unit("modern_armor", 2, (30, row));
-        row += 1;
-    }
-    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
-    assert_eq!(ai.counter_war_power_floor(&g, 0, 2), None);
-    assert!(!ai.counter_war_hopeless(&g, 0, 2));
-    ai.enable_counter_war_needs_parity();
-    assert_eq!(
-        ai.counter_war_power_floor(&g, 0, 2),
-        Some(COUNTER_WAR_PARITY)
-    );
-    assert!(ai.counter_war_hopeless(&g, 0, 2));
-    g.victory_conditions.religious = true;
-    assert_eq!(
-        ai.counter_war_power_floor(&g, 0, 2),
-        Some(COUNTER_WAR_POWER_FLOOR)
-    );
-}
-
 /// See `rout_spares_a_stronger_army`: under the gene, a rout window against a
 /// rival we outgun 1.5 times over offers no peace; below the margin it does.
 #[test]
@@ -797,41 +744,6 @@ fn recovery_keeps_a_winning_war_under_the_gene() {
     assert!(!ai.recovery_keeps_the_war(&g, 0, 1, &plan), "not winning");
 }
 
-/// See `COUNTER_WAR_PARITY`: under the gene a non-religious counter needs our
-/// equal power, and an urgent rival under its floor leaves the front alone.
-#[test]
-fn a_counter_war_needs_parity_under_the_gene() {
-    let (mut g, mut ai) = two_fronts();
-    while g.military_power(2) * COUNTER_WAR_PARITY <= g.military_power(0) {
-        g.spawn_test_unit("modern_armor", 2, (30, 2));
-    }
-    assert!(g.military_power(0) >= COUNTER_WAR_POWER_FLOOR * g.military_power(2));
-    assert!(!ai.counter_war_hopeless(&g, 0, 2), "off: no floor");
-    ai.enable_counter_war_needs_parity();
-    assert!(ai.counter_war_hopeless(&g, 0, 2), "under parity");
-    // An urgent faith under its own floor keeps the army on the front.
-    let (mut g, mut ai) = two_fronts();
-    convert(&mut g, &[0, 1, 2]);
-    assert!(ai.urgent_victory_threat(&g, 2));
-    let mut row = 2;
-    while !ai.counter_war_hopeless(&g, 0, 2) {
-        g.spawn_test_unit("modern_armor", 2, (30, row));
-        row += 1;
-    }
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war_front(), Some(2), "off: the counter");
-    let (mut g, mut ai) = two_fronts();
-    convert(&mut g, &[0, 1, 2]);
-    let mut row = 2;
-    while !ai.counter_war_hopeless(&g, 0, 2) {
-        g.spawn_test_unit("modern_armor", 2, (30, row));
-        row += 1;
-    }
-    ai.enable_counter_war_needs_parity();
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war_front(), Some(1), "the front stays");
-}
-
 /// See `diplomatic_contender_to_eliminate`: under the gene a rival at war at
 /// 14 points and at our mercy takes the front, below version two's bar of
 /// 15, and its nearest city -- not its capital -- is the objective. Live King
@@ -897,27 +809,6 @@ fn a_contender_at_peace_is_the_campaign_target_under_the_gene() {
         None,
         "inside twice its power"
     );
-}
-
-/// See `declaration_has_the_edge`: under the gene a plain staged war needs
-/// 1.5 times the target's steady power; with the gene off it always has it.
-#[test]
-fn a_staged_war_needs_the_edge_under_the_gene() {
-    let (mut g, mut ai) = two_fronts();
-    assert!(ai.declaration_has_the_edge(&g, 0, 2), "off");
-    ai.enable_declaration_needs_the_edge();
-    assert!(
-        ai.declaration_has_the_edge(&g, 0, 2),
-        "four armors against a warrior"
-    );
-    let mut row = 2;
-    while g.military_power(0) >= DECLARATION_EDGE_RATIO * g.military_power(2) {
-        g.spawn_test_unit("modern_armor", 2, (30, row));
-        row += 1;
-    }
-    assert!(!ai.declaration_has_the_edge(&g, 0, 2), "short of 1.5 times");
-    ai.disable_declaration_needs_the_edge();
-    assert!(ai.declaration_has_the_edge(&g, 0, 2), "off again");
 }
 
 /// See `capital_prey_beside_the_front`: under the gene, the weakest rival
@@ -1661,29 +1552,4 @@ fn an_urgent_denial_needs_the_edge_under_the_gene() {
         ai.urgent_denial_has_the_edge(&g, 0, 2),
         "off again: 1.2 times declares"
     );
-}
-
-/// See `counter_war_has_the_emperor_edge`: under the gene the faith counter
-/// opens without a staged siege only at 2.5 times the rival's steady power;
-/// twice its power is not enough.
-#[test]
-fn a_faith_counter_needs_the_emperor_edge_under_the_gene() {
-    let (mut g, mut ai) = two_fronts();
-    g.found_city_for(0, (6, 18), None);
-    g.at_war.remove(&(0, 2));
-    convert(&mut g, &[0, 2]);
-    ai.one_war_observe(&g, 0);
-    let ours = g.military_power(0);
-    set_power(&mut g, 2, ours / 2.0);
-    assert!(ai.faith_counter_due(&g, 0, 2), "off: twice its power");
-    assert!(ai.counter_war_has_the_emperor_edge(&g, 0, 2), "off");
-    ai.enable_counter_war_needs_the_emperor_edge();
-    assert!(
-        !ai.counter_war_has_the_emperor_edge(&g, 0, 2),
-        "twice its power"
-    );
-    assert!(!ai.faith_counter_due(&g, 0, 2));
-    set_power(&mut g, 2, ours / 2.6);
-    assert!(ai.counter_war_has_the_emperor_edge(&g, 0, 2), "2.6 times");
-    assert!(ai.faith_counter_due(&g, 0, 2));
 }

@@ -234,9 +234,7 @@ fn a_beaten_rival_in_the_fog_is_not_offered_peace_under_the_gene() {
         ai.plan.as_mut().unwrap().target_city = Some(border);
         ai.victory_target = Some(super::super::VictoryTarget::Domination);
         ai.enable_one_war_at_a_time();
-        if gene {
-            ai.enable_peace_waits_for_unseen_prey();
-        }
+        if gene {}
         game.cities.get_mut(&border).unwrap().owner = 0;
         ai.maintain_city_campaign(&mut game, 0);
         assert_eq!(ai.campaign.as_ref().unwrap().taken, 1);

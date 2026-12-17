@@ -20,10 +20,6 @@ use super::solvency::{DRAIN_CARD_MIN_GOLD, DRAIN_RUNWAY_TURNS};
 use super::*;
 
 impl AdvancedAi {
-    pub(super) fn religion_upkeep_card(&self, g: &Game, pid: usize) -> Option<(&'static str, f64)> {
-        None
-    }
-
     pub(super) fn religion_upkeep_keeps_card(g: &Game, pid: usize, current: &str) -> bool {
         matches!(
             current,

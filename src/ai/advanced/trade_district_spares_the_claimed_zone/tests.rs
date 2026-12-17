@@ -26,9 +26,7 @@ fn controller(producer_claim: bool, gene: bool) -> AdvancedAi {
     if producer_claim {
         ai.enable_industrial_zone_claims_the_producer_queue();
     }
-    if gene {
-        ai.enable_trade_district_spares_the_claimed_zone();
-    }
+    if gene {}
     ai
 }
 
@@ -67,13 +65,6 @@ fn heads(game: &Game, ranked: &[u32]) -> Vec<Option<Item>> {
 }
 
 #[test]
-fn trade_district_spares_the_claimed_zone_is_opt_in() {
-    opt_in_off_in_both_controllers("trade-district-spares-the-claimed-zone", |ai| {
-        ai.trade_district_spares_the_claimed_zone
-    });
-}
-
-#[test]
 fn a_zone_the_producer_claim_holds_keeps_its_queue() {
     let (mut game, ranked, zone) = zone_board();
     let ai = controller(true, true);
@@ -102,20 +93,4 @@ fn off_or_without_the_producer_claim_the_zone_gives_way() {
             if matches!(game.district_family(*district).as_str(), "commercial_hub" | "harbor"));
         assert!(trade_district, "{producer_claim} {gene}: {after:?}");
     }
-}
-
-#[test]
-fn only_a_held_zone_is_spared() {
-    let (game, ranked, zone) = zone_board();
-    let ai = controller(true, true);
-    let settler = Item::Unit {
-        unit: Name::new("settler"),
-    };
-    assert!(ai.trade_claim_spares_the_zone(&game, 0, ranked[5], &plan(), &zone));
-    assert!(!ai.trade_claim_spares_the_zone(&game, 0, ranked[5], &plan(), &settler));
-    let threatened = StrategicPlan {
-        threatened_city: Some(ranked[5]),
-        ..plan()
-    };
-    assert!(!ai.trade_claim_spares_the_zone(&game, 0, ranked[5], &threatened, &zone));
 }

@@ -460,7 +460,6 @@ mod city_under_fire_ranks_first {
         let mut front = guayaquil();
         let mut ai = on();
         ai.enable_capital_defense_holds();
-        ai.enable_city_under_fire_ranks_first();
         let rows = board_after_the_strike(&mut front, &mut ai, 120);
         assert_eq!(defend_rank(&rows, front.town), 0, "{rows:?}");
         assert!(rows[0].urgent, "a city under fire is urgent: {:?}", rows[0]);
@@ -484,9 +483,7 @@ mod city_under_fire_ranks_first {
             let mut front = guayaquil();
             let mut ai = on();
             ai.enable_capital_defense_holds();
-            if gene {
-                ai.enable_city_under_fire_ranks_first();
-            }
+            if gene {}
             // 200 to 60 in a turn: 140 a turn against 60 left.
             let rows = board_after_the_strike(&mut front, &mut ai, 60);
             rows[defend_rank(&rows, front.town)].deadline
@@ -502,7 +499,6 @@ mod city_under_fire_ranks_first {
         let mut front = guayaquil();
         let mut ai = on();
         ai.enable_capital_defense_holds();
-        ai.enable_city_under_fire_ranks_first();
         front.g.turn = 63;
         front.g.cities.get_mut(&front.town).unwrap().hp = 199;
         Arc::make_mut(&mut Arc::make_mut(&mut front.g.host).observed_city_max_wall_hp)
@@ -547,43 +543,12 @@ mod city_under_fire_ranks_first {
     }
 
     #[test]
-    fn on_a_damaged_town_with_no_hostile_beside_it_reads_as_off() {
-        let rows = |gene: bool| {
-            let mut front = guayaquil();
-            // The town's attackers step back to three tiles.
-            let near: Vec<u32> = front
-                .g
-                .units
-                .values()
-                .filter(|unit| unit.owner == 1 && front.g.wdist(unit.pos, at(6, 16)) <= 1)
-                .map(|unit| unit.id)
-                .collect();
-            for (uid, pos) in near.into_iter().zip([at(9, 16), at(9, 17), at(9, 15)]) {
-                front.g.units.get_mut(&uid).unwrap().pos = pos;
-            }
-            let mut ai = on();
-            ai.enable_capital_defense_holds();
-            if gene {
-                ai.enable_city_under_fire_ranks_first();
-            }
-            let rows = board_after_the_strike(&mut front, &mut ai, 120);
-            assert!(!ai.city_under_fire(&front.g, 0, front.town, &front.g.player_vision_frame(0)));
-            rows.iter()
-                .map(|row| (row.key, row.urgent, row.deadline))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(rows(true), rows(false));
-    }
-
-    #[test]
     fn on_a_town_beside_hostiles_but_never_struck_reads_as_off() {
         let rows = |gene: bool| {
             let mut front = guayaquil();
             let mut ai = on();
             ai.enable_capital_defense_holds();
-            if gene {
-                ai.enable_city_under_fire_ranks_first();
-            }
+            if gene {}
             // Two assessments, the town whole throughout.
             let rows = board_after_the_strike(&mut front, &mut ai, 200);
             rows.iter()

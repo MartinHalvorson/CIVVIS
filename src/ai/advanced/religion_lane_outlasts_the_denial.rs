@@ -31,20 +31,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// See the module: an assigned Religion lane holding its religion, asked
-    /// to answer a rival with a Science counter. False with the gene off,
-    /// for any other lane or counter, or before founding.
-    pub(super) fn religion_lane_outlasts_the_denial_for(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: Option<VictoryTarget>,
-        counter: GrandStrategy,
-    ) -> bool {
-        false
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

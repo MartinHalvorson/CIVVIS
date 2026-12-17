@@ -44,10 +44,7 @@ fn train(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_siege_train();
     ai.enable_shared_danger();
-    ai.enable_guns_enter_together();
-    if gene {
-        ai.enable_guns_post_for_a_near_breach();
-    }
+    if gene {}
     ai
 }
 

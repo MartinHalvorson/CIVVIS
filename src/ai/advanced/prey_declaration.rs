@@ -147,15 +147,6 @@ pub(super) enum PreyMarch {
 pub(super) const PREY_DECLARE_RATIO: f64 = 0.4;
 
 impl AdvancedAi {
-    /// Whether `target` is prey this seat declares on now: see the module.
-    /// Always false with the gene off.
-    /// `open-capital-declares-at-twice`: or `target`'s original capital
-    /// stands open at twice its steady power; see
-    /// `advanced/open_capital_declares_at_twice.rs`.
-    pub(super) fn prey_is_declared_on_now(&self, g: &Game, pid: usize, target: usize) -> bool {
-        false
-    }
-
     /// `prey-waits-for-the-march`: whether the prey declaration on `rival`
     /// toward `objective` goes ahead this turn, and why; see the module.
     /// `None` with the gene off. Reading it advances the hold, so it is read

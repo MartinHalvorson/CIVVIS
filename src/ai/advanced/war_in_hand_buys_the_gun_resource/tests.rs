@@ -44,7 +44,6 @@ fn science_war() -> (Game, AdvancedAi, u32) {
     g.at_war.insert((0, 1));
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_siege_buys_the_gun_resource();
-    ai.enable_gun_resource_buys_the_tile();
     ai.plan = Some(StrategicPlan {
         strategy: GrandStrategy::Conquest,
         target_player: Some(1),

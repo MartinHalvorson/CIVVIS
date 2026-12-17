@@ -100,13 +100,6 @@ impl AdvancedAi {
         })
     }
 
-    /// `no-peace-with-a-launcher`: whether the war with `rival` is kept —
-    /// it is past its Mars base and short of the launch, a pad of its stands,
-    /// and no city of ours is falling. `false` with the gene off.
-    pub(crate) fn launcher_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        false
-    }
-
     /// `war-raids-the-pads`: plan and apply this frame's pad raids. Returns
     /// the raiders, which the ordinary unit loop must leave alone. Nothing
     /// with the gene off.

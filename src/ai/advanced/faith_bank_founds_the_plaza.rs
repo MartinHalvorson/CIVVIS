@@ -38,58 +38,7 @@
 use super::faith_bank_raises_the_chapel::{CHAPEL_FAITH_BANK, CHAPEL_MAX_STANDARD_TURNS};
 use super::*;
 
-impl AdvancedAi {
-    /// Whether the plan spends Faith on soldiers and the bank and the board
-    /// call for the Plaza: the gene, a Conquest or Recovery plan, at least
-    /// `bank` Faith, and no soldier already on the Faith menu.
-    fn faith_plaza_wanted(&self, g: &Game, pid: usize, plan: &StrategicPlan, bank: f64) -> bool {
-        false
-    }
-
-    /// The Plaza `faith-bank-founds-the-plaza` would put at the head of a
-    /// queue this turn: its city, the item and its turns. `None` with the gene
-    /// off, or with a Plaza standing or first in a queue.
-    pub(super) fn faith_plaza_claim(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<(u32, Item, f64)> {
-        None
-    }
-
-    /// Whether the queue head `item` of `cid` is a Government Plaza this gene
-    /// still wants: a Plaza district, on a Conquest or Recovery plan, with no
-    /// soldier on the Faith menu and at least half the claim's bank still
-    /// banked. Read through `chapel_claim_holds`, so routine rescoring and the
-    /// upkeep wait leave such a head alone. Always false with the gene off.
-    pub(super) fn faith_plaza_claim_holds(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        item: &Item,
-    ) -> bool {
-        // The production valuation asks this of every item, so the item's
-        // kind is read first.
-        let Item::District { district, .. } = item else {
-            return false;
-        };
-        false
-    }
-
-    /// `faith-bank-founds-the-plaza`: put the claim at the head of its city's
-    /// queue and journal it. A no-op with the gene off.
-    pub(super) fn claim_queue_for_the_faith_plaza(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) {
-        return;
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

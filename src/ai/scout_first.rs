@@ -147,30 +147,6 @@ impl BasicAi {
                 })
         })
     }
-
-    /// `opening-scout-comes-back`, decision 1 recorded: the barbarian
-    /// defence just took city `cid`'s queue from `displaced`. A recon unit
-    /// displaced is owed, on the city's tile. No-op with the gene off.
-    pub(super) fn note_opening_scout_displaced(
-        &mut self,
-        g: &Game,
-        cid: u32,
-        displaced: Option<&Item>,
-    ) {
-        return;
-    }
-
-    /// `opening-scout-comes-back`: city `cid` trains the Scout it owes once
-    /// its queue is empty (decision 1), or the capital replaces a lost early
-    /// Scout at once (decision 2). True when the city took a Scout.
-    pub(super) fn play_opening_scout_comes_back(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        cid: u32,
-    ) -> bool {
-        false
-    }
 }
 
 #[cfg(test)]

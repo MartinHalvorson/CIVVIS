@@ -79,19 +79,6 @@ impl AdvancedAi {
         self.science_seat_allies && self.victory_target == Some(VictoryTarget::Science)
     }
 
-    /// `science-seat-allies-2`: whether the Science seat asks for a Military
-    /// Alliance while `research-alliance-first` still waits for Scientific
-    /// Theory and Diplomatic Service is not yet ours. Diplomatic Service is
-    /// boosted 40% by holding any alliance (`BOOST_TRIGGER_HAVE_AN_ALLIANCE`,
-    /// Expansion1_Civics.xml) and is the first civic Spy slot; in 35 live Deity
-    /// games of 2026-11-05 it was never boosted and no alliance stood before it
-    /// in any (Civil Service median turn 80, first Declared Friend 94 in 33 of
-    /// 40, first alliance 144 in 14 of 40, Diplomatic Service 123). The Spy
-    /// network decided the lane's one Deity win.
-    pub(super) fn science_seat_allies_early(&self, g: &Game, pid: usize) -> bool {
-        false
-    }
-
     /// Whether either seat gene runs for this seat.
     fn seat_allies_on(&self) -> bool {
         self.culture_seat_allies_on() || self.science_seat_allies_on()

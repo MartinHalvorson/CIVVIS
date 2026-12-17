@@ -299,30 +299,3 @@ fn ring_under_a_raider() -> (Game, u32, u32, Pos) {
     let warrior = g.spawn_unit("warrior", 0, ring);
     (g, cid, warrior, ring)
 }
-
-#[test]
-fn escorts_stop_waiting_at_the_muster_once_a_gun_stands_in_range() {
-    for (gene, gun_in_range) in [(false, true), (true, false), (true, true)] {
-        let (mut g, cid, warrior, ring) = ring_under_a_raider();
-        let city = CityView::of(&g, cid).unwrap();
-        if gun_in_range {
-            let gun = g.spawn_unit("catapult", 0, (city.pos.0 + 2, city.pos.1));
-            assert!(reachable_post::gun_stands_in_range(&g, 0, city.pos));
-            assert!(g.wdist(g.units[&gun].pos, city.pos) <= g.unit_attack_range(gun));
-        }
-        let plan = plan_against(&g, cid);
-        let mut ai = train(gene);
-        ai.enable_stage_musters_out_of_reach();
-        ai.stage_muster_ready.insert(cid, false);
-        ai.siege_stage_step(&mut g, 0, warrior, &city, &plan);
-        let at = g.units[&warrior].pos;
-        if gene && gun_in_range {
-            assert_eq!(at, ring, "the escort keeps the staging ring by its gun");
-        } else {
-            assert_ne!(
-                at, ring,
-                "gene {gene}, gun {gun_in_range}: the train cannot close, so it falls back"
-            );
-        }
-    }
-}

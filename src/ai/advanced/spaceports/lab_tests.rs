@@ -48,7 +48,6 @@ fn race() -> (AdvancedAi, Game, u32, u32) {
         },
     );
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.spaceport_surplus_veto = true;
     (ai, g, first, next)
 }
 
@@ -64,27 +63,6 @@ fn the_lab_finishes_without_losing_the_best_pad_site() {
     city.queue.clear();
     city.production = 0.0;
     city.buildings.push(crate::name!("research_lab"));
-    ai.science_spaceport_production(&mut g, 0);
-    assert!(AdvancedAi::city_queues_spaceport(&g, next));
-}
-
-#[test]
-fn no_delay_for_an_opening_pad_an_early_lab_or_after_the_satellite() {
-    let (mut ai, mut g, _, next) = race();
-    assert!(ai.finish_lab_before_second_pad(&g, 0, next));
-    ai.spaceport_surplus_veto = false;
-    ai.science_spaceport_production(&mut g, 0);
-    assert!(AdvancedAi::city_queues_spaceport(&g, next));
-
-    let (ai, mut g, first, next) = race();
-    g.cities.get_mut(&next).unwrap().production = 1.0;
-    assert!(!ai.finish_lab_before_second_pad(&g, 0, next));
-    g.cities.get_mut(&next).unwrap().production = g.item_cost_for_city(0, next, &lab()) * 0.8;
-    g.cities.get_mut(&first).unwrap().queue.clear();
-    assert!(!ai.finish_lab_before_second_pad(&g, 0, next));
-    g.players[0]
-        .science_projects
-        .insert("launch_earth_satellite".into());
     ai.science_spaceport_production(&mut g, 0);
     assert!(AdvancedAi::city_queues_spaceport(&g, next));
 }

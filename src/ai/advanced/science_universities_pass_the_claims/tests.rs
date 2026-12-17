@@ -92,9 +92,7 @@ fn board(production: f64, gene: bool) -> (Game, Vec<u32>, AdvancedAi, StrategicP
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_campus_building_claims_the_queue();
     ai.disable_near_done_work_finishes();
-    if gene {
-        ai.enable_science_universities_pass_the_claims();
-    }
+    if gene {}
     let plan = calm_plan(&g);
     (g, ranked, ai, plan)
 }
@@ -150,13 +148,6 @@ fn held_heads(g: &mut Game, ranked: &[u32]) -> Vec<(u32, Item)> {
         );
     }
     heads
-}
-
-#[test]
-fn ships_off() {
-    opt_in_off_in_both_controllers("science-universities-pass-the-claims", |ai| {
-        ai.science_universities_pass_the_claims
-    });
 }
 
 /// The live shape: a Science seat's quick University waits behind an

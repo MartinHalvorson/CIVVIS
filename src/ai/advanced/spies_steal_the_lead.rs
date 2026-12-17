@@ -98,12 +98,6 @@ pub(crate) const STEAL_MIN_LACKED: usize = 3;
 const STEAL_CLAIM_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
-    /// Whether the gene runs for this seat under `plan`: on, and aiming at
-    /// Science, by the seat's victory target or the plan's strategy.
-    pub(super) fn spies_steal_the_lead_on(&self, plan: &StrategicPlan) -> bool {
-        false
-    }
-
     /// The Steal Tech Boost offered to `spy` where it stands: on the board's
     /// menu, and on the host's when the host sent one (a host menu without it
     /// means the host would refuse the order).
@@ -123,19 +117,6 @@ impl AdvancedAi {
         legal.iter().find(
             |action| matches!(action, Action::SpyMission { mission, .. } if mission == STEAL_OPERATION),
         )
-    }
-
-    /// Under the gene, the steal `spy` runs before `instead` (the operation
-    /// the pass would otherwise reach), or `None`. Never with the gene off or
-    /// off a Science aim.
-    pub(super) fn steal_the_lead_action(
-        &self,
-        g: &Game,
-        plan: &StrategicPlan,
-        spy: u32,
-        legal: &[Action],
-    ) -> Option<Action> {
-        None
     }
 
     /// Replace just the fallback Listening Post. At the first sight of a
@@ -317,17 +298,6 @@ impl AdvancedAi {
             | Item::Project { .. }
             | Item::Product { .. } => false,
         }
-    }
-
-    /// See the module, point 4: train the Spies the steals need. Exact no-op
-    /// with the gene off or off a Science aim.
-    pub(super) fn claim_queues_for_steal_spies(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) {
-        return;
     }
 }
 

@@ -295,13 +295,6 @@ impl AdvancedAi {
             .min(EUREKA_BUILDER_VALUE_CAP)
             .min(base_value.max(0.0) * EUREKA_BUILDER_V2_OWN_VALUE_FRACTION)
     }
-
-    /// `eureka_chasing_production`: the research this queue item earns toward
-    /// a boost, on `production_value`'s raw scale. Zero when the gene is off
-    /// or nothing is chased.
-    pub(super) fn eureka_production_premium(&self, g: &Game, pid: usize, item: &Item) -> f64 {
-        0.0
-    }
 }
 
 #[cfg(test)]
@@ -316,13 +309,6 @@ mod tests {
     fn eureka_chasing_builder_v2_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("eureka-chasing-builder-2", |ai| {
             ai.eureka_chasing_builder_2
-        });
-    }
-
-    #[test]
-    fn eureka_chasing_production_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("eureka-chasing-production", |ai| {
-            ai.eureka_chasing_production
         });
     }
 
@@ -445,44 +431,6 @@ mod tests {
         assert_eq!(
             v2_partial, 0.0,
             "one of six Feudalism farms is not paid before it can actually trigger the boost"
-        );
-    }
-
-    /// The production half: with Archery known and no Archer alive, each of
-    /// Machinery's three Archers is worth a third of its boost; a Warrior is
-    /// worth nothing extra; a completed trigger pays nothing.
-    #[test]
-    fn eureka_chasing_production_pays_the_archers_that_earn_machinery() {
-        let (mut game, _cid, home) = capital_board(41_005);
-        game.players[0].techs.insert(name!("archery"));
-        let mut ai = AdvancedAi::new();
-        ai.enable_eureka_chasing_production();
-        let archer = Item::Unit {
-            unit: name!("archer"),
-        };
-        let warrior = Item::Unit {
-            unit: name!("warrior"),
-        };
-        let expected = game.game_speed.scale(game.rules.techs["machinery"].cost) * 0.4 / 3.0
-            * EUREKA_PRODUCTION_VALUE_PER_POINT;
-        let premium = ai.eureka_production_premium(&game, 0, &archer);
-        assert!(
-            (premium - expected).abs() < 1e-9,
-            "one of three Archers: {premium} v {expected}"
-        );
-        assert_eq!(ai.eureka_production_premium(&game, 0, &warrior), 0.0);
-        assert_eq!(
-            AdvancedAi::new().eureka_production_premium(&game, 0, &archer),
-            0.0
-        );
-        for _ in 0..3 {
-            game.spawn_unit("archer", 0, home);
-        }
-        game.turn += 1;
-        assert_eq!(
-            ai.eureka_production_premium(&game, 0, &archer),
-            0.0,
-            "three Archers alive complete the trigger; a fourth earns nothing"
         );
     }
 }

@@ -109,7 +109,6 @@ fn the_full_race_keeps_prayers_ahead_of_the_later_shrine_writer() {
     let (g, home) = opening();
     let mut off = AdvancedAi::targeting(VictoryTarget::Religion);
     off.enable_enter_the_prophet_race_2();
-    off.enable_religion_seat_races_the_prophet();
     off.enable_prophet_race_earns_its_points();
     off.plan_city_target = true;
     off.skip_opening_book();
@@ -125,7 +124,6 @@ fn the_full_race_keeps_prayers_ahead_of_the_later_shrine_writer() {
 
     let mut on = treatment();
     on.enable_enter_the_prophet_race_2();
-    on.enable_religion_seat_races_the_prophet();
     on.enable_prophet_race_earns_its_points();
     on.plan_city_target = true;
     on.skip_opening_book();
@@ -137,51 +135,6 @@ fn the_full_race_keeps_prayers_ahead_of_the_later_shrine_writer() {
             project: crate::name!("holy_site_prayers"),
         }),
         "the complete turn retains the committed Prophet project"
-    );
-}
-
-#[test]
-fn only_the_open_races_prayers_are_protected_from_settlement() {
-    let (mut g, home) = opening();
-    let prayers = Item::Project {
-        project: crate::name!("holy_site_prayers"),
-    };
-    g.cities.get_mut(&home).unwrap().queue.push(Item::Unit {
-        unit: crate::name!("settler"),
-    });
-    let mut on = treatment();
-    on.enable_religion_seat_races_the_prophet();
-    on.plan_city_target = true;
-    let mut plan = on.assess(&g, 0);
-    plan.strategy = GrandStrategy::Religion;
-    plan.desired_cities = 6;
-    plan.threatened_city = None;
-    on.claim_religion_seat_prayers(&mut g, 0, &plan);
-    assert_eq!(
-        g.cities[&home].queue.first(),
-        Some(&prayers),
-        "the race policy reaches Prayers by preempting the occupied queue"
-    );
-    let mut off = AdvancedAi::targeting(VictoryTarget::Religion);
-    off.enable_religion_seat_races_the_prophet();
-    off.plan_city_target = true;
-    let mut baseline = g.clone();
-    off.redirect_repeatable_projects_for_settlement_gap(&mut baseline, 0, &plan);
-    assert_eq!(
-        baseline.cities[&home].queue.first(),
-        Some(&Item::Unit {
-            unit: crate::name!("settler"),
-        }),
-        "the fixture reaches the actual Settler handoff"
-    );
-    on.redirect_repeatable_projects_for_settlement_gap(&mut g, 0, &plan);
-    assert_eq!(g.cities[&home].queue.first(), Some(&prayers));
-
-    g.players[0].live_great_person_exhausted = Some(["prophet".to_string()].into_iter().collect());
-    on.redirect_repeatable_projects_for_settlement_gap(&mut g, 0, &plan);
-    assert_eq!(
-        g.cities[&home].queue, baseline.cities[&home].queue,
-        "a host-closed race releases the project to normal expansion"
     );
 }
 

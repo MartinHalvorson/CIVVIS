@@ -167,20 +167,6 @@ impl AdvancedAi {
         };
         return;
     }
-
-    /// `anvil-garrisons-its-melee`: whether `uid`, posted to `post`, is the
-    /// melee garrison of the unwalled city at `city`, which holds rather
-    /// than attacks out.
-    pub(super) fn anvil_garrison_holds(
-        &self,
-        g: &Game,
-        uid: u32,
-        post: Pos,
-        city: Pos,
-        wall_hp: i32,
-    ) -> bool {
-        false
-    }
 }
 
 #[cfg(test)]

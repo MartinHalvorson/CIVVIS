@@ -119,7 +119,6 @@ fn keeps(target: VictoryTarget) -> AdvancedAi {
 
 fn steals(target: VictoryTarget) -> AdvancedAi {
     let mut ai = keeps(target);
-    ai.enable_spies_steal_the_lead();
     ai
 }
 
@@ -140,11 +139,6 @@ fn run(mut ai: AdvancedAi, strategy: GrandStrategy, level: i64, sourced: bool) -
         "the Spy stays in the racer's city"
     );
     mission(&g, spy)
-}
-
-#[test]
-fn spies_steal_the_lead_is_opt_in() {
-    opt_in_off_in_both_controllers("spies-steal-the-lead", |ai| ai.spies_steal_the_lead);
 }
 
 #[test]
@@ -269,56 +263,6 @@ fn spy_item() -> Item {
     Item::Unit {
         unit: crate::name!("spy"),
     }
-}
-
-#[test]
-fn a_science_seat_trains_one_spy_to_steal_with() {
-    let (mut g, home) = claim_board();
-    assert!(g.spy_capacity(0) >= 1, "fixture capacity");
-    keeps(VictoryTarget::Science).claim_queues_for_steal_spies(
-        &mut g,
-        0,
-        &plan(GrandStrategy::Science),
-    );
-    assert!(g.cities[&home].queue.is_empty(), "off: no claim");
-    let ai = steals(VictoryTarget::Science);
-    ai.claim_queues_for_steal_spies(&mut g, 0, &plan(GrandStrategy::Science));
-    assert_eq!(g.cities[&home].queue.first(), Some(&spy_item()));
-    // One at a time: the Spy in training holds the claim.
-    let queued = g.cities[&home].queue.len();
-    ai.claim_queues_for_steal_spies(&mut g, 0, &plan(GrandStrategy::Science));
-    assert_eq!(g.cities[&home].queue.len(), queued);
-}
-
-#[test]
-fn no_spy_is_trained_at_capacity_paused_or_without_a_target() {
-    let run = |g: &mut Game, ai: &AdvancedAi, home: u32| {
-        ai.claim_queues_for_steal_spies(g, 0, &plan(GrandStrategy::Science));
-        g.cities[&home].queue.first() == Some(&spy_item())
-    };
-    // At capacity.
-    let (mut g, home) = claim_board();
-    for _ in 0..g.spy_capacity(0) {
-        idle_spy(&mut g, home, 0, false);
-    }
-    assert!(!run(&mut g, &steals(VictoryTarget::Science), home));
-    // Paused by `denial-spies-count-their-losses`.
-    let (mut g, home) = claim_board();
-    let mut paused = steals(VictoryTarget::Science);
-    paused.base.spy_training_paused = true;
-    assert!(!run(&mut g, &paused, home));
-    // No rival knows three technologies we lack.
-    let (mut g, home) = claim_board();
-    for pid in 1..3 {
-        let theirs: Vec<Name> = g.players[pid].techs.iter().copied().collect();
-        g.players[0].techs.extend(theirs);
-    }
-    assert!(!run(&mut g, &steals(VictoryTarget::Science), home));
-    // Off a Science aim.
-    let (mut g, home) = claim_board();
-    let ai = steals(VictoryTarget::Domination);
-    ai.claim_queues_for_steal_spies(&mut g, 0, &plan(GrandStrategy::Conquest));
-    assert!(g.cities[&home].queue.first() != Some(&spy_item()));
 }
 
 #[test]

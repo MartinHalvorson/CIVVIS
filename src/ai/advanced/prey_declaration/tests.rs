@@ -21,35 +21,6 @@ fn prey_board() -> Game {
     game
 }
 
-#[test]
-fn a_weak_major_is_prey_only_under_the_gene_and_domination() {
-    let game = prey_board();
-    assert!(game.military_power(1) <= super::PREY_DECLARE_RATIO * game.military_power(0));
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(!ai.prey_is_declared_on_now(&game, 0, 1), "off");
-    ai.enable_prey_is_declared_on();
-    assert!(ai.prey_is_declared_on_now(&game, 0, 1));
-
-    let mut other = AdvancedAi::new();
-    other.enable_prey_is_declared_on();
-    assert!(
-        !other.prey_is_declared_on_now(&game, 0, 1),
-        "no Domination target"
-    );
-}
-
-#[test]
-fn a_rival_near_our_power_is_not_prey() {
-    let mut game = prey_board();
-    let capital = game.cities[&game.player_city_ids(1)[0]].pos;
-    for _ in 0..5 {
-        game.spawn_test_unit("swordsman", 1, capital);
-    }
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_prey_is_declared_on();
-    assert!(!ai.prey_is_declared_on_now(&game, 0, 1));
-}
-
 /// `prey-waits-for-the-march`: the prey board with the army moved to the far
 /// corner of our side, more than the march bar from the rival's capital, and
 /// the rival's capital as the objective.
@@ -79,45 +50,8 @@ fn far_army_board() -> (Game, crate::Pos) {
 
 fn march_ai() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_prey_is_declared_on();
     ai.enable_prey_waits_for_the_march_2();
     ai
-}
-
-#[test]
-fn a_far_army_holds_the_prey_war_until_the_march_stalls() {
-    use super::PreyMarch;
-    let (mut game, objective) = far_army_board();
-    let median = {
-        let ai = march_ai();
-        ai.field_army_median_distance(&game, 0, objective)
-            .expect("a field army")
-    };
-    assert!(median > super::one_war::OVERWHELMING_MARCH_TILES);
-
-    let mut off = AdvancedAi::targeting(VictoryTarget::Domination);
-    off.enable_prey_is_declared_on();
-    assert_eq!(off.prey_march_reading(&game, 0, 1, objective), None, "off");
-
-    let mut ai = march_ai();
-    let start = game.turn;
-    assert_eq!(
-        ai.prey_march_reading(&game, 0, 1, objective),
-        Some(PreyMarch::Hold(median, 0))
-    );
-    for held in 1..super::PREY_MARCH_STALL {
-        game.turn = start + held;
-        assert_eq!(
-            ai.prey_march_reading(&game, 0, 1, objective),
-            Some(PreyMarch::Hold(median, held))
-        );
-    }
-    game.turn = start + super::PREY_MARCH_STALL;
-    assert_eq!(
-        ai.prey_march_reading(&game, 0, 1, objective),
-        Some(PreyMarch::Stalled(median)),
-        "a march that comes no closer releases the war"
-    );
 }
 
 #[test]
@@ -265,43 +199,8 @@ fn declaration_board(
     (g, plan)
 }
 
-#[test]
-fn the_declaration_step_holds_a_prey_war_for_the_march_and_opens_it_near() {
-    let far = |_| (4, 9);
-    let (mut g, plan) = declaration_board(far);
-    let objective = g.cities[&plan.target_city.unwrap()].pos;
-    let mut off = AdvancedAi::targeting(VictoryTarget::Domination);
-    off.enable_prey_is_declared_on();
-    assert!(off.prey_is_declared_on_now(&g, 0, 1));
-    assert!(
-        off.field_army_median_distance(&g, 0, objective).unwrap()
-            > super::one_war::OVERWHELMING_MARCH_TILES
-    );
-    let mut off_game = g.clone();
-    off.advanced_diplomacy(&mut off_game, 0, &plan);
-    assert!(
-        off_game.is_at_war(0, 1),
-        "off, the prey waiver declares at once"
-    );
-
-    let mut on = march_ai();
-    on.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(!g.is_at_war(0, 1), "on, the far army holds the war");
-    assert!(on.prey_march_hold.is_some_and(|hold| hold.rival == 1));
-
-    let near = |objective: crate::Pos| (objective.0 - 5, objective.1);
-    let (mut g, plan) = declaration_board(near);
-    let mut on = march_ai();
-    on.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(
-        g.is_at_war(0, 1),
-        "an army within the bar declares as before"
-    );
-}
-
 fn march_2_ai() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_prey_is_declared_on();
     ai.enable_prey_waits_for_the_march_2();
     ai
 }

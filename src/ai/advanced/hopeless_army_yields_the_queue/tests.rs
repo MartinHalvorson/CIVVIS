@@ -50,7 +50,6 @@ fn walled_war(defense: f64) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
 }
 
 fn armed(mut ai: AdvancedAi) -> AdvancedAi {
-    ai.enable_hopeless_army_yields_the_queue();
     ai
 }
 
@@ -130,36 +129,6 @@ fn fielded_bomber_and_siege_army_open_walls_that_raw_bombards_cannot() {
     );
 }
 
-/// The walled-assault reservation: off, the idle city lays a Catapult down
-/// for Gondar-like walls; on, nothing is reserved; on, against walls the
-/// Catapult opens, the reservation stands.
-#[test]
-fn hopeless_walls_reserve_no_gun() {
-    let (mut off, ai, plan, home, _) = walled_war(70.0);
-    assert!(ai
-        .reserve_delegated_domination_siege(&mut off, 0, &plan)
-        .is_some());
-    assert!(head_is_siege(&off, home), "off: the gun is reserved");
-
-    let (mut on, ai, plan, home, _) = walled_war(70.0);
-    let ai = armed(ai);
-    assert!(ai.hopeless_offensive(&on, 0, &plan).is_some());
-    assert!(ai
-        .reserve_delegated_domination_siege(&mut on, 0, &plan)
-        .is_none());
-    assert!(on.cities[&home].queue.is_empty(), "on: the queue is left");
-
-    let (mut viable, ai, plan, home, _) = walled_war(50.0);
-    let ai = armed(ai);
-    assert!(ai
-        .reserve_delegated_domination_siege(&mut viable, 0, &plan)
-        .is_some());
-    assert!(
-        head_is_siege(&viable, home),
-        "a gun that breaches is reserved"
-    );
-}
-
 /// A displaced gun's queue: off, it is taken back from the Monument; on, the
 /// Monument keeps it while the walls are hopeless.
 #[test]
@@ -192,113 +161,4 @@ fn hopeless_walls_claim_no_breaker() {
         assert_eq!(claim.is_some(), !gene, "gene {gene}");
         assert_eq!(head_is_siege(&g, home), !gene, "gene {gene}");
     }
-}
-
-/// The scorer: at war on hopeless walls, the land army is priced at one
-/// garrison a city, so a Warrior is worth less than off; the same city under
-/// threat (named by the plan, or attacked last turn) prices it as off.
-#[test]
-fn a_hopeless_siege_buys_no_body_but_a_threatened_city_still_does() {
-    let warrior = Item::Unit {
-        unit: crate::name!("warrior"),
-    };
-    let (mut g, off, plan, home, _) = walled_war(70.0);
-    let pos = g.cities[&home].pos;
-    g.spawn_unit("archer", 0, pos);
-    let on = armed(off.clone());
-    let counts = off.counts(&g, 0);
-
-    assert_eq!(on.hopeless_army_target(&g, 0, &plan, false, 1, 4), 1);
-    assert_eq!(off.hopeless_army_target(&g, 0, &plan, false, 1, 4), 4);
-    assert_eq!(on.hopeless_army_target(&g, 0, &plan, true, 1, 4), 4);
-
-    let value_off = off.production_value(&g, 0, home, &warrior, &plan, &counts);
-    let value_on = on.production_value(&g, 0, home, &warrior, &plan, &counts);
-    assert!(value_on < value_off, "on {value_on} off {value_off}");
-
-    let threatened = StrategicPlan {
-        threatened_city: Some(home),
-        ..plan.clone()
-    };
-    assert_eq!(
-        on.production_value(&g, 0, home, &warrior, &threatened, &counts),
-        off.production_value(&g, 0, home, &warrior, &threatened, &counts),
-        "a threatened city keeps its army target"
-    );
-    let mut attacked = g.clone();
-    attacked.cities.get_mut(&home).unwrap().last_attacked = attacked.turn - 1;
-    assert_eq!(
-        on.production_value(&attacked, 0, home, &warrior, &plan, &counts),
-        off.production_value(&attacked, 0, home, &warrior, &plan, &counts),
-        "a city under fire keeps its army target"
-    );
-
-    let (g, off, plan, home, _) = walled_war(50.0);
-    let on = armed(off.clone());
-    let counts = off.counts(&g, 0);
-    assert_eq!(
-        on.production_value(&g, 0, home, &warrior, &plan, &counts),
-        off.production_value(&g, 0, home, &warrior, &plan, &counts),
-        "breachable walls keep the offensive's target"
-    );
-}
-
-/// The taker arm (live Deity civvis-20261112T043248Z, Smolensk): Ancient
-/// Walls of 100 and a buildable Ram, no gun, and a city strength 30 over our
-/// best melee taker: the city's return blow removes the taker, so the walls
-/// are hopeless; the same board with a Knight in the field (a taker within
-/// `ONE_BLOW_GAP` of the city) is not.
-#[test]
-fn a_ram_opens_nothing_for_a_taker_the_city_removes() {
-    let (mut g, _, plan, _, target) = walled_war(50.0);
-    g.players[0].techs.remove(&crate::name!("engineering"));
-    {
-        let city = g.cities.get_mut(&target).unwrap();
-        city.buildings.retain(|building| {
-            !matches!(building.as_str(), "medieval_walls" | "renaissance_walls")
-        });
-        city.wall_hp = 100;
-    }
-    assert!(g.city_allows_siege_support(target, "battering_ram"));
-    assert!(g.can_produce(
-        0,
-        g.player_city_ids(0)[0],
-        &Item::Unit {
-            unit: crate::name!("battering_ram")
-        }
-    ));
-    let best = AdvancedAi::best_melee_taker(&g, 0).expect("a buildable melee unit");
-    std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(target, best + 30.0);
-
-    let read = AdvancedAi::walls_nothing_breaches(&g, 0, target).expect("the taker dies");
-    assert!(read.breach_support);
-    assert_eq!((read.hit, read.taker), (None, Some(best)));
-    assert!(
-        read.describe().contains("removes the taker"),
-        "{}",
-        read.describe()
-    );
-    let ai = armed(AdvancedAi::targeting(VictoryTarget::Domination));
-    assert!(ai.hopeless_offensive(&g, 0, &plan).is_some());
-
-    let mut knight = g.clone();
-    let pos = knight.cities[&knight.player_city_ids(0)[0]].pos;
-    knight.spawn_unit("knight", 0, pos);
-    assert!(AdvancedAi::best_melee_taker(&knight, 0).is_some_and(|taker| taker > best + 5.0));
-    assert_eq!(
-        AdvancedAi::walls_nothing_breaches(&knight, 0, target),
-        None,
-        "a taker within reach of the city makes the Ram's breach viable"
-    );
-    assert!(ai.hopeless_offensive(&knight, 0, &plan).is_none());
-}
-
-/// On another lane the gene reads nothing.
-#[test]
-fn another_lane_reads_nothing() {
-    let (g, _, plan, _, _) = walled_war(70.0);
-    let mut ai = armed(AdvancedAi::targeting(VictoryTarget::Science));
-    assert!(ai.hopeless_offensive(&g, 0, &plan).is_none());
-    ai.disable_hopeless_army_yields_the_queue();
-    assert!(ai.hopeless_offensive(&g, 0, &plan).is_none());
 }

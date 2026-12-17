@@ -52,7 +52,6 @@ fn capital(second: bool) -> Option<(Game, u32, Item)> {
 
 fn armed() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_capital_monument_after_the_second_city();
     ai
 }
 
@@ -73,55 +72,6 @@ fn unit(name: &str) -> Item {
 fn claim(ai: &AdvancedAi, game: &mut Game) {
     let plan = ai.assess(game, 0);
     ai.claim_capital_monument(game, 0, &plan);
-}
-
-/// With the second city standing, a capital training a Warrior puts its
-/// Monument first; off, with one city, or with the Monument built, nothing
-/// moves.
-#[test]
-fn the_capital_claims_its_monument_once_the_second_city_stands() {
-    let Some((game, cap, monument)) = capital(true) else {
-        panic!("fixture: a capital that can build its Monument, two cities");
-    };
-    let mut busy = game.clone();
-    queue(&mut busy, cap, unit("warrior"));
-
-    let mut off = busy.clone();
-    claim(&AdvancedAi::new(), &mut off);
-    assert_eq!(head(&off, cap), Some(unit("warrior")), "off: no claim");
-
-    let ai = armed();
-    let mut on = busy.clone();
-    claim(&ai, &mut on);
-    assert_eq!(head(&on, cap), Some(monument.clone()), "the Monument first");
-    let plan = ai.assess(&on, 0);
-    assert!(ai.capital_monument_holds(&on, 0, cap, &plan, &monument));
-
-    let Some((single, single_cap, _)) = capital(false) else {
-        panic!("fixture: one city");
-    };
-    let mut alone = single.clone();
-    queue(&mut alone, single_cap, unit("warrior"));
-    claim(&ai, &mut alone);
-    assert_eq!(
-        head(&alone, single_cap),
-        Some(unit("warrior")),
-        "one city: the pump keeps its queue"
-    );
-
-    let mut built = busy.clone();
-    built
-        .cities
-        .get_mut(&cap)
-        .unwrap()
-        .buildings
-        .push(crate::name!("monument"));
-    claim(&ai, &mut built);
-    assert_eq!(
-        head(&built, cap),
-        Some(unit("warrior")),
-        "built: nothing moves"
-    );
 }
 
 /// An idle capital takes the Monument; a Settler in progress and Walls keep

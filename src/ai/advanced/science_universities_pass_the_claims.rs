@@ -92,23 +92,6 @@ impl AdvancedAi {
             / crate::setup::GameSpeed::Online.cost_percent() as f64
     }
 
-    /// Whether the gene opens `cid`'s Campus building of `rank` (1 the
-    /// University; see `campus_building_rank`) `turns` from done. False with
-    /// the gene off, for another rank or victory target, for a slow
-    /// University, for a city not ours, for the plan's threatened city or one
-    /// attacked lately, and for a front city while a major is at war with us.
-    pub(super) fn science_university_opens(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        rank: u8,
-        turns: f64,
-    ) -> bool {
-        false
-    }
-
     /// The head `item` of `cid` that the gene's University goes ahead of, as
     /// the journal names it; `None` when the head keeps its queue.
     pub(super) fn science_university_passes(
@@ -156,35 +139,6 @@ impl AdvancedAi {
             _ => return None,
         };
         Some(name.to_string())
-    }
-
-    /// Whether `item` at the head of `cid` is the University this gene opened
-    /// and the city still wants: the trade-district claim and the writers
-    /// that read [`AdvancedAi::campus_and_library_holds`] leave it alone.
-    /// Always false with the gene off.
-    pub(super) fn science_university_holds(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        item: &Item,
-    ) -> bool {
-        false
-    }
-
-    /// Keep a started first University ahead of another holdable-land
-    /// Settler, not ahead of other claims. The caller already checked that
-    /// the core stands, a Settler is walking, and the empire is at peace.
-    pub(super) fn science_first_paid_university_holds_settler(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        cities: &[u32],
-    ) -> bool {
-        false
     }
 
     /// The journal line for a University the gene put first.

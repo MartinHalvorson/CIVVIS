@@ -45,19 +45,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// `threatened-war-holds-the-claims`: whether the economy's idle-queue
-    /// claims stand aside this production pass. True only with the gene on, a
-    /// living major at war with `pid`, and a threatened home city.
-    pub(super) fn threatened_war_holds_the_claims_holds(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> bool {
-        false
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

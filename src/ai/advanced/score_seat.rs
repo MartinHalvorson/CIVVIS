@@ -127,20 +127,6 @@ pub(super) struct ScoreSeatJournal {
 }
 
 impl AdvancedAi {
-    /// Whether the gene acts: on, on a Score target.
-    pub(super) fn score_seat_on(&self) -> bool {
-        false
-    }
-
-    /// Whether the peacetime army hold applies: the gene acts and no major is
-    /// at war with us.
-    pub(super) fn score_seat_holds_the_army(&self, active_major_war: bool) -> bool {
-        // `score-seat-takes-what-pays`: a paying city the plan names lifts the
-        // hold as a war does, from the mustering stage on. `false` with that
-        // gene off. See `advanced/score_takes_what_pays.rs`.
-        false
-    }
-
     /// The land army target under the hold: one body a city, never above the
     /// stock target. Unchanged off, off a Score target, and at war.
     ///
@@ -158,36 +144,6 @@ impl AdvancedAi {
         } else {
             desired
         }
-    }
-
-    /// `score-seat-trims-the-idle-army`: whether the trim acts empire-wide
-    /// this turn. Both genes on, a Score target, the hold in force (no major
-    /// at war with us, no paying city named), turn
-    /// [`SCORE_TRIM_FROM_STANDARD`] (scaled to the speed) reached,
-    /// [`SCORE_TRIM_MIN_CITIES`] cities held, and our military at least
-    /// [`SCORE_TRIM_NEIGHBOUR_RATIO`] of every met major's that is at peace
-    /// with us and not known to stand far off ([`Self::score_seat_neighbour`]).
-    /// The cheap gates run first: this is read inside `production_value`.
-    pub(super) fn score_seat_trims_the_army(
-        &self,
-        g: &Game,
-        pid: usize,
-        active_major_war: bool,
-    ) -> bool {
-        false
-    }
-
-    /// [`Self::score_seat_trims_the_army`] for one city: a frontier city (a
-    /// major's known city within [`SCORE_TRIM_NEIGHBOUR_TILES`]) with no land
-    /// soldier on its tile keeps the stock pricing until it is garrisoned.
-    pub(super) fn score_seat_trims_here(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        active_major_war: bool,
-    ) -> bool {
-        false
     }
 
     /// The strongest met major at peace with us that is not known to stand
@@ -258,14 +214,6 @@ impl AdvancedAi {
         (g.max_turns > 0 && g.turn <= g.max_turns).then(|| g.max_turns - g.turn + 1)
     }
 
-    /// Whether `item`, `turns` of production from done, can no longer score:
-    /// inside the last [`SCORE_SPRINT_TURNS`] it finishes after the tally (a
-    /// Settler also needs [`SCORE_SPRINT_SETTLER_WALK`] turns to found).
-    /// Repairs are never priced out: a pillaged district stops its yields.
-    pub(super) fn score_seat_misses_the_tally(&self, g: &Game, item: &Item, turns: f64) -> bool {
-        false
-    }
-
     /// The land target the stock scorer would ask at peace, for the journal:
     /// one body a city, two in the foundation window, weighed by the
     /// strongest met major (`peacetime-deterrence`).
@@ -296,12 +244,6 @@ impl AdvancedAi {
             })
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, cost)| cost)
-    }
-
-    /// Journal what the gene changed this turn. Observation only, after every
-    /// production writer has settled the queues. Exact no-op off.
-    pub(super) fn journal_score_seat(&mut self, g: &Game, pid: usize, _plan: &StrategicPlan) {
-        return;
     }
 
     fn journal_score_seat_army(&mut self, g: &Game, pid: usize) {

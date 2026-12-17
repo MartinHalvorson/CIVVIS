@@ -21,11 +21,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// Whether the gene reorders this seat's Domination picks.
-    pub(super) fn domination_land_first_active(&self, g: &Game) -> bool {
-        false
-    }
-
     /// The pick's leading key: 0 for a rival reachable by land (or with the
     /// gene inactive), 1 for one across water.
     pub(super) fn domination_land_rank(&self, g: &Game, pid: usize, rival: usize) -> u8 {

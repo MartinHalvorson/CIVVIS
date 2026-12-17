@@ -374,45 +374,6 @@ impl AdvancedAi {
                     && self.air_wing_wants_bombers(g, pid)))
     }
 
-    /// `aluminum-tile-spends-the-war-chest`: the reserve the Aluminum tile buy
-    /// keeps, given the purchase pass's `reserve`: one and a half turns of the
-    /// army's upkeep and a threatened city's emergency defender, never more
-    /// than `reserve`. The purchase pass's base, war-treasury and Settler-fund
-    /// terms exist to keep Gold for the war; the tile is what the war's
-    /// Bombers wait on. `reserve` itself with the gene off.
-    ///
-    /// Live Immortal civvis-20261026T070741Z led the Production table from
-    /// turn 100 to 150 and landed Advanced Flight at 124. From then on it
-    /// held a 135-Gold Aluminum tile 22 times, "would leave less than the
-    /// 1669 reserve", drew no Aluminum until 170, flew no Bomber, kept every
-    /// siege staged against 400 walls, and lost on Culture at 178. Of the 13
-    /// retained games of October 22-26 with the hold, four held it 7-46 turns
-    /// against reserves of 560-1,669 for 100-135-Gold tiles.
-    ///
-    /// Every buy reads the live treasury, so this and the other bypasses
-    /// (`age-closer-spends-the-reserve`'s deficit floor) never spend the same
-    /// Gold twice; `launcher-war-skips-the-reserve` spends none.
-    pub(super) fn aluminum_tile_reserve(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        reserve: f64,
-    ) -> f64 {
-        reserve
-    }
-
-    /// `aluminum-buys-the-tile`: buy the cheapest unowned Aluminum tile one
-    /// of our cities can buy, while the empire wants Aluminum and draws none,
-    /// leaving `reserve` (the purchase pass's, `purchases-keep-the-upkeep-
-    /// reserve` included) in the treasury. True when bought. Over 10-13/14,
-    /// 34 of 67 Immortal runs past Radio owned no Aluminum fifteen turns on,
-    /// the air wing journalled "waits on aluminum" in every strong run, and 6
-    /// of the dry runs had an unowned deposit within 3 tiles of a city.
-    pub(super) fn aluminum_tile_purchase(&self, g: &mut Game, pid: usize, reserve: f64) -> bool {
-        false
-    }
-
     /// The siege guns' wants for the walled campaign target.
     fn siege_gun_wants_for_target(&self, g: &Game, pid: usize) -> Vec<GunResourceWant> {
         // `war-in-hand-buys-the-gun-resource`: a war in hand opens the want

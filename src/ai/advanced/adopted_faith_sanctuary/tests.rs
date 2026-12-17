@@ -66,7 +66,6 @@ fn held_counterfaith_source(district: &str) -> (Game, AdvancedAi, StrategicPlan,
     city.pressure.clear();
     city.pressure.insert("Orthodoxy".into(), 1000.0);
     ai.enable_sanctuary_yields_a_held_queue();
-    ai.disable_one_sanctuary();
     g.players[0].techs.insert(crate::name!("writing"));
     g.players[0].techs.insert(crate::name!("apprenticeship"));
     crate::game::install_test_district(&mut g, source, "holy_site");
@@ -371,41 +370,6 @@ fn repeated_reservation_does_not_start_a_second_supplier() {
             .count(),
         1
     );
-}
-
-#[test]
-fn one_sanctuary_does_not_chase_the_counterfaith_into_a_second_city() {
-    for gene in [false, true] {
-        let (mut g, mut ai, plan, home) = fixture();
-        if gene {
-            ai.enable_one_sanctuary();
-        }
-        ai.reserve_adopted_faith_sanctuary(&mut g, 0, &plan);
-        assert!(g.cities[&home].queue.first().is_some_and(
-            |item| matches!(item, Item::District { district, .. } if district == "holy_site")
-        ));
-        // The supplier converts to the threat; another city takes up the
-        // counterfaith. Live King 20261004T094143Z: four cities by turn 98.
-        let other = g
-            .player_city_ids(0)
-            .into_iter()
-            .find(|cid| *cid != home)
-            .unwrap();
-        for (cid, faith) in [(home, "Buddhism"), (other, "Orthodoxy")] {
-            let city = g.cities.get_mut(&cid).unwrap();
-            city.pressure.clear();
-            city.pressure.insert(faith.into(), 1000.0);
-        }
-        let choice = ai.adopted_faith_sanctuary_choice(&g, 0, None);
-        if gene {
-            assert!(choice.is_none(), "{choice:?}");
-        } else {
-            assert!(matches!(
-                choice,
-                Some((cid, Item::District { district, .. })) if cid == other && district == "holy_site"
-            ));
-        }
-    }
 }
 
 #[test]

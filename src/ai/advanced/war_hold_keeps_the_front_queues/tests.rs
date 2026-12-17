@@ -125,42 +125,12 @@ fn war_board() -> (Game, StrategicPlan, u32, u32) {
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_culture_seat_fills_its_district_slots();
-    ai.enable_threatened_war_holds_the_claims();
-    if gene {
-        ai.enable_war_hold_keeps_the_front_queues();
-    }
+    if gene {}
     ai
 }
 
 fn district_at_head(g: &Game, cid: u32) -> bool {
     matches!(g.cities[&cid].queue.first(), Some(Item::District { .. }))
-}
-
-#[test]
-fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
-    opt_in_off_in_both_controllers(GENE, |ai| ai.war_hold_keeps_the_front_queues);
-}
-
-/// Under the hold the front is every city outside the rear set; without the
-/// hold, the war, or the gene there is no front.
-#[test]
-fn the_front_is_read_only_under_the_war_hold() {
-    let (g, plan, front, _) = war_board();
-    assert_eq!(
-        seat(true).war_hold_front_cities(&g, 0, &plan),
-        Some(BTreeSet::from([front]))
-    );
-    assert_eq!(seat(false).war_hold_front_cities(&g, 0, &plan), None, "off");
-    let mut no_hold = seat(true);
-    no_hold.disable_threatened_war_holds_the_claims();
-    assert_eq!(no_hold.war_hold_front_cities(&g, 0, &plan), None, "no hold");
-    let mut peace = g.clone();
-    peace.at_war.clear();
-    assert_eq!(
-        seat(true).war_hold_front_cities(&peace, 0, &plan),
-        None,
-        "at peace"
-    );
 }
 
 /// T11 013159Z t85: Paris, Defend Paris short 250 power, filled its free slot

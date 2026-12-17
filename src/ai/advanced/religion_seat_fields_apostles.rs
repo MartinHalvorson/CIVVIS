@@ -731,20 +731,6 @@ impl AdvancedAi {
         Some(acted)
     }
 
-    /// `religion-seat-races-the-prophet`: the city that produces most among
-    /// those with a finished Holy Site runs Prayers at the head of its queue
-    /// until our Prophet is earned. One claim a turn; a city under attack
-    /// keeps its queue.
-    pub(super) fn claim_religion_seat_prayers(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) {
-        let player = &g.players[pid];
-        return;
-    }
-
     /// Whether this seat's founding should try the Faith beliefs first. Read
     /// by `BasicAi`'s founding, which cannot see the lane.
     pub(super) fn founder_takes_the_faith_beliefs(&self, g: &Game) -> bool {
