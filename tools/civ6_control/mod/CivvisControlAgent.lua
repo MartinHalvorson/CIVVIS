@@ -16657,6 +16657,59 @@ CivvisHotseatPeaceAccept = function(player, pid, subject, turn)
 		submitted = ok == true, why = why });
 	return ok == true;
 end;
+-- ★★ HOTSEAT: AN AI'S PEACE MAY ASK OUR FAVOR OR A STRATEGIC RESOURCE.
+-- rhai5-match-20261217T100113Z: Scotland, at war with TouristTrap from turn
+-- 29, offered peace for 30 of its Diplomatic Favor at turns 65 and 117 (it
+-- held 35 and 216); Arabia, at war with MoonshotMaven from turn 54 and
+-- refusing every ask of the seat's own, offered peace for 5 Niter at turn 153
+-- (it held 5). `peacePrice` prices only our Gold and towns of ours they
+-- hold, so neither package could be offered back. For an AI's package only,
+-- our Favor up to `HotseatAiPeaceFavor` (100) and a one-off lump of strategic
+-- resources up to `HotseatAiPeaceStrategic` (20 in all) now price too, never
+-- more than we hold of either; the rest of the deal prices as `peacePrice`
+-- prices it, under the same Gold budget. A luxury, a Great Work or a town of
+-- our own still prices as nothing. Off with `HotseatAiPeaceExtras = false`.
+CivvisHotseatAiPeacePrice = function(deal, pid, other)
+	local price = CivvisTrade.peacePrice(deal, pid, other);
+	if price ~= nil or cfg.HotseatAiPeaceExtras == false then return price; end
+	local favor, lumps, kept, seen, held = 0, 0, {}, 0, {};
+	for item in deal:Items() do
+		seen = seen + 1;
+		local extra = false;
+		if item:GetFromPlayerID() == pid then
+			local kind = item:GetType();
+			if DealItemTypes.FAVOR ~= nil and kind == DealItemTypes.FAVOR then
+				local amount = item:GetAmount();
+				if type(amount) ~= "number" or amount < 1 then return nil; end
+				favor, extra = favor + amount, true;
+			elseif kind == DealItemTypes.RESOURCES and (item:GetDuration() or 0) == 0 then
+				local row = GameInfo.Resources[item:GetValueType()];
+				local amount = item:GetAmount();
+				if row == nil or row.ResourceClassType ~= "RESOURCECLASS_STRATEGIC"
+						or type(amount) ~= "number" or amount < 1 then return nil; end
+				held[row.ResourceType] = (held[row.ResourceType] or 0) + amount;
+				lumps, extra = lumps + amount, true;
+			end
+		end
+		if not extra then kept[#kept + 1] = item; end
+	end
+	if (favor == 0 and lumps == 0) or seen ~= deal:GetItemCount()
+			or favor > (tonumber(cfg.HotseatAiPeaceFavor) or 100)
+			or lumps > (tonumber(cfg.HotseatAiPeaceStrategic) or 20) then
+		return nil;
+	end
+	if favor > 0 and (tonumber(Players[pid]:GetFavor()) or 0) < favor then return nil; end
+	for resource, amount in pairs(held) do
+		if (tonumber(Players[pid]:GetResources():GetResourceAmount(resource)) or 0) < amount then
+			return nil;
+		end
+	end
+	price = CivvisTrade.peacePrice({ GetItemCount = function() return #kept; end,
+		Items = function(_) local i = 0; return function() i = i + 1; return kept[i]; end; end }, pid, other);
+	if price == nil then return nil; end
+	price.favor, price.strategic = favor, lumps;
+	return price;
+end;
 -- ★★★ HOTSEAT: A SEAT TAKES THE PEACE AN AI OFFERS IT, BY OFFERING IT BACK.
 -- Hotseat rhai5-match-20261217T100113Z: Scotland, an RHAI AI, declared on
 -- TouristTrap at turn 29 (DiplomacyManager.csv `DECLARE_SURPRISE_WAR`), and
@@ -16678,7 +16731,8 @@ end;
 -- :439, :447 `bHasPendingDeal`), and a fresh ask is what has made peace with
 -- an AI in these matches: match 2's turns 130, 186 and 198, each accepted on
 -- the turn it went out. So when an AI's pending package is mutual peace at a
--- price the peace budget pays (`peacePrice`, `peaceAffordable`, as above),
+-- price the peace budget pays (`CivvisHotseatAiPeacePrice`, above, and
+-- `peaceAffordable`),
 -- the peace arm withdraws our own pending ask (`CLOSED`, the screen's cancel,
 -- :633), refuses their package if it is still pending (`REJECTED`, its forced
 -- close of an AI's deal, :608), and with the pair clear proposes peace on the
@@ -16699,7 +16753,7 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	if last ~= nil and turn - last < (tonumber(cfg.PeaceRetryTurns) or 5) then return false; end
 	local theirs, deal = CivvisTrade.seatTheirs(pid, subject);
 	if theirs ~= true or deal == nil then return false; end
-	local price = try(function() return CivvisTrade.peacePrice(deal, pid, subject); end, nil);
+	local price = try(function() return CivvisHotseatAiPeacePrice(deal, pid, subject); end, nil);
 	if price == nil or try(function() return CivvisTrade.peaceAffordable(pid, price); end, false) ~= true then
 		return false;
 	end
@@ -16718,7 +16772,8 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	end
 	tried[subject] = turn;
 	local row = { turn = turn, target = subject, gold = price.gold,
-		gold_per_turn = price.gold_per_turn, towns = price.towns, terms = #terms, gifts_left = gifts };
+		gold_per_turn = price.gold_per_turn, towns = price.towns, favor = price.favor,
+		strategic = price.strategic, terms = #terms, gifts_left = gifts };
 	local function pendingPair()
 		return try(function() return DealManager.HasPendingDeal(pid, subject); end, nil) == true,
 			try(function() return DealManager.HasPendingDeal(subject, pid); end, nil) == true;
