@@ -18,17 +18,22 @@ use super::*;
 struct BeliefSlot {
     cat: u8,
     idx: u16,
+    eff_start: u16,
+    eff_len: u8,
     effect_mask: u64,
 }
 
 pub(crate) struct BeliefEffectTable {
     by_id: Vec<BeliefSlot>,
+    effects_flat: Vec<(Name, f64)>,
     /// Pre-extracted 12 founder-belief yield coefficients per belief `Name::id()`:
     /// `[gold_per_city, gold_per_followers, gold_per_commercial_hub,
     ///   culture_per_followers, culture_per_foreign_followers, culture_per_theater_square,
     ///   science_per_foreign_followers, science_per_campus,
     ///   faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city]`.
     founder_rows: Vec<Option<[f64; 12]>>,
+    /// Whether this belief contributes any science or culture via founder yields.
+    founder_has_sci_cul: Vec<bool>,
 }
 
 impl BeliefEffectTable {
@@ -40,10 +45,14 @@ impl BeliefEffectTable {
 
     fn build(rules: &crate::rules::Rules) -> Self {
         let mut by_id: Vec<BeliefSlot> = Vec::new();
+        let mut effects_flat: Vec<(Name, f64)> = Vec::new();
         let mut founder_rows: Vec<Option<[f64; 12]>> = Vec::new();
+        let mut founder_has_sci_cul: Vec<bool> = Vec::new();
         let empty = BeliefSlot {
             cat: Self::NONE_CAT,
             idx: 0,
+            eff_start: 0,
+            eff_len: 0,
             effect_mask: 0,
         };
         let mut insert_map = |cat: u8, map: &crate::specmap::SpecMap<crate::rules::BeliefSpec>| {
@@ -52,15 +61,27 @@ impl BeliefEffectTable {
                 if id >= by_id.len() {
                     by_id.resize(id + 1, empty);
                     founder_rows.resize(id + 1, None);
+                    founder_has_sci_cul.resize(id + 1, false);
                 }
                 if by_id[id].cat == Self::NONE_CAT && idx <= usize::from(u16::MAX) {
                     let mut mask = 0u64;
-                    for (eff_name, _) in spec.effects.iter_named() {
+                    let eff_start = effects_flat.len();
+                    for (eff_name, eff_val) in spec.effects.iter_named() {
                         mask |= 1u64 << (eff_name.id() & 63);
+                        effects_flat.push((eff_name, eff_val));
                     }
+                    let eff_len = effects_flat.len() - eff_start;
+                    let (eff_start_u16, eff_len_u8) =
+                        if eff_start <= usize::from(u16::MAX) && eff_len <= usize::from(u8::MAX) {
+                            (eff_start as u16, eff_len as u8)
+                        } else {
+                            (u16::MAX, 0)
+                        };
                     by_id[id] = BeliefSlot {
                         cat,
                         idx: idx as u16,
+                        eff_start: eff_start_u16,
+                        eff_len: eff_len_u8,
                         effect_mask: mask,
                     };
                     if !spec.effects.is_empty() {
@@ -110,6 +131,12 @@ impl BeliefEffectTable {
                         ];
                         if row.iter().any(|&v| v != 0.0) {
                             founder_rows[id] = Some(row);
+                            founder_has_sci_cul[id] = row[3] != 0.0
+                                || row[4] != 0.0
+                                || row[5] != 0.0
+                                || row[6] != 0.0
+                                || row[7] != 0.0
+                                || row[11] != 0.0;
                         }
                     }
                 }
@@ -121,7 +148,9 @@ impl BeliefEffectTable {
         insert_map(Self::WORSHIP_CAT, &rules.beliefs.worship);
         Self {
             by_id,
+            effects_flat,
             founder_rows,
+            founder_has_sci_cul,
         }
     }
 
@@ -133,6 +162,8 @@ impl BeliefEffectTable {
             .unwrap_or(BeliefSlot {
                 cat: Self::NONE_CAT,
                 idx: 0,
+                eff_start: 0,
+                eff_len: 0,
                 effect_mask: 0,
             })
     }
@@ -371,6 +402,8 @@ impl Game {
 
     /// Compute follower counts for both `best_row` and (when `need_atheist` is
     /// set) the religionless row in a single pass over `city.pressure`.
+    #[cold]
+    #[inline(never)]
     fn city_majority_and_atheist_followers(
         city: &City,
         best_row: &str,
@@ -478,32 +511,41 @@ impl Game {
         if city.pressure.is_empty() {
             return None;
         }
-        let single_faith = city.pressure.len() == 1;
-        let (name, pressure, pressure_sum) = if single_faith {
+        if city.pressure.len() == 1 {
             let (name, &value) = city.pressure.first_key_value()?;
             if value <= 0.0 {
                 return None;
             }
-            if city.atheist_pressure <= 0.0 && value > f64::EPSILON {
-                return Some(name.as_str());
+            let atheist = city.atheist_pressure.max(0.0);
+            if value + atheist <= f64::EPSILON {
+                return None;
             }
-            (name.as_str(), value, value)
-        } else {
-            // Single pass in `BTreeMap` key order preserves exact float summation
-            // and breaks tied Pressure in favor of the earlier (smaller) faith name.
-            let mut pressure_sum = 0.0;
-            let mut best: Option<(&'a str, f64)> = None;
-            for (name, &value) in &city.pressure {
-                if value > 0.0 {
-                    pressure_sum += value;
-                    if best.is_none_or(|(_, best_pressure)| value > best_pressure) {
-                        best = Some((name.as_str(), value));
-                    }
+            // With a single faith and atheist pressure, largest-remainder seating
+            // of `pop > 0` Citizens gives the faith a majority (or a half-pop tie
+            // not out-pressed by atheists) iff `value >= city.atheist_pressure`.
+            return if city.pop > 0 {
+                (value >= city.atheist_pressure).then_some(name.as_str())
+            } else {
+                (value * 2.0 > value + atheist).then_some(name.as_str())
+            };
+        }
+        // Single pass in `BTreeMap` key order preserves exact float summation
+        // and breaks tied Pressure in favor of the earlier (smaller) faith name.
+        let mut pressure_sum = 0.0;
+        let mut best_name = "";
+        let mut best_pressure = 0.0;
+        for (name, &value) in &city.pressure {
+            if value > 0.0 {
+                pressure_sum += value;
+                if value > best_pressure {
+                    best_pressure = value;
+                    best_name = name.as_str();
                 }
             }
-            let (name, pressure) = best?;
-            (name, pressure, pressure_sum)
-        };
+        }
+        if best_pressure <= 0.0 {
+            return None;
+        }
         let atheist = city.atheist_pressure.max(0.0);
         let total = pressure_sum + atheist;
         if total <= f64::EPSILON {
@@ -512,63 +554,28 @@ impl Game {
         let pop = city.pop.max(0);
         if pop == 0 {
             // No Citizens to seat: keep the Pressure share reading.
-            return (pressure * 2.0 > total).then_some(name);
+            return (best_pressure * 2.0 > total).then_some(best_name);
         }
         // The whole part of the quota settles most cities without seating
         // anyone: already past half, exactly half without being out-pressed
         // by atheist pressure, or unable to reach half with one more.
         let pop_f = pop as f64;
-        let quota = pop_f * pressure / total;
-        let whole_f = quota.floor();
-        let whole = whole_f as i32;
-        if whole * 2 > pop || (whole * 2 == pop && city.atheist_pressure <= pressure) {
-            return Some(name);
+        let quota = pop_f * best_pressure / total;
+        let whole = quota.floor() as i32;
+        if whole * 2 > pop || (whole * 2 == pop && city.atheist_pressure <= best_pressure) {
+            return Some(best_name);
         }
         if (whole + 1) * 2 < pop {
             return None;
         }
-        if single_faith {
-            // Only two rows compete: index 0 = (Some(name), pressure) and
-            // index 1 = (None, atheist). Compute both follower counts inline
-            // with identical IEEE-754 operations and zero map re-traversal.
-            let part = quota - whole_f;
-            let (followers, atheist_followers) = if atheist > 0.0 {
-                let qa = pop_f * atheist / total;
-                let wa = qa.floor();
-                let pa = qa - wa;
-                let left = pop_f - (whole_f + wa);
-                let ahead_faith = if pa > part || (pa == part && atheist > pressure) {
-                    1.0
-                } else {
-                    0.0
-                };
-                let faith = (whole_f + f64::from(ahead_faith < left)) as i32;
-                let ahead_atheist = if part > pa || (part == pa && pressure >= atheist) {
-                    1.0
-                } else {
-                    0.0
-                };
-                let ath = (wa + f64::from(ahead_atheist < left)) as i32;
-                (faith, ath)
-            } else {
-                let left = pop_f - whole_f;
-                ((whole_f + f64::from(0.0 < left)) as i32, 0)
-            };
-            if followers * 2 > pop {
-                return Some(name);
-            }
-            let tied_and_out_pressed =
-                city.atheist_pressure > pressure && atheist_followers == followers;
-            return (followers * 2 == pop && !tied_and_out_pressed).then_some(name);
-        }
-        let need_atheist = city.atheist_pressure > pressure;
+        let need_atheist = city.atheist_pressure > best_pressure;
         let (followers, atheist_followers) =
-            Self::city_majority_and_atheist_followers(city, name, total, pop, need_atheist);
+            Self::city_majority_and_atheist_followers(city, best_name, total, pop, need_atheist);
         if followers * 2 > pop {
-            return Some(name);
+            return Some(best_name);
         }
         let tied_and_out_pressed = need_atheist && atheist_followers == followers;
-        (followers * 2 == pop && !tied_and_out_pressed).then_some(name)
+        (followers * 2 == pop && !tied_and_out_pressed).then_some(best_name)
     }
 
     #[inline]
@@ -624,7 +631,16 @@ impl Game {
                     if (slot.effect_mask & eff_bit) == 0 {
                         continue;
                     }
-                    if let Some(spec) = tbl.spec(&self.rules, slot) {
+                    if slot.eff_start != u16::MAX {
+                        let start = usize::from(slot.eff_start);
+                        let end = start + usize::from(slot.eff_len);
+                        for &(k, v) in &tbl.effects_flat[start..end] {
+                            if k == effect_name {
+                                total += v;
+                                break;
+                            }
+                        }
+                    } else if let Some(spec) = tbl.spec(&self.rules, slot) {
                         if let Some(value) = spec.effects.get_name(effect_name) {
                             total += value;
                         }
@@ -680,6 +696,34 @@ impl Game {
         f64::from(self.city_row_followers(city, Some(religion)))
     }
 
+    /// Fast check whether `pid`'s founded religion has any founder belief
+    /// yielding Science or Culture (e.g., World Church, Stewardship,
+    /// Cross-Cultural Dialogue, Lay Ministry, Sacred Places).
+    #[inline]
+    pub(super) fn founder_belief_has_science_or_culture(&self, pid: usize) -> bool {
+        let Some(religion) = self.players[pid].religion.as_deref() else {
+            return false;
+        };
+        let Some(founder) = self.religion_founder(religion) else {
+            return false;
+        };
+        let beliefs = &self.players[founder].religion_beliefs;
+        if beliefs.is_empty() {
+            return false;
+        }
+        let table = self
+            .rules
+            .belief_effect_table
+            .get_or_init(|| BeliefEffectTable::build(&self.rules));
+        beliefs.iter().any(|&belief| {
+            table
+                .founder_has_sci_cul
+                .get(belief.id() as usize)
+                .copied()
+                .unwrap_or(false)
+        })
+    }
+
     pub(super) fn founder_belief_yields(&self, pid: usize) -> Yields {
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return Yields::default();
@@ -721,13 +765,13 @@ impl Game {
         let need_wonder_cities = yield_per_wonder_city != 0.0;
         let need_campuses = science_per_campus != 0.0;
         let need_commercial_hubs = gold_per_commercial_hub != 0.0;
-        let need_followed = need_following
-            || need_foreign_following
+        let need_own_followed = need_following
             || need_holy_sites
             || need_theater_squares
             || need_wonder_cities
             || need_campuses
             || need_commercial_hubs;
+        let need_followed = need_own_followed || need_foreign_following;
 
         if !need_followed && !need_all_followers && !need_foreign_followers {
             return Yields::default();
@@ -762,7 +806,9 @@ impl Game {
                     foreign_followers += count;
                 }
             }
-            if need_followed && self.city_religion(city) == Some(religion) {
+            if (need_own_followed || (need_foreign_following && foreign))
+                && self.city_religion(city) == Some(religion)
+            {
                 following += 1.0;
                 if foreign {
                     foreign_following += 1.0;
