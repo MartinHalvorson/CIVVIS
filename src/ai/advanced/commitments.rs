@@ -22,6 +22,8 @@
 //! what this counts.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 use crate::game::{Action, Game};
 use crate::name::Name;
@@ -295,8 +297,8 @@ impl CommitmentCensus {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct CommitmentLedger {
-    open: BTreeMap<(Kind, Owner), Commitment>,
+pub struct CommitmentLedgerInner {
+    pub(super) open: BTreeMap<(Kind, Owner), Commitment>,
     pub census: CommitmentCensus,
     /// How commitments ended, by kind and the reason the observer can tell
     /// from outside: `completed`, `retargeted`, `dropped`, `lost`,
@@ -308,12 +310,39 @@ pub struct CommitmentLedger {
     pub forgotten_why: BTreeMap<(Kind, &'static str), u32>,
     /// Our city ids at the last reading, so a city that is new this turn can
     /// be told from one that was already there.
-    cities_seen: BTreeSet<u32>,
+    pub(super) cities_seen: BTreeSet<u32>,
+}
+
+/// Copy-on-write commitment ledger so tactical/rehearsal `AdvancedAi::clone`
+/// calls share the ledger maps in O(1) without deep-cloning them.
+#[derive(Clone, Debug)]
+pub struct CommitmentLedger(Arc<CommitmentLedgerInner>);
+
+impl Default for CommitmentLedger {
+    fn default() -> Self {
+        Self(Arc::new(CommitmentLedgerInner::default()))
+    }
+}
+
+impl Deref for CommitmentLedger {
+    type Target = CommitmentLedgerInner;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for CommitmentLedger {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
 }
 
 impl CommitmentLedger {
     pub fn open(&self) -> impl Iterator<Item = &Commitment> {
-        self.open.values()
+        self.0.open.values()
     }
 
     /// Carry the open decisions through a live board rebuild, which hands
@@ -325,7 +354,8 @@ impl CommitmentLedger {
         unit: impl Fn(u32) -> Option<u32>,
         city: impl Fn(u32) -> Option<u32>,
     ) {
-        for ((kind, owner), mut c) in std::mem::take(&mut self.open) {
+        let inner = Arc::make_mut(&mut self.0);
+        for ((kind, owner), mut c) in std::mem::take(&mut inner.open) {
             let owner = match owner {
                 Owner::Unit(uid) => match unit(uid) {
                     Some(uid) => Owner::Unit(uid),
@@ -340,9 +370,9 @@ impl CommitmentLedger {
                 }
             }
             c.owner = owner;
-            self.open.insert((kind, owner), c);
+            inner.open.insert((kind, owner), c);
         }
-        self.cities_seen = self
+        inner.cities_seen = inner
             .cities_seen
             .iter()
             .filter_map(|cid| city(*cid))
@@ -352,7 +382,8 @@ impl CommitmentLedger {
     /// `stall-rebases-on-new-walls`: the open capture's best reading starts
     /// again at `reading`, its stall streak cleared.
     pub(super) fn rebase_capture(&mut self, turn: u32, reading: i32) {
-        if let Some(c) = self.open.get_mut(&(Kind::Capture, Owner::Empire)) {
+        let inner = Arc::make_mut(&mut self.0);
+        if let Some(c) = inner.open.get_mut(&(Kind::Capture, Owner::Empire)) {
             c.best = reading;
             c.best_turn = turn;
             c.stalled_streak = 0;
@@ -360,11 +391,12 @@ impl CommitmentLedger {
     }
 
     pub fn open_for(&self, kind: Kind, owner: Owner) -> Option<&Commitment> {
-        self.open.get(&(kind, owner))
+        self.0.open.get(&(kind, owner))
     }
 
     fn end(&mut self, commitment: Commitment, how: &'static str, turn: u32) {
-        let census = self.census.slot(commitment.kind);
+        let inner = Arc::make_mut(&mut self.0);
+        let census = inner.census.slot(commitment.kind);
         match how {
             "completed" => {
                 census.completed += 1;
@@ -375,7 +407,7 @@ impl CommitmentLedger {
             "lost" => census.lost += 1,
             _ => census.abandoned += 1,
         }
-        *self.endings.entry((commitment.kind, how)).or_default() += 1;
+        *inner.endings.entry((commitment.kind, how)).or_default() += 1;
     }
 
     fn observe_open(
@@ -387,10 +419,11 @@ impl CommitmentLedger {
         pos: Option<Pos>,
         why: &'static str,
     ) {
-        let Some(c) = self.open.get_mut(&key) else {
+        let inner = Arc::make_mut(&mut self.0);
+        let Some(c) = inner.open.get_mut(&key) else {
             return;
         };
-        let census = self.census.slot(key.0);
+        let census = inner.census.slot(key.0);
         let new_turn = turn > c.observed_turn;
         if new_turn {
             c.observed_turn = turn;
@@ -413,7 +446,7 @@ impl CommitmentLedger {
                     c.forgotten_turns += 1;
                     c.forgotten_streak += 1;
                     census.forgotten_turns += 1;
-                    *self.forgotten_why.entry((key.0, why)).or_default() += 1;
+                    *inner.forgotten_why.entry((key.0, why)).or_default() += 1;
                 }
                 c.stalled_streak = 0;
             }
@@ -437,8 +470,10 @@ impl CommitmentLedger {
     }
 
     fn open_new(&mut self, commitment: Commitment) {
-        self.census.slot(commitment.kind).made += 1;
-        self.open
+        let inner = Arc::make_mut(&mut self.0);
+        inner.census.slot(commitment.kind).made += 1;
+        inner
+            .open
             .insert((commitment.kind, commitment.owner), commitment);
     }
 

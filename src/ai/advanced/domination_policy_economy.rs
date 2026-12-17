@@ -85,9 +85,8 @@ impl AdvancedAi {
         {
             return None;
         }
-        let card = Name::new("economic_union");
-        let mut probe = g.clone();
-        let held = probe.players[pid].policies.remove(&card);
+        let card = crate::name!("economic_union");
+        let held = g.players[pid].policies.contains(&card);
         if !held && !g.available_policies(pid).contains(&card) {
             return None;
         }
@@ -99,9 +98,15 @@ impl AdvancedAi {
             }
             gold
         };
-        let without = total_gold(&probe);
-        probe.players[pid].policies.insert(card);
-        let marginal = total_gold(&probe) - without;
+        let baseline = total_gold(g);
+        let mut probe = g.clone();
+        let marginal = if held {
+            probe.players[pid].policies.remove(&card);
+            baseline - total_gold(&probe)
+        } else {
+            probe.players[pid].policies.insert(card);
+            total_gold(&probe) - baseline
+        };
         (marginal >= 5.0).then_some(marginal)
     }
 
@@ -163,8 +168,9 @@ impl AdvancedAi {
         if relevant.is_empty() {
             return BTreeSet::new();
         }
-        // Clone once. QueryCache::clone starts empty, so toggled policies cannot
-        // inherit cached city yields. No action or policy change reaches g.
+        // Clone once. QueryCache::clone starts empty (including kept own yields),
+        // so tracing policy reads records every effect read and toggled policies
+        // cannot inherit cached city yields. No action or policy change reaches g.
         let mut probe = g.clone();
         let cities = probe.player_city_ids(pid);
         // One read-only sweep of the empire. The memo shares each city's
@@ -180,11 +186,18 @@ impl AdvancedAi {
         };
         // Every card is priced against the slate as it stands: a held card
         // against the slate without it, any other card against the slate
-        // with it. That side is the same for every card, so it is read once
-        // rather than swept again for each of up to ten cards.
-        let current = total(&probe);
+        // with it. Trace policy reads on the fresh probe so cards whose effects
+        // are never read skip toggling and re-sweeping the empire.
+        let (current, reads) = {
+            let trace = probe.trace_policy_reads(pid);
+            let yields = total(&probe);
+            (yields, trace.finish())
+        };
         let mut value = |card: &str| {
             let name = Name::new(card);
+            if reads.card_is_inert(&probe.rules, name) {
+                return 0.0;
+            }
             let (without, with) = if probe.players[pid].policies.remove(&name) {
                 let without = total(&probe);
                 probe.players[pid].policies.insert(name);

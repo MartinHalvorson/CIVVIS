@@ -88,8 +88,8 @@ impl AdvancedAi {
     pub(super) fn repair_site_threatened(g: &Game, pid: usize, pos: Pos) -> bool {
         g.units.values().any(|unit| {
             unit.owner != pid
+                && g.wdist_capped(unit.pos, pos, REPAIR_SAFE_TILES) <= REPAIR_SAFE_TILES
                 && g.rules.units[unit.kind].class == "military"
-                && g.wdist(unit.pos, pos) <= REPAIR_SAFE_TILES
                 && g.players.get(unit.owner).is_some_and(|owner| {
                     owner.is_barbarian || (!owner.is_minor && g.is_at_war(pid, unit.owner))
                 })
@@ -196,10 +196,11 @@ impl AdvancedAi {
         if !self.pillaged_districts_repair_first {
             return None;
         }
-        if matches!(g.cities[&cid].queue.first(), Some(Item::Repair { .. })) {
+        let city = &g.cities[&cid];
+        if city.districts.is_empty() || matches!(city.queue.first(), Some(Item::Repair { .. })) {
             return None;
         }
-        g.producible_items(pid, cid)
+        g.producible_repairs(pid, cid)
             .into_iter()
             .filter(|item| match item {
                 Item::Repair { pos, .. } => !Self::repair_site_threatened(g, pid, *pos),
