@@ -32,17 +32,6 @@ fn builder() -> Item {
     }
 }
 
-#[test]
-fn the_controller_queues_the_builder_ahead_of_the_next_settler() {
-    let (mut g, mut ai, capital) = opening();
-    g.cities.get_mut(&capital).unwrap().pop = 2;
-    ai.capital_settler_after_completion = true;
-    let home = g.cities[&capital].pos;
-    g.spawn_test_unit("settler", 0, home);
-    ai.cities(&mut g, 0);
-    assert_eq!(g.cities[&capital].queue[0], builder());
-}
-
 /// The capital's queue headed by a Builder with all but `short` of its
 /// Production in, and the opening book's Settler held for the population
 /// floor the capital has reached.

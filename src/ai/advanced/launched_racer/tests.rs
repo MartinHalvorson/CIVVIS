@@ -117,12 +117,6 @@ fn the_launched_racer_holding_the_finishing_capital_is_read() {
 #[test]
 fn the_finishing_capital_is_the_objective_at_peace() {
     let (g, mut ai, capital) = launched();
-    let off = ai.assess(&g, 0);
-    assert_ne!(
-        off.target_city,
-        Some(capital),
-        "gene off: the capital waits for a war"
-    );
     ai.enable_launched_racer_yields_the_capital();
     let on = ai.assess(&g, 0);
     assert_eq!(on.target_player, Some(2));

@@ -1481,9 +1481,6 @@ impl AdvancedAi {
 }
 
 #[cfg(test)]
-mod capital_handoff_tests;
-
-#[cfg(test)]
 mod culture_counter_tests;
 #[cfg(test)]
 mod parity_front_tests;

@@ -706,9 +706,6 @@ mod repair_recovery_tests;
 mod queued_yield_tests;
 
 #[cfg(test)]
-mod campus_foundation_tests;
-
-#[cfg(test)]
 mod production_unlock_tests;
 
 #[cfg(test)]

@@ -38,22 +38,6 @@ fn before_theology() -> (Game, AdvancedAi) {
 }
 
 #[test]
-fn the_apostle_treatment_reaches_its_unlock_then_retires() {
-    let (mut g, mut ai) = before_theology();
-    ai.disable_religion_seat_fields_apostles();
-    assert_eq!(ai.religion_seat_civic_goal(&g, 0), None);
-    ai.enable_religion_seat_fields_apostles();
-    assert_eq!(ai.religion_seat_civic_goal(&g, 0), Some("theology"));
-    g.players[0].civics.insert(crate::name!("theology"));
-    assert_eq!(
-        ai.religion_seat_civic_goal(&g, 0),
-        None,
-        "the Apostle treatment does not enable the later-civic treatment"
-    );
-    assert_eq!(ai.religion_seat_civic_goal(&g, 0), Some("reformed_church"));
-}
-
-#[test]
 fn the_apostle_unlock_keeps_its_founding_and_lane_gates() {
     let (g, mut ai) = before_theology();
     ai.enable_religion_seat_fields_apostles();

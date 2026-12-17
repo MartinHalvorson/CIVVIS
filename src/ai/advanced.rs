@@ -26128,9 +26128,6 @@ pub(crate) mod test_support;
 mod settlement_ownership_tests;
 
 #[cfg(test)]
-mod treasury_local_builder_tests;
-
-#[cfg(test)]
 mod faith_army_budget_tests;
 
 #[cfg(test)]

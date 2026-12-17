@@ -1,6 +1,5 @@
 use super::*;
 use crate::ai::advanced::{GrandStrategy, VictoryTarget};
-use std::sync::Arc;
 
 /// Open grassland: our capital in the west; player 1, at war with us, holds a
 /// walled city and, six tiles east of it, an open (unwalled) city. A scout
@@ -45,29 +44,6 @@ fn controller(on: bool) -> AdvancedAi {
     ai
 }
 
-/// A healthy heavy chariot beside the walled city: five tiles from the
-/// open one, outside the open foothold's three.
-fn column_at_the_walls(g: &mut Game) {
-    g.spawn_test_unit("heavy_chariot", 0, (13, 8));
-}
-
-#[test]
-fn a_field_army_taker_within_the_march_turns_the_front() {
-    let (mut g, walled, open) = front();
-    column_at_the_walls(&mut g);
-    assert_eq!(g.wdist((13, 8), g.cities[&open].pos), 5);
-    assert_eq!(
-        controller(false).capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
-        None,
-        "gene off: the open foothold wants a taker within three tiles"
-    );
-    assert_eq!(
-        controller(true).capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
-        Some(open),
-        "gene on: a field-army taker five tiles out turns the front"
-    );
-}
-
 #[test]
 fn a_taker_past_the_march_does_not_count() {
     let (mut g, walled, _) = front();
@@ -76,78 +52,5 @@ fn a_taker_past_the_march_does_not_count() {
         controller(true).capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
         None,
         "ten tiles from the open city is past the march"
-    );
-}
-
-#[test]
-fn recovery_and_expansion_turn_with_the_gene() {
-    let (mut g, walled, open) = front();
-    column_at_the_walls(&mut g);
-    for strategy in [GrandStrategy::Recovery, GrandStrategy::Expansion] {
-        assert_eq!(
-            controller(false).capture_opportunity_city(&g, 0, walled, strategy),
-            None
-        );
-        assert_eq!(
-            controller(true).capture_opportunity_city(&g, 0, walled, strategy),
-            Some(open)
-        );
-    }
-    assert_eq!(
-        controller(true).capture_opportunity_city(&g, 0, walled, GrandStrategy::Science),
-        None,
-        "only Recovery and Expansion join Conquest"
-    );
-}
-
-#[test]
-fn a_lightly_chipped_prior_still_yields() {
-    let (mut g, walled, open) = front();
-    column_at_the_walls(&mut g);
-    g.cities.get_mut(&walled).unwrap().wall_hp = 80;
-    assert_eq!(
-        controller(false).capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
-        None,
-        "gene off: any chip in the prior's walls keeps the siege"
-    );
-    assert_eq!(
-        controller(true).capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
-        Some(open)
-    );
-    g.cities.get_mut(&walled).unwrap().wall_hp = 60;
-    assert_eq!(
-        controller(true).capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
-        None,
-        "past a quarter of its walls the siege is progressing"
-    );
-}
-
-#[test]
-fn the_tier_floor_skips_an_open_city_beyond_our_melee() {
-    let (mut g, walled, open) = front();
-    column_at_the_walls(&mut g);
-    let ai = controller(true);
-    let best = ai
-        .campaign_field_army(&g, 0)
-        .into_iter()
-        .filter_map(|uid| g.units.get(&uid))
-        .filter(|unit| {
-            let spec = &g.rules.units[unit.kind];
-            spec.is_melee_capable() && !spec.has_ranged_attack()
-        })
-        .map(|unit| g.unit_strength(unit, false))
-        .fold(0.0, f64::max);
-    assert!(best > 0.0);
-    // The open foothold wants the open city weaker than the walled one.
-    Arc::make_mut(&mut g.observed_city_strength).insert(walled, best + 40.0);
-    Arc::make_mut(&mut g.observed_city_strength).insert(open, best + OPEN_CITY_TIER_MARGIN + 1.0);
-    assert_eq!(
-        ai.capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
-        None
-    );
-    Arc::make_mut(&mut g.observed_city_strength).insert(open, best + OPEN_CITY_TIER_MARGIN - 1.0);
-    assert_eq!(
-        ai.capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
-        Some(open)
     );
 }

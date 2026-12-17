@@ -2720,13 +2720,6 @@ pub struct BasicAi {
     /// left it for a rival. Production Advanced turns this on; Basic and the
     /// frozen `advanced_v1` anchor keep the historical rule.
     pub(crate) village_seeking: bool,
-    /// A barbarian raider on water counts toward `major_naval_war`, so the
-    /// wartime second eye arrives during exactly the raid that sinks a lone
-    /// explorer — the `desired_navy` test always counted barbarians, this arm
-    /// did not. The dedicated barbarian response already matches responders by
-    /// domain, so it needs no toggle. Entrant `advanced_sea_answers`; off in
-    /// production pending its screen.
-    pub(crate) sea_answers: bool,
     /// Deliberate camp clearing as a peacetime errand. The stock native
     /// controller has no longer-range camp errand, so every camp's 50-gold bounty,
     /// its Ancient–Medieval era score, and its Military Tradition / Bronze
@@ -2918,11 +2911,6 @@ pub struct BasicAi {
     /// recent Spy losses pause training; the production fallback then offers
     /// no Spy. False otherwise and on a bare `BasicAi`.
     pub(crate) spy_training_paused: bool,
-    /// `parity-upgrades-before-it-buys-2`: set by `AdvancedAi` each turn
-    /// while the gene is on. `buy_gold_military` then buys no unit
-    /// [`OBSOLETE_BUY_ERAS_BEHIND`] or more eras behind the world. False
-    /// otherwise and on a bare `BasicAi`.
-    pub(crate) obsolete_military_buys_barred: bool,
     /// `parity-upgrades-before-it-buys-3`: set by `AdvancedAi` each turn
     /// while the gene is on. `buy_gold_military` then buys no unit
     /// [`OBSOLETE_BUY_TECH_ERAS_BEHIND`] or more eras behind our newest
@@ -4298,7 +4286,6 @@ impl BasicAi {
             opening_defense_spares_the_holy_site: false,
             hut_collection: false,
             village_seeking: false,
-            sea_answers: false,
             camp_bounty: false,
             adjacent_camp_clear: true,
             quest_camp_errand: false,
@@ -4318,7 +4305,6 @@ impl BasicAi {
             retainers_prices_the_coming_garrisons: false,
             four_faces_bars_the_surprise: false,
             spy_training_paused: false,
-            obsolete_military_buys_barred: false,
             obsolete_buys_read_our_techs: false,
             plaza_serves_science: false,
             launch_pad_resumes_its_foundation: false,

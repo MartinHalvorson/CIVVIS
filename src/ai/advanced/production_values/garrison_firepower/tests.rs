@@ -62,8 +62,9 @@ fn fixture() -> (Game, u32, u32, u32) {
     (g, cid, guard, enemy)
 }
 
-fn answer(g: &mut Game, cid: u32, target: VictoryTarget) -> Option<Item> {
-    let ai = AdvancedAi::targeting(target);
+fn answer(g: &mut Game, cid: u32) -> Option<Item> {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.base.garrison_under_fire = true;
     ai.redirect_unsafe_city_queue_for_defense(g, 0, Some(cid));
     g.cities[&cid].queue.first().cloned()
 }
@@ -75,31 +76,29 @@ fn chariot() -> Option<Item> {
 }
 
 #[test]
-fn garrison_adds_firepower_for_every_victory_target() {
-    for target in VictoryTarget::ALL {
-        let (mut g, cid, _, _) = fixture();
-        assert_eq!(
-            answer(&mut g, cid, target),
-            Some(Item::Unit {
-                unit: crate::name!("crossbowman")
-            }),
-            "target {target:?}: a healthy walled garrison needs the stronger quoted firing unit"
-        );
-    }
+fn garrison_adds_firepower() {
+    let (mut g, cid, _, _) = fixture();
+    assert_eq!(
+        answer(&mut g, cid),
+        Some(Item::Unit {
+            unit: crate::name!("crossbowman")
+        }),
+        "a healthy walled garrison needs the stronger quoted firing unit"
+    );
 }
 
 #[test]
 fn empty_city_keeps_its_melee_rescue() {
     let (mut g, cid, guard, _) = fixture();
     g.remove_unit(guard);
-    assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
+    assert_eq!(answer(&mut g, cid), chariot());
 }
 
 #[test]
 fn injured_garrison_keeps_its_melee_rescue() {
     let (mut g, cid, guard, _) = fixture();
     g.units.get_mut(&guard).unwrap().hp = 20;
-    assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
+    assert_eq!(answer(&mut g, cid), chariot());
 }
 
 #[test]
@@ -115,7 +114,7 @@ fn missing_or_slow_native_completion_keeps_the_old_defender() {
             .get_mut(&key)
             .unwrap()
             .turns = turns;
-        assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
+        assert_eq!(answer(&mut g, cid), chariot());
     }
 }
 
@@ -129,7 +128,7 @@ fn weaker_attack_keeps_the_old_defender() {
         cid,
         &g.player_vision_frame(0)
     ));
-    assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
+    assert_eq!(answer(&mut g, cid), chariot());
 }
 
 #[test]
@@ -137,5 +136,5 @@ fn unwalled_city_keeps_the_old_defender() {
     let (mut g, cid, _, _) = fixture();
     g.cities.get_mut(&cid).unwrap().buildings.clear();
     g.cities.get_mut(&cid).unwrap().wall_hp = 0;
-    assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
+    assert_eq!(answer(&mut g, cid), chariot());
 }

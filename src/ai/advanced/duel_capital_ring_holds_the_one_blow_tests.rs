@@ -54,11 +54,11 @@ fn duel_ring() -> (Game, u32, u32) {
     (g, ring, other)
 }
 
-/// The live genome's wall gene, `defenders-hold-the-walls`; `gene` adds
+/// A seat whose rotation walks out an exposed soldier (without
+/// `defenders-hold-the-walls`); `gene` adds
 /// `duel-capital-ring-holds-the-one-blow`.
 fn planner(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_defenders_hold_the_walls();
     if gene {
         ai.enable_duel_capital_ring_holds_the_one_blow();
     }

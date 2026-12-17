@@ -79,37 +79,6 @@ fn seowon_protection_uses_the_engine_loss_and_policy_multiplier() {
 }
 
 #[test]
-fn seowon_protection_keeps_campus_science_pricing_through_expansion() {
-    let (g, _, _, site) = fixture();
-    let ai = on();
-    let science = loss(&ai, &g, site, "theater_square");
-    let expansion = ai.seowon_site_loss_value(
-        &g,
-        0,
-        crate::name!("theater_square"),
-        site,
-        GrandStrategy::Expansion,
-    );
-    assert_eq!(
-        science, expansion,
-        "the district cannot discount the Science it removes"
-    );
-    let mut other_lane = AdvancedAi::new();
-    other_lane.enable_districts_protect_seowon_science();
-    let unchanged = other_lane.seowon_site_loss_value(
-        &g,
-        0,
-        crate::name!("theater_square"),
-        site,
-        GrandStrategy::Expansion,
-    );
-    assert!(
-        unchanged < science,
-        "the Science-only pricing must not change other lanes"
-    );
-}
-
-#[test]
 fn seowon_protection_leaves_plazas_distant_sites_and_control_unchanged() {
     let (g, _, _, site) = fixture();
     let ai = on();

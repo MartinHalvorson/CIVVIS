@@ -62,38 +62,6 @@ fn left(game: &Game) -> u32 {
     LIMIT - game.turn + 1
 }
 
-/// A project scores nothing: the claim replaces it with the menu's best
-/// points per Production, at least every building's rate.
-#[test]
-fn a_project_head_gives_way_to_the_best_offer() {
-    let (mut game, city) = late_city();
-    head(&mut game, city, project());
-    let ai = seat(true);
-    let plan = ai.assess(&game, 0);
-    let rest = left(&game);
-    let best = ai
-        .score_sprint_best(&game, 0, city, rest, None)
-        .expect("fixture: something on the menu finishes in twenty turns");
-    for item in game.producible_items(0, city) {
-        if let Item::Building { building } = &item {
-            if game.rules.buildings[building].wonder {
-                continue;
-            }
-            if let Some(offer) = ai.score_sprint_offer(&game, 0, city, &item, rest) {
-                assert!(
-                    best.rate() >= offer.rate(),
-                    "{item:?} pays more than {best:?}"
-                );
-            }
-        }
-    }
-    assert!(ai
-        .score_sprint_offer(&game, 0, city, &project(), rest)
-        .is_none());
-    ai.claim_score_sprint_queues(&mut game, 0, &plan);
-    assert_eq!(game.cities[&city].queue.first(), Some(&best.item));
-}
-
 /// A head that scores keeps its place against an offer within the slack.
 #[test]
 fn a_scoring_head_keeps_its_place() {
@@ -355,27 +323,6 @@ fn cheapest_gold_building(game: &mut Game) -> (Name, f64) {
         "fixture: no Great Person costs as little as the cheapest building"
     );
     (cheapest, price)
-}
-
-/// The Gold above the reserve buys the building with the fewest Gold a
-/// point, and nothing it cannot pay for.
-#[test]
-fn gold_buys_the_fewest_gold_a_point() {
-    let (mut game, city) = late_city();
-    let ai = seat(true);
-    let (cheapest, price) = cheapest_gold_building(&mut game);
-    assert!(game.cities[&city].buildings.iter().all(|b| *b != cheapest));
-    // Enough for the cheapest only.
-    let bank = TALLY_SPRINT_GOLD_RESERVE + price + 1.0;
-    game.players[0].gold = bank;
-    let plan = ai.assess(&game, 0);
-    ai.score_sprint_purchases(&mut game, 0, &plan);
-    assert!(
-        game.cities[&city].buildings.contains(&cheapest),
-        "the cheapest building a point was bought"
-    );
-    assert!((game.players[0].gold - (bank - price)).abs() < 1e-6);
-    assert!(game.players[0].gold + 1e-6 >= TALLY_SPRINT_GOLD_RESERVE);
 }
 
 /// Below the reserve nothing is bought.

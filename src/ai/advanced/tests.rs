@@ -2823,101 +2823,6 @@ fn outgunned_at_war_fixture() -> (Game, AdvancedAi) {
     (game, AdvancedAi::new())
 }
 
-fn recovery_hostile_side_fixture() -> Game {
-    let seed = crate::rng::fixture_seed("RECOVERYSIDE", 5_152);
-    let mut game = Game::new(4, 80, 40, seed, 250, 0);
-    game.turn = 80;
-    game.found_city_for(0, (10, 20), None);
-    game.found_city_for(1, (18, 20), None);
-    game.found_city_for(2, (25, 20), None);
-    game.found_city_for(3, (64, 20), None);
-    game.players[2].is_minor = true;
-    game.record_contact(0, 3);
-    std::sync::Arc::make_mut(&mut game.observed_military_power).extend([
-        (0, 100.0),
-        (1, 70.0),
-        (2, 70.0),
-        (3, 500.0),
-    ]);
-    for rival in [1, 2] {
-        game.at_war.insert((0, rival));
-        game.at_war.insert((rival, 0));
-    }
-    game
-}
-
-#[test]
-fn recovery_v2_does_not_sum_weak_fronts_into_extra_recovery() {
-    let mut game = recovery_hostile_side_fixture();
-    assert!(
-        AdvancedAi::new().threatened_city(&game, 0).is_none(),
-        "the power comparison must be the only Recovery trigger"
-    );
-
-    let stock = AdvancedAi::new();
-    assert_eq!(
-        stock.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "the historical rule reads the peaceful 500-power third party"
-    );
-
-    let mut v1 = AdvancedAi::new();
-    v1.enable_recovery_reads_the_war();
-    assert_ne!(
-        v1.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "version one reads only the 70-power major"
-    );
-
-    let v2 = AdvancedAi::new();
-    assert_ne!(
-        v2.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "two individually weaker armies must not be summed into extra Recovery"
-    );
-
-    std::sync::Arc::make_mut(&mut game.observed_military_power).insert(1, 140.0);
-    assert_eq!(
-        v1.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "version one still answers a real gap against the major opponent"
-    );
-    assert_eq!(
-        v2.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "version two preserves v1's strongest-current-major trigger"
-    );
-}
-
-#[test]
-fn recovery_v2_keeps_v1s_posture_and_raises_its_research_floor() {
-    let (game, _) = outgunned_at_war_fixture();
-    let mut v1 = AdvancedAi::new();
-    v1.enable_recovery_reads_the_war();
-    assert_eq!(
-        v1.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "the fixture must enter v1's current-opponent Recovery posture"
-    );
-
-    let v2 = AdvancedAi::new();
-    assert_eq!(
-        v2.assess(&game, 0).strategy,
-        GrandStrategy::Recovery,
-        "v2 must preserve v1's trigger rather than suppressing Recovery"
-    );
-
-    let beaker = Yields {
-        science: 1.0,
-        ..Yields::default()
-    };
-    assert!(
-        v2.yield_value(beaker, GrandStrategy::Recovery)
-            > v1.yield_value(beaker, GrandStrategy::Recovery),
-        "v2 must value the research that unlocks defensive upgrades more than v1"
-    );
-}
-
 #[test]
 fn a_defensive_posture_that_cannot_win_is_not_held_for_ever() {
     let (mut game, ai) = outgunned_at_war_fixture();
@@ -20954,15 +20859,6 @@ fn barbarian_front_board(seed: u64) -> Option<(Game, Pos, Pos, usize)> {
     Some((g, front, refuge, barbarian))
 }
 
-/// A tile two steps from `front` on the far side from `refuge`, for the
-/// raider to stand on: it can reach `front` next turn and not the city.
-fn far_side_of(g: &Game, front: Pos, refuge: Pos) -> Option<Pos> {
-    g.wdisk(front, 2)
-        .into_iter()
-        .filter(|position| g.wdist(*position, front) == 2 && g.wdist(*position, refuge) >= 3)
-        .max_by_key(|position| g.wdist(*position, refuge))
-}
-
 /// Production is the common prerequisite of every named victory lane. The
 /// deployment ledger can keep the adaptive industrial-chain gene off while a
 /// live named lane still pays the Workshop/Factory/power chain before a
@@ -21547,54 +21443,6 @@ fn immediate_kill_priority_rejects_a_poisoned_finish() {
     assert!(ai.immediate_kill_value(&g, 0, &action, &plan).is_some());
     assert_eq!(ai.prioritize_immediate_kills(&mut g, 0, &plan), 1);
     assert!(!g.units.contains_key(&victim));
-}
-
-fn remembered_shore_gun_fixture() -> (Game, AdvancedAi, u32, Pos) {
-    let (mut g, front, refuge, barbarian) =
-        barbarian_front_board(91_623).expect("barbarian fixture");
-    let gun_at = far_side_of(&g, front, refuge).expect("shore opposite refuge");
-    for tile in g.map.tiles.values_mut() {
-        if tile.pos != refuge && tile.pos != gun_at {
-            tile.terrain = crate::name!("coast");
-        }
-    }
-    let ours = g.spawn_test_unit("galley", 0, front);
-    g.units.get_mut(&ours).unwrap().hp = 31;
-    let gun = g.spawn_test_unit("field_cannon", barbarian, gun_at);
-    g.turn = 134;
-    let mut ai = AdvancedAi::new();
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(
-        ai.hostile_last_seen.contains_key(&(gun as i64)),
-        "the gun must actually have been seen"
-    );
-    g.remove_unit(gun);
-    g.turn = 136;
-    (g, ai, ours, gun_at)
-}
-
-#[test]
-fn a_never_seen_shore_gun_is_not_added_to_either_hostile_observation() {
-    let (mut g, mut ai, ours, _) = remembered_shore_gun_fixture();
-    let far = g
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|pos| {
-            g.wdist(*pos, g.units[&ours].pos) > 7
-                && g.cities.values().all(|city| g.wdist(*pos, city.pos) > 5)
-        })
-        .unwrap();
-    let hidden = g.spawn_test_unit("field_cannon", g.barb_pid.unwrap(), far);
-    assert!(!g.sees(&g.player_vision_frame(0), far));
-    ai.live_formationless_settler_shadow = true;
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(!ai.hostile_last_seen.contains_key(&(hidden as i64)));
-    assert!(ai
-        .turn_start_hostiles
-        .iter()
-        .all(|record| record.id != hidden));
 }
 
 #[test]

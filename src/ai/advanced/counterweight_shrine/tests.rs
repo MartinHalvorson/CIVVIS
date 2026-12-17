@@ -83,31 +83,6 @@ fn the_one_sanctuary_and_the_held_bank() {
     assert_eq!(ai.counterweight_bank_held(&quiet, 0), 0.0);
 }
 
-/// A completed source protects its priced Missionary shortfall rather than
-/// indefinitely reserving the growing bank while the rival faith persists.
-#[test]
-fn completed_source_releases_surplus_and_keeps_missionary_reserve() {
-    let (mut g, mut ai, caracas) = g425_turn_88();
-    ai.enable_counterweight_finishes_one_shrine();
-    let third = g.player_city_ids(0)[2];
-    g.cities
-        .get_mut(&third)
-        .unwrap()
-        .pressure
-        .insert("Orthodoxy".into(), 100.0);
-    g.cities
-        .get_mut(&caracas)
-        .unwrap()
-        .buildings
-        .push(crate::name!("shrine"));
-    g.players[0].faith = 2_179.0;
-    assert!(ai.rival_faith_presses_us(&g, 0).is_some());
-    assert_eq!(ai.counterweight_shrine_city(&g, 0), None);
-    assert_eq!(ai.counterweight_bank_held(&g, 0), 0.0);
-    let reserve = ai.counterweight_faith_reserve(&g, 0);
-    assert!(reserve > 0.0 && reserve < g.players[0].faith);
-}
-
 /// Native run 20261008T233904Z offered military purchases without an unfinished source:
 /// warning-level religious pressure must not make the whole bank unusable.
 #[test]

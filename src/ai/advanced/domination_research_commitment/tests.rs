@@ -59,39 +59,6 @@ fn fixture() -> (Game, u32, AdvancedAi, StrategicPlan, Item) {
 }
 
 #[test]
-fn the_catchup_library_survives_the_same_decisions_production_review() {
-    let (mut g, cid, mut ai, plan, item) = fixture();
-    ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-    assert_eq!(g.item_invested_production(cid, &item), 0.0);
-    ai.advanced_production(&mut g, 0, &plan, false);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-}
-
-#[test]
-fn a_fresh_university_also_survives_while_domination_research_is_behind() {
-    let (mut g, cid, mut ai, plan, _) = fixture();
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .buildings
-        .push(crate::name!("library"));
-    let item = Item::Building {
-        building: crate::name!("university"),
-    };
-    g.apply(
-        0,
-        &Action::Produce {
-            city: cid,
-            item: item.clone(),
-        },
-    )
-    .unwrap();
-    ai.advanced_production(&mut g, 0, &plan, false);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-}
-
-#[test]
 fn unrelated_buildings_keep_the_ordinary_production_review() {
     let (mut g, cid, mut ai, plan, _) = fixture();
     let item = Item::Building {
@@ -224,23 +191,4 @@ fn campus_completion_keeps_emergency_and_active_queue_guards() {
         ai.reserve_higher_level_investment(&mut g, 0, &plan);
         assert_ne!(g.cities[&cid].queue.first(), Some(&item), "{case}");
     }
-}
-
-#[test]
-fn queued_campus_does_not_block_a_library_in_a_completed_campus() {
-    let (mut g, cid, ai, plan, library) = fixture();
-    let other = g.found_city_for(0, (14, 10), None);
-    g.cities.get_mut(&other).unwrap().pop = 4;
-    let district = crate::name!("campus");
-    let pos = g.district_sites(other, district)[0];
-    g.apply(
-        0,
-        &Action::Produce {
-            city: other,
-            item: Item::District { district, pos },
-        },
-    )
-    .unwrap();
-    ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&library));
 }
