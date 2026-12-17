@@ -162,6 +162,37 @@ class CrossPlatformHelperTest(unittest.TestCase):
                 (win_dir / "steam_api64.dll").write_bytes(b"dll64")
                 self.assertEqual(steam_workshop.steam_library(root), win_dir / "steam_api64.dll")
 
+    def test_the_interface_version_is_the_installed_games_own(self) -> None:
+        """Windows 1.0.12.74 was built with ISteamUGC 012, the Mac with 015. A
+        flat call handed the other's object answers nonsense: state 3378641479
+        and an empty folder (measured 2026-12-16)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp) / "steam_api64.dll"
+            self.assertEqual(steam_workshop.ugc_interface(library),
+                             b"STEAMUGC_INTERFACE_VERSION012", "nothing to read: the measured one")
+            game = Path(tmp) / "CivilizationVI.exe"
+            game.write_bytes(b"\0STEAMUGC_INTERFACE_VERSION014\0")
+            self.assertEqual(steam_workshop.ugc_interface(library),
+                             b"STEAMUGC_INTERFACE_VERSION014")
+            game.write_bytes(b"STEAMUGC_INTERFACE_VERSION014 STEAMUGC_INTERFACE_VERSION013")
+            self.assertEqual(steam_workshop.ugc_interface(library),
+                             b"STEAMUGC_INTERFACE_VERSION012", "two names say nothing")
+            self.assertEqual(steam_workshop.ugc_interface(Path(tmp) / "libsteam_api.dylib"),
+                             steam_workshop.UGC_INTERFACE)
+
+    def test_an_item_with_no_folder_is_not_the_working_directory(self) -> None:
+        from civ6_control import player_mods  # noqa: PLC0415
+        name = "quick-deals"
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(player_mods, "find_local_source",
+                                  return_value=("missing", None)), \
+                mock.patch.object(player_mods, "_copy_payload") as copied:
+            ready, errors = player_mods.ensure_fetched(
+                [name], downloader=lambda ids, **_kw: {ids[0]: {"folder": "", "state": 7}},
+                workshop_dirs=[], mods_db=Path(tmp) / "none.sqlite")
+        self.assertEqual((ready, errors), ([], {name: "Steam returned no folder"}))
+        copied.assert_not_called()
+
     def test_child_command_uses_subcommand_when_frozen_and_console_exe_on_windows(self) -> None:
         lib = Path("/game/libsteam_api.dylib")
         checkout = steam_workshop.child_command(lib, 20.0, ["1", "2"],
