@@ -25,6 +25,53 @@ const UV_SUPPORT: u8 = 8;
 const UV_NAVAL_RAIDER: u8 = 16;
 
 #[inline]
+fn eq_str_inline(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let len = ab.len();
+    if len != bb.len() {
+        return false;
+    }
+    if std::ptr::eq(ab.as_ptr(), bb.as_ptr()) {
+        return true;
+    }
+    if len >= 8 {
+        if len <= 16 {
+            let a0 = u64::from_ne_bytes(ab[..8].try_into().unwrap());
+            let b0 = u64::from_ne_bytes(bb[..8].try_into().unwrap());
+            let a1 = u64::from_ne_bytes(ab[len - 8..].try_into().unwrap());
+            let b1 = u64::from_ne_bytes(bb[len - 8..].try_into().unwrap());
+            return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+        }
+        let (ac, _) = ab.as_chunks::<8>();
+        let (bc, _) = bb.as_chunks::<8>();
+        for (x, y) in ac.iter().zip(bc.iter()) {
+            if u64::from_ne_bytes(*x) != u64::from_ne_bytes(*y) {
+                return false;
+            }
+        }
+        let a_tail = u64::from_ne_bytes(ab[len - 8..].try_into().unwrap());
+        let b_tail = u64::from_ne_bytes(bb[len - 8..].try_into().unwrap());
+        return a_tail == b_tail;
+    }
+    if len >= 4 {
+        let a0 = u32::from_ne_bytes(ab[..4].try_into().unwrap());
+        let b0 = u32::from_ne_bytes(bb[..4].try_into().unwrap());
+        let a1 = u32::from_ne_bytes(ab[len - 4..].try_into().unwrap());
+        let b1 = u32::from_ne_bytes(bb[len - 4..].try_into().unwrap());
+        return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+    }
+    if len >= 2 {
+        let a0 = u16::from_ne_bytes(ab[..2].try_into().unwrap());
+        let b0 = u16::from_ne_bytes(bb[..2].try_into().unwrap());
+        let a1 = u16::from_ne_bytes(ab[len - 2..].try_into().unwrap());
+        let b1 = u16::from_ne_bytes(bb[len - 2..].try_into().unwrap());
+        return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+    }
+    len == 0 || ab[0] == bb[0]
+}
+
+#[inline]
 fn extend_positions_except_span(
     out: &mut BTreeSet<Pos>,
     tiles: &[Tile],
@@ -39,13 +86,9 @@ fn extend_positions_except_span(
         return;
     }
     let skip = covered.words();
-    for (offset, &word) in words[start..end].iter().enumerate() {
-        let slot = start + offset;
-        if word == 0 {
-            continue;
-        }
-        let mut diff = word & !skip.get(slot).copied().unwrap_or(0);
-        let base = slot * 64;
+    let both_end = end.min(skip.len());
+    let mut push_diff = |slot: usize, mut diff: u64| {
+        let base = slot << 6;
         while diff != 0 {
             let bit = diff.trailing_zeros() as usize;
             diff &= diff - 1;
@@ -53,13 +96,31 @@ fn extend_positions_except_span(
                 out.insert(tile.pos);
             }
         }
+    };
+    if start < both_end {
+        for (offset, (&word, &cov)) in words[start..both_end]
+            .iter()
+            .zip(&skip[start..both_end])
+            .enumerate()
+        {
+            let diff = word & !cov;
+            if diff != 0 {
+                push_diff(start + offset, diff);
+            }
+        }
+    }
+    let tail_start = start.max(both_end);
+    for (offset, &word) in words[tail_start..end].iter().enumerate() {
+        if word != 0 {
+            push_diff(tail_start + offset, word);
+        }
     }
 }
 
 enum ContactRosterSource<'a> {
     None,
     Shared(&'a ContactRoster),
-    Lazy(&'a mut Option<ContactRoster>),
+    Lazy(&'a mut Option<ContactRoster>, Option<u64>),
 }
 
 struct BitPositions<'a> {
@@ -496,11 +557,30 @@ fn format_continent_key(buf: &mut [u8; 48], continent: usize) -> &str {
     std::str::from_utf8(&buf[..PREFIX.len() + dlen]).expect("ascii key")
 }
 
-/// Every meetable city, then every unit, as `(owner, tile index)`.
+/// Every meetable city and unit tile index, grouped by owning seat id.
 struct ContactRoster {
-    entries: Vec<(u32, u32)>,
-    /// How many leading entries are cities.
-    cities: usize,
+    city_tiles: Vec<u32>,
+    city_ranges: Vec<(u32, u32)>,
+    unit_tiles: Vec<u32>,
+    unit_ranges: Vec<(u32, u32)>,
+}
+
+impl ContactRoster {
+    #[inline]
+    fn cities_of(&self, owner: usize) -> &[u32] {
+        let Some(&(start, end)) = self.city_ranges.get(owner) else {
+            return &[];
+        };
+        &self.city_tiles[start as usize..end as usize]
+    }
+
+    #[inline]
+    fn units_of(&self, owner: usize) -> &[u32] {
+        let Some(&(start, end)) = self.unit_ranges.get(owner) else {
+            return &[];
+        };
+        &self.unit_tiles[start as usize..end as usize]
+    }
 }
 
 impl Game {
@@ -1863,17 +1943,21 @@ impl Game {
         const TLS_RAY_SETS: usize = 2048;
         const TLS_RAY_WAYS: usize = 4;
 
-        struct TlsRayEntry {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        struct RayCacheKey {
             stamp: u64,
             origin: Pos,
             radius: i32,
             viewer_height: i32,
-            flags: u8,
             tiles_len: usize,
             width: i32,
             height: i32,
             rules_ptr: usize,
             slot_ptr: usize,
+            flags: u8,
+        }
+        struct TlsRayEntry {
+            key: RayCacheKey,
             rules_weak: std::sync::Weak<Rules>,
             slot_weak: std::sync::Weak<Vec<u32>>,
             sight: SharedSight,
@@ -1887,12 +1971,14 @@ impl Game {
             };
         }
         thread_local! {
-            static TLS_RAYS_FROM: std::cell::RefCell<Box<[TlsRaySet]>> =
+            static TLS_RAYS_FROM: std::cell::RefCell<Box<[TlsRaySet; TLS_RAY_SETS]>> =
                 std::cell::RefCell::new(
                     (0..TLS_RAY_SETS)
                         .map(|_| TlsRaySet::EMPTY)
                         .collect::<Vec<_>>()
-                        .into_boxed_slice(),
+                        .into_boxed_slice()
+                        .try_into()
+                        .unwrap_or_else(|_| unreachable!()),
                 );
         }
 
@@ -1923,29 +2009,35 @@ impl Game {
             | u64::from(flags);
         h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let set_idx = ((h ^ (h >> 32)) as usize) & (TLS_RAY_SETS - 1);
+        let key = RayCacheKey {
+            stamp,
+            origin,
+            radius,
+            viewer_height,
+            tiles_len,
+            width,
+            height,
+            rules_ptr,
+            slot_ptr,
+            flags,
+        };
 
         let tls_hit = TLS_RAYS_FROM.with(|cell| {
             let mut sets = cell.borrow_mut();
             let set = &mut sets[set_idx];
             for w in 0..TLS_RAY_WAYS {
                 if let Some(e) = set.ways[w].as_ref() {
-                    if e.stamp == stamp
-                        && e.origin == origin
-                        && e.radius == radius
-                        && e.viewer_height == viewer_height
-                        && e.flags == flags
-                        && e.tiles_len == tiles_len
-                        && e.width == width
-                        && e.height == height
-                        && e.rules_ptr == rules_ptr
-                        && e.slot_ptr == slot_ptr
-                        && e.rules_weak.strong_count() > 0
-                        && e.slot_weak.strong_count() > 0
-                    {
+                    // Both `self.rules` and `slot_arc` are live non-ZST `Arc`s
+                    // in this frame, while `rules_weak`/`slot_weak` pin the
+                    // cached `ArcInner` allocations until eviction; matching
+                    // `key` therefore guarantees live identity without two
+                    // atomic `strong_count()` loads per hit.
+                    if e.key == key {
+                        let hit = e.sight.clone();
                         if w != 0 {
                             set.ways[..=w].rotate_right(1);
                         }
-                        return set.ways[0].as_ref().map(|entry| entry.sight.clone());
+                        return Some(hit);
                     }
                 }
             }
@@ -1995,16 +2087,7 @@ impl Game {
                     .unwrap_or(TLS_RAY_WAYS - 1);
                 set.ways[..=victim].rotate_right(1);
                 set.ways[0] = Some(TlsRayEntry {
-                    stamp,
-                    origin,
-                    radius,
-                    viewer_height,
-                    flags,
-                    tiles_len,
-                    width,
-                    height,
-                    rules_ptr,
-                    slot_ptr,
+                    key,
                     rules_weak: Arc::downgrade(&self.rules),
                     slot_weak: Arc::downgrade(slot_arc),
                     sight: shared.clone(),
@@ -2058,14 +2141,42 @@ impl Game {
     /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_MEMORY_AUDIT` set, every tile in
     /// sight that the memory pass keeps as already reconciled is compared
     /// with its memory, and a difference panics.
+    #[inline]
     fn memory_audit_enabled() -> bool {
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_MEMORY_AUDIT").is_some())
+        use std::sync::atomic::{AtomicU8, Ordering};
+        static STATE: AtomicU8 = AtomicU8::new(0);
+        match STATE.load(Ordering::Relaxed) {
+            1 => false,
+            2 => true,
+            _ => {
+                #[cold]
+                fn init() -> bool {
+                    let on = std::env::var_os("CIVVIS_MEMORY_AUDIT").is_some();
+                    STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+                    on
+                }
+                init()
+            }
+        }
     }
 
+    #[inline]
     fn ray_cache_audit_enabled() -> bool {
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_RAY_CACHE_AUDIT").is_some())
+        use std::sync::atomic::{AtomicU8, Ordering};
+        static STATE: AtomicU8 = AtomicU8::new(0);
+        match STATE.load(Ordering::Relaxed) {
+            1 => false,
+            2 => true,
+            _ => {
+                #[cold]
+                fn init() -> bool {
+                    let on = std::env::var_os("CIVVIS_RAY_CACHE_AUDIT").is_some();
+                    STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+                    on
+                }
+                init()
+            }
+        }
     }
 
     /// Reuse one pid's shared-vision viewer set until the diplomacy epoch
@@ -2473,16 +2584,20 @@ impl Game {
                 // ORs only its ~8–15 nonzero words directly into `whole_bits`
                 // with zero per-bucket `Arc<TileBits>` allocation or full-map
                 // zero-fill churn.
-                let mut bucket_sigs_opt: Option<[Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT]> =
-                    None;
-                let mut whole_bits_opt: Option<TileBits> = None;
-                let mut whole_way = 0usize;
-                let mut bucket_ways = [0u8; UNIT_VISION_BUCKET_COUNT];
-                let mut sparse_bufs: [Vec<(u16, u64)>; UNIT_VISION_BUCKET_COUNT] =
-                    std::array::from_fn(|_| Vec::new());
-                let mut bucket_hashes = [0x517c_c1b7_2722_0a95u64; UNIT_VISION_BUCKET_COUNT];
-                let mut missed_mask = 0u16;
-                let resolved: Option<SharedSight> = UNIT_VISION_BUCKETS.with(|cell| {
+                struct BucketMiss {
+                    whole_bits: TileBits,
+                    whole_way: usize,
+                    bucket_sigs: [Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT],
+                    bucket_ways: [u8; UNIT_VISION_BUCKET_COUNT],
+                    sparse_bufs: [Vec<(u16, u64)>; UNIT_VISION_BUCKET_COUNT],
+                    bucket_hashes: [u64; UNIT_VISION_BUCKET_COUNT],
+                    missed_mask: u16,
+                }
+                enum BucketProbe {
+                    Hit(SharedSight),
+                    Miss(Box<BucketMiss>),
+                }
+                let probe = UNIT_VISION_BUCKETS.with(|cell| {
                     let mut slots = cell.borrow_mut();
                     let bcache = if let Some(idx) = slots.iter().position(|s| {
                         s.as_ref()
@@ -2515,9 +2630,14 @@ impl Game {
                     }) {
                         if let Some(sight) = slot.sight.as_ref() {
                             sight.add_to(into);
-                            return Some(sight.clone());
+                            return BucketProbe::Hit(sight.clone());
                         }
                     }
+                    let mut bucket_ways = [0u8; UNIT_VISION_BUCKET_COUNT];
+                    let mut sparse_bufs: [Vec<(u16, u64)>; UNIT_VISION_BUCKET_COUNT] =
+                        std::array::from_fn(|_| Vec::new());
+                    let mut bucket_hashes = [0x517c_c1b7_2722_0a95u64; UNIT_VISION_BUCKET_COUNT];
+                    let mut missed_mask = 0u16;
                     let mut bucket_sigs =
                         UNIT_VISION_BUCKET_SCRATCH.with(|sc| std::mem::take(&mut *sc.borrow_mut()));
                     for b in &mut bucket_sigs {
@@ -2531,7 +2651,6 @@ impl Game {
                     let evict_whole_way =
                         usize::from(seat_cache.whole_next) % UNIT_VISION_WHOLE_WAYS;
                     seat_cache.whole_next = seat_cache.whole_next.wrapping_add(1);
-                    whole_way = evict_whole_way;
                     let wslot = &mut seat_cache.whole[evict_whole_way];
                     wslot.stamp = 0;
                     let mut whole_bits = wslot
@@ -2582,28 +2701,43 @@ impl Game {
                         UNIT_VISION_BUCKET_SCRATCH.with(|sc| {
                             *sc.borrow_mut() = bucket_sigs;
                         });
-                        return Some(shared);
+                        return BucketProbe::Hit(shared);
                     }
-                    whole_bits_opt = Some(whole_bits);
-                    bucket_sigs_opt = Some(bucket_sigs);
-                    None
+                    BucketProbe::Miss(Box::new(BucketMiss {
+                        whole_bits,
+                        whole_way: evict_whole_way,
+                        bucket_sigs,
+                        bucket_ways,
+                        sparse_bufs,
+                        bucket_hashes,
+                        missed_mask,
+                    }))
                 });
-                if let Some(shared) = resolved {
-                    self.vision.borrow_mut().put_unit_union(
-                        stamp,
-                        pid,
-                        tiles_len,
-                        owner_epoch,
-                        shared,
-                    );
-                    UNIT_VISION_WHOLE_SCRATCH.with(|cell| {
-                        *cell.borrow_mut() = whole_sigs;
-                    });
-                    return;
-                }
+                let BucketMiss {
+                    mut whole_bits,
+                    whole_way,
+                    mut bucket_sigs,
+                    bucket_ways,
+                    mut sparse_bufs,
+                    bucket_hashes,
+                    missed_mask,
+                } = match probe {
+                    BucketProbe::Hit(shared) => {
+                        self.vision.borrow_mut().put_unit_union(
+                            stamp,
+                            pid,
+                            tiles_len,
+                            owner_epoch,
+                            shared,
+                        );
+                        UNIT_VISION_WHOLE_SCRATCH.with(|cell| {
+                            *cell.borrow_mut() = whole_sigs;
+                        });
+                        return;
+                    }
+                    BucketProbe::Miss(miss) => *miss,
+                };
                 let dense_slot = dense_slot();
-                let mut bucket_sigs = bucket_sigs_opt.expect("populated on miss");
-                let mut whole_bits = whole_bits_opt.expect("populated on miss");
                 let words_len = whole_bits.words().len();
                 let mut scratch_bits = UNIT_VISION_SPARSE_SCRATCH.with(|cell| {
                     std::mem::replace(&mut *cell.borrow_mut(), TileBits::with_capacity(0))
@@ -3027,9 +3161,13 @@ impl Game {
             && previous.encampment_hp == city.encampment_hp
             && previous.encampment_wall_hp == city.encampment_wall_hp
             && previous.encampment_pillaged == city.encampment_pillaged
-            && previous.name == city.name
+            && eq_str_inline(&previous.name, &city.name)
             && previous.wall_max == self.city_max_wall_hp(city)
-            && previous.religion.as_deref() == self.city_religion(city))
+            && if city.pressure.is_empty() {
+                previous.religion.is_none()
+            } else {
+                previous.religion.as_deref() == self.city_religion(city)
+            })
         {
             return false;
         }
@@ -3504,12 +3642,8 @@ impl Game {
                 };
                 let start = span.0.min(vis_words.len());
                 let end = span.1.min(vis_words.len());
-                for (offset, &w) in vis_words[start..end].iter().enumerate() {
-                    let word_idx = start + offset;
-                    if w == 0 {
-                        continue;
-                    }
-                    let mut bits = w & !cov_words.get(word_idx).copied().unwrap_or(0);
+                let both_end = end.min(cov_words.len());
+                let mut push_bits = |word_idx: usize, mut bits: u64| {
                     let base = word_idx << 6;
                     while bits != 0 {
                         let index = base + bits.trailing_zeros() as usize;
@@ -3517,6 +3651,24 @@ impl Game {
                         if index < tile_len {
                             fresh.push((index as u32, grid_tiles[index].pos));
                         }
+                    }
+                };
+                if start < both_end {
+                    for (offset, (&w, &c)) in vis_words[start..both_end]
+                        .iter()
+                        .zip(&cov_words[start..both_end])
+                        .enumerate()
+                    {
+                        let bits = w & !c;
+                        if bits != 0 {
+                            push_bits(start + offset, bits);
+                        }
+                    }
+                }
+                let tail_start = start.max(both_end);
+                for (offset, &w) in vis_words[tail_start..end].iter().enumerate() {
+                    if w != 0 {
+                        push_bits(tail_start + offset, w);
                     }
                 }
             }
@@ -3726,12 +3878,10 @@ impl Game {
             };
             let start = span.0.min(vis_words.len());
             let end = span.1.min(vis_words.len());
-            for (offset, &w) in vis_words[start..end].iter().enumerate() {
-                let word_idx = start + offset;
-                if w == 0 {
-                    continue;
-                }
-                let mut bits = w & !cov_words.get(word_idx).copied().unwrap_or(0);
+            let city_slots = self.city_by_pos.slots().as_slice();
+            let cov_end = end.min(cov_words.len());
+            let mut process_word = |word_idx: usize, w: u64, cov: u64| {
+                let mut bits = w & !cov;
                 let base = word_idx << 6;
                 while bits != 0 {
                     let index = base + bits.trailing_zeros() as usize;
@@ -3745,13 +3895,30 @@ impl Game {
                     while new_sight != 0 {
                         let index = base + new_sight.trailing_zeros() as usize;
                         new_sight &= new_sight - 1;
-                        if self.city_by_pos.get_index(index).is_some()
+                        if pos_map::CityIndex::names_a_city(city_slots.get(index))
                             || (index < tile_len && grid_tiles[index].district.is_some())
                         {
                             saw_city_or_district = true;
                             break;
                         }
                     }
+                }
+            };
+            if start < cov_end {
+                for (offset, (&w, &cov)) in vis_words[start..cov_end]
+                    .iter()
+                    .zip(&cov_words[start..cov_end])
+                    .enumerate()
+                {
+                    if w != 0 {
+                        process_word(start + offset, w, cov);
+                    }
+                }
+            }
+            let tail_start = start.max(cov_end);
+            for (offset, &w) in vis_words[tail_start..end].iter().enumerate() {
+                if w != 0 {
+                    process_word(tail_start + offset, w, 0);
                 }
             }
         }
@@ -3843,11 +4010,22 @@ impl Game {
     /// path produces bit-identical `turn_units` and `turn_visible` state.
     #[inline]
     fn turn_vis_audit_enabled() -> bool {
-        static ENABLED: OnceLock<bool> = OnceLock::new();
-        *ENABLED.get_or_init(|| {
-            std::env::var("CIVVIS_TURN_VIS_AUDIT")
-                .is_ok_and(|value| value != "0" && !value.is_empty())
-        })
+        use std::sync::atomic::{AtomicU8, Ordering};
+        static STATE: AtomicU8 = AtomicU8::new(0);
+        match STATE.load(Ordering::Relaxed) {
+            1 => false,
+            2 => true,
+            _ => {
+                #[cold]
+                fn init() -> bool {
+                    let on = std::env::var("CIVVIS_TURN_VIS_AUDIT")
+                        .is_ok_and(|value| value != "0" && !value.is_empty());
+                    STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+                    on
+                }
+                init()
+            }
+        }
     }
 
     /// Retain every visibility frame acquired by the player who is currently
@@ -4376,7 +4554,7 @@ impl Game {
                 let map_len = tiles.len();
                 let slot_ptr = Arc::as_ptr(tiles.slot_arc()) as usize;
                 let mut found_mask: u64 = 0;
-                let mut delta_indices = [0usize; 65];
+                let mut delta_indices = [0u32; 65];
                 let mut delta_len = usize::MAX;
                 {
                     let contacts = self.vision_frames.contacts.borrow();
@@ -4390,15 +4568,11 @@ impl Game {
                             if frame_stamp.is_some() && memo.full_frame_stamp == frame_stamp {
                                 return;
                             }
-                            // Single-pass subset + delta collection over the
-                            // active word span: returns immediately on subset
-                            // hit (`n == 0`) and avoids scanning zero words on
-                            // single-unit `reveal` rays.
-                            let mut n = 0usize;
                             let vis_words = visible.words();
                             let chk_words = memo.checked_sight.words();
                             let start = span.0.min(vis_words.len());
                             let end = span.1.min(vis_words.len());
+                            let mut n = 0usize;
                             'diff_words: for (offset, &w) in
                                 vis_words[start..end].iter().enumerate()
                             {
@@ -4416,7 +4590,7 @@ impl Game {
                                     bits &= bits - 1;
                                     if idx < map_len {
                                         if n < delta_indices.len() {
-                                            delta_indices[n] = idx;
+                                            delta_indices[n] = idx as u32;
                                         }
                                         n += 1;
                                         if n == delta_indices.len() {
@@ -4457,7 +4631,7 @@ impl Game {
                 if delta_len <= 64 {
                     if unmet_mask != 0 {
                         'delta: for &idx in &delta_indices[..delta_len] {
-                            let occupants = self.occ.get_index(idx);
+                            let occupants = self.occ.get_index(idx as usize);
                             if !occupants.is_empty() {
                                 for uid in occupants {
                                     if let Some(unit) = self.units.get(uid) {
@@ -4484,7 +4658,7 @@ impl Game {
                                 *slot = None;
                             } else if let Some(memo) = slot.as_mut() {
                                 for &idx in &delta_indices[..delta_len] {
-                                    memo.checked_sight.insert(idx);
+                                    memo.checked_sight.insert(idx as usize);
                                 }
                                 if frame_stamp.is_some() {
                                     memo.full_frame_stamp = frame_stamp;
@@ -4502,29 +4676,27 @@ impl Game {
                 let roster_ref: Option<&ContactRoster> = match &mut roster {
                     ContactRosterSource::None => None,
                     ContactRosterSource::Shared(r) => Some(*r),
-                    ContactRosterSource::Lazy(slot) => {
-                        Some(slot.get_or_insert_with(|| self.contact_roster()))
+                    ContactRosterSource::Lazy(slot, targets) => {
+                        let targets = *targets;
+                        Some(slot.get_or_insert_with(|| self.contact_roster(targets)))
                     }
                 };
                 match roster_ref {
                     Some(roster) => {
-                        let (cities, units) = roster.entries.split_at(roster.cities);
-                        for entries in [cities, units] {
-                            if unmet_mask == 0 {
-                                break;
-                            }
-                            for &(owner, tile) in entries {
-                                if (owner as usize) >= seats {
-                                    continue;
-                                }
-                                let bit = 1u64 << owner;
-                                if unmet_mask & bit != 0 && visible.contains(tile as usize) {
-                                    found_mask |= bit;
-                                    unmet_mask &= !bit;
-                                    if unmet_mask == 0 {
-                                        break;
-                                    }
-                                }
+                        let vis_words = visible.words();
+                        let tile_visible = |tile: u32| -> bool {
+                            let idx = tile as usize;
+                            let word = idx >> 6;
+                            word < vis_words.len() && (vis_words[word] & (1u64 << (idx & 63))) != 0
+                        };
+                        let mut rem = unmet_mask;
+                        while rem != 0 {
+                            let other = rem.trailing_zeros() as usize;
+                            rem &= rem - 1;
+                            if roster.cities_of(other).iter().copied().any(tile_visible)
+                                || roster.units_of(other).iter().copied().any(tile_visible)
+                            {
+                                found_mask |= 1u64 << other;
                             }
                         }
                         let mut contacts = self.vision_frames.contacts.borrow_mut();
@@ -4556,11 +4728,12 @@ impl Game {
                                 memo.full_frame_stamp = frame_stamp;
                                 memo.checked_sight.clone_from(visible);
                                 memo.unmet_cities.clear();
-                                for &(owner, tile) in cities {
-                                    if (owner as usize) < seats
-                                        && (initial_unmet & (1u64 << owner)) != 0
-                                    {
-                                        memo.unmet_cities.push((owner as u8, tile));
+                                let mut rem_cities = initial_unmet;
+                                while rem_cities != 0 {
+                                    let other = rem_cities.trailing_zeros() as usize;
+                                    rem_cities &= rem_cities - 1;
+                                    for &tile in roster.cities_of(other) {
+                                        memo.unmet_cities.push((other as u8, tile));
                                     }
                                 }
                             }
@@ -4822,29 +4995,27 @@ impl Game {
         let roster_ref: Option<&ContactRoster> = match &mut roster {
             ContactRosterSource::None => None,
             ContactRosterSource::Shared(r) => Some(*r),
-            ContactRosterSource::Lazy(slot) => {
-                Some(slot.get_or_insert_with(|| self.contact_roster()))
+            ContactRosterSource::Lazy(slot, targets) => {
+                let targets = *targets;
+                Some(slot.get_or_insert_with(|| self.contact_roster(targets)))
             }
         };
         match roster_ref {
             Some(roster) => {
-                let (cities, units) = roster.entries.split_at(roster.cities);
-                for entries in [cities, units] {
-                    if found_count == unmet_count {
-                        break;
+                let vis_words = visible.words();
+                let tile_visible = |tile: u32| -> bool {
+                    let idx = tile as usize;
+                    let word = idx >> 6;
+                    word < vis_words.len() && (vis_words[word] & (1u64 << (idx & 63))) != 0
+                };
+                for (owner, &is_unmet) in unmet.iter().enumerate() {
+                    if !is_unmet {
+                        continue;
                     }
-                    for &(owner, tile) in entries {
-                        let owner = owner as usize;
-                        if unmet.get(owner).copied().unwrap_or(false)
-                            && !found[owner]
-                            && visible.contains(tile as usize)
-                        {
-                            found[owner] = true;
-                            found_count += 1;
-                            if found_count == unmet_count {
-                                break;
-                            }
-                        }
+                    if roster.cities_of(owner).iter().copied().any(tile_visible)
+                        || roster.units_of(owner).iter().copied().any(tile_visible)
+                    {
+                        found[owner] = true;
                     }
                 }
             }
@@ -4889,10 +5060,13 @@ impl Game {
         }
     }
 
-    fn any_unmet_contact(&self) -> bool {
+    /// Bitmask of seats that at least one seat has not yet met (`Some(0)` when
+    /// every meetable pair has already met; `None` when seats exceed 64 or seat
+    /// ids are not compact).
+    fn unmet_contact_targets(&self) -> Option<u64> {
         let seats = self.players.len();
         if seats > 64 || !self.players.iter().all(|other| other.id < seats) {
-            return true;
+            return None;
         }
         let arena = self.is_arena();
         let mut meetable: u64 = 0;
@@ -4901,11 +5075,13 @@ impl Game {
                 meetable |= 1u64 << other.id;
             }
         }
+        let mut any_living_unmet = false;
+        let mut targets: u64 = 0;
         for seat in self.players.iter() {
-            let bit = 1u64 << seat.id;
-            if meetable & bit == 0 {
+            if seat.is_barbarian || seat.is_free_city {
                 continue;
             }
+            let bit = 1u64 << seat.id;
             let mut remaining = meetable & !bit;
             for &known in &seat.met {
                 if known < seats {
@@ -4913,16 +5089,22 @@ impl Game {
                 }
             }
             if remaining != 0 {
-                return true;
+                targets |= remaining;
+                if (meetable & bit) != 0 {
+                    any_living_unmet = true;
+                }
             }
         }
-        false
+        if !any_living_unmet {
+            Some(0)
+        } else {
+            Some(targets)
+        }
     }
 
-    /// Where every meetable city and unit stands, for a pass that asks each
-    /// seat what it can see. Walking two id-keyed trees once per seat was most
-    /// of what a full visibility refresh cost on a world with hundreds of seats.
-    fn contact_roster(&self) -> ContactRoster {
+    /// Where every unmet meetable city and unit stands, grouped by owner so
+    /// each seat checks only the owners it has not met yet.
+    fn contact_roster(&self, targets_mask: Option<u64>) -> ContactRoster {
         let tiles = &self.map.tiles;
         let width = self.map.width;
         let height = self.map.height;
@@ -4943,28 +5125,66 @@ impl Game {
                 tiles.index_of(pos)
             }
         };
-        let is_meetable = |owner: usize| {
+        let seats = self.players.len();
+        let owners_mask = self.cities.owners_mask();
+        let has_high_city_owner = (owners_mask & (1u64 << 63)) != 0;
+        let range_len = if targets_mask.is_some() {
+            seats
+        } else {
             self.players
-                .get(owner)
-                .is_some_and(|seat| !seat.is_barbarian && !seat.is_free_city)
+                .iter()
+                .map(|p| p.id + 1)
+                .max()
+                .unwrap_or(0)
+                .max(seats)
         };
-        let mut entries = Vec::with_capacity(self.cities.len() + self.units.len());
-        entries.extend(self.cities.values().filter_map(|city| {
-            if !is_meetable(city.owner) {
-                return None;
+        let mut city_tiles = Vec::new();
+        let mut unit_tiles = Vec::new();
+        let mut city_ranges = vec![(0u32, 0u32); range_len];
+        let mut unit_ranges = vec![(0u32, 0u32); range_len];
+        let mut populate_owner = |owner: usize| {
+            if has_high_city_owner || (owner < 63 && (owners_mask & (1u64 << owner)) != 0) {
+                let c0 = city_tiles.len() as u32;
+                self.cities.with_ids_for_owner(owner, |cids| {
+                    for cid in cids {
+                        if let Some(tile) = index_fast(self.cities[cid].pos) {
+                            city_tiles.push(tile as u32);
+                        }
+                    }
+                });
+                city_ranges[owner] = (c0, city_tiles.len() as u32);
             }
-            let tile = index_fast(city.pos)?;
-            Some((city.owner as u32, tile as u32))
-        }));
-        let cities = entries.len();
-        entries.extend(self.units.values().filter_map(|unit| {
-            if !is_meetable(unit.owner) {
-                return None;
+            let u0 = unit_tiles.len() as u32;
+            self.units.with_owner_ids(owner, |uids| {
+                for uid in uids {
+                    if let Some(unit) = self.units.get(uid) {
+                        if let Some(tile) = index_fast(unit.pos) {
+                            unit_tiles.push(tile as u32);
+                        }
+                    }
+                }
+            });
+            unit_ranges[owner] = (u0, unit_tiles.len() as u32);
+        };
+        if let Some(mut mask) = targets_mask {
+            while mask != 0 {
+                let owner = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                populate_owner(owner);
             }
-            let tile = index_fast(unit.pos)?;
-            Some((unit.owner as u32, tile as u32))
-        }));
-        ContactRoster { entries, cities }
+        } else {
+            for seat in self.players.iter() {
+                if !seat.is_barbarian && !seat.is_free_city {
+                    populate_owner(seat.id);
+                }
+            }
+        }
+        ContactRoster {
+            city_tiles,
+            city_ranges,
+            unit_tiles,
+            unit_ranges,
+        }
     }
 
     /// `visible` is everything the seat can see; `fresh` is the part of it
@@ -5519,7 +5739,8 @@ impl Game {
         }
         let mut memory_world = None;
         self.with_suzerain_memo(|game| {
-            let check_contacts = game.any_unmet_contact();
+            let unmet_targets = game.unmet_contact_targets();
+            let check_contacts = unmet_targets != Some(0);
             let mut lazy_roster: Option<ContactRoster> = None;
             let mut shared_key: Option<vision_memo::PrecomputedVisionKey> = None;
             for pid in 0..game.players.len() {
@@ -5527,7 +5748,7 @@ impl Game {
                     pid,
                     &mut memory_world,
                     if check_contacts {
-                        ContactRosterSource::Lazy(&mut lazy_roster)
+                        ContactRosterSource::Lazy(&mut lazy_roster, unmet_targets)
                     } else {
                         ContactRosterSource::None
                     },
@@ -5615,8 +5836,14 @@ impl Game {
         // Publish in the requested player order, exactly as the old all-worker
         // path did.  Contacts and fog memory are observer-visible state, so a
         // cached frame saves the ray work but not this serial publication.
-        let check_contacts = players.len() <= 1 || self.any_unmet_contact();
-        let roster = (players.len() > 1 && check_contacts).then(|| self.contact_roster());
+        let unmet_targets = if players.len() <= 1 {
+            None
+        } else {
+            self.unmet_contact_targets()
+        };
+        let check_contacts = players.len() <= 1 || unmet_targets != Some(0);
+        let roster =
+            (players.len() > 1 && check_contacts).then(|| self.contact_roster(unmet_targets));
         let mut memory_world_opt = Some(memory_world);
         for pid in players {
             let (input_stamp, visible) = if let Some((_, stamp, visible)) =

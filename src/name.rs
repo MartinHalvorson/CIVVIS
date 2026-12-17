@@ -32,7 +32,7 @@
 //! memory touched beyond the entry itself. Padding with zero bytes is exact
 //! because a ruleset name never contains one.
 
-use std::cell::RefCell;
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt;
@@ -102,8 +102,60 @@ thread_local! {
     /// Lock-free direct-mapped thread-local mirror of the append-only global
     /// interning table. Eliminates global `RwLock::read()` atomic contention
     /// across worker threads and SwissTable probes on repeated `Name::new` calls.
-    static TLS_NAME_CACHE: RefCell<Box<[NameCacheSlot]>> =
-        RefCell::new(vec![EMPTY_CACHE_SLOT; TLS_CACHE_SIZE].into_boxed_slice());
+    static TLS_NAME_CACHE: Box<[Cell<NameCacheSlot>; TLS_CACHE_SIZE]> =
+        (0..TLS_CACHE_SIZE)
+            .map(|_| Cell::new(EMPTY_CACHE_SLOT))
+            .collect::<Vec<_>>()
+            .into_boxed_slice()
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("TLS_NAME_CACHE length matches TLS_CACHE_SIZE"));
+}
+
+#[inline]
+fn eq_str_fast(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let len = ab.len();
+    if len != bb.len() {
+        return false;
+    }
+    if std::ptr::eq(ab.as_ptr(), bb.as_ptr()) {
+        return true;
+    }
+    if len >= 8 {
+        if len <= 16 {
+            let a0 = u64::from_ne_bytes(ab[..8].try_into().unwrap());
+            let b0 = u64::from_ne_bytes(bb[..8].try_into().unwrap());
+            let a1 = u64::from_ne_bytes(ab[len - 8..].try_into().unwrap());
+            let b1 = u64::from_ne_bytes(bb[len - 8..].try_into().unwrap());
+            return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+        }
+        let (ac, _) = ab.as_chunks::<8>();
+        let (bc, _) = bb.as_chunks::<8>();
+        for (x, y) in ac.iter().zip(bc.iter()) {
+            if u64::from_ne_bytes(*x) != u64::from_ne_bytes(*y) {
+                return false;
+            }
+        }
+        let a_tail = u64::from_ne_bytes(ab[len - 8..].try_into().unwrap());
+        let b_tail = u64::from_ne_bytes(bb[len - 8..].try_into().unwrap());
+        return a_tail == b_tail;
+    }
+    if len >= 4 {
+        let a0 = u32::from_ne_bytes(ab[..4].try_into().unwrap());
+        let b0 = u32::from_ne_bytes(bb[..4].try_into().unwrap());
+        let a1 = u32::from_ne_bytes(ab[len - 4..].try_into().unwrap());
+        let b1 = u32::from_ne_bytes(bb[len - 4..].try_into().unwrap());
+        return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+    }
+    if len >= 2 {
+        let a0 = u16::from_ne_bytes(ab[..2].try_into().unwrap());
+        let b0 = u16::from_ne_bytes(bb[..2].try_into().unwrap());
+        let a1 = u16::from_ne_bytes(ab[len - 2..].try_into().unwrap());
+        let b1 = u16::from_ne_bytes(bb[len - 2..].try_into().unwrap());
+        return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+    }
+    len == 0 || ab[0] == bb[0]
 }
 
 /// Read-write rather than exclusive: interning a name that already exists —
@@ -148,10 +200,9 @@ impl Name {
     pub fn new(text: &str) -> Name {
         let hash = crate::specmap::hash_bytes(0, text.as_bytes());
         let idx = (hash as usize) & TLS_CACHE_MASK;
-        if let Ok(Some(hit)) = TLS_NAME_CACHE.try_with(|cell| {
-            let cache = cell.borrow();
-            let slot = cache[idx];
-            if slot.hash == hash && slot.text == text {
+        if let Ok(Some(hit)) = TLS_NAME_CACHE.try_with(|cache| {
+            let slot = cache[idx].get();
+            if slot.hash == hash && eq_str_fast(slot.text, text) {
                 slot.name
             } else {
                 None
@@ -160,14 +211,12 @@ impl Name {
             return hit;
         }
         let name = Self::new_slow(text);
-        let _ = TLS_NAME_CACHE.try_with(|cell| {
-            if let Ok(mut cache) = cell.try_borrow_mut() {
-                cache[idx] = NameCacheSlot {
-                    hash,
-                    text: name.as_str(),
-                    name: Some(name),
-                };
-            }
+        let _ = TLS_NAME_CACHE.try_with(|cache| {
+            cache[idx].set(NameCacheSlot {
+                hash,
+                text: name.as_str(),
+                name: Some(name),
+            });
         });
         name
     }

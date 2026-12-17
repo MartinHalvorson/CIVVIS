@@ -308,6 +308,12 @@ impl<T> SpecMap<T> {
             .map(|index| (&self.keys[index], &self.values[index]))
     }
 
+    /// Return the dense slot index alongside the existing interned key without interning again.
+    #[inline]
+    pub(crate) fn get_index_key(&self, key: impl SpecKey) -> Option<(usize, Name)> {
+        key.position_in(self).map(|index| (index, self.keys[index]))
+    }
+
     #[inline]
     pub fn get_mut(&mut self, key: impl SpecKey) -> Option<&mut T> {
         key.position_in(self).map(|index| &mut self.values[index])

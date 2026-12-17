@@ -8571,6 +8571,35 @@ impl Game {
         }
     }
 
+    /// Owned version of [`Self::keep_citizen_plan`] that inserts `plan` without
+    /// cloning its `String`/`Vec` buffers.
+    pub(in crate::game) fn keep_citizen_plan_owned(&self, cid: u32, plan: CitizenPlan) {
+        if let Some(held) = self.kept_yields_for(cid) {
+            held.borrow_mut().plans.insert(cid, plan);
+        }
+    }
+
+    /// Borrow a kept citizen plan's slices long enough to copy out only what a
+    /// caller needs without cloning `CitizenStrategy::focus` or unused vectors.
+    /// The closure MUST NOT call into any `keep_*` / `kept_*` helper that could
+    /// mutably borrow `KeptDerivations`.
+    pub(in crate::game) fn with_kept_citizen_plan_shallow<R>(
+        &self,
+        cid: u32,
+        f: impl FnOnce(&CitizenPlan) -> R,
+    ) -> Option<R> {
+        let held = self.kept_yields_for(cid)?;
+        let memo = &self.query_memo;
+        if memo.audits_rival_yields.get() {
+            let kept = self.kept_citizen_plan(cid)?;
+            return Some(f(&kept));
+        }
+        let borrow = held.borrow();
+        let kept = borrow.plans.get(&cid)?;
+        memo.kept_plans_reused.set(memo.kept_plans_reused.get() + 1);
+        Some(f(kept))
+    }
+
     /// The luxury split kept for `pid`'s empire, if one is and may answer.
     /// Audited the way [`Self::kept_citizen_plan`] is.
     pub(in crate::game) fn kept_luxury_split(&self, pid: usize) -> Option<BTreeMap<u32, i64>> {

@@ -2782,13 +2782,103 @@ pub struct QueryCache {
 /// of the card names recorded here cannot move a single number the sweep
 /// produced: every lookup returns the value it already returned, the two runs
 /// stay in lockstep, and the result is bit-for-bit the same `f64`.
+/// Ordered-free set of interned policy effect keys recorded during a
+/// [`Game::trace_policy_reads`] sweep. Exposes `.contains(&str)`,
+/// `.is_empty()`, set equality, and `&PolicyEffectReadSet` iteration so
+/// existing callers and tests keep working without `BTreeSet<String>` heap
+/// allocations or `memcmp` probes.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PolicyEffectReadSet(Vec<Name>);
+
+impl PolicyEffectReadSet {
+    #[cfg(test)]
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[cfg(test)]
+    #[inline]
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        let bytes = key.as_bytes();
+        self.0
+            .iter()
+            .any(|name| crate::specmap::same_bytes(name.as_str().as_bytes(), bytes))
+    }
+
+    #[inline]
+    pub(crate) fn contains_name(&self, name: Name) -> bool {
+        self.0.contains(&name)
+    }
+
+    #[inline]
+    pub(crate) fn push(&mut self, name: Name) {
+        self.0.push(name);
+    }
+}
+
+impl PartialEq for PolicyEffectReadSet {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len() && self.0.iter().all(|name| other.0.contains(name))
+    }
+}
+
+impl Eq for PolicyEffectReadSet {}
+
+impl<'a> IntoIterator for &'a PolicyEffectReadSet {
+    type Item = &'a Name;
+    type IntoIter = std::slice::Iter<'a, Name>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+/// Set of interned policy card names recorded during [`Game::has_policy`].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PolicyCardReadSet(Vec<Name>);
+
+impl PolicyCardReadSet {
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[inline]
+    pub(crate) fn iter(&self) -> std::slice::Iter<'_, Name> {
+        self.0.iter()
+    }
+
+    #[inline]
+    pub(crate) fn contains(&self, card: &Name) -> bool {
+        self.0.contains(card)
+    }
+
+    #[inline]
+    pub(crate) fn push(&mut self, card: Name) {
+        self.0.push(card);
+    }
+}
+
+impl PartialEq for PolicyCardReadSet {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len() && self.0.iter().all(|card| other.0.contains(card))
+    }
+}
+
+impl Eq for PolicyCardReadSet {}
+
 #[derive(Clone, Debug, Default)]
 pub struct PolicyReadSet {
     /// Effect keys the sweep asked for, restricted to keys some card in the
     /// ruleset grants — a key no card grants cannot be a card's key.
-    effects: BTreeSet<String>,
+    effects: PolicyEffectReadSet,
+    /// Fast O(1) dedup bitset keyed by `rules.effect_index.policies` dense slot
+    /// for the first 256 indexed policy effects (overflows fall back to `effects.contains_name`).
+    effect_slot_bits: [u64; 4],
     /// Cards the sweep named to [`Game::has_policy`].
-    cards: BTreeSet<Name>,
+    cards: PolicyCardReadSet,
     /// The traced seat carries a runtime modifier attachment. Those are
     /// matched against the whole deck by name in
     /// [`crate::rules::ModifierRequirements`] rather than by effect key, so a
@@ -2810,8 +2900,8 @@ impl PolicyReadSet {
         match rules.policies.get_interned(card) {
             Some(spec) => !spec
                 .effects
-                .keys()
-                .any(|key| self.effects.contains(key.as_str())),
+                .iter_named()
+                .any(|(key, _)| self.effects.contains_name(key)),
             None => false,
         }
     }
@@ -2821,11 +2911,11 @@ impl PolicyReadSet {
         self.opaque
     }
 
-    pub(crate) fn effects(&self) -> &BTreeSet<String> {
+    pub(crate) fn effects(&self) -> &PolicyEffectReadSet {
         &self.effects
     }
 
-    pub(crate) fn cards(&self) -> &BTreeSet<Name> {
+    pub(crate) fn cards(&self) -> &PolicyCardReadSet {
         &self.cards
     }
 }
@@ -5565,7 +5655,7 @@ impl Units {
     /// `adjacent_combat_bonus` (bits 0..63 for owners 0..63, bit 63 set if any
     /// owner >= 63 holds one). Cached until unit roster/owner/kind changes.
     #[inline]
-    pub(super) fn adj_combat_owners_mask(&self, rules: &Rules, adj_combat: &[f64]) -> u64 {
+    pub(super) fn adj_combat_owners_mask(&self, rules: &Rules, adj_units: &[(Name, f64)]) -> u64 {
         let rules_addr = std::ptr::from_ref(rules) as usize;
         if let Some((cached_addr, mask)) = self.8.get() {
             if cached_addr == rules_addr {
@@ -5574,12 +5664,7 @@ impl Units {
         }
         let mut mask = 0u64;
         for unit in self.0.values() {
-            if adj_combat
-                .get(unit.kind.id() as usize)
-                .copied()
-                .unwrap_or(0.0)
-                > 0.0
-            {
+            if adj_units.iter().any(|&(k, _)| k == unit.kind) {
                 if unit.owner < 63 {
                     mask |= 1u64 << unit.owner;
                 } else {
@@ -15840,6 +15925,38 @@ impl Game {
                 }
             }
         }
+        self.player_policy_effect_sum_slow(pid, epoch, named)
+    }
+
+    /// Fast rejection for unit-scoped policy queries when `player_fast` already
+    /// holds the player's slotted policy effect totals for the current epoch.
+    #[inline]
+    pub(in crate::game) fn player_policy_may_have_effect(&self, pid: usize, named: Name) -> bool {
+        let Some((player, epoch)) = self.players.0.get(pid) else {
+            return false;
+        };
+        if player.policies.is_empty() {
+            return false;
+        }
+        let epoch = *epoch;
+        let slots = self.query_memo.player_fast.borrow();
+        if let Some(Some(entry)) = slots.get(pid) {
+            if entry.epoch == epoch && Arc::ptr_eq(&entry.rules, &self.rules) {
+                if let Some(totals) = entry.policy_totals.as_ref() {
+                    if (entry.policy_key_mask & (1u64 << (named.id() & 63))) == 0 {
+                        return false;
+                    }
+                    return totals.iter().any(|&(key, _)| key == named);
+                }
+            }
+        }
+        true
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn player_policy_effect_sum_slow(&self, pid: usize, epoch: u64, named: Name) -> f64 {
+        let player = &self.players.0[pid].0;
         let mut slots = self.query_memo.player_fast.borrow_mut();
         if slots.len() <= pid {
             slots.resize(pid + 1, None);
@@ -16987,7 +17104,8 @@ impl Game {
     }
 
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
-        if self.is_embarked(u) {
+        let tables = embarkation::embark_unit_tables(&self.rules);
+        if self.unit_is_embarked_at_with_tables(u, u.pos, tables) {
             // Embarked strength climbs the shipped era ladder: 10 in the
             // Ancient era up to 55 from the Atomic era on.
             let era_idx = self.player_era(u.owner).min(8);
@@ -17000,7 +17118,7 @@ impl Game {
                     0.0
                 };
         }
-        let mut s = self.unit_unembarked_strength(u);
+        let mut s = self.unit_unembarked_strength_with_tables(u, tables);
         if defending {
             // `unit_unembarked_strength` is the attack-side value, so the
             // attacking-only half of the government bonus comes back off.
@@ -17229,6 +17347,10 @@ impl Game {
     }
 
     fn city_building_effect(&self, city: &City, effect: impl crate::effect_map::EffectKey) -> f64 {
+        if city.buildings.is_empty() {
+            // Match empty `Iterator::sum::<f64>()` (`-0.0`) bit-for-bit.
+            return -0.0;
+        }
         let index = &self.rules.effect_index;
         let Some((&effect, ())) = index.buildings.get_key_value(effect) else {
             return 0.0;
@@ -18059,6 +18181,17 @@ impl Game {
             // Match empty `Iterator::sum::<f64>()` (`-0.0`) bit-for-bit.
             return -0.0;
         }
+        self.governor_effect_nonempty(pid, cid, effect)
+    }
+
+    #[inline(never)]
+    fn governor_effect_nonempty(
+        &self,
+        pid: usize,
+        cid: u32,
+        effect: impl crate::effect_map::EffectKey,
+    ) -> f64 {
+        let roster = &self.players[pid].governor_roster;
         let mut resolved_effect: Option<Name> = None;
         let mut table_opt: Option<&GovernorEffectTable> = None;
         let mut total = -0.0;
