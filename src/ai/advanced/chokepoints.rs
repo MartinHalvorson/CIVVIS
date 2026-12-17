@@ -696,38 +696,6 @@ mod tests {
         });
     }
 
-    /// The board every fixture below paints on: two majors who have met, a
-    /// flat fully-explored world of grassland, no units and no camps. The
-    /// hex metric, the wrap and the map's own neighbour lists are the real
-    /// ones — only the terrain is ours.
-    fn flat_board(seed: u64) -> Game {
-        let mut game = Game::new_full(2, 28, 18, seed, 1_000, 0, false);
-        for unit in game.units.keys().copied().collect::<Vec<_>>() {
-            game.remove_unit(unit);
-        }
-        game.barb_camps.clear();
-        game.barb_naval_camps.clear();
-        for tile in game.map.tiles.values_mut() {
-            tile.terrain = name!("grassland");
-            tile.feature = None;
-            tile.hills = false;
-            tile.resource = None;
-            tile.improvement = None;
-            tile.owner_city = None;
-            tile.district = None;
-        }
-        for pid in 0..2 {
-            game.players[pid]
-                .explored
-                .extend(game.map.tiles.keys().copied());
-        }
-        game.players[0].met.insert(1);
-        game.players[1].met.insert(0);
-        game.turn = 60;
-        game.current = 0;
-        game
-    }
-
     /// The tile at an offset column and row of the fixture board.
     fn at(game: &Game, col: i32, row: i32) -> Pos {
         let pos = crate::hex::offset_to_axial(col, row);
@@ -736,28 +704,6 @@ mod tests {
             "the fixture board has no tile at column {col}, row {row}"
         );
         pos
-    }
-
-    fn paint(game: &mut Game, pos: Pos, terrain: &str) {
-        let tile = game.map.tiles.get_mut(&pos).expect("a painted tile exists");
-        tile.terrain = crate::name::Name::new(terrain);
-        tile.hills = false;
-        tile.feature = None;
-    }
-
-    /// A wall of mountains down one column of every row, with a single gap:
-    /// the mountain pass. Returns the board and the gap.
-    fn mountain_wall(seed: u64, col: i32, gap_row: i32) -> (Game, Pos) {
-        let mut game = flat_board(seed);
-        for row in 0..18 {
-            if row == gap_row {
-                continue;
-            }
-            let pos = at(&game, col, row);
-            paint(&mut game, pos, "mountain");
-        }
-        let gap = at(&game, col, gap_row);
-        (game, gap)
     }
 
     // ------------------------------------------------------------------

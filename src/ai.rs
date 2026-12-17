@@ -475,9 +475,6 @@ mod retainers_garrison;
 mod retainers_prices_the_coming_garrisons;
 mod scout_first;
 mod scout_inference;
-/// `scout-scout-opening`: the capital's second build is a second Scout.
-/// See `ai/scout_scout.rs`.
-mod scout_scout;
 /// Settlers: when the empire wants one, where it goes, and walking it there.
 /// See `ai/settlers.rs`.
 mod settlers;

@@ -39,17 +39,7 @@ fn two_fronts() -> (Game, AdvancedAi) {
         assessed_turn: g.turn,
         rush: false,
     });
-    ai.one_war_observe();
-    assert_eq!(ai.one_war_front(), Some(1));
     (g, ai)
-}
-
-/// Give the front an army near ours in strength, so it is not capital prey
-/// (`domination_capital_prey`) and the VictoryThreat peace still applies.
-fn arm_the_front(g: &mut Game) {
-    for y in [20, 21, 22] {
-        g.spawn_test_unit("modern_armor", 1, (16, y));
-    }
 }
 
 fn convert(g: &mut Game, owners: &[usize]) {
@@ -63,20 +53,6 @@ fn convert(g: &mut Game, owners: &[usize]) {
         };
         city.pressure.insert(religion.to_string(), 10_000.0);
     }
-}
-
-/// The live seat renumbers cities every turn; the front's health reading is
-/// keyed by tile, so a renumbered city still reads as itself.
-#[test]
-fn the_front_reads_city_health_by_tile() {
-    let (g, mut ai) = two_fronts();
-    ai.one_war_observe();
-    let front = ai.one_war.as_ref().expect("a front");
-    let city = &g.cities[&g.player_city_ids(front.target)[0]];
-    assert_eq!(
-        front.city_health.get(&city.pos),
-        Some(&(city.hp, city.wall_hp))
-    );
 }
 
 /// See `counter_war_hopeless`: a rival whose faith holds our majority is a
@@ -186,62 +162,6 @@ fn a_contender_at_peace_is_the_campaign_target_under_the_gene() {
         None,
         "inside twice its power"
     );
-}
-
-/// See `capital_prey_beside_the_front`: under the gene, the weakest rival
-/// beside the front whose own capital stands open within reach is named; a
-/// walled capital or a real army leaves it a near miss, and a war on such a
-/// rival is kept (`capital_prey_kept`). Live King civvis-20261005T053701Z
-/// (game 103) left the Inca, at 12 military against ~600, at peace.
-#[test]
-fn a_collapsed_rivals_open_capital_opens_a_front_under_the_gene() {
-    let (mut g, mut ai) = two_fronts();
-    assert_eq!(
-        ai.capital_prey_beside_the_front(&g, 0, Some(1)).0,
-        None,
-        "off"
-    );
-    assert!(!ai.capital_prey_kept(&g, 0, 2), "off");
-    ai.enable_capital_prey_opens_a_front();
-    // Player 3, at peace with no army, is weaker than player 2's warrior.
-    assert_eq!(ai.capital_prey_beside_the_front(&g, 0, Some(1)).0, Some(3));
-    assert!(ai.capital_prey_kept(&g, 0, 2), "the war on a prey is kept");
-    assert!(!ai.capital_prey_kept(&g, 0, 3), "no war, nothing to keep");
-    let capital = g
-        .cities
-        .values()
-        .find(|city| city.owner == 3 && city.is_capital)
-        .map(|city| city.id)
-        .unwrap();
-    g.cities.get_mut(&capital).unwrap().wall_hp = CAPITAL_PREY_WALLS + 100;
-    let (prey, near) = ai.capital_prey_beside_the_front(&g, 0, Some(1));
-    assert_eq!(
-        prey,
-        Some(2),
-        "a walled capital at peace waits; the war's prey stays"
-    );
-    assert!(near.contains(&(3, "walls")));
-    g.cities.get_mut(&capital).unwrap().wall_hp = 0;
-    for y in [2, 3, 4] {
-        g.spawn_test_unit("modern_armor", 3, (32, y));
-    }
-    let (prey, near) = ai.capital_prey_beside_the_front(&g, 0, Some(1));
-    assert_eq!(prey, Some(2));
-    assert!(near.contains(&(3, "power")));
-}
-
-/// See `declarable_in_reach`: a rival is declarable while a city of theirs is
-/// within the declaration range; moved out of it, it is not. Live King
-/// civvis-20261005T060002Z (game 104) aimed its campaign at Greece, out of
-/// range and at peace, from turn 147 to 182+.
-#[test]
-fn a_second_front_needs_a_city_within_declaration_range() {
-    let (mut g, ai) = two_fronts();
-    assert!(ai.declarable_in_reach(&g, 0, 3));
-    for city in g.cities.values_mut().filter(|city| city.owner == 3) {
-        city.pos = (26, 0);
-    }
-    assert!(!ai.declarable_in_reach(&g, 0, 3));
 }
 
 /// See `denial_keeps_its_rival`: an incumbent that no longer counts holds
@@ -516,7 +436,6 @@ fn a_faith_counter_waits_for_match_point_under_the_gene() {
     let (mut g, mut ai) = two_fronts();
     g.at_war.remove(&(0, 2));
     convert(&mut g, &[0, 2]);
-    ai.one_war_observe();
     assert!(ai.faith_counter_due(&g, 0, 2), "off");
     ai.enable_faith_counter_waits_for_match_point();
     assert!(!ai.faith_at_match_point(&g, 2));
@@ -633,7 +552,6 @@ fn a_faith_counter_needs_the_edge_under_the_gene() {
     g.found_city_for(0, (6, 18), None);
     g.at_war.remove(&(0, 2));
     convert(&mut g, &[0, 2]);
-    ai.one_war_observe();
     let ours = g.military_power(0);
     ai.enable_prey_reads_a_steady_power();
     set_power(&mut g, 2, ours / 1.4);
@@ -673,7 +591,6 @@ fn an_urgent_denial_needs_the_edge_under_the_gene() {
     let (mut g, mut ai) = two_fronts();
     g.found_city_for(0, (6, 18), None);
     g.at_war.remove(&(0, 2));
-    ai.one_war_observe();
     let ours = g.military_power(0);
     ai.enable_prey_reads_a_steady_power();
     set_power(&mut g, 2, ours / 1.4);

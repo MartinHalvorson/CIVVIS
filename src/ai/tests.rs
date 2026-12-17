@@ -4869,7 +4869,6 @@ fn emperor_lineage_governor(gene: bool) -> BasicAi {
     ai.monument_first = true;
     ai.campus_before_the_army_2 = true;
     ai.granary_before_the_army_2 = true;
-    ai.housing_reserve = true;
     ai.w.mil_per_city = 2.0;
     ai.lent_military_floor_base = Some(1.0);
     ai.housing_bound_city_builds_its_granary = gene;
@@ -7343,33 +7342,6 @@ fn safe_healing_targets_share_clones_and_refresh_every_board_input() {
     assert!(
         !std::sync::Arc::ptr_eq(&original, &different),
         "a different hostile coverage table reused its target set"
-    );
-}
-
-/// The pool and the largest blow are different questions, and the pool
-/// answers the survival one wrongly in both directions: three Warriors
-/// that cannot kill anything add up to a lethal tile, while the single
-/// Archer that can kill outright is a fraction of their sum.
-#[test]
-fn the_incoming_pool_and_the_killing_blow_are_different_readings() {
-    let (mut game, ours, front, _home) = a_warrior_under_one_archer();
-    game.units.get_mut(&ours).unwrap().hp = 60;
-    for position in game.nbrs(front) {
-        if game.unit_ids_at(position).is_empty() && game.city_at(position).is_none() {
-            game.spawn_test_unit("warrior", 1, position);
-        }
-    }
-
-    let envelopes = BasicAi::new().enemy_attack_envelopes(&game, 0);
-    let pool = BasicAi::evacuation_incoming_damage(&game, 0, ours, front, &envelopes);
-    let blow = BasicAi::killing_blow(&game, 0, ours, front, &envelopes);
-    assert!(
-        pool > blow,
-        "a pool of {pool:.1} is not one blow of {blow:.1}"
-    );
-    assert!(
-        blow <= MAX_SINGLE_BLOW,
-        "no single blow exceeds what the engine can deal: {blow:.1}"
     );
 }
 

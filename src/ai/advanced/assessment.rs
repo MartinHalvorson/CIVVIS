@@ -1877,33 +1877,4 @@ impl AdvancedAi {
         !(self.domination_ignores_city_states
             && self.active_victory_target(g) == Some(VictoryTarget::Domination))
     }
-
-    /// How many more cities the map can actually seat, counted rather than
-    /// assumed. See `city_target_meets_the_map`.
-    ///
-    /// Sites are taken best-first and a site is only counted if it stands at
-    /// least [`SETTLEMENT_SPACING`] from every site already counted — the
-    /// same spacing the scanner's own `city_exclusion` disk imposes around a
-    /// founded city, so two candidate plots three tiles apart count once, not
-    /// twice. The walk stops as soon as it has counted `wanted` of them: the
-    /// only question asked here is whether the target is reachable, and the
-    /// scan is the expensive part of `assess`.
-    #[cfg(test)]
-    pub(super) fn map_settlement_room(
-        &self,
-        g: &Game,
-        pid: usize,
-        origins: &[Pos],
-        wanted: usize,
-    ) -> usize {
-        if wanted == 0 || origins.is_empty() {
-            return 0;
-        }
-        // Every origin scans the same board for the same seat: the exclusion
-        // disks, the prefilter scores and the site values are shared across
-        // the origins, and only the disk and the distance term differ.
-        let mut score_cache = SettlementScores::default();
-        let mut shared = SettlementScanShared::default();
-        self.map_settlement_room_with_shared(g, pid, origins, wanted, &mut score_cache, &mut shared)
-    }
 }

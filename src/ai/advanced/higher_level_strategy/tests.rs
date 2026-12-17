@@ -46,17 +46,6 @@ fn board_with_players(players: usize) -> (Game, AdvancedAi, StrategicPlan, u32) 
     (g, AdvancedAi::new(), plan, cid)
 }
 
-fn rival_yield(g: &mut Game, culture: f64, science: f64) {
-    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(
-        1,
-        crate::rules::Yields {
-            culture,
-            science,
-            ..Default::default()
-        },
-    );
-}
-
 fn district(g: &mut Game, cid: u32, kind: &str) {
     let pos = g.cities[&cid]
         .owned_tiles

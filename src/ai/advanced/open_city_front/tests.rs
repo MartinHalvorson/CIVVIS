@@ -128,7 +128,16 @@ fn the_tier_floor_skips_an_open_city_beyond_our_melee() {
     let (mut g, walled, open) = front();
     column_at_the_walls(&mut g);
     let ai = controller(true);
-    let best = ai.open_city_best_melee(&g, 0);
+    let best = ai
+        .campaign_field_army(&g, 0)
+        .into_iter()
+        .filter_map(|uid| g.units.get(&uid))
+        .filter(|unit| {
+            let spec = &g.rules.units[unit.kind];
+            spec.is_melee_capable() && !spec.has_ranged_attack()
+        })
+        .map(|unit| g.unit_strength(unit, false))
+        .fold(0.0, f64::max);
     assert!(best > 0.0);
     // The open foothold wants the open city weaker than the walled one.
     Arc::make_mut(&mut g.observed_city_strength).insert(walled, best + 40.0);
@@ -142,16 +151,4 @@ fn the_tier_floor_skips_an_open_city_beyond_our_melee() {
         ai.capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
         Some(open)
     );
-}
-
-fn plan_on(ai: &mut AdvancedAi, g: &Game, city: u32) {
-    ai.plan = Some(StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(city),
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: g.turn,
-        rush: false,
-    });
 }

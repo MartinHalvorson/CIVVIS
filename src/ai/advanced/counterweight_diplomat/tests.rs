@@ -56,24 +56,6 @@ fn g200_turn_103(lane: VictoryTarget) -> (Game, AdvancedAi, u32) {
     (g, ai, quito)
 }
 
-fn counterweight_missionaries(g: &Game) -> usize {
-    g.units
-        .values()
-        .filter(|unit| {
-            unit.owner == 0
-                && unit.kind == "missionary"
-                && unit.religion.as_deref() == Some("Confucianism")
-        })
-        .count()
-}
-
-fn two_in_the_field(g: &mut Game) {
-    for _ in 0..2 {
-        let uid = g.spawn_test_unit("missionary", 0, (5, 10));
-        g.units.get_mut(&uid).unwrap().religion = Some("Confucianism".into());
-    }
-}
-
 /// A seat that never founded is faithless whatever the gene and lane.
 #[test]
 fn a_seat_that_never_founded_is_faithless_either_way() {

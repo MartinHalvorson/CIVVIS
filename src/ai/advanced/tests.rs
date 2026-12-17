@@ -8309,10 +8309,6 @@ fn conquest_waits_to_recapture_an_unholdable_original_capital() {
         assessed_turn: game.turn,
         rush: false,
     };
-    let capture = Action::Attack {
-        unit: attacker,
-        target,
-    };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     let _target_observer = game.spawn_test_unit("scout", 0, game.cities[&target_city].pos);
     let _pressure_observer = game.spawn_test_unit("scout", 0, game.cities[&pressure_city].pos);
@@ -8333,10 +8329,6 @@ fn conquest_waits_to_recapture_an_unholdable_original_capital() {
         ),
         "the surrounding pressure city should become the campaign objective first"
     );
-    assert_eq!(
-        ai.tactical_attack_value(&game, 0, attacker, &capture, &plan),
-        f64::NEG_INFINITY
-    );
     let mut blocked = game.clone();
     let _ = ai.advanced_military_step(&mut blocked, 0, attacker, &plan);
     assert_eq!(
@@ -8352,9 +8344,6 @@ fn conquest_waits_to_recapture_an_unholdable_original_capital() {
         0,
         target_city
     ));
-    assert!(ai
-        .tactical_attack_value(&supported, 0, attacker, &capture, &plan)
-        .is_finite());
     assert!(ai.advanced_military_step(&mut supported, 0, attacker, &plan));
     assert_eq!(supported.cities[&target_city].owner, 0);
 }
@@ -19322,36 +19311,6 @@ fn a_runaway_leader_reads_no_score_threat_until_the_last_quarter() {
 
 // ═══ A war we did not declare (`unchosen_war_keeps_the_lane`) ═══
 
-/// `WarRecord::declarer` is the whole of the ownership test, and it reads the
-/// engine's own record rather than a second opinion about who started it.
-#[test]
-fn a_war_is_ours_when_the_engine_says_we_declared_it() {
-    let ai = AdvancedAi::new();
-    let mut peace = Game::new(3, 30, 20, 7_701, 250, 3);
-    assert!(
-        !ai.every_major_war_was_declared_on_us(&peace, 0),
-        "no war at all is not a war declared on us"
-    );
-
-    let mut theirs = peace.clone();
-    install_surprise_war(&mut theirs, 1, 0, 40);
-    assert!(ai.every_major_war_was_declared_on_us(&theirs, 0));
-    assert!(
-        !ai.every_major_war_was_declared_on_us(&theirs, 1),
-        "player 1 chose its own war"
-    );
-
-    // A second front we opened ourselves makes the picture ours again.
-    let mut mixed = theirs.clone();
-    install_surprise_war(&mut mixed, 0, 2, 44);
-    assert!(!ai.every_major_war_was_declared_on_us(&mixed, 0));
-
-    // An unrecorded front fails closed: no evidence, no stand-down.
-    install_surprise_war(&mut peace, 1, 0, 40);
-    peace.wars.clear();
-    assert!(!ai.every_major_war_was_declared_on_us(&peace, 0));
-}
-
 // ═══ The neighbour the elective war never names (`elective_war_in_reach`) ═══
 
 // ═══ The settler window shuts on a clock (`expansion_pays_back`) ═══
@@ -19802,38 +19761,6 @@ fn a_neighbour_twelve_tiles_east(met: bool) -> Game {
 }
 
 // ---- gold_and_cards: which currency pays for an item ---------------------
-
-/// ★★★★ SETTLERS WITH NOWHERE TO GO. The city target is a land census; the
-/// map is not obliged to seat it. Live King seat `civvis-20260826T112920Z`
-/// wanted sixteen cities, founded twelve and burned 168 idle settler-turns.
-/// See `AdvancedAi::city_target_meets_the_map`.
-#[test]
-fn the_city_target_is_capped_by_the_sites_the_map_can_seat() {
-    let (game, _capital, home) = empire_with_a_capital(71_507);
-    let ai = AdvancedAi::new();
-
-    let room = ai.map_settlement_room(&game, 0, &[home], 16);
-    assert!(
-        room <= 16,
-        "the walk stops once it has counted what was asked for"
-    );
-
-    // Every counted site stands at least the exclusion distance from the
-    // others, so two plots three tiles apart are one seat, not two.
-    let plenty = ai.map_settlement_room(&game, 0, &[home], 4);
-    assert!(
-        plenty <= 4,
-        "the cap is honoured for a smaller ask as well: {plenty}"
-    );
-    assert!(
-        room >= plenty,
-        "asking for more never seats fewer: {room} against {plenty}"
-    );
-
-    // No origins is no room, and no want is no work.
-    assert_eq!(ai.map_settlement_room(&game, 0, &[], 16), 0);
-    assert_eq!(ai.map_settlement_room(&game, 0, &[home], 0), 0);
-}
 
 /// The host's projection for a (origin, destination) pair — exported while a
 /// route slot is open — is what the trader chooser prices for that pair; the
@@ -22433,14 +22360,6 @@ fn dialogue_never_declares_war_is_a_native_opt_in_off_in_both_controllers() {
 // See `advanced/stalled_settler_site.rs`: a Settler past its walk allowance
 // takes the best legal site within four tiles whose ground and first step
 // are out of every visible hostile's reach.
-
-use super::stalled_settler_site::{
-    STALLED_SETTLER_RADIUS, STALLED_SETTLER_TILE_PRICE, STALLED_SETTLER_WALK_STANDARD,
-};
-
-fn stalled_allowance(game: &Game) -> u32 {
-    game.standard_duration(STALLED_SETTLER_WALK_STANDARD).max(1)
-}
 
 /// `falling-city-outranks-the-heal`: a recovering melee unit fit to fight
 /// (50 hp or more) near a hostile city with no walls at 50 health or less

@@ -336,26 +336,6 @@ mod tests {
         assert_eq!(shipped.unreachable_science_building_tech(&game, 0), None);
     }
 
-    /// A constant standing in for a ruleset value has to be pinned to the
-    /// ruleset, or a data change leaves the price quietly wrong.
-    #[test]
-    fn research_tier_premium_is_priced_against_the_shipped_library() {
-        let rules = crate::rules::Rules::embedded();
-        assert_eq!(
-            rules.buildings["library"].yields.science,
-            super::super::RESEARCH_CHAIN_FIRST_RUNG_SCIENCE,
-            "the first rung of the Campus chain"
-        );
-        // And it really is the first rung: nothing in the family is cheaper.
-        let campus_cost = |name: &str| rules.buildings[name].cost;
-        for rung in ["university", "research_lab"] {
-            assert!(
-                campus_cost(rung) > campus_cost("library"),
-                "{rung} comes after the Library"
-            );
-        }
-    }
-
     /// The helper is checked against `Game::city_yields` itself, not against a
     /// second copy of the rule: whatever the model pays, the price knows.
     #[test]

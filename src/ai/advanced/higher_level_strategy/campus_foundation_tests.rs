@@ -60,10 +60,6 @@ fn research_shortfall_can_start_a_missing_campus_in_a_mature_domination_city() {
         ai.reserve_higher_level_investment(&mut g, 0, &plan);
         assert_eq!(g.cities[&city].queue.first(), Some(&item));
         assert!(AdvancedAi::placed_campus_research_item(&g, &item));
-        assert!(
-            AdvancedAi::campus_research_building(&g, &item),
-            "the ordinary commitment guard must protect the new foundation"
-        );
         ai.advanced_production(&mut g, 0, &plan, false);
         assert_eq!(g.cities[&city].queue.first(), Some(&item));
     }

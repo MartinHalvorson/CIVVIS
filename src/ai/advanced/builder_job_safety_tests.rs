@@ -47,12 +47,6 @@ fn ranged_pressure_jobs() -> (Game, AdvancedAi, u32, Pos, Pos) {
 }
 
 fn assert_safe_retreat_fixture(game: &Game, ai: &AdvancedAi, builder: u32, preferred: Pos) {
-    let visible = ai.battlefront_visibility(game, 0);
-    assert_eq!(
-        ai.builder_barbarian_capture_risk(game, 0, builder, preferred, &visible),
-        0.0,
-        "ranged pressure, not a direct-capture threshold, blocks productive progress"
-    );
     assert_eq!(game.route_step(builder, preferred, 0), Some(preferred));
     assert!(game.can_move(builder, preferred));
     let mut control = game.clone();

@@ -6,8 +6,7 @@ use crate::setup::GameSpeed;
 use std::sync::Arc;
 
 /// The live Emperor pin's delegated-governor steps (monument-first,
-/// campus-before-the-army-2, builder-before-the-army-3,
-/// granary-before-the-army-2, first-granary-reserve-3, industrial-hub and
+/// campus-before-the-army-2, granary-before-the-army-2, industrial-hub and
 /// housing-bound-city-builds-its-granary), a lent war floor of two units a
 /// city over the genome's one, and the city target met.
 pub(crate) fn emperor_governor(gene: bool) -> BasicAi {
@@ -15,7 +14,6 @@ pub(crate) fn emperor_governor(gene: bool) -> BasicAi {
     ai.monument_first = true;
     ai.campus_before_the_army_2 = true;
     ai.granary_before_the_army_2 = true;
-    ai.housing_reserve = true;
     ai.industrial_hub = true;
     ai.housing_bound_city_builds_its_granary = true;
     ai.w.mil_per_city = 2.0;
@@ -318,7 +316,6 @@ fn a_housing_bound_city_still_builds_its_granary_first() {
     let mut alone = emperor_governor(true);
     alone.housing_bound_city_builds_its_granary = false;
     alone.granary_before_the_army_2 = false;
-    alone.housing_reserve = false;
     assert!(
         !is_hub(&game, &pick(&alone, &game, top, 1)),
         "without the housing steps the hub still waits for the Granary"

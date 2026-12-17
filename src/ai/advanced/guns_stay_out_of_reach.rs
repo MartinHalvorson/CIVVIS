@@ -224,31 +224,4 @@ mod v2_tests;
 mod tests {
     use super::*;
     use crate::ai::advanced::VictoryTarget;
-
-    /// A grassland field, our trebuchet at (16, 10), a Babylonian Line
-    /// Infantry at (20, 10) seen by a warrior of ours behind it, at war.
-    fn fixture() -> (Game, AdvancedAi, u32, u32) {
-        let seed = crate::rng::fixture_seed("GUNSSTAYOUTOFREACH", 377301);
-        let mut g = Game::new_full(2, 40, 24, seed, 500, 0, false);
-        for uid in g.units.keys().copied().collect::<Vec<_>>() {
-            g.remove_unit(uid);
-        }
-        for tile in g.map.tiles.values_mut() {
-            tile.terrain = crate::name!("grassland");
-            tile.feature = None;
-            tile.resource = None;
-            tile.hills = false;
-        }
-        g.found_city_for(0, (6, 10), None);
-        g.current = 0;
-        g.at_war.insert((0, 1));
-        g.players[0].explored.extend(g.map.tiles.keys().copied());
-        let gun = g.spawn_test_unit("trebuchet", 0, (16, 10));
-        let hostile = g.spawn_test_unit("line_infantry", 1, (20, 10));
-        g.spawn_test_unit("warrior", 0, (22, 10));
-        assert!(g.unit_visible_to(hostile, 0));
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-        ai.base.recorded_tactical_step = true;
-        (g, ai, gun, hostile)
-    }
 }

@@ -65,10 +65,6 @@ fn asks(game: &Game) -> Vec<(usize, Option<String>, bool)> {
         .collect()
 }
 
-fn counter(game: &Game, key: &str) -> Option<i64> {
-    game.players[0].counters.get(key).copied()
-}
-
 /// The lane's own alliance first: a seat whose Research Alliance is legal,
 /// unheld and able to reach the host leaves the border alone (the stock desk
 /// courts that neighbour for Research); once it holds Research, the Military

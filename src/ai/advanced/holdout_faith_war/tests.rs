@@ -87,15 +87,3 @@ fn off_the_founders_peace_offer_is_accepted() {
     ai.advanced_diplomacy(&mut g, 0, &plan);
     assert!(!g.is_at_war(0, 1), "off: the founder's peace is taken");
 }
-
-/// 034356Z's shape for version two: we are the last holdout at match point
-/// (the founder holds three of four majors, 75%) and no city of ours follows
-/// or is converting.
-fn match_point_no_convert() -> (Game, AdvancedAi, StrategicPlan) {
-    let (mut g, ai, plan, following) = holdout_at_war();
-    let city = g.cities.get_mut(&following).unwrap();
-    city.pressure.clear();
-    city.atheist_pressure = 50.0;
-    assert_eq!(AdvancedAi::our_cities_on_the_faith(&g, 0, FAITH), 0);
-    (g, ai, plan)
-}

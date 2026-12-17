@@ -340,7 +340,7 @@ fn a_small_city_keeps_its_slot() {
     let (mut game, ranked) = campus_less_empire(95_104, 1);
     all_queue(&mut game, &ranked, &unit("knight"));
     for cid in &ranked {
-        game.cities.get_mut(cid).unwrap().pop = FREE_SLOT_CAMPUS_MIN_POP_2 - 1;
+        game.cities.get_mut(cid).unwrap().pop = FREE_SLOT_CAMPUS_MIN_POP - 1;
     }
     let ai = armed();
     let plan = ai.assess(&game, 0);
@@ -491,35 +491,4 @@ fn the_first_city_keeps_its_settler_even_with_a_short_native_seowon_quote() {
     let (mut game, ai, cid, plan, _) = korean_settler_and_short_campus_with_cities(1);
     ai.claim_free_slot_campus(&mut game, 0, &plan);
     assert_eq!(head(&game, cid), Some(unit("settler")));
-}
-
-fn korean_campus_and_parity_unit() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
-    let (mut game, mut ai, cid, plan, campus) = one_citizen_native_korean_city();
-    game.cities.get_mut(&cid).unwrap().pop = 4;
-    game.cities.get_mut(&cid).unwrap().queue = vec![unit("warrior")];
-    game.cities.get_mut(&cid).unwrap().production = 7.0;
-    Arc::make_mut(&mut game.host_buildable)
-        .get_mut(&cid)
-        .unwrap()
-        .get_mut(&Game::production_block_key(&campus))
-        .unwrap()
-        .turns = Some(5.0);
-    Arc::make_mut(&mut game.host_buildable)
-        .get_mut(&cid)
-        .unwrap()
-        .insert(
-            Game::production_block_key(&unit("warrior")),
-            crate::game::HostMenuEntry {
-                cost: Some(40.0),
-                turns: Some(3.0),
-            },
-        );
-    game.place_city(1, (23, 5), None);
-    game.players[0].met.insert(1);
-    game.players[1].met.insert(0);
-    Arc::make_mut(&mut game.observed_military_power).insert(0, 30.0);
-    Arc::make_mut(&mut game.observed_military_power).insert(1, 120.0);
-    ai.enable_near_rival_deterrence();
-    assert!(ai.deterrence_unit_holds(&game, 0, &unit("warrior")));
-    (game, ai, cid, plan, campus)
 }

@@ -305,19 +305,6 @@ fn a_reachable_siege_is_not_stood_down() {
     );
 }
 
-fn front(target: usize, turn: u32) -> crate::ai::advanced::one_war::OneWarFront {
-    crate::ai::advanced::one_war::OneWarFront {
-        target,
-        since: turn,
-        ledger: (0, 0, 0, 0),
-        window: std::collections::VecDeque::new(),
-        tide_against_since: None,
-        city_health: std::collections::BTreeMap::new(),
-        sieges_advancing: 0,
-        closure_wanted_since: None,
-    }
-}
-
 /// `blocker-becomes-the-target`: a screen at strength -- out-producing
 /// nothing and short of the version-2 edge -- is not named, nor is a
 /// screen without an original capital.
@@ -411,7 +398,6 @@ fn a_blocker_the_elimination_front_displaces_is_still_declared_on() {
         ai.disable_capital_prey_opens_a_front();
         ai.disable_capital_prey_opens_a_front_2();
         ai.coalition_before_war_2 = false;
-        ai.one_war = Some(front(2, game.turn));
         let mut g = game.clone();
         run(&mut ai, &mut g, target, soldier, hold, ROAD_HOLD_TURNS);
         assert!(
@@ -500,7 +486,6 @@ fn blocker_ai(g: &Game, target: u32) -> AdvancedAi {
     ai.enable_blocker_becomes_the_target();
     ai.disable_capital_prey_opens_a_front();
     ai.disable_capital_prey_opens_a_front_2();
-    ai.one_war = Some(front(2, g.turn));
     ai
 }
 

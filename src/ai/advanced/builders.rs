@@ -19,10 +19,7 @@ use std::ops::ControlFlow;
 
 mod culture_ski_resorts;
 mod diagnostics;
-mod idle_repair;
-mod last_charge;
 mod native_strategic_repair;
-mod nearby_work;
 
 /// Per-city cached values reused across every candidate tile and improvement
 /// within one city during a Builder sweep, eliminating repeated

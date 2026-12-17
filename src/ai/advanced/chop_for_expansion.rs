@@ -183,7 +183,8 @@ mod tests {
         }
         g.current = 0;
         let founder = g.spawn_test_unit("settler", 0, (5, 5));
-        g.apply(0, &Action::FoundCity { unit: founder }).unwrap();
+        g.apply(0, &crate::game::Action::FoundCity { unit: founder })
+            .unwrap();
         let city = g.player_city_ids(0)[0];
         g.cities.get_mut(&city).unwrap().pop = 2;
         g.players[0].techs.insert(crate::name!("mining"));
@@ -193,16 +194,6 @@ mod tests {
         let builder = g.spawn_test_unit("builder", 0, wood);
         let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
         (g, ai, city, builder, wood)
-    }
-
-    /// Put a Settler at the head of the city's queue with nothing paid in.
-    fn build_a_settler(g: &mut Game, city: u32) {
-        let settler = Item::Unit {
-            unit: crate::name!("settler"),
-        };
-        let city = g.cities.get_mut(&city).unwrap();
-        city.queue = vec![settler];
-        city.production = 0.0;
     }
 
     /// The premise the gene exists to correct: the engine has always offered
@@ -226,47 +217,6 @@ mod tests {
             "the shipped Feature_Removes base for Forest, grown by progress and speed"
         );
         assert!(payout[0].1 >= 10.0, "never below the Online-speed base");
-    }
-
-    /// The gap the gene closes: the ordinary Builder ranking cannot see one.
-    #[test]
-    fn the_ordinary_builder_ranking_cannot_see_a_chop() {
-        let (g, ai, _, _, wood) = fixture();
-        let improvements = ai.worthwhile_improvements(&g, 0, wood, GrandStrategy::Expansion);
-        assert!(
-            !improvements
-                .iter()
-                .any(|improvement| CHOP_OPERATIONS.contains(&improvement.as_str())),
-            "a builder operation is not an improvement, so it is never ranked"
-        );
-    }
-
-    /// A payout too small to matter is not worth a Builder charge.
-    #[test]
-    fn a_chop_below_the_share_floor_is_refused() {
-        let (mut g, ai, city, builder, _) = fixture();
-        build_a_settler(&mut g, city);
-        // 20 Production against a 400-cost item is 5%, under the 20% floor.
-        g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
-            unit: crate::name!("settler"),
-        }];
-        g.cities.get_mut(&city).unwrap().production = 0.0;
-        let wood = g.units[&builder].pos;
-        let remaining = ai.chop_production_payout(&g, 0, wood, "chop_woods") / CHOP_MIN_SHARE + 1.0;
-        assert!(
-            ai.chop_settler_shortfall(&g, 0, city).unwrap() < remaining,
-            "the fixture's Settler is inside the floor, so the gene fires"
-        );
-        assert!(ai
-            .best_chop_candidate(&g, 0, g.units[&builder].pos, GrandStrategy::Expansion)
-            .is_some());
-        // Now make the same Settler far too expensive for one Forest.
-        g.cities.get_mut(&city).unwrap().production = -1_000.0;
-        assert_eq!(
-            ai.best_chop_candidate(&g, 0, g.units[&builder].pos, GrandStrategy::Expansion),
-            None,
-            "20 Production is a rounding error against that shortfall"
-        );
     }
 
     #[test]

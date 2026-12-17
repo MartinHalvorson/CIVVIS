@@ -1,6 +1,6 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-use crate::ai::advanced::{GrandStrategy, VictoryTarget};
+use crate::ai::advanced::{GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::DealItems;
 
 /// Three majors, one city each, all at peace and mutually known. Seat 0 is
@@ -46,23 +46,10 @@ fn plan() -> StrategicPlan {
     }
 }
 
-/// Put seats `a` and `b` at war, the way the fixtures in `advanced/tests.rs`
-/// do.
-fn declare_war(g: &mut Game, a: usize, b: usize) {
-    g.at_war.insert((a, b));
-    g.at_war.insert((b, a));
-}
-
 /// Rungs 1 and 2: `science-threat-denial` alone.
 fn denier() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_science_threat_denial();
-    ai
-}
-
-/// Rungs 1 to 4: `science-denial-war`, which arms the base.
-fn warrior() -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai
 }
 
@@ -624,172 +611,7 @@ fn the_disruption_bonus_clears_the_success_chance_gap() {
 
 // ---- rung 3: the raid ----------------------------------------------------
 
-/// Seat 0 at war with a racing seat 1, with soldiers around its pad.
-fn raid_board() -> (Game, Pos) {
-    let mut g = board();
-    let (_, pad) = give_pad(&mut g, 1);
-    for pos in g.map.tiles.keys().copied().collect::<Vec<_>>() {
-        g.players[0].explored.insert(pos);
-    }
-    declare_war(&mut g, 0, 1);
-    (g, pad)
-}
-
-#[test]
-fn the_raid_party_is_two_soldiers_and_never_a_lone_garrison() {
-    let (mut g, pad) = raid_board();
-    let ai = warrior();
-    let ring: Vec<Pos> = g
-        .wdisk(pad, 2)
-        .into_iter()
-        .filter(|pos| {
-            *pos != pad
-                && g.map
-                    .get(*pos)
-                    .is_some_and(|tile| !g.rules.is_water(tile) && tile.pos == *pos)
-                && g.city_at(*pos).is_none()
-        })
-        .take(3)
-        .collect();
-    assert_eq!(ring.len(), 3, "the fixture has three staging tiles");
-    let soldiers: Vec<u32> = ring
-        .iter()
-        .map(|pos| g.spawn_test_unit("warrior", 0, *pos))
-        .collect();
-    let party = ai.science_denial_raid_party(&g, 0, pad);
-    assert_eq!(party.len(), DENIAL_RAID_SIZE);
-    assert!(party.iter().all(|uid| soldiers.contains(uid)));
-
-    // The lone garrison of one of our cities is never taken.
-    for uid in soldiers {
-        g.remove_unit(uid);
-    }
-    let home = g.cities[&g.player_city_ids(0)[0]].pos;
-    g.spawn_test_unit("warrior", 0, home);
-    assert!(
-        ai.science_denial_raid_party(&g, 0, home).is_empty(),
-        "an empty city is the answer to a raid"
-    );
-}
-
 // ---- rung 4: the war -----------------------------------------------------
-
-/// Bank `fraction` of every space project's cost in `cid`, so the projected
-/// turns to finish can be steered from the test.
-fn bank_space_progress(g: &mut Game, pid: usize, cid: u32, fraction: f64) {
-    for project in SPACE_PROJECTS {
-        let item = Item::Project {
-            project: Name::new(project),
-        };
-        let cost = g.item_cost_for_city(pid, cid, &item);
-        g.cities
-            .get_mut(&cid)
-            .unwrap()
-            .production_progress
-            .insert(format!("project:{project}"), cost * fraction);
-    }
-}
-
-#[test]
-fn the_projection_reads_the_launch_city_and_shortens_as_the_race_is_banked() {
-    let mut g = board();
-    let cid = g.player_city_ids(1)[0];
-    let cold = AdvancedAi::science_denial_turns_to_finish(&g, 1, cid)
-        .expect("a seat with a launch city can be projected");
-    assert_eq!(
-        AdvancedAi::science_denial_turns_to_finish(&g, 1, g.player_city_ids(0)[0]),
-        None,
-        "a city that is not theirs projects nothing"
-    );
-    bank_space_progress(&mut g, 1, cid, 0.9);
-    let warm = AdvancedAi::science_denial_turns_to_finish(&g, 1, cid).unwrap();
-    assert!(
-        warm < cold && warm >= 0.0,
-        "banked production shortens the projection ({warm} vs {cold})"
-    );
-    bank_space_progress(&mut g, 1, cid, 1.0);
-    assert_eq!(
-        AdvancedAi::science_denial_turns_to_finish(&g, 1, cid),
-        Some(0.0),
-        "every project paid for is a finish this turn"
-    );
-}
-
-#[test]
-fn the_denial_war_opens_only_inside_the_horizon_and_behind_our_own_finish() {
-    let mut g = board();
-    let ai = warrior();
-    give_pad(&mut g, 1);
-    let theirs = g.player_city_ids(1)[0];
-    let ours = g.player_city_ids(0)[0];
-
-    // A rival that has paid for nothing is decades out: no war.
-    let threat = ai.science_threats(&g, 0).remove(0);
-    assert!(
-        !ai.science_denial_war_admissible(&g, 0, &threat),
-        "a race that has not started is outside the horizon"
-    );
-
-    // Nearly paid up, they are inside it, and we are further out.
-    bank_space_progress(&mut g, 1, theirs, 0.99);
-    assert!(ai.science_denial_war_admissible(&g, 0, &threat));
-
-    // Our own finish first: a war we would win the game before fighting.
-    bank_space_progress(&mut g, 0, ours, 1.0);
-    assert!(
-        !ai.science_denial_war_admissible(&g, 0, &threat),
-        "we finish no later than they do; the production is worth more than the war"
-    );
-
-    // Our own finish near: inside the horizon ourselves, even behind them,
-    // the last project keeps its production.
-    bank_space_progress(&mut g, 1, theirs, 1.0);
-    bank_space_progress(&mut g, 0, ours, 0.0);
-    let horizon = g.standard_duration(DENIAL_WAR_LAUNCH_HORIZON) as f64;
-    let far = AdvancedAi::science_denial_turns_to_finish(&g, 0, ours).unwrap();
-    assert!(far > horizon, "the fixture seat is decades out ({far})");
-    assert!(ai.science_denial_war_admissible(&g, 0, &threat));
-    bank_space_progress(&mut g, 0, ours, 0.995);
-    let near = AdvancedAi::science_denial_turns_to_finish(&g, 0, ours).unwrap();
-    assert!(
-        near <= horizon && near > 0.0,
-        "the fixture seat is now inside the horizon ({near})"
-    );
-    assert!(
-        !ai.science_denial_war_admissible(&g, 0, &threat),
-        "inside DENIAL_WAR_LAUNCH_HORIZON of our own launch, no war"
-    );
-    bank_space_progress(&mut g, 1, theirs, 0.99);
-
-    // A threat whose pad we cannot see is not a war target — the raid the
-    // war is declared for has nowhere to go.
-    bank_space_progress(&mut g, 0, ours, 0.0);
-    assert!(ai.science_denial_war_admissible(&g, 0, &threat));
-    let padless = ScienceThreat {
-        pad: None,
-        ..threat
-    };
-    assert!(!ai.science_denial_war_admissible(&g, 0, &padless));
-
-    // Already at war is rung 3's business, not rung 4's.
-    declare_war(&mut g, 0, 1);
-    assert!(!ai.science_denial_war_admissible(&g, 0, &threat));
-}
-
-/// A board where seat 1 is a threat about to finish and the Formal War clock
-/// against it has already run, so `preferred_war_opening` answers with a
-/// declaration rather than a denouncement. Returns the pad.
-fn war_ready_board(ai: &mut AdvancedAi) -> (Game, Pos) {
-    let mut g = board();
-    let (_, pad) = give_pad(&mut g, 1);
-    let launch = g.player_city_ids(1)[0];
-    bank_space_progress(&mut g, 1, launch, 1.0);
-    // The first pass denounces; the clock runs; the declaration is then legal.
-    assert!(!ai.science_denial_war_diplomacy(&mut g, 0));
-    g.turn += g.standard_duration(20);
-    assert!(g.players[0].denounced_until[&1] > g.turn);
-    (g, pad)
-}
 
 // ---- the off path --------------------------------------------------------
 
@@ -888,39 +710,6 @@ fn the_leading_pad_is_the_most_pressing_threats_standing_pad() {
         leader_reader().science_denial_leading_pad_city(&g, 0),
         Some(other)
     );
-}
-
-#[test]
-fn the_cree_flights_deadline_beats_babylons_extra_technology() {
-    // T8 civvis-t8-20261126T162529Z t179. Both flight counters show
-    // 13/25, but the Cree advance at 3/turn instead of Babylon's 1/turn.
-    let (mut g, slow, fast) = two_racers();
-    give_tech_lead(&mut g, 1, 7);
-    give_tech_lead(&mut g, 2, 6);
-    for (seat, speed) in [(1, 1.0), (2, 3.0)] {
-        g.players[seat].science_projects = SPACE_PROJECTS.iter().map(ToString::to_string).collect();
-        let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
-            .entry(seat)
-            .or_default();
-        stats.science_victory_points = Some(13.0);
-        stats.science_victory_points_needed = Some(25.0);
-        stats.science_victory_points_per_turn = Some(speed);
-    }
-    let ai = leader_reader();
-    assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(fast));
-    declare_war(&mut g, 0, 1);
-    declare_war(&mut g, 0, 2);
-    assert_eq!(
-        ai.science_denial_raid_pad(&g, 0).map(|(rival, _)| rival),
-        Some(2)
-    );
-
-    std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
-        .get_mut(&2)
-        .unwrap()
-        .science_victory_points_per_turn = Some(0.0);
-    assert_eq!(AdvancedAi::science_expedition_clock(&g, 2), None);
-    assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(slow));
 }
 
 #[test]
@@ -1057,80 +846,4 @@ fn an_idle_spy_outside_every_threat_moves_to_the_leaders_pad() {
     );
     let (city, _, _, other) = stays_or_moves(leader_reader(), true);
     assert_eq!(city, Some(other), "a spy in a threat's city stays");
-}
-
-/// A real declaration is otherwise legal, affordable and able to reach its pad.
-fn religion_denial_fixture(target: VictoryTarget) -> (Game, AdvancedAi, Pos) {
-    let mut ai = AdvancedAi::targeting(target);
-    let (mut g, pad) = war_ready_board(&mut ai);
-    let staging = g
-        .wdisk(pad, 2)
-        .into_iter()
-        .find(|pos| {
-            g.wdist(*pos, pad) == 2
-                && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
-                && g.city_at(*pos).is_none()
-        })
-        .expect("fixture has a reachable staging tile");
-    g.spawn_test_unit("warrior", 0, staging);
-    g.spawn_test_unit("warrior", 0, staging);
-    std::sync::Arc::make_mut(&mut g.observed_military_power).extend([(0, 454.0), (1, 1236.0)]);
-    (g, ai, pad)
-}
-
-/// The cheap test the raid step asks first is a superset of the party: every
-/// soldier the party takes passes it, a land soldier passes exactly when it
-/// stands within reach of the at-war rival's explored pad, and a pad of a
-/// seat we are at peace with puts no one in reach.
-#[test]
-fn only_a_soldier_in_reach_of_an_enemy_pad_is_asked_for_the_raid() {
-    let (mut g, pad) = raid_board();
-    let ai = warrior();
-    let land: Vec<Pos> = g
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .filter(|pos| {
-            g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
-                && g.city_at(*pos).is_none()
-                && g.unit_ids_at(*pos).is_empty()
-        })
-        .collect();
-    let near = land
-        .iter()
-        .copied()
-        .filter(|pos| g.wdist(*pos, pad) <= DENIAL_RAID_REACH)
-        .take(3)
-        .collect::<Vec<_>>();
-    let far = land
-        .iter()
-        .copied()
-        .filter(|pos| g.wdist(*pos, pad) > DENIAL_RAID_REACH)
-        .take(3)
-        .collect::<Vec<_>>();
-    let mut soldiers: Vec<(u32, bool)> = Vec::new();
-    for pos in near {
-        soldiers.push((g.spawn_test_unit("warrior", 0, pos), true));
-    }
-    for pos in far {
-        soldiers.push((g.spawn_test_unit("warrior", 0, pos), false));
-    }
-    assert!(soldiers.iter().any(|(_, near)| *near) && soldiers.iter().any(|(_, near)| !*near));
-    for (uid, near) in &soldiers {
-        assert_eq!(
-            AdvancedAi::could_join_a_denial_raid(&g, 0, *uid),
-            *near,
-            "unit {uid}"
-        );
-    }
-    for uid in ai.science_denial_raid_party(&g, 0, pad) {
-        assert!(AdvancedAi::could_join_a_denial_raid(&g, 0, uid));
-    }
-
-    // At peace with the pad's owner, nobody is in reach of it.
-    g.at_war.clear();
-    for (uid, _) in &soldiers {
-        assert!(!AdvancedAi::could_join_a_denial_raid(&g, 0, *uid));
-    }
 }

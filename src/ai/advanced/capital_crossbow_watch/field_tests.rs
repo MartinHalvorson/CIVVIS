@@ -108,21 +108,3 @@ fn an_unfriendly_field_army_triggers_one_funded_upgrade_before_war() {
     assert!(!ai.fund_native_duel_emergency_ranged_upgrade(&mut g, 0, &plan));
     assert_eq!(g.players[0].gold, 130.0);
 }
-
-fn early_machinery() -> (Game, AdvancedAi, StrategicPlan) {
-    let (mut g, mut ai, plan, _, _, _) = tests::board();
-    g.turn = 55;
-    g.victory_conditions =
-        crate::game::VictoryConditions::parse("science,culture,domination,score").unwrap();
-    g.place_city(1, (21, 10), None);
-    g.players[0].met.insert(1);
-    g.players[1].met.insert(0);
-    Arc::make_mut(&mut g.observed_military_power).insert(1, 720.0);
-    g.players[0].gold_per_turn = 8.0;
-    let tech = crate::name!("machinery");
-    for t in &g.rules.tech_ancestors[tech.as_str()] {
-        g.players[0].techs.insert(Name::new(t));
-    }
-    ai.enable_watched_capital_keeps_its_defender_gold();
-    (g, ai, plan)
-}

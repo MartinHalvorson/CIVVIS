@@ -9939,7 +9939,6 @@ mod great_person_housing;
 /// `great-works-never-wait`: see `advanced/great_works_never_wait.rs`.
 mod great_works_never_wait;
 mod host_war_losses;
-mod housing_research;
 mod live_gp_commitment;
 /// The opportunistic war: a surprise war priced on what the board exposes —
 /// unescorted Settlers and Builders, unpillaged tiles — taken by movement
@@ -10065,9 +10064,6 @@ mod stalled_conquest_takes_science;
 /// `stalled-expansion-hands-over-the-lane`: see
 /// `advanced/stalled_expansion_hands_over_the_lane.rs`.
 mod stalled_expansion_hands_over_the_lane;
-/// `stalled-settler-keeps-its-safe-site`: see
-/// `advanced/stalled_settler_lock.rs`.
-mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 /// `stalled-surge-takes-the-peace`: see
@@ -10145,16 +10141,12 @@ mod denial_needs_a_road;
 mod denial_spies_count_their_losses;
 /// `denial-spies-cover-every-racer`: see `advanced/denial_spies_cover_every_racer.rs`.
 mod denial_spies_cover_every_racer;
-/// `denial-war-needs-the-lane-edge`: see `advanced/denial_war_needs_the_lane_edge.rs`.
-mod denial_war_needs_the_lane_edge;
 /// `denounce-only-to-declare`: see `advanced/denounce_only_to_declare.rs`.
 mod denounce_only_to_declare;
 /// `deterrence-stops-at-a-garrison`: see `advanced/deterrence_stops_at_a_garrison.rs`.
 mod deterrence_stops_at_a_garrison;
 /// `deterrence-trusts-a-friend`: see `advanced/deterrence_trusts_a_friend.rs`.
 mod deterrence_trusts_a_friend;
-/// `deterrence-waits-for-the-income`: see `advanced/deterrence_waits_for_the_income.rs`.
-mod deterrence_waits_for_the_income;
 mod runaway_expander;
 // `found-against-a-rival-faith`. See `advanced/faith_veto.rs`.
 /// `delegations-reach-every-rival`: a mission to every rival we have met.
@@ -10202,12 +10194,6 @@ mod culture_drama_first;
 /// `advanced/culture_faith_patronizes_the_creators.rs`.
 mod culture_faith_patronizes_the_creators;
 mod culture_faith_sources;
-/// `culture-seat-fills-its-district-slots`: a Culture seat's free district
-/// slots. See `advanced/culture_fills_its_slots.rs`.
-mod culture_fills_its_slots;
-/// `culture-deck-seats-the-great-person-cards`: see
-/// `advanced/culture_great_person_cards.rs`.
-mod culture_great_person_cards;
 /// `culture-theater-buildings-pass-the-claims`: see
 /// `advanced/culture_theater_buildings_pass_the_claims.rs`.
 mod culture_theater_buildings_pass_the_claims;
@@ -10251,9 +10237,6 @@ mod culture_past_the_deterrent;
 mod culture_pingala_first;
 mod culture_work_purchase;
 
-/// `diplo-seat-allies-every-friend`: see
-/// `advanced/diplo_allies_every_friend.rs`.
-mod diplo_allies_every_friend;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
@@ -10465,9 +10448,6 @@ mod outclassed_siege;
 /// passes the outgrown-army hold on a board of three or more majors. One
 /// opt-in gene; see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
 mod outgrown_hold_lets_the_first_campus_through;
-/// `outgunned-peace-learns-the-upgrade`: see
-/// `advanced/outgunned_peace_learns_the_upgrade.rs`.
-mod outgunned_peace_learns_the_upgrade;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -10475,12 +10455,6 @@ mod outmatched_war_prices_the_army;
 /// planned moves actually crossed. Opt-in gene `own-column-is-not-a-refusal`;
 /// see `advanced/own_column.rs`.
 mod own_column;
-/// `peace-upgrade-waits-for-writing`: see
-/// `advanced/peace_upgrade_waits_for_writing.rs`.
-mod peace_upgrade_waits_for_writing;
-/// `ranged-finish-on-the-mean`: a ranged-only finishing volley commits on
-/// its expected roll. See `advanced/ranged_finish.rs`.
-mod ranged_finish;
 /// Recon disruption: the pass picket. One opt-in gene; see
 /// `advanced/recon_disruption.rs`.
 mod recon_disruption;
@@ -10648,9 +10622,6 @@ pub mod victory_portfolio;
 /// `advanced/banked_work_finishes_first.rs`.
 mod banked_work_finishes_first;
 mod campus_policy;
-/// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
-/// `advanced/each_civ_draws_its_width.rs`.
-mod each_civ_draws_its_width;
 /// `early-settler-floor`: the actuation half of the opening's pace -- a
 /// Settler in the queue while the empire is short of the band floor. One
 /// opt-in gene; see `advanced/early_settler_floor.rs`.
@@ -10724,7 +10695,6 @@ mod order_retry;
 /// operator's Gold-versus-production heuristic. Opt-in genes; see
 /// `advanced/gold_and_cards.rs`.
 mod gold_and_cards;
-mod threatened_reserve;
 
 /// `culture-floor` and `gold-income-floor`: the Amphitheatre out from under
 /// the Great Work veto and the Theatre Square priced while culture trails
@@ -10767,7 +10737,6 @@ mod science_specializes_earlier;
 /// A known Galápagos or Bermuda science job just beyond the ordinary
 /// settlement forecast's second ring remains a purchasable city asset.
 mod science_wonder_sites;
-mod science_writing_before_the_luxury;
 /// `second-city-closes-the-book`: see `advanced/second_city_closes_the_book.rs`.
 mod second_city_closes_the_book;
 mod wonder_clearance;
@@ -10925,8 +10894,6 @@ mod duel_peace_takes_the_bargain_wonders;
 /// `first-campus-before-the-settler`: see
 /// `advanced/first_campus_before_the_settler.rs`.
 mod first_campus_before_the_settler;
-/// `launch-commits-the-endgame`: see `advanced/launch_commits_endgame.rs`.
-mod launch_commits_endgame;
 mod launcher_war;
 /// `launcher-war-serves-every-lane`: see `advanced/launcher_war_every_lane.rs`.
 mod launcher_war_every_lane;
@@ -10958,7 +10925,6 @@ mod science_chain_crosses_window;
 mod science_denial_every_pad;
 mod science_denial_trains_spies;
 mod science_endgame;
-mod science_foundation_research;
 /// `science-gold-buys-the-library`: see `advanced/science_gold_buys_the_library.rs`.
 mod science_gold_buys_the_library;
 /// `science-lane-outlasts-the-futile-counter`: see
@@ -10983,7 +10949,6 @@ mod settler_brake_counts_the_wanderer_2;
 /// `advanced/settler_claims_ask_the_site_gate.rs`.
 mod settler_claims_ask_the_site_gate;
 mod settler_departure;
-mod settler_path_clear;
 /// `settler-pump-leans-on-production`: see
 /// `advanced/settler_pump_leans_on_production.rs`.
 mod settler_pump_leans_on_production;
@@ -11007,9 +10972,6 @@ mod spaceports;
 mod spared_soldiers_come_to_the_capital;
 mod spears_answer_the_horse;
 mod spies_price_the_science_head;
-/// `spreaders-spread-before-they-chart`: see
-/// `advanced/spreaders_spread_before_they_chart.rs`.
-mod spreaders_spread_before_they_chart;
 /// A Spy the host reports idle spends its order's patience. See
 /// `advanced/spy_patience_reads_the_host.rs`.
 mod spy_patience_reads_the_host;
@@ -23020,25 +22982,6 @@ impl AdvancedAi {
         })
     }
 
-    /// The direct-Barbarian capture risk for this Builder. The Settler scorer
-    /// normally credits a guard sharing or beside the civilian. An unbound
-    /// Builder guard can act after the Builder and leave the tile, so it earns
-    /// no such credit: a nearby or breakable guard reproduces the live t18
-    /// loss. Keep the capture envelope and its fog rules shared with the
-    /// Settler model.
-    #[cfg(test)]
-    fn builder_barbarian_capture_risk(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        pos: Pos,
-        visible: &TileBits,
-    ) -> f64 {
-        let threats = self.visible_barbarian_capture_threats(g, pid, visible);
-        self.builder_barbarian_capture_risk_with_threats(g, pid, uid, pos, visible, &threats)
-    }
-
     fn best_trade_route_destination(
         &self,
         g: &Game,
@@ -23509,18 +23452,6 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> ExactAttackResult {
         Self::tactical_attack_result_in(&mut after, pid, uid, action, plan).0
-    }
-
-    #[cfg(test)]
-    fn tactical_attack_value(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        action: &Action,
-        plan: &StrategicPlan,
-    ) -> f64 {
-        Self::tactical_attack_value_owned(g.speculative_clone(), pid, uid, action, plan)
     }
 
     /// Bounded quiescence-style reply search for a proposed attack. The
@@ -26351,7 +26282,6 @@ mod adopted_faith_balance;
 
 mod air_campaign;
 
-mod religion_denial_needs_the_edge;
 mod religion_prophet_queue;
 /// `religion-seat-charts-the-rivals`: see
 /// `advanced/religion_seat_charts_the_rivals.rs`.

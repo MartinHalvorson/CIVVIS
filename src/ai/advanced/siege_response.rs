@@ -251,60 +251,6 @@ mod tests {
         ring
     }
 
-    /// The live ring: a Slinger adjacent to the capital, two Warriors behind it.
-    fn besiege(game: &mut Game, home: Pos) {
-        let barb = game.barb_pid.expect("a barbarian seat");
-        let adjacent = open_ring(game, home, 1);
-        game.spawn_test_unit("slinger", barb, adjacent[0]);
-        let second = open_ring(game, home, 2);
-        game.spawn_test_unit("warrior", barb, second[0]);
-        game.spawn_test_unit("warrior", barb, second[1]);
-    }
-
-    fn plan(game: &Game) -> StrategicPlan {
-        StrategicPlan {
-            strategy: GrandStrategy::Science,
-            target_player: None,
-            target_city: None,
-            threatened_city: None,
-            desired_cities: 3,
-            assessed_turn: game.turn,
-            rush: false,
-        }
-    }
-
-    fn is_soldier(game: &Game, item: &Item) -> bool {
-        match item {
-            Item::Unit { unit } => game
-                .rules
-                .units
-                .get(unit)
-                .is_some_and(|spec| spec.class == "military" && spec.promotion_class != "recon"),
-            _ => false,
-        }
-    }
-
-    /// The first civilian build the capital can start: the Settler of the
-    /// live run when the rules allow it at this size, else a Builder, else
-    /// a Monument.
-    fn civilian_build(game: &Game, cid: u32) -> Item {
-        let candidates = [
-            Item::Unit {
-                unit: crate::name!("settler"),
-            },
-            Item::Unit {
-                unit: crate::name!("builder"),
-            },
-            Item::Building {
-                building: crate::name!("monument"),
-            },
-        ];
-        candidates
-            .into_iter()
-            .find(|item| game.can_produce(0, cid, item))
-            .expect("a civilian build is legal in a fresh capital")
-    }
-
     #[test]
     fn the_guard_cuts_down_the_slinger_pinning_its_settler() {
         let (mut game, _cid, home) = siege_board(90_204);

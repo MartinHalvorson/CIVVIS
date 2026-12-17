@@ -67,26 +67,7 @@ fn launched() -> (Game, AdvancedAi, u32) {
     let mut ai = AdvancedAi::new();
     ai.retarget(VictoryTarget::Domination);
     ai.coalition_before_war_2 = false;
-    ai.one_war_observe();
     (g, ai, racer_capital)
-}
-
-fn aimed_at(capital: u32, g: &Game) -> StrategicPlan {
-    StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(2),
-        target_city: Some(capital),
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: g.turn,
-        rush: false,
-    }
-}
-
-/// Our treasury below the war reserve and falling, as at 155202Z t217.
-fn broke(g: &mut Game) {
-    g.players[0].gold = 0.0;
-    g.players[0].gold_per_turn = -40.0;
 }
 
 #[test]

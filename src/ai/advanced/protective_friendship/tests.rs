@@ -145,41 +145,6 @@ fn only_a_rival_at_least_as_strong_as_us_is_befriended() {
     );
 }
 
-/// `friendship-spares-the-prey`: with the strongest rival befriended,
-/// a rival under half our power is not asked next.
-#[test]
-fn a_rival_weak_enough_to_be_prey_is_not_befriended() {
-    let mut game = three_majors();
-    let capital = game.cities[&game.player_city_ids(0)[0]].pos;
-    for _ in 0..3 {
-        game.spawn_test_unit("warrior", 0, capital);
-    }
-    assert!(
-        game.military_power(1) < super::FRIENDSHIP_PREY_RATIO * game.military_power(0),
-        "fixture: major 1 is prey"
-    );
-    let mut ai = AdvancedAi::new();
-    ai.enable_befriend_the_strongest();
-    let mut off = game.clone();
-    ai.propose_protective_friendship(&mut off, 0);
-    off.turn += 3;
-    ai.propose_protective_friendship(&mut off, 0);
-    assert!(
-        off.pending_deals
-            .iter()
-            .any(|deal| deal.from == 0 && deal.to == 1),
-        "without the gene the prey is asked next"
-    );
-
-    ai.propose_protective_friendship(&mut game, 0);
-    game.turn += 3;
-    ai.propose_protective_friendship(&mut game, 0);
-    assert!(
-        !game.pending_deals.iter().any(|deal| deal.to == 1),
-        "the prey is left to the conquest"
-    );
-}
-
 /// Found `faith` for `founder` and have the capitals of `followers`
 /// follow it.
 fn found_faith(game: &mut Game, founder: usize, faith: &str, followers: &[usize]) {

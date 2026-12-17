@@ -61,7 +61,6 @@
 //! displayed pooled Diff; the registry row stays a reversible `Kind::OptIn`
 //! so `gene_screen --genes one-war-at-a-time` can still price it.
 
-
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
 use crate::think;

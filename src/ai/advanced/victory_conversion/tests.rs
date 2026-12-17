@@ -65,36 +65,6 @@ fn park(g: &mut Game, cid: u32) -> [Pos; 4] {
 }
 
 #[test]
-fn deadline_requires_sustained_closing_in_the_same_lane() {
-    let samples = VecDeque::from([
-        (20, GrandStrategy::Culture, 50.0),
-        (30, GrandStrategy::Culture, 70.0),
-    ]);
-    assert_eq!(closing_eta(&samples), Some(15.5));
-    assert_eq!(
-        closing_eta(&VecDeque::from([
-            (20, GrandStrategy::Culture, 70.0),
-            (30, GrandStrategy::Culture, 60.0)
-        ])),
-        None
-    );
-    assert_eq!(
-        closing_eta(&VecDeque::from([
-            (20, GrandStrategy::Science, 50.0),
-            (30, GrandStrategy::Culture, 70.0)
-        ])),
-        None
-    );
-    assert_eq!(
-        closing_eta(&VecDeque::from([
-            (29, GrandStrategy::Culture, 50.0),
-            (30, GrandStrategy::Culture, 70.0)
-        ])),
-        None
-    );
-}
-
-#[test]
 fn land_reservation_precedes_unlock_and_never_changes_real_terrain() {
     let (mut g, mut ai, home, enemy) = board(VictoryTarget::Culture);
     let site = park(&mut g, home);

@@ -721,12 +721,11 @@ fn peaceful_wall_free_and_disabled_domination_plans_keep_the_army_ceiling() {
     }
 }
 
-/// See `HEAVY_WALL_SIEGE_CAP`: three guns that cannot breach Renaissance
-/// Walls in time close the ordinary shortfall reservation; the gene keeps
-/// reserving against heavy walls, and never past its own cap.
+/// Three guns that cannot breach Renaissance Walls in time close the
+/// shortfall reservation.
 #[test]
-fn a_train_that_cannot_breach_heavy_walls_keeps_reserving_guns() {
-    use super::{HEAVY_WALL_HP, HEAVY_WALL_SIEGE_CAP, SHORTFALL_SIEGE_CAP};
+fn a_train_that_cannot_breach_heavy_walls_stops_at_the_shortfall_cap() {
+    use super::{HEAVY_WALL_HP, SHORTFALL_SIEGE_CAP};
     let case = || {
         let (mut g, mut ai, plan, home, target) = siege_gap_case();
         ai.enable_lane_delegates_production_2();
@@ -756,27 +755,6 @@ fn a_train_that_cannot_breach_heavy_walls_keeps_reserving_guns() {
         ai.reserve_delegated_domination_siege(&mut g, 0, &plan)
             .is_none(),
         "the ordinary cap is spent"
-    );
-
-    let (mut g, mut ai, plan, home, _, _) = case();
-    assert!(ai
-        .reserve_delegated_domination_siege(&mut g, 0, &plan)
-        .is_some());
-    assert!(matches!(
-        g.cities[&home].queue.first(),
-        Some(Item::Unit { unit }) if g.rules.units[unit].siege
-    ));
-
-    let (mut g, mut ai, plan, _, target, _) = case();
-    let pos = g.cities[&target].pos;
-    for offset in 0..2 {
-        g.spawn_unit("catapult", 0, (pos.0 - 3, pos.1 + offset));
-    }
-    assert_eq!(ai.counts(&g, 0).siege, HEAVY_WALL_SIEGE_CAP);
-    assert!(
-        ai.reserve_delegated_domination_siege(&mut g, 0, &plan)
-            .is_none(),
-        "the heavy-wall cap is spent too"
     );
 }
 

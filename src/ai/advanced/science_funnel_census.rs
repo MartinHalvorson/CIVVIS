@@ -136,10 +136,7 @@ fn the_research_chain_treated_against_control() {
     let seeds: Vec<u64> = (0..12).map(|i| 91_000_000 + i).collect();
     let arms: Vec<Arm> = vec![
         ("control (universe)", |_ai| {}),
-        ("premium + payoff", |ai| {
-            ai.enable_research_tier_premium();
-            ai.enable_science_multiplier_payoff();
-        }),
+        ("payoff", |ai| ai.enable_science_multiplier_payoff()),
     ];
     let mut totals: Vec<(String, Chain)> = Vec::new();
     for (name, arm) in &arms {
