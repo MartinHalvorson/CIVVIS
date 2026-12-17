@@ -486,8 +486,8 @@ impl Players {
     #[inline]
     fn replace_arc(&mut self, index: usize, player: Arc<Player>) {
         self.mark_written();
-        let next_full = self.0[index].2.wrapping_add(1);
-        self.0[index] = (player, self.2, next_full);
+        self.3[index] = self.3[index].wrapping_add(1);
+        self.0[index] = (player, self.2);
     }
 
     #[inline]
@@ -499,9 +499,9 @@ impl Players {
     fn replace_aside_for_view(&mut self, index: usize, aside: SharedAside) {
         self.mark_written();
         let next = self.2;
-        let (seat, epoch, full_epoch) = &mut self.0[index];
+        self.3[index] = self.3[index].wrapping_add(1);
+        let (seat, epoch) = &mut self.0[index];
         *epoch = next;
-        *full_epoch = full_epoch.wrapping_add(1);
         Arc::make_mut(seat).aside = aside;
     }
 }

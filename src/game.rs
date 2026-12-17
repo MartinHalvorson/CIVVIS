@@ -4028,7 +4028,7 @@ struct LoyaltyChange {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(from = "Vec<Player>", into = "Vec<Player>")]
 pub struct Players(
-    Vec<(Arc<Player>, u64, u64)>,
+    Vec<(Arc<Player>, u64)>,
     /// Bumped by every route that can reach a `&mut Player`: `get_mut`,
     /// `IndexMut::index_mut`, `iter_mut`, and `push`. That is the whole
     /// mutation surface — the wrapped `Vec` is private and nothing else in
@@ -4041,6 +4041,10 @@ pub struct Players(
     /// it moves for every write but those to a seat's sight memory. See
     /// [`Players::epoch_beyond_sight`].
     u64,
+    /// Per-seat full write epochs parallel to `self.0`: incremented on every
+    /// mutable access to seat `index` (including `sight_mut` and policy
+    /// toggles) while keeping `self.0` as `(Arc<Player>, u64)`.
+    Vec<u64>,
 );
 
 impl Players {
@@ -4054,7 +4058,8 @@ impl Players {
 
     pub fn push(&mut self, player: Player) {
         self.mark_written();
-        self.0.push((Arc::new(player), self.2, 1));
+        self.0.push((Arc::new(player), self.2));
+        self.3.push(1);
     }
 
     /// Move both counters: every write route but [`Self::sight_mut`].
@@ -4066,15 +4071,17 @@ impl Players {
 
     #[inline]
     pub fn get(&self, index: usize) -> Option<&Player> {
-        self.0.get(index).map(|(seat, _, _)| &**seat)
+        self.0.get(index).map(|(seat, _)| &**seat)
     }
 
     pub fn get_mut(&mut self, index: usize) -> Option<&mut Player> {
         self.mark_written();
         let next = self.2;
-        self.0.get_mut(index).map(|(seat, epoch, full_epoch)| {
+        if let Some(full) = self.3.get_mut(index) {
+            *full = full.wrapping_add(1);
+        }
+        self.0.get_mut(index).map(|(seat, epoch)| {
             *epoch = next;
-            *full_epoch = full_epoch.wrapping_add(1);
             Arc::make_mut(seat)
         })
     }
@@ -4094,11 +4101,10 @@ impl Players {
     /// Panics when `index` is out of range, as indexing does.
     pub(crate) fn sight_mut(&mut self, index: usize) -> PlayerSight<'_> {
         self.1 = self.1.wrapping_add(1);
-        let (seat, _, full_epoch) = &mut self.0[index];
-        *full_epoch = full_epoch.wrapping_add(1);
+        self.3[index] = self.3[index].wrapping_add(1);
         let Player {
             explored, aside, ..
-        } = Arc::make_mut(seat);
+        } = Arc::make_mut(&mut self.0[index].0);
         PlayerSight { explored, aside }
     }
 
@@ -4113,21 +4119,22 @@ impl Players {
         index: usize,
         f: impl FnOnce(&mut BTreeSet<Name>),
     ) {
-        let (seat, _, full_epoch) = &mut self.0[index];
-        *full_epoch = full_epoch.wrapping_add(1);
-        f(&mut Arc::make_mut(seat).policies);
+        self.3[index] = self.3[index].wrapping_add(1);
+        f(&mut Arc::make_mut(&mut self.0[index].0).policies);
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Player> + ExactSizeIterator {
-        self.0.iter().map(|(seat, _, _)| &**seat)
+        self.0.iter().map(|(seat, _)| &**seat)
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Player> {
         self.mark_written();
         let next = self.2;
-        self.0.iter_mut().map(move |(seat, epoch, full_epoch)| {
+        for full in &mut self.3 {
+            *full = full.wrapping_add(1);
+        }
+        self.0.iter_mut().map(move |(seat, epoch)| {
             *epoch = next;
-            *full_epoch = full_epoch.wrapping_add(1);
             Arc::make_mut(seat)
         })
     }
@@ -4145,8 +4152,8 @@ impl Players {
     /// Panics when `index` is out of range, as the assignment does.
     pub fn replace(&mut self, index: usize, player: Player) {
         self.mark_written();
-        let next_full = self.0[index].2.wrapping_add(1);
-        self.0[index] = (Arc::new(player), self.2, next_full);
+        self.3[index] = self.3[index].wrapping_add(1);
+        self.0[index] = (Arc::new(player), self.2);
     }
 
     /// See the tuple field's doc comment.
@@ -4166,7 +4173,7 @@ impl Players {
     /// mutably accessed outside [`Self::sight_mut`].
     #[inline]
     pub(in crate::game) fn seat_epoch(&self, index: usize) -> Option<u64> {
-        self.0.get(index).map(|(_, epoch, _)| *epoch)
+        self.0.get(index).map(|(_, epoch)| *epoch)
     }
 
     /// Per-seat full write epoch: increments on every mutable access to
@@ -4174,7 +4181,7 @@ impl Players {
     /// unaffected by writes to other seats.
     #[inline]
     pub(in crate::game) fn seat_full_epoch(&self, index: usize) -> Option<u64> {
-        self.0.get(index).map(|(_, _, full_epoch)| *full_epoch)
+        self.3.get(index).copied()
     }
 }
 
@@ -4226,9 +4233,9 @@ impl std::ops::IndexMut<usize> for Players {
     fn index_mut(&mut self, index: usize) -> &mut Player {
         self.mark_written();
         let next = self.2;
-        let (seat, epoch, full_epoch) = &mut self.0[index];
+        self.3[index] = self.3[index].wrapping_add(1);
+        let (seat, epoch) = &mut self.0[index];
         *epoch = next;
-        *full_epoch = full_epoch.wrapping_add(1);
         Arc::make_mut(seat)
     }
 }
@@ -4236,24 +4243,26 @@ impl std::ops::IndexMut<usize> for Players {
 impl<'a> IntoIterator for &'a Players {
     type Item = &'a Player;
     type IntoIter = std::iter::Map<
-        std::slice::Iter<'a, (Arc<Player>, u64, u64)>,
-        fn(&'a (Arc<Player>, u64, u64)) -> &'a Player,
+        std::slice::Iter<'a, (Arc<Player>, u64)>,
+        fn(&'a (Arc<Player>, u64)) -> &'a Player,
     >;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter().map(|(seat, _, _)| &**seat)
+        self.0.iter().map(|(seat, _)| &**seat)
     }
 }
 
 impl From<Vec<Player>> for Players {
     fn from(players: Vec<Player>) -> Players {
+        let len = players.len();
         Players(
             players
                 .into_iter()
-                .map(|seat| (Arc::new(seat), 0, 0))
+                .map(|seat| (Arc::new(seat), 0))
                 .collect(),
             0,
             0,
+            vec![0; len],
         )
     }
 }
@@ -4263,21 +4272,19 @@ impl From<Players> for Vec<Player> {
         players
             .0
             .into_iter()
-            .map(|(seat, _, _)| Arc::try_unwrap(seat).unwrap_or_else(|shared| (*shared).clone()))
+            .map(|(seat, _)| Arc::try_unwrap(seat).unwrap_or_else(|shared| (*shared).clone()))
             .collect()
     }
 }
 
 impl FromIterator<Player> for Players {
     fn from_iter<I: IntoIterator<Item = Player>>(players: I) -> Players {
-        Players(
-            players
-                .into_iter()
-                .map(|seat| (Arc::new(seat), 0, 0))
-                .collect(),
-            0,
-            0,
-        )
+        let vec: Vec<(Arc<Player>, u64)> = players
+            .into_iter()
+            .map(|seat| (Arc::new(seat), 0))
+            .collect();
+        let len = vec.len();
+        Players(vec, 0, 0, vec![0; len])
     }
 }
 
@@ -16076,7 +16083,7 @@ impl Game {
     /// `pid`'s slotted cards (summed in `BTreeSet` iteration order).
     #[inline]
     pub(in crate::game) fn player_policy_effect_sum(&self, pid: usize, named: Name) -> f64 {
-        let Some((player, epoch, _)) = self.players.0.get(pid) else {
+        let Some((player, epoch)) = self.players.0.get(pid) else {
             return 0.0;
         };
         if player.policies.is_empty() {
