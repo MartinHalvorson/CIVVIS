@@ -51,6 +51,7 @@ fn lane_profile(host: bool) -> Profile {
         rival_war_pace: None,
         rival_walls: None,
         rival_host_tactics: host,
+        rival_mod: None,
         chair_tactics_census: true,
         seat_civ: None,
         rival_chairs: 3,
