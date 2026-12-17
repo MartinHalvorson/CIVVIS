@@ -514,7 +514,7 @@ fn version_three_without_a_site_tests_the_pickers_site_and_stands_aside_at_peace
         expected
     );
     assert!(
-        three.settler_targets.get(&settler).is_none(),
+        !three.settler_targets.contains_key(&settler),
         "the gene names no site itself"
     );
 
