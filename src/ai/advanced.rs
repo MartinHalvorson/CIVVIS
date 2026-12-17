@@ -11999,8 +11999,6 @@ mod disrupt_from_the_first_landing;
 mod disrupt_from_the_first_landing_tests;
 /// `disrupt-waits-for-the-match-point`: see `advanced/disrupt_waits_for_the_match_point.rs`.
 mod disrupt_waits_for_the_match_point;
-/// `disrupt-waits-for-the-sources`: see `advanced/disrupt_waits_for_the_sources.rs`.
-mod disrupt_waits_for_the_sources;
 
 /// `unchosen-war-takes-the-first-peace`: see `advanced/unchosen_war_peace.rs`.
 mod unchosen_war_peace;
@@ -12619,9 +12617,6 @@ mod near_rival_deterrence_holds_late_2;
 /// 10, and a soldier at the capital's door makes a neighbour. One opt-in
 /// gene; see `advanced/near_rival_deterrence_opens_early.rs`.
 mod near_rival_deterrence_opens_early;
-/// `peacetime-deterrence-ceiling-3`: the peace army target follows a
-/// stronger met neighbour up to three times, not one and a half.
-mod peacetime_deterrence_ceiling_3;
 /// `rival-pace`: a calibrated rival chair's city horizon follows the live
 /// Immortal field's city count by turn. Not a gene — set only by
 /// `gene_screen --rival-pace` on its rival chairs; see

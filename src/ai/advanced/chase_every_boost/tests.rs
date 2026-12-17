@@ -213,21 +213,21 @@ fn the_beeline_walks_the_boosted_prerequisite_first() {
     let plain = AdvancedAi::new();
     let ai = armed();
     let printed = game.rules.techs["masonry"].cost;
-    assert_eq!(plain.beeline_step_cost(&game, 0, "masonry", true), printed);
-    assert_eq!(ai.beeline_step_cost(&game, 0, "masonry", true), printed);
+    assert_eq!(plain.beeline_step_cost(&game, "masonry", true), printed);
+    assert_eq!(ai.beeline_step_cost(&game, "masonry", true), printed);
     game.players[0].boosted_techs.insert(name!("masonry"));
     assert_eq!(
-        plain.beeline_step_cost(&game, 0, "masonry", true),
+        plain.beeline_step_cost(&game, "masonry", true),
         printed,
         "off, the beeline is blind to the boost"
     );
-    assert!((ai.beeline_step_cost(&game, 0, "masonry", true) - printed * 0.6).abs() < 1e-9);
+    assert!((ai.beeline_step_cost(&game, "masonry", true) - printed * 0.6).abs() < 1e-9);
     // The civic half through the same code path.
     let civic = game.rules.civics["drama_poetry"].cost;
     game.players[0].boosted_civics.insert(name!("drama_poetry"));
-    assert!((ai.beeline_step_cost(&game, 0, "drama_poetry", false) - civic * 0.6).abs() < 1e-9);
+    assert!((ai.beeline_step_cost(&game, "drama_poetry", false) - civic * 0.6).abs() < 1e-9);
     assert_eq!(
-        plain.beeline_step_cost(&game, 0, "drama_poetry", false),
+        plain.beeline_step_cost(&game, "drama_poetry", false),
         civic
     );
 }
@@ -321,7 +321,7 @@ fn chase_every_boost_v2_only_prices_a_timely_active_final_city_trigger() {
     // banked boost, and a future or unrelated civic earns no city premium.
     let masonry = game.rules.techs["masonry"].cost;
     game.players[0].boosted_techs.insert(name!("masonry"));
-    assert_eq!(ai.beeline_step_cost(&game, 0, "masonry", true), masonry);
+    assert_eq!(ai.beeline_step_cost(&game, "masonry", true), masonry);
     game.players[0].civic = Some("craftsmanship".to_string());
     assert_eq!(
         ai.chase_current_production_premium(&game, 0, cid, &encampment),

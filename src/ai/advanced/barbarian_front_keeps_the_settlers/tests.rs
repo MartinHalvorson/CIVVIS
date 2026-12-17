@@ -71,13 +71,13 @@ fn at_peace_only_the_threatened_city_keeps_its_queue() {
     );
     let mut plan = ai(true).assess(&game, 0);
     plan.threatened_city = Some(capital);
-    assert!(ai(false).no_city_limit_front_holds(&game, 0, &plan, second));
-    assert!(ai(false).no_city_limit_front_holds(&game, 0, &plan, capital));
-    assert!(!ai(true).no_city_limit_front_holds(&game, 0, &plan, second));
-    assert!(ai(true).no_city_limit_front_holds(&game, 0, &plan, capital));
+    assert!(ai(false).no_city_limit_front_holds(&game, &plan, second));
+    assert!(ai(false).no_city_limit_front_holds(&game, &plan, capital));
+    assert!(!ai(true).no_city_limit_front_holds(&game, &plan, second));
+    assert!(ai(true).no_city_limit_front_holds(&game, &plan, capital));
     plan.threatened_city = None;
-    assert!(!ai(true).no_city_limit_front_holds(&game, 0, &plan, capital));
-    assert!(!ai(false).no_city_limit_front_holds(&game, 0, &plan, capital));
+    assert!(!ai(true).no_city_limit_front_holds(&game, &plan, capital));
+    assert!(!ai(false).no_city_limit_front_holds(&game, &plan, capital));
 }
 
 #[test]
@@ -85,13 +85,13 @@ fn at_war_with_a_major_the_whole_front_still_waits() {
     let (mut game, capital, second) = two_idle_cities(2);
     let mut plan = ai(true).assess(&game, 0);
     plan.threatened_city = Some(capital);
-    assert!(!ai(true).no_city_limit_front_holds(&game, 0, &plan, second));
+    assert!(!ai(true).no_city_limit_front_holds(&game, &plan, second));
     game.record_contact(0, 1);
     for pair in [(0, 1), (1, 0)] {
         game.at_war.insert(pair);
     }
     assert!(AdvancedAi::at_war_with_a_major(&game, 0));
-    assert!(ai(true).no_city_limit_front_holds(&game, 0, &plan, second));
+    assert!(ai(true).no_city_limit_front_holds(&game, &plan, second));
 }
 
 #[test]

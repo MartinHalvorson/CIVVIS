@@ -448,7 +448,5 @@ impl AdvancedAi {
     }
 }
 
-mod raids_without_a_capture;
-
 #[cfg(test)]
 mod tests;
