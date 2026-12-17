@@ -1159,6 +1159,10 @@ fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> 
     // religions 17 and 29 turns behind the live field. See
     // `AdvancedAi::set_rival_races_for_the_prophet`.
     ai.set_rival_races_for_the_prophet();
+    // ...and plans on the game's drawn future tree, as the Firaxis AI does,
+    // where our seats plan on the nodes the host has shown them. See
+    // `AdvancedAi::set_rival_knows_the_drawn_tree`.
+    ai.set_rival_knows_the_drawn_tree();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }

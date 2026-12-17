@@ -2433,6 +2433,9 @@ pub struct AdvancedAi {
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
+    /// This seat's guess at the future tree it has not been shown, and the
+    /// last planning tree built on it. See `game/hidden_future_tree.rs`.
+    pub(crate) research_belief: crate::game::SeatResearchBelief,
     base: BasicAi,
     plan: Option<StrategicPlan>,
     /// Preserve victory objectives across temporary expansion and war postures.

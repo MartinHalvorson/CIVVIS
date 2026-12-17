@@ -519,7 +519,9 @@ mod espionage;
 /// `game/great_people.rs`.
 mod great_people;
 mod growth;
+mod hidden_future_tree;
 mod policy_ledger;
+pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
 mod route_avoidance;
 mod route_frontier;
