@@ -449,3 +449,4 @@ civvis-t12-20261217T010130Z -> diplomatic c6nd DIFFICULTY_DEITY ai-plus
 civvis-t12-20261217T011231Z -> culture c6 DIFFICULTY_KING rhai
 civvis-t12-20261217T013055Z -> domination c6nd DIFFICULTY_PRINCE rhai
 civvis-t12-20261217T013455Z -> diplomatic duel DIFFICULTY_DEITY ai-plus
+civvis-t12-20261217T193518Z -> domination duel DIFFICULTY_DEITY rhai-5
