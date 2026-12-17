@@ -535,7 +535,6 @@ pub(super) struct SiteThreats<'a> {
     /// Per-row bitmask of `posts` within radius 3 of row `r`.
     post_row_masks: Vec<u64>,
     support: Vec<Pos>,
-    barb_posts: Vec<Pos>,
     own_land_military: Vec<(Pos, i32)>,
     has_foreign_major_cities: bool,
     is_menelik: bool,
@@ -2210,7 +2209,6 @@ impl AdvancedAi {
                 effective_strength: std::cell::Cell::new(None),
             });
         }
-        let mut barb_posts: Vec<Pos> = g.barb_camps.keys().copied().collect();
         let mut has_foreign_major_cities = false;
         let mut support = Vec::new();
         let mut early_rival_cities = Vec::new();
@@ -2222,9 +2220,7 @@ impl AdvancedAi {
             if city.owner == pid {
                 support.push(city.pos);
             } else if let Some(owner) = g.players.get(city.owner) {
-                if owner.is_barbarian {
-                    barb_posts.push(city.pos);
-                } else if owner.alive && !owner.is_minor {
+                if !owner.is_barbarian && owner.alive && !owner.is_minor {
                     if self.settlement_safety {
                         has_foreign_major_cities = true;
                     }
@@ -2306,7 +2302,6 @@ impl AdvancedAi {
             unit_row_masks,
             post_row_masks,
             support,
-            barb_posts,
             own_land_military,
             has_foreign_major_cities,
             is_menelik,

@@ -5503,9 +5503,6 @@ pub struct AdvancedAi {
     builders_work_through_raiders: bool,
     /// Slot Serfdom while a queued Builder is close to completion.
     builder_charge_window: bool,
-    /// The per-turn memo behind `boost_planner`: the live side objectives and
-    /// the set already written to the journal.
-    boost_planner_frame: RefCell<boost_planner::BoostPlannerFrame>,
     /// Opt-in governor relocation; see `governor_dividends`.
     amani_follows_suzerainty: bool,
     /// Opt-in bottleneck reservation; see `higher_level_strategy`.
@@ -6163,9 +6160,6 @@ pub struct AdvancedAi {
     /// city within [`early_conquest::CONQUEST_NEAR_REACH_TILES`] of our
     /// capital. See `AdvancedAi::conquest_reach`. Off by default.
     conquest_opening_stays_near: bool,
-    /// `conquest-opening-stays-near`: the turn the opening last journalled a
-    /// city it left alone as too far.
-    conquest_near_noted: Option<u32>,
     /// `dialogue-never-declares-war`: the controller's dialogue closer never
     /// answers a leader statement with a choice whose diplomatic action
     /// declares war. Live King civvis-20261005T045443Z (game 101) answered
@@ -6275,9 +6269,6 @@ pub struct AdvancedAi {
     /// been released, and this game has had its one attempt. `false`
     /// whenever the gene is off.
     conquest_closed: bool,
-    /// `conquest-opening-needs-the-production`: the turn the last refused
-    /// opening was journalled. `None` whenever the gene is off.
-    conquest_feasibility_noted: Option<u32>,
     /// The denial war `science_threat_denial` opened and has not yet closed.
     denial_war: Option<science_threat_denial::DenialWar>,
     /// Opt-in bottleneck reservation; see `higher_level_strategy`.
@@ -6539,9 +6530,6 @@ pub struct AdvancedAi {
     /// cover holds a mountain pass, an isthmus neck or a strait. Opt-in gene
     /// `chokepoint-siting`; see `advanced/chokepoints.rs`.
     chokepoint_siting: bool,
-    /// This turn's gates and who holds them; empty with the gene off. See
-    /// `advanced/chokepoints.rs`.
-    chokepoint_gates: chokepoints::GatePlan,
 
     /// A city's first Campus ahead of the military floor and the capital
     /// Settler in the delegated city governor. Opt-in gene
@@ -6884,10 +6872,6 @@ pub struct AdvancedAi {
     /// cities that finish one soonest. See
     /// `advanced/denial_spies_fill_every_slot.rs`. Opt-in.
     denial_spies_fill_every_slot: bool,
-    /// Whether this game has named its one stepping stone.
-    city_state_stone_named: bool,
-    /// The turn the last "none named" note was journalled.
-    city_state_stone_noted: Option<u32>,
     /// `commercial-hub-claims-a-peace-queue`: at peace, a Domination seat's
     /// Commercial Hub city takes its Market, and the empire's first Hub is
     /// claimed, ahead of a routine queue. Rides
@@ -7825,15 +7809,6 @@ pub struct AdvancedAi {
     /// its army was held away. See
     /// `advanced/first_capital_strikes_the_open_window.rs`. Off by default.
     first_capital_strikes_the_open_window: bool,
-    /// `first-capital-strikes-the-open-window`: whether the named capital
-    /// read soft at the start of this turn. Always `false` with the gene off.
-    first_capital_soft_now: bool,
-    /// `first-capital-strikes-the-open-window`: the tile of the named capital
-    /// that read bare (no walls, a centre our Warriors out-fight, next door)
-    /// while its opening stood undeclared. Its reservation opens at one city
-    /// and its strike does not wait for a second. The tile, not the city's
-    /// id: a live rebuild renumbers cities. `None` with the gene off.
-    first_capital_bare: Option<Pos>,
     /// `first-capital-walks-the-one-landmass`: on a map with one landmass,
     /// `first-capital-before-the-walls` counts uncharted ground as land in
     /// its walk to the target capital, and the nearest free scout charts the
@@ -7973,9 +7948,6 @@ pub struct AdvancedAi {
     /// `founding-waits-out-the-raiders`: each held Settler's site and the turn
     /// its wait began. Empty with the gene off.
     founding_raider_holds: BTreeMap<u32, (Pos, u32)>,
-    /// `faith-war-yields-at-our-walls`: the turn and the rivals whose release
-    /// was journalled that turn.
-    faith_war_yield_memo: RefCell<(u32, BTreeSet<usize>)>,
     /// `every-launch-holds-the-pad`: once a pad stands, the best pad city
     /// keeps our next unlanded launch at its head after every ordinary
     /// claim and the air surge's hold. See
@@ -8364,9 +8336,6 @@ pub struct AdvancedAi {
     /// Original capital's host queue before any production is paused on the
     /// planning clone. The interceptor only claims a genuinely open slot.
     native_capital_ground_queue_observation: Option<(u32, u32, bool)>,
-    /// `lane-once-taken-holds`: the assigned lane `assess` last followed.
-    /// See `advanced/lane_once_taken_holds.rs`.
-    lane_taken: std::cell::Cell<Option<VictoryTarget>>,
     /// Ask the host for a cash price for a native land upgrade material bill.
     /// Opt-in; see `advanced/army_upgrade_materials.rs`.
     land_army_asks_the_host_price: bool,
@@ -9880,9 +9849,6 @@ pub struct AdvancedAi {
     /// takes the Mahabodhi Temple (two Apostles, two Diplomatic Victory
     /// points). See `advanced/diplo_wonder_claim.rs`. Opt-in.
     religion_seat_claims_the_mahabodhi: bool,
-    /// `launcher-war-raids-without-a-capture`: the turn and the targets
-    /// already journaled that turn, so the waiver is told once a turn.
-    pad_raid_waiver_memo: RefCell<(u32, BTreeSet<usize>)>,
     /// `retainers-leads-an-amenity-crisis`: Retainers leads the policy
     /// portfolio while it would repair three or more cities short of
     /// Amenities. See `advanced/retainers_leads_an_amenity_crisis.rs`.
@@ -10815,9 +10781,6 @@ pub struct AdvancedAi {
     /// The turn a siege's breach reading last left the walls shut, for
     /// `staged-siege-keeps-its-breakers`.
     siege_breaker_wanted_turn: Option<u32>,
-    /// Per (city, site) repair asking runs, for
-    /// `stuck-repair-yields-the-queue`.
-    stuck_repairs: RefCell<BTreeMap<(u32, Pos), pillaged_repairs_first::StuckRepair>>,
     /// `stuck-trade-slot-reclaims-the-market`: while trade capacity stands
     /// below one slot per three cities, a standing Commercial Hub's Market or
     /// Harbor's Lighthouse takes its queue back after the routine writers.
@@ -11803,25 +11766,18 @@ mod age_closer;
 mod domination_research_commitment;
 /// `doomed-capture-reads-the-host`: see `advanced/doomed_capture_reads_the_host.rs`.
 mod doomed_capture_reads_the_host;
-/// `edge-raid-spares-a-richer-neighbour`: see
-/// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
-mod edge_raid_spares_a_richer_neighbour;
 /// `founding-waits-out-the-raiders`: see
 /// `advanced/founding_waits_out_the_raiders.rs`.
 mod founding_waits_out_the_raiders;
 /// A shooter takes the shot its ladder pass would leave unfired. Opt-in gene
 /// `free-shot-is-taken`; see `advanced/free_shot.rs`.
 mod free_shot;
-/// `friendship-outlasts-the-gated-race`: see
-/// `advanced/friendship_outlasts_the_gated_race.rs`.
-mod friendship_outlasts_the_gated_race;
 /// `capital-leaves-the-frost`: see `advanced/frost_capital.rs`.
 mod frost_capital;
 /// A siege staging for ten turns with nothing taken off an outmatching
 /// owner's city stands down. Opt-in gene `futile-siege-stands-down`; see
 /// `advanced/futile_siege.rs`.
 mod futile_siege;
-mod granary_payback;
 /// Great People never pile up: the `great-person-housing` gene's ladder of
 /// remedies for a class earned and blocked. See
 /// `advanced/great_person_housing.rs`.
@@ -11835,8 +11791,6 @@ mod live_gp_commitment;
 /// unescorted Settlers and Builders, unpillaged tiles — taken by movement
 /// and closed by peace. See `advanced/opportunistic_war.rs`.
 mod opportunistic_war;
-/// `raid-war-keeps-its-siege`: see `advanced/raid_war_keeps_its_siege.rs`.
-mod raid_war_keeps_its_siege;
 /// `raided-city-builds-its-walls`: see `advanced/raided_city_builds_its_walls.rs`.
 mod raided_city_builds_its_walls;
 /// `religion-core-ends-expansion`: see `advanced/religion_core_ends_expansion.rs`.
@@ -11858,8 +11812,6 @@ mod surge_arm_yields_to_the_capture;
 /// A short, defender-only declaration shock. See
 /// `advanced/surprise_defense.rs`.
 mod surprise_defense;
-/// `surprise-watch-holds-its-ratio`: see `advanced/surprise_watch_latch.rs`.
-mod surprise_watch_latch;
 
 /// `alliance-remembers-the-refusal`: see
 /// `advanced/alliance_remembers_the_refusal.rs`.
@@ -11909,8 +11861,6 @@ mod wanted_deposit_outruns_the_near_job;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;
-/// `war-front-walls-climb-the-tiers`: see `advanced/war_front_walls_climb.rs`.
-mod war_front_walls_climb;
 /// `war-hold-keeps-the-front-queues`: see
 /// `advanced/war_hold_keeps_the_front_queues.rs`.
 mod war_hold_keeps_the_front_queues;
@@ -11950,16 +11900,12 @@ mod racer_chart_buys_the_passage;
 /// `rear-cities-industrialize-through-the-war`: see
 /// `advanced/rear_cities_industrialize_through_the_war.rs`.
 mod rear_cities_industrialize_through_the_war;
-/// `religion-race-keeps-expanding`: see `advanced/religion_race_expands.rs`.
-mod religion_race_expands;
 /// `religion-seat-builds-the-worship-house`: see
 /// `advanced/religion_seat_builds_the_worship_house.rs`.
 mod religion_seat_builds_the_worship_house;
 /// `religious-seat-dedicates-to-the-evangelists`: see
 /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
 mod religious_seat_dedicates_to_the_evangelists;
-/// `reserve-garrisons-the-short-cities`: see `advanced/reserve_garrisons_the_short_cities.rs`.
-mod reserve_garrisons_the_short_cities;
 /// `retainers-leads-an-amenity-crisis`: see
 /// `advanced/retainers_leads_an_amenity_crisis.rs`.
 mod retainers_leads_an_amenity_crisis;
@@ -11996,9 +11942,6 @@ mod stalled_surge_takes_the_peace;
 /// `advanced/statue_outranks_the_lost_race.rs`.
 mod statue_outranks_the_lost_race;
 
-/// `racer-friend-lapses-at-the-edge`: see
-/// `advanced/racer_friend_lapses_at_the_edge.rs`.
-mod racer_friend_lapses_at_the_edge;
 /// `racer-keeps-the-spies`: see `advanced/racer_keeps_the_spies.rs`.
 mod racer_keeps_the_spies;
 mod wing_capital_spotting;
@@ -12033,11 +11976,6 @@ mod faith_war_at_match_point_2;
 mod faith_war_before_the_flip;
 /// `faith-war-is-no-front`: see `advanced/faith_war_is_no_front.rs`.
 mod faith_war_is_no_front;
-/// `faith-war-yields-at-our-walls`: see `advanced/faith_war_yields_at_our_walls.rs`.
-mod faith_war_yields_at_our_walls;
-/// `faithless-seat-holds-its-faith-strikes`: see
-/// `advanced/faithless_seat_holds_its_faith_strikes.rs`.
-mod faithless_seat_holds_its_faith_strikes;
 /// `own-flip-faith-war-asks-no-power`: see `advanced/own_flip_faith_war.rs`.
 mod own_flip_faith_war;
 /// `own-price-answers-the-deal`: see `advanced/own_price_answers_the_deal.rs`.
@@ -12045,9 +11983,6 @@ mod own_price_answers_the_deal;
 /// `own-price-proposes-the-deal`: see `advanced/own_price_proposes_the_deal.rs`.
 mod own_price_proposes_the_deal;
 
-/// `open-capital-declares-at-twice`: see
-/// `advanced/open_capital_declares_at_twice.rs`.
-mod open_capital_declares_at_twice;
 /// `open-city-draws-the-front`: see `advanced/open_city_front.rs`.
 mod open_city_front;
 /// `open-city-is-the-objective`: see `advanced/open_city_objective.rs`.
@@ -12096,12 +12031,10 @@ mod deterrence_trusts_a_friend;
 mod deterrence_waits_for_the_income;
 mod runaway_expander;
 // `found-against-a-rival-faith`. See `advanced/faith_veto.rs`.
-mod faith_veto;
-// `capture-waits-on-the-march`. See `advanced/capture_march.rs`.
-mod capture_march;
 /// `delegations-reach-every-rival`: a mission to every rival we have met.
 /// See `advanced/delegations_reach_every_rival.rs`.
 mod delegations_reach_every_rival;
+mod faith_veto;
 /// `foothold-faces-the-capital`: a Domination conquest values the rival town
 /// within Bomber range of a capital. See
 /// `advanced/foothold_faces_the_capital.rs`.
@@ -12126,11 +12059,9 @@ mod foreign_site_open_border;
 
 /// `capital-monument-after-the-second-city`: see `advanced/capital_monument.rs`.
 mod capital_monument;
-mod capture_scar_deepens_on_the_ground;
 /// `monument-first`: a city with no Monument opens on one, and the routine
 /// claims leave it there. See `advanced/monument_first.rs`.
 mod monument_first;
-mod parallel_library_backlog;
 
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.
 mod capital_walls_at_any_ratio;
@@ -12178,9 +12109,6 @@ mod diplo_wonder_takes_skyscrapers;
 /// `statue-civic-before-the-match-point`; see
 /// `advanced/statue_civic_before_the_match_point.rs`.
 mod statue_civic_before_the_match_point;
-/// `statue-civic-before-the-spy-civics`; see
-/// `advanced/statue_civic_before_the_spy_civics.rs`.
-mod statue_civic_before_the_spy_civics;
 /// `statue-civic-skips-the-tier-two-wait`; see
 /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
 mod statue_civic_skips_the_tier_two_wait;
@@ -12208,8 +12136,6 @@ mod culture_work_purchase;
 /// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
 mod curator_sits_with_the_works;
 
-/// `city-rings-hold-the-one-blow`: see the module.
-mod city_rings_hold_the_one_blow;
 #[cfg(test)]
 mod city_rings_hold_the_one_blow_tests;
 /// `diplo-seat-allies-every-friend`: see
@@ -12258,8 +12184,6 @@ mod duel_war_learns_the_castle_3;
 mod land_eye_keeps_its_queue;
 
 mod culture_museum_swaps;
-/// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
-mod culture_recovery_bank;
 /// `culture-road-earns-its-inspirations`: see
 /// `advanced/culture_road_inspirations.rs`.
 mod culture_road_inspirations;
@@ -12322,11 +12246,6 @@ mod chase_every_boost;
 /// `chemistry-before-the-rocket`: see `advanced/chemistry_before_the_rocket.rs`.
 mod chemistry_before_the_rocket;
 
-/// A short, deadlined plan for the Eurekas and Inspirations the beeline is
-/// about to walk past: a six-technology, four-civic horizon, a trigger cost
-/// table and at most three committed side objectives. Opt-in gene
-/// `boost-planner`; see `advanced/boost_planner.rs`.
-mod boost_planner;
 mod builder_policy;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it
 /// costs, not in hexes. See `advanced/builder_travel_turns.rs`.
@@ -12424,11 +12343,8 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
-mod first_capital_defense;
 /// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
-/// `lane-once-taken-holds`: see `advanced/lane_once_taken_holds.rs`.
-mod lane_once_taken_holds;
 /// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
 mod losing_war_skips_expansion;
 /// A Military Alliance with the empire fighting our enemy or the neighbour
@@ -12451,14 +12367,6 @@ mod one_war;
 /// stands down. Opt-in gene `outclassed-siege-stands-down`; see
 /// `advanced/outclassed_siege.rs`.
 mod outclassed_siege;
-/// `outgrown-army-holds-the-claims`: a near neighbour outgrowing our army
-/// holds the economy's claims for the deterrent. One opt-in gene; see
-/// `advanced/outgrown_army_holds_the_claims.rs`.
-mod outgrown_army_holds_the_claims;
-/// `outgrown-army-holds-the-claims-2`: version 2 of that gene, whose alarm
-/// also reaches a neighbour we cannot see within ten tiles. See
-/// `advanced/outgrown_army_holds_the_claims_2.rs`.
-mod outgrown_army_holds_the_claims_2;
 /// `outgrown-hold-lets-the-first-campus-through`: the empire's first Campus
 /// passes the outgrown-army hold on a board of three or more majors. One
 /// opt-in gene; see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
@@ -12466,12 +12374,6 @@ mod outgrown_hold_lets_the_first_campus_through;
 /// `outgunned-peace-learns-the-upgrade`: see
 /// `advanced/outgunned_peace_learns_the_upgrade.rs`.
 mod outgunned_peace_learns_the_upgrade;
-/// `outgunned-peace-learns-the-upgrade-2`: see
-/// `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
-mod outgunned_peace_learns_the_upgrade_2;
-/// `outgunned-peace-learns-the-upgrade-3`: see
-/// `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
-mod outgunned_peace_learns_the_upgrade_3;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -12576,9 +12478,6 @@ mod siege_train;
 /// Choose siege promotions for the active campaign walls.
 mod siege_promotions_open_the_walls;
 
-/// `sea-locked-front-moves-on`: a front the army cannot walk to gives way to
-/// an enemy it can. See `advanced/sea_locked_front.rs`.
-mod sea_locked_front;
 /// `siege-target-needs-a-road`: a siege the army cannot walk to is stood
 /// down. See `advanced/siege_road.rs`.
 mod siege_road;
@@ -12633,13 +12532,8 @@ mod war_policy;
 /// bill, and pillage with the movement the march does not use. Two opt-in
 /// genes; see `advanced/city_campaign.rs`.
 mod city_campaign;
-/// `city-state-before-the-first-capital`: see
-/// `advanced/city_state_before_the_first_capital.rs`.
-mod city_state_before_the_first_capital;
 /// `city-state-harvest`: see `advanced/city_state_harvest.rs`.
 mod city_state_harvest;
-/// `city-state-war-is-no-front`: see `advanced/city_state_war_is_no_front.rs`.
-mod city_state_war_is_no_front;
 
 /// Shared fog-safe battlefront observations and city-pressure calculations.
 mod battlefront;
@@ -12696,8 +12590,6 @@ mod expansion_scales_with_difficulty;
 /// opt-in gene; see `advanced/science_victory_drive.rs`.
 mod expansion_schedule;
 mod government_ladder;
-/// `government-reach-pays-the-switch`: see `advanced/government_reach.rs`.
-mod government_reach;
 mod governor_dividends;
 mod higher_level_strategy;
 mod host_government_deck;
@@ -12747,8 +12639,6 @@ mod theology_fights;
 /// `advanced/growth_to_settle.rs`.
 mod growth_to_settle;
 
-mod neighbor_contact;
-
 /// `order-retry`: a refused order falls through to the next-best candidate
 /// the planner already ranked. One opt-in gene; see
 /// `advanced/order_retry.rs`.
@@ -12795,8 +12685,6 @@ mod opening_builder_keeps_the_defender_gold;
 /// `quest-boost`. See `advanced/city_state_quests.rs`.
 pub(crate) mod city_state_quests;
 
-/// `science-core-ends-expansion`: see `advanced/science_core_ends_expansion.rs`.
-mod science_core_ends_expansion;
 /// `science-road-builds-its-eurekas`: see `advanced/science_road_builds.rs`.
 mod science_road_builds;
 /// `science-road-earns-its-eurekas`: see `advanced/science_road_eurekas.rs`.
@@ -12888,8 +12776,6 @@ mod captives_come_home;
 /// `civic-awaits-its-inspiration`: the civic chooser waits for a near
 /// inspiration. See `advanced/civic_inspiration_wait.rs`.
 mod civic_inspiration_wait;
-/// `claimed-granary-keeps-the-queue`: see the module.
-mod claimed_granary_keeps_the_queue;
 #[cfg(test)]
 mod claimed_granary_keeps_the_queue_tests;
 mod culture_denial_heist;
@@ -12901,7 +12787,6 @@ mod dvp_leader_front;
 mod engineering_for_capped_fresh_water;
 mod falling_city_takers;
 mod far_settle_site;
-mod first_capital_recon;
 mod first_launch_research;
 /// `founder-converts-its-own-cities`: a founder's spreaders convert our own
 /// cities before any foreign one. See `advanced/founder_home.rs`.
@@ -12921,15 +12806,11 @@ mod gold_buys_the_opening_builder;
 /// beside a city working a poorer one. See
 /// `advanced/gold_buys_the_production_tile.rs`.
 mod gold_buys_the_production_tile;
-mod gold_buys_the_settler;
 /// `good-land-lifts-the-city-target`: the city target rises to at most twelve
 /// for good seats the empire can hold. See
 /// `advanced/good_land_lifts_the_city_target.rs`.
 mod good_land_lifts_the_city_target;
 mod granary_claims_the_bound_queue;
-/// `group-steps-read-the-field`: the group step reads the danger field. See
-/// `advanced/group_steps_read_the_field.rs`.
-mod group_steps_read_the_field;
 /// `holdable-land-keeps-settling`: a mid-game Settler floor for land we can
 /// very likely hold. See `advanced/holdable_land_keeps_settling.rs`.
 mod holdable_land_keeps_settling;
@@ -13055,16 +12936,12 @@ mod siege_shortfall_projects;
 /// surge's beeline behind Medieval walls. See
 /// `advanced/siege_tier_before_the_beeline.rs`.
 mod siege_tier_before_the_beeline;
-/// `siege-moves-under-the-wing`: see `advanced/siege_under_the_wing.rs`.
-mod siege_under_the_wing;
 /// `space-city-leans-on-production`: see
 /// `advanced/space_city_leans_on_production.rs`.
 mod space_city_leans_on_production;
 /// `space-denial-promotes-the-rocket-scientist`: see
 /// `advanced/space_denial_rocket_scientist.rs`.
 mod space_denial_rocket_scientist;
-/// `space-denial-slots-the-spy-cards`: see `advanced/space_denial_spy_cards.rs`.
-mod space_denial_spy_cards;
 /// `space-people-call-the-projects`: see
 /// `advanced/space_people_call_the_projects.rs`.
 mod space_people_call_the_projects;
@@ -13189,9 +13066,6 @@ mod pillaged_repairs_first;
 /// `plant-reads-the-grid`: a fuel plant is worth every city it can fuel in
 /// reach. See `advanced/plant_reads_the_grid.rs`.
 mod plant_reads_the_grid;
-/// `plaza-keeps-the-campus-slot`: the Science Plaza leaves the first
-/// Campus its slot. See `advanced/plaza_keeps_the_campus_slot.rs`.
-mod plaza_keeps_the_campus_slot;
 /// `plaza-serves-the-scientist-2`: the Science Plaza's tier buildings claim
 /// its city's queue. See `advanced/plaza_serves_the_scientist_2.rs`.
 mod plaza_serves_the_scientist_2;
@@ -13280,8 +13154,6 @@ mod faith_bank_raises_the_chapel_tests;
 /// `first-ship-closes-the-dark-age`: see
 /// `advanced/first_ship_closes_the_age.rs`.
 mod first_ship_closes_the_age;
-/// `first-ship-sails-from-open-water`: see the module.
-mod first_ship_sails_from_open_water;
 #[cfg(test)]
 mod first_ship_sails_from_open_water_tests;
 /// `fresh-war-holds-the-home`: see `advanced/fresh_war_holds_the_home.rs`.
@@ -13343,9 +13215,6 @@ mod staged_siege_keeps_its_breakers;
 /// A Settler past its walk allowance takes a safe site within reach. One
 /// opt-in gene; see `advanced/stalled_settler_site.rs`.
 mod stalled_settler_site;
-/// `strategic-unit-closes-the-dark-age`: see
-/// `advanced/strategic_unit_closes_the_age.rs`.
-mod strategic_unit_closes_the_age;
 /// `stuck-trade-slot-reclaims-the-market`: see
 /// `advanced/stuck_trade_slot_reclaims_the_market.rs`.
 mod stuck_trade_slot_reclaims_the_market;
@@ -13367,9 +13236,6 @@ mod threatened_capital_trains_its_shooters;
 /// its land defender while its menu sells one. See
 /// `advanced/threatened_city_purchase.rs`.
 mod threatened_city_purchase;
-/// `threatened-lane-lends-the-army`: see
-/// `advanced/threatened_lane_lends_the_army.rs`.
-mod threatened_lane_lends_the_army;
 /// `threatened-war-holds-the-claims`: see
 /// `advanced/threatened_war_holds_the_claims.rs`.
 mod threatened_war_holds_the_claims;
@@ -13378,9 +13244,6 @@ mod threatened_war_holds_the_claims;
 mod unfriendly_soldiers_make_a_neighbour;
 #[cfg(test)]
 mod unfriendly_soldiers_make_a_neighbour_tests;
-/// `war-upgrade-outranks-the-far-rocket`: see
-/// `advanced/war_upgrade_outranks_the_far_rocket.rs`.
-mod war_upgrade_outranks_the_far_rocket;
 #[cfg(test)]
 mod war_upgrade_outranks_the_far_rocket_tests;
 
@@ -13393,17 +13256,10 @@ mod breaker_walks_under_a_shield;
 /// the nearest walkable rival capital before its walls pass Ancient. One
 /// opt-in gene; see `advanced/first_capital_before_the_walls.rs`.
 mod first_capital_before_the_walls;
-/// `research-follows-the-first-capital`: carry the army's research into the
-/// named major-capital opening. See `advanced/first_capital_research.rs`.
-mod first_capital_research;
 /// `first-capital-strikes-the-open-window`: the first-capital opening keeps
 /// its window and strikes through it. One opt-in gene; see
 /// `advanced/first_capital_strikes_the_open_window.rs`.
 mod first_capital_strikes_the_open_window;
-/// `first-capital-walks-the-one-landmass`: uncharted ground is land on a map
-/// with one landmass, for the first capital's walk. One opt-in gene; see
-/// `advanced/first_capital_walks_the_one_landmass.rs`.
-mod first_capital_walks_the_one_landmass;
 /// `first-luxury-first`: the Builder opens the empire's FIRST copy of a
 /// luxury ahead of an ordinary tile, priced by the Amenities the empire is
 /// short. One opt-in gene; see `advanced/first_luxury.rs`.
@@ -19301,11 +19157,7 @@ impl AdvancedAi {
         // income every discretionary purchase below must leave its price
         // behind. Emergency, border and siege buys ran above. `Off` with the
         // gene off. See `advanced/gold_buys_the_settler.rs`.
-        let reserve = match self.settler_fund() {
-            gold_buys_the_settler::SettlerFund::Bought => return true,
-            gold_buys_the_settler::SettlerFund::Saving { reserve: fund } => reserve.max(fund),
-            gold_buys_the_settler::SettlerFund::Off => reserve,
-        };
+        let reserve = reserve;
         // `culture-gold-buys-the-shrines`: a wanted Shrine or Temple keeps its
         // price from the discretionary purchases below. See
         // `advanced/culture_faith_sources.rs`.
@@ -27789,8 +27641,6 @@ impl AdvancedAi {
     }
 }
 
-impl AdvancedAi {}
-
 impl Ai for AdvancedAi {
     fn fork(&self) -> Option<Box<dyn Ai + Send>> {
         Some(Box::new(self.clone()))
@@ -29441,9 +29291,6 @@ mod religion_seat_enhances_before_the_inquisition;
 mod religion_seat_fields_apostles;
 /// `religion-seat-first-shrine`: see `advanced/religion_seat_first_shrine.rs`.
 mod religion_seat_first_shrine;
-/// `religion-seat-flips-the-cheapest`: see
-/// `advanced/religion_seat_flips_the_cheapest.rs`.
-mod religion_seat_flips_the_cheapest;
 /// `religion-seat-founds-first`: see `advanced/religion_seat_founds_first.rs`.
 mod religion_seat_founds_first;
 /// `religion-seat-guards-the-race`: see
@@ -29454,8 +29301,6 @@ mod religion_seat_keeps_the_guard;
 /// `religion-seat-reaches-reformed-church`: see
 /// `advanced/religion_seat_reformed_church.rs`.
 mod religion_seat_reformed_church;
-/// An Embassy locates an otherwise unlocated rival for the religious corps.
-mod religion_seat_reveals_the_capitals;
 /// `religion-seat-second-city-first`: see
 /// `advanced/religion_seat_second_city_first.rs`.
 mod religion_seat_second_city_first;
@@ -29473,9 +29318,6 @@ mod religion_seat_takes_the_debater;
 /// `advanced/religion_seat_third_city_first.rs`.
 mod religion_seat_third_city_first;
 mod religious_interception;
-/// `rival-science-run-opens-the-spy-civics`: see
-/// `advanced/rival_science_run_opens_the_spy_civics.rs`.
-mod rival_science_run_opens_the_spy_civics;
 
 /// `match-point-interception-ignores-power`: the faith's last holdout
 /// intercepts its spreader at a lower power floor. See

@@ -137,8 +137,6 @@
 //! in `genes.rs`, and read nothing when off: every entry point returns before
 //! it touches the board. Fires probes under `docs/gene_screens/fires/`.
 
-use std::collections::BTreeMap;
-
 use super::AdvancedAi;
 use crate::fast_map::FastMap;
 use crate::game::Game;
@@ -201,7 +199,6 @@ const GATE_MIN_DETOUR: f64 = 5.0;
 struct CachedNarrows {
     land: f64,
     sea: f64,
-    canal: Option<f64>,
 }
 
 const FLAG_PASSABLE: u8 = 1 << 0;
@@ -707,46 +704,9 @@ impl NarrowsAtlas {
         let entry = CachedNarrows {
             land: 0.0,
             sea: 0.0,
-            canal: Some(0.0),
         };
         self.overflow_tiles.insert(pos, entry);
         (0.0, 0.0)
-    }
-}
-
-/// One gate the garrison would hold.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Gate {
-    /// The tile held.
-    pub(super) at: Pos,
-    /// Extra steps its closure costs whoever comes through it.
-    pub(super) detour: f64,
-    /// A strait, held by a hull, rather than a pass held by a soldier.
-    pub(super) sea: bool,
-}
-
-/// This turn's gates and who holds them.
-#[derive(Clone, Debug, Default)]
-pub(super) struct GatePlan {
-    /// The turn the plan was drawn for; a step on any other turn has no post.
-    turn: Option<u32>,
-    /// The gates worth holding, best first.
-    gates: Vec<Gate>,
-    /// Post assignments by unit.
-    posts: BTreeMap<u32, Pos>,
-}
-
-impl GatePlan {
-    /// The gates drawn this turn, for explainers and tests.
-    #[cfg(test)]
-    pub(super) fn gates(&self) -> &[Gate] {
-        &self.gates
-    }
-
-    /// The post a unit was sent to, for explainers and tests.
-    #[cfg(test)]
-    pub(super) fn post(&self, uid: u32) -> Option<Pos> {
-        self.posts.get(&uid).copied()
     }
 }
 
@@ -778,7 +738,6 @@ impl AdvancedAi {
             return CachedNarrows {
                 land: 0.0,
                 sea: 0.0,
-                canal: Some(0.0),
             };
         }
         // ⚠ Fog-honest: unknown ground reads as a wall to both floods below,
@@ -794,7 +753,6 @@ impl AdvancedAi {
             return CachedNarrows {
                 land: 0.0,
                 sea: 0.0,
-                canal: Some(0.0),
             };
         }
         if pass_tbl.is_water(tile) {
@@ -808,7 +766,6 @@ impl AdvancedAi {
             return CachedNarrows {
                 land: 0.0,
                 sea: Self::gate_detour_with_tile(g, pos, sea),
-                canal: Some(0.0),
             };
         }
         let land = |t: &crate::world::Tile| {
@@ -817,7 +774,6 @@ impl AdvancedAi {
         CachedNarrows {
             land: Self::gate_detour_with_tile(g, pos, land),
             sea: 0.0,
-            canal: None,
         }
     }
 

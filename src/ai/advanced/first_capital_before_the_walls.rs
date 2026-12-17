@@ -84,7 +84,6 @@
 //! other lane.
 
 use super::early_conquest::{CONQUEST_MELEE, CONQUEST_RANGED};
-use super::AdvancedAi;
 
 /// Shooters in the reserved force. See [`FIRST_CAPITAL_MELEE`].
 pub(crate) const FIRST_CAPITAL_RANGED: usize = 2;
@@ -95,8 +94,6 @@ pub(crate) const FIRST_CAPITAL_MELEE: usize = 4;
 
 const _: () =
     assert!(FIRST_CAPITAL_RANGED + FIRST_CAPITAL_MELEE == CONQUEST_RANGED + CONQUEST_MELEE);
-
-impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

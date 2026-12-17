@@ -98,8 +98,6 @@ mod native_breached_capital_clock;
 mod native_capital_siege_pair;
 mod native_duel_robot_pressure;
 mod recovery_capital_contact;
-/// `reserve-marches-to-the-short-defence`: see the module.
-mod reserve_marches_to_the_short_defence;
 
 /// A Defend row's requirement is the hostile strength within
 /// How far, in land steps, a siege rally is searched for from its force.

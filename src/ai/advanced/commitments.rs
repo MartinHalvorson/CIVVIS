@@ -1061,7 +1061,6 @@ impl AdvancedAi {
                 })
             })
         };
-        let march_note = |cid: u32| None;
         let appointed = self.war_plan.as_ref().and_then(|plan| {
             let city = g.cities.get(&plan.objective_city)?;
             let phases_to_go = match plan.phase {
@@ -1084,7 +1083,6 @@ impl AdvancedAi {
                 waiting: declared
                     .then(|| {
                         self.capture_waits_on_the_train(g, pid, plan.objective_city)
-                            .or_else(|| march_note(plan.objective_city))
                             .or_else(|| self.muster_after_the_breaker(g, pid, plan.objective_city))
                     })
                     .flatten(),
@@ -1115,7 +1113,6 @@ impl AdvancedAi {
                 waiting: declared
                     .then(|| {
                         self.capture_waits_on_the_train(g, pid, cid)
-                            .or_else(|| march_note(cid))
                             .or_else(|| self.muster_after_the_breaker(g, pid, cid))
                     })
                     .flatten(),

@@ -425,7 +425,6 @@ mod barbarians;
 mod builders;
 mod campus_buildings;
 mod campus_sites;
-mod capital_keeps_its_governor;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
 mod charted_fog_goal;
@@ -1362,8 +1361,6 @@ impl PartialEq for SafeHealingTargets {
             && self.struck_tiles == other.struck_tiles
     }
 }
-
-impl Eq for SafeHealingTargets {}
 
 /// A cache slot that a clone does NOT inherit.
 ///

@@ -48,8 +48,6 @@
 
 use super::*;
 
-impl AdvancedAi {}
-
 impl AdvancedAi {
     /// `parity-upgrades-before-it-buys-2`: the base controller's wartime and
     /// declaration-window defender purchases (`BasicAi::buy_gold_military`)

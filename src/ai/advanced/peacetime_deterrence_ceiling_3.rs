@@ -20,10 +20,6 @@
 //! peacetime floor that takes idle queues and repeatable projects
 //! (`peacetime_deterrence_force_gap`) asks for up to three land units a city.
 
-use super::*;
-
-impl AdvancedAi {}
-
 #[cfg(test)]
 mod tests {
     use super::*;

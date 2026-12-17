@@ -6314,10 +6314,6 @@ mod capture_tests;
 #[cfg(test)]
 mod breach_tests;
 
-/// `breaker-bought-for-the-siege`: the wall-breaker a held siege waits for,
-/// bought. See `siege_train/breaker_purchase.rs`.
-mod breaker_purchase;
-
 mod muster_home_screen;
 /// `siege-guns-take-a-reachable-post`: a gun that cannot close on its post
 /// takes one it can reach. See `siege_train/reachable_post.rs`.
@@ -7031,14 +7027,8 @@ mod native_route_predicate_tests;
 #[cfg(test)]
 mod native_muster_approach_tests;
 
-/// `stage-reads-the-muster-breakers`: see the module.
-mod stage_reads_the_muster;
-
 #[cfg(test)]
 mod stage_reads_the_muster_tests;
-
-/// `unwalled-ring-steps-in`: see the module.
-mod unwalled_ring;
 
 #[cfg(test)]
 mod unwalled_ring_tests;

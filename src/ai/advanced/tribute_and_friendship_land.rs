@@ -84,6 +84,3 @@ impl AdvancedAi {
         None
     }
 }
-
-#[cfg(test)]
-mod tests;

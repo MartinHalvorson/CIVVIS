@@ -61,17 +61,6 @@
 
 use super::*;
 
-/// `stuck-repair-yields-the-queue`: one repair site's asking run.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct StuckRepair {
-    /// The first turn of the current run of consecutive asks.
-    pub(super) run_from: u32,
-    /// The last turn it was asked.
-    pub(super) last: u32,
-    /// Withheld before this turn.
-    pub(super) until: u32,
-}
-
 /// A hostile soldier this close to the pillaged site holds its repair: it
 /// would pillage the site again.
 pub(super) const REPAIR_SAFE_TILES: i32 = 2;

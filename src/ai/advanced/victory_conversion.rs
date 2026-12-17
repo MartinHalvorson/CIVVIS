@@ -25,7 +25,6 @@ pub(super) struct ConversionState {
     pub(super) upgrade_goal: Option<Name>,
     pub(super) upgrade_units: Vec<u32>,
     pub(super) upgrade_reserve: f64,
-    upgrade_started: Option<u32>,
 }
 
 /// At least five turns of movement in the *same* victory counter are needed.

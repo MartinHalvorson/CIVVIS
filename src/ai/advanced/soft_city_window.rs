@@ -43,14 +43,10 @@
 //! Inert with the flag off, without `first-capital-before-the-walls` and
 //! `early-conquest-opening`, and on any lane but Domination.
 
-use super::AdvancedAi;
-
 /// What a garrisoned soldier's strength gains in a capital behind one wall
 /// level (`game/city.rs`: +3 each); charged to the strongest defender near
 /// an ungarrisoned city, because it walks in when the war opens.
 pub(crate) const SOFT_CITY_GARRISON_BONUS: f64 = 6.0;
-
-impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

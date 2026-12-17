@@ -59,10 +59,6 @@
 //!
 //! Off: unchanged.
 
-use super::*;
-
-impl AdvancedAi {}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

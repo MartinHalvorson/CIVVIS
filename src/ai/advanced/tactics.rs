@@ -204,7 +204,6 @@ impl AdvancedAi {
                 .map(|city| city.pos)?;
             (target, objective)
         };
-        let on_opening_ring = |position| true;
         if !self.campaign_target_legal(g, pid, target) || g.is_at_war(pid, target) {
             return None;
         }
@@ -230,8 +229,8 @@ impl AdvancedAi {
                 return None;
             }
         }
-        let already_staged = on_opening_ring(unit.pos)
-            && self.campaign_staging_position(g, pid, target, uid, objective, unit.pos);
+        let already_staged =
+            self.campaign_staging_position(g, pid, target, uid, objective, unit.pos);
         if already_staged && !g.rules.is_water(&g.map.tiles[&unit.pos]) {
             return Some(self.base.fortify_or_stop(g, pid, uid));
         }
@@ -245,8 +244,7 @@ impl AdvancedAi {
             )
             .into_iter()
             .filter(|position| {
-                on_opening_ring(*position)
-                    && self.campaign_staging_position(g, pid, target, uid, objective, *position)
+                self.campaign_staging_position(g, pid, target, uid, objective, *position)
                     && g.unit_ids_at(*position).is_empty()
             })
             .collect()

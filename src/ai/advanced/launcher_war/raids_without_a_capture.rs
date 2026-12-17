@@ -44,10 +44,6 @@
 //! Every other gate on the war still decides it: the edge, the friendship,
 //! the lane. Off, or with the capture gate off, nothing reads it.
 
-use crate::ai::advanced::AdvancedAi;
-
-impl AdvancedAi {}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

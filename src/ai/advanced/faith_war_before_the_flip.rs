@@ -817,12 +817,12 @@ impl AdvancedAi {
     /// soldier stands at a city of ours hit within two turns
     /// (`faith_war_at_our_walls`).
     pub(crate) fn faith_war_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        let Some(war) = self
+        if self
             .faith_war_before_the_flip_war
-            .filter(|war| war.rival == rival)
-        else {
+            .is_none_or(|war| war.rival != rival)
+        {
             return false;
-        };
+        }
         if !self.faith_war_is_run() || !g.is_at_war(pid, rival) {
             return false;
         }
