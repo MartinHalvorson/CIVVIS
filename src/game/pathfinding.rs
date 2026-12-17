@@ -4967,21 +4967,6 @@ impl Game {
         stops
     }
 
-    /// [`Self::reachable`], and every tile its flood relaxed (the start
-    /// included), for a caller that must know how far out it read the board.
-    pub(crate) fn reachable_with_flood(&self, uid: u32) -> (Vec<Pos>, Vec<Pos>) {
-        let Some((start, moves)) = self.units.get(&uid).map(|u| (u.pos, u.moves_left)) else {
-            return (vec![], vec![]);
-        };
-        let best = self.flow(uid, start, moves);
-        let mut relaxed: Vec<Pos> = best.iter().map(|(pos, _)| *pos).collect();
-        relaxed.push(start);
-        (
-            self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos)),
-            relaxed,
-        )
-    }
-
     fn stops_in(&self, uid: u32, start: Pos, tiles: impl Iterator<Item = Pos>) -> Vec<Pos> {
         let Some(u) = self.units.get(&uid) else {
             return Vec::new();

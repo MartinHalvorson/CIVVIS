@@ -7997,9 +7997,6 @@ pub struct AdvancedAi {
     /// a friendship only to a rival whose military power is at least ours.
     /// Off by default.
     friendship_only_with_the_stronger: bool,
-    /// `friendship-spares-the-target`: `befriend-the-strongest` offers no
-    /// friendship to the plan's campaign target. Off by default.
-    friendship_spares_the_target: bool,
     /// `friendship-spares-the-prey`: `befriend-the-strongest` offers no
     /// friendship to a rival under `protective_friendship::FRIENDSHIP_PREY_RATIO`
     /// of our military power. Off by default.
@@ -8868,11 +8865,6 @@ pub struct AdvancedAi {
     /// `futile-siege-stands-down`: by city tile, the run of futile Stage
     /// readings. Empty with the gene off.
     futile_sieges: BTreeMap<Pos, futile_siege::FutileRun>,
-    /// `every-lane-fights-the-conversion`: the faith war, the heretic hunt
-    /// and the religious interception answer on every victory lane, not the
-    /// Domination lane alone. See
-    /// `advanced/every_lane_fights_the_conversion.rs`. Off by default.
-    every_lane_fights_the_conversion: bool,
     /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
@@ -9973,10 +9965,6 @@ pub struct AdvancedAi {
     /// crossing on a quiet sea instead of waiting again at every water tile.
     /// See `advanced/naval_crossing.rs`.
     naval_crossing_keeps_going: bool,
-    /// `land-grab-outlasts-the-opening`: under `rapid-city-expansion-2` the
-    /// city target keeps the land grab's land-aware horizon. See
-    /// `advanced/land_grab_outlasts.rs`.
-    land_grab_outlasts_the_opening: bool,
     /// `launch-pad-keeps-its-rung`: the city holding the empire's unfinished
     /// first Spaceport may resume it, and keeps the 3,000 first-pad rung
     /// until a pad stands.
@@ -12654,8 +12642,6 @@ pub struct AdvancedAi {
     /// treasury instead of a flat 30 Gold at war. Opt-in gene
     /// `upkeep-reserve`; see `gold_and_cards::UPKEEP_RESERVE_TURNS`.
     upkeep_reserve: bool,
-    /// Check combat orders against two enemy replies and retain full recovery.
-    unit_preservation: bool,
     /// Price route food by the next population-gated district slot.
     trade_growth_to_district: bool,
     /// Price route production by time saved on an active space project.
@@ -14118,7 +14104,6 @@ mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
 /// census, and the gene that refuses them. See `advanced/unit_owner.rs`.
 mod unit_owner;
-mod unit_preservation;
 pub(super) use battle_planner::strike_reach_of as movement_strike_reach;
 
 /// Close as a body, and screen the shooters: two opt-in genes in the deployed
@@ -14281,8 +14266,6 @@ mod government_reach;
 mod governor_dividends;
 mod higher_level_strategy;
 mod host_government_deck;
-/// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
-mod land_grab_outlasts;
 /// The Settler lens beside an unread site, inside
 /// `person-units-threaten-civilians`: see
 /// `advanced/lens_reads_beside_the_site.rs`.
@@ -14756,9 +14739,6 @@ mod domination_research;
 /// `domination-target-gets-its-breaker`: the Domination lane's breaker for
 /// its target. See `advanced/domination_target_gets_its_breaker.rs`.
 mod domination_target_gets_its_breaker;
-/// `every-lane-fights-the-conversion`: see
-/// `advanced/every_lane_fights_the_conversion.rs`.
-mod every_lane_fights_the_conversion;
 /// `every-pad-holds-its-queue`: see `advanced/every_pad_holds_its_queue.rs`.
 mod every_pad_holds_its_queue;
 mod government_plaza;
@@ -30256,48 +30236,7 @@ impl AdvancedAi {
         self.observe_unchosen_wars(g, pid);
         let frame_log_start = g.log.len();
         let pool = self.work_pool.clone();
-        if self.unit_preservation && !g.players[pid].is_minor && !g.players[pid].is_barbarian {
-            // These are observed-rule settings, not speculative combat outcomes.
-            // The safety forecast and committed replay use the same host rules.
-            g.observed_wall_tier_rules = self.breach_support_reads_the_wall_tier;
-            g.observed_builders_avoid_mountains = self.builders_route_around_mountains;
-            self.retire_defeated_majors(g, pid);
-            let mut proposed = g.clone_keeping_yields();
-            let start = proposed.log.len();
-            proposed
-                .with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
-            g.absorb_kept_yield_counts(&proposed);
-            let actions: Vec<Action> = proposed
-                .log
-                .since(start)
-                .filter(|(seat, _)| *seat == pid)
-                .map(|(_, action)| action.clone())
-                .collect();
-            let planned_posts = self.snapshot_planned_post_positions(&proposed);
-            let proposed_food_bias = proposed.players[pid].citizen_food_bias;
-            let proposed_directives = std::mem::take(&mut proposed.players[pid].city_directives);
-            let proposed_heist_menu = proposed.heist_reads_the_host_menu;
-            // Release `proposed` before preservation checks and replay so `g`
-            // regains unique `Arc` ownership of tiles/players/units/cities/memory
-            // instead of deep-cloning them on every replayed action.
-            drop(proposed);
-            let actions = self.preserve_unit_actions(g, pid, &actions);
-            // These preferences are decisions rather than simulated turn yields.
-            g.players[pid].citizen_food_bias = proposed_food_bias;
-            g.players[pid].city_directives = proposed_directives;
-            g.heist_reads_the_host_menu = proposed_heist_menu;
-            g.board_written();
-            g.with_deferred_visibility_pool(pool.as_deref(), |g| {
-                for action in actions {
-                    let _ = g.apply(pid, &action);
-                }
-            });
-            // `defend-force-holds-the-city`: the hold drew its posts on the
-            // proposal; a soldier whose orders were held back never took its post.
-            self.drop_unheld_posts_from_snapshot(&planned_posts, g);
-        } else {
-            g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
-        }
+        g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
         self.napoleon_return_weights();
         self.note_frame_declarations(g, pid, frame_log_start);
     }

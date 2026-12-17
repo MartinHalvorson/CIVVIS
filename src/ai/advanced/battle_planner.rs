@@ -668,246 +668,6 @@ pub(super) fn hostile_in_field(g: &Game, pid: usize, unit: &crate::game::Unit) -
         && g.unit_detected_by(unit, pid)
 }
 
-/// One hostile's `reach` (its strike reach) widened by everything it could
-/// strike after a turn to reposition: it is stood on `probe` at the start of
-/// a fresh turn, on every tile it can reach, and its strike reach from each
-/// is added. `probe` is put back as it was. A caller that keeps the pieces
-/// reads them through [`fresh_turn_stands`] and [`strike_reach_from`].
-pub(super) fn widen_to_the_second_turn(
-    probe: &mut Game,
-    pid: usize,
-    uid: u32,
-    reach: &mut Vec<Pos>,
-) {
-    let saved = stand_on_a_fresh_turn(probe, uid);
-    let stands = probe.reachable(uid);
-    let (can_fast, is_air, max_moves, only_from_origin, can_batch_stands) = match probe
-        .units
-        .get(&uid)
-    {
-        Some(unit) => {
-            let spec = &probe.rules.units[unit.kind];
-            if spec.class != "military" || !(spec.is_melee_capable() || spec.has_ranged_attack()) {
-                (false, false, 0.0, false, false)
-            } else if spec.domain.as_deref() == Some("air") {
-                (false, true, 0.0, false, false)
-            } else {
-                let after_move = spec.siege
-                    && spec.has_ranged_attack()
-                    && probe.promotion_effect(unit, crate::name!("attack_after_move")) > 0.0;
-                let siege_origin_only = !spec.is_melee_capable()
-                    && spec.has_ranged_attack()
-                    && spec.siege
-                    && !after_move;
-                let batchable = !spec.siege || after_move;
-                (
-                    true,
-                    false,
-                    probe.unit_max_moves(uid),
-                    siege_origin_only,
-                    batchable,
-                )
-            }
-        }
-        None => (false, false, 0.0, false, false),
-    };
-    if can_fast && max_moves > 0.0 {
-        let n_tiles = probe.map.tiles.values().len();
-        let all_in_grid = reach.iter().all(|&p| probe.map.tiles.index_of(p).is_some());
-        if all_in_grid {
-            with_strike_bits(n_tiles, |acc| {
-                for &p in reach.iter() {
-                    if let Some(idx) = probe.map.tiles.index_of(p) {
-                        acc.mark(idx);
-                    }
-                }
-                if only_from_origin {
-                    // Siege units without `attack_after_move` fire only from
-                    // the stand they begin the second turn on, so no per-stand
-                    // relocation or movement flood is needed.
-                    let origin_stands: Vec<(Pos, f64)> =
-                        stands.iter().map(|&s| (s, max_moves)).collect();
-                    mark_strikes_from_stands_allowing_siege_stands(
-                        probe,
-                        pid,
-                        uid,
-                        &origin_stands,
-                        acc,
-                    );
-                } else if can_batch_stands {
-                    // `mark_strikes_from_stands_inner` depends only on the set
-                    // of unique stand positions with `kept > 0.0` (when
-                    // `!siege || after_move`). Deduplicate all turn-2 stands
-                    // across the turn-1 positions before running one strike pass.
-                    thread_local! {
-                        static TURN2_STAND_BITS: std::cell::RefCell<StrikeBitAccumulator> =
-                            const { std::cell::RefCell::new(StrikeBitAccumulator::new()) };
-                        static TURN2_UNIQUE_STANDS: std::cell::RefCell<Vec<(Pos, f64)>> =
-                            const { std::cell::RefCell::new(Vec::new()) };
-                    }
-                    let mut stand_bits = TURN2_STAND_BITS.with(|cell| {
-                        std::mem::replace(&mut *cell.borrow_mut(), StrikeBitAccumulator::new())
-                    });
-                    stand_bits.prepare(n_tiles);
-                    let mut unique_stands =
-                        TURN2_UNIQUE_STANDS.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-                    unique_stands.clear();
-                    let mut per_stand =
-                        STRIKE_STANDS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-                    for stand in stands {
-                        probe.relocate(uid, stand);
-                        per_stand.clear();
-                        per_stand.push((stand, max_moves));
-                        probe.approach_arrivals_on_a_fresh_turn(uid, &mut per_stand);
-                        let grid = &probe.map.tiles;
-                        for &(pos, kept) in &per_stand {
-                            if kept <= 0.0 {
-                                continue;
-                            }
-                            if let Some(idx) = grid.index_of(pos) {
-                                if !stand_bits.contains(idx) {
-                                    stand_bits.mark(idx);
-                                    unique_stands.push((pos, kept));
-                                }
-                            } else {
-                                unique_stands.push((pos, kept));
-                            }
-                        }
-                    }
-                    probe.relocate(uid, saved.pos);
-                    mark_strikes_from_stands(probe, pid, uid, &unique_stands, acc);
-                    per_stand.clear();
-                    STRIKE_STANDS_SCRATCH.with(|cell| {
-                        let mut slot = cell.borrow_mut();
-                        if per_stand.capacity() > slot.capacity() {
-                            *slot = per_stand;
-                        }
-                    });
-                    unique_stands.clear();
-                    TURN2_UNIQUE_STANDS.with(|cell| {
-                        let mut slot = cell.borrow_mut();
-                        if unique_stands.capacity() > slot.capacity() {
-                            *slot = unique_stands;
-                        }
-                    });
-                    stand_bits.clear_dirty();
-                    TURN2_STAND_BITS.with(|cell| {
-                        let mut slot = cell.borrow_mut();
-                        if stand_bits.words.capacity() > slot.words.capacity() {
-                            *slot = stand_bits;
-                        }
-                    });
-                } else {
-                    for stand in stands {
-                        probe.relocate(uid, stand);
-                        strike_reach_reading_into(probe, pid, uid, max_moves, None, acc);
-                    }
-                    probe.relocate(uid, saved.pos);
-                }
-                *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
-                reach.clear();
-                acc.drain_positions(probe.map.tiles.values().as_slice(), reach);
-            });
-            return;
-        }
-    }
-    if is_air || can_fast {
-        for stand in stands {
-            probe.relocate(uid, stand);
-            reach.extend(strike_reach_of(probe, pid, uid));
-        }
-    }
-    probe.relocate(uid, saved.pos);
-    *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
-    probe.map.tiles.sort_positions(reach);
-}
-
-/// Stand `uid` on `probe` at the start of a fresh turn (full movement, no
-/// zone-of-control or action memory), as [`widen_to_the_second_turn`] does.
-/// Returns the record to put back.
-fn stand_on_a_fresh_turn(probe: &mut Game, uid: u32) -> crate::game::Unit {
-    let saved = probe.units[&uid].clone();
-    let moves = probe.unit_max_moves(uid);
-    if let Some(unit) = probe.units.get_mut(&uid) {
-        unit.moves_left = moves;
-        unit.moved = false;
-        unit.acted = false;
-        unit.zoc_stopped = false;
-        unit.started_turn_in_zoc = false;
-    }
-    saved
-}
-
-/// The first half of [`widen_to_the_second_turn`] for a caller that keeps
-/// the pieces: every tile `uid` can reach on a fresh turn. `probe` is put
-/// back. With `relaxed`, every tile the flood relaxed is pushed there.
-pub(super) fn fresh_turn_stands(
-    probe: &mut Game,
-    uid: u32,
-    relaxed: Option<&mut Vec<Pos>>,
-) -> Vec<Pos> {
-    let saved = stand_on_a_fresh_turn(probe, uid);
-    let stands = match relaxed {
-        Some(relaxed) => {
-            let (stands, flood) = probe.reachable_with_flood(uid);
-            relaxed.extend(flood);
-            stands
-        }
-        None => probe.reachable(uid),
-    };
-    *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
-    stands
-}
-
-/// Mark [`strike_reach_from`] directly into `acc` (returning `false` if the
-/// unit is an air unit whose reach can contain off-grid or air-origin tiles).
-#[cfg(test)]
-pub(super) fn strike_reach_from_into_bits(
-    probe: &mut Game,
-    pid: usize,
-    uid: u32,
-    stand: Pos,
-    acc: &mut StrikeBitAccumulator,
-) -> bool {
-    let saved = stand_on_a_fresh_turn(probe, uid);
-    let spec = &probe.rules.units[saved.kind];
-    if spec.class != "military" || !(spec.is_melee_capable() || spec.has_ranged_attack()) {
-        *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
-        return true;
-    }
-    if spec.domain.as_deref() == Some("air") {
-        *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
-        return false;
-    }
-    let max_moves = probe.unit_max_moves(uid);
-    if max_moves > 0.0 {
-        probe.relocate(uid, stand);
-        strike_reach_reading_into(probe, pid, uid, max_moves, None, acc);
-        probe.relocate(uid, saved.pos);
-    }
-    *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
-    true
-}
-
-/// The second half of [`widen_to_the_second_turn`] for one stand: `uid`'s
-/// strike reach once it stands on `stand` at the start of a fresh turn.
-/// `probe` is put back. With `relaxed`, the tiles the answer read are pushed
-/// there (see [`strike_reach_reading`]).
-pub(super) fn strike_reach_from(
-    probe: &mut Game,
-    pid: usize,
-    uid: u32,
-    stand: Pos,
-    relaxed: Option<&mut Vec<Pos>>,
-) -> Vec<Pos> {
-    let saved = stand_on_a_fresh_turn(probe, uid);
-    probe.relocate(uid, stand);
-    let reach = strike_reach_reading(probe, pid, uid, relaxed);
-    probe.relocate(uid, saved.pos);
-    *probe.units.get_mut(&uid).expect("forecast retains enemy") = saved;
-    reach
-}
-
 /// The reference for [`strike_reach_of`]: the route it took before it read
 /// the board, standing the hostile up on a board it may write to.
 #[cfg(test)]
@@ -968,16 +728,6 @@ fn mark_strikes_from_stands(
     shot: &mut StrikeBitAccumulator,
 ) {
     mark_strikes_from_stands_inner(g, pid, uid, stands, false, shot);
-}
-
-fn mark_strikes_from_stands_allowing_siege_stands(
-    g: &Game,
-    pid: usize,
-    uid: u32,
-    stands: &[(Pos, f64)],
-    shot: &mut StrikeBitAccumulator,
-) {
-    mark_strikes_from_stands_inner(g, pid, uid, stands, true, shot);
 }
 
 fn mark_strikes_from_stands_inner(
@@ -1307,11 +1057,6 @@ impl HostileReach {
     }
 
     #[inline]
-    pub(super) fn is_empty(&self) -> bool {
-        self.tiles.is_empty()
-    }
-
-    #[inline]
     pub(super) fn tiles(&self) -> &[Pos] {
         &self.tiles
     }
@@ -1527,65 +1272,10 @@ impl DangerField {
         (after - structure(self, from)).max(0.0)
     }
 
-    /// Possible replies after a visible enemy has had one turn to reposition.
-    /// Each source remains one source even when several routes cover a tile.
-    #[cfg(test)]
-    pub(super) fn second_turn(g: &Game, pid: usize) -> Self {
-        let mut field = Self::with_reach(g, pid, true);
-        let mut probe = g.speculative_clone();
-        for (uid, entry) in &mut field.reaches {
-            let mut reach = entry.tiles.to_vec();
-            widen_to_the_second_turn(&mut probe, pid, *uid, &mut reach);
-            let shared: Arc<[Pos]> = Arc::from(reach);
-            entry.bounds = HostileReach::compute_bounds(&shared);
-            entry.tiles = shared;
-        }
-        let (union_reach_bits, union_complete, row_masks) =
-            Self::build_reach_index(g, &field.reaches);
-        field.union_reach_bits = union_reach_bits;
-        field.union_complete = union_complete;
-        field.row_masks = row_masks;
-        field
-    }
-
     /// Whether two fields price the same hostiles over the same reaches.
     #[cfg(test)]
     pub(super) fn same_reaches(&self, other: &DangerField) -> bool {
         self.same_reaches_as(other)
-    }
-
-    /// [`Self::second_turn`] on `g`, from the first-turn field `first` that
-    /// `with_reach(g, pid, true)` builds, with `widen` doing for each hostile
-    /// what [`widen_to_the_second_turn`] does. The new field shares nothing
-    /// mutable with `first`: its probe is a fresh copy and its blows unpriced.
-    #[cfg(test)]
-    pub(super) fn second_turn_from(
-        first: &DangerField,
-        g: &Game,
-        mut widen: impl FnMut(u32, &mut Vec<Pos>),
-    ) -> Self {
-        let mut reaches = Vec::with_capacity(first.reaches.len());
-        for (uid, entry) in &first.reaches {
-            let mut reach = entry.tiles.to_vec();
-            widen(*uid, &mut reach);
-            reaches.push((*uid, HostileReach::new(Arc::from(reach))));
-        }
-        let (union_reach_bits, union_complete, row_masks) = Self::build_reach_index(g, &reaches);
-        DangerField {
-            pid: first.pid,
-            probe: g.speculative_clone(),
-            reaches,
-            union_reach_bits,
-            union_complete,
-            row_masks,
-            hostile_structures: Self::collect_hostile_structures(g, first.pid),
-            cache: crate::fast_map::FastMap::default(),
-            widened: first.widened,
-            shares: crate::fast_map::FastMap::default(),
-            floods: first.floods.clone(),
-            reads_the_tile_it_leaves: false,
-            native_duel_city_trade: Self::native_duel_city_trade(g, first.pid),
-        }
     }
 
     /// The field on the movement flood's reach (`Game::attack_reach`).
@@ -2101,50 +1791,6 @@ impl DangerField {
                 );
             }
         }
-    }
-
-    /// Price expected blows at `(tile, uid, hp)` directly on a mutable board
-    /// for an explicit ascending list of hitting hostile IDs. Restores `probe`
-    /// identically before returning so callers avoid cloning `Game` per stand.
-    pub(super) fn price_blows_for_enemies(
-        probe: &mut Game,
-        pid: usize,
-        hostile_structures: &[HostileStructure],
-        tile: Pos,
-        uid: u32,
-        hp: i32,
-        hitting_enemies: &[u32],
-    ) -> Vec<(Option<u32>, f64)> {
-        let Some(saved) = probe
-            .units
-            .get(&uid)
-            .map(|u| (u.pos, u.fortified, u.fortify_turns, u.hp))
-        else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        let hazard = crate::ai::BasicAi::movement_hazard_damage(probe, pid, tile);
-        if hazard > 0.0 {
-            out.push((None, BlowPair::Hazard(hazard)));
-        }
-        let garrisoned =
-            probe.city_at(tile).is_some() || probe.defending_district_at(tile).is_some();
-        if !garrisoned {
-            Self::price_ungarrisoned_blow_pairs(
-                probe,
-                pid,
-                hostile_structures,
-                tile,
-                uid,
-                hp,
-                saved,
-                hitting_enemies,
-                &mut out,
-            );
-        }
-        out.into_iter()
-            .map(|(source, pair)| (source, pair.expected()))
-            .collect()
     }
 
     #[inline(always)]
@@ -3231,7 +2877,7 @@ impl AdvancedAi {
     /// The live controller must also honor this policy when its fresh combat
     /// preview disagrees with the native damage model.
     pub fn live_strike_survival_enabled(&self) -> bool {
-        self.unit_preservation || self.doomed_blow_veto || self.doomed_blow_veto_2
+        self.doomed_blow_veto || self.doomed_blow_veto_2
     }
 
     /// Gene `dialogue-never-declares-war`. The brain never sees a leader
@@ -3271,12 +2917,8 @@ impl AdvancedAi {
         capital_guards: &BTreeSet<u32>,
     ) -> bool {
         let check_all = self.doomed_blow_veto || self.doomed_blow_veto_2;
-        if !self.unit_preservation && !check_all && capital_guards.is_empty() {
+        if !check_all && capital_guards.is_empty() {
             return true;
-        }
-        if self.unit_preservation {
-            let actions: Vec<Action> = actions.into_iter().cloned().collect();
-            return self.preservation_finishing_safe(before, pid, &actions);
         }
         let mut after = before.speculative_clone();
         let mut strikers = BTreeSet::new();
@@ -3347,15 +2989,9 @@ impl AdvancedAi {
         let solved = self.run_battle_solver(g, pid, plan);
         self.credit_orders(g, OrderStep::BattleSolver);
         self.battle_planner_recovering.retain(|uid| {
-            g.units.get(uid).is_some_and(|unit| {
-                unit.owner == pid
-                    && unit.hp
-                        < if self.unit_preservation {
-                            100
-                        } else {
-                            RETURN_HP
-                        }
-            })
+            g.units
+                .get(uid)
+                .is_some_and(|unit| unit.owner == pid && unit.hp < RETURN_HP)
         });
         let mut field = self.danger_field(g, pid, self.strike_reach);
         field.reads_the_tile_it_leaves = self.field_reads_the_tile_it_leaves;

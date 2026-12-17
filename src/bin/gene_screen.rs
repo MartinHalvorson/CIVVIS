@@ -687,13 +687,7 @@ const P_ON: f64 = 0.25;
 const P_DEFAULT_ON: f64 = 0.75;
 /// Keep both arms populated for costly experiments that have repeatedly
 /// failed to improve wins. See the batch evidence in docs/GENE_SCREEN.md.
-const COST_LIMITED_GENES: [&str; 5] = [
-    "unit-preservation",
-    "battle-solver",
-    "land-grab-outlasts-the-opening",
-    "every-lane-fights-the-conversion",
-    "friendship-spares-the-target",
-];
+const COST_LIMITED_GENES: [&str; 1] = ["battle-solver"];
 const COST_LIMITED_ON_RATE: f64 = 0.05;
 
 /// ⭐ THE CONTESTED FIELD, and why it exists (2026-08-24).

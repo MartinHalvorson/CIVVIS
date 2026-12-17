@@ -640,11 +640,6 @@ impl AdvancedAi {
         /// Opt-in gene `futile-siege-stands-down`: a futile staging siege
         /// leaves the board; see `advanced/futile_siege.rs`.
         futile_siege_stands_down => enable_futile_siege_stands_down, disable_futile_siege_stands_down;
-        /// Opt-in gene `every-lane-fights-the-conversion`: the faith war, the
-        /// heretic hunt and the religious interception answer on every
-        /// victory lane, not the Domination lane alone; see
-        /// `advanced/every_lane_fights_the_conversion.rs`.
-        every_lane_fights_the_conversion => enable_every_lane_fights_the_conversion, disable_every_lane_fights_the_conversion;
         /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.
@@ -3357,9 +3352,6 @@ impl AdvancedAi {
         /// Version 2 of `faith-war-is-no-front`. See
         /// [`Self::faith_war_is_no_front_2`].
         faith_war_is_no_front_2 => enable_faith_war_is_no_front_2, disable_faith_war_is_no_front_2;
-        /// Offer no friendship to the campaign's target. See
-        /// [`Self::friendship_spares_the_target`].
-        friendship_spares_the_target => enable_friendship_spares_the_target, disable_friendship_spares_the_target;
         /// Let a mustered siege count the guns it mustered when it stages. See
         /// [`Self::stage_reads_the_muster_breakers`].
         stage_reads_the_muster_breakers => enable_stage_reads_the_muster_breakers, disable_stage_reads_the_muster_breakers;
@@ -3538,9 +3530,6 @@ impl AdvancedAi {
         /// Opt-in gene `defence-holds-under-fire`; see
         /// [`Self::defence_holds_under_fire`].
         defence_holds_under_fire => enable_defence_holds_under_fire, disable_defence_holds_under_fire;
-        /// Opt-in gene `land-grab-outlasts-the-opening`; see
-        /// [`Self::land_grab_outlasts_the_opening`].
-        land_grab_outlasts_the_opening => enable_land_grab_outlasts_the_opening, disable_land_grab_outlasts_the_opening;
         /// Opt-in gene `science-seat-allies`; see [`Self::science_seat_allies`].
         science_seat_allies => enable_science_seat_allies, disable_science_seat_allies;
         /// Opt-in gene `science-seat-allies-2`; see
@@ -5799,14 +5788,6 @@ impl AdvancedAi {
         self.district_buildings_first_2 = false;
         self.base.district_buildings_first = true;
         self.base.capital_library_first = false;
-    }
-    /// Enable combat preservation and full-health recovery.
-    pub fn enable_unit_preservation(&mut self) {
-        self.unit_preservation = true;
-    }
-    /// Withhold combat preservation for paired evaluation.
-    pub fn disable_unit_preservation(&mut self) {
-        self.unit_preservation = false;
     }
 
     /// The twin of `enable_district_buildings_first`.

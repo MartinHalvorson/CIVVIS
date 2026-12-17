@@ -635,7 +635,6 @@ fn the_observed_adapter_applies_the_selected_interception_actions() {
         // Match the native genome's Recovery reading against the existing
         // weaker war, rather than the stronger rival still at peace.
         ai.recovery_reads_the_war = true;
-        ai.unit_preservation = true;
         assert_eq!(ai.assess(&g, 0).strategy, GrandStrategy::Conquest);
         ai.plan = Some(plan);
         let journal = crate::reasoning::Journal::recording();

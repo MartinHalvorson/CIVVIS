@@ -3558,7 +3558,6 @@ pub const GENES: &[Gene] = &[
     // rival capitals were never seen in 87 Emperor runs. The decider re-takes
     // the memory. See `mirror::refresh_city_memory`.
     Gene { tag: "unseen-capital-is-unseen", field: "unseen_capital_is_unseen", kind: Kind::OptIn, enable: AdvancedAi::enable_unseen_capital_is_unseen, disable: AdvancedAi::disable_unseen_capital_is_unseen },
-    Gene { tag: "unit-preservation", field: "unit_preservation", kind: Kind::OptIn, enable: AdvancedAi::enable_unit_preservation, disable: AdvancedAi::disable_unit_preservation },
     // `peacetime-classical-republic`: 115 Emperor runs ran Oligarchy on 4,672
     // of 4,780 turns between Political Philosophy (median t41) and Divine
     // Right (t80), at war with a major on 15% of them, while 54% of our
@@ -4152,10 +4151,6 @@ pub const GENES: &[Gene] = &[
     // Khmer city ever located, held the campaign from 78 to the Culture loss
     // at 144 beside a three-city India at a fifteenth of our power.
     Gene { tag: "faith-war-is-no-front-2", field: "faith_war_is_no_front_2", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_war_is_no_front_2, disable: AdvancedAi::disable_faith_war_is_no_front_2 },
-    // `friendship-spares-the-target`: 46 of 153 live friendship offers on
-    // pins g-m went to the campaign's own target; 125943Z befriended China at
-    // 7 power while aiming at it. See `protective_friendship.rs`.
-    Gene { tag: "friendship-spares-the-target", field: "friendship_spares_the_target", kind: Kind::OptIn, enable: AdvancedAi::enable_friendship_spares_the_target, disable: AdvancedAi::disable_friendship_spares_the_target },
     // `stage-reads-the-muster-breakers`: 140 Stage turns over 57 live
     // pin-era sieges held "nothing to open the walls" with the muster closed
     // and a healthy gun 6-8 tiles out, past the 5-tile staging read. See
@@ -4607,12 +4602,6 @@ pub const GENES: &[Gene] = &[
     // defensive commitment holds against a civilian build. See
     // `advanced/defence_holds.rs`.
     Gene { tag: "defence-holds-under-fire", field: "defence_holds_under_fire", kind: Kind::OptIn, enable: AdvancedAi::enable_defence_holds_under_fire, disable: AdvancedAi::disable_defence_holds_under_fire },
-    // Live Immortal 6p Continents 10-30/31: `rapid-city-expansion-2` is asked
-    // before `land_grab`, so every live seat planned the ordinary cadence
-    // floored at ten (1,223 of 1,894 readings past t110) and held 10 cities
-    // at t150-180 against the leader's 11-13. Under the gene the target is
-    // the larger of the two. See `advanced/land_grab_outlasts.rs`.
-    Gene { tag: "land-grab-outlasts-the-opening", field: "land_grab_outlasts_the_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_land_grab_outlasts_the_opening, disable: AdvancedAi::disable_land_grab_outlasts_the_opening },
     // The operator's non-Diplomatic Lv 7 lane (2026-10-31) seats Science
     // first, and the live alliance gate passed alliances only for the
     // Diplomatic lane (and Culture under `culture-seat-allies`): every
@@ -6567,16 +6556,6 @@ pub const GENES: &[Gene] = &[
     // off the city against an owner at 2x our power or more stands down for
     // twenty. Opt-in; see `advanced/futile_siege.rs`.
     Gene { tag: "futile-siege-stands-down", field: "futile_siege_stands_down", kind: Kind::OptIn, enable: AdvancedAi::enable_futile_siege_stands_down, disable: AdvancedAi::disable_futile_siege_stands_down },
-    // Strategy Elo tables, 2026-11-24..28 (2,880 four-major pool tables): a
-    // Religious Victory ends 49% of them at a median turn of 123, HolyRoller
-    // wins 83% of the tables it sits at, and beside it the other Deployment
-    // agents win 3-17% of theirs against 21-60% without it. The faith war,
-    // the heretic hunt and the religious interception each answer the
-    // Domination lane alone, so no other seat's soldiers condemn the
-    // spreaders converting it. The three answer on every lane (the faith war
-    // and the interception on every lane but Religion), under their own
-    // gates. Opt-in; see `advanced/every_lane_fights_the_conversion.rs`.
-    Gene { tag: "every-lane-fights-the-conversion", field: "every_lane_fights_the_conversion", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_fights_the_conversion, disable: AdvancedAi::disable_every_lane_fights_the_conversion },
     // Live Deity, Science lane, 2026-11-22..28: the second Spaceport stood at
     // a median t186 in 38 games. 123605Z wanted Trier's from t150 and the
     // Factory and Neighborhood claims took the queue "ahead of spaceport"
@@ -9456,7 +9435,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("eureka-chasing-builder", [Some(7), Some(-2), Some(2)]),
     ("eureka-chasing-builder-2", [Some(-3), Some(3), Some(2)]),
     ("eureka-chasing-production", [Some(1), Some(-7), Some(5)]),
-    ("every-lane-fights-the-conversion", [Some(0), Some(-4), Some(-3)]),
     ("every-launch-holds-the-pad", [Some(-9), Some(-4), Some(6)]),
     ("every-pad-holds-its-queue", [Some(13), Some(12), Some(19)]),
     ("every-shooter-at-the-walls", [Some(-10), Some(16), Some(-4)]),
@@ -9549,7 +9527,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("friendship-refuses-the-racer", [Some(1), Some(-12), Some(1)]),
     ("friendship-spares-the-converter", [Some(-9), Some(-2), Some(0)]),
     ("friendship-spares-the-prey", [Some(13), Some(-8), Some(7)]),
-    ("friendship-spares-the-target", [Some(-3), Some(-7), Some(4)]),
     ("front-finishes-its-capital", [Some(1), Some(9), Some(6)]),
     ("front-finishes-its-siege", [Some(2), Some(2), Some(7)]),
     ("front-needs-a-declarable-rival", [Some(18), Some(1), Some(-12)]),
@@ -9643,7 +9620,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("kristina-builds-the-bibliotheque", [Some(-6), Some(7), Some(8)]),
     ("kristina-fills-to-theme", [Some(-3), Some(1), Some(5)]),
     ("land-army-asks-the-host-price", [Some(-7), Some(11), Some(6)]),
-    ("land-grab-outlasts-the-opening", [Some(2), Some(-1), Some(-3)]),
     ("land-recon-before-the-first-capital", [Some(6), Some(-6), Some(19)]),
     ("lane-culture-spending", [Some(0), Some(2), Some(10)]),
     ("lane-delegates-production", [Some(-41), Some(-36), Some(-31)]),
@@ -10220,7 +10196,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("unique-unit-preference", [Some(4), Some(-11), Some(-6)]),
     ("unit-cost-efficiency", [Some(8), Some(-2), Some(-8)]),
     ("unit-objective-memory", [Some(-7), Some(-5), Some(11)]),
-    ("unit-preservation", [Some(-7), Some(-3), Some(-10)]),
     ("universities-before-the-forge", [Some(-1), Some(-10), Some(-1)]),
     ("unseen-capital-is-unseen", [Some(-6), Some(2), Some(13)]),
     ("unwalled-city-spares-the-train", [Some(-6), Some(0), Some(-7)]),
