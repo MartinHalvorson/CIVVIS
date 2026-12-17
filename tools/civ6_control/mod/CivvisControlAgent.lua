@@ -385,6 +385,59 @@ CivvisPeaceCedeOccupied = function(deal, pid, subject)
 	return ceded;
 end;
 
+-- ★★ HOTSEAT: A PEACE OFFER CARRIES THE SMALL PAYMENT THE AI WOULD COUNTER
+-- FOR. Hotseat rhai5-match-20261217T013828Z: an RHAI rival answered a
+-- session-less PROPOSED peace with its own package (`deal_incoming`,
+-- `their_outgoing`, round 2), and since nothing in hotseat answers an AI's
+-- package, our proposal stayed pending and every later ask returned
+-- `pending`: HolyRoller's to Cree from turn 134 to past 170, MoonshotMaven's
+-- to India from turn 60 until the engine dropped both deals at turn 81 (the
+-- turn-82 ask was countered and pending again at 83). Several of those
+-- packages asked only a few Gold beyond peace: Cree's turn-124 counter to
+-- HolyRoller was mutual peace for 3 Gold and 1 Gold a turn for 30 turns;
+-- India's turn-55 counter to MoonshotMaven was its occupied Mekele, 2 Gold
+-- and 1 Gold a turn. An offer the AI accepts as sent needs no answer:
+-- hotseat-centaur-20261215T0723Z's seat 0 made peace with player 4 on the
+-- very turns (62, 131) its direct ask went out. So a hotseat peace offer now
+-- adds up to `HotseatPeaceSweetenerGpt` (3) Gold a turn for 30 turns, the
+-- shipped screen's multi-turn Gold item (Expansion2 DiplomacyDealView.lua
+-- OnClickAvailableMultiTurnGold :936-946: AddItemOfType(GOLD, from),
+-- SetDuration first, the amount clipped to GetMaxAmount; 30 turns is its
+-- ms_DefaultMultiTurnGoldDuration, :65), within the budget #7966 set for a
+-- counter we pay: net income at least ten times the rate and a treasury of
+-- thirty times it beside any tribute on the same offer. Returns the rate
+-- added and the item's ID, or 0; an item that throws is removed before the
+-- error is passed on. Off with `HotseatPeaceSweetener = false`.
+-- Exported globally to stay below the chunk-local limit.
+CivvisPeaceSweetener = function(deal, pid, player, lump)
+	local most = math.floor(tonumber(cfg.HotseatPeaceSweetenerGpt) or 3);
+	if most < 1 then return 0; end
+	local treasury = player:GetTreasury();
+	local income = treasury:GetGoldYield() - treasury:GetTotalMaintenance();
+	local balance = treasury:GetGoldBalance() - (tonumber(lump) or 0);
+	local rate = most;
+	while rate >= 1 and not (income >= 10 * rate and balance >= 30 * rate) do rate = rate - 1; end
+	if rate < 1 then return 0; end
+	local item = deal:AddItemOfType(DealItemTypes.GOLD, pid);
+	if item == nil then return 0; end
+	local itemId = item:GetID();
+	local done, amount = pcall(function()
+		item:SetDuration(30);
+		local most = math.min(rate, math.floor(tonumber(item:GetMaxAmount()) or 0));
+		if most < 1 then return 0; end
+		item:SetAmount(most);
+		if not item:IsValid() then return 0; end
+		return most;
+	end);
+	if not done or amount < 1 then
+		-- Never leave a half-built item in the offer.
+		deal:RemoveItemByID(itemId);
+		if not done then error(amount, 0); end
+		return 0;
+	end
+	return amount, itemId;
+end;
+
 -- BEGIN holy-city observation
 -- ReligionScreen.lua:795 forwards every GetHolyCityID return to GetCity.
 -- Keep that call shape, but distinguish an API error from a missing city:
@@ -18301,6 +18354,27 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				else
 					deal:RemoveItemByID(tribute:GetID());
 				end
+			end
+		end
+		-- See `CivvisPeaceSweetener` (hotseat, never with a city ask). A
+		-- payment the finished deal will not take is withdrawn; a throw marks
+		-- the rival, so its next ask goes out without one.
+		if cfg.Hotseat == true and not askCity and cfg.HotseatPeaceSweetener ~= false
+				and not (CivvisK.peaceSweetFailed and CivvisK.peaceSweetFailed[subject]) then
+			local okSweet, rate, sweetId = pcall(CivvisPeaceSweetener, deal, pid, player, concession);
+			if okSweet and type(rate) == "number" and rate > 0 then
+				deal:Validate();
+				if deal:IsValid() then
+					emit("peace_sweetener", { turn = turn, target = subject,
+						gold_per_turn = rate, duration = 30 });
+				else
+					pcall(function() deal:RemoveItemByID(sweetId); end);
+				end
+			elseif not okSweet then
+				CivvisK.peaceSweetFailed = CivvisK.peaceSweetFailed or {};
+				CivvisK.peaceSweetFailed[subject] = turn;
+				emit("peace_sweetener", { turn = turn, target = subject, failed = true,
+					error = tostring(rate):sub(1, 160) });
 			end
 		end
 		-- The optional Gold item changes the finished package.  Match the shipped
