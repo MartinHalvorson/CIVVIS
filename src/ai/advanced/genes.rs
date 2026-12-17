@@ -5510,9 +5510,6 @@ pub const GENES: &[Gene] = &[
     // in range: claimed, chosen by the siege switch, kept by the governor and
     // held at its post. See `advanced/bombed_city_raises_its_anti_air.rs`.
     Gene { tag: "bombed-city-raises-its-anti-air", field: "bombed_city_raises_its_anti_air", kind: Kind::OptIn, enable: AdvancedAi::enable_bombed_city_raises_its_anti_air, disable: AdvancedAi::disable_bombed_city_raises_its_anti_air },
-    // Every local fight is played forward for several rounds on a compact model
-    // and the joint turn is chosen by how the battle ends. Unpriced, off.
-    Gene { tag: "battle-solver", field: "battle_solver", kind: Kind::OptIn, enable: AdvancedAi::enable_battle_solver, disable: AdvancedAi::disable_battle_solver },
     // Wounded land units and siege strength against field troops set the research alarm. Unpriced, off.
     Gene { tag: "barbarian-research-prices-the-field", field: "barbarian_research_prices_the_field", kind: Kind::OptIn, enable: AdvancedAi::enable_barbarian_research_prices_the_field, disable: AdvancedAi::disable_barbarian_research_prices_the_field },
     // A Rock Band's concert level sets its breakup odds and how fast album
@@ -5564,7 +5561,7 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "breaker-walks-under-a-shield", field: "breaker_walks_under_a_shield", kind: Kind::OptIn, enable: AdvancedAi::enable_breaker_walks_under_a_shield, disable: AdvancedAi::disable_breaker_walks_under_a_shield },
     // Live Deity 11-12, 62 games: 795 of 873 siege decisions were `stage`
     // (631 "nothing to open the walls"), and no bill is a probability. Each
-    // assessed siege gets a capture forecast on the battle solver's board and
+    // assessed siege gets a capture forecast on `fight_model`'s board and
     // one journal line; no decision changes. See `advanced/assault_forecast.rs`.
     Gene { tag: "assault-forecast-is-read", field: "assault_forecast_is_read", kind: Kind::OptIn, enable: AdvancedAi::enable_assault_forecast_is_read, disable: AdvancedAi::disable_assault_forecast_is_read },
     // A Rock Band plays a stage it can reach this turn instead of its tour's
@@ -7579,10 +7576,6 @@ pub const GENES: &[Gene] = &[
     // at >= 0.4, stands down after 3 gathered readings under 0.1, and Siege
     // rows rank by value x P / turns. See `advanced/assault_forecast.rs`.
     Gene { tag: "siege-goes-on-the-forecast", field: "siege_goes_on_the_forecast", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_goes_on_the_forecast, disable: AdvancedAi::disable_siege_goes_on_the_forecast },
-    // The battle solver's enemy plays as the live host does: over 17,669
-    // unit-turns in reach of ours (116 Deity games, 11-11..12) it struck 25%,
-    // never above ~70% in any cell. See `advanced/battle_solver/host_enemy.rs`.
-    Gene { tag: "solver-plays-the-host", field: "solver_plays_the_host", kind: Kind::OptIn, enable: AdvancedAi::enable_solver_plays_the_host, disable: AdvancedAi::disable_solver_plays_the_host },
     // Live Deity Rome Score games of 2026-11-12: sixth of six at 529-726
     // against 1,361-1,531, no war declared. In 3 of 4 a neighbour at or
     // under our military held an open city worth 15-38 points that 1-6
@@ -8804,7 +8797,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "slot-kind-tiebreak",
     "solvency-first-trade-slot",
     "solvent-or-hold",
-    "solver-plays-the-host",
     "space-denial-promotes-the-rocket-scientist",
     "space-person-is-worth-the-wait",
     "spaceport-surplus-veto",
@@ -9034,7 +9026,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("battle-planner", [Some(7), Some(-9), Some(3)]),
     ("battle-planner-2", [Some(3), Some(11), Some(12)]),
     ("battle-planner-3", [Some(15), Some(21), Some(16)]),
-    ("battle-solver", [Some(-2), Some(-4), Some(-5)]),
     ("beeline-orders-by-value", [Some(6), Some(6), Some(6)]),
     ("befriend-the-strongest", [Some(4), Some(0), Some(-5)]),
     ("besieged-capital-holds-the-chest", [Some(-3), Some(-1), Some(0)]),
@@ -10079,7 +10070,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("slots-survive-the-roll", [Some(0), Some(-4), Some(-6)]),
     ("solvency-first-trade-slot", [Some(-4), Some(-7), Some(-1)]),
     ("solvent-or-hold", [Some(-12), Some(11), Some(-6)]),
-    ("solver-plays-the-host", [Some(0), Some(-7), Some(-5)]),
     ("space-city-leans-on-production", [Some(-3), Some(7), Some(9)]),
     ("space-denial-promotes-the-rocket-scientist", [Some(-1), Some(-4), Some(-7)]),
     ("space-denial-slots-the-spy-cards", [Some(-2), Some(-8), Some(3)]),

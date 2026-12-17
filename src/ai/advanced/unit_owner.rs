@@ -5,7 +5,7 @@
 //! **Why.** The design says each unit has one owner per turn. The controller
 //! keeps a dozen claim sets instead, and not every step reads every set:
 //! `reserved_units` (the siege's taker) is honoured by the ladder's siege
-//! branch, the battle solver and `battle-planner-3`, not by battle planner
+//! branch and `battle-planner-3`, not by battle planner
 //! versions one and two nor by `prioritize_immediate_kills`; the pre-passes
 //! after the battle plan (`falling_city_takers`, `band_hunt`, `launcher_war`,
 //! the air surge's raids and heretic hunt) exclude only the `claimed` set
@@ -35,7 +35,7 @@
 //! 6. `civilian_guard` — reserved to cover a Builder (`builder_support`).
 //! 7. `siege_member` — in a Domination siege force that is staging or
 //!    investing (`active_siege_member`, `staging_siege_member`).
-//! 8. `battle_plan` — the battle plan or solver ordered it this turn
+//! 8. `battle_plan` — the battle plan ordered it this turn
 //!    (`battle_planner_ordered`; before this turn's plan runs the set still
 //!    holds last turn's units, which no longer count).
 //! 9. `recovering` — out to heal (`battle_planner_recovering`, the base
@@ -56,7 +56,7 @@
 //! - Guards (`settler_guard`, `civilian_guard`, `wonder_clearance`) are
 //!   ordered by the escort steps.
 //! - `battle_plan` is ordered by the planner's own sub-steps: withdraw,
-//!   solver, blows, rotation, positions.
+//!   blows, rotation, positions.
 //! - `recovering` is ordered by healing, retreat, swap rotation,
 //!   wounded-out-of-reach, the rotation and the withdraw.
 //! - `camp_bounty` is ordered by the camp errand. `retainers_garrison` is
@@ -210,7 +210,7 @@ impl Owner {
             }
             Owner::BattlePlan => matches!(
                 step,
-                S::BattlePlanner | S::BattleSolver | S::Rotation | S::Positions | S::Withdraw
+                S::BattlePlanner | S::Rotation | S::Positions | S::Withdraw
             ),
             Owner::Recovering => matches!(
                 step,
@@ -573,7 +573,7 @@ impl AdvancedAi {
             return true;
         }
         // `plan_battle` (`Positions`) mutates `battle_planner_recovering` and
-        // credits internal sub-steps (`Withdraw`, `BattleSolver`, etc.).
+        // credits internal sub-steps (`Withdraw`, etc.).
         if step == OrderStep::Positions {
             return false;
         }

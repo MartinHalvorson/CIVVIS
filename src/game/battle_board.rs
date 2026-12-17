@@ -1,12 +1,10 @@
-//! What the battle solver reads from the rules, said once.
+//! What `ai/advanced/fight_model` reads from the rules, said once.
 //!
-//! The solver (`ai/advanced/battle_solver`) plays fights forward on a compact
-//! model thousands of times a turn, so it cannot ask `Game` per blow. It asks
-//! here, once per snapshot, for the part of each exchange that does not change
-//! as the fight moves. What does change — where the units stand, flanks,
-//! support, fortification, wounds — the model adds back the way the engine
-//! does. `ai/advanced/battle_solver/extract_tests.rs` holds the sum to
-//! `melee_exchange_strengths` and `ranged_strike_strengths` on real positions.
+//! The model plays a fight forward thousands of times, so it cannot ask
+//! `Game` per blow. Its callers ask here, once per snapshot, for the part of
+//! each exchange that does not change as the fight moves. What does change
+//! (where the units stand, flanks, support, fortification, wounds) the model
+//! adds back the way the engine does.
 
 use super::*;
 
@@ -108,53 +106,6 @@ impl Game {
                     self.step_position(unit, to),
                 )
             })
-        }
-    }
-
-    /// Populate all directed movement edge weights for one battle-solver
-    /// movement class (`rep_uid`), precomputing per-tile enterability and
-    /// `StepPosition` once per tile instead of once per incident directed edge.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn battle_fill_edges(
-        &self,
-        uid: u32,
-        ground: &[Pos],
-        nbrs: &[[u16; 6]],
-        blocked: &[bool],
-        no_tile: u16,
-        mp_scale: u16,
-        out: &mut [u16],
-    ) {
-        let Some(class) = self.unit_traversal(uid) else {
-            return;
-        };
-        let unit = &self.units[&uid];
-        let terms = self.step_terms(unit);
-        let tiles = ground.len();
-        let mut can_enter = vec![false; tiles];
-        let mut step_positions = Vec::with_capacity(tiles);
-        for t in 0..tiles {
-            let pos = ground[t];
-            can_enter[t] = !blocked[t] && self.class_can_enter(class, pos);
-            step_positions.push(self.step_position(unit, pos));
-        }
-        let scale = f64::from(mp_scale);
-        for t in 0..tiles {
-            let from_sp = step_positions[t];
-            let base = t * 6;
-            let row = &nbrs[t];
-            for d in 0..6 {
-                let k = row[d];
-                if k == no_tile {
-                    continue;
-                }
-                let ki = k as usize;
-                if !can_enter[ki] {
-                    continue;
-                }
-                let cost = self.price_step(unit, &terms, from_sp, step_positions[ki]);
-                out[base + d] = (cost * scale).round().max(1.0) as u16;
-            }
         }
     }
 

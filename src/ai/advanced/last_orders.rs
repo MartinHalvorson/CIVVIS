@@ -49,7 +49,6 @@ pub enum OrderStep {
     /// Our own orders before the unit pass (the command actions).
     TurnStart,
     Withdraw,
-    BattleSolver,
     BattlePlanner,
     Rotation,
     Positions,
@@ -104,12 +103,11 @@ pub enum OrderStep {
 
 impl OrderStep {
     /// Every step, in the order the census prints them.
-    pub const ALL: [OrderStep; 48] = [
+    pub const ALL: [OrderStep; 47] = [
         OrderStep::Other,
         OrderStep::Unordered,
         OrderStep::TurnStart,
         OrderStep::Withdraw,
-        OrderStep::BattleSolver,
         OrderStep::BattlePlanner,
         OrderStep::Rotation,
         OrderStep::Positions,
@@ -162,7 +160,6 @@ impl OrderStep {
             OrderStep::Unordered => "unordered",
             OrderStep::TurnStart => "turn_start",
             OrderStep::Withdraw => "withdraw",
-            OrderStep::BattleSolver => "battle_solver",
             OrderStep::BattlePlanner => "battle_planner",
             OrderStep::Rotation => "rotation",
             OrderStep::Positions => "positions",
@@ -416,7 +413,6 @@ impl AdvancedAi {
         if matches!(
             step,
             OrderStep::Withdraw
-                | OrderStep::BattleSolver
                 | OrderStep::BattlePlanner
                 | OrderStep::Rotation
                 | OrderStep::Positions

@@ -1,20 +1,13 @@
 //! The host AI's tactical habits, fitted to live games: when a visible enemy
 //! strikes, whom it strikes, and whether it closes when it does not.
 //!
-//! The solver's stock enemy is a guess (greedy on blow value, standing still
-//! half the time), and `docs/BATTLE_SOLVER.md` names that guess as what limits
-//! the solver: the assumed enemy moved the bench from -100 to +262, and a
-//! deeper horizon read worse because the model was wrong. These tables are
-//! the host's own behaviour instead, fitted by `tools/fit_host_enemy.py` on
+//! These tables are the host's own behaviour, fitted by
+//! `tools/fit_host_enemy.py` on
 //! 30,869 enemy unit-turns from 116 live Deity games (2026-11-11..12) and
 //! scored on games held out of the fit. `docs/HOST_ENEMY_MODEL.md` holds the
 //! method, the approximations and the held-out likelihoods; the test below
 //! reads that document back, so a refit that changes one and not the other
-//! fails.
-//!
-//! Gene `solver-plays-the-host` makes the solver's enemy play by these
-//! tables (`model::Sim::act_as_host`). The tables themselves are plain data
-//! and need no gene.
+//! fails. The tables are plain data and need no gene.
 
 /// The four kinds of land fighter the fit tells apart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -91,7 +84,7 @@ pub fn strike_rate(owner: Owner) -> f32 {
     }
 }
 
-/// What the strike decision is read from, each computable on the solver's
+/// What the strike decision is read from, each computable on the
 /// own board.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct StrikeFeatures {
@@ -333,128 +326,5 @@ mod tests {
                 < advance_probability(90, Situation::Declined)
         );
         assert_eq!(advance_probability(90, Situation::Gap(7)), ADVANCE[1][3]);
-    }
-
-    /// The gene's enemy on the solver's own board, against the tables.
-    mod plays {
-        use super::super::super::model::{
-            Posture, Sim, State, Unit, Weights, F_CAPTURES, F_MELEE, F_ZOC, MP, OURS, THEIRS,
-        };
-        use super::super::super::search::tests::{plain_board, set_strengths};
-        use super::super::*;
-
-        fn soldier(tile: u16, side: u8, hp: i16) -> Unit {
-            Unit {
-                tile,
-                hp,
-                mp: 2 * MP,
-                max_mp: 2 * MP,
-                value: 80.0,
-                side,
-                attacks: 1,
-                max_attacks: 1,
-                fort: 0,
-                flags: F_MELEE | F_ZOC | F_CAPTURES,
-                range: 1,
-                class: 0,
-                acted: false,
-            }
-        }
-
-        /// Plays the enemy's turn on `seeds` seeds and returns the end
-        /// states.
-        fn enemy_turns(units: &[Unit], w: i32, host: bool, seeds: u64) -> Vec<Vec<Unit>> {
-            let mut b = plain_board(w, w, units, 0);
-            for i in 0..units.len() {
-                for j in 0..units.len() {
-                    set_strengths(&mut b, i, j, 30.0, 30.0);
-                }
-            }
-            let s = State::new(&b, units.to_vec(), vec![]);
-            let weights = Weights {
-                host_enemy: host,
-                ..Weights::default()
-            };
-            let mut sim = Sim::new(
-                &b,
-                &s,
-                weights,
-                super::super::super::model::Objective::Field,
-            );
-            (0..seeds)
-                .map(|seed| {
-                    sim.reset(&s, seed);
-                    sim.begin_side(THEIRS);
-                    sim.side_turn(THEIRS, Posture::Press);
-                    sim.s.units.clone()
-                })
-                .collect()
-        }
-
-        #[test]
-        fn it_strikes_at_the_fitted_rate_not_half_the_time() {
-            // One soldier of ours beside one of theirs, even strengths.
-            let units = [soldier(55, OURS, 100), soldier(56, THEIRS, 100)];
-            let rate = |host: bool| {
-                let runs = enemy_turns(&units, 10, host, 2000);
-                runs.iter().filter(|u| u[0].hp < 100).count() as f32 / runs.len() as f32
-            };
-            let expected = strike_probability(&StrikeFeatures {
-                class: HostClass::Melee,
-                owner: Owner::Major,
-                hp: 100,
-                home: false,
-                edge: 0.0,
-                targets: 1,
-                still: true,
-            });
-            let (host, stock) = (rate(true), rate(false));
-            assert!(
-                (host - expected).abs() < 0.04,
-                "host {host} expected {expected}"
-            );
-            assert!((stock - 0.5).abs() < 0.05, "stock {stock}");
-        }
-
-        #[test]
-        fn it_takes_the_unit_in_front_of_it_not_the_best_trade() {
-            // A healthy soldier beside it, a wounded one a step away. The
-            // greedy enemy walks to the wounded one; the host hits what it
-            // stands beside.
-            let units = [
-                soldier(77, OURS, 100),
-                soldier(80, OURS, 40),
-                soldier(78, THEIRS, 100),
-            ];
-            let share_beside = |host: bool| {
-                let runs = enemy_turns(&units, 12, host, 2000);
-                let struck: Vec<_> = runs
-                    .iter()
-                    .filter(|u| u[0].hp < 100 || u[1].hp < 40)
-                    .collect();
-                assert!(struck.len() > 200, "{host}: {} strikes", struck.len());
-                struck.iter().filter(|u| u[0].hp < 100).count() as f32 / struck.len() as f32
-            };
-            let (host, stock) = (share_beside(true), share_beside(false));
-            assert!(host > 0.7, "host {host}");
-            assert!(stock < 0.1, "stock {stock}");
-        }
-
-        #[test]
-        fn with_nothing_in_reach_it_closes_at_the_fitted_rate() {
-            // Six tiles apart: nothing to strike this turn.
-            let units = [soldier(62, OURS, 100), soldier(68, THEIRS, 100)];
-            let rate = |host: bool| {
-                let runs = enemy_turns(&units, 12, host, 2000);
-                runs.iter().filter(|u| u[1].tile != 68).count() as f32 / runs.len() as f32
-            };
-            let expected = advance_probability(100, Situation::Gap(6));
-            let (host, stock) = (rate(true), rate(false));
-            assert!(
-                (host - expected).abs() < 0.04,
-                "host {host} expected {expected}"
-            );
-            assert!((stock - 0.5).abs() < 0.05, "stock {stock}");
-        }
     }
 }

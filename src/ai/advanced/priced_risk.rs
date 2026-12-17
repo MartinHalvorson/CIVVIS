@@ -33,7 +33,7 @@
 //! dead before our next turn. Every visible at-war hostile whose strike reach
 //! covers the tile (the battle planner's `strike-reach` flood, one move plus a
 //! blow, zone of control included) hits it with the host AI's own fitted odds
-//! (`battle_solver::host_enemy`, #5197: 17,669 live Deity unit-turns): the
+//! (`fight_model::host_enemy`, #5197: 17,669 live Deity unit-turns): the
 //! chance it strikes at all (`strike_probability`, read on its class, owner,
 //! health, home, best strength edge, targets in reach and whether one is in
 //! reach without moving) times the chance it picks this unit among ours in its
@@ -41,7 +41,7 @@
 //! of it). A walled enemy City Center or Encampment within two tiles strikes
 //! at [`CITY_STRIKE_P`], shared over our units within two of it. Each source
 //! is independent; the damage is the engine's exact roll distribution with the
-//! wound penalty compounding inside the volley (`battle_solver::dice`), and a
+//! wound penalty compounding inside the volley (`fight_model::dice`), and a
 //! known hazard (fire, fallout) lands first at its planning damage. The pairs
 //! are the field's own (`DangerField::blow_pairs_at_hp`). Read once a frame
 //! per (unit, tile) over every tile the unit can reach this turn, each blow
@@ -78,7 +78,7 @@
 //! **Where.** `BasicAi::path_step_allowed` (every pathed step and walk),
 //! `tactical_step` and `coordinated_tactical_step` (filter and score), the
 //! campaign staging and wartime reinforcement walks (their raw final step).
-//! Units the battle planner or the battle solver ordered this turn are left
+//! Units the battle planner ordered this turn are left
 //! alone, and `guns-stay-out-of-reach` v1/v2/v3 do not mark a unit this
 //! frame reads (no double veto). Every refusal writes one
 //! journal line naming the unit, the tile, the death chance and the
@@ -87,8 +87,8 @@
 use std::sync::Arc;
 
 use super::battle_planner::{wounded_penalty, BlowPair, DangerField, STRUCTURE_SOURCE};
-use super::battle_solver::dice::VolleyDist;
-use super::battle_solver::host_enemy::{
+use super::fight_model::dice::VolleyDist;
+use super::fight_model::host_enemy::{
     strike_probability, target_utility, HostClass, Owner, StrikeFeatures, TargetFeatures,
 };
 use super::objective_board::ObjectiveKey;
@@ -1079,8 +1079,8 @@ fn priced_risk_map_scan_cached(g: &Game) -> (bool, f64) {
 
 impl AdvancedAi {
     /// Whether the reading covers `uid` this frame: the gene on, a land
-    /// military unit with movement left, and not one the battle planner or
-    /// the battle solver ordered.
+    /// military unit with movement left, and not one the battle planner
+    /// ordered.
     pub(super) fn priced_risk_covers(&self, g: &Game, uid: u32) -> bool {
         self.risk_is_priced && !self.battle_planner_ordered.contains(&uid) && covered_unit(g, uid)
     }

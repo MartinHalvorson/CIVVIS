@@ -13,11 +13,7 @@ fn position(oppidum: bool) -> (Game, u32, Pos, Pos, u32) {
 }
 
 fn forecasts(g: &Game, target: Pos, victim: u32) -> [(usize, f64); 2] {
-    [
-        DangerField::new(g, 1),
-        DangerField::with_reach(g, 1, true),
-    ]
-    .map(|mut field| {
+    [DangerField::new(g, 1), DangerField::with_reach(g, 1, true)].map(|mut field| {
         let blows = field.contributions(target, victim);
         // No unit fires here: every blow is a fort's, tagged as a structure
         // source for the shared-danger reading.

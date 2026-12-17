@@ -1113,11 +1113,6 @@ pub struct StrategyCensus {
     /// `safest-stand`: units the rotation found no zero-danger tile for and
     /// stood on the least dangerous one instead.
     pub battle_plan_fallbacks: u32,
-    pub battle_solver_fights: u32,
-    pub battle_solver_rollouts: u64,
-    pub battle_solver_lines: u32,
-    pub battle_solver_dropped: u32,
-    pub battle_solver_resolves: u32,
     /// `doomed-blow-veto`: units whose every blow would have left them dead
     /// next turn, taken from the ladder and given to the rotation.
     pub battle_plan_doomed: u32,
@@ -1229,11 +1224,6 @@ impl StrategyCensus {
         self.battle_plan_rotations += other.battle_plan_rotations;
         self.strike_reach_widened += other.strike_reach_widened;
         self.battle_plan_fallbacks += other.battle_plan_fallbacks;
-        self.battle_solver_fights += other.battle_solver_fights;
-        self.battle_solver_rollouts += other.battle_solver_rollouts;
-        self.battle_solver_lines += other.battle_solver_lines;
-        self.battle_solver_dropped += other.battle_solver_dropped;
-        self.battle_solver_resolves += other.battle_solver_resolves;
         self.battle_plan_doomed += other.battle_plan_doomed;
         self.battle_plan_slots += other.battle_plan_slots;
         self.battle_plan_positioned += other.battle_plan_positioned;
@@ -5737,9 +5727,6 @@ pub struct AdvancedAi {
     /// Band bank to the defence only, not to Great People. See
     /// `advanced/culture_band_bank.rs`. Off by default.
     band_bank_bars_people_under_fire: bool,
-    /// `battle-solver`: play every local fight forward and choose the turn
-    /// by how the battle ends. See `advanced/battle_solver.rs`.
-    battle_solver: bool,
     /// Follow the objective board's own Defend assignment. Off by default.
     anvil_follows_the_defense: bool,
     /// `band-buys-near-the-stage`: a Rock Band is bought in the city nearest
@@ -12044,12 +12031,6 @@ pub struct AdvancedAi {
     /// (a stall counted, or progress made), keyed by the Settler's stable
     /// Civ VI id so the live mirror's per-frame board ids cannot reset it.
     settler_stall_turn: BTreeMap<i64, u32>,
-    /// `solver-plays-the-host`: the battle solver's modelled enemy strikes,
-    /// picks its target and closes by tables fitted to the live host AI
-    /// (`advanced/battle_solver/host_enemy.rs`, `docs/HOST_ENEMY_MODEL.md`)
-    /// instead of the greedy pick at a flat 0.5. Acts only with
-    /// `battle-solver` on. Off by default.
-    solver_plays_the_host: bool,
     /// `score-seat-plays-for-points`: a Score-target seat starts nothing in
     /// the last turns that cannot finish before the tally (its wonder price
     /// and Plaza choice were withdrawn; the wonders are
@@ -14088,11 +14069,11 @@ mod fire_plan;
 /// the kill plan and the heal rotation — ahead of the per-unit ladder. One
 /// opt-in gene; see `advanced/battle_planner.rs`.
 mod battle_planner;
-/// `pub(super)` so `ai` can re-export `host_enemy` for the harness switch
-/// `--rival-host-tactics` (`src/host_tactics.rs`).
-pub(super) mod battle_solver;
 /// `defenders-hold-the-walls`: see `advanced/defenders_hold_the_walls.rs`.
 mod defenders_hold_the_walls;
+/// `pub(super)` so `ai` can re-export `host_enemy` for the harness switch
+/// `--rival-host-tactics` (`src/host_tactics.rs`).
+pub(super) mod fight_model;
 /// `guns-keep-the-oil`: see `advanced/guns_keep_the_oil.rs`.
 mod guns_keep_the_oil;
 mod guns_stay_out_of_reach;
@@ -14122,7 +14103,7 @@ mod siege_at_the_walls_dies_first;
 /// `advanced/assault_census.rs`.
 mod assault_census;
 /// `assault-forecast-is-read` and `siege-goes-on-the-forecast`: the chance a
-/// siege force takes its city, turn by turn, on the battle solver's board.
+/// siege force takes its city, turn by turn, on `fight_model`'s board.
 /// See `advanced/assault_forecast.rs`.
 mod assault_forecast;
 
