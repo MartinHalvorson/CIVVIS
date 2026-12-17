@@ -693,6 +693,33 @@ def mod_path(path: Path) -> str:
     return path.as_posix() if os.name == "nt" else str(path)
 
 
+def shipped_mod_genes(args: argparse.Namespace, settings: argparse.Namespace) -> list[str]:
+    """Switch on, in `settings`, the mod keys of the genes the live seats'
+    decider ships in its deployment genome; return those genes.
+
+    A mod-key gene (`civ6_play.MOD_KEY_GENES`: the agent reads it, the decider
+    does not) acts only through its key. The keys were read from the `--with`
+    list alone, and a gene the deployment genome ships is never on that list
+    (`civvis_orders` refuses it), so the decider played it and the mod did
+    not. The ladder asks the decider since 2026-12-12
+    (`civ6_play.apply_shipped_mod_genes`); the hotseat table did not. Hotseat
+    rhai5-match-20261217T100113Z (three CIVVIS seats against three RHAI v5.2
+    rivals, Prince): its decider ships `culture-and-religion-race-the-congress`,
+    and the mod ran with `LaneCongressRacer` false. HolyRoller, the Religious
+    seat, skipped the World Games, the Climate Accords and every Aid Request
+    as `not_this_lane`, banked 584 Favor by turn 220, and stood on 19 of 20
+    Diplomatic Victory points when the Ottomans won on Technology at turn 236.
+
+    Asked of the frozen decider `live_genome` armed (`args.decider_binary`),
+    in a live genome only: `--genome stock` arms no live key, and a table with
+    no decider asks nothing."""
+    binary = getattr(args, "decider_binary", None)
+    if getattr(args, "genome", None) != "live" or binary is None:
+        return []
+    settings.civvis_bin = str(binary)
+    return play.apply_shipped_mod_genes(settings)
+
+
 def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
     """The mod's settings: the live seat's own, re-pointed at a hotseat game.
 
@@ -722,6 +749,9 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     for tag in dict.fromkeys(tag for tags in lanes.values() for tag in tags if tag not in every):
         flags += ["--civvis-with", tag]
     settings = play.build_parser().parse_args(flags)
+    # ...and the mod keys of the genes the decider's deployment genome ships,
+    # which no `--civvis-with` names (`shipped_mod_genes`).
+    shipped_mod_genes(args, settings)
     if getattr(args, "genome", None) == "live":
         # ...and the mod arms the ladder's tree lists (`deploy/live-mod-arms.txt`,
         # `civ6_play.apply_tree_mod_arms`: the release of a stalled move, the
@@ -1420,6 +1450,9 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
     args.treatments = record["with"]
     args.lane_treatments = record["lane_forced"]
     args.genome_record = {key: record[key] for key in GENOME_RECORD_KEYS}
+    # The decider these seats play, for `hotseat_config` to ask which mod-key
+    # genes its deployment genome ships (`shipped_mod_genes`).
+    args.decider_binary = binary
     (run_dir / GENOME_RECORD).write_text(json.dumps(record, indent=2))
     return record
 
