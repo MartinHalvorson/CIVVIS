@@ -18,32 +18,18 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use super::*;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct EnvoyTierKey {
-    rules_ptr: usize,
-    pid: usize,
-    player_ptr: usize,
-    players_len: usize,
-    pid_seat_epoch: u64,
-    war_mask: u64,
-    minor_alive_mask: u64,
-    minors_seat_hash: u64,
-    amani_turn: u32,
-    amani_cities_gen: u64,
-}
-
-struct EnvoyTierEntry {
-    key: EnvoyTierKey,
+struct CsKindMasksEntry {
     rules_weak: Weak<crate::rules::Rules>,
-    grid: crate::world::TileGridWeak,
-    /// `[kind_idx][tier]` where `kind_idx` is:
-    /// 0=scientific, 1=cultural, 2=religious, 3=militaristic, 4=industrial, 5=trade,
-    /// and `tier` is `[envoys >= 1, envoys >= 3, envoys >= 6]`.
-    tiers: [[u16; 3]; 6],
+    minor_alive_mask: u64,
+    civ_hash1: u64,
+    civ_hash2: u64,
+    /// Bitmask of living non-barbarian minor player IDs per city-state type:
+    /// 0=scientific, 1=cultural, 2=religious, 3=militaristic, 4=industrial, 5=trade.
+    kind_masks: [u64; 6],
 }
 
 thread_local! {
-    static ENVOY_TIER_TLS: RefCell<[Option<EnvoyTierEntry>; 16]> =
+    static CS_KIND_MASKS_TLS: RefCell<[Option<CsKindMasksEntry>; 16]> =
         const { RefCell::new([const { None }; 16]) };
 }
 
@@ -71,9 +57,18 @@ fn cs_kind_index(kind: &str) -> usize {
 
 pub(crate) struct CachedCityStateTypes {
     by_name: crate::fast_map::FastMap<String, usize>,
+    pub(super) levy_discount_buildings: Box<[(Name, f64)]>,
+    pub(super) gp_kind_index: OnceLock<super::great_people::GpKindIndex>,
 }
 
 impl CachedCityStateTypes {
+    #[inline]
+    pub(super) fn get(rules: &crate::rules::Rules) -> &Self {
+        rules.cs_type_cache.get_or_init(|| Self::build(rules))
+    }
+
+    #[cold]
+    #[inline(never)]
     fn build(rules: &crate::rules::Rules) -> Self {
         let mut by_name = crate::fast_map::FastMap::default();
         by_name.reserve(rules.city_states.roster.len());
@@ -81,7 +76,22 @@ impl CachedCityStateTypes {
             // Preserve `Iterator::find` first-match semantics if a name repeats.
             by_name.entry(seat.name.clone()).or_insert(idx);
         }
-        Self { by_name }
+        let levy_key = crate::name!("levy_discount_pct");
+        let mut levy_discount_buildings = Vec::new();
+        for (&bname, spec) in &rules.buildings {
+            if !spec.effects.is_empty() {
+                if let Some(v) = spec.effects.get_name(levy_key) {
+                    if v != 0.0 {
+                        levy_discount_buildings.push((bname, v));
+                    }
+                }
+            }
+        }
+        Self {
+            by_name,
+            levy_discount_buildings: levy_discount_buildings.into_boxed_slice(),
+            gp_kind_index: OnceLock::new(),
+        }
     }
 }
 
@@ -92,10 +102,7 @@ impl Game {
     /// which is the only type whose bonus needs no matching building tier.
     pub fn cs_type<'a>(&'a self, civ: &str) -> &'a str {
         if Arc::strong_count(&self.rules) > 1 {
-            let cache = self
-                .rules
-                .cs_type_cache
-                .get_or_init(|| CachedCityStateTypes::build(&self.rules));
+            let cache = CachedCityStateTypes::get(&self.rules);
             return cache.by_name.get(civ).copied().map_or("trade", |idx| {
                 self.rules.city_states.roster[idx].kind.as_str()
             });
@@ -149,13 +156,24 @@ impl Game {
     /// Both fields must come from the first matching row, even when a mod
     /// lists a city-state more than once.
     fn city_state_type_and_bonus(&self, civ: &str) -> Option<(&str, &str)> {
-        let seat = self
-            .rules
-            .city_states
-            .roster
-            .iter()
-            .find(|seat| seat.name == civ)
-            .filter(|seat| seat.implemented)?;
+        let seat = if Arc::strong_count(&self.rules) > 1 {
+            let idx = CachedCityStateTypes::get(&self.rules)
+                .by_name
+                .get(civ)
+                .copied()?;
+            let seat = &self.rules.city_states.roster[idx];
+            if !seat.implemented {
+                return None;
+            }
+            seat
+        } else {
+            self.rules
+                .city_states
+                .roster
+                .iter()
+                .find(|seat| seat.name == civ)
+                .filter(|seat| seat.implemented)?
+        };
         Some((&seat.kind, seat.bonus.as_deref()?))
     }
 
@@ -260,6 +278,9 @@ impl Game {
     /// same type. Production types retain their unit versus infrastructure
     /// restrictions through the caller.
     pub(super) fn kilwa_type_bonus_pct(&self, pid: usize, city: &City, kind: &str) -> f64 {
+        if !self.cities.player_has_any_wonder(pid) {
+            return 0.0;
+        }
         let count = self.suzerain_type_count(pid, kind);
         if count == 0 {
             return 0.0;
@@ -289,6 +310,9 @@ impl Game {
     /// four yield types in one walk. Item production still asks separately
     /// for just its own category in `kilwa_type_bonus_pct`.
     pub(super) fn add_kilwa_yield_pct(&self, city: &City, pct: &mut Yields) {
+        if !self.cities.player_has_any_wonder(city.owner) {
+            return;
+        }
         let local = self.kilwa_city_pct(city);
         let empire =
             self.empire_wonder_effect(city.owner, crate::name!("suzerain_type_empire_bonus_pct"));
@@ -829,29 +853,62 @@ impl Game {
         {
             return None;
         }
-        let units: Vec<&Unit> = self
-            .units
-            .values()
-            .filter(|unit| unit.owner == minor && unit.levied_from.is_none())
-            .filter(|unit| self.rules.units[unit.kind].class == "military")
-            .collect();
-        if units.is_empty() {
-            return None;
-        }
         // `LEVY_MILITARY_PERCENT_OF_UNIT_PURCHASE_COST` is 25 of a purchase
         // price of four times the unit's cost, which is that cost at this
         // game's speed.
-        let base = units
-            .iter()
-            .map(|unit| self.item_cost_for(minor, &Item::Unit { unit: unit.kind }))
-            .sum::<f64>();
-        let discount = self.empire_building_sum(pid, |building| {
-            building
-                .effects
-                .get("levy_discount_pct")
-                .copied()
-                .unwrap_or(0.0)
-        }) + self.civ_effect(pid, crate::name!("levy_discount_pct"));
+        let (count, base) = self.units.with_owner_ids(minor, |uids| {
+            let mut count = 0usize;
+            let mut base = 0.0;
+            for &uid in uids {
+                let unit = &self.units[&uid];
+                if unit.levied_from.is_none() && self.rules.units[unit.kind].class == "military" {
+                    count += 1;
+                    base += self.item_cost_for(minor, &Item::Unit { unit: unit.kind });
+                }
+            }
+            (count, base)
+        });
+        if count == 0 {
+            return None;
+        }
+        let building_discount = if Arc::strong_count(&self.rules) > 1 {
+            let disc_buildings = &CachedCityStateTypes::get(&self.rules).levy_discount_buildings;
+            if disc_buildings.is_empty() {
+                0.0
+            } else {
+                self.cities.with_ids_for_owner(pid, |cids| {
+                    let mut total = 0.0;
+                    for &cid in cids {
+                        let c = &self.cities[&cid];
+                        if c.buildings.is_empty() {
+                            continue;
+                        }
+                        let has_pillaged = !c.pillaged_buildings.is_empty();
+                        for &b in &c.buildings {
+                            if let Some(&(_, value)) =
+                                disc_buildings.iter().find(|&&(db, _)| db == b)
+                            {
+                                if !(has_pillaged && c.pillaged_buildings.contains(&b))
+                                    && self.building_district_is_active(c, b)
+                                {
+                                    total += value;
+                                }
+                            }
+                        }
+                    }
+                    total
+                })
+            }
+        } else {
+            self.empire_building_sum(pid, |building| {
+                building
+                    .effects
+                    .get("levy_discount_pct")
+                    .copied()
+                    .unwrap_or(0.0)
+            })
+        };
+        let discount = building_discount + self.civ_effect(pid, crate::name!("levy_discount_pct"));
         Some(base * (1.0 - discount / 100.0).max(0.0))
     }
 
@@ -862,13 +919,15 @@ impl Game {
         if self.players[pid].gold + f64::EPSILON < cost {
             return Err("not enough gold to levy this military".into());
         }
-        let units: Vec<u32> = self
-            .units
-            .values()
-            .filter(|unit| unit.owner == minor && unit.levied_from.is_none())
-            .filter(|unit| self.rules.units[unit.kind].class == "military")
-            .map(|unit| unit.id)
-            .collect();
+        let units: Vec<u32> = self.units.with_owner_ids(minor, |uids| {
+            uids.iter()
+                .copied()
+                .filter(|uid| {
+                    let unit = &self.units[uid];
+                    unit.levied_from.is_none() && self.rules.units[unit.kind].class == "military"
+                })
+                .collect()
+        });
         self.players[pid].gold -= cost;
         let levied_until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
         for unit_id in units {
@@ -879,15 +938,17 @@ impl Game {
             unit.moves_left = 0.0;
             unit.acted = true;
         }
-        let near_enemy = self.player_city_ids(minor).into_iter().any(|city_id| {
-            let city = &self.cities[&city_id];
-            self.cities.values().any(|enemy| {
-                enemy.owner != pid
-                    && self.players[enemy.owner].alive
-                    && !self.players[enemy.owner].is_minor
-                    && !self.players[enemy.owner].is_barbarian
-                    && self.is_at_war(pid, enemy.owner)
-                    && self.wdist(city.pos, enemy.pos) <= 6
+        let near_enemy = self.cities.with_ids_for_owner(minor, |cids| {
+            cids.iter().any(|&city_id| {
+                let city = &self.cities[&city_id];
+                self.cities.values().any(|enemy| {
+                    enemy.owner != pid
+                        && self.players[enemy.owner].alive
+                        && !self.players[enemy.owner].is_minor
+                        && !self.players[enemy.owner].is_barbarian
+                        && self.is_at_war(pid, enemy.owner)
+                        && self.wdist(city.pos, enemy.pos) <= 6
+                })
             })
         });
         self.add_historic_moment(
@@ -902,18 +963,24 @@ impl Game {
     }
 
     pub(super) fn process_levies(&mut self, pid: usize) {
-        let expired: Vec<(u32, usize)> = self
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid)
-            .filter_map(|unit| unit.levied_from.map(|minor| (unit, minor)))
-            .filter(|(unit, minor)| {
-                self.turn >= unit.levied_until
-                    || self.suzerain_of(*minor) != Some(pid)
-                    || self.is_at_war(pid, *minor)
-            })
-            .map(|(unit, minor)| (unit.id, minor))
-            .collect();
+        let expired: Vec<(u32, usize)> = self.units.with_owner_ids(pid, |uids| {
+            let mut expired = Vec::new();
+            for &uid in uids {
+                let unit = &self.units[&uid];
+                if let Some(minor) = unit.levied_from {
+                    if self.turn >= unit.levied_until
+                        || self.suzerain_of(minor) != Some(pid)
+                        || self.is_at_war(pid, minor)
+                    {
+                        expired.push((unit.id, minor));
+                    }
+                }
+            }
+            expired
+        });
+        if expired.is_empty() {
+            return;
+        }
         for (unit_id, minor) in expired {
             // A levy outlives the city-state that raised it: the unit belongs
             // to the Suzerain while it serves, so elimination -- which disbands
@@ -1031,17 +1098,20 @@ impl Game {
             .find(|threshold| *threshold > current)?;
         let kind = self.cs_type(&state.civ);
         let mut gain = Yields::default();
-        for city in self.cities.values().filter(|city| city.owner == pid) {
-            let before = self.envoy_type_yields_for_count(city, kind, current);
-            let mut after = self.envoy_type_yields_for_count(city, kind, threshold);
-            after.food -= before.food;
-            after.production -= before.production;
-            after.gold -= before.gold;
-            after.science -= before.science;
-            after.culture -= before.culture;
-            after.faith -= before.faith;
-            gain.add(after);
-        }
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let city = &self.cities[&cid];
+                let before = self.envoy_type_yields_for_count(city, kind, current);
+                let mut after = self.envoy_type_yields_for_count(city, kind, threshold);
+                after.food -= before.food;
+                after.production -= before.production;
+                after.gold -= before.gold;
+                after.science -= before.science;
+                after.culture -= before.culture;
+                after.faith -= before.faith;
+                gain.add(after);
+            }
+        });
         Some((threshold - current, gain))
     }
 
@@ -1088,7 +1158,16 @@ impl Game {
         let mut raw = self.raw_envoys_at(pid, minor);
         let mut previous = current;
         let mut options = Vec::new();
-        for spent in 1..=pool.min((target - current).max(0)) {
+        let max_spent = pool.min((target - current).max(0));
+        if max_spent <= 0 {
+            return options;
+        }
+        // Lazily compute empire tier weights once across `pid`'s cities instead of
+        // rescanning every city's buildings/districts for every candidate package.
+        let mut weights_cached: Option<(usize, usize, usize)> = None;
+        let mut diff_gov_bonus: Option<i64> = None;
+        let scale = if kind == "trade" { 2.0 } else { 1.0 };
+        for spent in 1..=max_spent {
             // Match do_send_envoy: the first *raw* placement gets League;
             // Containment stops when we tie or displace the foreign Suzerain.
             let first = if raw == 0 {
@@ -1097,7 +1176,9 @@ impl Game {
                 0
             };
             let foreign = if foreign_government && previous < rival {
-                self.policy_effect(pid, crate::name!("different_government_envoy_bonus")) as i64
+                *diff_gov_bonus.get_or_insert_with(|| {
+                    self.policy_effect(pid, crate::name!("different_government_envoy_bonus")) as i64
+                })
             } else {
                 0
             };
@@ -1108,17 +1189,75 @@ impl Game {
                 .any(|tier| previous < tier && count >= tier);
             let captures = previous < capture && count >= capture;
             if pays || captures || (defend && spent == 1) {
+                let (w1, w2, w3) = *weights_cached.get_or_insert_with(|| {
+                    const CONSULATE_BIT: u32 = 1 << 24;
+                    const CHANCERY_BIT: u32 = 1 << 25;
+                    let (t1_mask, t2_mask, t3_mask, is_religious) = match kind {
+                        "scientific" => (1 << 0, 1 << 1, 1 << 2, false),
+                        "cultural" => (1 << 3, (1 << 4) | (1 << 5), 1 << 6, false),
+                        "religious" => (1 << 7, 1 << 8, 0, true),
+                        "militaristic" => ((1 << 9) | (1 << 10), 1 << 11, 1 << 12, false),
+                        "industrial" => {
+                            (1 << 13, 1 << 14, (1 << 15) | (1 << 16) | (1 << 17), false)
+                        }
+                        "trade" => (
+                            (1 << 18) | (1 << 19),
+                            (1 << 20) | (1 << 21),
+                            (1 << 22) | (1 << 23),
+                            false,
+                        ),
+                        _ => (0, 0, 0, false),
+                    };
+                    let mut w1 = 0usize;
+                    let mut w2 = 0usize;
+                    let mut w3 = 0usize;
+                    self.cities.with_ids_for_owner(pid, |cids| {
+                        for &cid in cids {
+                            let city = &self.cities[&cid];
+                            if !Self::envoy_production_applies(kind, city.queue.first()) {
+                                continue;
+                            }
+                            let has_palace = self.city_has_palace(city);
+                            let (mask, worship) = if city.buildings.is_empty() {
+                                (0, 0)
+                            } else {
+                                self.envoy_city_building_profile(city)
+                            };
+                            w1 += usize::from(has_palace) + (mask & t1_mask).count_ones() as usize;
+                            w2 += 2
+                                * ((mask & t2_mask).count_ones() as usize
+                                    + usize::from((mask & CONSULATE_BIT) != 0));
+                            let t3 = if is_religious {
+                                worship
+                            } else {
+                                (mask & t3_mask).count_ones() as usize
+                            };
+                            w3 += 3 * (t3 + usize::from((mask & CHANCERY_BIT) != 0));
+                        }
+                    });
+                    (w1, w2, w3)
+                });
+                let amount_for = |n: i64| -> f64 {
+                    if n <= 0 {
+                        return 0.0;
+                    }
+                    let mut total = w1;
+                    if n >= 3 {
+                        total += w2;
+                    }
+                    if n >= 6 {
+                        total += w3;
+                    }
+                    scale * total as f64
+                };
+                let delta = amount_for(count) - amount_for(current);
                 let mut gain = Yields::default();
-                for city in self.cities.values().filter(|city| city.owner == pid) {
-                    let before = self.envoy_type_yields_for_count(city, kind, current);
-                    let mut after = self.envoy_type_yields_for_count(city, kind, count);
-                    after.food -= before.food;
-                    after.production -= before.production;
-                    after.gold -= before.gold;
-                    after.science -= before.science;
-                    after.culture -= before.culture;
-                    after.faith -= before.faith;
-                    gain.add(after);
+                match kind {
+                    "scientific" => gain.science = delta,
+                    "cultural" => gain.culture = delta,
+                    "religious" => gain.faith = delta,
+                    "militaristic" | "industrial" => gain.production = delta,
+                    _ => gain.gold = delta,
                 }
                 options.push((spent, count, gain));
             }
@@ -1132,48 +1271,53 @@ impl Game {
 
     #[inline]
     fn envoy_building_bit(name: Name) -> u32 {
-        static TABLE: OnceLock<Vec<u32>> = OnceLock::new();
+        static TABLE: OnceLock<Box<[u8]>> = OnceLock::new();
         let table = TABLE.get_or_init(|| {
-            let entries: [(Name, u32); 26] = [
-                (crate::name!("library"), 1 << 0),
-                (crate::name!("university"), 1 << 1),
-                (crate::name!("research_lab"), 1 << 2),
-                (crate::name!("amphitheater"), 1 << 3),
-                (crate::name!("art_museum"), 1 << 4),
-                (crate::name!("archaeological_museum"), 1 << 5),
-                (crate::name!("broadcast_center"), 1 << 6),
-                (crate::name!("shrine"), 1 << 7),
-                (crate::name!("temple"), 1 << 8),
-                (crate::name!("barracks"), 1 << 9),
-                (crate::name!("stable"), 1 << 10),
-                (crate::name!("armory"), 1 << 11),
-                (crate::name!("military_academy"), 1 << 12),
-                (crate::name!("workshop"), 1 << 13),
-                (crate::name!("factory"), 1 << 14),
-                (crate::name!("coal_power_plant"), 1 << 15),
-                (crate::name!("oil_power_plant"), 1 << 16),
-                (crate::name!("nuclear_power_plant"), 1 << 17),
-                (crate::name!("market"), 1 << 18),
-                (crate::name!("lighthouse"), 1 << 19),
-                (crate::name!("bank"), 1 << 20),
-                (crate::name!("shipyard"), 1 << 21),
-                (crate::name!("stock_exchange"), 1 << 22),
-                (crate::name!("seaport"), 1 << 23),
-                (crate::name!("consulate"), 1 << 24),
-                (crate::name!("chancery"), 1 << 25),
+            let entries: [(Name, u8); 26] = [
+                (crate::name!("library"), 1),
+                (crate::name!("university"), 2),
+                (crate::name!("research_lab"), 3),
+                (crate::name!("amphitheater"), 4),
+                (crate::name!("art_museum"), 5),
+                (crate::name!("archaeological_museum"), 6),
+                (crate::name!("broadcast_center"), 7),
+                (crate::name!("shrine"), 8),
+                (crate::name!("temple"), 9),
+                (crate::name!("barracks"), 10),
+                (crate::name!("stable"), 11),
+                (crate::name!("armory"), 12),
+                (crate::name!("military_academy"), 13),
+                (crate::name!("workshop"), 14),
+                (crate::name!("factory"), 15),
+                (crate::name!("coal_power_plant"), 16),
+                (crate::name!("oil_power_plant"), 17),
+                (crate::name!("nuclear_power_plant"), 18),
+                (crate::name!("market"), 19),
+                (crate::name!("lighthouse"), 20),
+                (crate::name!("bank"), 21),
+                (crate::name!("shipyard"), 22),
+                (crate::name!("stock_exchange"), 23),
+                (crate::name!("seaport"), 24),
+                (crate::name!("consulate"), 25),
+                (crate::name!("chancery"), 26),
             ];
             let max_id = entries
                 .iter()
                 .map(|(n, _)| n.id() as usize)
                 .max()
                 .unwrap_or(0);
-            let mut bits = vec![0u32; max_id + 1];
-            for (n, bit) in entries {
-                bits[n.id() as usize] = bit;
+            let mut bits = vec![0u8; max_id + 1];
+            for (n, code) in entries {
+                bits[n.id() as usize] = code;
             }
-            bits
+            bits.into_boxed_slice()
         });
-        table.get(name.id() as usize).copied().unwrap_or(0)
+        let code = table.get(name.id() as usize).copied().unwrap_or(0);
+        if code == 0 {
+            0
+        } else {
+            1u32 << (code - 1)
+        }
     }
 
     /// Tally the active envoy-paying buildings in `city` once so `envoy_yields`
@@ -1276,58 +1420,75 @@ impl Game {
         }
     }
 
-    fn compute_envoy_tier_counts(&self, pid: usize, war_mask: u64) -> [[u16; 3]; 6] {
-        let player = &self.players[pid];
-        let represented = if player.governor_roster.is_empty() {
-            None
-        } else {
-            self.established_governor_city(pid, crate::name!("amani"))
-                .and_then(|post| self.cities.get(&post))
-                .map(|post| post.owner)
-        };
-        let mut tiers = [[0u16; 3]; 6];
-        let mut record_minor = |minor: usize, envoys: i64| {
-            if envoys <= 0 {
-                return;
-            }
-            let Some(state) = self.players.get(minor) else {
-                return;
-            };
-            if !state.is_minor
-                || state.is_barbarian
-                || !state.alive
-                || (minor < 64 && (war_mask & (1u64 << minor)) != 0)
-            {
-                return;
-            }
-            let k = cs_kind_index(self.cs_type(&state.civ));
-            tiers[k][0] += 1;
-            if envoys >= 3 {
-                tiers[k][1] += 1;
-            }
-            if envoys >= 6 {
-                tiers[k][2] += 1;
-            }
-        };
-        let mut handled_represented = false;
-        for (idx, &(minor, raw)) in player.envoys.iter().enumerate() {
-            if player.envoys[..idx].iter().any(|&(prev, _)| prev == minor) {
-                continue;
-            }
-            let envoys = if represented == Some(minor) {
-                handled_represented = true;
-                self.envoys_at(pid, minor)
-            } else {
-                raw
-            };
-            record_minor(minor, envoys);
-        }
-        if !handled_represented {
-            if let Some(minor) = represented {
-                record_minor(minor, self.envoys_at(pid, minor));
+    /// Cached per-city-state-type bitmasks of living non-barbarian minors for
+    /// `self.players.len() <= 64`. Purely content-keyed on `(rules, minor_alive_mask,
+    /// 128-bit minor civ-name hash)` — completely immune to tile writes, unit moves,
+    /// policy toggles, and seat epochs, and shared across all players and clones.
+    fn minor_kind_masks(&self) -> (u64, [u64; 6]) {
+        let mut minor_alive_mask = 0u64;
+        let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut h2: u64 = 0x517c_c1b7_2722_0a95;
+        for p in self.players.iter() {
+            if p.is_minor && !p.is_barbarian && p.alive {
+                minor_alive_mask |= 1u64 << p.id;
+                let id_u64 = p.id as u64;
+                h1 = (h1 ^ id_u64).wrapping_mul(0x0100_0000_01b3);
+                h2 = h2.rotate_left(11) ^ ((id_u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+                let bytes = p.civ.as_bytes();
+                h1 = (h1 ^ (bytes.len() as u64)).wrapping_mul(0x0100_0000_01b3);
+                h2 = h2.rotate_left(7) ^ (bytes.len() as u64);
+                for &b in bytes {
+                    h1 = (h1 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                    h2 = h2
+                        .rotate_left(5)
+                        .wrapping_add(u64::from(b))
+                        .wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                }
             }
         }
-        tiers
+        if minor_alive_mask == 0 {
+            return (0, [0; 6]);
+        }
+        let compute = || {
+            let mut masks = [0u64; 6];
+            for p in self.players.iter() {
+                if p.is_minor && !p.is_barbarian && p.alive {
+                    masks[cs_kind_index(self.cs_type(&p.civ))] |= 1u64 << p.id;
+                }
+            }
+            masks
+        };
+        if Arc::strong_count(&self.rules) <= 1 {
+            return (minor_alive_mask, compute());
+        }
+        let rules_ptr = Arc::as_ptr(&self.rules);
+        let kind_masks = CS_KIND_MASKS_TLS.with(|cell| {
+            let mut slots = cell.borrow_mut();
+            if let Some(pos) = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|e| {
+                    e.minor_alive_mask == minor_alive_mask
+                        && e.civ_hash1 == h1
+                        && e.civ_hash2 == h2
+                        && std::ptr::eq(e.rules_weak.as_ptr(), rules_ptr)
+                })
+            }) {
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return slots[0].as_ref().unwrap().kind_masks;
+            }
+            let built = compute();
+            slots.rotate_right(1);
+            slots[0] = Some(CsKindMasksEntry {
+                rules_weak: Arc::downgrade(&self.rules),
+                minor_alive_mask,
+                civ_hash1: h1,
+                civ_hash2: h2,
+                kind_masks: built,
+            });
+            built
+        });
+        (minor_alive_mask, kind_masks)
     }
 
     pub(super) fn envoy_yields_with_palace(
@@ -1353,66 +1514,90 @@ impl Game {
         let mil_applies = Self::envoy_production_applies("militaristic", queue_head);
         let ind_applies = Self::envoy_production_applies("industrial", queue_head);
 
-        if let (Some(war_mask), Some(pid_seat_epoch)) =
-            (self.war_mask_cached(pid), self.players.seat_epoch(pid))
-        {
-            if self.players.len() <= 64 {
-                let mut minor_alive_mask = 0u64;
-                let mut minors_seat_hash: u64 = 0x517c_c1b7_2722_0a95;
-                for p in self.players.iter() {
-                    if p.is_minor && !p.is_barbarian && p.alive {
-                        minor_alive_mask |= 1u64 << p.id;
-                        let ep = self.players.seat_epoch(p.id).unwrap_or(0);
-                        minors_seat_hash = minors_seat_hash.rotate_left(7)
-                            ^ (ep.wrapping_mul(0x9e37_79b9_7f4a_7c15))
-                            ^ (p.civ.len() as u64);
+        if self.players.len() <= 64 {
+            if let Some(war_mask) = self.war_mask_cached(pid) {
+                let represented = if has_gov
+                    && player
+                        .governor_roster
+                        .get_interned(crate::name!("amani"))
+                        .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until)
+                {
+                    self.established_governor_city(pid, crate::name!("amani"))
+                        .and_then(|post| self.cities.get(&post))
+                        .map(|post| post.owner)
+                } else {
+                    None
+                };
+                let mut seen_mask = 0u64;
+                let mut t1_mask = 0u64;
+                let mut t3_mask = 0u64;
+                let mut t6_mask = 0u64;
+                if let Some(minor) = represented {
+                    if minor < 64 {
+                        let bit = 1u64 << minor;
+                        seen_mask |= bit;
+                        if (war_mask & bit) == 0 {
+                            let envoys = self.envoys_at(pid, minor);
+                            if envoys >= 1 {
+                                t1_mask |= bit;
+                                if envoys >= 3 {
+                                    t3_mask |= bit;
+                                    if envoys >= 6 {
+                                        t6_mask |= bit;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                let key = EnvoyTierKey {
-                    rules_ptr: Arc::as_ptr(&self.rules) as usize,
-                    pid,
-                    player_ptr: std::ptr::from_ref(player) as usize,
-                    players_len: self.players.len(),
-                    pid_seat_epoch,
-                    war_mask,
-                    minor_alive_mask,
-                    minors_seat_hash,
-                    amani_turn: if has_gov { self.turn } else { 0 },
-                    amani_cities_gen: if has_gov { self.cities.generation() } else { 0 },
-                };
-                let tiers = ENVOY_TIER_TLS.with(|cell| {
-                    let mut slots = cell.borrow_mut();
-                    if let Some(pos) = slots.iter().position(|slot| {
-                        slot.as_ref().is_some_and(|e| {
-                            e.key == key
-                                && e.rules_weak.strong_count() > 0
-                                && std::ptr::eq(e.rules_weak.as_ptr(), Arc::as_ptr(&self.rules))
-                                && e.grid.matches(&self.map.tiles)
-                        })
-                    }) {
-                        if pos != 0 {
-                            slots[..=pos].rotate_right(1);
-                        }
-                        return slots[0].as_ref().unwrap().tiers;
+                for &(minor, raw) in &player.envoys {
+                    if minor >= 64 {
+                        continue;
                     }
-                    let built = self.compute_envoy_tier_counts(pid, war_mask);
-                    slots.rotate_right(1);
-                    slots[0] = Some(EnvoyTierEntry {
-                        key,
-                        rules_weak: Arc::downgrade(&self.rules),
-                        grid: self.map.tiles.weak_token(),
-                        tiers: built,
-                    });
-                    built
-                });
-                let cached = Self::envoy_yields_from_tiers(
-                    &tiers,
-                    has_palace,
-                    mask,
-                    worship,
-                    mil_applies,
-                    ind_applies,
-                );
+                    let bit = 1u64 << minor;
+                    if (seen_mask & bit) != 0 {
+                        continue;
+                    }
+                    seen_mask |= bit;
+                    if raw >= 1 && (war_mask & bit) == 0 {
+                        t1_mask |= bit;
+                        if raw >= 3 {
+                            t3_mask |= bit;
+                            if raw >= 6 {
+                                t6_mask |= bit;
+                            }
+                        }
+                    }
+                }
+                let cached = if t1_mask == 0 {
+                    Yields::default()
+                } else {
+                    let (minor_alive_mask, kind_masks) = self.minor_kind_masks();
+                    let t1 = t1_mask & minor_alive_mask;
+                    if t1 == 0 {
+                        Yields::default()
+                    } else {
+                        let t3 = t3_mask & minor_alive_mask;
+                        let t6 = t6_mask & minor_alive_mask;
+                        let mut tiers = [[0u16; 3]; 6];
+                        for k in 0..6 {
+                            let km = kind_masks[k];
+                            if (t1 & km) != 0 {
+                                tiers[k][0] = (t1 & km).count_ones() as u16;
+                                tiers[k][1] = (t3 & km).count_ones() as u16;
+                                tiers[k][2] = (t6 & km).count_ones() as u16;
+                            }
+                        }
+                        Self::envoy_yields_from_tiers(
+                            &tiers,
+                            has_palace,
+                            mask,
+                            worship,
+                            mil_applies,
+                            ind_applies,
+                        )
+                    }
+                };
                 if envoy_yields_audit_enabled() {
                     let fresh = self.envoy_yields_with_palace_uncached(
                         pid,
