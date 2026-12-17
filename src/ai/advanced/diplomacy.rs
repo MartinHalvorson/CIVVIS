@@ -3310,6 +3310,10 @@ impl AdvancedAi {
         // `advanced/racer_keeps_the_spies.rs`.
         let racer_spy_racers = self.racer_spy_racers(g, pid);
         let racer_spy_leader = Self::racer_spy_leader(g, &racer_spy_racers);
+        // `spies-mass-on-the-leading-racer` reads the race's own leader, not
+        // the co-leader `denial-spies-cover-every-racer` hands each Spy below:
+        // a Spy covering a co-leader is exactly the one it moves.
+        let race_leader = racer_spy_leader;
         // `denial-spies-cover-every-racer`: the racers within a project of
         // the lead, best first. Empty with the gene off, and then every Spy
         // answers `racer_spy_leader`. See
@@ -3714,7 +3718,7 @@ impl AdvancedAi {
                 g,
                 spy_id,
                 current_city,
-                racer_spy_leader,
+                race_leader,
                 &racer_spy_racers,
                 &legal,
             ) {
