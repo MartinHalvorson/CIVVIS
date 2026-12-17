@@ -241,221 +241,168 @@ impl Game {
         }
     }
 
-    pub(super) fn begin_turn(&mut self, pid: usize) {
-        self.process_anarchy(pid);
-        self.process_levies(pid);
-        self.process_spies(pid);
-        self.advance_exoplanet(pid);
-        if self.is_finished() {
-            return;
-        }
-        self.check_boosts(pid);
-        // Before the yields below are paid, so the arena's Science lands on
-        // a technology rather than in overflow.
-        if self.is_arena() {
-            self.arena_auto_research(pid);
-        }
-        self.process_trade_deals(pid);
-        // Before the ordinary accumulation, so a turn's cargo is subject to
-        // the same stockpile ceiling as a turn's mining rather than sitting
-        // outside it.
-        self.process_mass_drivers(pid);
-        let co2_before = self.players[pid].co2_emissions;
-        self.process_strategic_resources(pid);
-        // What this turn's upkeep and power plants emitted: the Climate
-        // Accords score every member against the biggest polluter's.
-        self.players[pid].co2_this_turn = (self.players[pid].co2_emissions - co2_before).max(0.0);
-        self.process_reactors(pid);
-        self.process_diplomacy(pid);
-        self.reconcile_closed_border_units(Some(pid));
-        self.process_routes(pid);
-        self.process_great_people(pid);
-        // Districts and buildings score a competition for being *maintained*,
-        // so they pay once a turn like the yields above.
-        self.score_competition_holdings(pid);
-        self.process_pressure(pid);
-        self.process_loyalty(pid);
-        self.record_emergency_presence(pid);
-        self.process_influence(pid);
-        self.check_city_state_quests(pid);
-        self.irradiate_units(pid);
-        let has_units = self.units.with_owner_ids(pid, |ids| !ids.is_empty());
-        if has_units {
-            let mut updates =
-                UNIT_RESET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-            updates.clear();
-            {
-                let _memo = self.movement_query_memo();
-                let friendly_start_bonus =
-                    self.policy_effect(pid, crate::name!("friendly_start_movement"));
-                let enemy_start_bonus =
-                    self.policy_effect(pid, crate::name!("enemy_start_movement"));
-                let heal_after_attack_name = crate::name!("heal_after_attack");
-                let heal_on_patrol_name = crate::name!("heal_on_patrol");
-                let war_mask = self.war_mask_cached(pid);
-                let at_war_with_any = match war_mask {
-                    Some(mask) => mask != 0,
-                    None => (0..self.players.len())
-                        .any(|other| other != pid && self.is_at_war(pid, other)),
-                };
-                let enemy_has_cities = self.zoc_enemy_has_cities_for_mask(war_mask);
-                let map_tiles = self.map.tiles.values().as_slice();
-                let mov_tables = self.movement_tables();
-                with_turn_unit_land_military(&self.rules, |land_mil_table| {
-                    self.units.with_owner_ids(pid, |turn_unit_ids| {
-                        for &uid in turn_unit_ids {
-                            let u = &self.units[&uid];
-                            let pos_index = self.map.tiles.index_of(u.pos);
-                            let pos_tile = pos_index.map(|i| &map_tiles[i]);
-                            let territory_bonus =
-                                if friendly_start_bonus == 0.0 && enemy_start_bonus == 0.0 {
-                                    0.0
-                                } else {
-                                    let start_owner = pos_tile
-                                        .unwrap_or_else(|| &self.map.tiles[&u.pos])
-                                        .owner_city
-                                        .and_then(|city| self.cities.get(&city))
-                                        .map(|city| city.owner);
-                                    if start_owner == Some(pid) {
-                                        friendly_start_bonus
-                                    } else if start_owner.is_some_and(|owner| owner != pid) {
-                                        enemy_start_bonus
-                                    } else {
-                                        0.0
-                                    }
-                                };
-                            let moves = self.unit_max_moves_for(u) + territory_bonus;
-                            let attacks = if u.promotions.is_empty() {
-                                1
-                            } else {
-                                self.unit_max_attacks(uid)
-                            };
-                            let acted = u.acted;
-                            let heal = if u.hp < 100
-                                && (!acted
-                                    || (u.attacks_left < attacks
-                                        && self.promotion_effect(u, heal_after_attack_name) > 0.0)
-                                    || (u.air_patrol
-                                        && self.promotion_effect(u, heal_on_patrol_name) > 0.0))
-                            {
-                                self.unit_heal_rate(uid)
-                            } else {
-                                0
-                            };
-                            let improvement_fortification = pos_tile
-                                .filter(|tile| !tile.pillaged)
-                                .and_then(|tile| tile.improvement)
-                                .map_or(0, |imp| land_mil_table.improvement_fortification(imp));
-                            let land_military = if u.fortified || !acted {
-                                land_mil_table.is_land_military(&self.rules, u.kind)
-                                    && !((u.host_embarked.is_some()
-                                        || pos_tile.is_some_and(|tile| mov_tables.is_water(tile)))
-                                        && self.is_embarked(u))
-                            } else {
-                                false
-                            };
-                            // Snapshot ZOC for the new turn: none of the per-turn
-                            // fields updated below affect enemy ZOC projection onto
-                            // `u`, so computing it inside the active QueryMemo
-                            // avoids a second pass and keeps `war_mask` hot.
-                            let started_in_zoc = if !at_war_with_any && u.religion.is_none() {
-                                false
-                            } else if let Some(idx) = pos_index {
-                                self.unit_in_enemy_zoc_with_war_mask(
-                                    u,
-                                    idx,
-                                    war_mask,
-                                    enemy_has_cities,
-                                )
-                            } else {
-                                false
-                            };
-                            let new_hp = (u.hp + heal).min(100);
-                            let mut new_fortify = if land_military && (u.fortified || !acted) {
-                                (u.fortify_turns + 1).min(2)
-                            } else if acted {
-                                0
-                            } else {
-                                u.fortify_turns
-                            };
-                            new_fortify = new_fortify.max(improvement_fortification);
-                            if u.moves_left.to_bits() == moves.to_bits()
-                                && u.attacks_left == attacks
-                                && !u.moved
-                                && !u.zoc_stopped
-                                && u.started_turn_in_zoc == started_in_zoc
-                                && u.hp == new_hp
-                                && u.fortify_turns == new_fortify
-                                && !u.acted
-                            {
-                                continue;
-                            }
-                            updates.push(UnitResetUpdate {
-                                uid,
-                                moves,
-                                attacks,
-                                heal,
-                                improvement_fortification,
-                                land_military,
-                                acted,
-                                started_in_zoc,
-                            });
-                        }
-                    });
-                });
-            }
-            for &upd in &updates {
-                self.units.update_in_place(&upd.uid, |u| {
-                    u.moves_left = upd.moves;
-                    u.attacks_left = upd.attacks;
-                    u.moved = false;
-                    u.zoc_stopped = false;
-                    u.started_turn_in_zoc = upd.started_in_zoc;
-                    u.hp = (u.hp + upd.heal).min(100);
-                    if upd.land_military && (u.fortified || !upd.acted) {
-                        u.fortify_turns = (u.fortify_turns + 1).min(2);
-                    } else if upd.acted {
-                        u.fortify_turns = 0;
-                    }
-                    u.fortify_turns = u.fortify_turns.max(upd.improvement_fortification);
-                    u.acted = false;
-                });
-            }
-            updates.clear();
-            UNIT_RESET_SCRATCH.with(|cell| {
-                let mut slot = cell.borrow_mut();
-                if updates.capacity() > slot.capacity() {
-                    *slot = updates;
+    #[inline(never)]
+    fn reset_player_units_for_turn(&mut self, pid: usize) {
+        let mut updates = UNIT_RESET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        updates.clear();
+        {
+            let _memo = self.movement_query_memo();
+            let player = &self.players[pid];
+            let has_policy_sources = !player.policies.is_empty()
+                || !player.attached_modifiers.is_empty()
+                || self.query_memo.policy_reads_on.get();
+            let (friendly_start_bonus, enemy_start_bonus) = if has_policy_sources {
+                (
+                    self.policy_effect(pid, crate::name!("friendly_start_movement")),
+                    self.policy_effect(pid, crate::name!("enemy_start_movement")),
+                )
+            } else {
+                (0.0, 0.0)
+            };
+            let heal_after_attack_name = crate::name!("heal_after_attack");
+            let heal_on_patrol_name = crate::name!("heal_on_patrol");
+            let war_mask = self.war_mask_cached(pid);
+            let at_war_with_any = match war_mask {
+                Some(mask) => mask != 0,
+                None => {
+                    (0..self.players.len()).any(|other| other != pid && self.is_at_war(pid, other))
                 }
+            };
+            let enemy_has_cities = self.zoc_enemy_has_cities_for_mask(war_mask);
+            let map_tiles = self.map.tiles.values().as_slice();
+            let mov_tables = self.movement_tables();
+            with_turn_unit_land_military(&self.rules, |land_mil_table| {
+                self.units.with_owner_ids(pid, |turn_unit_ids| {
+                    for &uid in turn_unit_ids {
+                        let u = &self.units[&uid];
+                        let pos_index = self.map.tiles.index_of(u.pos);
+                        let pos_tile = pos_index.map(|i| &map_tiles[i]);
+                        let territory_bonus =
+                            if friendly_start_bonus == 0.0 && enemy_start_bonus == 0.0 {
+                                0.0
+                            } else {
+                                let start_owner = pos_tile
+                                    .unwrap_or_else(|| &self.map.tiles[&u.pos])
+                                    .owner_city
+                                    .and_then(|city| self.cities.get(&city))
+                                    .map(|city| city.owner);
+                                if start_owner == Some(pid) {
+                                    friendly_start_bonus
+                                } else if start_owner.is_some_and(|owner| owner != pid) {
+                                    enemy_start_bonus
+                                } else {
+                                    0.0
+                                }
+                            };
+                        let moves = self.unit_max_moves_for(u) + territory_bonus;
+                        let attacks = if u.promotions.is_empty() {
+                            1
+                        } else {
+                            self.unit_max_attacks(uid)
+                        };
+                        let acted = u.acted;
+                        let heal = if u.hp < 100
+                            && (!acted
+                                || (u.attacks_left < attacks
+                                    && self.promotion_effect(u, heal_after_attack_name) > 0.0)
+                                || (u.air_patrol
+                                    && self.promotion_effect(u, heal_on_patrol_name) > 0.0))
+                        {
+                            self.unit_heal_rate(uid)
+                        } else {
+                            0
+                        };
+                        let improvement_fortification = pos_tile
+                            .filter(|tile| !tile.pillaged)
+                            .and_then(|tile| tile.improvement)
+                            .map_or(0, |imp| land_mil_table.improvement_fortification(imp));
+                        let land_military = if u.fortified || !acted {
+                            land_mil_table.is_land_military(&self.rules, u.kind)
+                                && !((u.host_embarked.is_some()
+                                    || pos_tile.is_some_and(|tile| mov_tables.is_water(tile)))
+                                    && self.is_embarked(u))
+                        } else {
+                            false
+                        };
+                        // Snapshot ZOC for the new turn: none of the per-turn
+                        // fields updated below affect enemy ZOC projection onto
+                        // `u`, so computing it inside the active QueryMemo
+                        // avoids a second pass and keeps `war_mask` hot.
+                        let started_in_zoc = if !at_war_with_any && u.religion.is_none() {
+                            false
+                        } else if let Some(idx) = pos_index {
+                            self.unit_in_enemy_zoc_with_war_mask(u, idx, war_mask, enemy_has_cities)
+                        } else {
+                            false
+                        };
+                        let new_hp = (u.hp + heal).min(100);
+                        let mut new_fortify = if land_military && (u.fortified || !acted) {
+                            (u.fortify_turns + 1).min(2)
+                        } else if acted {
+                            0
+                        } else {
+                            u.fortify_turns
+                        };
+                        new_fortify = new_fortify.max(improvement_fortification);
+                        if u.moves_left.to_bits() == moves.to_bits()
+                            && u.attacks_left == attacks
+                            && !u.moved
+                            && !u.zoc_stopped
+                            && u.started_turn_in_zoc == started_in_zoc
+                            && u.hp == new_hp
+                            && u.fortify_turns == new_fortify
+                            && !u.acted
+                        {
+                            continue;
+                        }
+                        updates.push(UnitResetUpdate {
+                            uid,
+                            moves,
+                            attacks,
+                            heal,
+                            improvement_fortification,
+                            land_military,
+                            acted,
+                            started_in_zoc,
+                        });
+                    }
+                });
             });
         }
-        let mut sci = 0.0;
-        let mut cul = 0.0;
-        let mut gold = 0.0;
-        let mut faith = 0.0;
-        let mut production = 0.0;
-        // City processing already has the complete local state needed to
-        // price infrastructure. Keep the derived per-city answers in a
-        // stable ascending-id ledger so upkeep is reduced once here rather
-        // than by a second empire-wide district/building scan. A later wonder
-        // can add a free building to a city that has already been processed;
-        // the returned correction below keeps that observable order exact.
-        let mut stack_cids = [0u32; 32];
-        let mut heap_cids: Vec<u32> = Vec::new();
-        let city_count = self.cities.with_ids_for_owner(pid, |cids| {
-            let n = cids.len();
-            if n <= stack_cids.len() {
-                stack_cids[..n].copy_from_slice(cids);
-            } else {
-                heap_cids.extend_from_slice(cids);
+        for &upd in &updates {
+            self.units.update_in_place(&upd.uid, |u| {
+                u.moves_left = upd.moves;
+                u.attacks_left = upd.attacks;
+                u.moved = false;
+                u.zoc_stopped = false;
+                u.started_turn_in_zoc = upd.started_in_zoc;
+                u.hp = (u.hp + upd.heal).min(100);
+                if upd.land_military && (u.fortified || !upd.acted) {
+                    u.fortify_turns = (u.fortify_turns + 1).min(2);
+                } else if upd.acted {
+                    u.fortify_turns = 0;
+                }
+                u.fortify_turns = u.fortify_turns.max(upd.improvement_fortification);
+                u.acted = false;
+            });
+        }
+        updates.clear();
+        UNIT_RESET_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if updates.capacity() > slot.capacity() {
+                *slot = updates;
             }
-            n
         });
-        let turn_city_ids: &[u32] = if heap_cids.is_empty() {
-            &stack_cids[..city_count]
-        } else {
-            heap_cids.as_slice()
-        };
+    }
+
+    #[inline(never)]
+    fn process_player_cities_for_turn(
+        &mut self,
+        pid: usize,
+        turn_city_ids: &[u32],
+    ) -> (Yields, f64) {
+        let mut totals = Yields::default();
+        let city_count = turn_city_ids.len();
         let mut single_upkeep = 0.0;
         let mut stack_upkeeps = [0.0f64; 32];
         let mut heap_upkeeps = if city_count > stack_upkeeps.len() {
@@ -473,11 +420,11 @@ impl Game {
         for (slot, cid) in turn_city_ids.iter().copied().enumerate() {
             let (ys, city_upkeep, upkeep_updates) =
                 self.process_city_with_upkeep_with_memo(pid, cid, city_memo.as_mut());
-            sci += ys.science;
-            cul += ys.culture;
-            gold += ys.gold;
-            faith += ys.faith;
-            production += ys.production;
+            totals.science += ys.science;
+            totals.culture += ys.culture;
+            totals.gold += ys.gold;
+            totals.faith += ys.faith;
+            totals.production += ys.production;
             if city_count < 2 {
                 single_upkeep = city_upkeep;
                 for (changed_city, upkeep) in upkeep_updates {
@@ -518,6 +465,74 @@ impl Game {
                 *cell.borrow_mut() = m;
             });
         }
+        (totals, infrastructure_upkeep_total)
+    }
+
+    pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.process_anarchy(pid);
+        self.process_levies(pid);
+        self.process_spies(pid);
+        self.advance_exoplanet(pid);
+        if self.is_finished() {
+            return;
+        }
+        self.check_boosts(pid);
+        // Before the yields below are paid, so the arena's Science lands on
+        // a technology rather than in overflow.
+        if self.is_arena() {
+            self.arena_auto_research(pid);
+        }
+        self.process_trade_deals(pid);
+        // Before the ordinary accumulation, so a turn's cargo is subject to
+        // the same stockpile ceiling as a turn's mining rather than sitting
+        // outside it.
+        self.process_mass_drivers(pid);
+        let co2_before = self.players[pid].co2_emissions;
+        self.process_strategic_resources(pid);
+        // What this turn's upkeep and power plants emitted: the Climate
+        // Accords score every member against the biggest polluter's.
+        self.players[pid].co2_this_turn = (self.players[pid].co2_emissions - co2_before).max(0.0);
+        self.process_reactors(pid);
+        self.process_diplomacy(pid);
+        self.reconcile_closed_border_units(Some(pid));
+        self.process_routes(pid);
+        self.process_great_people(pid);
+        // Districts and buildings score a competition for being *maintained*,
+        // so they pay once a turn like the yields above.
+        self.score_competition_holdings(pid);
+        self.process_pressure(pid);
+        self.process_loyalty(pid);
+        self.record_emergency_presence(pid);
+        self.process_influence(pid);
+        self.check_city_state_quests(pid);
+        self.irradiate_units(pid);
+        let has_units = self.units.with_owner_ids(pid, |ids| !ids.is_empty());
+        if has_units {
+            self.reset_player_units_for_turn(pid);
+        }
+        let mut stack_cids = [0u32; 32];
+        let mut heap_cids: Vec<u32> = Vec::new();
+        let city_count = self.cities.with_ids_for_owner(pid, |cids| {
+            let n = cids.len();
+            if n <= stack_cids.len() {
+                stack_cids[..n].copy_from_slice(cids);
+            } else {
+                heap_cids.extend_from_slice(cids);
+            }
+            n
+        });
+        let turn_city_ids: &[u32] = if heap_cids.is_empty() {
+            &stack_cids[..city_count]
+        } else {
+            heap_cids.as_slice()
+        };
+        let (city_totals, infrastructure_upkeep_total) =
+            self.process_player_cities_for_turn(pid, turn_city_ids);
+        let mut sci = city_totals.science;
+        let mut cul = city_totals.culture;
+        let mut gold = city_totals.gold;
+        let mut faith = city_totals.faith;
+        let production = city_totals.production;
         let founder_yields = self.founder_belief_yields(pid);
         sci += founder_yields.science;
         cul += founder_yields.culture;
