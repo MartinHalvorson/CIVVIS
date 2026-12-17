@@ -56,7 +56,8 @@ const _: () = assert!(CAPACITY <= u16::MAX as usize);
 struct Entry {
     text: &'static str,
     /// First eight bytes, big-endian, zero padded — an exact lexicographic
-    /// prefix for NUL-free text.
+    /// prefix for NUL-free text. Keeping `OnceLock<Entry>` at 32 bytes fits two
+    /// entries per 64-byte cache line with power-of-two indexing.
     head: u64,
 }
 
@@ -82,8 +83,8 @@ impl Hasher for NameHasher {
 
 type Registry = HashMap<&'static str, Name, BuildHasherDefault<NameHasher>>;
 
-const TLS_CACHE_SIZE: usize = 2048;
-const TLS_CACHE_MASK: usize = TLS_CACHE_SIZE - 1;
+const TLS_CACHE_SETS: usize = 1024;
+const TLS_CACHE_MASK: usize = TLS_CACHE_SETS - 1;
 
 #[derive(Clone, Copy)]
 struct NameCacheSlot {
@@ -99,63 +100,26 @@ const EMPTY_CACHE_SLOT: NameCacheSlot = NameCacheSlot {
 };
 
 thread_local! {
-    /// Lock-free direct-mapped thread-local mirror of the append-only global
-    /// interning table. Eliminates global `RwLock::read()` atomic contention
-    /// across worker threads and SwissTable probes on repeated `Name::new` calls.
-    static TLS_NAME_CACHE: Box<[Cell<NameCacheSlot>; TLS_CACHE_SIZE]> =
-        (0..TLS_CACHE_SIZE)
-            .map(|_| Cell::new(EMPTY_CACHE_SLOT))
+    /// Lock-free 2-way set-associative thread-local mirror of the append-only
+    /// global interning table (2,048 entries in 64 KB; both 32-byte ways share
+    /// one 64-byte cache line and carry `text` inline so hits never touch
+    /// `SLOTS`). Eliminates global `RwLock::read()` contention and direct-mapped
+    /// conflict thrashing on `Name::new`.
+    static TLS_NAME_CACHE: Box<[(Cell<NameCacheSlot>, Cell<NameCacheSlot>); TLS_CACHE_SETS]> =
+        (0..TLS_CACHE_SETS)
+            .map(|_| (Cell::new(EMPTY_CACHE_SLOT), Cell::new(EMPTY_CACHE_SLOT)))
             .collect::<Vec<_>>()
             .into_boxed_slice()
             .try_into()
-            .unwrap_or_else(|_| unreachable!("TLS_NAME_CACHE length matches TLS_CACHE_SIZE"));
+            .unwrap_or_else(|_| unreachable!("TLS_NAME_CACHE length matches TLS_CACHE_SETS"));
 }
 
 #[inline]
 fn eq_str_fast(a: &str, b: &str) -> bool {
     let ab = a.as_bytes();
     let bb = b.as_bytes();
-    let len = ab.len();
-    if len != bb.len() {
-        return false;
-    }
-    if std::ptr::eq(ab.as_ptr(), bb.as_ptr()) {
-        return true;
-    }
-    if len >= 8 {
-        if len <= 16 {
-            let a0 = u64::from_ne_bytes(ab[..8].try_into().unwrap());
-            let b0 = u64::from_ne_bytes(bb[..8].try_into().unwrap());
-            let a1 = u64::from_ne_bytes(ab[len - 8..].try_into().unwrap());
-            let b1 = u64::from_ne_bytes(bb[len - 8..].try_into().unwrap());
-            return ((a0 ^ b0) | (a1 ^ b1)) == 0;
-        }
-        let (ac, _) = ab.as_chunks::<8>();
-        let (bc, _) = bb.as_chunks::<8>();
-        for (x, y) in ac.iter().zip(bc.iter()) {
-            if u64::from_ne_bytes(*x) != u64::from_ne_bytes(*y) {
-                return false;
-            }
-        }
-        let a_tail = u64::from_ne_bytes(ab[len - 8..].try_into().unwrap());
-        let b_tail = u64::from_ne_bytes(bb[len - 8..].try_into().unwrap());
-        return a_tail == b_tail;
-    }
-    if len >= 4 {
-        let a0 = u32::from_ne_bytes(ab[..4].try_into().unwrap());
-        let b0 = u32::from_ne_bytes(bb[..4].try_into().unwrap());
-        let a1 = u32::from_ne_bytes(ab[len - 4..].try_into().unwrap());
-        let b1 = u32::from_ne_bytes(bb[len - 4..].try_into().unwrap());
-        return ((a0 ^ b0) | (a1 ^ b1)) == 0;
-    }
-    if len >= 2 {
-        let a0 = u16::from_ne_bytes(ab[..2].try_into().unwrap());
-        let b0 = u16::from_ne_bytes(bb[..2].try_into().unwrap());
-        let a1 = u16::from_ne_bytes(ab[len - 2..].try_into().unwrap());
-        let b1 = u16::from_ne_bytes(bb[len - 2..].try_into().unwrap());
-        return ((a0 ^ b0) | (a1 ^ b1)) == 0;
-    }
-    len == 0 || ab[0] == bb[0]
+    ab.len() == bb.len()
+        && (std::ptr::eq(ab.as_ptr(), bb.as_ptr()) || crate::specmap::same_bytes(ab, bb))
 }
 
 /// Read-write rather than exclusive: interning a name that already exists —
@@ -201,18 +165,27 @@ impl Name {
         let hash = crate::specmap::hash_bytes(0, text.as_bytes());
         let idx = (hash as usize) & TLS_CACHE_MASK;
         if let Ok(Some(hit)) = TLS_NAME_CACHE.try_with(|cache| {
-            let slot = cache[idx].get();
-            if slot.hash == hash && eq_str_fast(slot.text, text) {
-                slot.name
-            } else {
-                None
+            let (way0, way1) = &cache[idx];
+            let s0 = way0.get();
+            if s0.hash == hash && eq_str_fast(s0.text, text) {
+                return s0.name;
             }
+            let s1 = way1.get();
+            if s1.hash == hash && eq_str_fast(s1.text, text) {
+                way1.set(s0);
+                way0.set(s1);
+                return s1.name;
+            }
+            None
         }) {
             return hit;
         }
         let name = Self::new_slow(text);
         let _ = TLS_NAME_CACHE.try_with(|cache| {
-            cache[idx].set(NameCacheSlot {
+            let (way0, way1) = &cache[idx];
+            let prev0 = way0.get();
+            way1.set(prev0);
+            way0.set(NameCacheSlot {
                 hash,
                 text: name.as_str(),
                 name: Some(name),
@@ -546,6 +519,13 @@ mod tests {
         let a = Name::new("district_holy_site");
         let b = Name::new("district_campus");
         assert_eq!(a.cmp(&b), "district_holy_site".cmp("district_campus"));
+        // Beyond the sixteen-byte prefix too.
+        let c = Name::new("building_university_alpha");
+        let d = Name::new("building_university_beta");
+        assert_eq!(
+            c.cmp(&d),
+            "building_university_alpha".cmp("building_university_beta")
+        );
     }
 
     #[test]
