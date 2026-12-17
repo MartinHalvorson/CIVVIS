@@ -235,7 +235,7 @@ impl AdvancedAi {
                     && !rival.is_minor
                     && !rival.is_barbarian
                     && !rival.is_free_city
-                    && !g.same_team(pid, rival.id)
+                    && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && !confirmed.contains(&rival.id)
                     && !rival.techs.contains(&crate::name!("rocketry"))

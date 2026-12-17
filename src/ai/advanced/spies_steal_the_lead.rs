@@ -184,7 +184,7 @@ impl AdvancedAi {
         let city = g.cities.get(&g.spies.get(&spy)?.city?)?;
         let rival = city.owner;
         if rival == pid
-            || g.same_team(pid, rival)
+            || g.shares_the_win(pid, rival)
             || g.are_allied(pid, rival)
             || g.is_at_war(pid, rival)
             // The first mission changes what the next agent can run. Keep

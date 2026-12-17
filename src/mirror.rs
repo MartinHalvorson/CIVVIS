@@ -3181,6 +3181,7 @@ const RIVAL_KEYS: &[&str] = &[
     "at_war_with",
     // Hotseat: a person plays it, read as `Game::observed_person_rivals`.
     "person",
+    "fellow_seat",
     "techs",
     "civics",
     "cities",
@@ -7908,11 +7909,12 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 }
 
 /// Who each met rival is fighting besides us. See [`apply_rival_wars`].
-/// And, on a hotseat board, which of them a person plays: see
-/// [`apply_person_rivals`].
+/// And, on a hotseat board, which of them a person plays and which another
+/// CIVVIS seat plays: see [`apply_person_rivals`] and [`apply_fellow_seats`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
 }
 
 fn step_host_war_types(ctx: &mut HostStepCtx<'_>) {

@@ -10774,6 +10774,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 					end
 					return nil;
 				end)(),
+				-- Hotseat only: whether another CIVVIS seat of this table
+				-- plays this rival (`HotseatSeats`). The table counts any
+				-- CIVVIS seat's win as ours, so the decider's space-race
+				-- threat readers pass a fellow seat over
+				-- (`Game::shares_the_win`). nil on every other install.
+				fellow_seat = CivvisFellowSeat(otherId),
 				-- Whether this rival currently grants OUR seat Open Borders —
 				-- the shipped overview's "received" direction
 				-- (DiplomacyActionView.lua:1429, HasOpenBordersFrom). The
@@ -16621,6 +16627,22 @@ CivvisTrade.seatPeaceAnswer = function(pid, other, verb)
 	if theirs ~= true or deal == nil then return false; end
 	local price = try(function() return CivvisTrade.peacePrice(deal, pid, other); end, nil);
 	return price ~= nil and try(function() return CivvisTrade.peaceAffordable(pid, price); end, false) == true;
+end;
+-- Hotseat: whether `other` is another CIVVIS seat of this table
+-- (`HotseatSeats`), for the board's `rivals[].fellow_seat`. nil, never false,
+-- off a hotseat install, for our own seat and for every other player, so a
+-- single-player or ladder board is byte for byte as before. Off with
+-- `HotseatFellowSeats = false`. Exported globally to stay below the
+-- chunk-local limit.
+CivvisFellowSeat = function(other)
+	if cfg.Hotseat ~= true or cfg.HotseatFellowSeats == false then return nil; end
+	local own = try(function() return Game.GetLocalPlayer(); end, nil);
+	other = tonumber(other);
+	if other == nil or other == own then return nil; end
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do
+		if tonumber(seat) == other then return true; end
+	end
+	return nil;
 end;
 CivvisHotseatPeaceAccept = function(player, pid, subject, turn)
 	if cfg.Hotseat ~= true or cfg.HotseatAcceptsPeace == false then return false; end

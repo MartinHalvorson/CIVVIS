@@ -10650,6 +10650,13 @@ pub struct HostMirror {
     /// install). Read only by the opt-in `person-units-threaten-civilians`.
     /// Empty in native CIVVIS games and on every single-player board.
     pub observed_person_rivals: Arc<BTreeSet<usize>>,
+    /// Hotseat: the met rival seats another CIVVIS seat of the same table
+    /// plays, as the live host's export marks them (`rivals[].fellow_seat`,
+    /// written only on a hotseat install from `HotseatSeats`). The table
+    /// counts a win by any CIVVIS seat as ours, so the space-race threat
+    /// readers pass them over ([`Game::shares_the_win`]). Empty in native
+    /// CIVVIS games and on every single-player board.
+    pub observed_fellow_seats: Arc<BTreeSet<usize>>,
     /// Current host Palace locations, distinct from original capitals required
     /// for Domination. Empty in simulated games and older host snapshots.
     pub observed_city_palaces: Arc<BTreeMap<u32, bool>>,
@@ -11859,6 +11866,8 @@ struct GameSer {
     #[serde(default)]
     observed_person_rivals: BTreeSet<usize>,
     #[serde(default)]
+    observed_fellow_seats: BTreeSet<usize>,
+    #[serde(default)]
     observed_city_palaces: BTreeMap<u32, bool>,
     #[serde(default)]
     observed_city_religion_markers: BTreeSet<u32>,
@@ -12168,6 +12177,7 @@ impl From<GameSer> for Game {
                 observed_score: Arc::new(s.observed_score),
                 observed_rival_wars: Arc::new(s.observed_rival_wars),
                 observed_person_rivals: Arc::new(s.observed_person_rivals),
+                observed_fellow_seats: Arc::new(s.observed_fellow_seats),
                 observed_city_palaces: Arc::new(s.observed_city_palaces),
                 observed_city_religion_markers: Arc::new(s.observed_city_religion_markers),
                 observed_city_faiths: Arc::new(s.observed_city_faiths),
@@ -12421,6 +12431,7 @@ impl From<Game> for GameSer {
             observed_score: Arc::unwrap_or_clone(host.observed_score),
             observed_rival_wars: Arc::unwrap_or_clone(host.observed_rival_wars),
             observed_person_rivals: Arc::unwrap_or_clone(host.observed_person_rivals),
+            observed_fellow_seats: Arc::unwrap_or_clone(host.observed_fellow_seats),
             observed_city_palaces: Arc::unwrap_or_clone(host.observed_city_palaces),
             observed_city_religion_markers: Arc::unwrap_or_clone(
                 host.observed_city_religion_markers,
@@ -13005,6 +13016,7 @@ impl Game {
                 observed_score: Arc::new(BTreeMap::new()),
                 observed_rival_wars: Arc::new(BTreeSet::new()),
                 observed_person_rivals: Arc::new(BTreeSet::new()),
+                observed_fellow_seats: Arc::new(BTreeSet::new()),
                 observed_city_palaces: Arc::new(BTreeMap::new()),
                 observed_city_religion_markers: Arc::new(BTreeSet::new()),
                 observed_city_faiths: Arc::new(BTreeMap::new()),
@@ -14610,6 +14622,22 @@ impl Game {
                         .get(second)
                         .is_some_and(|player| player.team == Some(team))
                 })
+    }
+
+    /// Whether a win by `second` is a win for `first`: the same pre-game
+    /// team, or two CIVVIS seats of one hotseat table. The table counts any
+    /// CIVVIS seat's victory as ours (`tools/civ6_hotseat.py`), and the
+    /// mirror marks the other CIVVIS seats in
+    /// [`Game::observed_fellow_seats`] (our own seat is 0). For readers that
+    /// ask who is a threat to win; every rule of the game still asks
+    /// [`Game::same_team`]. Exactly `same_team` with the set empty.
+    #[inline]
+    pub fn shares_the_win(&self, first: usize, second: usize) -> bool {
+        self.same_team(first, second)
+            || (first != second
+                && (first == 0 || self.observed_fellow_seats.contains(&first))
+                && (second == 0 || self.observed_fellow_seats.contains(&second))
+                && !self.observed_fellow_seats.is_empty())
     }
 
     /// Every major seat which shares `pid`'s explicit team. Free-for-all
