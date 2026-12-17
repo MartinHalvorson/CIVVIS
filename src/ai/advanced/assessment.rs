@@ -414,10 +414,6 @@ impl AdvancedAi {
         // is nobody nearby to take anything from".
         let weakest_rival = major_rivals
             .iter()
-            // `domination-targets-land-first`: on a Domination seat the bar's
-            // weakest rival is one we can march to. See
-            // `advanced/domination_land_first.rs`.
-            .filter(|other| self.domination_land_rank(g, pid, **other) == 0)
             .filter(|other| {
                 !self.elective_war_in_reach || self.rival_is_in_campaign_reach(g, pid, **other)
             })
@@ -1226,28 +1222,19 @@ impl AdvancedAi {
                         .any(|city| Self::city_within_declaration_range(g, pid, g.cities[city].pos))
                 })
                 .min_by(|left, right| {
-                    // `domination-targets-land-first`: a rival we can march
-                    // to before one across water. See
-                    // `advanced/domination_land_first.rs`.
-                    self.domination_land_rank(g, pid, *left)
-                        .cmp(&self.domination_land_rank(g, pid, *right))
-                        .then_with(|| {
-                            self.campaign_target_value_with_culture(
-                                g,
-                                pid,
-                                *left,
-                                rival_culture_pressures.get(left).copied(),
-                            )
-                            .total_cmp(
-                                &self.campaign_target_value_with_culture(
-                                    g,
-                                    pid,
-                                    *right,
-                                    rival_culture_pressures.get(right).copied(),
-                                ),
-                            )
-                        })
-                        .then(left.cmp(right))
+                    self.campaign_target_value_with_culture(
+                        g,
+                        pid,
+                        *left,
+                        rival_culture_pressures.get(left).copied(),
+                    )
+                    .total_cmp(&self.campaign_target_value_with_culture(
+                        g,
+                        pid,
+                        *right,
+                        rival_culture_pressures.get(right).copied(),
+                    ))
+                    .then(left.cmp(right))
                 })
         } else {
             None

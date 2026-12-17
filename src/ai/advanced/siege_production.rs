@@ -352,9 +352,6 @@ impl AdvancedAi {
         }
         let recovery_due = g.players[pid].gold_per_turn < -0.5
             && g.players[pid].gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
-        // `hopeless-army-yields-the-queue`: a gun for walls nothing we can
-        // field will breach does not take its queue back.
-        let hopeless = if claimed.is_empty() { None } else { None };
         for (cid, item) in claimed {
             let Some(city) = g.cities.get(cid) else {
                 continue;
@@ -387,13 +384,6 @@ impl AdvancedAi {
                         "income {:.1} with {:.0} Gold; an extra wall breaker would add upkeep",
                         g.players[pid].gold_per_turn, g.players[pid].gold);
                 }
-                continue;
-            }
-            if let Some(walls) = &hopeless {
-                think!(self.journal(), Economy, Decision,
-                    "{} leaves its {} to the economy", city.name, Self::plain_item(item);
-                    "hopeless-army-yields-the-queue: {}", walls.describe();
-                    city.pos);
                 continue;
             }
             let city_name = city.name.clone();
