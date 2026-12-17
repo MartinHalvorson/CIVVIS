@@ -520,6 +520,8 @@ mod espionage;
 mod great_people;
 mod growth;
 mod policy_ledger;
+mod hidden_future_tree;
+pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
 mod route_avoidance;
 mod route_frontier;
