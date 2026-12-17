@@ -3941,7 +3941,8 @@ impl SettlementGround {
         self.inputs == inputs
             && self.civ == g.players[inputs.pid].civ
             && Arc::ptr_eq(&self.rules, &g.rules)
-            && self.observed_water == g.observed_fresh_water
+            && (Arc::ptr_eq(&self.observed_water, &g.observed_fresh_water)
+                || self.observed_water == g.observed_fresh_water)
     }
 
     pub(super) fn unchanged(
@@ -3971,7 +3972,48 @@ impl SettlementGround {
         if !self.same_context(g, inputs) {
             return None;
         }
-        let mut changed = self.tiles.differing_positions(&g.map.tiles)?;
+        let old_state = self.tiles.state_id();
+        let mut changed = if old_state != 0 && self.tiles.weak_token().same_shape(&g.map.tiles) {
+            if let Some(writes) = g.map.tiles.single_writes_since_state(old_state) {
+                if writes.is_empty() {
+                    Vec::new()
+                } else if writes.iter().all(|&(_, _, pos_opt)| pos_opt.is_some()) {
+                    let old_tiles = self.tiles.values().as_slice();
+                    let new_tiles = g.map.tiles.values().as_slice();
+                    let mut out = Vec::with_capacity(writes.len());
+                    let mut ok = true;
+                    for &(_, _, pos_opt) in writes {
+                        let pos = pos_opt.expect("checked positioned write");
+                        match (self.tiles.index_of(pos), g.map.tiles.index_of(pos)) {
+                            (Some(oi), Some(ni)) => {
+                                if old_tiles[oi] != new_tiles[ni] {
+                                    out.push(pos);
+                                }
+                            }
+                            _ => {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if ok {
+                        if out.len() > 1 {
+                            out.sort_unstable();
+                            out.dedup();
+                        }
+                        out
+                    } else {
+                        self.tiles.differing_positions(&g.map.tiles)?
+                    }
+                } else {
+                    self.tiles.differing_positions(&g.map.tiles)?
+                }
+            } else {
+                self.tiles.differing_positions(&g.map.tiles)?
+            }
+        } else {
+            self.tiles.differing_positions(&g.map.tiles)?
+        };
         match (&self.explored, explored) {
             (Some(then), Some(now)) if !then.matches(now) => {
                 then.symmetric_difference_into(now, &mut changed);
