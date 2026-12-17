@@ -1532,27 +1532,6 @@ impl BasicAi {
         if let Some(monument) = Self::civ_building(g, pid, cid, "monument") {
             return Some(monument);
         }
-        // `plaza-in-the-district-list`: the standing Plaza's Warlord's Throne,
-        // then its Grand Master's Chapel, and the empire's first Plaza in the
-        // capital -- ahead of `district-buildings-first`, whose Library,
-        // Shrine and Temple otherwise hold the capital's queue every turn
-        // (live King civvis-20261005T161132Z, game 142: armed, buildable from
-        // turn 38, no Plaza by 81), and which would take any tier-one Plaza
-        // building. A Prophet race still open goes first. See
-        // `plaza_building_item` and `plaza_item`.
-        // `kristina-builds-the-bibliotheque`: Sweden's tiers, no Prophet-race
-        // hold, and a city other than a site-less capital; the stock lists
-        // otherwise. See `advanced/kristina_builds_the_bibliotheque.rs`.
-        if self.plaza_in_the_district_list && !self.minor && !self.barb {
-            if let Some(item) = self.plaza_tier_item(g, pid, cid) {
-                return Some(item);
-            }
-            if !self.plaza_waits_for_the_prophet(g, pid) {
-                if let Some(item) = self.plaza_item_for_seat(g, pid, cid) {
-                    return Some(item);
-                }
-            }
-        }
         // `campus-buildings-first`: the standing Campus's Library, University
         // or Research Lab before the city opens another district or takes an
         // ordinary building. See `campus_buildings.rs`.
@@ -1705,17 +1684,6 @@ impl BasicAi {
                 let depth = if self.district_coverage_2 { 0.75 } else { 0.5 };
                 *weight *= 1.0 - depth * (have / total);
             }
-        }
-        // `plaza-in-the-district-list`: the empire's first Government Plaza
-        // at the front of the capital's list. A live Prophet race below still
-        // goes ahead of it. See `plaza_wanted_here`.
-        if self.plaza_in_the_district_list
-            && !self.minor
-            && !self.barb
-            && Self::plaza_wanted_here(g, pid, cid)
-        {
-            let top = dpri.iter().map(|(_, w)| *w).fold(0.0_f64, f64::max);
-            dpri.push(("government_plaza", top + 1.0));
         }
         // `enter-the-prophet-race-2`: the empire's first Holy Site goes to the
         // front while the race is open. The reservation below still limits
@@ -2945,18 +2913,7 @@ impl BasicAi {
             .then_some(builder)
     }
 
-    /// `plaza-in-the-district-list`: whether `cid` is our own original
-    /// capital and no city of ours holds a Government Plaza or has one first
-    /// in its queue.
-    pub(crate) fn plaza_wanted_here(g: &Game, pid: usize, cid: u32) -> bool {
-        let city = &g.cities[&cid];
-        city.owner == pid
-            && city.is_capital
-            && city.original_owner == pid
-            && Self::plaza_absent(g, pid)
-    }
-
-    /// `plaza-in-the-district-list`: no city of ours holds a Government
+    /// Whether no city of ours holds a Government
     /// Plaza or has one first in its queue.
     pub(crate) fn plaza_absent(g: &Game, pid: usize) -> bool {
         !g.cities.values().any(|other| {
@@ -2970,8 +2927,8 @@ impl BasicAi {
         })
     }
 
-    /// `plaza-in-the-district-list`: a Prophet race the empire has entered
-    /// but not yet started a Holy Site for goes ahead of the Plaza.
+    /// Whether the empire has entered a Prophet race without starting a Holy
+    /// Site for it yet: that goes ahead of the Plaza.
     pub(crate) fn plaza_prophet_race_open(&self, g: &Game, pid: usize) -> bool {
         self.enter_prophet_race
             && !self.skip_prophet_race
@@ -2987,16 +2944,7 @@ impl BasicAi {
             })
     }
 
-    /// `plaza-in-the-district-list`: the empire's first Government Plaza for
-    /// `cid` when `plaza_wanted_here`, if the city can produce it there.
-    pub(crate) fn plaza_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        if !Self::plaza_wanted_here(g, pid, cid) {
-            return None;
-        }
-        Self::plaza_site_item(g, pid, cid)
-    }
-
-    /// `plaza-in-the-district-list`: the Plaza pays its neighboring districts.
+    /// The Plaza pays its neighboring districts.
     /// Use those yields and the land the city would lose to break site ties.
     pub(crate) fn plaza_site_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
         let plaza = Self::civ_district(g, pid, "government_plaza");
@@ -3017,7 +2965,7 @@ impl BasicAi {
         Some(item(pos))
     }
 
-    /// `plaza-in-the-district-list`: the next Government Plaza building for a
+    /// The next Government Plaza building for a
     /// city that holds the Plaza -- the Warlord's Throne (the conquest tier:
     /// production in captured cities), then the Grand Master's Chapel (Faith
     /// buys land units). A Plaza with another tier-one building goes straight

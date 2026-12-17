@@ -72,6 +72,8 @@ mod native_capital_workshop_commitment;
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
 
+/// A soldier in one of our City Centers. See `advanced/city_centre.rs`.
+mod city_centre;
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
 mod diplomacy;
@@ -439,13 +441,6 @@ const FRONTIER_LOYALTY_RADIUS: i32 = 7;
 /// known-city sites. See `frontier_loyalty` and `Game::unseen_major_borders`.
 const UNRESOLVED_MAJOR_BORDER_RADIUS: i32 = 5;
 
-/// `boosted-bargain-first`: the most turns of the empire's science a boosted,
-/// prerequisite-met technology may still need to count as a bargain. Ten
-/// live King runs left 2–12 already-boosted techs unresearched at t150
-/// (Sailing 7/10, Astrology 8/10, Mass Production 9/10, Buttress 7/10), 2.7
-/// of them prerequisite-met and within two turns — 72 beakers for 2.7 techs
-/// against a lane beeline that never looks sideways.
-const BOOSTED_BARGAIN_TURNS: f64 = 2.0;
 /// `boosted-bargain-first-2`: a side technology gets at most one turn of
 /// research, and only after every forced lane goal has stood down. The value
 /// floor keeps "discounted" from becoming a synonym for "unwanted": the
@@ -453,27 +448,6 @@ const BOOSTED_BARGAIN_TURNS: f64 = 2.0;
 /// value before its Eureka breaks the tie.
 const BOOSTED_BARGAIN_V2_TURNS: f64 = 1.0;
 const BOOSTED_BARGAIN_V2_VALUE_FLOOR: f64 = 0.90;
-/// `boosted-bargain-first-3`: the 13,938-seat screen of 2026-09-08 priced
-/// the two earlier versions at opposite corners. V1 (a two-turn bargain that
-/// interrupts every lane beeline) researched **+0.33 techs by standard turn
-/// 150 (z +4.5)** — one of the best research-pace genes in the pool — and
-/// lost **−0.80 pp** of wins (batch columns −17/−10/−9). V2 (asked only once
-/// every forced goal stands down) won **+0.47 pp** (+16/−1/+5) and researched
-/// **−0.17 techs (z −2.7)**, slower than off. The pace came from the
-/// interruption; the losses came from interrupting a lane that was under
-/// pressure. V3 keeps the interruption and prices it: the bargain must finish
-/// within `BOOSTED_BARGAIN_V3_TURNS` of the cities' science, so the beeline
-/// is delayed by exactly one turn and gets a whole technology for it.
-const BOOSTED_BARGAIN_V3_TURNS: f64 = 1.0;
-/// `boosted-bargain-first-3`: no interruption when the lane's own target is
-/// already legal and within this many turns of done — the beeline is about
-/// to land a victory-chain, Harbor or Great Person node, and a one-turn
-/// delay there is the whole margin at t182–224 where Emperor games are lost.
-const BOOSTED_BARGAIN_V3_LANE_NEAR_TURNS: f64 = 3.0;
-/// `boosted-bargain-first-3`: on the fallback path (no forced goal at all)
-/// the bargain must keep this share of the ordinary winner's `tech_value`,
-/// the v2 floor that stops "discounted" meaning "unwanted".
-const BOOSTED_BARGAIN_V3_VALUE_FLOOR: f64 = 0.90;
 /// `cheapest-wonder-first`: a wonder within this many turns of done, in a
 /// city producing at least `CHEAPEST_WONDER_CITY_SHARE` of the empire's
 /// best, is a bargain the race opens for. Eight live King games ignored 17
@@ -5969,9 +5943,11 @@ pub struct AdvancedAi {
     /// Conquest so each war pays for the science that armed it. See
     /// `advanced/air_surge.rs`.
     air_surge_2: bool,
-    /// `border-parity-2`: version two of `border_parity` — the same target
-    /// and Gold purchase, and when the treasury cannot pay, the contact
-    /// city's idle queue starts the defender instead. See
+    /// `border-parity-2`: in peacetime, once a met major's city stands within
+    /// `BORDER_PARITY_CONTACT_RADIUS` of ours, keep the seat's military power
+    /// at `BORDER_PARITY_RATIO` of the strongest such neighbour's by buying
+    /// the contact city's defender with Gold; when the treasury cannot pay,
+    /// its idle queue starts the defender instead. See
     /// `border_parity_target` and `advanced_production`.
     border_parity_2: bool,
     /// `border-parity-3`: replace the whole-empire power ratio with one
@@ -5979,27 +5955,10 @@ pub struct AdvancedAi {
     /// non-recon land bodies from the same peaceful major buys one defender.
     /// Production is never displaced or reserved. See `border_parity_3_target`.
     border_parity_3: bool,
-    /// `boosted-bargain-first`: a prerequisite-met technology whose Eureka is
-    /// in hand and whose remaining cost is at most `BOOSTED_BARGAIN_TURNS` of
-    /// science is researched before the lane's beeline resumes. See
-    /// `boosted_bargain_tech`.
-    boosted_bargain_first: bool,
     /// `boosted-bargain-first-2`: after every forced lane goal stands down, a
     /// boosted technology within one turn may break a close ordinary fallback
     /// decision. See `boosted_bargain_tech_2`.
     boosted_bargain_first_2: bool,
-    /// `boosted-bargain-first-3`: a one-turn boosted technology interrupts a
-    /// peaceful lane beeline that is not about to land its target. Vetoed at
-    /// war, under a war plan, in Recovery, with a threatened city, or when the
-    /// lane target is legal within `BOOSTED_BARGAIN_V3_LANE_NEAR_TURNS`;
-    /// the pick is the highest `tech_value` bargain, and the fallback path is
-    /// asked as v2 asks it. See `boosted_bargain_tech_3`.
-    boosted_bargain_first_3: bool,
-    /// `border-parity`: in peacetime, once a met major's city stands within
-    /// `BORDER_PARITY_CONTACT_RADIUS` of ours, keep the seat's military power
-    /// at `BORDER_PARITY_RATIO` of the strongest such neighbour's by buying
-    /// the contact city's defender with Gold. See `border_parity_purchase`.
-    border_parity: bool,
     /// `age-closer`: a seat one to `AGE_CLOSER_MARGIN` era points short of a
     /// Normal Age lets any affordable Great Person be patronized for its
     /// moment. See `era_points_short` and `advanced_great_people`.
@@ -7640,11 +7599,6 @@ pub struct AdvancedAi {
     /// Pingala takes Connoisseur as her second promotion. See
     /// `advanced/domination_culture.rs`. Opt-in.
     domination_seat_raises_its_culture: bool,
-    /// `centre-keeps-its-garrison`: the land soldier in the City Center of a
-    /// threatened city of ours keeps that post (a shooter fires from it), and
-    /// an empty threatened City Center takes a soldier in reach. See
-    /// `advanced/centre_keeps_its_garrison.rs`. Opt-in.
-    centre_keeps_its_garrison: bool,
     /// `defend-force-holds-the-city`: every threatened city of ours is held
     /// on posts (a shooter in the centre, melee blocking the ring tiles the
     /// enemy melee can reach), and every soldier strikes from its post. See
@@ -9265,11 +9219,6 @@ pub struct AdvancedAi {
     /// oil-burning ships spend only the Oil its siege guns do not need. See
     /// `advanced/guns_keep_the_oil.rs`. Opt-in.
     guns_keep_the_oil: bool,
-    /// `idle-envoys-pay-the-confederation`: with `envoy-building-dividends`,
-    /// a slotted Merchant Confederation's Gold counts in every placement, and
-    /// a pool above `bank-envoys`' reserve is spent, not saved. See
-    /// `advanced/idle_envoys_pay_the_confederation.rs`. Opt-in.
-    idle_envoys_pay_the_confederation: bool,
     /// `hidden-goal-opens-the-future-tree`: research toward a future-era
     /// goal the live game has not revealed opens the hidden tree. See
     /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
@@ -9579,48 +9528,6 @@ pub struct AdvancedAi {
     /// and a guard is not released beside a known camp. See
     /// `advanced/civilian_safety.rs`.
     live_settler_capture_lessons: bool,
-    /// Let a religionless empire under conversion reach for the one governor
-    /// that can stop it.
-    ///
-    /// ★★★★ THE ONLY COUNTER IS RANKED LAST. `governor_priority` is keyed on
-    /// the grand strategy alone and ranks Moksha **sixth of seven** under
-    /// Expansion and Recovery and **seventh of seven** under Diplomacy. For an
-    /// empire that founded no religion that ordering is exactly backwards,
-    /// because Moksha's third promotion `citadel_of_god` is the ONLY thing in
-    /// the ruleset that stops a foreign faith taking its cities:
-    ///
-    /// * `RemoveHeresy` needs an Inquisitor, which needs `LaunchInquisition`,
-    ///   which compares `apostle.religion != players[pid].religion` and needs
-    ///   a `holy_city` -- both impossible without founding one.
-    /// * A defensive Missionary needs a religion of our own to spread.
-    /// * `CondemnHeretic` needs a war with the empire doing the spreading.
-    /// * `do_spread` has no target-side gate at all -- not loyalty, not walls,
-    ///   not a garrison, not closed borders, not zone of control.
-    ///
-    /// `city_ignores_foreign_religious_pressure` is the one exception, and
-    /// `city_ignores_foreign_religion` has **no own-religion prerequisite**:
-    /// for an owner holding no faith it blocks every religion outright.
-    ///
-    /// Live King seat `civvis-20260826T112920Z`: no religion founded, four
-    /// religions in a world capped at four, **eleven of twelve cities ended
-    /// under the score leader's faith** -- paying that rival two score points
-    /// each while our own religion term stayed at zero -- and the four
-    /// governors appointed across fifteen spent titles were Amani, Victor,
-    /// Pingala and Reyna. Exactly the top four of the lists above. Moksha was
-    /// never raised.
-    ///
-    /// With this on, an empire with no religion of its own and a live
-    /// `home_conversion_threat` puts Moksha first. Its shipped promotion
-    /// ladder already runs `grand_inquisitor` -> `laying_on_of_hands` ->
-    /// `citadel_of_god`, so nothing else has to change; the four titles that
-    /// buys are the price of the only defence there is, and they have to be
-    /// spent BEFORE the city converts, which is why the ordering rather than
-    /// some later reaction is the fix.
-    moksha_defends_the_faithless: bool,
-    /// Give a Settler a discovered overseas colony before spending the last
-    /// practical spaces on the capital's landmass. Opt-in gene
-    /// `overseas-settlement`.
-    overseas_settlement: bool,
     /// Let the assigned diplomatic lane size its own Congress ballot.
     ///
     /// ★★★★ THE LANE IS ASSIGNED, THE BALLOT IS SIZED BY THE WEATHER. The
@@ -9836,15 +9743,10 @@ pub struct AdvancedAi {
     /// The second front `one_war_second_front` named at the last
     /// observation, held to [`one_war::ONE_WAR_SECOND_FRONT_HOLD_RATIO`].
     one_war_second: Option<usize>,
-    /// `lane-delegates-production`: until the development half ends, an
-    /// assigned lane's cities take the unassigned seat's production dispatch
-    /// — the strategic scorer only where that seat would run it, then
-    /// `advanced_support_production` and the baseline governor — instead of
-    /// the strategic scorer alone. See `advanced/lane_delegates_production.rs`.
-    lane_delegates_production: bool,
-    /// `lane-delegates-production-2`: the same dispatch for the whole game,
-    /// not only the development half. See
-    /// `advanced/lane_delegates_production.rs`.
+    /// `lane-delegates-production-2`: an assigned lane's cities take the
+    /// unassigned seat's production dispatch — the strategic scorer only where
+    /// that seat would run it, then `advanced_support_production` and the
+    /// baseline governor. See `advanced/lane_delegates_production.rs`.
     lane_delegates_production_2: bool,
 
     /// `opening-force-keeps-its-members`: the undeclared early-conquest
@@ -10033,12 +9935,6 @@ pub struct AdvancedAi {
     /// holdable-land Settler and the near rival's deterrent. See
     /// `advanced/nearly_built_keeps_its_queue.rs`. Off by default.
     nearly_built_keeps_its_queue: bool,
-    /// `one-replan-per-turn`: a turn re-opens for a fresh view and a second
-    /// plan at most once, not twice. The first re-plan still answers the
-    /// ground the orders explored, a strike's outcome or a refusal; the
-    /// second, a third plan of the same turn, is not asked. See
-    /// `ai::player::take_turn`. Off by default.
-    one_replan_per_turn: bool,
     /// `own-price-answers-the-deal`: a CIVVIS seat at a hotseat table answers
     /// a deal another seat proposed to it by its own price: accept, counter
     /// or reject. See `advanced/own_price_answers_the_deal.rs`. Off by default.
@@ -10545,8 +10441,6 @@ pub struct AdvancedAi {
     /// and t46) by t50 and t60 with Revelation alone. See
     /// `advanced/prophet_race_points.rs`. Off by default.
     prophet_race_earns_its_points: bool,
-    /// `BasicAi::plaza_in_the_district_list`.
-    plaza_in_the_district_list: bool,
     /// `recovery-needs-the-deficit`: a threatened city puts a war into
     /// Recovery only while the army is short of `RECOVERY_THREAT_POWER_RATIO`
     /// times the strongest opponent. See `assess`.
@@ -12151,12 +12045,6 @@ pub struct AdvancedAi {
     /// their Monument from the third city, through the Culture lane's claim.
     /// See `advanced/culture_monuments.rs`. Off by default.
     science_seat_monuments: bool,
-    /// `science-seat-builds-the-culture-engine`: once a Science seat has its
-    /// opening Campus core standing, safe Campus-complete cities claim up to
-    /// two Theater Squares and their Amphitheaters ahead of routine filler
-    /// work so mid-game civics reach Communism, Space Race and Globalization.
-    /// See `advanced/science_culture_engine.rs`. Off by default.
-    science_seat_builds_the_culture_engine: bool,
     /// `stacked-shooter-steps-out`: a City Center of ours where a shooter
     /// shares the tile with another of our soldiers, with an enemy soldier in
     /// sight nearby, keeps one shooter and steps the rest beside it, so the
@@ -13379,8 +13267,6 @@ mod watched_capital_keeps_its_defender_gold;
 /// `advanced/watched_capital_trains_its_defender.rs`.
 mod watched_capital_trains_its_defender;
 
-/// `centre-keeps-its-garrison`: see `advanced/centre_keeps_its_garrison.rs`.
-mod centre_keeps_its_garrison;
 /// `defence-holds-under-fire`: see `advanced/defence_holds.rs`.
 mod defence_holds;
 /// `defend-force-holds-the-city`: see `advanced/defend_force_holds_the_city.rs`.
@@ -13655,8 +13541,6 @@ mod culture_pingala_first;
 mod culture_work_purchase;
 /// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
 mod curator_sits_with_the_works;
-/// `science-seat-builds-the-culture-engine`: see `advanced/science_culture_engine.rs`.
-mod science_culture_engine;
 
 /// `city-rings-hold-the-one-blow`: see the module.
 mod city_rings_hold_the_one_blow;
@@ -13726,9 +13610,6 @@ mod heritage_tourism_takes_the_held_art;
 /// `hidden-border-yields-to-our-pressure`: see `advanced/hidden_border_reach.rs`.
 mod hidden_border_reach;
 
-/// `idle-envoys-pay-the-confederation`: see
-/// `advanced/idle_envoys_pay_the_confederation.rs`.
-mod idle_envoys_pay_the_confederation;
 /// `idle-sea-scout-within-reach`: see `advanced/idle_sea_scout_within_reach.rs`.
 mod idle_sea_scout_within_reach;
 /// `immortal-skips-the-prophet-race`: see `advanced/immortal_prophet_race.rs`.
@@ -13878,8 +13759,7 @@ mod apostle_evangelizes_unspent;
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
 mod first_capital_defense;
-/// An assigned lane's first-half production dispatch. Opt-in gene
-/// `lane-delegates-production`; see `advanced/lane_delegates_production.rs`.
+/// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
 /// `lane-once-taken-holds`: see `advanced/lane_once_taken_holds.rs`.
 mod lane_once_taken_holds;
@@ -14201,10 +14081,6 @@ mod theology_fights;
 /// `advanced/growth_to_settle.rs`.
 mod growth_to_settle;
 
-/// `overseas-settlement`: when the capital's connected land is nearly full,
-/// send the next Settler to the nearest viable discovered foreign landmass.
-/// See `advanced/island_expansion.rs`.
-mod island_expansion;
 mod neighbor_contact;
 
 /// `order-retry`: a refused order falls through to the next-best candidate
@@ -15993,12 +15869,6 @@ impl AdvancedAi {
                 }
             })
             .collect()
-    }
-
-    /// Whether `one-replan-per-turn` is on, for the observed seat's frame
-    /// loop (`ai/player.rs`).
-    pub(crate) fn one_replan_per_turn_on(&self) -> bool {
-        self.one_replan_per_turn
     }
 
     /// Whether `exploration-replans-need-a-sighting` is on, for the observed
@@ -20786,10 +20656,10 @@ impl AdvancedAi {
     /// `border-parity`'s target: in peacetime, the strongest met major with a
     /// visible city within `BORDER_PARITY_CONTACT_RADIUS` of one of ours
     /// while our military power is under `BORDER_PARITY_RATIO` of its —
-    /// `(ours, theirs, rival, contact city)`. `None` with both versions off,
+    /// `(ours, theirs, rival, contact city)`. `None` with the gene off,
     /// at war, without a border contact, or at parity.
     fn border_parity_target(&self, g: &Game, pid: usize) -> Option<(f64, f64, usize, u32)> {
-        if !(self.border_parity || self.border_parity_2) {
+        if !self.border_parity_2 {
             return None;
         }
         let at_war = g.players.iter().any(|player| {
@@ -24110,12 +23980,9 @@ impl AdvancedAi {
             });
             // `culture-seat-theater-first`: the claimed Theater Square finishes
             // while the Culture seat still wants it.
-            // `science-seat-builds-the-culture-engine`: so does a Science
-            // seat's claimed Theater Square or Amphitheater.
-            let culture_theater_commitment = committed.as_ref().is_some_and(|(_, item)| {
-                self.culture_theater_holds(g, pid, cid, plan, item)
-                    || self.science_culture_engine_holds(g, pid, cid, plan, item)
-            });
+            let culture_theater_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.culture_theater_holds(g, pid, cid, plan, item));
             // `diplo-seat-wonder-claim`: the claimed Diplomatic-point wonder
             // finishes while the Diplomatic seat still wants it.
             let diplo_wonder_commitment = committed
@@ -30202,9 +30069,9 @@ impl AdvancedAi {
         self.play_a_hopeless_duel_for_score(g, pid);
         let active_victory_target = self.active_victory_target(g);
         let specialization_active = self.phase_specialization_active(g);
-        // See `lane_delegates_production`: this turn an assigned lane's
-        // cities may take the unassigned seat's dispatch below.
-        let lane_delegating = self.lane_delegates_now(active_victory_target, specialization_active);
+        // See `lane_delegates_production_2`: an assigned lane's cities may take
+        // the unassigned seat's dispatch below.
+        let lane_delegating = self.lane_delegates_now(active_victory_target);
         // See `skip_the_prophet_race_2`: an adaptive seat pursues a religion
         // unconditionally, and in this regime that trade is measured negative;
         // v2 leaves the race at the last call.
@@ -31042,8 +30909,6 @@ impl AdvancedAi {
             // Science reservations, then claims only an idle, non-threatened
             // city before the generic strategic scorer can refill it with a
             // Builder or unit.
-            // `plaza-in-the-district-list`: the Plaza and its tier buildings
-            // take one idle queue before the development shortfall's.
             // `capital-campus-before-the-plaza`: the capital's first Campus,
             // then its Library, ahead of the Plaza and the shortfall. Exact
             // no-op while the gene is off. See `advanced/capital_campus_claim.rs`.
@@ -31058,9 +30923,6 @@ impl AdvancedAi {
             self.claim_queue_for_the_faith_plaza(g, pid, &plan);
             if !war_holds {
                 self.claim_capital_campus(g, pid, &plan);
-            }
-            if !war_holds {
-                self.reserve_government_plaza(g, pid, &plan);
             }
             if !war_holds {
                 self.reserve_higher_level_investment(g, pid, &plan);

@@ -3674,11 +3674,10 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
     );
 }
 
-/// `plaza-in-the-district-list`: the capital wants the empire's one
-/// Government Plaza until a city holds it; the Plaza's city then builds
+/// The empire wants one Government Plaza; the Plaza's city then builds
 /// the Warlord's Throne, then the Grand Master's Chapel.
 #[test]
-fn plaza_in_the_district_list_wants_one_plaza_then_its_tier_buildings() {
+fn the_capital_wants_one_plaza_then_its_tier_buildings() {
     let mut g = Game::new_full(1, 24, 16, 91_770, 120, 0, false);
     let settler = g
         .player_unit_ids(0)
@@ -3688,10 +3687,7 @@ fn plaza_in_the_district_list_wants_one_plaza_then_its_tier_buildings() {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
-    assert!(
-        BasicAi::plaza_wanted_here(&g, 0, city),
-        "the capital, no Plaza"
-    );
+    assert!(BasicAi::plaza_absent(&g, 0), "no Plaza yet");
     assert_eq!(
         BasicAi::plaza_building_item(&g, 0, city),
         None,
@@ -3699,7 +3695,7 @@ fn plaza_in_the_district_list_wants_one_plaza_then_its_tier_buildings() {
     );
     assert!(
         matches!(
-            BasicAi::plaza_item(&g, 0, city),
+            BasicAi::plaza_site_item(&g, 0, city),
             Some(Item::District { district, .. }) if district == "government_plaza"
         ),
         "the capital's Plaza"
@@ -3722,7 +3718,7 @@ fn plaza_in_the_district_list_wants_one_plaza_then_its_tier_buildings() {
         .unwrap()
         .districts
         .insert(crate::name!("government_plaza"), site);
-    assert!(!BasicAi::plaza_wanted_here(&g, 0, city), "one per empire");
+    assert!(!BasicAi::plaza_absent(&g, 0), "one per empire");
     assert!(
         matches!(
             BasicAi::plaza_building_item(&g, 0, city),

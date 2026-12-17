@@ -399,9 +399,6 @@ impl AdvancedAi {
         /// Opt-in gene `domination-seat-raises-its-culture`; see
         /// `advanced/domination_culture.rs`.
         domination_seat_raises_its_culture => enable_domination_seat_raises_its_culture, disable_domination_seat_raises_its_culture;
-        /// Opt-in gene `centre-keeps-its-garrison`; see
-        /// `advanced/centre_keeps_its_garrison.rs`.
-        centre_keeps_its_garrison => enable_centre_keeps_its_garrison, disable_centre_keeps_its_garrison;
         /// Opt-in gene `defend-force-holds-the-city`; see
         /// `advanced/defend_force_holds_the_city.rs`.
         defend_force_holds_the_city => enable_defend_force_holds_the_city, disable_defend_force_holds_the_city;
@@ -704,9 +701,6 @@ impl AdvancedAi {
         /// Opt-in gene `guns-keep-the-oil`; see
         /// `advanced/guns_keep_the_oil.rs`.
         guns_keep_the_oil => enable_guns_keep_the_oil, disable_guns_keep_the_oil;
-        /// Opt-in gene `idle-envoys-pay-the-confederation`; see
-        /// `advanced/idle_envoys_pay_the_confederation.rs`.
-        idle_envoys_pay_the_confederation => enable_idle_envoys_pay_the_confederation, disable_idle_envoys_pay_the_confederation;
         /// Opt-in gene `hidden-goal-opens-the-future-tree`: research toward
         /// Smart Materials or Offworld Mission, while the live game hides it,
         /// opens the future tree; see
@@ -776,9 +770,6 @@ impl AdvancedAi {
         /// from done keeps its queue against the Settler floors and the
         /// deterrent; see `advanced/nearly_built_keeps_its_queue.rs`.
         nearly_built_keeps_its_queue => enable_nearly_built_keeps_its_queue, disable_nearly_built_keeps_its_queue;
-        /// Opt-in gene `one-replan-per-turn`: a turn re-opens for a fresh
-        /// plan at most once; see `ai::player::take_turn`.
-        one_replan_per_turn => enable_one_replan_per_turn, disable_one_replan_per_turn;
         /// Opt-in gene `own-price-answers-the-deal`: a hotseat seat answers a
         /// deal proposed to it by its own price (accept, counter, reject); see
         /// `advanced/own_price_answers_the_deal.rs`.
@@ -1302,11 +1293,6 @@ impl AdvancedAi {
         /// claim their Monument from the third city; see
         /// `advanced/culture_monuments.rs`.
         science_seat_monuments => enable_science_seat_monuments, disable_science_seat_monuments;
-        /// Opt-in gene `science-seat-builds-the-culture-engine`: once a Science
-        /// seat's Campus core stands, safe Campus-complete cities claim up to
-        /// two Theater Squares and Amphitheaters ahead of routine filler work;
-        /// see `advanced/science_culture_engine.rs`.
-        science_seat_builds_the_culture_engine => enable_science_seat_builds_the_culture_engine, disable_science_seat_builds_the_culture_engine;
         /// Opt-in gene `settler-pump-leans-on-production`: a slow settler pump
         /// asks the host for a Production focus until the Settler is done;
         /// see `advanced/settler_pump_leans_on_production.rs`.
@@ -2043,10 +2029,6 @@ impl AdvancedAi {
         /// landfall. Opt-in gene `island-exploration`; see `BasicAi`'s
         /// `island_exploration_active` and `exploration_goal`.
         base.island_exploration => enable_island_exploration, disable_island_exploration;
-        /// When the main landmass has little room left, route a Settler to the
-        /// nearest viable foreign site the player has discovered. Opt-in gene
-        /// `overseas-settlement`; see `advanced/island_expansion.rs`.
-        overseas_settlement => enable_overseas_settlement, disable_overseas_settlement;
         /// Fall through to the next-best candidate the planner already ranked when
         /// an order is refused, instead of losing the turn. Opt-in gene
         /// `order-retry`; see `advanced/order_retry.rs`.
@@ -2064,12 +2046,6 @@ impl AdvancedAi {
         /// lever does. Filed above the markers: the append-point check reads a
         /// method line's first identifier.
         science_victory_drive => enable_science_victory_drive, disable_science_victory_drive;
-        /// Let a Builder whose nearest improvable tile cannot be routed to try the
-        /// next-nearest instead of standing still for the rest of the game. See
-        /// `BasicAi::builder_tries_the_next_tile`; opt-in gene
-        /// `builder-tries-the-next-tile`. Filed here rather than under a marker:
-        /// the append-point check reads a method line's first identifier.
-        base.builder_tries_the_next_tile => enable_builder_tries_the_next_tile, disable_builder_tries_the_next_tile;
         /// Settlers and builders stay out of a barbarian's one-turn reach: flee
         /// it, never step into it alone, and summon a guard onto the settler's
         /// tile when they must cross it. See
@@ -2247,9 +2223,6 @@ impl AdvancedAi {
         /// Stop paying for a religion race the world has already closed. See
         /// `religion_race_is_closed`.
         religion_race_is_closed => enable_religion_race_is_closed, disable_religion_race_is_closed;
-        /// Put Moksha first for a religionless empire under conversion. See
-        /// `moksha_defends_the_faithless`.
-        moksha_defends_the_faithless => enable_moksha_defends_the_faithless, disable_moksha_defends_the_faithless;
         /// Put a ceiling on how long a settler waits for an escort. See
         /// `escort_patience_runs_out`.
         escort_patience_runs_out => enable_escort_patience_runs_out, disable_escort_patience_runs_out;
@@ -5213,21 +5186,6 @@ impl AdvancedAi {
         self.connect_the_luxury = false;
     }
 
-    /// In peacetime, keep the seat's military power at four fifths of the
-    /// strongest bordering major's by buying the contact city's ranged
-    /// defender with Gold above a reserve. See
-    /// `AdvancedAi::border_parity_purchase`.
-    pub fn enable_border_parity(&mut self) {
-        self.border_parity = true;
-        self.border_parity_2 = false;
-        self.border_parity_3 = false;
-    }
-
-    /// The twin of `enable_border_parity`.
-    pub fn disable_border_parity(&mut self) {
-        self.border_parity = false;
-    }
-
     /// One to four era points short of a Normal Age, patronize any Great
     /// Person the bank can carry for its Historic Moment. See
     /// `AdvancedAi::era_points_short`.
@@ -5241,27 +5199,11 @@ impl AdvancedAi {
         self.age_closer = false;
     }
 
-    /// Research a prerequisite-met technology whose Eureka is in hand and
-    /// whose remaining cost is at most two turns of science before the lane's
-    /// beeline resumes. See `AdvancedAi::boosted_bargain_tech`.
-    pub fn enable_boosted_bargain_first(&mut self) {
-        self.boosted_bargain_first = true;
-        self.boosted_bargain_first_2 = false;
-        self.boosted_bargain_first_3 = false;
-    }
-
-    /// The twin of `enable_boosted_bargain_first`.
-    pub fn disable_boosted_bargain_first(&mut self) {
-        self.boosted_bargain_first = false;
-    }
-
     /// Let a one-turn boosted technology break a close ordinary fallback
     /// decision after every forced lane goal stands down. See
     /// `AdvancedAi::boosted_bargain_tech_2`.
     pub fn enable_boosted_bargain_first_2(&mut self) {
         self.boosted_bargain_first_2 = true;
-        self.boosted_bargain_first = false;
-        self.boosted_bargain_first_3 = false;
     }
 
     /// The twin of `enable_boosted_bargain_first_2`.
@@ -5269,26 +5211,10 @@ impl AdvancedAi {
         self.boosted_bargain_first_2 = false;
     }
 
-    /// `boosted-bargain-first-3`: a one-turn boosted technology may
-    /// interrupt a peaceful lane beeline that is not about to land its
-    /// target; the other versions stand down. See
-    /// `AdvancedAi::boosted_bargain_tech_3`.
-    pub fn enable_boosted_bargain_first_3(&mut self) {
-        self.boosted_bargain_first_3 = true;
-        self.boosted_bargain_first = false;
-        self.boosted_bargain_first_2 = false;
-    }
-
-    /// The twin of `enable_boosted_bargain_first_3`.
-    pub fn disable_boosted_bargain_first_3(&mut self) {
-        self.boosted_bargain_first_3 = false;
-    }
-
-    /// Version two of `border-parity`: the same target and Gold purchase,
-    /// and when the treasury cannot pay, the contact city's idle queue starts
-    /// the defender. See `AdvancedAi::border_parity_target`.
+    /// In peacetime, keep the seat's military power at four fifths of the
+    /// strongest bordering major's by buying the contact city's defender with
+    /// Gold; when the treasury cannot pay, its idle queue starts the defender. See `AdvancedAi::border_parity_target`.
     pub fn enable_border_parity_2(&mut self) {
-        self.border_parity = false;
         self.border_parity_2 = true;
         self.border_parity_3 = false;
     }
@@ -5481,7 +5407,6 @@ impl AdvancedAi {
     /// are staged beside the city. Buy one answer without touching production.
     /// Enabling it selects this family version.
     pub fn enable_border_parity_3(&mut self) {
-        self.border_parity = false;
         self.border_parity_2 = false;
         self.border_parity_3 = true;
     }
@@ -5540,22 +5465,10 @@ impl AdvancedAi {
         self.base.enter_prophet_race = false;
     }
 
-    /// Until the development half ends, an assigned lane's cities take the
-    /// unassigned seat's production dispatch. Opt-in gene
-    /// `lane-delegates-production`.
-    pub fn enable_lane_delegates_production(&mut self) {
-        self.lane_delegates_production = true;
-        self.lane_delegates_production_2 = false;
-    }
-    /// The twin of `enable_lane_delegates_production`.
-    pub fn disable_lane_delegates_production(&mut self) {
-        self.lane_delegates_production = false;
-    }
     /// Version two: an assigned lane's cities take the unassigned seat's
     /// production dispatch for the whole game. Opt-in gene
     /// `lane-delegates-production-2`.
     pub fn enable_lane_delegates_production_2(&mut self) {
-        self.lane_delegates_production = false;
         self.lane_delegates_production_2 = true;
     }
     /// The twin of `enable_lane_delegates_production_2`.
@@ -6104,18 +6017,6 @@ impl AdvancedAi {
     pub fn disable_siege_keeps_a_shooter(&mut self) {
         self.siege_keeps_a_shooter = false;
         self.siege_wall_keepers.clear();
-    }
-
-    /// See `BasicAi::plaza_in_the_district_list`.
-    pub fn enable_plaza_in_the_district_list(&mut self) {
-        self.plaza_in_the_district_list = true;
-        self.base.plaza_in_the_district_list = true;
-    }
-
-    /// The twin of `enable_plaza_in_the_district_list`.
-    pub fn disable_plaza_in_the_district_list(&mut self) {
-        self.plaza_in_the_district_list = false;
-        self.base.plaza_in_the_district_list = false;
     }
 
     /// Version 2 of `declaration_needs_the_edge`; one version of a family

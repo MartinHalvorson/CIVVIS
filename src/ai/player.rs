@@ -241,8 +241,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.view_yields.begin(&mut view);
         view
     };
-    let last_frame = replan_frames(ai);
-    for frame in 0..=last_frame {
+    for frame in 0..=REPLAN_FRAMES {
         if game.current != pid || game.winner.is_some() {
             return;
         }
@@ -311,7 +310,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // logged order. Each runs through the same executor, one at a time;
         // before the last frame the frame stops at its first refusal and the
         // turn is planned again. See `advanced/frame_steps_past_a_refusal.rs`.
-        let changed = if frame == last_frame {
+        let changed = if frame == REPLAN_FRAMES {
             let mut changed = execute_frame_recorded(
                 game,
                 pid,
@@ -423,16 +422,6 @@ fn foreign_in_sight(game: &Game, pid: usize) -> usize {
             .values()
             .filter(|city| city.owner != pid && seen(city.pos))
             .count()
-}
-
-/// How many times a turn may re-open for a fresh view and another plan:
-/// `REPLAN_FRAMES`, or one with `one-replan-per-turn`.
-fn replan_frames(ai: &AdvancedAi) -> usize {
-    if ai.one_replan_per_turn_on() {
-        1
-    } else {
-        REPLAN_FRAMES
-    }
 }
 
 /// Block every refused production order in a freshly observed view, so the
@@ -797,9 +786,6 @@ mod plot_refusal_tests;
 
 #[cfg(test)]
 mod kept_yields_tests;
-
-#[cfg(test)]
-mod one_replan_per_turn_tests;
 
 #[cfg(test)]
 mod frame_steps_past_a_refusal_tests;
