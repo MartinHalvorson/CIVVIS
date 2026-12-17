@@ -336,6 +336,37 @@ CivvisPeaceCityAsk = function(deal, pid, subject)
 	return best;
 end;
 
+-- ★★★ HOTSEAT: CIVVIS SEATS NEVER DECLARE WAR ON EACH OTHER.
+-- A hotseat game with several CIVVIS seats is won when any one of them wins
+-- (`tools/civ6_hotseat.py`: the result is ours when a winner is one of our
+-- seats), but each seat's CIVVIS plans alone and reads the others as rivals.
+-- Hotseat rhai5-match-20261217T051110Z (three CIVVIS seats against three RHAI
+-- v5 rivals at Prince): on turn 137 HolyRoller's Buddhism stood at match
+-- point, the majority religion of 5 of the 6 majors, and both other CIVVIS
+-- seats answered it with `faith-war-at-match-point-2` ("Opening defensive
+-- faith war on Netherlands ... its faith stands at match point (83% of 6
+-- majors)"). Their declarations landed on turn 138, so the seat one civ from
+-- our religious win was at war with the two civs it still needed, which its
+-- spreaders do not enter. A war between two of our seats can only cost the
+-- shared result, so no order or fallback declares one: both declaration paths
+-- refuse a target listed in `HotseatSeats` when the declaring seat is listed
+-- too, and say so (`war_refused` with `teammate`, `war_blocked`
+-- `hotseat_teammate`). This only withholds a declaration; it calls nothing in
+-- the engine. Off with `HotseatSeatsNeverWar = false`. A global to stay below
+-- the chunk-local limit.
+CivvisHotseatTeammate = function(pid, other)
+	if cfg.Hotseat ~= true or cfg.HotseatSeatsNeverWar == false then return false; end
+	pid, other = tonumber(pid), tonumber(other);
+	if pid == nil or other == nil or pid == other then return false; end
+	local mine, theirs = false, false;
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do
+		seat = tonumber(seat);
+		if seat == pid then mine = true; end
+		if seat == other then theirs = true; end
+	end
+	return mine and theirs;
+end;
+
 -- ★★ HOTSEAT: A PEACE OFFER CEDES THE TOWNS THE RIVAL ALREADY HOLDS.
 -- Hotseat rhai5-match-20261217T013828Z (three CIVVIS seats against three RHAI
 -- v5 rivals at Prince): Cree took Scythia's Kul Oba on turn 39 and India took
@@ -3751,6 +3782,8 @@ local function declareWar(player, pid, counts, turn)
 	if turn < (cfg.WarFromTurn or 25) then return blocked("too_early"); end
 	local target = warTarget;
 	if target == nil then return blocked("no_target"); end
+	-- Never a fellow hotseat CIVVIS seat: see `CivvisHotseatTeammate`.
+	if CivvisHotseatTeammate(pid, target.player) then return blocked("hotseat_teammate"); end
 	-- ⚠ ORDER: TARGET, THEN VETO, THEN ARMY. Two orderings were wrong before this. Gates
 	-- report the FIRST failure, so with the veto below the army check it was simply
 	-- unreachable: run 095626Z showed `war_blocked` cycling `too_early` then `army_4`
@@ -18907,6 +18940,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if subject < 0 then
 			emit("war_unmapped", { turn = turn, subject = subject });
 			return false, "war_target_unmapped";
+		end
+		-- Never a fellow hotseat CIVVIS seat: see `CivvisHotseatTeammate`.
+		if CivvisHotseatTeammate(pid, subject) then
+			emit("war_refused", { turn = turn, target = subject, teammate = true });
+			return false, "hotseat_teammate";
 		end
 		if try(function() return diplomacy:IsAtWarWith(subject); end, false) then
 			return false, "already_at_war";
