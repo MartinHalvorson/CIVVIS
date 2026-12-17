@@ -580,9 +580,14 @@ impl Game {
 
     #[inline]
     pub(super) fn religion_founder(&self, religion: &str) -> Option<usize> {
+        let target = religion.as_bytes();
         self.players
             .iter()
-            .find(|p| p.religion.as_deref() == Some(religion))
+            .find(|p| {
+                p.religion
+                    .as_deref()
+                    .is_some_and(|r| crate::specmap::same_bytes(r.as_bytes(), target))
+            })
             .map(|p| p.id)
     }
 
@@ -610,18 +615,8 @@ impl Game {
     }
 
     #[inline]
-    fn founder_belief_effect(
-        &self,
-        founder: usize,
-        effect: impl crate::effect_map::EffectKey,
-    ) -> f64 {
+    fn founder_belief_effect_named(&self, founder: usize, effect_name: Name) -> f64 {
         let beliefs = &self.players[founder].religion_beliefs;
-        if beliefs.is_empty() {
-            return 0.0;
-        }
-        let Some((&effect_name, ())) = self.rules.effect_index.beliefs.get_key_value(effect) else {
-            return 0.0;
-        };
         let eff_bit = 1u64 << (effect_name.id() & 63);
         with_belief_effect_table(&self.rules, |tbl| {
             let mut total = 0.0;
@@ -664,10 +659,16 @@ impl Game {
         religion: &str,
         effect: impl crate::effect_map::EffectKey,
     ) -> f64 {
+        let Some((&effect_name, ())) = self.rules.effect_index.beliefs.get_key_value(effect) else {
+            return 0.0;
+        };
         let Some(founder) = self.religion_founder(religion) else {
             return 0.0;
         };
-        self.founder_belief_effect(founder, effect)
+        if self.players[founder].religion_beliefs.is_empty() {
+            return 0.0;
+        }
+        self.founder_belief_effect_named(founder, effect_name)
     }
 
     pub(super) fn city_religion_belief_effect(
@@ -678,10 +679,19 @@ impl Game {
         if city.pressure.is_empty() {
             return 0.0;
         }
+        let Some((&effect_name, ())) = self.rules.effect_index.beliefs.get_key_value(effect) else {
+            return 0.0;
+        };
         let Some(religion) = self.city_religion(city) else {
             return 0.0;
         };
-        self.religion_belief_effect(religion, effect)
+        let Some(founder) = self.religion_founder(religion) else {
+            return 0.0;
+        };
+        if self.players[founder].religion_beliefs.is_empty() {
+            return 0.0;
+        }
+        self.founder_belief_effect_named(founder, effect_name)
     }
 
     /// The map stores religious pressure rather than a separate follower
@@ -890,12 +900,7 @@ impl Game {
     pub(super) fn religious_combat_belief_bonus(&self, unit: &Unit) -> f64 {
         let (owner, position) = (unit.owner, unit.pos);
         let tables = super::embarkation::embark_unit_tables(&self.rules);
-        if tables
-            .unit_religious_combat_exempt
-            .get(unit.kind.id() as usize)
-            .copied()
-            .unwrap_or(false)
-        {
+        if tables.is_religious_combat_exempt(unit.kind) {
             return 0.0;
         }
         let Some(religion) = self.players[owner].religion.as_deref() else {
@@ -911,11 +916,10 @@ impl Game {
         if beliefs.is_empty() {
             return 0.0;
         }
-        let belief_combat = &tables.belief_combat_bonuses;
         let mut friendly_bonus = 0.0;
         let mut foreign_bonus = 0.0;
         for &belief in beliefs {
-            if let Some(&(fb, ob)) = belief_combat.get(belief.id() as usize) {
+            if let Some((fb, ob)) = tables.belief_combat_bonus(belief) {
                 friendly_bonus += fb;
                 foreign_bonus += ob;
             }
