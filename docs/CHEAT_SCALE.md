@@ -163,3 +163,48 @@ as `RH_POLV_AUX_REQ_S` are excluded):
 | Lv 6 Emperor | 2 | 4 | ★★★★ | Base mod cheats (+2 steps) plus +16% Tourism, Classical +1–2/city all strategics (+20 cap), early building-triggered Builders (Library/Shrine/Amphitheater/Barracks/Stable pre-Construction), 2 free tech Builders, and +2 Military Engineer charges |
 | Lv 7 Immortal | 3 | 5 | ★★★★★ | Base mod cheats plus Immortal tier (+2 steps): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), 2nd extra Amenity per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7/city all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
 | Lv 8 Deity | 4 | 6 | ★★★★★★ | Immortal mod tier (+2 steps) plus +42% Tourism, extra Apprenticeship free Builder, and +2 free Supply Convoys per Spaceport |
+
+**In the native simulator (2026-12-17).** `gene_screen --rivals … --rival-mod
+rhai-5` seats every rival chair under part of this audit, as runtime player
+attachments (`data/modifiers.json`: `rhai5`, `rhai5_maintenance_2`,
+`rhai5_maintenance_4`; `rival_mod_bundles` in `src/bin/gene_screen.rs`), and
+lets those chairs test their Gold reserve against the discounted quote rather
+than the list price, so a discount buys more rather than only costing less:
+
+| Modelled | As |
+| --- | --- |
+| Settler and Builder Gold discounts | 65% and 70% off (the audit's 50%-then-65% and 65–80%, flattened) |
+| Bought-unit discounts | 30% off Medieval–Industrial and 50% off Modern+ military units (by the unit's tech or civic era), 90% off Nuclear Submarines, 95% off AA guns and Mobile SAMs |
+| Upgrade discounts | 45% Gold, 35% strategic resource |
+| Unit maintenance | -1 Gold a unit, -2 from Gunpowder, -4 from Replaceable Parts (the audit gives -1/-2/-4 without the steps: these are assumed) |
+| Strategic unit cost | -20% |
+| Corps/Army | 30% off (the audit's ~25–40%) |
+| Siege Move-and-Shoot | every siege unit the chair owns |
+
+Not modelled yet: free per-city strategics and the extra Luxury Amenity,
+Tourism, Faith-bought Settlers and Builders, free Settlers and Builders from
+buildings, the gold vault, credit-buying, instant remote improvements, spies,
+Diplomatic Visibility, captured Loyalty, Builder movement, free Rationalism
+and the production bonuses. Nor is RHAI's behaviour (its AI preference lists
+and behaviour trees): the chairs still play our deployment genome.
+
+**The rules alone change nothing; RHAI's war does.** Deity, 6p Continents,
+one measured seat on the deployment genome (`--target-mix science,religion`)
+against five `firaxis-faithful` chairs (`--handicap rivals --rival-chairs 5
+--rival-pace --rival-late-science 75 --rival-space-floor 62
+--rival-victory-pace 175`), 48 games each, seeds 59200000+, 2026-12-17:
+
+| Chairs | Our wins | Eliminated | Rivals win |
+| --- | ---: | ---: | --- |
+| Firaxis calibration (`--rival-rung -2`) | 27 (56%) | 0 | Science t163 |
+| + `--rival-mod rhai-5` | 27 (56%) | 0 | Science t164 |
+| + `--rival-host-tactics --rival-war-pace 400` | 24 (50%) | 7 (15%) | Science t168 |
+| + `--rival-war-pace 1500` | 21 (44%) | 14 (29%) | Science t163 |
+| **+ `--rival-war-pace 1500`, no `--rival-rung` (the +2 steps)** | **4 (8%)** | **16 (33%)** | **Science t144** |
+| Live RHAI v5.222, Lv 6–8 (12-15/16) | 0 of 10 | 7 of 20 at Lv 4–8 | Science, median t178 |
+
+The last setting is the RHAI v5 Deity field the training screen plays: the
+Firaxis-calibrated field (yields two rungs down) raised by the two steps the
+Scale gives RHAI v5, warring at fifteen times the live-fitted hazard with the
+host's tactics, as live RHAI does (it took our capital in 10 of 20 games and
+accepted 9% of our peace offers, against Firaxis's 28%).

@@ -120,6 +120,7 @@ fn profile(turns: u32, seed: u64, walls: Option<u32>, journal_base: String) -> P
         rival_war_pace: Some(100),
         rival_walls: walls,
         rival_host_tactics: true,
+        rival_mod: None,
         chair_tactics_census: false,
         seat_civ: Some(SEAT_CIV.to_string()),
         rival_chairs: 5,
