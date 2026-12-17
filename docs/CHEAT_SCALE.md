@@ -187,3 +187,24 @@ buildings, the gold vault, credit-buying, instant remote improvements, spies,
 Diplomatic Visibility, captured Loyalty, Builder movement, free Rationalism
 and the production bonuses. Nor is RHAI's behaviour (its AI preference lists
 and behaviour trees): the chairs still play our deployment genome.
+
+**The rules alone change nothing; RHAI's war does.** Deity, 6p Continents,
+one measured seat on the deployment genome (`--target-mix science,religion`)
+against five `firaxis-faithful` chairs (`--handicap rivals --rival-chairs 5
+--rival-pace --rival-late-science 75 --rival-space-floor 62
+--rival-victory-pace 175`), 48 games each, seeds 59200000+, 2026-12-17:
+
+| Chairs | Our wins | Eliminated | Rivals win |
+| --- | ---: | ---: | --- |
+| Firaxis calibration (`--rival-rung -2`) | 27 (56%) | 0 | Science t163 |
+| + `--rival-mod rhai-5` | 27 (56%) | 0 | Science t164 |
+| + `--rival-host-tactics --rival-war-pace 400` | 24 (50%) | 7 (15%) | Science t168 |
+| + `--rival-war-pace 1500` | 21 (44%) | 14 (29%) | Science t163 |
+| **+ `--rival-war-pace 1500`, no `--rival-rung` (the +2 steps)** | **4 (8%)** | **16 (33%)** | **Science t144** |
+| Live RHAI v5.222, Lv 6–8 (12-15/16) | 0 of 10 | 7 of 20 at Lv 4–8 | Science, median t178 |
+
+The last setting is the RHAI v5 Deity field the training screen plays: the
+Firaxis-calibrated field (yields two rungs down) raised by the two steps the
+Scale gives RHAI v5, warring at fifteen times the live-fitted hazard with the
+host's tactics, as live RHAI does (it took our capital in 10 of 20 games and
+accepted 9% of our peace offers, against Firaxis's 28%).
