@@ -2669,8 +2669,14 @@ pub struct QueryCache {
     yields_empire_cities_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireSigEntry>>>,
     /// Per-owner board-validated 128-bit local-tile folds for cross-board Pass-3
     /// `CITY_YIELDS_BOARD_CACHE` reconciliation across `player_decision_view` and
-    /// authoritative boards: `(owner_cities_gen, cities_loc_stamp, tiles_state_id, fallout_turn, players_epoch, (h1, h2))`.
+    /// authoritative boards.
     yields_empire_tiles_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireTilesSigEntry>>>,
+    /// Per-city epoch-validated base signature folds for `city_yields_board_key`,
+    /// direct-mapped by `(cid as usize) & 63`.
+    yields_city_base_sigs: std::cell::RefCell<Vec<YieldsCityBaseSigEntry>>,
+    /// Per-owner epoch-validated full city-state unique bonus mask for
+    /// `city_yield_cs_bonus_mask`.
+    yields_cs_bonus_masks: std::cell::RefCell<Vec<YieldsCsBonusMaskEntry>>,
     /// Cached `(tiles_state_id, max_fallout_until)` for `map_max_fallout_until`
     /// so repeated `city_yields_board_key` probes avoid TLS lock traffic.
     yields_max_fallout: std::cell::Cell<(u64, u32)>,
@@ -3001,7 +3007,59 @@ type AirPatrols = Arc<Vec<(usize, Pos)>>;
 type YieldsWorldSigEntry = (u64, u64, u32, u64, u64, u64, u8);
 type YieldsOwnerSigEntry = (u64, u64, u32, u64);
 type YieldsEmpireSigEntry = (u64, u64, u8, u64);
-type YieldsEmpireTilesSigEntry = (u64, u64, u64, u32, u64, (u64, u64));
+
+#[derive(Clone, Copy)]
+struct YieldsCityBaseSigEntry {
+    owner_cities_gen: u64,
+    seat_epoch: u64,
+    pressure_players_epoch: u64,
+    city_base_sig: u64,
+    cid: u32,
+    pressure_turn: u32,
+    owner: u16,
+}
+
+impl YieldsCityBaseSigEntry {
+    const EMPTY: Self = Self {
+        owner_cities_gen: 0,
+        seat_epoch: 0,
+        pressure_players_epoch: 0,
+        city_base_sig: 0,
+        cid: u32::MAX,
+        pressure_turn: 0,
+        owner: u16::MAX,
+    };
+}
+
+#[derive(Clone, Copy)]
+struct YieldsCsBonusMaskEntry {
+    players_epoch: u64,
+    cities_loc_stamp: u64,
+    turn: u32,
+    mask: u16,
+}
+
+impl YieldsCsBonusMaskEntry {
+    const EMPTY: Self = Self {
+        players_epoch: 0,
+        cities_loc_stamp: 0,
+        turn: u32::MAX,
+        mask: 0,
+    };
+}
+
+#[derive(Clone, Copy)]
+struct YieldsEmpireTilesSigEntry {
+    cities_gen: u64,
+    players_epoch: u64,
+    turn: u32,
+    seats_gen_sig: u64,
+    cities_loc_stamp: u64,
+    tiles_state_id: u64,
+    fallout_turn: u32,
+    dim: u64,
+    sig: (u64, u64),
+}
 /// `true` at `Name::id` for improvements that grant passage — see
 /// `Game::passage_improvements`.
 type PassageTable = Arc<Vec<bool>>;
@@ -6095,6 +6153,21 @@ mod city_roster {
             built
         }
 
+        /// Borrow the cached dense `cid -> owner` table once across a hot loop,
+        /// avoiding per-tile `RefCell::borrow` traffic.
+        #[inline]
+        pub(super) fn with_owner_table<R>(&self, f: impl FnOnce(Option<&[u16]>) -> R) -> R {
+            if self.owner_by_id.borrow().is_none() {
+                let _ = self.dense_owners();
+            }
+            let borrow = self.owner_by_id.borrow();
+            let table = borrow
+                .as_ref()
+                .and_then(Option::as_deref)
+                .map(Vec::as_slice);
+            f(table)
+        }
+
         /// Fast city owner lookup using the cached dense table when available.
         #[inline]
         pub(super) fn owner_of(&self, cid: u32) -> Option<usize> {
@@ -6275,6 +6348,18 @@ mod city_roster {
                 *self.vision.borrow_mut() = Some(Arc::clone(&stamps));
                 stamps
             })
+        }
+
+        /// Borrow the cached `CityVisionStamps` in place without cloning and
+        /// dropping the `Arc`.
+        #[inline]
+        pub(super) fn with_vision_stamps<R>(&self, f: impl FnOnce(&CityVisionStamps) -> R) -> R {
+            if self.vision.borrow().is_none() {
+                let stamps = self.build_or_reconcile_vision();
+                *self.vision.borrow_mut() = Some(stamps);
+            }
+            let borrow = self.vision.borrow();
+            f(borrow.as_deref().expect("vision stamps populated"))
         }
 
         /// Read `vision_stamps().geometry` without cloning and dropping the `Arc`.
@@ -10650,6 +10735,13 @@ pub struct HostMirror {
     /// install). Read only by the opt-in `person-units-threaten-civilians`.
     /// Empty in native CIVVIS games and on every single-player board.
     pub observed_person_rivals: Arc<BTreeSet<usize>>,
+    /// Hotseat: the met rival seats another CIVVIS seat of the same table
+    /// plays, as the live host's export marks them (`rivals[].fellow_seat`,
+    /// written only on a hotseat install from `HotseatSeats`). The table
+    /// counts a win by any CIVVIS seat as ours, so the space-race threat
+    /// readers pass them over ([`Game::shares_the_win`]). Empty in native
+    /// CIVVIS games and on every single-player board.
+    pub observed_fellow_seats: Arc<BTreeSet<usize>>,
     /// Current host Palace locations, distinct from original capitals required
     /// for Domination. Empty in simulated games and older host snapshots.
     pub observed_city_palaces: Arc<BTreeMap<u32, bool>>,
@@ -11859,6 +11951,8 @@ struct GameSer {
     #[serde(default)]
     observed_person_rivals: BTreeSet<usize>,
     #[serde(default)]
+    observed_fellow_seats: BTreeSet<usize>,
+    #[serde(default)]
     observed_city_palaces: BTreeMap<u32, bool>,
     #[serde(default)]
     observed_city_religion_markers: BTreeSet<u32>,
@@ -12168,6 +12262,7 @@ impl From<GameSer> for Game {
                 observed_score: Arc::new(s.observed_score),
                 observed_rival_wars: Arc::new(s.observed_rival_wars),
                 observed_person_rivals: Arc::new(s.observed_person_rivals),
+                observed_fellow_seats: Arc::new(s.observed_fellow_seats),
                 observed_city_palaces: Arc::new(s.observed_city_palaces),
                 observed_city_religion_markers: Arc::new(s.observed_city_religion_markers),
                 observed_city_faiths: Arc::new(s.observed_city_faiths),
@@ -12421,6 +12516,7 @@ impl From<Game> for GameSer {
             observed_score: Arc::unwrap_or_clone(host.observed_score),
             observed_rival_wars: Arc::unwrap_or_clone(host.observed_rival_wars),
             observed_person_rivals: Arc::unwrap_or_clone(host.observed_person_rivals),
+            observed_fellow_seats: Arc::unwrap_or_clone(host.observed_fellow_seats),
             observed_city_palaces: Arc::unwrap_or_clone(host.observed_city_palaces),
             observed_city_religion_markers: Arc::unwrap_or_clone(
                 host.observed_city_religion_markers,
@@ -13005,6 +13101,7 @@ impl Game {
                 observed_score: Arc::new(BTreeMap::new()),
                 observed_rival_wars: Arc::new(BTreeSet::new()),
                 observed_person_rivals: Arc::new(BTreeSet::new()),
+                observed_fellow_seats: Arc::new(BTreeSet::new()),
                 observed_city_palaces: Arc::new(BTreeMap::new()),
                 observed_city_religion_markers: Arc::new(BTreeSet::new()),
                 observed_city_faiths: Arc::new(BTreeMap::new()),
@@ -14610,6 +14707,22 @@ impl Game {
                         .get(second)
                         .is_some_and(|player| player.team == Some(team))
                 })
+    }
+
+    /// Whether a win by `second` is a win for `first`: the same pre-game
+    /// team, or two CIVVIS seats of one hotseat table. The table counts any
+    /// CIVVIS seat's victory as ours (`tools/civ6_hotseat.py`), and the
+    /// mirror marks the other CIVVIS seats in
+    /// [`Game::observed_fellow_seats`] (our own seat is 0). For readers that
+    /// ask who is a threat to win; every rule of the game still asks
+    /// [`Game::same_team`]. Exactly `same_team` with the set empty.
+    #[inline]
+    pub fn shares_the_win(&self, first: usize, second: usize) -> bool {
+        self.same_team(first, second)
+            || (first != second
+                && (first == 0 || self.observed_fellow_seats.contains(&first))
+                && (second == 0 || self.observed_fellow_seats.contains(&second))
+                && !self.observed_fellow_seats.is_empty())
     }
 
     /// Every major seat which shares `pid`'s explicit team. Free-for-all

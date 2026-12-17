@@ -107,7 +107,8 @@
 //!
 //! **`religion-seat-claims-the-mahabodhi`** (2026-12-07): a seat aiming at a
 //! Religious victory claims the Mahabodhi Temple, and only it unless
-//! `culture-and-religion-build-the-statue` also gives it the Statue. The
+//! `culture-and-religion-build-the-statue` or `diplo-seat-statue-harbor-2`
+//! also gives it the Statue. The
 //! wonder's two Apostles are the lane's own currency, with the Diplomatic
 //! victory on or off; its two points come on top.
 //!
@@ -257,13 +258,22 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
     }
 
+    /// Whether a Religious seat that claims the Mahabodhi Temple claims the
+    /// Statue of Liberty beside it: under
+    /// `culture-and-religion-build-the-statue`, and from its turn under
+    /// `diplo-seat-statue-harbor-2`, which has already spent the seat's Harbor
+    /// and its civic slot on the Statue's road.
+    fn religion_seat_builds_the_statue(&self, g: &Game) -> bool {
+        self.culture_and_religion_build_the_statue || self.every_lane_reaches_for_the_statue(g)
+    }
+
     /// Whether this seat's claim takes `wonder`, worth `points`. Exactly
     /// [`AdvancedAi::diplo_wonder_worth_it`] while
     /// `religion-seat-claims-the-mahabodhi` is off.
     fn diplo_wonder_wanted(&self, g: &Game, wonder: &Name, points: f64) -> bool {
         if self.religion_claims_the_mahabodhi(g) {
             return *wonder == MAHABODHI_TEMPLE
-                || (self.culture_and_religion_build_the_statue
+                || (self.religion_seat_builds_the_statue(g)
                     && self.diplo_wonder_worth_it(g, points));
         }
         self.diplo_wonder_worth_it(g, points)
@@ -418,9 +428,10 @@ impl AdvancedAi {
             return false;
         }
         // `religion-seat-claims-the-mahabodhi`: a Religious seat the gene
-        // alone arms keeps only the Mahabodhi Temple.
+        // alone arms keeps only the Mahabodhi Temple. See
+        // `religion_seat_builds_the_statue`.
         if self.religion_claims_the_mahabodhi(g)
-            && !(g.victory_conditions.diplomatic && self.culture_and_religion_build_the_statue)
+            && !(g.victory_conditions.diplomatic && self.religion_seat_builds_the_statue(g))
             && !matches!(item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
         {
             return false;

@@ -8,6 +8,11 @@
 -- `no_peace_response`; each proposal sat pending at the other seat, which
 -- could neither price it nor answer it at war.
 --
+-- And an AI's pending peace is offered back on its own terms
+-- (`CivvisHotseatAiPeace`): rhai5-match-20261217T100113Z's Scotland offered
+-- TouristTrap peace from turn 38 while the seat's own ask sat pending beside
+-- it, and every later ask returned `pending`.
+--
 -- Run: lua5.1 tools/civ6_control/mod/hotseat_peace_accept_test.lua
 
 local here = arg[0]:match("(.*)/[^/]*$") or "."
@@ -21,7 +26,7 @@ local function stub()
 end
 setmetatable(_G, { __index = function(_, key)
 	if key == "CivvisTrade" or key == "CivvisApplyOrder" or key == "CivvisOnDiplomacyStatement"
-			or key == "CivvisHotseatPeaceAccept" then
+			or key == "CivvisHotseatPeaceAccept" or key == "CivvisHotseatAiPeace" then
 		return rawget(_G, key)
 	end
 	return stub()
@@ -132,6 +137,7 @@ local function deal(dir, a, b)
 			SetAmount = function(_, v) item.amount = v end,
 			SetValueType = function(_, v) item.value = v end,
 			SetSubType = function(_, v) item.sub = v end,
+			SetLocked = function(_, v) item.locked = v end,
 			GetMaxAmount = function() return (opts.max or {})[kind] or 999 end,
 			IsValid = function() return opts.itemValid ~= false end,
 			GetID = function() return item.id end,
@@ -169,6 +175,8 @@ DealManager = {
 	end,
 	SendWorkingDeal = function(action, a, b)
 		note("send:" .. tostring(action) .. ":" .. a .. ">" .. b)
+		-- `sticky`: the engine keeps both deals whatever we send.
+		if opts.sticky and (action == "CLOSED" or action == "REJECTED") then return end
 		if action == "PROPOSED" or action == "ADJUSTED" then
 			pending[a] = pending[a] or {}; pending[a][b] = true
 		elseif action == "CLOSED" then
@@ -225,6 +233,10 @@ local function logged(prefix)
 	local n = 0
 	for _, entry in ipairs(log) do if entry:sub(1, #prefix) == prefix then n = n + 1 end end
 	return n
+end
+local function at(prefix)
+	for i, entry in ipairs(log) do if entry:sub(1, #prefix) == prefix then return i end end
+	return math.huge
 end
 local function last(kind)
 	for i = #events, 1, -1 do
@@ -298,11 +310,81 @@ check("ACCEPTED sent", logged("send:ACCEPTED:2>3"), 1)
 offer(3, {})
 check("but REJECT at war is still refused", order("deal", 3, "REJECT"), "deal_at_war")
 
--- A Firaxis AI's package is not ours to answer in hotseat.
+-- A Firaxis AI's package is not answered in a session: it is offered back.
+-- Turn 38 of rhai5-match-20261217T100113Z: Scotland's peace for 2 Gold a
+-- turn of ours, with our own ask still pending beside it.
+local aiPeace = rawget(_G, "CivvisHotseatAiPeace")
+assert(type(aiPeace) == "function", "CivvisControlAgent.lua did not export CivvisHotseatAiPeace")
+offer(4, { { kind = DealItemTypes.GOLD, from = 2, amount = 2, duration = 30 } })
+pending[2] = { [4] = true }
+check("the session helper still says no to an AI", accept(player, 2, 4, turn), false)
+why, ok = order("peace", 4)
+check("an AI's pending peace is offered back", why, "peace_offered_back")
+check("as a success", ok, true)
+check("no session is opened with the AI", logged("session:"), 0)
+check("nothing is accepted", logged("send:ACCEPTED"), 0)
+check("our own pending ask is withdrawn", logged("send:CLOSED:2>4"), 1)
+check("their package is refused", logged("send:REJECTED:2>4"), 1)
+check("one proposal goes out", logged("send:PROPOSED:2>4"), 1)
+check("withdrawn before it is refused", at("send:CLOSED") < at("send:REJECTED"), true)
+check("and refused before the proposal", at("send:REJECTED") < at("send:PROPOSED"), true)
+local sent = items("outgoing", 2, 4)
+check("the proposal holds two items", #sent, 2)
+check("our peace first", sent[1] and sent[1].sub, DealAgreementTypes.MAKE_PEACE)
+check("locked, as the peace arm locks it", sent[1] and sent[1].locked, true)
+check("then the Gold they asked of us", sent[2] and sent[2].kind, DealItemTypes.GOLD)
+check("from us", sent[2] and sent[2].from, 2)
+check("2 a turn", sent[2] and sent[2].amount, 2)
+check("for thirty turns", sent[2] and sent[2].duration, 30)
+check("our proposal is pending", (pending[2] or {})[4], true)
+check("written down as offered", field(last("peace_ai_offer"), "phase"), "offered")
+check("with its price", field(last("peace_ai_offer"), "gold_per_turn"), "2")
+check("and the withdrawal", field(last("peace_ai_offer"), "withdrawn"), "true")
+check("the same turn's next order waits", order("peace", 4), "peace_cooldown")
+
+-- Turn 74: peace with 6 Gold to us. What they add is left out.
+offer(4, { { kind = DealItemTypes.GOLD, from = 4, amount = 6, duration = 0 } })
+turn = turn + 5
+check("peace with their Gold is offered back", order("peace", 4), "peace_offered_back")
+sent = items("outgoing", 2, 4)
+check("as our peace alone", #sent, 1)
+check("their Gold is left out", field(last("peace_ai_offer"), "gifts_left"), "1")
+check("nothing of ours was pending to withdraw", logged("send:CLOSED"), 0)
+
+-- Within the retry window the arm asks no more of the same AI.
 offer(4, {})
-check("an AI's pending peace is not taken here", order("peace", 4) ~= "peace_accepted", true)
-check("and nothing is accepted", logged("send:ACCEPTED"), 0)
-check("the helper alone says no", accept(player, 2, 4, turn), false)
+check("a second package inside the window is not offered back", order("peace", 4) ~= "peace_offered_back", true)
+check("and nothing is withdrawn", logged("send:CLOSED") + logged("send:REJECTED"), 0)
+
+-- The engine keeps both deals: nothing is proposed over them.
+offer(4, {})
+turn = turn + 5
+pending[2] = { [4] = true }
+opts.sticky = true
+check("with the pair still pending the arm stays pending", order("peace", 4), "pending")
+check("no proposal over a pending pair", logged("send:PROPOSED"), 0)
+check("written down as still pending", field(last("peace_ai_offer"), "phase"), "still_pending")
+opts.sticky = nil
+
+-- Beyond the budget, a resource of ours, or no peace: never offered back.
+offer(4, { { kind = DealItemTypes.GOLD, from = 2, amount = 20, duration = 30 } })
+turn = turn + 5
+check("an AI's peace past the budget is not offered back", order("peace", 4) ~= "peace_offered_back", true)
+check("and nothing is withdrawn", logged("send:CLOSED") + logged("send:REJECTED"), 0)
+check("and nothing written", last("peace_ai_offer"), nil)
+offer(4, { { kind = DealItemTypes.RESOURCES, from = 2, value = 30, amount = 1, duration = 30 } })
+turn = turn + 5
+check("an AI's peace for our Silk is not offered back", order("peace", 4) ~= "peace_offered_back", true)
+check("a CIVVIS seat's offer is not this helper's", aiPeace(player, 2, 1, turn), false)
+check("and the deal order still answers no AI", order("deal", 4, "ACCEPT"), "deal_not_human")
+
+-- Switched off.
+offer(4, {})
+turn = turn + 5
+CivvisControlConfig.HotseatTakesAiPeace = false
+check("switched off: not offered back", order("peace", 4) ~= "peace_offered_back", true)
+check("and nothing is withdrawn", logged("send:CLOSED") + logged("send:REJECTED"), 0)
+CivvisControlConfig.HotseatTakesAiPeace = nil
 
 -- Switched off, and outside hotseat.
 offer(1, {})

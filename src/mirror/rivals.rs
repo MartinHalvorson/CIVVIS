@@ -79,6 +79,31 @@ pub(crate) fn apply_person_rivals(
     }
 }
 
+/// Mirror the met rivals another CIVVIS seat of this hotseat table plays
+/// into [`Game::observed_fellow_seats`].
+///
+/// Only a hotseat install writes `fellow_seat` (the mod reads it from
+/// `HotseatSeats`), so on every single-player and ladder board the set stays
+/// empty and [`Game::shares_the_win`] is exactly `same_team`. Rebuilt from
+/// the export each time, like the person rivals. Our own seat and unmapped
+/// players are skipped.
+pub(crate) fn apply_fellow_seats(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    seat_of_host: &BTreeMap<usize, usize>,
+) {
+    let fellows: BTreeSet<usize> = state
+        .rivals
+        .iter()
+        .filter(|rival| rival.fellow_seat == Some(true))
+        .filter_map(|rival| seat_of_host.get(&rival.player).copied())
+        .filter(|seat| *seat != 0 && *seat < game.players.len())
+        .collect();
+    if *game.observed_fellow_seats != fellows {
+        game.observed_fellow_seats = Arc::new(fellows);
+    }
+}
+
 /// Put fog-safe host standings on a reconstructed seat without manufacturing
 /// the hidden cities, wonders, or weapons that produced them.
 pub(super) fn apply_public_empire_stats(

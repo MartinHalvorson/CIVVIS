@@ -108,7 +108,7 @@ impl AdvancedAi {
             || owner.is_barbarian
             || owner.is_free_city
             || !g.has_met(pid, owner.id)
-            || g.same_team(pid, owner.id)
+            || g.shares_the_win(pid, owner.id)
             || !owner.techs.contains(&crate::name!("offworld_mission"))
             || !owner.science_projects.contains("exoplanet_expedition")
         {
@@ -145,7 +145,7 @@ impl AdvancedAi {
                     && !other.is_minor
                     && !other.is_barbarian
                     && !other.is_free_city
-                    && !g.same_team(pid, other.id)
+                    && !g.shares_the_win(pid, other.id)
                     && other.science_projects.contains("exoplanet_expedition")
                     && host_clock(other.id).is_some_and(|earlier| earlier < clock)
             })
@@ -213,7 +213,7 @@ impl AdvancedAi {
                         && rival.alive
                         && !rival.is_minor
                         && !rival.is_barbarian
-                        && !g.same_team(pid, rival.id)
+                        && !g.shares_the_win(pid, rival.id)
                         && g.has_met(pid, rival.id)
                         && (rival.techs.contains(&crate::name!("rocketry"))
                             || Self::science_denial_stages(g, rival.id) >= 1)
@@ -238,7 +238,7 @@ impl AdvancedAi {
                     && rival.alive
                     && !rival.is_minor
                     && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                    && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
             })
             .filter(|rival| {

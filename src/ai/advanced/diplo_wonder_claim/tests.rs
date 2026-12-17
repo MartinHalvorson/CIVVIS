@@ -238,6 +238,40 @@ fn the_apostles_still_matter_without_a_diplomatic_victory() {
     assert!(seat.diplo_wonder_holds(&game, 0, city, &plan, &temple));
 }
 
+/// A Religious seat on the Statue's road (`diplo-seat-statue-harbor-2`) claims
+/// and holds the Statue beside the Mahabodhi Temple. Until 2026-12-17 the
+/// temple's rule dropped it: the seat built the Harbor and took Civil
+/// Engineering, then left the Statue to a rival (ours in 17 of 200 Deity
+/// games, a rival's in 120).
+#[test]
+fn a_religious_seat_on_the_statues_road_claims_the_statue_beside_the_temple() {
+    let (mut game, city, statue, _, _) = rear_statue();
+    game.at_war.clear();
+    let plan = wonder_plan(GrandStrategy::Religion, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
+    seat.enable_diplo_seat_wonder_claim();
+    seat.enable_religion_seat_claims_the_mahabodhi();
+    assert!(
+        !seat.diplo_wonder_wanted(&game, &crate::name!("statue_of_liberty"), 4.0),
+        "the temple's gene alone leaves the Statue"
+    );
+    assert!(!seat.diplo_wonder_holds(&game, 0, city, &plan, &statue));
+    seat.enable_diplo_seat_statue_harbor_2();
+    assert!(seat.diplo_wonder_wanted(&game, &crate::name!("statue_of_liberty"), 4.0));
+    assert!(seat.diplo_wonder_wanted(&game, &crate::name!("mahabodhi_temple"), 2.0));
+    assert!(seat.diplo_wonder_holds(&game, 0, city, &plan, &statue));
+    seat.claim_diplo_wonder(&mut game, 0, &plan);
+    assert!(matches!(
+        game.cities[&city].queue.first(),
+        Some(Item::Wonder { wonder, .. }) if wonder == "statue_of_liberty"
+    ));
+    game.turn = 1;
+    assert!(
+        !seat.diplo_wonder_wanted(&game, &crate::name!("statue_of_liberty"), 4.0),
+        "before its turn the Statue stays with the other lanes"
+    );
+}
+
 /// The Mahabodhi board with the wonder raised to the Statue of Liberty's four
 /// points and all but a sliver of its cost in: a finisher at its last turn.
 fn finisher_board() -> (Game, u32, Item) {
