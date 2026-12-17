@@ -3743,9 +3743,6 @@ pub const GENES: &[Gene] = &[
     // or Workshop now claims its city's queue over a deferrable head. See
     // `advanced/industrial_zone_claims_the_producer_queue.rs`.
     Gene { tag: "industrial-zone-claims-the-producer-queue", field: "industrial_zone_claims_the_producer_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_industrial_zone_claims_the_producer_queue, disable: AdvancedAi::disable_industrial_zone_claims_the_producer_queue },
-    // Native Indonesia Ternate70/0 chose industry with a legal University;
-    // this separate opt-in releases industrial claims for a short University.
-    Gene { tag: "universities-before-the-forge", field: "universities_before_the_forge", kind: Kind::OptIn, enable: AdvancedAi::enable_universities_before_the_forge, disable: AdvancedAi::disable_universities_before_the_forge },
     // `sea-locked-front-moves-on`: live Emperor G004440Z kept the Netherlands
     // as its front from turn 146 to 192 and stood ten Dutch sieges down for
     // want of a land road while the Maya and Egypt, at war with us at 3-5x
@@ -4058,10 +4055,6 @@ pub const GENES: &[Gene] = &[
     // 10-14: the bankruptcy amenity drain (20-120) turned every city Unhappy
     // in 083713Z and 100910Z. See `advanced/solvency.rs`.
     Gene { tag: "bankruptcy-exits-the-drain", field: "bankruptcy_exits_the_drain", kind: Kind::OptIn, enable: AdvancedAi::enable_bankruptcy_exits_the_drain, disable: AdvancedAi::disable_bankruptcy_exits_the_drain },
-    // After Urbanization, the most housing-capped city with no Aqueduct left
-    // to claim puts its best-housing Neighborhood first, one in flight per
-    // five cities. See `advanced/neighborhood_houses_the_capped_city.rs`.
-    Gene { tag: "neighborhood-houses-the-capped-city", field: "neighborhood_houses_the_capped_city", kind: Kind::OptIn, enable: AdvancedAi::enable_neighborhood_houses_the_capped_city, disable: AdvancedAi::disable_neighborhood_houses_the_capped_city },
     // Version one of merchant-confederation-earns-its-slot, and while the
     // card pays it takes a diplomatic seat from a card the portfolio ranks
     // after it (Gunboat Diplomacy seated under Communism kept version one
@@ -6335,11 +6328,6 @@ pub const GENES: &[Gene] = &[
     // the rival's army is away from our cities. Needs the strike gene. Unpriced,
     // off. See `advanced/faith_strike.rs`.
     Gene { tag: "faith-strike-at-a-quiet-parity", field: "faith_strike_at_a_quiet_parity", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_strike_at_a_quiet_parity, disable: AdvancedAi::disable_faith_strike_at_a_quiet_parity },
-    // Live Deity Kristina 11-10: 6 of 12 games sat in a Dark Age in the
-    // Atomic era or later with Flower Power on offer, and no deck named it.
-    // A Culture seat slots it at peace while it holds or can buy a Rock Band.
-    // Opt-in; see `advanced/flower_power_in_the_dark.rs`.
-    Gene { tag: "flower-power-in-the-dark", field: "flower_power_in_the_dark", kind: Kind::OptIn, enable: AdvancedAi::enable_flower_power_in_the_dark, disable: AdvancedAi::disable_flower_power_in_the_dark },
     // Deity domination: 0 early-conquest openings in 72 surviving Deity runs
     // (183 refusals for the 10-tile reach, 118 for the stand-down; naming
     // closes at t40 Online) while 38 of 40 rival capitals stood at walls of
@@ -6769,7 +6757,6 @@ pub const GENES: &[Gene] = &[
     // An Apostle fights at full strength on one charge: it keeps the charge
     // and hunts, and a Missionary keeps its own and scouts.
     Gene { tag: "last-charge-joins-the-army", field: "last_charge_joins_the_army", kind: Kind::OptIn, enable: AdvancedAi::enable_last_charge_joins_the_army, disable: AdvancedAi::disable_last_charge_joins_the_army },
-    Gene { tag: "modernization-prices-the-path", field: "modernization_prices_the_path", kind: Kind::OptIn, enable: AdvancedAi::enable_modernization_prices_the_path, disable: AdvancedAi::disable_modernization_prices_the_path },
     // First-slot ranged support. Leaves later recon settings unchanged;
     // the opening Scout is displaced. No Native strength claim.
     Gene { tag: "opening-ranged-support", field: "opening_ranged_support", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_ranged_support, disable: AdvancedAi::disable_opening_ranged_support },
@@ -7265,13 +7252,6 @@ pub const GENES: &[Gene] = &[
     // them. Opt-in; needs `religion-seat-charts-the-rivals`; see
     // `advanced/religion_seat_seeks_the_unseen_rival.rs`.
     Gene { tag: "religion-seat-seeks-the-unseen-rival", field: "religion_seat_seeks_the_unseen_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_seeks_the_unseen_rival, disable: AdvancedAi::disable_religion_seat_seeks_the_unseen_rival },
-    // Live Deity Byzantium 2026-11-18 (094102Z): 910 to 1,671 Faith banked
-    // from t150 to the end under the two-Apostle cap lift, an Apostle near
-    // 950 and a Missionary 230. While a rival still owes our faith a majority
-    // the bank above the caps buys a spreader in every city that sells one,
-    // the most spread for its price. Opt-in; see
-    // `advanced/religion_seat_spends_the_whole_bank.rs`.
-    Gene { tag: "religion-seat-spends-the-whole-bank", field: "religion_seat_spends_the_whole_bank", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_spends_the_whole_bank, disable: AdvancedAi::disable_religion_seat_spends_the_whole_bank },
     // Live Lv 8 Deity 2026-11-18/20: 13 of 26 Religion-lane games founded
     // their second city at t28-44 or never (median t18 on Science/Culture
     // seats), and those had ~6.7 cities following our faith at t100 against
@@ -8195,13 +8175,6 @@ pub const GENES: &[Gene] = &[
     // 4.5%. It makes the deterrent's neighbour. Opt-in; see
     // `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
     Gene { tag: "unfriendly-soldiers-make-a-neighbour", field: "unfriendly_soldiers_make_a_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_unfriendly_soldiers_make_a_neighbour, disable: AdvancedAi::disable_unfriendly_soldiers_make_a_neighbour },
-    // Live T11/T12 since 12-05: 5 of 521 stacked-soldiers-step-apart steps
-    // moved a melee soldier off our walls-down centre with an enemy within
-    // three tiles and kept a Shooter at least five weaker in melee (the
-    // city's defence without walls); Buda, a capital, fell the next turn.
-    // The melee keeps the centre. Opt-in; see
-    // `advanced/walls_down_stack_keeps_the_melee.rs`.
-    Gene { tag: "walls-down-stack-keeps-the-melee", field: "walls_down_stack_keeps_the_melee", kind: Kind::OptIn, enable: AdvancedAi::enable_walls_down_stack_keeps_the_melee, disable: AdvancedAi::disable_walls_down_stack_keeps_the_melee },
     // `war-upgrade-outranks-the-far-rocket`: live T11/T12 Deity 12-06/07, the
     // two Rocketry beelines chose 348 research steps in 35 of 90 games and
     // 326 came under 40 technologies, Rocketry dozens away; in 124703Z the
@@ -9483,7 +9456,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("first-ship-closes-the-dark-age", [Some(-1), Some(-9), Some(-13)]),
     ("first-ship-sails-from-open-water", [Some(3), Some(5), Some(-9)]),
     ("flipped-capital-finishes", [Some(1), Some(6), Some(8)]),
-    ("flower-power-in-the-dark", [Some(-12), Some(-6), Some(-6)]),
     ("fog-yields-to-a-stranded-settler", [Some(1), Some(-2), Some(7)]),
     ("fog-yields-to-a-stranded-settler-2", [Some(-8), Some(4), Some(-3)]),
     ("food-focus-grows-the-small-city", [Some(-3), Some(3), Some(8)]),
@@ -9656,7 +9628,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("missionary-last-charge-explores", [Some(-3), Some(1), Some(-1)]),
     ("missionary-last-charge-explores-2", [Some(3), Some(-1), Some(1)]),
     ("mobilization-hears-the-declaration", [Some(-9), Some(1), Some(-7)]),
-    ("modernization-prices-the-path", [Some(-1), Some(-4), Some(2)]),
     ("modernize-before-spending", [Some(2), Some(-1), Some(2)]),
     ("moksha-defends-the-faithless", [Some(-5), Some(-11), Some(-15)]),
     ("monument-first", [Some(-10), Some(-3), Some(-8)]),
@@ -9704,7 +9675,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("near-rival-deterrence-holds-late-2", [Some(-6), Some(-4), Some(-5)]),
     ("near-rival-deterrence-opens-early", [Some(1), Some(9), Some(0)]),
     ("nearly-built-keeps-its-queue", [Some(5), Some(-10), Some(-9)]),
-    ("neighborhood-houses-the-capped-city", [Some(-4), Some(-7), Some(0)]),
     ("never-an-empty-queue", [Some(1), Some(-8), Some(-4)]),
     ("never-an-empty-queue-2", [Some(1), Some(1), Some(-6)]),
     ("never-an-empty-queue-3", [Some(-8), Some(1), Some(2)]),
@@ -9884,7 +9854,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("religion-seat-slots-the-orders", [Some(-2), Some(5), Some(-11)]),
     ("religion-seat-spares-the-launcher", [Some(-6), Some(-2), Some(-1)]),
     ("religion-seat-spends-the-bank", [Some(3), Some(-4), Some(-5)]),
-    ("religion-seat-spends-the-whole-bank", [Some(-9), Some(-10), Some(-11)]),
     ("religion-seat-takes-the-debater", [Some(8), Some(-3), Some(8)]),
     ("religion-seat-takes-the-faith-beliefs", [Some(-5), Some(-5), Some(-2)]),
     ("religion-seat-third-city-first", [Some(-3), Some(-1), Some(2)]),
@@ -10184,7 +10153,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("unique-unit-preference", [Some(2), Some(-5), Some(0)]),
     ("unit-cost-efficiency", [Some(-3), Some(3), Some(5)]),
     ("unit-objective-memory", [Some(-6), Some(3), Some(8)]),
-    ("universities-before-the-forge", [Some(-2), Some(5), Some(-4)]),
     ("unseen-capital-is-unseen", [Some(-9), Some(12), Some(-7)]),
     ("unwalled-city-spares-the-train", [Some(-3), Some(-11), Some(12)]),
     ("unwalled-city-takes-the-swarm", [Some(4), Some(-7), Some(-19)]),
@@ -10203,7 +10171,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("victory-portfolio", [Some(-24), Some(-23), Some(-11)]),
     ("wall-sortie-skips-the-encampment", [Some(10), Some(-6), Some(-6)]),
     ("walls-after-districts", [Some(-2), Some(0), Some(-4)]),
-    ("walls-down-stack-keeps-the-melee", [Some(-6), Some(-2), Some(-8)]),
     ("walls-for-the-war-front", [Some(-6), Some(-5), Some(-8)]),
     ("walls-release-the-one-blow", [Some(-2), Some(5), Some(5)]),
     ("wanted-deposit-outruns-the-near-job", [Some(4), Some(-7), Some(7)]),
