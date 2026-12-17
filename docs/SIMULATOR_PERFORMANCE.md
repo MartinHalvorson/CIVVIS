@@ -38,7 +38,7 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
-## 2026-12-16: seven caches that saved nothing, and the count that shows it
+## 2026-12-16: seven speed changes that saved nothing, and the count that shows it
 
 Between 2026-12-15 and 2026-12-16, 63 pull requests titled "Fast ..." or
 "Speed up ..." merged. They added 36,185 lines and deleted 11,924. Every one
@@ -68,7 +68,9 @@ identical.
 
 Cycles moved by less than their own scatter in every row (single pairs ranged
 from -12% to +16%), which is why the seconds could not decide any of them.
-#8107 pays and stays. The other seven are reverted in #8148.
+#8107 pays and stays. #8148 reverts the five largest of the other seven;
+#8119 and #8128 (361 lines) stay only because newer work landed on their lines
+the same evening.
 
 The profile of the same build is flat: after `memmove` (3.1%) and `memcmp`
 (1.7%) the largest function is 1.5% of the samples. Another cache in front of a
