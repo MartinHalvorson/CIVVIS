@@ -336,6 +336,55 @@ CivvisPeaceCityAsk = function(deal, pid, subject)
 	return best;
 end;
 
+-- ★★ HOTSEAT: A PEACE OFFER CEDES THE TOWNS THE RIVAL ALREADY HOLDS.
+-- Hotseat rhai5-match-20261217T013828Z (three CIVVIS seats against three RHAI
+-- v5 rivals at Prince): Cree took Scythia's Kul Oba on turn 39 and India took
+-- Ethiopia's Mekele on turn 45. Both seats asked for a white peace from turn
+-- 44 and 50, and both rivals answered with the same package: mutual peace
+-- with that one occupied town ceded on our side (Cree's turn 56 copy even
+-- paid us 5 Gold). Nothing answers an AI's package in hotseat (#7966's
+-- ratification stays out of hotseat, and an AI seat is no `deal` order's
+-- counterpart), so each package sat pending, every later ask returned
+-- `pending`, and both wars still ran at turn 105, 60 turns on. The town is
+-- the rival's either way: the offer now carries what the rival asks for.
+-- An entry qualifies as the shipped screen lists it, from our side
+-- (Expansion2 DiplomacyDealView.lua PopulateAvailableCities :1907-1944):
+-- SubType 1 is CEDE_OCCUPIED, the ID is in the occupier's city list, and the
+-- entry is usable when valid or only missing a dependency. It is added with
+-- OnClickAvailableCity's own calls (:1574-1597). The occupier must be the
+-- subject, the town ours by origin, and never a capital, current or original.
+-- Returns the list of {id, name} ceded (empty when there is none).
+-- Off with `PeaceCedesOccupied = false`. Exported globally to stay below the
+-- chunk-local limit.
+CivvisPeaceCedeOccupied = function(deal, pid, subject)
+	local ceded = {};
+	local possible = DealManager.GetPossibleDealItems(pid, subject, DealItemTypes.CITIES, deal);
+	if type(possible) ~= "table" then return ceded; end
+	local missing = DealValidationResult and DealValidationResult.MISSING_DEPENDENCY;
+	for _, entry in ipairs(possible) do
+		local id = tonumber(entry.ForType);
+		local usable = entry.IsValid == true
+			or (missing ~= nil and entry.ValidationResult == missing);
+		if usable and tonumber(entry.SubType) == 1 and id ~= nil then
+			local city = Players[subject]:GetCities():FindID(id);
+			if city ~= nil and city:GetOwner() == subject and city:GetOriginalOwner() == pid
+					and city:IsOriginalCapital() == false and city:IsCapital() == false then
+				local item = deal:AddItemOfType(DealItemTypes.CITIES, pid, subject, 1, id);
+				if item ~= nil then
+					item:SetSubType(1);
+					item:SetValueType(id);
+					if item:IsValid(deal) then
+						ceded[#ceded + 1] = { id = id, name = city:GetName() };
+					else
+						deal:RemoveItemByID(item:GetID());
+					end
+				end
+			end
+		end
+	end
+	return ceded;
+end;
+
 -- BEGIN holy-city observation
 -- ReligionScreen.lua:795 forwards every GetHolyCityID return to GetCity.
 -- Keep that call shape, but distinguish an API error from a missing city:
@@ -18198,6 +18247,27 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				CivvisK.peaceCityAsked[subject] = { id = city.id, name = city.name, turn = turn };
 				emit("peace_city_ask", { turn = turn, target = subject, city = city.id,
 					name = city.name, distance = city.distance });
+			end
+		end
+
+		-- See `CivvisPeaceCedeOccupied` (hotseat, never with a city ask). A
+		-- failure marks the rival, so its next ask goes out as before.
+		if cfg.Hotseat == true and not askCity and cfg.PeaceCedesOccupied ~= false
+				and not (CivvisK.peaceCedeFailed and CivvisK.peaceCedeFailed[subject]) then
+			local okCede, ceded = pcall(CivvisPeaceCedeOccupied, deal, pid, subject);
+			deal:Validate();
+			if not okCede or not deal:IsValid() then
+				CivvisK.peaceCedeFailed = CivvisK.peaceCedeFailed or {};
+				CivvisK.peaceCedeFailed[subject] = turn;
+				emit("peace_cede_occupied", { turn = turn, target = subject, failed = true,
+					error = okCede and "invalid_deal" or tostring(ceded):sub(1, 160) });
+				return false, 0, "cede_failed";
+			end
+			if #ceded > 0 then
+				local ids, names = {}, {};
+				for i, city in ipairs(ceded) do ids[i], names[i] = city.id, city.name; end
+				emit("peace_cede_occupied", { turn = turn, target = subject,
+					cities = ids, names = names });
 			end
 		end
 
