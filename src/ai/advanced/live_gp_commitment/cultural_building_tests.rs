@@ -44,7 +44,6 @@ fn fixture(kind: &str) -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
     ai.enable_trader_fills_the_idle_route();
     ai.enable_backlog_builder_takes_the_queue();
     ai.enable_granary_claims_the_bound_queue();
-    ai.enable_capital_monument_after_the_second_city();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Culture,
         target_player: None,
@@ -182,19 +181,6 @@ fn sciences_existing_insolvency_preemption_still_replaces_the_museum() {
     ));
     ai.advanced_production(&mut g, 0, &plan, false);
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
-}
-
-#[test]
-fn an_artist_does_not_yield_its_museum_to_a_late_capital_monument() {
-    let (mut g, cid, item, ai, plan) = fixture("artist");
-    assert!(g.cities[&cid].is_capital);
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .buildings
-        .retain(|b| *b != "monument");
-    ai.claim_capital_monument(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
 }
 
 #[test]

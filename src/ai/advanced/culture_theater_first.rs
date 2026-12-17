@@ -450,9 +450,6 @@ impl AdvancedAi {
         let city_ids = g.player_city_ids(pid);
         let mut can_start_campus = false;
         for cid in city_ids {
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             let Some((theater, turns)) = self.culture_theater_item(g, pid, cid, plan) else {
                 continue;
             };
@@ -461,7 +458,6 @@ impl AdvancedAi {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.capital_monument_holds(g, pid, cid, plan, item)
                     || self.culture_monument_finishes_first(g, pid, cid, plan, item)
                     // See `advanced/acropolis_before_the_deterrent.rs`.
                     // `culture-seat-builds-past-the-deterrent`: see
@@ -551,9 +547,6 @@ impl AdvancedAi {
         while campuses < 2 {
             let mut best: Option<(f64, u32, Item)> = None;
             for cid in g.player_city_ids(pid) {
-                if !self.claim_open_behind_the_front(cid) {
-                    continue;
-                }
                 let city = &g.cities[&cid];
                 if city.pop < min_pop
                     || plan.threatened_city == Some(cid)
@@ -587,7 +580,6 @@ impl AdvancedAi {
                 if let Some(item) = city.queue.first() {
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, item)
-                        || self.capital_monument_holds(g, pid, cid, plan, item)
                         || self.culture_monument_finishes_first(g, pid, cid, plan, item)
                         || self.culture_theater_holds(g, pid, cid, plan, item)
                         || self.deterrent_holds_against_culture(g, pid, item)
@@ -848,8 +840,7 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
-                if !self.claim_open_behind_the_front(cid)
-                    || city.queue.contains(&item)
+                if city.queue.contains(&item)
                     || plan.threatened_city == Some(cid)
                     || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
                     || !g.can_produce(pid, cid, &item)
@@ -868,7 +859,6 @@ impl AdvancedAi {
                         && self.campus_building_claim_holds(g, pid, cid, plan, head);
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, head)
-                        || self.capital_monument_holds(g, pid, cid, plan, head)
                         || self.culture_monument_finishes_first(g, pid, cid, plan, head)
                         || self.deterrent_holds_against_culture(g, pid, head)
                         || self.idle_route_trader_holds(g, pid, cid, plan, head)

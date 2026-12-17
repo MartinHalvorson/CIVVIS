@@ -56,8 +56,6 @@ const CONVERTING_SHARE: f64 = 0.6;
 /// majors following its faith, as a percentage) at which its last holdout
 /// keeps the war whatever its own cities' conversion.
 pub(crate) const MATCH_POINT_RACE: usize = 75;
-/// A city at this health or less (of 200) that is under fire is falling.
-const FALLING_CITY_HP: i32 = 100;
 /// A city hit within this many turns is under attack.
 const RECENTLY_HIT_TURNS: u32 = 2;
 
@@ -131,37 +129,19 @@ impl AdvancedAi {
         let (converted, living) = self.religious_conversion_tally(g, rival);
         let race = 100 * converted / living.max(1);
         (race >= MATCH_POINT_RACE
-            && !self.our_city_actually_falling(g, pid)
+            && !Self::our_cities_falling(g, pid)
             && !self.our_capital_besieged(g, pid))
         .then_some(race)
-    }
-
-    /// A city of ours hit within [`RECENTLY_HIT_TURNS`] turns, or under fire
-    /// on the board (`city-under-fire-ranks-first`), at [`FALLING_CITY_HP`]
-    /// or less.
-    fn our_city_actually_falling(&self, g: &Game, pid: usize) -> bool {
-        if Self::our_cities_falling(g, pid) {
-            return true;
-        }
-        let visible = g.player_vision_frame(pid);
-        g.player_city_ids(pid).into_iter().any(|cid| {
-            g.cities
-                .get(&cid)
-                .is_some_and(|city| city.hp <= FALLING_CITY_HP)
-                && self.city_under_fire(g, pid, cid, &visible)
-        })
     }
 
     /// Our capital hit within [`RECENTLY_HIT_TURNS`] turns, or under fire on
     /// the board: the war that threatens elimination.
     fn our_capital_besieged(&self, g: &Game, pid: usize) -> bool {
-        let visible = g.player_vision_frame(pid);
         g.player_city_ids(pid).into_iter().any(|cid| {
             g.cities.get(&cid).is_some_and(|city| {
                 city.is_capital
-                    && ((city.last_attacked > 0
+                    && (city.last_attacked > 0
                         && g.turn.saturating_sub(city.last_attacked) <= RECENTLY_HIT_TURNS)
-                        || self.city_under_fire(g, pid, cid, &visible))
             })
         })
     }

@@ -852,7 +852,6 @@ impl AdvancedAi {
                 .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
             && g.is_at_war(pid, rival)
             && self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            && !self.launcher_keeps_the_war(g, pid, rival)
             && !self.launcher_war_opens(g, pid, rival)
     }
 
@@ -1269,10 +1268,7 @@ impl AdvancedAi {
             && (self.one_war_front() == Some(campaign.target)
                 // Nor while the capital it took bleeds Loyalty: peace hands
                 // it back. See `holds_bleeding_capital_of`.
-                || self.holds_bleeding_capital_of(g, pid, campaign.target)
-                // Nor while the rest of the rival is in the fog. See
-                // `unseen_prey`.
-                || self.unseen_prey(g, pid, campaign.target))
+                || self.holds_bleeding_capital_of(g, pid, campaign.target))
         {
             return;
         }

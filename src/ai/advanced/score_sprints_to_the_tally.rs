@@ -165,6 +165,9 @@ pub(crate) const TALLY_SPRINT_ATTACK_MEMORY: u32 = 3;
 /// Outside a competitive margin, a short sprint is not a credible second route.
 const CLOSE_NATIVE_SCORE_GAP: u64 = 60;
 
+/// Turns a finished Settler is allowed to walk to its site before the tally.
+const SCORE_SPRINT_SETTLER_WALK: f64 = 4.0;
+
 /// At most this many purchases per currency a turn.
 const TALLY_SPRINT_MAX_BUYS: usize = 16;
 
@@ -465,9 +468,8 @@ impl AdvancedAi {
                 }
             }
             Item::Unit { unit } if unit.as_str() == "settler" => {
-                let walk = super::score_seat::SCORE_SPRINT_SETTLER_WALK;
                 let home = g.cities.get(&cid)?.pos;
-                if (turns.ceil() + walk) > left
+                if (turns.ceil() + SCORE_SPRINT_SETTLER_WALK) > left
                     || !self.settle_site_exists(g, pid, home, TALLY_SPRINT_SETTLER_REACH)
                 {
                     return None;
@@ -766,7 +768,6 @@ impl AdvancedAi {
         }
         let deficit = (-g.players[pid].gold_per_turn).max(0.0) * left as f64;
         let reserve = TALLY_SPRINT_GOLD_RESERVE.max(deficit);
-        // `purchases-keep-the-upkeep-reserve` and `threatened-city-reserve`:
         // `stock` comes back unchanged while those genes are off.
         let reserve = self.purchase_upkeep_floor(g, pid, reserve);
         self.reserve_for_the_threatened_city(g, pid, plan, reserve)

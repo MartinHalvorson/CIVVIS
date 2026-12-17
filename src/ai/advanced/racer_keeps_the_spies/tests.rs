@@ -362,18 +362,35 @@ fn a_spy_in_the_leaders_city_is_not_posted() {
     let spy = idle_spy(&mut g, rival);
     let legal = g.legal_spy_actions(0, spy);
     let racers = BTreeSet::from([1]);
-    assert!(
-        AdvancedAi::racer_spy_post(&g, spy, Some(rival), Some(1), &racers, &legal, None).is_some()
-    );
+    assert!(AdvancedAi::racer_spy_post(
+        &g,
+        spy,
+        Some(rival),
+        Some(1),
+        &racers,
+        &legal,
+        None,
+        &racers
+    )
+    .is_some());
     assert_eq!(
-        AdvancedAi::racer_spy_post(&g, spy, Some(rival), None, &racers, &legal, None),
+        AdvancedAi::racer_spy_post(&g, spy, Some(rival), None, &racers, &legal, None, &racers),
         None,
         "no racer, no post"
     );
     let inside = idle_spy(&mut g, capital);
     let legal = g.legal_spy_actions(0, inside);
     assert_eq!(
-        AdvancedAi::racer_spy_post(&g, inside, Some(capital), Some(1), &racers, &legal, None),
+        AdvancedAi::racer_spy_post(
+            &g,
+            inside,
+            Some(capital),
+            Some(1),
+            &racers,
+            &legal,
+            None,
+            &racers
+        ),
         None,
         "the leader's city keeps its Spy"
     );
@@ -740,7 +757,8 @@ fn a_found_pad_is_kept_and_ranks_as_seen() {
             Some(1),
             &racers,
             &legal,
-            ai.racer_spy_search()
+            ai.racer_spy_search(),
+            &racers
         ),
         None,
         "a found pad keeps its Spy while it is pillaged"
@@ -752,7 +770,16 @@ fn a_found_pad_is_kept_and_ranks_as_seen() {
     let outside = idle_spy(&mut g, rival);
     let legal = g.legal_spy_actions(0, outside);
     assert_ne!(
-        AdvancedAi::racer_spy_post(&g, outside, Some(rival), Some(1), &racers, &legal, None),
+        AdvancedAi::racer_spy_post(
+            &g,
+            outside,
+            Some(rival),
+            Some(1),
+            &racers,
+            &legal,
+            None,
+            &racers
+        ),
         Some(second),
         "stock: the capital first"
     );
@@ -764,7 +791,8 @@ fn a_found_pad_is_kept_and_ranks_as_seen() {
             Some(1),
             &racers,
             &legal,
-            ai.racer_spy_search()
+            ai.racer_spy_search(),
+            &racers
         ),
         Some(second),
         "the found pad first"
@@ -875,7 +903,8 @@ fn the_search_visits_the_least_recently_searched_city_first() {
             Some(1),
             &racers,
             &legal,
-            ai.racer_spy_search()
+            ai.racer_spy_search(),
+            &racers
         ),
         Some(third),
         "never searched before searched once"
@@ -893,7 +922,8 @@ fn the_search_visits_the_least_recently_searched_city_first() {
             Some(1),
             &racers,
             &legal,
-            ai.racer_spy_search()
+            ai.racer_spy_search(),
+            &racers
         ),
         Some(third),
         "the least recently searched first"

@@ -136,10 +136,6 @@ impl AdvancedAi {
         // adopted majority faith to repel a competing conversion. That unit
         // has no player-owned religion to read, so its own faith is the
         // authority for both its defensive target and its Spread action.
-        // `religious_units_heal_first`: a charge spent at 40 hit points buys
-        // 40% of a charge's pressure. Standing in an own Holy Site's ring is
-        // the only recovery a Missionary has, and taking no action is the only
-        // way to collect it.
         // `missionary_evades_raiders`: a spreader inside a visible raider's
         // reach leaves it before anything else, the heal included — a
         // condemned unit heals nothing.
@@ -177,9 +173,6 @@ impl AdvancedAi {
             .or_else(|| self.scout_missionary_step(g, pid, uid))
         {
             return acted;
-        }
-        if self.religious_unit_holds_to_heal(g, pid, uid) {
-            return false;
         }
         let Some(religion) = g.units[&uid]
             .religion
@@ -612,13 +605,6 @@ impl AdvancedAi {
         // Debater with prey in sight, hunts before anything is spread.
         if let Some(acted) = self.army_apostle_step(g, pid, uid) {
             return acted;
-        }
-
-        // The same hold, after the fight rather than before it: a unit already
-        // in a theological exchange resolves it, and only the spread and the
-        // hunt below wait for the wound to close.
-        if self.religious_unit_holds_to_heal(g, pid, uid) {
-            return false;
         }
 
         if g.rules.units[unit.kind].religious_spread > 0.0 && unit.charges > 0 {
@@ -1355,11 +1341,6 @@ impl AdvancedAi {
         let spec = &rules.units[unit_kind];
         let special_improver = unit_charges > 0 && !spec.builds.is_empty();
         let doctrine = BasicAi::unit_doctrine(g, uid);
-        if self.base.unit_objective_memory && spec.class == "military" {
-            if let Some(city) = plan.target_city {
-                self.base.remember_capture_objective(g, pid, uid, city);
-            }
-        }
         // A barbarian-held settler is not an unwanted one under the
         // `barbarian-settler-capture` gene: it is the capture below.
         // An enemy major's settler is never declined merely because we already
@@ -1468,12 +1449,6 @@ impl AdvancedAi {
         if !unwanted_settler_adjacent && !holding_threatened_city && !siege_post_holds {
             if let Some(acted) = self.base.healing_step(g, pid, uid) {
                 self.ordering(OrderStep::Healing);
-                return acted;
-            }
-        }
-        if self.base.unit_objective_memory && !siege_post_holds {
-            if let Some(acted) = self.base.retreat_step(g, pid, uid) {
-                self.ordering(OrderStep::Retreat);
                 return acted;
             }
         }
@@ -2551,7 +2526,6 @@ impl AdvancedAi {
                     plan.target_city
                         .and_then(|cid| g.cities.get(&cid).map(|c| c.pos))
                 })
-                .or_else(|| self.base.capture_objective_target(g, pid, uid))
                 .or_else(|| {
                     // A threatened-city defender may still join a real fight,
                     // but must not treat a nearby Barbarian Builder as a

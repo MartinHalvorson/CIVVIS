@@ -848,8 +848,6 @@ OPERATOR_DEFAULT_OFF = (
     "siege-is-progress-3",
     "siege-needs-a-breaker",
     "siege-target-needs-a-road",
-    "siege-tier-before-the-beeline",
-    "siege-tier-yields-to-the-bombers-2",
     "siege-train",
     "siege-train-scales-with-walls",
     "tower-assault",

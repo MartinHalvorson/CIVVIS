@@ -50,20 +50,12 @@
 //! ones about 1:1. The district ranking is a valuation, and it is closed.
 //!
 //! The bare controller starts these flags off. Deployment applies the ledger
-//! after construction: `religious-units-heal-first` is currently a measured
-//! on default, while `gene_ledger::ledger_default_on` still returns `false`
+//! after construction; `gene_ledger::ledger_default_on` returns `false`
 //! for a tag no screen has priced. `docs/GENE_SCREEN.md` documents the
 //! instrument that prices them.
 
 use super::AdvancedAi;
 use crate::game::Game;
-
-/// Below this share of full health a spreader is spending a whole charge for
-/// a fraction of a charge's pressure, because `do_spread` scales the pressure
-/// it adds by `hp/100`. An adjacent Holy Site heals `3 × faith` a turn — 12
-/// to 18 with a Shrine and a Temple standing — so the wait is two or three
-/// turns against a third of every remaining charge.
-const SPREADER_HEALTH_FLOOR: i32 = 70;
 
 /// The defensive Missionary corps may not exceed this, however many cities
 /// are slipping. The cap exists so a founder under pressure everywhere cannot
@@ -115,54 +107,5 @@ impl AdvancedAi {
                 && g.rules.units[unit.kind].class == "religious"
                 && unit.kind != "guru"
         })
-    }
-
-    /// `religious_units_heal_first`: whether this religious unit should spend
-    /// the turn standing still so the engine heals it, instead of spending a
-    /// charge at a fraction of its strength.
-    ///
-    /// Three conditions, all of them narrow on purpose:
-    ///
-    /// - it is below [`SPREADER_HEALTH_FLOOR`], so a charge spent now is
-    ///   measurably discounted;
-    /// - `Game::unit_heal_rate` is positive **here**, which for a religious
-    ///   unit means it is already standing in its own Holy Site's ring — the
-    ///   hold can never strand a unit somewhere it would not recover;
-    /// - and no city within reach of this turn's Spread is one it is needed
-    ///   in. A city already losing its majority cannot wait three turns, and
-    ///   the defensive conversion is the whole point of holding a corps.
-    ///
-    /// The caller returns `false` from its step, which is how this controller
-    /// says "no action": `plan_general_unit_turn` breaks its loop, the unit
-    /// never sets `acted`, and `end_turn` heals it.
-    pub(super) fn religious_unit_holds_to_heal(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.religious_units_heal_first {
-            return false;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if unit.hp >= SPREADER_HEALTH_FLOOR || g.unit_heal_rate(uid) <= 0 {
-            return false;
-        }
-        // `corps-comes-home-alive`: the rate is also positive beside a
-        // Chaplain of ours, where the host heals nothing.
-        if self.corps_comes_home_alive && !Self::heals_in_a_ring_of_ours(g, pid, uid) {
-            return false;
-        }
-        let Some(religion) = unit
-            .religion
-            .clone()
-            .or_else(|| g.players[pid].religion.clone())
-        else {
-            return false;
-        };
-        // `do_spread` accepts a city on this tile or an adjacent one, so this
-        // is exactly the set the unit could convert without moving.
-        let reachable_now = std::iter::once(unit.pos).chain(g.nbrs(unit.pos));
-        !reachable_now
-            .filter_map(|position| g.city_at(position))
-            .filter_map(|cid| g.cities.get(&cid))
-            .any(|city| Self::city_needs_religious_support(g, pid, city, &religion))
     }
 }

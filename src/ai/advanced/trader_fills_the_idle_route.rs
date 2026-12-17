@@ -311,9 +311,7 @@ impl AdvancedAi {
             self.first_workshop_keeps_trade_queue(g, pid, plan, &city_ids, at_major_war);
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
-            // `rear-cities-grow-through-the-war-hold`: under the war's hold,
-            // only a rear city. Always open while the gene is off.
-            if workshop_city == Some(cid) || !self.claim_open_behind_the_front(cid) {
+            if workshop_city == Some(cid) {
                 continue;
             }
             let Some((trader, turns)) = self.idle_route_trader_item(g, pid, cid, plan) else {

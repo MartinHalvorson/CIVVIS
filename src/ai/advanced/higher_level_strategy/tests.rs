@@ -73,22 +73,6 @@ fn district(g: &mut Game, cid: u32, kind: &str) {
 }
 
 #[test]
-fn registered_independent_opt_ins() {
-    use super::super::test_support::opt_in_off_in_both_controllers as check;
-    check("builder-workforce-recovery", |ai| {
-        ai.builder_workforce_recovery
-    });
-    check("culture-building-catchup", |ai| ai.culture_building_catchup);
-    check("expansion-best-idle-city", |ai| ai.expansion_best_idle_city);
-    check("research-building-catchup", |ai| {
-        ai.research_building_catchup
-    });
-    check("trade-building-before-bankruptcy", |ai| {
-        ai.trade_building_before_bankruptcy
-    });
-}
-
-#[test]
 fn culture_debt_issues_one_legal_order_and_stops_at_parity() {
     for v2 in [false, true] {
         let (mut g, mut ai, plan, cid) = board();
@@ -256,31 +240,25 @@ fn builder_recovery_needs_local_work_and_no_existing_builder() {
 
 #[test]
 fn expansion_requires_pace_and_a_real_site_and_stops_with_a_walker() {
-    for v2 in [false, true] {
-        let (mut g, mut ai, plan, cid) = board();
-        if v2 {
-            ai.enable_expansion_best_idle_city_2();
-        } else {
-            ai.enable_expansion_best_idle_city();
-        }
-        g.cities.get_mut(&cid).unwrap().pop = 4;
-        g.turn = 25;
-        // The settlement atlas reads explored tiles.
-        let positions: Vec<_> = g.map.tiles.keys().copied().collect();
-        for pos in positions {
-            g.players[0].explored.insert(pos);
-        }
-        let (_, item, debt) = ai
-            .higher_level_investment_target(&g, 0, &plan)
-            .expect("settler response");
-        assert_eq!(debt, Debt::Expansion);
-        ai.reserve_higher_level_investment(&mut g, 0, &plan);
-        assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-        g.cities.get_mut(&cid).unwrap().queue.clear();
-        g.turn = 61;
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+    let (mut g, mut ai, plan, cid) = board();
+    ai.enable_expansion_best_idle_city_2();
+    g.cities.get_mut(&cid).unwrap().pop = 4;
+    g.turn = 25;
+    // The settlement atlas reads explored tiles.
+    let positions: Vec<_> = g.map.tiles.keys().copied().collect();
+    for pos in positions {
+        g.players[0].explored.insert(pos);
     }
+    let (_, item, debt) = ai
+        .higher_level_investment_target(&g, 0, &plan)
+        .expect("settler response");
+    assert_eq!(debt, Debt::Expansion);
+    ai.reserve_higher_level_investment(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    g.turn = 61;
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
 }
 
 #[test]
@@ -302,13 +280,7 @@ fn disciplined_variants_are_registered_and_replace_their_family() {
         a.trade_building_before_bankruptcy_2
     });
     let mut ai = AdvancedAi::new();
-    for debt in [
-        Debt::Builder,
-        Debt::Culture,
-        Debt::Expansion,
-        Debt::Research,
-        Debt::Trade,
-    ] {
+    for debt in [Debt::Builder, Debt::Culture, Debt::Research, Debt::Trade] {
         let old = debt.tag(&ai);
         let new = format!("{old}-2");
         let original = super::super::genes::GENES
@@ -336,8 +308,6 @@ fn expansion_v2_rejects_late_or_population_poor_launches() {
         g.players[0].explored.insert(pos);
     }
     g.turn = 59;
-    ai.enable_expansion_best_idle_city();
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
     ai.enable_expansion_best_idle_city_2();
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
     g.turn = 25;
@@ -654,4 +624,19 @@ fn the_cadence_pauses_when_no_safe_site_is_left() {
     assert!(wide()
         .higher_level_investment_target(&g, 0, &plan)
         .is_none());
+}
+
+#[test]
+fn registered_independent_opt_ins() {
+    use super::super::test_support::opt_in_off_in_both_controllers as check;
+    check("builder-workforce-recovery", |ai| {
+        ai.builder_workforce_recovery
+    });
+    check("culture-building-catchup", |ai| ai.culture_building_catchup);
+    check("research-building-catchup", |ai| {
+        ai.research_building_catchup
+    });
+    check("trade-building-before-bankruptcy", |ai| {
+        ai.trade_building_before_bankruptcy
+    });
 }

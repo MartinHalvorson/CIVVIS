@@ -263,15 +263,6 @@ pub(super) fn repick(
     best.map(|rank| rank.8)
 }
 
-/// One of our guns stands within its range of the city.
-pub(super) fn gun_stands_in_range(g: &Game, pid: usize, city: Pos) -> bool {
-    g.units.values().any(|unit| {
-        unit.owner == pid
-            && arm_of(g, unit.id) == Arm::Siege
-            && g.wdist(unit.pos, city) <= g.unit_attack_range(unit.id).max(1)
-    })
-}
-
 impl AdvancedAi {
     /// `siege-guns-take-a-reachable-post`: `uid` stands on a post this gene
     /// drew for one of our guns, and steps off it to the safest dry tile

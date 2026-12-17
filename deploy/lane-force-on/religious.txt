@@ -19,8 +19,8 @@
 # own (`religion-seat-*`), a founder defence that seat opens (`founder-*`), or the
 # Diplomatic Favor purchase behind its three Diplomatic wins. The host's own list still
 # lacks every one of them (`forced` in runs/civvis-t7-20261204T042251Z/summary.json).
-# Left out because they do not meet that rule: `religion-core-ends-expansion` (armed in
-# 15 of the 61) and `religion-seat-takes-the-faith-beliefs` (27 of the 61, 6 of the 10).
+# Left out because it does not meet that rule: `religion-seat-takes-the-faith-beliefs`
+# (27 of the 61, 6 of the 10).
 #
 # Ten games after the cut is a small sample, the decider changed between them, and no
 # simulator run stands behind these rows. Re-read founding (`religion_marks` in the run

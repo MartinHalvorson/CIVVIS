@@ -1634,12 +1634,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn settler_target_hysteresis_on(&self) -> bool {
-        self.settler_target_hysteresis
-            // The deployment bridge's watchdog (`settler-never-idles`) is
-            // the bounded recovery owner.  Keeping this conjunct means a
-            // screen's explicit hysteresis-withholding arm remains a true
-            // ablation even when it enables the broader live universe.
-            || (self.settler_never_idles && self.settler_routing_recovery_on())
+        self.settler_never_idles && self.settler_routing_recovery_on()
     }
 
     /// The first six legal founding rings beside a revealed city-state are not
@@ -2847,7 +2842,7 @@ impl AdvancedAi {
                     // `settler-keeps-its-named-site`: an unseen plot, or one
                     // a sibling's site already spaces out, is not named.
                     && !self.named_site_is_unkeepable(g, pid, uid, *position)
-                    // `settler-target-floor`: not worth the walk is not a target.
+                    // Not worth the walk is not a target.
                     && self.settler_target_clears_floor(g, from, *position, *value)
             })
             .collect::<Vec<_>>();
@@ -3848,7 +3843,7 @@ impl AdvancedAi {
 
     /// The cached site can remain legal and well-scored while a visible enemy
     /// makes its NEXT route step unsafe. That is a different failure from
-    /// `settler_target_hysteresis`, whose target validation only sees the site
+    /// `settler_target_hysteresis_on`, whose target validation only sees the site
     /// itself. A civilian already stopped in a visible zone of control is the
     /// other concrete route-block shape: `route_step` correctly returns no
     /// path then, but the own unit's stop plus the visible risk is enough to
@@ -4004,25 +3999,6 @@ impl AdvancedAi {
                 }
             }
         }
-        // `detour-keeps-the-site-worth`: the fallback above is the best site
-        // whose approach is SAFE, which is not the same as a site worth the
-        // walk. Refuse one that gives up more of the deferred site's value
-        // than the floor allows; the caller keeps the original target and the
-        // deferral is rolled back below, exactly as a missing alternate is.
-        let fallback = fallback.filter(|candidate| {
-            if !self.detour_keeps_the_site_worth {
-                return true;
-            }
-            let kept = self.settle_value(g, pid, target);
-            // The site being left is one link of the walk, and its worth is
-            // read with today's hostiles on it. The walk standard is the
-            // whole walk: under half the best site this Settler has been
-            // sent to, the alternate is refused too. See
-            // `advanced/settler_walk_standard.rs`.
-            (kept <= 0.0
-                || self.settle_value(g, pid, *candidate) >= kept * SETTLER_DETOUR_VALUE_FLOOR)
-                && self.detour_alternate_clears_walk_standard(g, pid, uid, target, *candidate)
-        });
         let Some(fallback) = fallback else {
             match previous {
                 Some(old_until) => {
@@ -4894,13 +4870,6 @@ impl AdvancedAi {
         if self.settler_never_idles {
             self.note_settler_idle(g, uid);
         }
-        // `settler-walk-clock-runs-all-game`: the walk clock ticks here, on
-        // every stepped turn, so the turns the branches below spend retreating,
-        // fleeing or walking to shelter count toward the walk limits. See
-        // `advanced/settler_walk_deadline.rs`.
-        if self.settler_walk_clock_runs_all_game {
-            self.note_settler_walk(g, pid, uid);
-        }
         if self.settle_sooner
             || self.fog_yields_to_a_stranded_settler
             || self.fog_yields_to_a_stranded_settler_2
@@ -5433,7 +5402,7 @@ impl AdvancedAi {
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
         let loyalty_guard_active =
             self.base.loyalty_rate_alarm || self.frontier_loyalty || science_targeted;
-        // See `settler_target_hysteresis`: a cached site the validation just
+        // See `settler_target_hysteresis_on`: a cached site the validation just
         // dropped stays out of the next picks, so a threat flickering at the
         // edge of sight cannot flip the settler between two sites every frame.
         if self.settler_target_hysteresis_on() && valid_target.is_none() {

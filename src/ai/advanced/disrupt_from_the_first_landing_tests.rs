@@ -149,36 +149,6 @@ fn disrupt_from_the_first_landing_is_opt_in() {
     assert_eq!(both().match_point_stages(), DISRUPT_FROM_STAGES);
 }
 
-/// One landed project: the match point alone holds Disrupt Rocketry; with
-/// the gene it stays on the menu, and the recruit's floor reads one project.
-#[test]
-fn the_first_landing_releases_the_hold() {
-    let (g, _, spy) = racer_with_a_pad();
-    assert_eq!(
-        AdvancedAi::science_denial_stages(&g, 1),
-        1,
-        "fixture: the Satellite"
-    );
-    let legal = g.legal_spy_actions(0, spy);
-    assert!(disrupts(&legal), "fixture: Disrupt is offered");
-
-    let mut held = AdvancedAi::new();
-    held.enable_disrupt_waits_for_the_match_point();
-    assert!(held.disrupt_held_for_the_match_point(&g, spy));
-    assert!(!disrupts(&held.withhold_early_disrupts(
-        &g,
-        spy,
-        legal.clone()
-    )));
-    assert_eq!(held.disrupt_from_stages(), MATCH_POINT_STAGES);
-
-    let on = both();
-    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
-    assert!(!on.disrupt_withheld_here(&g, spy));
-    assert!(disrupts(&on.withhold_early_disrupts(&g, spy, legal)));
-    assert_eq!(on.disrupt_from_stages(), DISRUPT_FROM_STAGES);
-}
-
 /// Before the first landing the hold stands with the gene too.
 #[test]
 fn no_landing_keeps_the_hold() {

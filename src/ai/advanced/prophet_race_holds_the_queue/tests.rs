@@ -38,7 +38,6 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     ai.enable_religion_seat_founds_first();
     ai.enable_religion_seat_second_city_first();
     ai.enable_religion_seat_third_city_first();
-    ai.enable_religion_seat_races_the_prophet();
     if gene {
         ai.enable_prophet_race_holds_the_queue();
     }

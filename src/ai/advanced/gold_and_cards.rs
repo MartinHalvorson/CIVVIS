@@ -284,10 +284,8 @@ impl AdvancedAi {
         upgrade_floor_from(stock, g.unit_gold_maintenance(pid))
     }
 
-    /// `purchases-keep-the-upkeep-reserve`: the treasury a discretionary Gold
-    /// buy leaves, never below [`UPKEEP_RESERVE_TURNS`] turns of the empire's
-    /// unit bill -- the floor `upgrade_treasury_floor` keeps. `stock` comes
-    /// back unchanged while the gene is off.
+    /// The treasury a discretionary Gold buy leaves: `stock`, raised by the
+    /// upgrade bills the two genes below hold back.
     pub(super) fn purchase_upkeep_floor(&self, g: &Game, pid: usize, stock: f64) -> f64 {
         // `edge-unit-takes-the-soft-city`: the upgrade bill of the bodies
         // that upgrade into the edge unit is held back from every
@@ -302,15 +300,10 @@ impl AdvancedAi {
         let held = self
             .edge_upgrade_gold_held(g, pid)
             .max(self.capital_archers_gold_held(g, pid));
-        let floor = if !self.purchases_keep_the_upkeep_reserve {
-            stock
-        } else {
-            upgrade_floor_from(stock, g.unit_gold_maintenance(pid))
-        };
         if held > 0.0 {
-            floor.max(held)
+            stock.max(held)
         } else {
-            floor
+            stock
         }
     }
 
@@ -560,7 +553,3 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-#[path = "purchase_upkeep_floor_tests.rs"]
-mod purchase_upkeep_floor_tests;

@@ -38,8 +38,7 @@
 //! Only in a world whose roster holds exactly two majors (the seat and one
 //! rival, whoever is alive; city-states, the Free Cities and the Barbarians
 //! do not count): while our power is at least [`DUEL_LEAD_POWER_RATIO`] times
-//! the opponent `assess` already compares against, a threatened city (or one
-//! `war-threat-holds-recovery` still counts as threatened) does not put the
+//! the opponent `assess` already compares against, a threatened city does not put the
 //! plan into Recovery. The threatened city is still named on the plan, so the
 //! Objective Board's Defend rows and `besieged_city_item` answer it as
 //! before; the plan falls through to the arms below (a finishing capital, the

@@ -2,7 +2,7 @@
 //! space racer past its Moon, as a Domination seat already does.
 //!
 //! The launcher war (`launcher-war-ignores-the-edge`, `war-raids-the-pads`,
-//! `launcher-war-skips-the-reserve`, `no-peace-with-a-launcher`; see
+//! `launcher-war-skips-the-reserve`; see
 //! `advanced/launcher_war.rs`) opens from the declaration step, and that step
 //! returns at once unless the plan is Conquest. On a Domination seat
 //! `domination_military_counter` hands the plan a Conquest counter against a
@@ -212,11 +212,6 @@ impl AdvancedAi {
             self.journal_launcher_gate(g, pid, lead);
             return None;
         };
-        // `religion-seat-spares-the-launcher`: the war is not opened. One
-        // already running keeps its name.
-        if !g.is_at_war(pid, counter) && self.launcher_is_spared(g, pid, counter) {
-            return None;
-        }
         // A Science seat races in lane while it keeps pace: the war is only
         // its counter once the racer is ahead of our own launches.
         if self.active_victory_target(g) == Some(VictoryTarget::Science)

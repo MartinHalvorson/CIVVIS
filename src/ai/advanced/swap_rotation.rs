@@ -29,8 +29,7 @@
 //!   unit, healthier by `ROTATION_HP_MARGIN`, and **further from the enemy**
 //!   than the wounded one — it is behind the line, not beside it on the same
 //!   front, so the swap does not simply exchange two exposed tiles;
-//! - it never swaps a shooter forward: a ranged unit in contact is the
-//!   position `screen-the-shooters` exists to avoid;
+//! - it never swaps a shooter forward into contact;
 //! - one rotation per unit per turn, and the engine refuses anything its own
 //!   rules forbid, so the gene never has to reproduce them.
 //!
@@ -261,8 +260,7 @@ mod tests {
         // A relief no healthier than the unit it replaces buys nothing.
         let (g, ai, hurt, _) = setup(30, "warrior", 40, behind);
         assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), None);
-        // A shooter is not put into contact; that is the position
-        // `screen-the-shooters` exists to avoid.
+        // A shooter is not put into contact.
         let (g, ai, hurt, _) = setup(30, "archer", 100, behind);
         assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), None);
         // A relief no further from the enemy than we are is not behind the

@@ -71,60 +71,6 @@ fn nothing_plays_the_blank_default() {
     );
 }
 
-/// ★★★★ THE REGISTRY'S PRODUCTION ROWS ARE REAL: a `Kind::Production` gene
-/// names a behaviour `promoted_policy_envoy` really turns on, so withholding
-/// it withholds something; a `Kind::OptIn` gene names one production ships
-/// OFF, so enabling it enables something. The one registry replaced the two
-/// tables these guards used to read (`PRODUCTION_TREATMENTS`,
-/// `PRODUCTION_OPT_INS`) and the question is the same.
-#[test]
-fn production_and_opt_in_rows_are_real() {
-    let source = concat!(
-        include_str!("../advanced.rs"),
-        include_str!("treatment_flags.rs")
-    );
-    let start = source
-        .find("fn promoted_policy_envoy(")
-        .expect("promoted_policy_envoy must exist to be checked");
-    let body = &source[start..];
-    let end = body
-        .find("\n    }\n")
-        .expect("promoted_policy_envoy must be a complete function");
-    let bundle = &body[..end];
-
-    for gene in GENES.iter() {
-        let field = gene.field;
-        // Either form the constructor uses: the toggle, or the field directly.
-        let enabled = bundle.contains(&format!("enable_{field}();"))
-            || bundle.contains(&format!("{field} = true;"));
-        if gene.production() {
-            assert!(
-                enabled,
-                "`{}` is a production gene but promoted_policy_envoy never turns `{field}` \
-                 on, so withholding it withholds nothing",
-                gene.tag
-            );
-        }
-        if gene.opt_in() {
-            assert!(
-                !enabled,
-                "`{}` is an opt-in but promoted_policy_envoy already turns `{field}` on; a \
-                 shipped behaviour is `Kind::Production`",
-                gene.tag
-            );
-        }
-    }
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.founder_temple, "an opt-in must ship off");
-    for gene in GENES.iter().filter(|gene| gene.opt_in()) {
-        (gene.enable)(&mut ai);
-    }
-    assert!(
-        ai.founder_temple,
-        "opting in must actually flip the opt-in's flag on"
-    );
-}
-
 /// ⭐ THE ONE REGISTRY IS WELL-FORMED. Every tag and every field appears once;
 /// a tag is the published spelling (`war-economy`) and a field the flag's
 /// (`war_economy`); the kinds partition the way the old lists did (repairs
@@ -1389,62 +1335,6 @@ fn timed_plan(
     }
 }
 
-#[test]
-fn production_units_keep_their_assigned_capture_city_across_turns() {
-    let (mut game, _, objective) = timed_war_fixture(940_000);
-    game.at_war.insert((0, 1));
-    let target = game.cities[&objective].pos;
-    let origin = game
-        .wdisk(target, 4)
-        .into_iter()
-        .find(|position| g_is_open_land(&game, *position) && game.unit_ids_at(*position).is_empty())
-        .expect("fixture needs an open land approach to the objective city");
-    let unit = game.spawn_test_unit("warrior", 0, origin);
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(objective),
-        threatened_city: None,
-        desired_cities: 2,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut ai = AdvancedAi::new();
-    // Opt into the memory under test: `unit_objective_memory` left the
-    // production defaults on 2026-08-14 (the war-half removal).
-    ai.enable_unit_objective_memory();
-    assert!(ai.base.unit_objective_memory);
-    assert!(!AdvancedAi::legacy().base.unit_objective_memory);
-
-    let _ = ai.advanced_military_step(&mut game, 0, unit, &plan);
-    let first = ai
-        .unit_memory(unit)
-        .expect("production military unit receives the campaign assignment");
-    assert!(matches!(
-        first.objective,
-        Some(crate::ai::UnitObjective::CaptureCity {
-            city,
-            target: remembered_target,
-            started_turn,
-            last_confirmed_turn,
-        }) if city == objective
-            && remembered_target == target
-            && started_turn == game.turn
-            && last_confirmed_turn == game.turn
-    ));
-
-    game.turn += 1;
-    let _ = ai.advanced_military_step(&mut game, 0, unit, &plan);
-    assert!(matches!(
-        ai.unit_memory(unit).and_then(|memory| memory.objective),
-        Some(crate::ai::UnitObjective::CaptureCity {
-            started_turn,
-            last_confirmed_turn,
-            ..
-        }) if started_turn + 1 == last_confirmed_turn
-    ));
-}
-
 fn clear_military(game: &mut Game, pid: usize) {
     for unit in game.player_unit_ids(pid) {
         if game.rules.units[game.units[&unit].kind].class == "military" {
@@ -2151,130 +2041,6 @@ fn the_default_controller_keeps_the_faith_army_ungated() {
     );
 }
 
-/// ⚠ **What the production constructor turns on, and what each part cost
-/// to establish.** The assertions below pin the bundle; this ledger records
-/// which parts of it have an individual outcome number, because the pin
-/// alone cannot tell a measured component from an assumed one.
-///
-/// | flag | individual evidence |
-/// |---|---|
-/// | `bounded_recovery` | **NULL over 600 maps** on two disjoint seeds; removed from production 2026-08-17. The live bridge and explicit evaluator treatments retain the flag. |
-/// | `city_target_floor = 6` | **REMOVED 2026-08-10.** Withholding it passed the promotion matrix — deployment-online 55.9%, Elo +41 (CI +7..+76), p=0.0000; compact-standard flat. Its solo axis had already measured null (49.6%, Elo −3, p=0.9007) before it shipped inside this composite. |
-/// | `envoy_priority`, `adjacency_site_planning`, `settler_commit`, `research_economy`, `plan_city_target`, `amenity_districts`, `siege_muster`, `unit_objective_memory` | no individual outcome number located in `docs/EVAL.md`. |
-///
-/// A composite may legitimately pass a gate while a component is null on
-/// its own, and the 2026-08-01 promotion was such a composite. The two
-/// confirmed nulls above are now out of the production constructor; what
-/// remains is that **most of the retained bundle has never been priced
-/// apart**, and `disable_bounded_recovery`'s own doc already named that as
-/// the failure mode: *"Every flag in
-/// `enable_live_bridge` needs one of these or it ships unmeasured — which
-/// is how five repairs reached deployment without a single outcome
-/// number."*
-///
-/// ⚠ Adding a flag here without a withhold arm repeats it. And note the
-/// trap that cost an evaluation on 2026-08-10: because this constructor
-/// sets these, an arm built as `AdvancedAi::new()` **plus** one of them is a
-/// byte-identical no-op. Withhold, do not add.
-/// Every *retained* default this session made withholdable must be OFF on
-/// the frozen anchor, and ON in production. Measured-null defaults are
-/// asserted separately below so a retired arm cannot silently return.
-///
-/// The re-pins for those withholds were justified by comments reasoning
-/// about call paths. A comment claiming a flag cannot reach the anchor is
-/// worth exactly what the comment claiming native games leave
-/// `bounded_recovery` disabled was worth — that one was false, and finding
-/// out cost an evaluation. `the_repair_bundle_cannot_reach_the_frozen_anchor`
-/// in `main.rs` makes the same argument by assertion for the engine-repair
-/// bundle; this is its counterpart for the five defaults.
-///
-/// Both halves matter. OFF on `legacy()` is what makes a withhold arm
-/// unable to move a rating anchor. ON in the relevant production
-/// constructor is what makes a withhold the *only* way to price a retained
-/// flag — an arm built as `new()` plus one of these is a byte-identical
-/// no-op, which is how three arms in `elo.rs` came to measure nothing.
-#[test]
-fn the_withholdable_defaults_are_off_on_the_anchor_and_on_in_production() {
-    let frozen = AdvancedAi::legacy();
-    let production = AdvancedAi::new();
-    for (flag, on_anchor, in_production) in [
-        (
-            "settlement_safety",
-            frozen.settlement_safety,
-            production.settlement_safety,
-        ),
-        (
-            "battlefront_observation",
-            frozen.battlefront_observation,
-            production.battlefront_observation,
-        ),
-        (
-            "amenity_districts",
-            frozen.base.amenity_districts,
-            production.base.amenity_districts,
-        ),
-        (
-            "hut_collection",
-            frozen.base.hut_collection,
-            production.base.hut_collection,
-        ),
-        (
-            "explore_commit",
-            frozen.base.explore_commit,
-            production.base.explore_commit,
-        ),
-        (
-            "village_seeking",
-            frozen.base.village_seeking,
-            production.base.village_seeking,
-        ),
-        (
-            "recon_replacement",
-            frozen.base.recon_replacement,
-            production.base.recon_replacement,
-        ),
-        (
-            "naval_recon",
-            frozen.base.naval_recon,
-            production.base.naval_recon,
-        ),
-        (
-            "come_ashore",
-            frozen.base.come_ashore,
-            production.base.come_ashore,
-        ),
-    ] {
-        assert!(
-                !on_anchor,
-                "{flag} is on for advanced_v1: a withhold arm for it can move                  the frozen rating anchor, and the source-contract re-pin that                  called itself free is not"
-            );
-        assert!(
-                in_production,
-                "{flag} is off in production, so `advanced_without_{flag}` is a                  byte-identical no-op and measures nothing"
-            );
-    }
-    // The four war flags left production on 2026-08-14 (the war-half
-    // withhold passed the corrected-gate matrix: +38, CI +10..+66, seed
-    // stream 18000000; see `promoted_policy_envoy`). Off in BOTH
-    // constructors now: their withhold arms are declared aliases of
-    // `advanced`, and the re-addition treatment is `advanced_war_half`.
-    // One flag is left; the destructure keeps the table shape, so re-adding a
-    // row is a `for ... in [a, b]` again rather than a rewrite.
-    let (flag, on_anchor, in_production) = (
-        "unit_objective_memory",
-        frozen.base.unit_objective_memory,
-        production.base.unit_objective_memory,
-    );
-    assert!(
-        !on_anchor,
-        "{flag} is on for advanced_v1: the war-half removal re-pinned                  the source contract as behaviour-free for the anchor, and                  this is the assertion that keeps that claim honest"
-    );
-    assert!(
-        !in_production,
-        "{flag} is on in production: the war-half removal shipped on a                  corrected-gate PASS, so turning it back on needs its own                  matrix run through `advanced_war_half`, not a default"
-    );
-}
-
 #[test]
 fn advanced_settlers_wait_out_a_visible_hostile_capture_envelope() {
     let mut game = Game::new(2, 20, 14, 91_481, 80, 0);
@@ -2907,53 +2673,6 @@ fn a_district_project_waits_behind_the_science_buildings_the_city_can_build() {
 
     assert!(!AdvancedAi::new().buildings_before_projects);
     assert!(!AdvancedAi::legacy().buildings_before_projects);
-}
-
-/// The named Science target must reach the Advanced production reserve even
-/// when the live genome has not enabled that separately screenable opt-in.
-/// BasicAi's science partition is too late to prevent an unrelated district
-/// from winning the queue, so this exercises the actual turn handoff.
-#[test]
-fn a_targeted_science_turn_reserves_the_first_campus_building() {
-    let mut game = Game::new_full(1, 24, 16, 5_416, 250, 1, false);
-    game.victory_conditions = crate::game::VictoryConditions::parse("science,score").unwrap();
-    let city_state = game
-        .players
-        .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
-        .expect("city-state seat")
-        .id;
-    game.record_contact(0, city_state);
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .expect("starting settler");
-    game.apply(0, &Action::FoundCity { unit: settler })
-        .expect("found city");
-    let city = game.player_city_ids(0)[0];
-    install_ai_test_district(&mut game, city, "campus");
-    game.players[0].techs.insert(crate::name!("writing"));
-    game.turn = game.max_turns / 2;
-    game.cities.get_mut(&city).unwrap().queue.clear();
-
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.base.book_pos = 4;
-    ai.base.recon_replacement = false;
-    ai.take_turn(&mut game, 0);
-
-    assert!(
-        ai.first_research_building_reserve,
-        "an explicit Science target must activate the research-building reserve"
-    );
-    assert!(
-        matches!(
-            game.cities[&city].queue.first(),
-            Some(Item::Building { building }) if *building == crate::name!("library")
-        ),
-        "Science queue: {:?}",
-        game.cities[&city].queue
-    );
 }
 
 /// Nobel Peace scores Favor generated while its host clock is live.  A
@@ -9525,56 +9244,6 @@ fn faith_spending_buys_the_victory_aligned_worship_building() {
     );
     assert!(game.cities[&city].buildings.contains(&crate::name!("wat")));
     assert!(game.players[0].faith < 1_000.0);
-}
-
-/// `founder_temple`: a founder outside the Religion lane claims an idle Holy
-/// Site city for the Shrine, and under pressure preempts the queue.
-#[test]
-fn a_founder_outside_the_religion_lane_gets_its_shrine_and_temple_only_with_the_gene() {
-    let mut game = Game::new_full(2, 30, 18, 7_117, 200, 0, false);
-    for pid in 0..2 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .unwrap();
-        game.current = pid;
-        game.apply(pid, &Action::FoundCity { unit: settler })
-            .unwrap();
-    }
-    game.current = 0;
-    let home = game.player_city_ids(0)[0];
-    install_ai_test_district(&mut game, home, "holy_site");
-    game.players[0].techs.insert(crate::name!("astrology"));
-    game.players[0].religion = Some("Our Faith".to_string());
-    game.players[0].holy_city = Some(home);
-    game.cities.get_mut(&home).unwrap().queue.clear();
-
-    let mut control = game.clone();
-    AdvancedAi::new().founder_temple(&mut control, 0);
-    assert!(
-        control.cities[&home].queue.is_empty(),
-        "off: the idle city is left alone"
-    );
-
-    let mut treated = game.clone();
-    let mut on = AdvancedAi::new();
-    on.enable_founder_temple();
-    on.founder_temple(&mut treated, 0);
-    assert!(
-        matches!(treated.cities[&home].queue.first(), Some(Item::Building { building }) if building == "shrine"),
-        "on: the idle Holy Site city starts its Shrine, got {:?}",
-        treated.cities[&home].queue
-    );
-    // A city with a Temple anywhere: inert.
-    let mut done = game.clone();
-    done.cities.get_mut(&home).unwrap().buildings =
-        vec![crate::name!("shrine"), crate::name!("temple")];
-    on.founder_temple(&mut done, 0);
-    assert!(
-        done.cities[&home].queue.is_empty(),
-        "a Temple anywhere ends the gene's work"
-    );
 }
 
 #[test]
@@ -18950,149 +18619,6 @@ fn a_damaged_corps_buys_a_guru_only_with_the_v2_gene() {
     );
 }
 
-/// `religious_units_heal_first`: a religious unit heals only on a turn it takes
-/// no action at all — `end_turn` heals when `!acted` and every move sets
-/// `acted` — while `do_spread` scales the pressure a charge adds by `hp/100`.
-/// The gene holds a wounded spreader that is standing in its own Holy Site's
-/// heal ring, and stands aside for a city that cannot wait.
-#[test]
-fn a_wounded_spreader_holds_to_heal_only_with_the_gene() {
-    let mut game = Game::new_full(2, 30, 18, 7_116, 200, 0, false);
-    for pid in 0..2 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .unwrap();
-        game.current = pid;
-        game.apply(pid, &Action::FoundCity { unit: settler })
-            .unwrap();
-    }
-    game.current = 0;
-    let home = game.player_city_ids(0)[0];
-    let holy_site = install_ai_test_district(&mut game, home, "holy_site");
-    game.cities.get_mut(&home).unwrap().buildings =
-        vec![crate::name!("shrine"), crate::name!("temple")];
-    game.players[0].religion = Some("Our Faith".to_string());
-    game.players[0].holy_city = Some(home);
-    game.players[1].religion = Some("Rival Faith".to_string());
-    // Our faith holds this city comfortably, so nothing here cannot wait.
-    let pressure = &mut game.cities.get_mut(&home).unwrap().pressure;
-    pressure.insert("Our Faith".to_string(), 1_000.0);
-
-    let wounded = game.spawn_test_unit("missionary", 0, holy_site);
-    game.units.get_mut(&wounded).unwrap().hp = 45;
-    game.units.get_mut(&wounded).unwrap().religion = Some("Our Faith".to_string());
-    assert!(
-        game.unit_heal_rate(wounded) > 0,
-        "the fixture must actually stand in a heal ring, or the gene is inert"
-    );
-
-    let off = AdvancedAi::new();
-    assert!(
-        !off.religious_unit_holds_to_heal(&game, 0, wounded),
-        "the gene off never holds"
-    );
-    let mut on = AdvancedAi::new();
-    on.enable_religious_units_heal_first();
-    assert!(
-        on.religious_unit_holds_to_heal(&game, 0, wounded),
-        "a wounded spreader in its own ring waits for the wound to close"
-    );
-    // And the hold is what the step actually does with it. Give the empire a
-    // second city that IS slipping, several tiles away: without the gene the
-    // wounded unit sets off for it at 45 hit points, which is the march this
-    // gene is there to postpone.
-    let mut sites: Vec<Pos> = game
-        .map
-        .tiles
-        .values()
-        .filter(|tile| {
-            game.rules.is_passable(tile)
-                && !game.rules.is_water(tile)
-                && game.city_at(tile.pos).is_none()
-                && game.wdist(tile.pos, holy_site) > 4
-        })
-        .map(|tile| tile.pos)
-        .collect();
-    sites.sort_by_key(|position| (game.wdist(*position, holy_site), *position));
-    game.current = 0;
-    let distant = sites
-        .into_iter()
-        .find(|position| {
-            let settler = game.spawn_test_unit("settler", 0, *position);
-            let founded = game.can_found_city(settler)
-                && game.apply(0, &Action::FoundCity { unit: settler }).is_ok();
-            if !founded {
-                game.remove_unit(settler);
-            }
-            founded
-        })
-        .expect("fixture needs a second settlement site");
-    let slipping = game.city_at(distant).expect("the second city stands");
-    let pressure = &mut game.cities.get_mut(&slipping).unwrap().pressure;
-    pressure.insert("Rival Faith".to_string(), 900.0);
-    assert!(
-        AdvancedAi::city_needs_religious_support(&game, 0, &game.cities[&slipping], "Our Faith"),
-        "the distant city must actually be slipping, or nothing marches"
-    );
-
-    let mut spent = game.clone();
-    assert!(
-        off.advanced_missionary_step(&mut spent, 0, wounded, false),
-        "without the gene the wounded unit marches on the distant city"
-    );
-    let mut held = game.clone();
-    assert!(
-        on.religious_unit_holds_to_heal(&held, 0, wounded),
-        "a city four tiles away is not one this turn's Spread could reach"
-    );
-    assert!(
-        !on.advanced_missionary_step(&mut held, 0, wounded, false),
-        "holding is reported as no action, which is how the unit heals"
-    );
-    assert_eq!(
-        held.units[&wounded].pos, holy_site,
-        "…and it is still standing in the ring that heals it"
-    );
-    assert_eq!(
-        held.units[&wounded].charges, game.units[&wounded].charges,
-        "…having spent no charge"
-    );
-
-    // A healthy unit is never held.
-    let mut whole = game.clone();
-    whole.units.get_mut(&wounded).unwrap().hp = 100;
-    assert!(!on.religious_unit_holds_to_heal(&whole, 0, wounded));
-
-    // Nor is a wounded one whose own city is losing its majority: the
-    // defensive conversion is the whole point of holding a corps.
-    let mut urgent = game.clone();
-    let pressure = &mut urgent.cities.get_mut(&home).unwrap().pressure;
-    pressure.insert("Rival Faith".to_string(), 900.0);
-    assert!(
-        !on.religious_unit_holds_to_heal(&urgent, 0, wounded),
-        "a city under pressure cannot wait three turns"
-    );
-
-    // Nor is one standing where the engine would not heal it anyway.
-    let mut stranded = game.clone();
-    let far = stranded
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|position| stranded.wdist(*position, holy_site) > 3)
-        .expect("the test map is bigger than the heal ring");
-    stranded.units.get_mut(&wounded).unwrap().pos = far;
-    stranded.relocate(wounded, far);
-    assert_eq!(stranded.unit_heal_rate(wounded), 0);
-    assert!(
-        !on.religious_unit_holds_to_heal(&stranded, 0, wounded),
-        "the hold never strands a unit somewhere it would not recover"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // The air surge, version two: the science–domination loop. See
 // `advanced/air_surge.rs`, gene `air-surge-2`.
@@ -20607,70 +20133,11 @@ fn surprise_mobilization_slots_the_available_land_production_card() {
 
 // ═══ The conversion staircase (`conversion_majority_alarm`) ═══
 
-// ═══ The Culture lane's other curve (`culture_lane_forecast`) ═══
-
 fn g_foreign(game: &Game, pid: usize) -> i64 {
     game.foreign_tourists(pid)
 }
 
 // ═══ The Science threat nobody sees coming (`science_chain_alarm`) ═══
-
-// ═══ A rival's Congress machine (`rival_suzerainty_alarm`) ═══
-
-/// The asymmetry itself: the same empire, the same city-states, read once as
-/// ourselves and once as a rival.
-#[test]
-fn the_same_position_reads_differently_as_ours_and_as_theirs() {
-    // Six majors so the board has room, and city-states to be suzerain of.
-    let mut game = Game::new(3, 46, 30, 9_301, 250, 6);
-    let minors: Vec<usize> = game
-        .players
-        .iter()
-        .filter(|player| player.alive && player.is_minor && !player.is_barbarian)
-        .map(|player| player.id)
-        .collect();
-    assert!(
-        minors.len() >= 5,
-        "fixture needs city-states: {}",
-        minors.len()
-    );
-    // Player 1 is suzerain of five of them. `suzerain_of` wants three envoys
-    // and strictly more than anybody else.
-    for minor in minors.iter().take(5) {
-        game.players[1].envoys.push((*minor, 4));
-    }
-    assert_eq!(
-        minors
-            .iter()
-            .filter(|minor| game.suzerain_of(**minor) == Some(1))
-            .count(),
-        5,
-        "fixture: player 1 holds five suzerainties"
-    );
-    assert_eq!(game.players[1].dvp, 0, "fixture: no points banked");
-
-    let shipped = AdvancedAi::new();
-    let mut ai = AdvancedAi::new();
-    ai.enable_rival_suzerainty_alarm();
-
-    // Read as OUR OWN lane, five city-states are worth thirty points.
-    assert_eq!(
-        shipped.lane_progress_table(&game, 1)[3],
-        30,
-        "the own-lane reading already counts them"
-    );
-    // Read as a RIVAL's threat, they are worth nothing at all.
-    assert_eq!(
-        shipped.rival_pressure(&game, 1).1,
-        0,
-        "and the shipped threat reading counts none of them"
-    );
-    assert_eq!(
-        ai.rival_pressure(&game, 1).1,
-        30,
-        "the gene makes the two readings agree"
-    );
-}
 
 // ═══ The score race read as a margin (`early_score_alarm`) ═══
 
@@ -20733,8 +20200,6 @@ fn a_runaway_leader_reads_no_score_threat_until_the_last_quarter() {
         "and reads a fifty-percent lead at the top of the scale ({progress})"
     );
 }
-
-// ═══ The conqueror nobody scores (`domination_city_count`) ═══
 
 // ═══ A war we did not declare (`unchosen_war_keeps_the_lane`) ═══
 
@@ -22996,12 +22461,6 @@ fn the_walk_clock_counts_turns_out_of_a_city_and_follows_the_unit() {
     assert!(ai.settler_walk_clock.is_empty());
 }
 
-// ── settler-walk-clock-runs-all-game ─────────────────────────────────────
-//
-// See `advanced/settler_walk_deadline.rs`: every stepped turn out of a city
-// counts on the walk clock, and the deadline holds walks begun after the
-// band turn.
-
 /// Reset a test Settler's movement so the next step can act.
 fn rested(game: &mut Game, settler: u32) {
     if let Some(unit) = game.units.get_mut(&settler) {
@@ -23011,7 +22470,7 @@ fn rested(game: &mut Game, settler: u32) {
 }
 
 #[test]
-fn the_walk_deadline_holds_a_late_walk_only_with_the_clock_gene() {
+fn the_walk_deadline_leaves_a_late_walk_alone() {
     let (mut game, settler) = walk_deadline_board(93_207);
     let band = AdvancedAi::expansion_band_turn(&game);
     let deadline = AdvancedAi::settler_walk_deadline_turns(&game);
@@ -23030,90 +22489,6 @@ fn the_walk_deadline_holds_a_late_walk_only_with_the_clock_gene() {
         ai.settler_walk_deadline_step(&mut game, 0, settler),
         None,
         "the shipped deadline leaves a walk begun after the band turn alone"
-    );
-    ai.enable_settler_walk_clock_runs_all_game();
-    let cities = game.cities.len();
-    rested(&mut game, settler);
-    assert_eq!(
-        ai.settler_walk_deadline_step(&mut game, 0, settler),
-        Some(true),
-        "with the gene the late walk founds or steps toward the deadline's site"
-    );
-    assert!(
-        game.cities.len() > cities || game.units.contains_key(&settler),
-        "the Settler founded or is still walking to the site"
-    );
-}
-
-/// The Settler is out on open ground and an enemy major's soldier stands
-/// beside it, so `settler-shelters-from-the-war` takes the turn (it heads
-/// for the capital) before the walk-deadline check runs.
-fn shelter_walk_turns(seed: u64, clock_gene: bool) -> (u32, Vec<String>) {
-    let (mut game, settler) = walk_deadline_board(seed);
-    game.at_war.insert((0, 1));
-    let mut ai = AdvancedAi::new();
-    ai.enable_settler_walk_deadline();
-    ai.enable_settler_shelters_from_the_war_2();
-    if clock_gene {
-        ai.enable_settler_walk_clock_runs_all_game();
-    }
-    let journal = crate::reasoning::Journal::recording();
-    ai.attach_journal(journal.handle());
-    let soldier = game.spawn_test_unit("warrior", 1, game.units[&settler].pos);
-    for _ in 0..3 {
-        let here = game.units[&settler].pos;
-        assert!(game.city_at(here).is_none(), "the Settler is out of a city");
-        // Keep the soldier beside the Settler, where it is always seen.
-        let beside = game
-            .wdisk(here, 1)
-            .into_iter()
-            .find(|p| {
-                *p != here
-                    && game
-                        .map
-                        .get(*p)
-                        .is_some_and(|t| !game.rules.is_water(t) && game.rules.is_passable(t))
-                    && game.unit_ids_at(*p).is_empty()
-            })
-            .expect("open ground beside the Settler");
-        game.units.get_mut(&soldier).unwrap().pos = beside;
-        rested(&mut game, settler);
-        ai.advanced_settler_step(&mut game, 0, settler);
-        game.turn += 1;
-    }
-    let lines = journal
-        .since(0)
-        .thoughts
-        .iter()
-        .map(|thought| thought.headline.clone())
-        .collect();
-    (ai.settler_turns_out(settler), lines)
-}
-
-#[test]
-fn turns_spent_walking_to_shelter_count_on_the_walk_clock_only_with_the_gene() {
-    let (off, off_lines) = shelter_walk_turns(93_208, false);
-    assert!(
-        off_lines
-            .iter()
-            .any(|line| line.contains("heads for shelter")),
-        "the shelter branch took the turns; journal:\n{}",
-        off_lines.join("\n")
-    );
-    assert_eq!(
-        off, 0,
-        "off, the branch returns before the clock and no turn out is counted"
-    );
-    let (on, on_lines) = shelter_walk_turns(93_208, true);
-    assert!(
-        on_lines
-            .iter()
-            .any(|line| line.contains("heads for shelter")),
-        "the same branch took the turns with the gene"
-    );
-    assert_eq!(
-        on, 2,
-        "on, every stepped turn after the first counts as a turn out"
     );
 }
 
@@ -25082,4 +24457,58 @@ fn a_chain_that_cannot_finish_in_time_is_never_appointed() {
     // clock admits it.
     game.max_turns = game.turn + research + production + game.standard_duration(60);
     assert!(ai.air_surge_affordable(&game, 0));
+}
+
+/// ★★★★ THE REGISTRY'S PRODUCTION ROWS ARE REAL: a `Kind::Production` gene
+/// names a behaviour `promoted_policy_envoy` really turns on, so withholding
+/// it withholds something; a `Kind::OptIn` gene names one production ships
+/// OFF, so enabling it enables something. The one registry replaced the two
+/// tables these guards used to read (`PRODUCTION_TREATMENTS`,
+/// `PRODUCTION_OPT_INS`) and the question is the same.
+#[test]
+fn production_and_opt_in_rows_are_real() {
+    let source = concat!(
+        include_str!("../advanced.rs"),
+        include_str!("treatment_flags.rs")
+    );
+    let start = source
+        .find("fn promoted_policy_envoy(")
+        .expect("promoted_policy_envoy must exist to be checked");
+    let body = &source[start..];
+    let end = body
+        .find("\n    }\n")
+        .expect("promoted_policy_envoy must be a complete function");
+    let bundle = &body[..end];
+
+    for gene in GENES.iter() {
+        let field = gene.field;
+        // Either form the constructor uses: the toggle, or the field directly.
+        let enabled = bundle.contains(&format!("enable_{field}();"))
+            || bundle.contains(&format!("{field} = true;"));
+        if gene.production() {
+            assert!(
+                enabled,
+                "`{}` is a production gene but promoted_policy_envoy never turns `{field}` \
+                 on, so withholding it withholds nothing",
+                gene.tag
+            );
+        }
+        if gene.opt_in() {
+            assert!(
+                !enabled,
+                "`{}` is an opt-in but promoted_policy_envoy already turns `{field}` on; a \
+                 shipped behaviour is `Kind::Production`",
+                gene.tag
+            );
+        }
+    }
+    let mut ai = AdvancedAi::new();
+    assert!(!ai.lane_space_race, "an opt-in must ship off");
+    for gene in GENES.iter().filter(|gene| gene.opt_in()) {
+        (gene.enable)(&mut ai);
+    }
+    assert!(
+        ai.lane_space_race,
+        "opting in must actually flip the opt-in's flag on"
+    );
 }

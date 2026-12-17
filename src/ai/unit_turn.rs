@@ -320,62 +320,6 @@ enum HealingPriority {
 }
 
 impl BasicAi {
-    /// A remembered capture objective is actionable only while the city still
-    /// belongs to a hostile civilization. It can be retained before a formal
-    /// declaration, but never pulls a unit through a peace treaty.
-    pub(crate) fn capture_objective_target(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        if !self.unit_objective_memory {
-            return None;
-        }
-        let objective = self.unit_memories.borrow().get(&uid)?.objective?;
-        let UnitObjective::CaptureCity { city, target, .. } = objective;
-        g.cities
-            .get(&city)
-            .filter(|known| {
-                known.owner != pid
-                    && known.pos == target
-                    && g.is_at_war(pid, known.owner)
-                    && !AdvancedAi::native_revolt_retaking_would_not_hold(g, pid, known.id)
-            })
-            .map(|_| target)
-    }
-
-    /// Remember that entering `position` would expose this unit to a serious
-    /// counterattack. The warning always survives briefly; it becomes a real
-    /// retreat when that damage would cross the controller's own withdrawal
-    /// floor.
-    pub(crate) fn remember_dangerous_approach(
-        &self,
-        g: &Game,
-        uid: u32,
-        position: Pos,
-        expected_damage: f64,
-    ) -> bool {
-        if !self.unit_objective_memory || !expected_damage.is_finite() || expected_damage <= 0.0 {
-            return false;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        let expected_damage = expected_damage.ceil().clamp(0.0, u32::MAX as f64) as u32;
-        let withdraw_floor = self.w.withdraw_hp.round();
-        let requires_retreat =
-            expected_damage as f64 >= (f64::from(unit.hp) - withdraw_floor).max(0.0);
-        let mut memories = self.unit_memories.borrow_mut();
-        let memory = memories.entry(uid).or_default();
-        memory.danger = Some(UnitDangerMemory {
-            position,
-            expected_damage,
-            observed_turn: g.turn,
-            expires_turn: g.turn.saturating_add(UNIT_DANGER_MEMORY_TURNS),
-        });
-        if requires_retreat {
-            let until = g.turn.saturating_add(UNIT_RETREAT_TURNS);
-            memory.retreat_until = Some(memory.retreat_until.unwrap_or(until).max(until));
-        }
-        requires_retreat
-    }
-
     /// The largest single blow anything the controller can see would land on
     /// `uid` at `position` next turn, at the top of the engine's damage roll
     /// and under the engine's own ceiling on one blow. A unit whose hit points
@@ -1415,20 +1359,6 @@ impl BasicAi {
             UnitDoctrine::Support | UnitDoctrine::Carrier => (2, 0.65, 1.40),
             UnitDoctrine::AirDefense | UnitDoctrine::AirStrike => (attack_range.max(1), 1.0, 1.0),
         };
-        // A memory entry is an observation, not privileged map knowledge.
-        // Only the durable warning uses enemies this civilization can actually
-        // see now.
-        let danger_hostiles: Vec<u32> = if self.unit_objective_memory {
-            g.units
-                .values()
-                .filter(|enemy| {
-                    enemy_ids.contains(&enemy.owner) && g.unit_visible_to(enemy.id, pid)
-                })
-                .map(|enemy| enemy.id)
-                .collect()
-        } else {
-            Vec::new()
-        };
         let movement_risk =
             (!self.legacy_movement).then(|| self.movement_risk_frame(g, pid, uid, target));
         let score = |g: &Game, tile: Pos| -> f64 {
@@ -1533,14 +1463,6 @@ impl BasicAi {
                     self.move_beats_holding(g, uid, sc, stay)
                 } =>
             {
-                if self.unit_objective_memory {
-                    let danger = self.projected_counter_damage(g, uid, n, &danger_hostiles);
-                    if self.remember_dangerous_approach(g, uid, n, danger) {
-                        return self
-                            .retreat_step(g, pid, uid)
-                            .unwrap_or_else(|| self.fortify_or_stop(g, pid, uid));
-                    }
-                }
                 // ⚠ Through `path_move`, never `g.apply` directly: a unit with
                 // movement left is stepped again this same turn, and a raw
                 // apply records nothing — so round two happily re-entered the
@@ -1566,14 +1488,6 @@ impl BasicAi {
                 let routed = score(g, n) + 2.5;
                 if !self.move_beats_holding(g, uid, routed, stay) {
                     return false;
-                }
-                if self.unit_objective_memory {
-                    let danger = self.projected_counter_damage(g, uid, n, &danger_hostiles);
-                    if self.remember_dangerous_approach(g, uid, n, danger) {
-                        return self
-                            .retreat_step(g, pid, uid)
-                            .unwrap_or_else(|| self.fortify_or_stop(g, pid, uid));
-                    }
                 }
                 self.tactical_apply_move(g, pid, uid, n)
             }
@@ -4616,7 +4530,6 @@ impl BasicAi {
             //
             return match g
                 .arena_enemy_flag(pid, upos)
-                .or_else(|| self.capture_objective_target(g, pid, uid))
                 .or_else(|| self.nearest_enemy_for_unit(g, pid, uid, &enemy_ids))
             {
                 Some(t) => self.tactical_step(g, pid, uid, t, &enemy_ids, radius),
