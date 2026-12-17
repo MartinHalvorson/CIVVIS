@@ -45,8 +45,8 @@ pub(super) struct Snapshot {
 }
 
 /// Land soldiers only: the model plays no ships or aircraft.
-fn fights_on_land(g: &Game, uid: u32) -> bool {
-    let unit = &g.units[&uid];
+#[inline]
+fn fights_on_land_ref(g: &Game, unit: &crate::game::Unit) -> bool {
     let spec = &g.rules.units[unit.kind];
     spec.class == "military"
         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
@@ -68,7 +68,7 @@ pub(super) fn theaters(ai: &AdvancedAi, g: &Game, pid: usize) -> Vec<Theater> {
             let Some(unit) = g.units.get(&uid) else {
                 continue;
             };
-            if fights_on_land(g, uid)
+            if fights_on_land_ref(g, unit)
                 && unit.linked_to.is_none()
                 && !ai.solver_leaves_alone(g, pid, uid)
             {
@@ -90,7 +90,7 @@ pub(super) fn theaters(ai: &AdvancedAi, g: &Game, pid: usize) -> Vec<Theater> {
                     let Some(unit) = g.units.get(&uid) else {
                         continue;
                     };
-                    if fights_on_land(g, uid) && g.unit_detected_by(unit, pid) {
+                    if fights_on_land_ref(g, unit) && g.unit_detected_by(unit, pid) {
                         hostile.push(uid);
                     }
                 }
@@ -104,7 +104,7 @@ pub(super) fn theaters(ai: &AdvancedAi, g: &Game, pid: usize) -> Vec<Theater> {
         for unit in g.units.values() {
             if unit.owner != pid
                 && war.at_war_with(unit.owner)
-                && fights_on_land(g, unit.id)
+                && fights_on_land_ref(g, unit)
                 && g.unit_detected_by(unit, pid)
             {
                 hostile.push(unit.id);
@@ -343,19 +343,18 @@ pub(super) fn snapshot(
             while relevant != 0 {
                 let owner = relevant.trailing_zeros() as usize;
                 relevant &= relevant - 1;
+                let is_own = owner == pid;
                 if let Some(uids) = by_owner.get(owner) {
                     for &uid in uids {
-                        if members.contains(&uid) {
+                        if is_own && members.contains(&uid) {
                             continue;
                         }
                         let Some(u) = g.units.get(&uid) else {
                             continue;
                         };
                         if lookup_pos(u.pos).is_some()
-                            && fights_on_land(g, uid)
-                            && (owner == pid
-                                || hostiles.contains(&uid)
-                                || g.unit_detected_by(u, pid))
+                            && fights_on_land_ref(g, u)
+                            && (is_own || hostiles.contains(&uid) || g.unit_detected_by(u, pid))
                         {
                             others.push(uid);
                         }
@@ -368,9 +367,9 @@ pub(super) fn snapshot(
                 g.units
                     .values()
                     .filter(|u| {
-                        !members.contains(&u.id)
+                        (u.owner != pid || !members.contains(&u.id))
                             && lookup_pos(u.pos).is_some()
-                            && fights_on_land(g, u.id)
+                            && fights_on_land_ref(g, u)
                             && (u.owner == pid
                                 || (war.as_mut().unwrap().at_war_with(u.owner)
                                     && (hostiles.contains(&u.id) || g.unit_detected_by(u, pid))))
@@ -484,40 +483,48 @@ pub(super) fn snapshot(
                 land[t] = g.map.get(*pos).is_some_and(|tile| !tables.is_water(tile));
             }
         }
-        for other in g.units.values() {
-            let at_war = match war_mask {
-                Some(mask) => (mask & (1u64 << other.owner)) != 0,
-                None => war.as_mut().unwrap().at_war_with(other.owner),
-            };
-            if other.owner != pid && !at_war && g.rules.units[other.kind].class == "military" {
+        if let Some(mask) = war_mask {
+            let by_owner = g.units.by_owner_arc();
+            let skip = mask | (1u64 << pid);
+            for (owner, uids) in by_owner.iter().enumerate() {
+                if owner < 64 && (skip & (1u64 << owner)) != 0 {
+                    continue;
+                }
+                for &uid in uids {
+                    let Some(other) = g.units.get(&uid) else {
+                        continue;
+                    };
+                    if let Some(t) = lookup_pos(other.pos) {
+                        if g.rules.units[other.kind].class == "military" {
+                            blocked[t as usize] = true;
+                        }
+                    }
+                }
+            }
+        } else {
+            for other in g.units.values() {
+                if other.owner == pid || war.as_mut().unwrap().at_war_with(other.owner) {
+                    continue;
+                }
                 if let Some(t) = lookup_pos(other.pos) {
-                    blocked[t as usize] = true;
+                    if g.rules.units[other.kind].class == "military" {
+                        blocked[t as usize] = true;
+                    }
                 }
             }
         }
         let mut edge = vec![IMPASSABLE; classes_n * tiles * 6];
-        let mut dst_enter = vec![0u8; tiles];
         for (c, (_, rep)) in classes.iter().enumerate() {
-            let step_cost = g.battle_step_costs(*rep);
-            dst_enter.fill(0);
-            for (t, pos) in ground.iter().enumerate() {
-                for d in 0..6 {
-                    let k = nbrs[t][d];
-                    if k == NO_TILE {
-                        continue;
-                    }
-                    let ki = k as usize;
-                    if blocked[ki] || dst_enter[ki] == 1 {
-                        continue;
-                    }
-                    if let Some(cost) = step_cost(*pos, ground[ki]) {
-                        dst_enter[ki] = 2;
-                        edge[(c * tiles + t) * 6 + d] = (cost * MP as f64).round().max(1.0) as u16;
-                    } else {
-                        dst_enter[ki] = 1;
-                    }
-                }
-            }
+            let start = c * tiles * 6;
+            g.battle_fill_edges(
+                *rep,
+                &ground,
+                &nbrs,
+                &blocked,
+                NO_TILE,
+                MP,
+                &mut edge[start..start + tiles * 6],
+            );
         }
         let mut dist = vec![0u8; tiles * tiles];
         let flat_no_wrap = if let Some(width) = flat_cylinder_width {

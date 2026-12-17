@@ -587,7 +587,8 @@ impl BasicAi {
                 is_friendly(g.cities[&city_here].owner)
             })
         };
-        let mut cities = crate::fast_map::FastSet::default();
+        let mut cities =
+            crate::fast_map::FastSet::with_capacity_and_hasher(g.cities.len(), Default::default());
         for position in g.indexed_city_positions() {
             let Some(pos) = position else {
                 return g
@@ -636,22 +637,21 @@ impl BasicAi {
         // Every tile a district can strike, gathered from each source's own
         // two-tile disk: asking every source about every tile of the map was
         // a globe distance per pair, most of what building these targets cost.
-        let mut struck_tiles = crate::fast_map::FastSet::<Pos>::default();
+        let mut struck_tiles = crate::fast_map::FastSet::<Pos>::with_capacity_and_hasher(
+            strike_sources.len().saturating_mul(19),
+            Default::default(),
+        );
         for source in &strike_sources {
             g.map.for_each_disk(*source, 2, |position| {
-                if !struck_tiles.contains(&position)
-                    && g.wdist(*source, position) <= 2
-                    && g.line_of_sight_from(*source, position)
-                {
+                if !struck_tiles.contains(&position) && g.line_of_sight_from(*source, position) {
                     struck_tiles.insert(position);
                 }
             });
         }
-        let mut cities = crate::fast_map::FastSet::default();
-        let mut friendly_tiles = crate::fast_map::FastSet::default();
-        // `neutral_tiles` spans most of the fogged map and is only consulted
-        // when both `cities` and `friendly_tiles` yield no route; populate it
-        // lazily via `SafeHealingTargets::neutral_tiles_for`.
+        let mut friendly_city_bits = [0u64; 8];
+        let mut friendly_city_bits_fit = true;
+        let mut friendly_city_count = 0usize;
+        let mut friendly_tile_est = 0usize;
         let (friendly_mask, friendly_healing_mask) = Self::healing_friendly_masks(g, pid);
         let is_friendly = |owner: usize| match friendly_mask {
             Some(mask) => owner < 64 && (mask & (1u64 << owner)) != 0,
@@ -665,12 +665,10 @@ impl BasicAi {
                         && g.suzerain_of(owner) == Some(pid))
             }
         };
-        let mut friendly_city_bits = [0u64; 8];
-        let mut friendly_city_bits_fit = true;
-        let mut any_friendly_city = false;
         for city in g.cities.values() {
             if is_friendly(city.owner) {
-                any_friendly_city = true;
+                friendly_city_count += 1;
+                friendly_tile_est += city.owned_tiles.len();
                 let cid = city.id as usize;
                 if cid < 512 {
                     friendly_city_bits[cid >> 6] |= 1u64 << (cid & 63);
@@ -679,6 +677,15 @@ impl BasicAi {
                 }
             }
         }
+        let any_friendly_city = friendly_city_count > 0;
+        let mut cities = crate::fast_map::FastSet::with_capacity_and_hasher(
+            friendly_city_count,
+            Default::default(),
+        );
+        let mut friendly_tiles = crate::fast_map::FastSet::with_capacity_and_hasher(
+            friendly_tile_est,
+            Default::default(),
+        );
         let blocked_bits_lock = std::sync::OnceLock::new();
         if any_friendly_city {
             let has_envelopes = !envelopes.is_empty();
@@ -1044,10 +1051,11 @@ impl BasicAi {
         let Some(unit) = g.units.get(&uid) else {
             return (None, Some(0.0), None);
         };
+        if unit.owner != pid || unit.moves_left <= 0.0 {
+            return (None, Some(0.0), None);
+        }
         let spec = &g.rules.units[unit.kind];
-        if unit.owner != pid
-            || unit.moves_left <= 0.0
-            || spec.class != "military"
+        if spec.class != "military"
             || spec.domain.as_deref() == Some("air")
             || (!spec.is_melee_capable() && !spec.has_ranged_attack())
         {
@@ -1068,6 +1076,13 @@ impl BasicAi {
                 && g.map.get(here).is_some()
             {
                 return (None, Some(0.0), Some(0.0));
+            }
+            if hp > 0
+                && g.war_mask_cached(pid) == Some(0)
+                && Self::movement_hazard_damage(g, pid, here) <= 0.0
+            {
+                let here_inc = g.map.get(here).map(|_| 0.0);
+                return (None, Some(0.0), here_inc);
             }
             let here_envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
             if hp > 0 && !Self::anything_can_reach(g, pid, here, &here_envelopes) {
@@ -1090,13 +1105,14 @@ impl BasicAi {
             // would leave less than the margin the unit keeps in hand.
             // `ranged-hp-reserve` adds to the same margin: an archer reads the pool
             // as lethal while it would still be left standing, and leaves.
-            let margin = self.veteran_hp_margin(g, uid) + self.ranged_hp_reserve(g, uid);
+            let ranged_reserve = self.ranged_hp_reserve(g, uid);
+            let margin = self.veteran_hp_margin(g, uid) + ranged_reserve;
             let lethal =
                 incoming.total > 0.0 && incoming.total + f64::from(margin) >= f64::from(hp);
             if !lethal {
                 return (None, Some(killing_blow), Some(incoming.total));
             }
-            if self.can_survive_by_attacking(g, pid, uid, self.ranged_hp_reserve(g, uid)) {
+            if self.can_survive_by_attacking(g, pid, uid, ranged_reserve) {
                 return (None, Some(killing_blow), Some(incoming.total));
             }
             (self.enemy_attack_envelopes(g, pid), true, incoming.total)
@@ -1112,11 +1128,11 @@ impl BasicAi {
             ) else {
                 return (None, None, None);
             };
-            let margin = self.veteran_hp_margin(g, uid) + self.ranged_hp_reserve(g, uid);
+            let ranged_reserve = self.ranged_hp_reserve(g, uid);
+            let margin = self.veteran_hp_margin(g, uid) + ranged_reserve;
             let lethal =
                 holding.incoming > 0.0 && holding.incoming + f64::from(margin) >= f64::from(hp);
-            if lethal && self.can_survive_by_attacking(g, pid, uid, self.ranged_hp_reserve(g, uid))
-            {
+            if lethal && self.can_survive_by_attacking(g, pid, uid, ranged_reserve) {
                 return (None, None, Some(holding.incoming));
             }
             (envelopes, lethal, holding.incoming)

@@ -367,9 +367,9 @@ impl AdvancedAi {
                 p.id != pid
                     && p.alive
                     && !p.is_barbarian
-                    && (!g.player_city_ids(p.id).is_empty()
-                        || (!p.is_minor && g.unseen_city_owners.contains(&p.id)))
                     && g.is_at_war(pid, p.id)
+                    && (!g.cities.with_ids_for_owner(p.id, <[u32]>::is_empty)
+                        || (!p.is_minor && g.unseen_city_owners.contains(&p.id)))
             })
             .map(|p| p.id)
             .collect();
@@ -426,24 +426,87 @@ impl AdvancedAi {
 
         // `napoleon-cool-head`: the cool head's reading when it read this turn.
         let threatened_city = self.planned_threatened_city(g, pid);
-        let (land, known_tiles, known_land) = with_assessment_terrain_table(&g.rules, |table| {
-            let mut land = 0usize;
-            let mut known = 0usize;
-            let mut known_land = 0usize;
-            for t in g.map.tiles.values() {
-                let (is_unknown, passable_land) = table.classify(t);
-                if passable_land {
-                    land += 1;
-                }
-                if !is_unknown {
-                    known += 1;
-                    if passable_land {
-                        known_land += 1;
-                    }
-                }
+        let (land, known_tiles, known_land) = {
+            struct AssessLandCacheEntry {
+                rules_ptr: usize,
+                rules_weak: std::sync::Weak<crate::rules::Rules>,
+                tiles_state_id: u64,
+                tiles_len: usize,
+                land: usize,
+                known: usize,
+                known_land: usize,
             }
-            (land, known, known_land)
-        });
+            thread_local! {
+                static ASSESS_LAND_CACHE: std::cell::RefCell<Box<[Option<AssessLandCacheEntry>]>> =
+                    std::cell::RefCell::new(
+                        (0..16)
+                            .map(|_| None)
+                            .collect::<Vec<_>>()
+                            .into_boxed_slice(),
+                    );
+            }
+            let tiles_state_id = g.map.tiles.state_id();
+            let tiles_len = g.map.tiles.len();
+            let rules_ptr = std::sync::Arc::as_ptr(&g.rules) as usize;
+            let hit = (tiles_state_id != 0)
+                .then(|| {
+                    ASSESS_LAND_CACHE.with(|cell| {
+                        let mut slots = cell.borrow_mut();
+                        let pos = slots.iter().position(|s| {
+                            s.as_ref().is_some_and(|e| {
+                                e.tiles_state_id == tiles_state_id
+                                    && e.tiles_len == tiles_len
+                                    && e.rules_ptr == rules_ptr
+                                    && e.rules_weak.strong_count() > 0
+                            })
+                        })?;
+                        if pos != 0 {
+                            slots[..=pos].rotate_right(1);
+                        }
+                        slots[0].as_ref().map(|e| (e.land, e.known, e.known_land))
+                    })
+                })
+                .flatten();
+            if let Some(cached) = hit {
+                cached
+            } else {
+                let fresh = with_assessment_terrain_table(&g.rules, |table| {
+                    let mut land = 0usize;
+                    let mut known = 0usize;
+                    let mut known_land = 0usize;
+                    for t in g.map.tiles.values().as_slice() {
+                        let (is_unknown, passable_land) = table.classify(t);
+                        if passable_land {
+                            land += 1;
+                        }
+                        if !is_unknown {
+                            known += 1;
+                            if passable_land {
+                                known_land += 1;
+                            }
+                        }
+                    }
+                    (land, known, known_land)
+                });
+                if tiles_state_id != 0 {
+                    let rules_weak = std::sync::Arc::downgrade(&g.rules);
+                    ASSESS_LAND_CACHE.with(|cell| {
+                        let mut slots = cell.borrow_mut();
+                        slots.rotate_right(1);
+                        slots[0] = Some(AssessLandCacheEntry {
+                            rules_ptr,
+                            rules_weak,
+                            tiles_state_id,
+                            tiles_len,
+                            land: fresh.0,
+                            known: fresh.1,
+                            known_land: fresh.2,
+                        });
+                    });
+                }
+                fresh
+            }
+        };
         // ★★★ `wide_map_capacity` REPAIRED 2026-08-19 after the 4,000-pair
         // native screen priced it at −3.4 pp wins with +2.3 pp score share
         // (z −4.5 / +16.5, seeds 40000000..) and the anchors at +3.45 cities
@@ -2089,11 +2152,13 @@ impl AdvancedAi {
                 &mut shared,
             ));
         }
-        sites.sort_by_shared(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.0.cmp(&b.0))
-        });
+        if sites.len() > 1 {
+            sites.sort_unstable_by_shared(|a, b| {
+                b.1.partial_cmp(&a.1)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.0.cmp(&b.0))
+            });
+        }
         let mut seated: Vec<Pos> = Vec::new();
         for (pos, _) in sites {
             if seated
