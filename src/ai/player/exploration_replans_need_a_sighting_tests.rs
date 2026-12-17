@@ -84,5 +84,5 @@ fn explored_ground_showing_a_foreign_unit_re_opens_the_turn() {
     let mut sighted = game;
     let foreign = sighted.player_unit_ids(1)[0];
     sighted.units.get_mut(&foreign).unwrap().pos = newly;
-    assert_eq!(reopens(sighted, unit, to, true), Some(true));
+    assert_eq!(reopens(sighted, unit, to), Some(true));
 }

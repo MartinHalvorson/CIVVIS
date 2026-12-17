@@ -5051,62 +5051,6 @@ fn the_first_campus_is_offered_once_writing_is_in() {
     );
 }
 
-/// See `capital_campus_first`: a three-city capital with Writing starts
-/// its Campus where the stock governor starts something else, and a
-/// two-city capital keeps the stock choice.
-#[test]
-fn the_capital_opens_its_campus_before_the_next_settler() {
-    let mut game = Game::new_full(
-        1,
-        24,
-        16,
-        crate::rng::fixture_seed("CAPITALCAMPUS", 91_803),
-        250,
-        0,
-        false,
-    );
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .unwrap();
-    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
-    let cid = game.player_city_ids(0)[0];
-    assert!(game.cities[&cid].is_capital);
-    game.cities.get_mut(&cid).unwrap().pop = 3;
-    game.players[0].techs.insert(crate::name!("writing"));
-    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
-        cid,
-        crate::rules::Yields {
-            production: 10.0,
-            ..Default::default()
-        },
-    );
-    let pick = |first: bool, n_cities: usize| {
-        let mut ai = BasicAi::new();
-        ai.capital_campus_first = first;
-        ai.pick_item(&game, 0, cid, n_cities, 0, 3, 1, 0, 6, 3, 3)
-    };
-    let is_campus = |item: &Option<Item>| {
-        matches!(item, Some(Item::District { district, .. })
-                if game.district_family(*district) == "campus")
-    };
-    let stock = pick(false, 3);
-    assert!(
-        !is_campus(&stock),
-        "the fixture's stock pick is not the Campus: {stock:?}"
-    );
-    assert!(
-        is_campus(&pick(true, 3)),
-        "a three-city capital opens its Campus"
-    );
-    assert_eq!(
-        pick(true, 2),
-        pick(false, 2),
-        "two cities keep the stock choice"
-    );
-}
-
 /// One founded capital with ten Production a turn, the shared fixture of
 /// the `monument_first` and `district_buildings_first` tests below.
 fn founded_capital_fixture(tag: &str, seed: u64) -> (Game, u32) {
@@ -6392,38 +6336,6 @@ fn a_standing_campus_takes_its_library_before_another_district() {
             building: crate::name!("library")
         }),
         "the Campus takes its Library first"
-    );
-}
-
-/// See `capital_library_first`: a three-city capital holding a Campus
-/// takes its Library where the stock governor trains the next Settler.
-#[test]
-fn the_capital_takes_its_library_before_the_next_settler() {
-    let (mut game, cid) = campus_city_fixture();
-    game.players[0].gold = 500.0;
-    game.players[0].gold_per_turn = 5.0;
-    let pick = |game: &Game, on: bool, n_cities: usize| {
-        let mut ai = BasicAi::new();
-        ai.capital_library_first = on;
-        ai.pick_item(game, 0, cid, n_cities, 0, 3, 1, 0, 6, 3, 3)
-    };
-    let library = Some(Item::Building {
-        building: crate::name!("library"),
-    });
-    let stock = pick(&game, false, 3);
-    assert_ne!(
-        stock, library,
-        "the fixture's stock pick is not the Library"
-    );
-    assert_eq!(
-        pick(&game, true, 3),
-        library,
-        "the Library rides with its Campus"
-    );
-    assert_eq!(
-        pick(&game, true, 2),
-        pick(&game, false, 2),
-        "two cities keep the stock choice"
     );
 }
 

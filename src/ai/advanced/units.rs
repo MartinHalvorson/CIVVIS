@@ -782,13 +782,7 @@ impl AdvancedAi {
                     action,
                     plan,
                 );
-                // `chase-every-boost`: the kill premium, on a kill the attacker
-                // survives. See `advanced/chase_every_boost.rs`.
-                if exact.attacker_survives && exact.value.is_finite() {
-                    exact.value
-                } else {
-                    exact.value
-                }
+                exact.value
             }
             Action::AirStrike { .. } => self.air_strike_value(g, pid, uid, target, plan),
             _ => return None,

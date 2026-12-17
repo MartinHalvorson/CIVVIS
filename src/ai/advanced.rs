@@ -12231,12 +12231,6 @@ mod coalition;
 mod protective_friendship;
 use coalition::Coalition;
 
-/// Opt-in gene `enemy-of-my-enemy`: the neighbours' barbarian camps stand,
-/// envoys and alliances go to the far side of every rival, a rival's joint
-/// war against its own far side is refused. The flag lives on `BasicAi`,
-/// which owns the camp clears.
-pub(crate) mod enemy_of_my_enemy;
-
 /// Opt-in gene `contested-land-first`: while the army can hold it, the
 /// ground between us and the nearest neighbours is settled before the ground
 /// behind us, the border provocation is waived there, and the frontier
@@ -24556,16 +24550,6 @@ impl AdvancedAi {
                     } else {
                         land_military
                     };
-                    // See `early_contact_window`. TWO vetoes stand between the
-                    // empire and its second Scout inside the contact window,
-                    // and both have to move: the army ceiling below files a
-                    // Scout under land military, so a seat holding its opening
-                    // Scout and two Warriors is already saturated, and the
-                    // Scout line after it prices the second at -2000 outright.
-                    // An eye is not a defender, and a composition ceiling is
-                    // not the question a seat with seven unmet city-states and
-                    // five turns of open borders left is asking.
-                    let early_contact = if unit == "scout" { 0.0 } else { 0.0 };
                     // And a missing shooter is not one either: see
                     // `advanced/early_archers.rs`. Zero with the gene off,
                     // outside its window, or for anything but a land shooter.
@@ -24577,13 +24561,12 @@ impl AdvancedAi {
                         && domain_saturated
                         && domain_count >= domain_ceiling
                         && !threatened
-                        && early_contact <= 0.0
                         && early_archer <= 0.0
                         && !missing_siege
                     {
                         return -2_000.0;
                     }
-                    if unit == "scout" && counts.scouts >= 1 && early_contact <= 0.0 {
+                    if unit == "scout" && counts.scouts >= 1 {
                         return -2_000.0;
                     }
                     let power = spec.strength.max(spec.ranged_attack_strength());
@@ -24727,7 +24710,6 @@ impl AdvancedAi {
                         }
                         + efficiency
                         + unique_window
-                        + early_contact
                         + early_archer
                         // `outmatched-war-prices-the-army`: a missing land
                         // unit outweighs the economy while a much stronger

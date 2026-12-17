@@ -7,7 +7,7 @@
 //! ready false with inf turns". Kish (G183, civvis-20261006T021637Z) took one
 //! blow, at turn 96, and stood behind walls by 98.
 
-use super::tests::{at_distance, plan_against, ring_of, walled_city};
+use super::tests::{plan_against, ring_of, walled_city};
 use super::*;
 
 /// The swarm's Kish: `walled_city` with no wall pool at all (the host's
@@ -23,23 +23,6 @@ fn unwalled_city(strength: f64) -> (Game, u32) {
     std::sync::Arc::make_mut(&mut g.observed_city_ranged_strength).insert(cid, 25.0);
     g.tactics.heal = true;
     (g, cid)
-}
-
-/// Three Men-at-Arms three tiles out: in the budget's radius, off the ring,
-/// so the ring stays open and the city heals.
-fn melee_train(g: &mut Game, cid: u32, hp: i32) -> Vec<u32> {
-    let force: Vec<u32> = at_distance(g, cid, 3)
-        .into_iter()
-        .take(3)
-        .map(|pos| g.spawn_unit("man_at_arms", 0, pos))
-        .collect();
-    assert_eq!(force.len(), 3);
-    for uid in &force {
-        g.units.get_mut(uid).unwrap().hp = hp;
-    }
-    let (sealed, ring) = ring_state(g, cid);
-    assert!(sealed < ring, "fixture: the ring is open ({sealed}/{ring})");
-    force
 }
 
 /// A Siege record for `cid` with `taker` reserved.

@@ -22,9 +22,6 @@ pub(super) struct ConversionState {
     pub(super) parks: BTreeSet<Pos>,
     pub(super) resorts: BTreeSet<Pos>,
     woods: BTreeSet<Pos>,
-    pub(super) upgrade_goal: Option<Name>,
-    pub(super) upgrade_units: Vec<u32>,
-    pub(super) upgrade_reserve: f64,
 }
 
 /// At least five turns of movement in the *same* victory counter are needed.
@@ -140,7 +137,6 @@ impl AdvancedAi {
             self.conversion.horizon = rival.filter(|eta| *eta < ours);
         }
         self.plan_tourism_land(g, pid);
-        self.plan_upgrade_window();
     }
 
     pub(super) fn conversion_horizon(&self, g: &Game) -> f64 {
@@ -752,13 +748,6 @@ impl AdvancedAi {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, cid)| cid)
-    }
-
-    fn plan_upgrade_window(&mut self) {
-        self.conversion.upgrade_goal = None;
-        self.conversion.upgrade_units.clear();
-        self.conversion.upgrade_reserve = 0.0;
-        return;
     }
 
     pub(super) fn conversion_hold_cost(&self, g: &Game, pid: usize, cid: u32) -> f64 {
