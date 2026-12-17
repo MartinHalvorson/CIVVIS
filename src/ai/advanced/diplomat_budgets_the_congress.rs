@@ -43,6 +43,17 @@
 //!    otherwise), capped at `living_rivals + 1` (minimum 4) so surplus Favor is
 //!    banked instead of overpaying on one resolution. Preserves
 //!    `world-religion-condemns-the-faith-2` overrides on `world_religion`.
+//! 3. **Bank the `world_leader` push between its sessions** (2026-12-17): on a
+//!    session with no `world_leader` resolution, the split only spends Favor
+//!    above the price of a full pre-match-point push
+//!    (`MAX_PRE_MATCH_WORLD_LEADER_VOTES` votes, 112 Favor Online). Paid
+//!    votes elsewhere buy at most the +1 prediction; a won `world_leader` is
+//!    +3 and a lost one -2. Against the RHAI v5 Deity field (24 paired seeds,
+//!    live genome) the split left an assigned Diplomatic seat 54 Favor at its
+//!    first `world_leader` (t111) against 118 for a Science seat that had
+//!    voted free until then, and the Diplomatic seat ended 2.7 DVP behind on
+//!    the same maps (z 4.3): the Diplomatic lane won 4.8% of 208 games to the
+//!    Science lane's 12.8% of 196, every win of either by Diplomacy.
 //!
 //! Fog-honest: reads only public DVP, our own Diplomatic Favor, living major
 //! counts, and ballots already cast in the session. Exact no-op when off.
@@ -314,7 +325,13 @@ impl AdvancedAi {
             }
         }
 
-        // 2. Collect remaining unvoted resolutions and split Favor evenly.
+        // 2. Collect remaining unvoted resolutions and split Favor evenly,
+        //    keeping the next `world_leader` push when this session has none.
+        let reserve = if session.resolutions.iter().any(|r| r.id == "world_leader") {
+            0.0
+        } else {
+            favor_cost_of_votes(g, MAX_PRE_MATCH_WORLD_LEADER_VOTES)
+        };
         let remaining: Vec<&CongressResolution> = session
             .resolutions
             .iter()
@@ -332,7 +349,8 @@ impl AdvancedAi {
             let votes = if wr_v2_native {
                 self.world_religion_v2_vote_count(g, pid, strategy, &choice)
                     .unwrap_or_else(|| {
-                        let budget = g.players[pid].diplomatic_favor / left.max(1) as f64;
+                        let budget = (g.players[pid].diplomatic_favor - reserve).max(0.0)
+                            / left.max(1) as f64;
                         votes_for_favor_budget(g, budget)
                             .min(win_cap)
                             .min(affordable)
@@ -345,7 +363,8 @@ impl AdvancedAi {
                 // Emergency proposals award no DVP prediction; cast 1 free vote.
                 1
             } else {
-                let budget = g.players[pid].diplomatic_favor / left.max(1) as f64;
+                let budget =
+                    (g.players[pid].diplomatic_favor - reserve).max(0.0) / left.max(1) as f64;
                 // If already-observed votes strongly favor our choice, save
                 // Favor by casting only the votes needed to stay comfortably
                 // ahead.

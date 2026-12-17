@@ -253,3 +253,29 @@ fn world_leader_outvotes_the_self_votes_ships_off_and_needs_the_budget() {
     ai.vote_in_congress(&mut alone, 0, GrandStrategy::Diplomacy);
     assert_eq!(plain.congress, alone.congress);
 }
+
+#[test]
+fn a_session_without_the_world_leader_keeps_its_push() {
+    // 140 Favor on Online and no `world_leader` this session: the split may
+    // only spend what sits above an 8-vote push (2 * 7 * 8 = 112 Favor), so
+    // each of the two resolutions gets 14 Favor, 3 votes, not 6.
+    let (mut g, _) = six_player_session(8, [4, 4, 3, 2, 2], 140.0);
+    g.congress
+        .as_mut()
+        .unwrap()
+        .resolutions
+        .retain(|r| r.id != "world_leader");
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_budgets_the_congress();
+    ai.vote_in_congress(&mut g, 0, GrandStrategy::Diplomacy);
+    let res = &g.congress.as_ref().unwrap().resolutions;
+    assert_eq!(res.len(), 2);
+    for r in res {
+        assert_eq!(r.ballots[&0].1, 3, "{} gets 3 votes, not 6", r.id);
+    }
+    assert!(
+        g.players[0].diplomatic_favor >= 112.0,
+        "the next world_leader push is still paid for: {} Favor left",
+        g.players[0].diplomatic_favor
+    );
+}
