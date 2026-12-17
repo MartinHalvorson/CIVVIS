@@ -238,38 +238,46 @@ impl Game {
             mix_str(&mut player_sig, gov);
         }
         mix(&mut player_sig, player.policies.len() as u64);
-        for &p in &player.policies {
-            mix(&mut player_sig, u64::from(p.id()));
+        if !player.policies.is_empty() {
+            for &p in &player.policies {
+                mix(&mut player_sig, u64::from(p.id()));
+            }
         }
         mix(&mut player_sig, player.governor_roster.len() as u64);
-        for (&gname, gstate) in &player.governor_roster {
-            let is_established = self
-                .established_roster_governor(pid, gname, gstate)
-                .is_some();
-            let is_not_disabled = self.turn >= gstate.disabled_until;
-            mix(&mut player_sig, u64::from(gname.id()));
-            mix(
-                &mut player_sig,
-                (u64::from(gstate.city.unwrap_or(u32::MAX)) << 32)
-                    | u64::from(is_established)
-                    | (u64::from(is_not_disabled) << 1),
-            );
-            for promo in &gstate.promotions {
-                mix_str(&mut player_sig, promo.as_str());
+        if !player.governor_roster.is_empty() {
+            for (&gname, gstate) in &player.governor_roster {
+                let is_established = self
+                    .established_roster_governor(pid, gname, gstate)
+                    .is_some();
+                let is_not_disabled = self.turn >= gstate.disabled_until;
+                mix(&mut player_sig, u64::from(gname.id()));
+                mix(
+                    &mut player_sig,
+                    (u64::from(gstate.city.unwrap_or(u32::MAX)) << 32)
+                        | u64::from(is_established)
+                        | (u64::from(is_not_disabled) << 1),
+                );
+                for promo in &gstate.promotions {
+                    mix_str(&mut player_sig, promo.as_str());
+                }
             }
         }
         let mut active_alliances = 0u64;
-        for (&partner, a) in &player.alliances {
-            if a.ends > self.turn {
-                active_alliances += 1;
-                mix(&mut player_sig, (partner as u64) ^ ((a.level as u64) << 16));
-                mix_str(&mut player_sig, a.kind.as_str());
+        if !player.alliances.is_empty() {
+            for (&partner, a) in &player.alliances {
+                if a.ends > self.turn {
+                    active_alliances += 1;
+                    mix(&mut player_sig, (partner as u64) ^ ((a.level as u64) << 16));
+                    mix_str(&mut player_sig, a.kind.as_str());
+                }
             }
         }
         mix(&mut player_sig, active_alliances);
         mix(&mut player_sig, player.envoys.len() as u64);
-        for &(cs, cnt) in &player.envoys {
-            mix(&mut player_sig, ((cs as u64) << 24) | (cnt as u64));
+        if !player.envoys.is_empty() {
+            for &(cs, cnt) in &player.envoys {
+                mix(&mut player_sig, ((cs as u64) << 24) | (cnt as u64));
+            }
         }
         if !player.counters.rules().is_empty() {
             if let Some(&oil) = player.counters.rules().get("great_person:oil_per_turn") {
@@ -278,8 +286,7 @@ impl Game {
         }
         player_sig ^= player_sig >> 29;
 
-        let city_stamps = self.cities.vision_stamps();
-        let mut cities_sig = city_stamps.owned(pid);
+        let mut cities_sig = 0xcbf2_9ce4_8422_2325u64;
         self.cities.with_ids_for_owner(pid, |cids| {
             mix(&mut cities_sig, cids.len() as u64);
             for &cid in cids {
@@ -291,6 +298,10 @@ impl Game {
                     (u64::from(c.id) << 32)
                         | (u64::from(c.encampment_pillaged) << 1)
                         | (c.districts.len() as u64),
+                );
+                mix(
+                    &mut cities_sig,
+                    (u64::from(c.pos.0 as u32) << 32) | u64::from(c.pos.1 as u32),
                 );
                 for (d, _) in c.districts.iter() {
                     mix(&mut cities_sig, u64::from(d.id()));
@@ -323,10 +334,16 @@ impl Game {
             && player.alive
             && (!player.envoys.is_empty() || amani_minor.is_some() || !player.alliances.is_empty());
         if may_have_cs {
+            let mut city_stamps = None;
+            let has_envoys = !player.envoys.is_empty();
             for minor in &self.players {
                 if minor.is_minor && !minor.is_barbarian {
                     let suz = self.suzerain_of(minor.id);
-                    let env = self.raw_envoys_at(pid, minor.id);
+                    let env = if has_envoys {
+                        self.raw_envoys_at(pid, minor.id)
+                    } else {
+                        0
+                    };
                     let linked = minor.alive && (suz == Some(pid) || amani_minor == Some(minor.id));
                     mix(
                         &mut cities_sig,
@@ -337,7 +354,8 @@ impl Game {
                     );
                     if linked {
                         mix_str(&mut cities_sig, minor.civ.as_str());
-                        mix(&mut cities_sig, city_stamps.owned(minor.id));
+                        let stamps = city_stamps.get_or_insert_with(|| self.cities.vision_stamps());
+                        mix(&mut cities_sig, stamps.owned(minor.id));
                     }
                 }
             }
@@ -455,14 +473,18 @@ impl Game {
         let (key, amani_minor) = self.strategic_rate_tls_key(pid)?;
         let hit = STRATEGIC_RATE_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
-            // Pass 1: exact match before walking tile write logs.
-            for (pos, slot) in slots.iter().enumerate() {
-                if let Some(e) = slot.as_ref() {
+            // Pass 1: exact match before walking tile write logs (check cheap
+            // integer key equality before the atomic `Weak::strong_count`).
+            if let Some(e) = slots[0].as_ref() {
+                if e.key == key && e.rules_weak.strong_count() > 0 {
+                    return Some(e.rates);
+                }
+            }
+            for pos in 1..slots.len() {
+                if let Some(e) = slots[pos].as_ref() {
                     if e.key == key && e.rules_weak.strong_count() > 0 {
                         let val = e.rates;
-                        if pos != 0 {
-                            slots[..=pos].rotate_right(1);
-                        }
+                        slots[..=pos].rotate_right(1);
                         return Some(val);
                     }
                 }
@@ -472,9 +494,9 @@ impl Game {
                 let Some(e) = slot.as_mut() else {
                     continue;
                 };
-                if e.rules_weak.strong_count() == 0
-                    || e.amani_minor != amani_minor
+                if e.amani_minor != amani_minor
                     || !Self::strategic_key_matches_ignoring_tiles(&e.key, &key)
+                    || e.rules_weak.strong_count() == 0
                 {
                     continue;
                 }
