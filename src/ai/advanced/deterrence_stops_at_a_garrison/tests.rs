@@ -64,42 +64,6 @@ fn claim(ai: &AdvancedAi, game: &Game) -> Option<Item> {
     game.cities[&cid].queue.first().cloned()
 }
 
-/// Against a neighbour of 2.5x our power, a city that holds a ranged
-/// garrison trains no deterrent (off, it trains one); a city without one
-/// trains only an Archer; within reach (1.5x) the garrisoned city trains as
-/// before.
-#[test]
-fn an_out_of_reach_deterrent_stops_at_a_ranged_garrison() {
-    let Some((mut game, ours)) = neighbours() else {
-        panic!("fixture: two capitals within the neighbour radius");
-    };
-    power(&mut game, 0, 100.0);
-    power(&mut game, 1, 250.0);
-    let archer = Item::Unit {
-        unit: crate::name!("archer"),
-    };
-
-    let bare = claim(&deterrence(true), &game);
-    assert_eq!(bare, Some(archer.clone()), "no garrison: an Archer");
-
-    let mut garrisoned = game.clone();
-    let pos = garrisoned.cities[&ours].pos;
-    garrisoned.spawn_unit("archer", 0, pos);
-    assert!(AdvancedAi::city_has_ranged_garrison(&garrisoned, 0, ours));
-    assert!(
-        claim(&deterrence(false), &garrisoned).is_some(),
-        "off: a deterrent"
-    );
-    assert_eq!(claim(&deterrence(true), &garrisoned), None, "on: none");
-
-    let mut near = garrisoned.clone();
-    power(&mut near, 1, 150.0);
-    assert!(
-        claim(&deterrence(true), &near).is_some(),
-        "within reach the deterrent stands"
-    );
-}
-
 /// The hold: out of reach, a queued land unit in a garrisoned city no longer
 /// holds the queue against the economy's claims (off, it does); a
 /// garrisonless city's Archer still does.

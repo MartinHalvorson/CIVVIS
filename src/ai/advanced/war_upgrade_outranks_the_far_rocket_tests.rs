@@ -1,8 +1,4 @@
-use super::war_upgrade_outranks_the_far_rocket::{
-    FarRocketSignal, FAR_ROCKET_ATTACK_MEMORY, FAR_ROCKET_MIN_TURNS, FAR_ROCKET_UPGRADE_TURNS,
-};
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
 /// The two technologies the Archers' Crossbowman waits on in this board.
 const UPGRADE_PATH: [&str; 2] = ["iron_working", "machinery"];
@@ -108,19 +104,4 @@ fn quiet_plan() -> StrategicPlan {
         assessed_turn: 0,
         rush: false,
     }
-}
-
-fn pick(ai: &AdvancedAi, g: &Game) -> Option<Name> {
-    pick_with(ai, g, &quiet_plan())
-}
-
-fn pick_with(ai: &AdvancedAi, g: &Game, plan: &StrategicPlan) -> Option<Name> {
-    ai.war_upgrade_before_the_far_rocket(
-        g,
-        0,
-        plan,
-        ai.rival_launch_rocketry_goal(g, 0),
-        ai.wartime_modernization_tech(g, 0),
-    )
-    .map(|pick| pick.tech)
 }

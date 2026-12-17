@@ -354,7 +354,7 @@ mod tests {
         v1.enable_swap_rotation();
         assert_eq!(v1.swap_rotation_relief(&g, 0, hurt, None), Some(freshest));
 
-        let mut v2 = AdvancedAi::new();
+        let v2 = AdvancedAi::new();
         assert_eq!(
             v2.swap_rotation_relief(&g, 0, hurt, None),
             Some(freshest),
@@ -384,7 +384,7 @@ mod tests {
             "sixty hit points is above V1's static line"
         );
 
-        let mut v2 = AdvancedAi::new();
+        let v2 = AdvancedAi::new();
         assert_eq!(v2.swap_rotation_relief(&g, 0, hurt, None), Some(relief));
     }
 

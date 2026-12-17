@@ -174,7 +174,7 @@ fn live_capture_reach_includes_an_at_war_major_without_barbarians() {
     game.at_war.insert((0, 1));
     game.at_war.insert((1, 0));
 
-    let mut native = AdvancedAi::new();
+    let native = AdvancedAi::new();
     assert!(
         !native
             .barbarian_reach(&game, 0, start, REACH_SCAN_RADIUS)

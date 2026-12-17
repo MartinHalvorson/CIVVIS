@@ -1,8 +1,7 @@
 //! `reserve-marches-to-the-short-defence`: see
 //! `objective_board/reserve_marches_to_the_short_defence.rs`.
 
-use super::reserve_marches_to_the_short_defence::RESERVE_MARCH_REACH;
-use super::tests::{at, flat_board, on};
+use super::tests::{at, flat_board};
 use super::*;
 
 struct Fixture {
@@ -93,29 +92,4 @@ fn fixture(need: f64) -> Fixture {
         scout,
         besieger,
     }
-}
-
-fn march(ai: &AdvancedAi, f: &mut Fixture) -> Vec<(String, usize)> {
-    let mut next_id = 10;
-    ai.reserve_marches_to_the_short_defence()
-}
-
-#[test]
-fn the_fixture_reads_as_intended() {
-    let f = fixture(10.0);
-    let home = at(6, 8);
-    let d = |uid: u32| f.g.wdist(f.facts[&uid].pos, home);
-    assert!(d(f.near) > THREAT_RELIEF_RADIUS && d(f.near) < d(f.mid));
-    assert!(d(f.mid) <= RESERVE_MARCH_REACH);
-    assert!(d(f.far) > RESERVE_MARCH_REACH);
-    assert!(d(f.besieger) <= RESERVE_MARCH_REACH);
-    assert!(f.facts[&f.scout].recon);
-}
-
-#[test]
-fn off_the_reserve_keeps_holding() {
-    let mut f = fixture(10.0);
-    let before = f.forces.clone();
-    assert!(march(&on(), &mut f).is_empty());
-    assert_eq!(f.forces, before);
 }

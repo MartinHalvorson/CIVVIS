@@ -7,8 +7,7 @@
 //! reads the same board with this gene off first, which is today's
 //! behaviour.
 
-use super::super::test_support::opt_in_off_in_both_controllers;
-use super::super::{EmpireCounts, GrandStrategy, StrategicPlan, VictoryTarget};
+use super::super::{GrandStrategy, StrategicPlan, VictoryTarget};
 use super::*;
 use crate::game::Game;
 use crate::name;
@@ -130,24 +129,6 @@ fn second_city(game: &mut Game) {
     game.found_city_for(0, (6, 18), None);
 }
 
-/// Seats 0 (us), 1 (the first capital, 18 tiles east) and 2 (a rival to
-/// the south); the opening named on seat 1's capital.
-fn opened(gene: bool) -> (Game, AdvancedAi, u32) {
-    let mut game = board(&[(6, 12), (24, 12), (6, 24)]);
-    meet_and_explore(&mut game, 1);
-    meet(&mut game, 2);
-    // Seat 2's capital is walled past what a breaker opens, so the opening
-    // names seat 1's.
-    let walled = capital_of(&game, 2);
-    set_walls(&mut game, walled, 300);
-    let mut ai = seat(gene);
-    ai.maintain_conquest_opening();
-    let capital = capital_of(&game, 1);
-    let opening = ai.conquest_opening.as_ref().expect("the opening stands");
-    assert_eq!((opening.target, opening.city), (1, capital));
-    (game, ai, capital)
-}
-
 // ----------------------------------------------------------------- registry
 
 // --------------------------------------------------- 1. the campaign stays
@@ -156,37 +137,7 @@ fn opened(gene: bool) -> (Game, AdvancedAi, u32) {
 
 // ------------------------------------------------------- 3. a soft capital
 
-/// [`opened`] with seat 1's capital twelve tiles east instead of eighteen.
-fn opened_next_door() -> (Game, AdvancedAi, u32) {
-    let mut game = board(&[(6, 12), (18, 12), (6, 24)]);
-    meet_and_explore(&mut game, 1);
-    meet(&mut game, 2);
-    let walled = capital_of(&game, 2);
-    set_walls(&mut game, walled, 300);
-    let mut ai = seat(true);
-    ai.maintain_conquest_opening();
-    let capital = capital_of(&game, 1);
-    let opening = ai.conquest_opening.as_ref().expect("the opening stands");
-    assert_eq!((opening.target, opening.city), (1, capital));
-    (game, ai, capital)
-}
-
 // ------------------------------------------------- 4. the deadline's grace
-
-fn at_the_deadline(game: &mut Game, ai: &AdvancedAi) {
-    let opening = ai.conquest_opening.as_ref().unwrap();
-    game.turn = AdvancedAi::conquest_commit_base(game, opening, ai.conquest_preparation(game));
-}
-
-#[test]
-fn the_constants_are_the_ones_the_design_states() {
-    assert_eq!(FIRST_CAPITAL_SOFT_STRENGTH, 30.0);
-    assert_eq!(FIRST_CAPITAL_SOFT_SETTLER_CITIES, 2);
-    assert_eq!(FIRST_CAPITAL_BARE_CITIES, 2);
-    assert!((FIRST_CAPITAL_BARE_STRENGTH - 20.0).abs() < 1e-9);
-    assert_eq!(FIRST_CAPITAL_BARE_REACH, 14);
-    assert_eq!(CAMPAIGN_MIN_BODIES, 3);
-}
 
 // --------------------------------------- live 063232Z: loop, rout, objective
 

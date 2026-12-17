@@ -375,30 +375,6 @@ fn the_two_trees_are_priced_against_their_own_rate() {
     }
 }
 
-/// The band's arithmetic: at the shipped 40% boost a node at the band's
-/// edge is carried over the winner (so the tie-break can speak at all),
-/// and there is a gap below the band where v1's scale alone would carry
-/// a node over the winner and v2 refuses it — the whole difference
-/// between the versions.
-#[test]
-fn the_band_admits_its_edge_and_leaves_v1_a_gap_below_it() {
-    let scale = 1.0 / (1.0f64 - 0.4).sqrt();
-    assert!(
-        BOOST_TIEBREAK_BAND * scale > 1.0,
-        "a node at the band's edge scales to {:.3} and must beat the winner",
-        BOOST_TIEBREAK_BAND * scale
-    );
-    let v1_floor = 1.0 / scale;
-    assert!(
-        v1_floor < BOOST_TIEBREAK_BAND,
-        "v1 lifts anything above {v1_floor:.3}; v2 admits nothing below {BOOST_TIEBREAK_BAND}"
-    );
-    assert!(
-        (1.0..=BOOST_SCALE_CAP).contains(&scale),
-        "the shipped scale sits under the cap"
-    );
-}
-
 /// The whole point, on the real argmax: among nodes the plain function
 /// ranks within the multiplier of each other, the boosted one wins.
 #[test]

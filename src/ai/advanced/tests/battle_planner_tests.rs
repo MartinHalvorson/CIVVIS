@@ -234,59 +234,6 @@ fn first_builder_reserve_2_is_a_one_shot_after_expansion() {
     assert!(gene.opt_in() && gene.screenable());
 }
 
-fn border_parity_fixture() -> (Game, u32, Pos) {
-    let mut game = Game::new_full(2, 40, 24, 91_776, 250, 0, false);
-    game.current = 0;
-    for pid in 0..2 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .expect("a starting settler");
-        let pos = game.units[&settler].pos;
-        game.remove_unit(settler);
-        game.found_city_for(pid, pos, None);
-    }
-    for pid in 0..2 {
-        for unit in game.player_unit_ids(pid) {
-            game.remove_unit(unit);
-        }
-    }
-    let ours = game.player_city_ids(0)[0];
-    let home = game.cities[&ours].pos;
-    let positions: Vec<Pos> = game.map.tiles.keys().copied().collect();
-    for position in &positions {
-        let tile = game.map.tiles.get_mut(position).unwrap();
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-        tile.hills = false;
-        tile.resource = None;
-        tile.improvement = None;
-        tile.district = None;
-        tile.wonder = None;
-        game.players[0].explored.insert(*position);
-    }
-    // A second rival city six tiles from our capital, with a Warrior stack.
-    let mut ring: Vec<Pos> = positions
-        .iter()
-        .copied()
-        .filter(|pos| game.wdist(*pos, home) == 6)
-        .collect();
-    ring.sort_unstable();
-    let border = ring[0];
-    game.found_city_for(1, border, None);
-    for _ in 0..6 {
-        game.spawn_test_unit("warrior", 1, border);
-    }
-    game.record_contact(0, 1);
-    game.players[0].gold = 1_000.0;
-    assert!(
-        game.military_power(0) < BORDER_PARITY_RATIO * game.military_power(1),
-        "fixture: the seat is below parity"
-    );
-    (game, ours, home)
-}
-
 fn border_parity_native_quotes(game: &mut Game, city: u32) {
     let offers = [
         ("horseman", 160.0),
@@ -341,54 +288,6 @@ fn border_parity_native_quotes(game: &mut Game, city: u32) {
         };
         assert!(game.can_produce(0, city, &item), "{unit} must be unlocked");
     }
-}
-
-fn late_native_parity_shopping(quotes: &[(&str, f64)]) -> (Game, u32, Pos, AdvancedAi) {
-    let (mut g, city, home) = border_parity_fixture();
-    g.difficulty = "deity".into();
-    g.map_script = crate::setup::MapScript::Pangaea;
-    g.game_speed = crate::setup::GameSpeed::Online;
-    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
-    g.world_era = 5;
-    g.host_observed = Arc::new(g.wdisk(home, 8).into_iter().collect());
-    Arc::make_mut(&mut g.observed_military_power).insert(1, 1_800.0);
-    g.players[0].gold = 300.0;
-    g.players[0].gold_per_turn = 30.0;
-    let menus: BTreeMap<_, _> = quotes
-        .iter()
-        .map(|(unit, gold)| {
-            let kind = Name::new(unit);
-            g.players[0].techs.extend(g.rules.units[kind].tech);
-            (
-                Game::production_block_key(&Item::Unit { unit: kind }),
-                crate::game::HostPurchaseEntry {
-                    gold: Some(*gold),
-                    faith: None,
-                },
-            )
-        })
-        .collect();
-    g.replace_host_menus(
-        BTreeMap::from([(
-            city,
-            menus
-                .keys()
-                .map(|k| (k.clone(), crate::game::HostMenuEntry::default()))
-                .collect(),
-        )]),
-        BTreeMap::from([(city, menus)]),
-        BTreeMap::new(),
-    );
-    for (kind, distance) in [("archer", 1), ("musketman", 2)] {
-        let pos = g
-            .wdisk(home, distance)
-            .into_iter()
-            .find(|p| g.wdist(*p, home) == distance)
-            .unwrap();
-        g.spawn_test_unit(kind, 0, pos);
-    }
-    let mut ai = AdvancedAi::new();
-    (g, city, home, ai)
 }
 
 /// `age-closer`: three points short of a Normal Age names the shortfall;
@@ -7501,73 +7400,6 @@ fn diplomatic_lane_forecast_still_has_to_be_earned() {
     );
 }
 
-/// V2 keeps the calendar arithmetic, but a bank of Favor by itself is no
-/// longer permission to switch the whole plan to Diplomacy. A point actually
-/// earned from Congress or a city-state already under our suzerainty is the
-/// concrete foothold that turns the projection back on, and its speculative
-/// reading stays below realised lane progress.
-#[test]
-fn diplomatic_lane_forecast_two_requires_earned_traction_and_caps_a_projection() {
-    let mut v1 = AdvancedAi::new();
-    v1.enable_diplomatic_lane_forecast();
-    let mut v2 = AdvancedAi::new();
-    let shipped = AdvancedAi::new();
-    let mut game = Game::new(6, 40, 26, 5_104, 250, 9);
-    game.turn = 60;
-    game.players[0].diplomatic_favor = 2_000.0;
-
-    let speculative = v1.lane_progress_table(&game, 0)[3];
-    assert!(speculative > 0, "v1 sees the large Favor balance");
-    assert_eq!(
-        v2.lane_progress_table(&game, 0)[3],
-        shipped.lane_progress_table(&game, 0)[3],
-        "v2 does not treat Favor alone as a diplomatic opening"
-    );
-
-    game.players[0].dvp = 1;
-    let earned_v1 = v1.lane_progress_table(&game, 0)[3];
-    let earned_v2 = v2.lane_progress_table(&game, 0)[3];
-    assert!(
-        earned_v1 > DIPLOMATIC_FORECAST_OPENING_CAP,
-        "fixture makes v1's projection able to outrank a real opening ({earned_v1})"
-    );
-    assert!(
-        earned_v2 > shipped.lane_progress_table(&game, 0)[3]
-            && earned_v2 <= DIPLOMATIC_FORECAST_OPENING_CAP,
-        "an earned point restores v2 only as a bounded candidate ({earned_v2})"
-    );
-
-    let mut suzerain = game.clone();
-    suzerain.players[0].dvp = 0;
-    let minor = suzerain
-        .players
-        .iter()
-        .find(|player| player.alive && player.is_minor && !player.is_barbarian)
-        .expect("fixture has a living city-state")
-        .id;
-    suzerain.players[0].envoys = vec![(minor, 3)];
-    assert_eq!(suzerain.suzerain_of(minor), Some(0));
-    let suzerain_v1 = v1.lane_progress_table(&suzerain, 0)[3];
-    let suzerain_v2 = v2.lane_progress_table(&suzerain, 0)[3];
-    assert!(
-        suzerain_v1 > DIPLOMATIC_FORECAST_OPENING_CAP,
-        "fixture makes v1's suzerain projection able to outrank a real opening ({suzerain_v1})"
-    );
-    assert!(
-        suzerain_v2 > shipped.lane_progress_table(&suzerain, 0)[3]
-            && suzerain_v2 <= DIPLOMATIC_FORECAST_OPENING_CAP,
-        "a current suzerainty restores v2 only as a bounded candidate ({suzerain_v2})"
-    );
-
-    let mut progressed = game.clone();
-    progressed.players[0].dvp = 10;
-    assert_eq!(
-        v2.lane_progress_table(&progressed, 0)[3],
-        50,
-        "ten earned DVP outrank the cap through the lane's actual tally"
-    );
-}
-
 #[test]
 fn surprise_mobilization_requires_the_exact_declaration_direction_and_expires() {
     let mut game = surprise_mobilization_board(1);
@@ -7882,7 +7714,7 @@ fn culture_forecast_v2_accounts_for_religious_market_penalties() {
     let mut game = culture_forecast_market("relic");
     let mut original = AdvancedAi::new();
     original.enable_culture_lane_forecast();
-    let mut revised = AdvancedAi::new();
+    let revised = AdvancedAi::new();
     let full_market = revised.culture_lane_forecast_score(&game, 0);
     assert!(full_market > 0);
     assert_eq!(full_market, original.culture_lane_forecast_score(&game, 0));

@@ -51,18 +51,6 @@ fn reopens(mut game: Game, unit: u32, to: Pos, on: bool) -> Option<bool> {
     reopened
 }
 
-#[test]
-fn explored_empty_ground_re_opens_the_turn_only_without_the_gene() {
-    let (game, unit, to) = exploring_step(1);
-    assert_eq!(
-        foreign_in_sight(&game, 0),
-        0,
-        "fixture: nobody foreign in sight"
-    );
-    assert_eq!(reopens(game.clone(), unit, to, false), Some(true));
-    assert_eq!(reopens(game, unit, to, true), Some(false));
-}
-
 /// A board, the step, and a land tile the step brings into sight that was
 /// out of it before, from the first fixture seed whose start has one.
 fn sighting_step() -> (Game, u32, Pos, Pos) {

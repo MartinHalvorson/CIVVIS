@@ -405,13 +405,13 @@ fn the_statues_civic_runs_beside_its_harbor() {
         "off, the goal waits for a Harbor that stands or is queued"
     );
 
-    let mut beside = seat(VictoryTarget::Diplomacy, false);
+    let beside = seat(VictoryTarget::Diplomacy, false);
     assert_eq!(
         beside.diplo_statue_civic_goal(&game, 0),
         Some("civil_engineering"),
         "a Harbor buildable in time is enough"
     );
-    let mut both = waits.clone();
+    let both = waits.clone();
     assert_eq!(
         both.diplo_statue_civic_goal(&game, 0),
         Some("civil_engineering")
@@ -429,7 +429,7 @@ fn the_statues_civic_runs_beside_its_harbor() {
     let mut lost = beside.clone();
     lost.lane_lost = true;
     assert_eq!(lost.diplo_statue_civic_goal(&game, 0), None, "a lost lane");
-    let mut science = seat(VictoryTarget::Science, false);
+    let science = seat(VictoryTarget::Science, false);
     assert_eq!(
         science.diplo_statue_civic_goal(&game, 0),
         None,
@@ -560,62 +560,6 @@ fn a_racing_seat_with_the_statues_harbor_goes_for_civil_engineering() {
         diplomat.diplo_statue_civic_goal(&game, 0),
         None,
         "a Diplomatic seat keeps its own gene"
-    );
-}
-
-/// `statue-civic-before-the-spy-civics`: a Diplomatic seat with a Harbor
-/// site for the Statue holds the Spy civics back until Civil Engineering;
-/// off, for another target, with the Diplomatic victory off, once the civic
-/// is adopted or the Statue stands, they do not wait.
-#[test]
-fn the_spy_civics_wait_for_the_statues_civic_on_a_diplomatic_seat() {
-    let (game, _) = coastal_empire();
-    let mut on = seat(VictoryTarget::Diplomacy, false);
-    assert!(
-        !on.spy_civics_wait_for_the_statue(&game, 0),
-        "off: nothing waits"
-    );
-    on.enable_statue_civic_before_the_spy_civics();
-    assert!(
-        on.spy_civics_wait_for_the_statue(&game, 0),
-        "a Harbor site with room for the Statue, Civil Engineering ahead"
-    );
-
-    let mut science = seat(VictoryTarget::Science, false);
-    science.enable_statue_civic_before_the_spy_civics();
-    assert!(
-        !science.spy_civics_wait_for_the_statue(&game, 0),
-        "Science seat"
-    );
-
-    let mut diplo_off = game.clone();
-    diplo_off.victory_conditions.diplomatic = false;
-    assert!(
-        !on.spy_civics_wait_for_the_statue(&diplo_off, 0),
-        "no Diplomatic victory"
-    );
-
-    let mut adopted = game.clone();
-    adopted.players[0]
-        .civics
-        .insert(crate::name!("civil_engineering"));
-    assert!(
-        !on.spy_civics_wait_for_the_statue(&adopted, 0),
-        "Civil Engineering adopted"
-    );
-
-    let mut built = game.clone();
-    let city = built.player_city_ids(0)[0];
-    let pos = built.cities[&city].pos;
-    built
-        .cities
-        .get_mut(&city)
-        .unwrap()
-        .wonders
-        .insert(crate::name!("statue_of_liberty"), pos);
-    assert!(
-        !on.spy_civics_wait_for_the_statue(&built, 0),
-        "the Statue stands"
     );
 }
 

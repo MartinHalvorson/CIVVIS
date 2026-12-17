@@ -42,7 +42,7 @@ fn power(game: &mut Game, pid: usize, value: f64) {
 }
 
 fn armed() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 

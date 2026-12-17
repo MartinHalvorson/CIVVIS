@@ -4,7 +4,7 @@ use super::*;
 const LIMIT: u32 = 180;
 
 fn seat(gene: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
+    let ai = AdvancedAi::targeting(VictoryTarget::Score);
     if gene {}
     ai
 }

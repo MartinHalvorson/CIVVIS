@@ -71,7 +71,7 @@ fn walled_border(gap: i32, theirs: f64) -> (Game, u32, u32) {
 }
 
 fn climbing() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 

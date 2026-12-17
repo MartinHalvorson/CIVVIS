@@ -433,7 +433,7 @@ mod tests {
         game.players[0].techs.insert(name!("mining"));
         let strategy = GrandStrategy::Expansion;
         let plain = AdvancedAi::new();
-        let mut v1 = AdvancedAi::new();
+        let v1 = AdvancedAi::new();
         let mut v2 = AdvancedAi::new();
         v2.enable_eureka_chasing_builder_2();
 

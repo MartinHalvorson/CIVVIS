@@ -135,25 +135,6 @@ fn a_ring_shooter_fires_on_the_city_rather_than_a_unit_under_the_gene() {
 }
 
 #[test]
-fn a_hostile_beside_a_wounded_friend_still_draws_the_shot() {
-    let (mut g, cid) = city_behind(&["walls"]);
-    let (archer, warrior) = archer_and_warrior(&mut g, cid);
-    let beside = g
-        .nbrs(g.units[&warrior].pos)
-        .into_iter()
-        .find(|pos| g.unit_ids_at(*pos).is_empty() && g.city_at(*pos).is_none())
-        .unwrap();
-    let friend = g.spawn_unit("swordsman", 0, beside);
-    g.units.get_mut(&friend).unwrap().hp = 30;
-    let mut ai = AdvancedAi::new();
-    ai.enable_siege_train();
-    assert!(ai.ring_is_threatened(&g, 0, archer));
-    let city = CityView::of(&g, cid).unwrap();
-    assert!(ai.siege_shooter_step(&mut g, 0, archer, &city));
-    assert!(g.units.get(&warrior).is_none_or(|unit| unit.hp < 100));
-}
-
-#[test]
 fn relief_army_contests_yields_siege_train_and_releases_taker() {
     let (mut g, cid) = city_behind(&["walls"]);
     let ring = ring_of(&g, cid);

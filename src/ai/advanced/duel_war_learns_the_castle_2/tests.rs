@@ -1,6 +1,5 @@
 use super::super::{GrandStrategy, StrategicPlan, VictoryTarget};
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::game::{HostMenuEntry, HostResearchQuote, Item};
 use std::collections::BTreeMap;
 use std::sync::Arc;

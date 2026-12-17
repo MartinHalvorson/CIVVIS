@@ -34,7 +34,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Vec<u32>) {
         assessed_turn: 1,
         rush: false,
     };
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     (g, ai, plan, cavalry, bombers)
 }
 

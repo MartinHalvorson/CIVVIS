@@ -1,5 +1,4 @@
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::industrial_zones::tests::producer_empire;
 use crate::rules::Yields;
 use crate::setup::GameSpeed;

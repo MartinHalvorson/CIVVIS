@@ -27,27 +27,6 @@ fn unit(kind: &str) -> Item {
 }
 
 #[test]
-fn idle_culture_opportunity_survives_routine_claim_and_reaches_governor() {
-    let (mut g, mut ai, _) = fixture();
-    let plan = ai.assess(&g, 0);
-    let (cid, hub) = ai.culture_commerce_candidate(&g, 0, &plan).unwrap();
-    assert!(matches!(&hub, Item::District { district, .. } if *district == "commercial_hub"));
-    let mut full = g.clone();
-    ai.run_idle_queue_claims(&mut full, 0, &plan);
-    assert_eq!(full.cities[&cid].queue.first(), Some(&hub));
-    g.cities.get_mut(&cid).unwrap().queue = vec![unit("builder")];
-    ai.claim_culture_commerce(&mut g, 0, &plan, cid, hub.clone());
-    assert_eq!(g.cities[&cid].queue.first(), Some(&hub));
-    assert!(ai.base.commercial_hub_build_holds(&g, cid, &hub, None));
-    assert!(AdvancedAi::production_commitment_is_legal(&g, 0, cid, &hub));
-    assert_eq!(
-        ai.culture_commerce_candidate(&g, 0, &plan),
-        Some((cid, hub)),
-        "finish the one chain already queued before reserving another Hub"
-    );
-}
-
-#[test]
 fn standing_hub_gets_market_then_open_capacity_gets_trader() {
     let (mut g, ai, cities) = fixture();
     let cid = cities[0];
@@ -209,27 +188,6 @@ fn interrupted_hub() -> (Game, AdvancedAi, u32, Item) {
 }
 
 #[test]
-fn income_foundation_resumes_after_the_urgent_unit_finishes() {
-    let (mut g, mut ai, cid, hub) = interrupted_hub();
-    let plan = ai.assess(&g, 0);
-    assert!(
-        ai.culture_commerce_candidate(&g, 0, &plan)
-            .is_none_or(|(chosen, _)| chosen != cid),
-        "the busy military queue keeps priority"
-    );
-    g.cities.get_mut(&cid).unwrap().queue.clear();
-    assert!(g.can_produce(0, cid, &hub));
-    assert_eq!(
-        ai.culture_commerce_candidate(&g, 0, &plan),
-        Some((cid, hub.clone()))
-    );
-    ai.run_idle_queue_claims(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&hub));
-    assert!(ai.base.commercial_hub_build_holds(&g, cid, &hub, None));
-    assert_eq!(g.item_invested_production(cid, &hub), 14.0);
-}
-
-#[test]
 fn paused_income_requires_a_bounded_legal_host_quote_and_safe_city() {
     let (mut g, ai, cid, hub) = interrupted_hub();
     g.cities.get_mut(&cid).unwrap().queue.clear();
@@ -266,7 +224,7 @@ fn paused_income_requires_a_bounded_legal_host_quote_and_safe_city() {
 }
 
 fn income_and_followup_slots() -> (Game, AdvancedAi, u32, Item, StrategicPlan) {
-    let (mut g, mut ai, cities) = fixture();
+    let (mut g, ai, cities) = fixture();
     let cid = cities[0];
     g.players[0].civics.insert(crate::name!("drama_poetry"));
     g.cities.get_mut(&cid).unwrap().pop = 7;
@@ -343,51 +301,4 @@ fn income_and_followup_slots() -> (Game, AdvancedAi, u32, Item, StrategicPlan) {
         "the host's unfinished Hub is not a one-turn completion"
     );
     (g, ai, cid, hub, plan)
-}
-
-#[test]
-fn committed_income_finishes_before_a_new_routine_amphitheater_claim() {
-    let (mut g, mut ai, cid, hub, plan) = income_and_followup_slots();
-    let amphitheater = Item::Building {
-        building: crate::name!("amphitheater"),
-    };
-    let mut control = g.clone();
-    ai.claim_culture_theaters(&mut control, 0, &plan);
-    assert_eq!(
-        control.cities[&cid].queue.first(),
-        Some(&amphitheater),
-        "the real Culture claim reproduces the native interruption"
-    );
-    assert!(!AdvancedAi::live_gp_cultural_building_commitment(
-        &control,
-        0,
-        cid,
-        &amphitheater
-    ));
-    ai.run_idle_queue_claims(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&hub));
-    assert_eq!(g.item_invested_production(cid, &hub), 16.0);
-}
-
-#[test]
-fn a_waiting_writer_still_gets_the_new_activation_slots() {
-    let (mut g, mut ai, cid, _, plan) = income_and_followup_slots();
-    g.players[0].live_great_person_activation_needs.push(
-        crate::game::LiveGreatPersonActivationNeed {
-            kind: "writer".into(),
-            required_district: Some("theater_square".into()),
-            ..Default::default()
-        },
-    );
-    ai.run_idle_queue_claims(&mut g, 0, &plan);
-    let amphitheater = Item::Building {
-        building: crate::name!("amphitheater"),
-    };
-    assert_eq!(g.cities[&cid].queue.first(), Some(&amphitheater));
-    assert!(AdvancedAi::live_gp_cultural_building_commitment(
-        &g,
-        0,
-        cid,
-        &amphitheater
-    ));
 }

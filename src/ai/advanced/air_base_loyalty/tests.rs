@@ -32,7 +32,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
         assessed_turn: g.turn,
         rush: false,
     };
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(g.city_loyalty_per_turn(&g.cities[&front]) < -5.0);
     assert!(g.city_loyalty_per_turn(&g.cities[&rear]) >= 0.0);
     let rebase = Action::AirRebase {

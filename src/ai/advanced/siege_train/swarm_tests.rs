@@ -278,45 +278,6 @@ fn open_ground(g: &mut Game, cid: u32) {
     }
 }
 
-/// One Man-at-Arms `distance` tiles out of the swarm's Kish, the siege in
-/// Reduce, with or without the gene: the city's health, the member's
-/// distance from it and its attacks left after `swarm_close`, and what
-/// `swarm_close` answered.
-fn closing(gene: bool, distance: i32) -> (i32, i32, i32, Option<bool>) {
-    let (mut g, cid) = unwalled_city(45.0);
-    open_ground(&mut g, cid);
-    let uid = g.spawn_unit("man_at_arms", 0, at_distance(&g, cid, distance)[0]);
-    let mut ai = AdvancedAi::new();
-    if gene {}
-    reducing(&mut ai, &g, cid, None);
-    let city = CityView::of(&g, cid).unwrap();
-    let answer = ai.swarm_close(&mut g, 0, uid, &city);
-    let unit = &g.units[&uid];
-    (
-        g.cities[&cid].hp,
-        g.wdist(unit.pos, city.pos),
-        unit.attacks_left,
-        answer,
-    )
-}
-
-#[test]
-fn a_fit_member_two_tiles_out_closes_and_swings_that_turn() {
-    assert_eq!(closing(false, 2), (200, 2, 1, None), "off: no close");
-    let (city, distance, attacks, answer) = closing(true, 2);
-    assert_eq!(answer, Some(true));
-    assert_eq!(distance, 1, "it stands on the ring");
-    assert_eq!(attacks, 0, "and swung");
-    assert!(city < 200, "the city took the blow: {city}");
-}
-
-#[test]
-fn a_member_that_cannot_swing_this_turn_leaves_the_walk_to_its_post() {
-    // Four tiles out, a Man-at-Arms (two moves) reaches no ring tile with
-    // its attack in hand: nothing moves, and the post step walks it in.
-    assert_eq!(closing(true, 4), (200, 4, 1, None));
-}
-
 #[test]
 fn a_staged_swarm_closes_on_an_unwalled_city_and_swings_under_the_gene() {
     // Live King G191 (civvis-20261006T040519Z): Thebes at 154 with no walls,

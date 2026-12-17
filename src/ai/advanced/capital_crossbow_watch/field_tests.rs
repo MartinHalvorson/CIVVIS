@@ -1,7 +1,6 @@
 //! Replay-shaped checks for a close, unfriendly native army before war.
 
 use super::*;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 const HOME: Pos = (14, 10);

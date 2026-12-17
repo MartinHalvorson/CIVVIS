@@ -9,10 +9,9 @@
 use super::super::test_support::opt_in_off_in_both_controllers;
 use super::super::{GrandStrategy, StrategicPlan, VictoryTarget};
 use super::*;
-use crate::game::{Action, Game};
+use crate::game::Game;
 use crate::name;
 use crate::Pos;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// A flat 60x30 board of `capitals.len()` empires, every starting unit
@@ -125,27 +124,6 @@ fn headlines(ai: &AdvancedAi) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Seats 0 (us, at (6,12)), 1 (the first capital at (24,12), walled 100)
-/// and 2 (to the south, walled past a Ram); the opening named on seat 1's
-/// capital.
-fn opened(gene: bool) -> (Game, AdvancedAi, u32) {
-    let mut game = board(&[(6, 12), (24, 12), (6, 24)]);
-    meet(&mut game, 1);
-    let tiles: Vec<Pos> = game.map.tiles.keys().copied().collect();
-    game.players[0].explored.extend(tiles);
-    meet(&mut game, 2);
-    let walled = capital_of(&game, 2);
-    set_walls(&mut game, walled, 300);
-    let mut ai = seat(gene);
-    ai.maintain_conquest_opening();
-    let capital = capital_of(&game, 1);
-    let opening = ai.conquest_opening.as_ref().expect("the opening stands");
-    assert_eq!((opening.target, opening.city), (1, capital));
-    set_walls(&mut game, capital, 100);
-    set_strength(&mut game, capital, 20.0);
-    (game, ai, capital)
-}
-
 /// Whether a land soldier or a city of ours holds the breaker's tile.
 fn shielded(game: &Game, ram: u32) -> bool {
     let pos = game.units[&ram].pos;
@@ -156,27 +134,6 @@ fn shielded(game: &Game, ram: u32) -> bool {
                 && game.units[id].owner == 0
                 && game.rules.units[game.units[id].kind].class == "military"
         })
-}
-
-/// One unit's turn the way `advance_unit_serial` plays it: this gene's step,
-/// else the shipped staging step, until it stops acting.
-fn play_unit(ai: &mut AdvancedAi, game: &mut Game, uid: u32) {
-    for _ in 0..8 {
-        if game
-            .units
-            .get(&uid)
-            .is_none_or(|unit| unit.moves_left <= 0.0)
-        {
-            return;
-        }
-        let acted = ai
-            .shielded_breaker_step(game, 0, uid, &plan())
-            .or_else(|| ai.campaign_staging_step(game, 0, uid, &plan()))
-            .unwrap_or(false);
-        if !acted {
-            return;
-        }
-    }
 }
 
 // ----------------------------------------------------------------- registry

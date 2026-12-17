@@ -1,7 +1,5 @@
 //! `breaker-bought-for-the-siege`: the wall-breaker a held siege waits for.
 
-use std::sync::Arc;
-
 use super::tests::walled_city;
 use super::*;
 

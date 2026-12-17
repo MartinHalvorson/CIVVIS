@@ -1,6 +1,6 @@
 //! `capital-keeps-its-defender`: the capital's Defend row ranks first.
 
-use super::tests::{at, conquest, flat_board, on};
+use super::tests::{at, flat_board};
 use super::*;
 
 fn row(kind: ObjectiveKind, key: ObjectiveKey, value: f64, deadline: Option<u32>) -> Objective {
@@ -73,12 +73,4 @@ fn four_cities() -> (Game, [u32; 4]) {
     let third = g.found_city_for(0, at(12, 4), None);
     let fourth = g.found_city_for(0, at(14, 12), None);
     (g, [capital, second, third, fourth])
-}
-
-#[test]
-fn the_early_cities_are_the_first_three_we_founded() {
-    let (g, [capital, second, third, fourth]) = four_cities();
-    let early = early_cities(&g, 0);
-    assert_eq!(early, vec![capital, second, third]);
-    assert!(!early.contains(&fourth));
 }

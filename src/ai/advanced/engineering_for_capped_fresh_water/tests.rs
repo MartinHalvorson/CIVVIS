@@ -184,7 +184,7 @@ fn a_host_menu_without_the_aqueduct_does_not_hide_the_site() {
 }
 
 fn one_city_armed() -> AdvancedAi {
-    let mut ai = armed();
+    let ai = armed();
     ai
 }
 

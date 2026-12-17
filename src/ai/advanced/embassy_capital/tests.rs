@@ -75,7 +75,7 @@ fn religion_founder() -> Game {
 }
 
 fn religion_on() -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
     ai
 }
 

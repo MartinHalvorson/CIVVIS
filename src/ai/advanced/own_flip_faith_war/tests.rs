@@ -1,6 +1,5 @@
 use super::*;
 use crate::ai::advanced::faith_war_before_the_flip::{FaithWar, SmallWorldRace};
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use std::sync::Arc;
 
 const FAITH: &str = "Orthodoxy";

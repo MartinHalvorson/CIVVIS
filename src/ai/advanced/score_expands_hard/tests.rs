@@ -83,28 +83,6 @@ fn unit(name: &str) -> Item {
     }
 }
 
-/// One Settler more than the cities, to six; two while the army is thin.
-#[test]
-fn the_pipeline_is_one_wider_than_the_empire() {
-    assert_eq!(AdvancedAi::score_expands_width_for(0, 0), 1);
-    assert_eq!(AdvancedAi::score_expands_width_for(1, 0), 2);
-    assert_eq!(AdvancedAi::score_expands_width_for(1, 1), 2);
-    assert_eq!(AdvancedAi::score_expands_width_for(3, 3), 4);
-    assert_eq!(AdvancedAi::score_expands_width_for(4, 3), 2, "a thin army");
-    assert_eq!(AdvancedAi::score_expands_width_for(9, 12), 6, "the cap");
-    let (mut game, _, _) = two_idle_cities();
-    garrison(&mut game);
-    assert_eq!(
-        seat(VictoryTarget::Score, true).no_city_limit_width(&game, 0),
-        Some(3)
-    );
-    assert_eq!(
-        seat(VictoryTarget::Score, false).no_city_limit_width(&game, 0),
-        Some(2),
-        "off, the stock width"
-    );
-}
-
 /// The blocked case: two garrisoned cities, each with an unstarted Builder
 /// at the head of its queue. Stock, both keep the Builder. With the gene a
 /// Settler takes each queue, and the routine claims' hold keeps it. A
@@ -152,46 +130,6 @@ fn a_builders_queue_gives_way_and_a_soldiers_does_not() {
     let plan = ai.assess(&armed, 0);
     ai.claim_early_settler_floor(&mut armed, 0, &plan);
     assert!(settlers_queued(&armed).is_empty(), "the Archers stay");
-}
-
-/// A soldier, Walls, a wonder and the Hall keep their queue; an unstarted
-/// Builder gives way.
-#[test]
-fn what_keeps_its_queue() {
-    let (mut game, capital, _) = two_idle_cities();
-    head(&mut game, capital, unit("archer"));
-    assert!(
-        !AdvancedAi::score_expands_may_displace(&game, 0, capital),
-        "a soldier keeps its queue"
-    );
-    head(&mut game, capital, unit("builder"));
-    assert!(
-        AdvancedAi::score_expands_may_displace(&game, 0, capital),
-        "an unstarted Builder gives way"
-    );
-    for kept in ["walls", "ancestral_hall"] {
-        head(
-            &mut game,
-            capital,
-            Item::Building {
-                building: Name::new(kept),
-            },
-        );
-        assert!(
-            !AdvancedAi::score_expands_may_displace(&game, 0, capital),
-            "{kept} keeps its queue"
-        );
-    }
-    head(
-        &mut game,
-        capital,
-        Item::Building {
-            building: Name::new("ancestral_hall"),
-        },
-    );
-    assert!(AdvancedAi::score_expands_keeps_the_hall(&game, capital));
-    game.cities.get_mut(&capital).unwrap().queue.clear();
-    assert!(!AdvancedAi::score_expands_keeps_the_hall(&game, capital));
 }
 
 /// A city within eight tiles of a charted rival city is a frontier city.

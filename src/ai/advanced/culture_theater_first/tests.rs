@@ -472,7 +472,7 @@ fn theater_less_empire() -> (Game, Vec<u32>) {
 }
 
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(target);
+    let ai = AdvancedAi::targeting(target);
     if gene {}
     ai
 }

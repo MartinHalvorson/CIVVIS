@@ -1,4 +1,3 @@
-use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
 
 /// Two majors with a capital each on flat, explored ground, no units, met.
@@ -71,7 +70,7 @@ fn tile_at(game: &Game, at: Pos, distance: i32, avoid: Pos) -> Pos {
 }
 
 fn sheltering() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 

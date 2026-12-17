@@ -1,6 +1,5 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-use crate::ai::advanced::trade_district_follows_the_campus::TradeClaim;
 use crate::ai::industrial_zones::tests::producer_empire;
 use crate::rules::Yields;
 use std::sync::Arc;

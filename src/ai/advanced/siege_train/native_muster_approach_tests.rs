@@ -1,5 +1,4 @@
 use super::*;
-use serde_json::json;
 
 fn configured_agent(summary: &serde_json::Value) -> AdvancedAi {
     let mut agent = AdvancedAi::new();

@@ -34,7 +34,7 @@ fn board(short: i64) -> (Game, u32) {
 }
 
 fn seat(gene: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
     if gene {}
     ai
 }

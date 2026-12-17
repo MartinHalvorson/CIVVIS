@@ -4,8 +4,7 @@
 //! The board is the live shape: our capital, a rival whose capital stands
 //! far away, and a city it founded six tiles from ours with no walls.
 
-use super::super::{GrandStrategy, StrategicPlan, VictoryTarget};
-use super::*;
+use super::super::{GrandStrategy, StrategicPlan};
 use crate::game::Game;
 use crate::name;
 use crate::Pos;
@@ -41,14 +40,6 @@ fn board() -> (Game, u32) {
     game.players[1].met.insert(0);
     Arc::make_mut(&mut game.observed_city_strength).insert(forward, 13.0);
     (game, forward)
-}
-
-fn seat(gene: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    if gene {
-        ai.enable_first_capital_strikes_the_open_window();
-    }
-    ai
 }
 
 fn plan() -> StrategicPlan {

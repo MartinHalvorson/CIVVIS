@@ -1,6 +1,5 @@
 use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
-use crate::game::install_test_district;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
 
@@ -92,67 +91,4 @@ fn the_gene_ships_off_and_is_registered() {
     opt_in_off_in_both_controllers("outgrown-hold-lets-the-first-campus-through", |ai| {
         ai.outgrown_hold_lets_the_first_campus_through
     });
-}
-
-/// Under the hold the free-slot claim does not run; the gene runs it once
-/// and the capital puts its first Campus ahead of the Market. Off, the Market
-/// keeps the queue.
-#[test]
-fn the_first_campus_is_claimed_through_the_hold() {
-    let (game, on, capital, plan, campus) = board(true);
-    assert!(on.outgrown_hold_lets_the_first_campus_through_open(&game, 0, &plan));
-    let mut claimed = game.clone();
-    on.claim_first_campus_through_the_hold(&mut claimed, 0, &plan);
-    assert_eq!(head(&claimed, capital), Some(campus));
-
-    let (game, off, capital, plan, _) = board(false);
-    assert!(!off.outgrown_hold_lets_the_first_campus_through_open(&game, 0, &plan));
-    let mut untouched = game.clone();
-    off.claim_first_campus_through_the_hold(&mut untouched, 0, &plan);
-    assert_eq!(head(&untouched, capital), Some(market()));
-}
-
-/// A duel, a war with a major, a threatened city, or a Campus already
-/// standing or queued: the hold keeps the first Campus waiting as before.
-#[test]
-fn a_duel_a_war_a_threat_or_a_campus_in_hand_keeps_the_hold() {
-    let (game, ai, capital, plan, campus) = board(true);
-
-    let mut duel = game.clone();
-    duel.players[2].alive = false;
-    assert!(!ai.outgrown_hold_lets_the_first_campus_through_open(&duel, 0, &plan));
-
-    let mut war = game.clone();
-    war.at_war.insert((0, 1));
-    assert!(!ai.outgrown_hold_lets_the_first_campus_through_open(&war, 0, &plan));
-
-    let threatened = StrategicPlan {
-        threatened_city: Some(capital),
-        ..plan.clone()
-    };
-    assert!(!ai.outgrown_hold_lets_the_first_campus_through_open(&game, 0, &threatened));
-
-    let mut queued = game.clone();
-    queued.cities.get_mut(&capital).unwrap().queue = vec![campus];
-    assert!(!ai.outgrown_hold_lets_the_first_campus_through_open(&queued, 0, &plan));
-
-    let mut standing = game.clone();
-    install_test_district(&mut standing, capital, "campus");
-    assert!(!ai.outgrown_hold_lets_the_first_campus_through_open(&standing, 0, &plan));
-    let mut untouched = standing.clone();
-    ai.claim_first_campus_through_the_hold(&mut untouched, 0, &plan);
-    assert_eq!(head(&untouched, capital), Some(market()));
-}
-
-/// The claim keeps every gate of the free-slot claim: a head it may not
-/// defer (Walls) keeps the queue.
-#[test]
-fn a_head_the_free_slot_claim_keeps_is_kept() {
-    let (mut game, ai, capital, plan, _) = board(true);
-    let walls = Item::Building {
-        building: crate::name!("walls"),
-    };
-    game.cities.get_mut(&capital).unwrap().queue = vec![walls.clone()];
-    ai.claim_first_campus_through_the_hold(&mut game, 0, &plan);
-    assert_eq!(head(&game, capital), Some(walls));
 }

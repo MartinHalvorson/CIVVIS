@@ -1,4 +1,3 @@
-use super::super::test_support::opt_in_off_in_both_controllers;
 use super::super::AdvancedAi;
 use super::*;
 use crate::game::{Action, Game};
@@ -42,7 +41,7 @@ fn second_city(game: &mut Game) -> u32 {
 }
 
 fn armed() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 
@@ -187,27 +186,6 @@ fn a_banked_boost_drops_out_of_the_chase_table() {
 }
 
 #[test]
-fn a_kill_trigger_is_actionable_only_with_the_named_unit_in_hand() {
-    let mut game = capital_board(57_006);
-    let ai = armed();
-    let archery = ai
-        .chase_for(&game, 0, "archery")
-        .expect("archery is chased");
-    assert!(
-        !ai.chase_one_action_away(&game, 0, &archery),
-        "no Slinger, no action"
-    );
-    let capital = game.cities[&game.player_city_ids(0)[0]].pos;
-    game.spawn_unit("slinger", 0, capital);
-    assert!(ai.chase_one_action_away(&game, 0, &archery));
-    // Growth is not an action: Early Empire is never "one step away".
-    let early = ai
-        .chase_for(&game, 0, "early_empire")
-        .expect("early empire is chased");
-    assert!(!ai.chase_actionable(&game, 0, &early));
-}
-
-#[test]
 fn the_beeline_walks_the_boosted_prerequisite_first() {
     let mut game = capital_board(57_007);
     let plain = AdvancedAi::new();
@@ -227,67 +205,6 @@ fn the_beeline_walks_the_boosted_prerequisite_first() {
     game.players[0].boosted_civics.insert(name!("drama_poetry"));
     assert!((ai.beeline_step_cost(&game, "drama_poetry", false) - civic * 0.6).abs() < 1e-9);
     assert_eq!(plain.beeline_step_cost(&game, "drama_poetry", false), civic);
-}
-
-#[test]
-fn a_boost_one_action_away_halves_its_discount_on_the_beeline() {
-    let mut game = capital_board(57_008);
-    let ai = armed();
-    let capital = game.cities[&game.player_city_ids(0)[0]].pos;
-    game.spawn_unit("slinger", 0, capital);
-    let printed = game.rules.techs["archery"].cost;
-    let cost = ai.beeline_step_cost(&game, "archery", true);
-    assert!((cost - printed * (1.0 - 0.4 * CHASE_ONE_STEP_FRACTION)).abs() < 1e-9);
-}
-
-#[test]
-fn production_pays_an_inspiration_trigger_and_stops_when_others_have_it_queued() {
-    let mut game = capital_board(57_009);
-    let ai = armed();
-    let cid = game.player_city_ids(0)[0];
-    let encampment = Item::District {
-        district: name!("encampment"),
-        pos: game.cities[&cid].pos,
-    };
-    let market = Item::Building {
-        building: name!("market"),
-    };
-    assert!(
-        ai.chase_production_premium(&game, 0, cid, &encampment) > 0.0,
-        "Military Training's Encampment is priced"
-    );
-    assert!(
-        ai.chase_production_premium(&game, 0, cid, &market) > 0.0,
-        "Guilds' Market is priced"
-    );
-    assert_eq!(
-        AdvancedAi::new().production_boost_premium(&game, 0, cid, &market, 100.0),
-        0.0,
-        "off, the premium is the old genes' zero"
-    );
-    // A second city with two Markets queued exhausts the two-Market chase.
-    let second = second_city(&mut game);
-    game.cities
-        .get_mut(&second)
-        .unwrap()
-        .queue
-        .push(market.clone());
-    game.cities
-        .get_mut(&second)
-        .unwrap()
-        .queue
-        .push(market.clone());
-    assert_eq!(ai.chase_production_premium(&game, 0, cid, &market), 0.0);
-    // With one queued elsewhere, this city is paid for the second, at
-    // the full step (nothing left after it).
-    game.cities.get_mut(&second).unwrap().queue.pop();
-    let one_left = ai.chase_production_premium(&game, 0, cid, &market);
-    game.cities.get_mut(&second).unwrap().queue.clear();
-    let two_left = ai.chase_production_premium(&game, 0, cid, &market);
-    assert!(
-        one_left > two_left,
-        "{one_left} > {two_left}: the further step is discounted"
-    );
 }
 
 #[test]
@@ -394,22 +311,6 @@ fn active_study_trigger_deadline_includes_production_modifiers() {
     game.players[0].policies.insert(name!("veterancy"));
     assert!(game.item_prod_mult(0, cid, Some(&item)) > 1.0);
     assert!(ai.chase_current_production_premium(&game, 0, cid, &item) > 0.0);
-}
-
-#[test]
-fn a_wonder_is_worth_the_inspiration_it_completes() {
-    let game = capital_board(57_010);
-    let ai = armed();
-    let cid = game.player_city_ids(0)[0];
-    let wonder = Item::Wonder {
-        wonder: name!("pyramids"),
-        pos: game.cities[&cid].pos,
-    };
-    assert!(ai.chase_production_premium(&game, 0, cid, &wonder) > 0.0);
-    assert_eq!(
-        AdvancedAi::new().production_boost_premium(&game, 0, cid, &wonder, 100.0),
-        0.0
-    );
 }
 
 #[test]

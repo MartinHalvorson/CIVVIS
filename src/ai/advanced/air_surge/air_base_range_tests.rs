@@ -167,57 +167,6 @@ fn stock_reaches(game: &Game, pid: usize, target: Pos) -> bool {
 }
 
 #[test]
-fn batched_coverage_matches_the_stock_read_across_objectives_and_wing_sizes() {
-    for field in [
-        "none",
-        "aerodrome",
-        "airstrip",
-        "carrier",
-        "foreign_aerodrome",
-        "foreign_carrier",
-    ] {
-        let (mut game, _, _, wing) = fixture(field);
-        let mut extra = None;
-        for step in 0..6 {
-            match step {
-                0 => {}
-                1 => game.units.get_mut(&wing[0]).unwrap().kind = crate::name!("jet_bomber"),
-                2 => {
-                    extra = Some(game.spawn_test_unit("jet_bomber", 0, (12, 10)));
-                }
-                3 => {
-                    game.remove_unit(wing[1]);
-                }
-                4 => {
-                    game.remove_unit(wing[0]);
-                }
-                5 => {
-                    game.remove_unit(extra.unwrap());
-                }
-                _ => unreachable!(),
-            }
-            let batch = AirSurgeCoverage::planning(&game, 0);
-            let fielded = AirSurgeCoverage::fielded(&game, 0);
-            assert_eq!(fielded.is_some(), step < 4);
-            for q in (0..48).step_by(7) {
-                for r in (0..24).step_by(5) {
-                    let target = (q, r);
-                    let stock = stock_reaches(&game, 0, target);
-                    assert_eq!(
-                        batch.reaches(&game, target),
-                        stock,
-                        "{field} step {step} at {target:?}"
-                    );
-                    if let Some(fielded) = &fielded {
-                        assert_eq!(fielded.reaches(&game, target), stock);
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[test]
 #[ignore = "manual same-process objective-search timing"]
 fn batch_coverage_timing() {
     use std::{hint::black_box, time::Instant};

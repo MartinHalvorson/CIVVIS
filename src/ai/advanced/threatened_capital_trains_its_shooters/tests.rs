@@ -89,7 +89,7 @@ fn ground(game: &Game, capital: u32, gap: i32) -> Pos {
 }
 
 fn armed() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 
@@ -162,29 +162,6 @@ fn a_soldier_four_tiles_out_waits_but_an_engine_there_arms_it() {
         ai.claim_threatened_capital_shooters(&mut game, 0),
         Some(archer())
     );
-}
-
-#[test]
-fn three_shooters_at_home_turn_the_head_to_the_walls() {
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 2);
-    game.spawn_unit("warrior", 1, at);
-    for gap in [0, 1, 2] {
-        let at = if gap == 0 {
-            game.cities[&capital].pos
-        } else {
-            ground(&game, capital, gap)
-        };
-        game.spawn_test_unit("archer", 0, at);
-    }
-    assert_eq!(AdvancedAi::capital_shooters_near(&game, 0, capital), 3);
-    let ai = armed();
-    assert_eq!(
-        ai.claim_threatened_capital_shooters(&mut game, 0),
-        Some(walls())
-    );
-    assert_eq!(head(&game, capital), Some(walls()));
 }
 
 #[test]

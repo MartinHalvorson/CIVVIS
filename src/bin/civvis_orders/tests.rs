@@ -1089,74 +1089,6 @@ fn city_state_envoy_reclaim_skips_derived_wars_and_short_pools() {
     assert!(proposed.is_empty());
 }
 
-/// `city-state-before-the-first-capital`: the city-state the early conquest
-/// opening declared on is never traded back for Envoys while the opening
-/// stands, even with the pool to take its suzerainty; any other direct
-/// city-state war still is.
-#[test]
-fn the_conquest_openings_city_state_war_is_not_reclaimed_for_envoys() {
-    // The opening's city, in the mirror's axial coordinates.
-    let opening_tile = (14, 12);
-    let (x, y) = civvis::hex::axial_to_offset(opening_tile.0, opening_tile.1);
-    let minor = |player: usize, civ: &str, city: Option<(i32, i32)>| StateMinor {
-        player,
-        civ: civ.to_string(),
-        at_war: true,
-        envoys: 0,
-        most_envoys: 0,
-        cities: city
-            .map(|(x, y)| {
-                vec![StateCity {
-                    x,
-                    y,
-                    ..StateCity::default()
-                }]
-            })
-            .unwrap_or_default(),
-        ..StateMinor::default()
-    };
-    let mut state = StateSnapshot {
-        turn: 41,
-        envoys_free: Some(6),
-        minors: vec![
-            minor(9, "CIVILIZATION_GENEVA", Some((x, y))),
-            minor(10, "CIVILIZATION_HATTUSA", Some((x + 5, y))),
-        ],
-        ..StateSnapshot::default()
-    };
-    let spared = city_state_opening_host_minor(&state, opening_tile);
-    assert_eq!(spared, Some(9), "the opening's tile names Geneva");
-
-    let mut proposed = Vec::new();
-    assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, spared),
-        Some((10, 3)),
-        "the other direct city-state war is still reclaimed"
-    );
-    assert!(
-        proposed
-            .iter()
-            .all(|order| !(order.kind == "peace" && order.subject == Some(9))),
-        "no peace for the opening's own target"
-    );
-
-    // With only the opening's target at war, nothing is reclaimed at all.
-    state.minors.truncate(1);
-    let mut proposed = Vec::new();
-    assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, spared),
-        None
-    );
-    assert!(proposed.is_empty());
-    // Off (no opening), the shipped reclaim makes that peace.
-    assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, None),
-        Some((9, 3))
-    );
-    assert_eq!(proposed[0].kind, "peace");
-    assert_eq!(proposed[0].subject, Some(9));
-}
-
 #[test]
 fn planned_major_peace_reserves_envoys_to_reclaim_its_derived_city_state() {
     let state = StateSnapshot {
@@ -12339,40 +12271,6 @@ fn tribute_and_friendship_land_prices_the_gift_by_the_era() {
     );
     assert_eq!(tribute_amount(3.0, 11.0), 40, "3 x 11 = 33");
     assert_eq!(tribute_amount(2.5, 10.0), 30);
-}
-
-/// `tribute-and-friendship-land`: a delegation or embassy to a rival this
-/// frame asks for a friendship is dropped; one to any other rival stays.
-#[test]
-fn tribute_and_friendship_land_sends_the_friendship_ask_alone() {
-    let ask = |kind: &'static str, subject: i64, verb: &str| Order {
-        kind,
-        subject: Some(subject),
-        verb: Some(verb.to_string()),
-        pos: None,
-    };
-    let mut orders = vec![
-        ask("friendship", 4, "DECLARE_FRIEND"),
-        ask("delegation", 4, "DIPLOMATIC_DELEGATION"),
-        ask("delegation", 5, "DIPLOMATIC_DELEGATION"),
-        ask("sell", 4, "RESOURCE_IRON=1"),
-        ask("delegation", 4, "RESIDENT_EMBASSY"),
-    ];
-    assert_eq!(friendship_asks_alone(&mut orders), 2);
-    let left: Vec<(&str, Option<i64>)> = orders
-        .iter()
-        .map(|order| (order.kind, order.subject))
-        .collect();
-    assert_eq!(
-        left,
-        [
-            ("friendship", Some(4)),
-            ("delegation", Some(5)),
-            ("sell", Some(4))
-        ]
-    );
-    let mut orders = vec![ask("delegation", 4, "DIPLOMATIC_DELEGATION")];
-    assert_eq!(friendship_asks_alone(&mut orders), 0, "no ask, no drop");
 }
 
 /// `tribute-and-friendship-land`: a friendship order that has struck out is

@@ -2,7 +2,6 @@
 //! head against the first Campus, Library and University pass rule, the
 //! Domination Monument and the Science Plaza.
 
-use super::campus_and_library_before_the_claims::{ScienceFirstItem, ScienceFirstReach};
 use super::*;
 
 fn granary() -> Item {

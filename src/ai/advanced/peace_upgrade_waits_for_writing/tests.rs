@@ -50,7 +50,7 @@ fn waits_for_writing() -> AdvancedAi {
 }
 
 fn version_1() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 

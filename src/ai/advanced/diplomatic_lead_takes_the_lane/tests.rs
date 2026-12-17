@@ -1,5 +1,4 @@
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::VictoryTarget;
 use crate::game::Action;
 use std::sync::Arc;
@@ -42,14 +41,6 @@ fn science(g: &mut Game, seat: usize, science: f64) {
         .entry(seat)
         .or_default()
         .science = science - derived;
-}
-
-/// Two successive turns of the hook; the target after them.
-fn two_turns(g: &mut Game, ai: &mut AdvancedAi) -> Option<VictoryTarget> {
-    ai.take_the_diplomatic_lead(g, 0);
-    g.turn += 1;
-    ai.take_the_diplomatic_lead(g, 0);
-    ai.victory_target
 }
 
 /// No lead, too few points, Diplomatic Victory off, or a Science lane that

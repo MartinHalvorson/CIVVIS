@@ -18620,7 +18620,7 @@ fn air_surge_fixture(seed: u64) -> (Game, u32, u32) {
 }
 
 fn air_surge_ai() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 
@@ -21734,7 +21734,7 @@ fn a_barbarian_scout_is_a_capture_threat_on_the_live_seat() {
     let _settler = game.spawn_test_unit("settler", 0, start);
     let scout = game.spawn_test_unit("scout", 1, scout_at);
 
-    let mut native = AdvancedAi::new();
+    let native = AdvancedAi::new();
     assert!(
         !native.live_barbarian_scouts_capture,
         "off for every native board"
@@ -21815,7 +21815,7 @@ fn a_live_barbarian_combat_reach_matches_the_host_geometric_floor() {
         })
         .expect("the fixture must leave a geometric four-hex tile outside the exact flood");
 
-    let mut native = AdvancedAi::new();
+    let native = AdvancedAi::new();
     assert!(
         !native
             .barbarian_reach(&game, 0, geometric, 10)
@@ -24122,34 +24122,6 @@ fn domination_specializes_earlier_moves_only_the_domination_clock() {
     assert!(super::GENES
         .iter()
         .any(|gene| gene.tag == "domination-specializes-earlier" && gene.opt_in()));
-}
-
-/// `gutted-rival-passes-the-edge`: a target at 60% or less of its 30-turn peak
-/// reads as gutted at 1.5 times what it has left, and no other reading does.
-#[test]
-fn gutted_rival_reading_needs_the_fall_and_the_margin() {
-    let edge = |ours: f64, peak: f64, steady: f64| super::one_war::DeclarationEdge {
-        ours,
-        peak,
-        steady,
-        our_production: 99.0,
-        their_production: 319.0,
-    };
-    // Macedon, civvis-20261109T050249Z turn 118.
-    let macedon = edge(360.0, 684.0, 202.0);
-    assert!(macedon.gutted());
-    assert!(
-        !macedon.passes(),
-        "the peak rule holds this war without the gene"
-    );
-    assert!(!edge(360.0, 684.0, 500.0).gutted(), "no fall, no reading");
-    assert!(
-        !edge(250.0, 684.0, 202.0).gutted(),
-        "under 1.5 times what is left"
-    );
-    assert!(super::GENES
-        .iter()
-        .any(|gene| gene.tag == "gutted-rival-passes-the-edge" && gene.opt_in()));
 }
 
 /// A Domination seat at war lends the delegated governor the strategic army

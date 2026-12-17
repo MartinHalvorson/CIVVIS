@@ -1,7 +1,6 @@
 use super::super::near_rival_deterrence::DETERRENCE_NEAR_TILES;
-use super::super::near_rival_deterrence_holds_late_2::BUILDUP_WINDOW_STANDARD;
 use super::*;
-use crate::ai::advanced::tests::{strategic_wonder_fixture, wonder_plan};
+use crate::ai::advanced::tests::strategic_wonder_fixture;
 
 /// The Mahabodhi Temple (a Diplomatic-point wonder) nearly built in a
 /// Diplomatic seat's city, and a met major at peace with a city within the
@@ -44,21 +43,6 @@ fn power(game: &mut Game, pid: usize, value: f64) {
     std::sync::Arc::make_mut(&mut game.observed_military_power).insert(pid, value);
 }
 
-/// The neighbour's army quadruples over the buildup window ending at the
-/// board's turn while ours holds at 100: the outgrown-army latch.
-fn buildup(ai: &mut AdvancedAi, game: &mut Game) {
-    let window = game.standard_duration(BUILDUP_WINDOW_STANDARD).max(2);
-    let end = game.turn.max(window + 5);
-    let start = end + 1 - window;
-    for step in 0..window {
-        game.turn = start + step;
-        let theirs = 100.0 + 300.0 * f64::from(step) / f64::from(window - 1);
-        power(game, 0, 100.0);
-        power(game, 1, theirs);
-        ai.record_deterrence_buildup();
-    }
-}
-
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     ai.enable_diplo_seat_wonder_claim();
@@ -66,13 +50,6 @@ fn seat(gene: bool) -> AdvancedAi {
         ai.enable_statue_claim_outlasts_the_army_hold();
     }
     ai
-}
-
-fn head_after_claims(ai: &mut AdvancedAi, game: &Game, city: u32) -> Option<Item> {
-    let mut after = game.clone();
-    let plan = wonder_plan(GrandStrategy::Diplomacy, after.turn);
-    ai.run_idle_queue_claims(&mut after, 0, &plan);
-    after.cities[&city].queue.first().cloned()
 }
 
 /// The gate itself: no hold, always; a hold, only the outgrown-army one with

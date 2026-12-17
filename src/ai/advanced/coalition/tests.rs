@@ -1,4 +1,3 @@
-use super::super::test_support::opt_in_off_in_both_controllers;
 use super::super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use super::*;
 use crate::game::{Action, Game};
@@ -112,7 +111,7 @@ fn coalition_v2_ai() -> AdvancedAi {
 }
 
 fn coalition_v3_ai() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 

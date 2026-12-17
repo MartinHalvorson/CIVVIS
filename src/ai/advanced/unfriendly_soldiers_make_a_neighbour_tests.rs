@@ -1,7 +1,6 @@
 //! Tests for `unfriendly-soldiers-make-a-neighbour`; see
 //! `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
 
-use super::near_rival_deterrence::DETERRENCE_END_STANDARD;
 use super::unfriendly_soldiers_make_a_neighbour::UNFRIENDLY_DOOR_TILES;
 use super::*;
 

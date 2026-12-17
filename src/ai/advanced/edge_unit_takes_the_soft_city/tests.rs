@@ -55,7 +55,7 @@ fn with_iron(g: &mut Game) {
 }
 
 fn gene_on() -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai
 }
 
@@ -503,7 +503,7 @@ fn a_long_war_or_a_spent_force_asks_for_peace() {
 }
 
 fn from_the_start() -> AdvancedAi {
-    let mut ai = gene_on();
+    let ai = gene_on();
     ai
 }
 

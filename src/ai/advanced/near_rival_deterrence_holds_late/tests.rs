@@ -48,7 +48,7 @@ fn power(game: &mut Game, pid: usize, value: f64) {
     std::sync::Arc::make_mut(&mut game.observed_military_power).insert(pid, value);
 }
 
-fn late(mut ai: AdvancedAi) -> AdvancedAi {
+fn late(ai: AdvancedAi) -> AdvancedAi {
     ai
 }
 

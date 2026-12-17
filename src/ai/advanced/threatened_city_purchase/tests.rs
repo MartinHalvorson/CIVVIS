@@ -34,7 +34,7 @@ fn threatened(distance: i32) -> (Game, AdvancedAi, u32) {
         })
         .expect("a tile for the raider");
     g.spawn_test_unit("warrior", 1, at);
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     (g, ai, home)
 }
 

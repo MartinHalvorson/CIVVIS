@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::{GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{HostUnitFacts, ObservedPublicEmpireStats};
 use crate::Pos;
@@ -148,7 +147,7 @@ fn stock() -> AdvancedAi {
 }
 
 fn heist() -> AdvancedAi {
-    let mut ai = stock();
+    let ai = stock();
     ai
 }
 

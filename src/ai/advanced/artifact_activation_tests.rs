@@ -61,7 +61,7 @@ fn fixture() -> (AdvancedAi, Game, Vec<u32>, crate::Pos) {
             required_great_work: Some("artifact".into()),
             ..Default::default()
         });
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
     assert!(g.can_produce(0, cities[0], &digger()));
     assert!(!g.excavation_sites(0).is_empty());
     (ai, g, cities, site)

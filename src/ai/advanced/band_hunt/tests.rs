@@ -22,7 +22,7 @@ fn fixture() -> (Game, AdvancedAi, u32) {
     g.at_war.insert((1, 0));
     g.current = 0;
     g.turn = 180;
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     (g, ai, rival_city)
 }
 

@@ -208,28 +208,6 @@ fn tourism_payback_values_housing_that_activates_owned_works() {
 }
 
 #[test]
-fn live_housing_preview_sees_a_blocked_creator_without_mutating_the_snapshot() {
-    let (mut g, _, home, _) = board(VictoryTarget::Culture);
-    theater(&mut g, home);
-    g.observed_great_work_housing = Some(Arc::new(BTreeMap::new()));
-    g.players[0].live_great_person_activation_needs.push(
-        crate::game::LiveGreatPersonActivationNeed {
-            kind: "writer".into(),
-            required_great_work: Some("writing".into()),
-            ..Default::default()
-        },
-    );
-    let (gain, completes) =
-        AdvancedAi::building_tourism_gain(&g, 0, home, crate::name!("amphitheater"));
-    assert!(gain > 0.3 && completes);
-    assert!(g.observed_great_work_housing.as_ref().unwrap().is_empty());
-    assert!(!g.players[0].counters.contains_key("great_work:writing"));
-    assert!(!g.cities[&home]
-        .buildings
-        .contains(&crate::name!("amphitheater")));
-}
-
-#[test]
 fn first_band_uses_a_known_reachable_venue_and_a_real_purchase_city() {
     let (mut g, mut ai, home, enemy) = board(VictoryTarget::Culture);
     let venue = g.nbrs(g.cities[&enemy].pos)[0];

@@ -2,7 +2,6 @@
 
 use super::tests::{at_distance, walled_city};
 use super::*;
-use crate::ai::advanced::battle_planner::DangerField;
 
 /// `walled_city` on open grassland, at war, healing on, its walls at `walls`
 /// and a siege of it in Reduce.

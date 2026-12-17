@@ -840,24 +840,6 @@ fn queue_city_state_envoy_reclaim(
     Some((target, needed))
 }
 
-/// `city-state-before-the-first-capital`: the host player id of the
-/// city-state whose city stands on the opening's tile (`pos`, the mirror's
-/// axial coordinates). Keyed by the plot, as `host_city_target` resolves a
-/// city: mirrored minor seats are not the host's numbering.
-fn city_state_opening_host_minor(
-    state: &civvis::mirror::StateSnapshot,
-    pos: (i32, i32),
-) -> Option<i64> {
-    let (x, y) = civvis::hex::axial_to_offset(pos.0, pos.1);
-    state
-        .minors
-        .iter()
-        .find(|minor| {
-            minor.is_city_state() && minor.cities.iter().any(|city| (city.x, city.y) == (x, y))
-        })
-        .map(|minor| minor.player as i64)
-}
-
 /// Pair an already-planned major peace with the city-state suzerainty it frees.
 ///
 /// A city-state at war through its hostile Suzerain cannot accept a direct
@@ -2605,25 +2587,6 @@ fn neighbour_tribute_points(rival: &civvis::mirror::StateRival) -> Result<f64, &
         return Err("neighbour_tribute_hold:out_of_reach");
     }
     Ok(points)
-}
-
-/// `tribute-and-friendship-land`: drop every delegation or embassy order to a
-/// rival this frame also asks for a friendship. The agent opens both as
-/// `DiplomacyManager.RequestSession` sessions (the shipped friendship call,
-/// `Base/Assets/UI/DiplomacyActionView.lua:473`), and on the live Deity lane
-/// an ask that shared its frame with one was accepted 3 times in 32. Returns
-/// how many were dropped.
-fn friendship_asks_alone(orders: &mut Vec<Order>) -> usize {
-    let asked: Vec<i64> = orders
-        .iter()
-        .filter(|order| order.kind == "friendship")
-        .filter_map(|order| order.subject)
-        .collect();
-    let before = orders.len();
-    orders.retain(|order| {
-        order.kind != "delegation" || !order.subject.is_some_and(|rival| asked.contains(&rival))
-    });
-    before - orders.len()
 }
 
 fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {

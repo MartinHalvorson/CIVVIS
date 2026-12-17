@@ -105,7 +105,7 @@ fn slinger(game: &mut Game, capital: u32, gap: i32) -> u32 {
 }
 
 fn armed() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 

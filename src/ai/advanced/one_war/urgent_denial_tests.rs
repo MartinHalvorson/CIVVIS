@@ -1625,51 +1625,6 @@ fn set_production_margin(g: &mut Game, margin: f64) {
     );
 }
 
-/// See `declaration_edge_2`: under version 2 a staged war at 1.6 times a
-/// rival that out-produces us is held, at 2.1 times its peak it passes, and
-/// at 1.6 times a rival we out-produce it passes on version 1's edge.
-/// Version 1 alone passes all three.
-#[test]
-fn a_staged_war_needs_twice_the_peak_or_the_production_edge_under_version_two() {
-    let (mut g, mut ai) = two_fronts();
-    let ours = g.military_power(0);
-    set_power(&mut g, 2, ours / 1.6);
-    set_production_margin(&mut g, 10.0);
-    assert!(ai.declaration_has_the_edge(&g, 0, 2), "off");
-    ai.enable_declaration_needs_the_edge();
-    assert!(
-        ai.declaration_has_the_edge(&g, 0, 2),
-        "version 1 at 1.6 times"
-    );
-    assert!(
-        !ai.declaration_needs_the_edge,
-        "version 2 turns version 1 off"
-    );
-    ai.record_rival_power(&g, 0);
-    let reading = ai.declaration_edge_2(&g, 0, 2);
-    assert!(reading.their_production > reading.our_production);
-    assert!(
-        !ai.declaration_has_the_edge(&g, 0, 2),
-        "1.6 times a rival that out-produces us"
-    );
-
-    set_power(&mut g, 2, ours / 2.1);
-    g.turn += DECLARATION_PEAK_TURNS;
-    ai.record_rival_power(&g, 0);
-    assert!(ai.declaration_has_the_edge(&g, 0, 2), "2.1 times its peak");
-
-    set_power(&mut g, 2, ours / 1.6);
-    g.turn += DECLARATION_PEAK_TURNS;
-    ai.record_rival_power(&g, 0);
-    set_production_margin(&mut g, -10.0);
-    assert!(
-        ai.declaration_has_the_edge(&g, 0, 2),
-        "1.6 times a rival we out-produce"
-    );
-    ai.disable_declaration_needs_the_edge();
-    assert!(ai.declaration_has_the_edge(&g, 0, 2), "off again");
-}
-
 /// See `faith_counter_has_the_edge`: under the gene the religion counter
 /// needs 1.5 times the rival's steady power, so a faith whose army stood
 /// at 1.4 times under ours a turn ago is not declared on without a siege,

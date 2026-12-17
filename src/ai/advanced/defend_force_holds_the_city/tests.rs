@@ -63,7 +63,7 @@ fn spawn(g: &mut Game, kind: &str, pid: usize, pos: Pos) -> u32 {
 }
 
 fn gene_on() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 
