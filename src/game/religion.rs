@@ -529,23 +529,26 @@ impl Game {
                 (value * 2.0 > value + atheist).then_some(name.as_str())
             };
         }
+        Self::city_religion_multi(city)
+    }
+
+    #[inline(never)]
+    fn city_religion_multi(city: &City) -> Option<&str> {
         // Single pass in `BTreeMap` key order preserves exact float summation
         // and breaks tied Pressure in favor of the earlier (smaller) faith name.
         let mut pressure_sum = 0.0;
-        let mut best_name = "";
+        let mut best_name: Option<&String> = None;
         let mut best_pressure = 0.0;
         for (name, &value) in &city.pressure {
             if value > 0.0 {
                 pressure_sum += value;
                 if value > best_pressure {
                     best_pressure = value;
-                    best_name = name.as_str();
+                    best_name = Some(name);
                 }
             }
         }
-        if best_pressure <= 0.0 {
-            return None;
-        }
+        let best_name = best_name?.as_str();
         let atheist = city.atheist_pressure.max(0.0);
         let total = pressure_sum + atheist;
         if total <= f64::EPSILON {
@@ -561,7 +564,7 @@ impl Game {
         // by atheist pressure, or unable to reach half with one more.
         let pop_f = pop as f64;
         let quota = pop_f * best_pressure / total;
-        let whole = quota.floor() as i32;
+        let whole = quota as i32;
         if whole * 2 > pop || (whole * 2 == pop && city.atheist_pressure <= best_pressure) {
             return Some(best_name);
         }
@@ -615,7 +618,7 @@ impl Game {
     }
 
     #[inline]
-    fn founder_belief_effect_named(&self, founder: usize, effect_name: Name) -> f64 {
+    pub(super) fn founder_belief_effect_named(&self, founder: usize, effect_name: Name) -> f64 {
         let beliefs = &self.players[founder].religion_beliefs;
         let eff_bit = 1u64 << (effect_name.id() & 63);
         with_belief_effect_table(&self.rules, |tbl| {
@@ -830,26 +833,36 @@ impl Game {
                     || need_theater_squares
                     || need_campuses
                     || need_commercial_hubs)
-                    && !city.districts.is_empty()
+                    && !city.districts.0.is_empty()
                 {
-                    for (district, position) in &city.districts {
-                        let family = self.district_family(*district);
-                        let relevant = (need_holy_sites && family == holy_site_name)
-                            || (need_theater_squares && family == theater_square_name)
-                            || (need_campuses && family == campus_name)
-                            || (need_commercial_hubs && family == commercial_hub_name);
-                        if relevant && self.district_is_active(city, district, *position) {
-                            if need_holy_sites && family == holy_site_name {
-                                holy_sites += 1.0;
+                    for &(district, ref positions) in &city.districts.0 {
+                        let family = self.district_family(district);
+                        let is_hs = need_holy_sites && family == holy_site_name;
+                        let is_ts = need_theater_squares && family == theater_square_name;
+                        let is_cp = need_campuses && family == campus_name;
+                        let is_ch = need_commercial_hubs && family == commercial_hub_name;
+                        if !(is_hs || is_ts || is_cp || is_ch) {
+                            continue;
+                        }
+                        let mut active = 0usize;
+                        for &position in positions {
+                            if self.district_is_active(city, district, position) {
+                                active += 1;
                             }
-                            if need_theater_squares && family == theater_square_name {
-                                theater_squares += 1.0;
+                        }
+                        if active > 0 {
+                            let active_f = active as f64;
+                            if is_hs {
+                                holy_sites += active_f;
                             }
-                            if need_campuses && family == campus_name {
-                                campuses += 1.0;
+                            if is_ts {
+                                theater_squares += active_f;
                             }
-                            if need_commercial_hubs && family == commercial_hub_name {
-                                commercial_hubs += 1.0;
+                            if is_cp {
+                                campuses += active_f;
+                            }
+                            if is_ch {
+                                commercial_hubs += active_f;
                             }
                         }
                     }
