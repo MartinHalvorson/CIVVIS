@@ -1344,6 +1344,8 @@ impl Game {
         } else {
             self.city_building_effect(city, crate::name!("corps_army_production_pct"))
                 + self.city_district_effect(city, "corps_army_discount_pct")
+                // RHAI v5's AI-only Corps/Army discount, a player attachment.
+                + self.policy_effect(city.owner, crate::name!("player_corps_army_discount_pct"))
         }
         .clamp(0.0, 100.0)
     }
@@ -1384,13 +1386,14 @@ impl Game {
         } else {
             0.0
         };
-        let discount = self
-            .governor_effect(
-                city.owner,
-                cid,
-                crate::name!("strategic_resource_discount_pct"),
-            )
-            .clamp(0.0, 100.0);
+        // A runtime player attachment can cut the bill too: RHAI v5's
+        // AI-only "-20% strategic unit cost" (`data/modifiers.json`, `rhai5`).
+        let discount = (self.governor_effect(
+            city.owner,
+            cid,
+            crate::name!("strategic_resource_discount_pct"),
+        ) + self.policy_effect(city.owner, crate::name!("strategic_unit_cost_discount_pct")))
+        .clamp(0.0, 100.0);
         (base * multiplier * (100.0 - formation_discount) * (100.0 - discount) / 10_000.0).ceil()
     }
 

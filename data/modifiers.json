@@ -198,5 +198,87 @@
     "effects": {
       "extra_attacks": 1
     }
+  },
+  "rhai5": {
+    "effects": {
+      "upgrade_gold_discount_pct": 45,
+      "upgrade_resource_discount_pct": 35,
+      "unit_maintenance_discount": 1,
+      "strategic_unit_cost_discount_pct": 20,
+      "player_corps_army_discount_pct": 30,
+      "siege_attack_after_move": 1
+    },
+    "unit_purchase_discount_pct": {
+      "aircraft_carrier": 50,
+      "anti_air_gun": 95,
+      "artillery": 50,
+      "at_crew": 50,
+      "battleship": 50,
+      "biplane": 50,
+      "bombard": 30,
+      "bomber": 50,
+      "builder": 70,
+      "caravel": 30,
+      "cavalry": 30,
+      "courser": 30,
+      "crossbowman": 30,
+      "cuirassier": 30,
+      "destroyer": 50,
+      "field_cannon": 30,
+      "fighter": 50,
+      "frigate": 30,
+      "giant_death_robot": 50,
+      "helicopter": 50,
+      "infantry": 50,
+      "ironclad": 30,
+      "jet_bomber": 50,
+      "jet_fighter": 50,
+      "knight": 30,
+      "line_infantry": 30,
+      "machine_gun": 50,
+      "man_at_arms": 30,
+      "mechanized_infantry": 50,
+      "missile_cruiser": 50,
+      "mobile_sam": 95,
+      "modern_armor": 50,
+      "modern_at": 50,
+      "musketman": 30,
+      "nuclear_submarine": 90,
+      "pike_and_shot": 30,
+      "pikeman": 30,
+      "privateer": 30,
+      "ranger": 30,
+      "rocket_artillery": 50,
+      "settler": 65,
+      "skirmisher": 30,
+      "spec_ops": 50,
+      "submarine": 50,
+      "tank": 50,
+      "trebuchet": 30
+    }
+  },
+  "rhai5_maintenance_2": {
+    "effects": {
+      "unit_maintenance_discount": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "gunpowder"
+        }
+      ]
+    }
+  },
+  "rhai5_maintenance_4": {
+    "effects": {
+      "unit_maintenance_discount": 2
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "replaceable_parts"
+        }
+      ]
+    }
   }
 }

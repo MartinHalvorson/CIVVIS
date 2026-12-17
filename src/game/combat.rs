@@ -363,8 +363,14 @@ impl Game {
     /// 104 such shots resolved. In the 33 live logs of 2026-11-09 and 10 with
     /// siege shots, the host refused 75 of 76, and the exemption left guns
     /// marched into a city's reach to fire shots that never came.
+    ///
+    /// A player attachment can lift it for every siege unit the player owns:
+    /// RHAI v5's AI-only Siege Move-and-Shoot
+    /// (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`; `data/modifiers.json`,
+    /// `rhai5`).
     pub(crate) fn siege_may_attack_after_moving(&self, unit: &Unit) -> bool {
         self.promotion_effect(unit, crate::name!("attack_after_move")) > 0.0
+            || self.policy_effect(unit.owner, crate::name!("siege_attack_after_move")) > 0.0
     }
 
     pub(super) fn unit_max_attacks(&self, uid: u32) -> i32 {

@@ -433,6 +433,9 @@ mod era_cost_tests;
 mod modifier_attachment_tests;
 
 #[cfg(test)]
+mod rival_mod_rules_tests;
+
+#[cfg(test)]
 mod domestic_tourist_tests;
 
 /// Put `district` on a free tile of a test city and register it.
