@@ -553,3 +553,95 @@ fn a_stale_order_or_unsurveyed_quote_does_not_prune_pad_candidates() {
         .spy_operation = Some("listening_post".into());
     assert_eq!(AdvancedAi::every_pad_cities(&g, 0, &threats), ambiguous);
 }
+
+/// Hotseat `rhai5-match-20261217T051110Z`: HolyRoller trained Spies against
+/// MoonshotMaven's space race and journalled "Countering Scotland's launch
+/// with war" from turn 169, though MoonshotMaven was another CIVVIS seat of
+/// the table and its Science win at turn 212 counted as ours. A seat the
+/// board marks as a fellow seat is no racer to deny; an AI still is, and a
+/// board with no mark (every single-player game) reads as before.
+#[test]
+fn a_fellow_seats_landing_is_no_race_to_deny() {
+    let (mut g, _, _) = board();
+    assert_eq!(
+        every_pad().decisive_space_racers(&g, 0),
+        BTreeSet::from([1])
+    );
+    assert_eq!(every_pad().every_pad_threats(&g, 0), BTreeSet::from([1]));
+    Arc::make_mut(&mut g.observed_fellow_seats).insert(1);
+    assert!(g.shares_the_win(0, 1) && g.shares_the_win(1, 0));
+    assert!(
+        !g.same_team(0, 1),
+        "the rules of the game still see two sides"
+    );
+    assert!(!g.shares_the_win(0, 2) && !g.shares_the_win(2, 1));
+    assert!(!g.shares_the_win(1, 1), "a seat is not its own fellow");
+    assert!(every_pad().decisive_space_racers(&g, 0).is_empty());
+    assert!(every_pad().every_pad_threats(&g, 0).is_empty());
+    assert!(every_pad().denial_spy_racers(&g, 0).is_empty());
+    for project in ["launch_earth_satellite", "launch_moon_landing"] {
+        g.players[2].science_projects.insert(project.to_string());
+    }
+    assert_eq!(
+        every_pad().decisive_space_racers(&g, 0),
+        BTreeSet::from([2]),
+        "an AI's landing is still the race"
+    );
+    Arc::make_mut(&mut g.observed_fellow_seats).clear();
+    assert_eq!(
+        every_pad().decisive_space_racers(&g, 0),
+        BTreeSet::from([1, 2])
+    );
+}
+
+/// `rivals[].fellow_seat` crosses without a schema gap; a rival the export
+/// marks is a fellow seat, our own seat and an unmapped player never are, and
+/// the set is read afresh from every export.
+#[test]
+fn the_fellow_seat_mark_crosses_into_its_own_set() {
+    use crate::mirror::{apply_fellow_seats, state_from_json, StateRival, StateSnapshot};
+    use std::collections::BTreeMap;
+    for (raw, expected) in [(r#"{}"#, None), (r#"{"fellow_seat":true}"#, Some(true))] {
+        let state = state_from_json(&format!(r#"{{"turn":12,"rivals":[{raw}]}}"#)).unwrap();
+        assert!(state.schema_gaps.is_empty(), "{:?}", state.schema_gaps);
+        assert_eq!(state.rivals[0].fellow_seat, expected);
+    }
+    let mut game = Game::new_full(4, 24, 16, 7_923, 300, 0, false);
+    // Host ids 10, 11, 12 are seats 1, 2, 3; our host id 9 is seat 0.
+    let seat_of_host: BTreeMap<usize, usize> =
+        [(9, 0), (10, 1), (11, 2), (12, 3)].into_iter().collect();
+    let rival = |player: usize, fellow_seat: Option<bool>| StateRival {
+        player,
+        fellow_seat,
+        ..StateRival::default()
+    };
+    let mut state = StateSnapshot {
+        rivals: vec![
+            rival(10, Some(true)),
+            rival(11, None),
+            rival(40, Some(true)),
+        ],
+        ..StateSnapshot::default()
+    };
+    apply_fellow_seats(&mut game, &state, &seat_of_host);
+    assert_eq!(
+        game.observed_fellow_seats
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![1]
+    );
+    state.rivals = vec![rival(9, Some(true)), rival(12, Some(true))];
+    apply_fellow_seats(&mut game, &state, &seat_of_host);
+    assert_eq!(
+        game.observed_fellow_seats
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![3],
+        "our own seat is never a fellow seat, and the set is rebuilt"
+    );
+    state.rivals.clear();
+    apply_fellow_seats(&mut game, &state, &seat_of_host);
+    assert!(game.observed_fellow_seats.is_empty());
+}

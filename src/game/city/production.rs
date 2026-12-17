@@ -1425,19 +1425,75 @@ impl Game {
 
     /// Work already assigned to this exact item, including a paused build.
     /// An idle city's unassigned overflow is not an investment in every menu item.
+    /// A wonder's work is the city's for that wonder on whatever plot it was
+    /// placed (see [`Game::saved_item_progress`]).
     pub(crate) fn item_invested_production(&self, cid: u32, item: &Item) -> f64 {
         let city = &self.cities[&cid];
-        let saved = city
-            .production_progress
-            .get(&Self::item_progress_key(item))
-            .copied()
-            .unwrap_or(0.0);
-        saved
-            + if city.queue.first() == Some(item) {
+        Self::saved_item_progress(city, item)
+            + if city
+                .queue
+                .first()
+                .is_some_and(|head| Self::same_item_work(head, item))
+            {
                 city.production
             } else {
                 0.0
             }
+    }
+
+    /// Whether work paid into `head` is work on `item`: the same item, or the
+    /// same wonder on another plot.
+    pub(crate) fn same_item_work(head: &Item, item: &Item) -> bool {
+        head == item
+            || matches!((head, item),
+                (Item::Wonder { wonder: a, .. }, Item::Wonder { wonder: b, .. }) if a == b)
+    }
+
+    /// The work `city` holds for `item` off its queue head. A wonder's work
+    /// belongs to the city and the wonder, not to the plot it was placed on:
+    /// the host's production menu reports one progress per wonder type (live
+    /// T11 Deity, 2026-12-15/16: Statue of Liberty rows carrying 41-99
+    /// Production in cities whose queue held something else), so work saved
+    /// under any plot counts. Every other item's work is keyed exactly.
+    pub(crate) fn saved_item_progress(city: &City, item: &Item) -> f64 {
+        match item {
+            Item::Wonder { wonder, .. } => {
+                let prefix = format!("wonder:{wonder}:");
+                city.production_progress
+                    .range(prefix.clone()..)
+                    .take_while(|(key, _)| key.starts_with(&prefix))
+                    .map(|(_, work)| *work)
+                    .sum()
+            }
+            _ => city
+                .production_progress
+                .get(&Self::item_progress_key(item))
+                .copied()
+                .unwrap_or(0.0),
+        }
+    }
+
+    /// Remove and return [`Game::saved_item_progress`]: the work `item`
+    /// resumes with when it takes the head.
+    pub(crate) fn take_saved_item_progress(city: &mut City, item: &Item) -> f64 {
+        match item {
+            Item::Wonder { wonder, .. } => {
+                let prefix = format!("wonder:{wonder}:");
+                let keys: Vec<String> = city
+                    .production_progress
+                    .range(prefix.clone()..)
+                    .take_while(|(key, _)| key.starts_with(&prefix))
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                keys.iter()
+                    .filter_map(|key| city.production_progress.remove(key))
+                    .sum()
+            }
+            _ => city
+                .production_progress
+                .remove(&Self::item_progress_key(item))
+                .unwrap_or(0.0),
+        }
     }
 
     /// Pause a city's queue while keeping its paid work on the current item.
@@ -1452,9 +1508,9 @@ impl Game {
         else {
             return false;
         };
-        let paid = self.item_invested_production(cid, &item);
         let key = Self::item_progress_key(&item);
         let city = self.cities.get_mut(&cid).unwrap();
+        let paid = Self::take_saved_item_progress(city, &item) + city.production;
         if paid > 0.0 {
             city.production_progress.insert(key, paid);
         }
@@ -3317,6 +3373,10 @@ impl Game {
                 mix(&mut sig, u64::from(w.id()));
             }
         }
+        // A calibrated rival chair is offered no Statue of Liberty plot.
+        if self.wonder_left_to_others(pid, crate::name!("statue_of_liberty")) {
+            mix(&mut sig, 0x5354_4154_5545);
+        }
         if let Some(&obs_wall) = self.observed_city_max_wall_hp.get(&cid) {
             mix(&mut sig, 0x7761_6c6c);
             mix(&mut sig, obs_wall as i64 as u64);
@@ -3843,6 +3903,13 @@ impl Game {
             }
             (h ^ (h >> 29)) | 1
         };
+        // A calibrated rival chair is offered no Statue of Liberty plot.
+        let unavailable_wonders_sig =
+            if self.wonder_left_to_others(pid, crate::name!("statue_of_liberty")) {
+                (unavailable_wonders_sig ^ 0x5354_4154_5545_0000) | 1
+            } else {
+                unavailable_wonders_sig
+            };
         let key = ProducibleFastKey {
             rules_ptr: Arc::as_ptr(&self.rules) as usize,
             slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,

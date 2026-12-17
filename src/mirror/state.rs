@@ -1470,6 +1470,12 @@ pub struct StateRival {
     /// into [`Game::observed_person_rivals`] by [`apply_person_rivals`].
     #[serde(default)]
     pub person: Option<bool>,
+    /// Hotseat only: whether another CIVVIS seat of this table plays this
+    /// rival (`fellow_seat`, written by the mod from `HotseatSeats` on a
+    /// hotseat install). `None` on every other export. Mirrored into
+    /// [`Game::observed_fellow_seats`] by [`apply_fellow_seats`].
+    #[serde(default)]
+    pub fellow_seat: Option<bool>,
     /// Whether this rival currently grants OUR seat Open Borders — the shipped
     /// overview's "received" direction (`HasOpenBordersFrom`). The import
     /// records the grant on the mirrored seat and stops sealing that rival's

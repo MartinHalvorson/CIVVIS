@@ -3524,6 +3524,7 @@ fn play_game_with_target(
         ai_space_project_cost_pct: profile.rival_victory_pace,
         ai_late_science_pct: profile.rival_late_science,
         ai_space_tech_floor: profile.rival_space_floor,
+        ai_leaves_the_statue: profile.faithful,
         ..GameOptions::new(
             profile.players,
             profile.width,

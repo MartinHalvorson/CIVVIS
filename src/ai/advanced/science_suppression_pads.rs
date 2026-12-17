@@ -64,7 +64,7 @@ impl AdvancedAi {
                     && rival.alive
                     && !rival.is_minor
                     && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                    && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && rival.science_projects.contains("launch_mars_colony")
                     && !rival.science_projects.contains("exoplanet_expedition")

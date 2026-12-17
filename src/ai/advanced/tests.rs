@@ -24897,3 +24897,55 @@ fn an_indonesian_holy_site_never_trades_its_coast_pairs_in_a_resite() {
         "off Indonesia the Holy Site moves to clean ground"
     );
 }
+
+/// Hotseat `rhai5-match-20261217T100113Z`: HolyRoller aimed its campaign at
+/// Germany, another CIVVIS seat of the table, from turn 55 and declared on
+/// turn 106. A seat the board marks as a fellow seat is no campaign target at
+/// peace; a war already running stays actionable, and a board with no mark
+/// (every single-player game) reads as before.
+#[test]
+fn a_fellow_seat_is_never_a_campaign_target() {
+    let mut game = Game::new_full(3, 30, 18, 7_112, 300, 0, false);
+    for pid in 0..3 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.current = pid;
+        game.apply(pid, &Action::FoundCity { unit: settler })
+            .unwrap();
+    }
+    game.current = 0;
+    game.turn = 200;
+    for other in 1..3 {
+        game.record_contact(0, other);
+    }
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(ai.campaign_target_legal(&game, 0, 1));
+    assert!(ai.campaign_target_legal(&game, 0, 2));
+
+    std::sync::Arc::make_mut(&mut game.observed_fellow_seats).insert(1);
+    assert!(!ai.campaign_target_legal(&game, 0, 1));
+    assert!(
+        ai.campaign_target_legal(&game, 0, 2),
+        "an AI rival still is"
+    );
+    assert_ne!(ai.assess(&game, 0).target_player, Some(1));
+
+    // The fellow seat's own campaign never aims back at us.
+    game.current = 1;
+    assert!(!ai.campaign_target_legal(&game, 1, 0));
+    assert_ne!(ai.assess(&game, 1).target_player, Some(0));
+    game.current = 0;
+
+    game.at_war.insert((0, 1));
+    assert!(
+        ai.campaign_target_legal(&game, 0, 1),
+        "a war already running stays actionable, so the seat fights back"
+    );
+    game.at_war.clear();
+
+    std::sync::Arc::make_mut(&mut game.observed_fellow_seats).clear();
+    assert!(ai.campaign_target_legal(&game, 0, 1));
+}

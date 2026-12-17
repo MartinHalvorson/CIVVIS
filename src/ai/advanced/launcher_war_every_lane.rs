@@ -101,7 +101,7 @@ impl AdvancedAi {
                 && rival.alive
                 && !rival.is_minor
                 && !rival.is_barbarian
-                && !g.same_team(pid, rival.id)
+                && !g.shares_the_win(pid, rival.id)
                 && g.has_met(pid, rival.id)
                 && Self::science_denial_stages(g, rival.id) == lead
         }) {
@@ -167,7 +167,7 @@ impl AdvancedAi {
                     && rival.alive
                     && !rival.is_minor
                     && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                    && !g.shares_the_win(pid, rival.id)
             })
             .map(|rival| Self::science_denial_stages(g, rival.id))
             .max()
@@ -180,7 +180,7 @@ impl AdvancedAi {
                     && rival.alive
                     && !rival.is_minor
                     && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                    && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && Self::science_denial_stages(g, rival.id) == lead
             })

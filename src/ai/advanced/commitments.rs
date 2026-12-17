@@ -839,7 +839,7 @@ impl CommitmentLedger {
         // not trigger `Arc<Player>::make_mut`, and changed turns only update
         // the handful of keys whose value actually moved.
         let mut seen = [None; 44];
-        for (key, &val) in g.players[pid].counters.rules().range::<str, _>((
+        for (key, &val) in g.players[pid].counters.notes().range::<str, _>((
             std::ops::Bound::Included("commit:"),
             std::ops::Bound::Excluded("commit;"),
         )) {

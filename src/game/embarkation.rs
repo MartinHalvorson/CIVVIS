@@ -37,6 +37,9 @@ impl EmbarkUnitMeta {
     const MONGOLIAN_CAVALRY: u8 = 1 << 4;
 }
 
+type CivCombatSpecial = (u64, Box<str>, u8, f64);
+type GovCombatEntry = (u64, Box<str>, f64, bool);
+
 pub(crate) struct EmbarkUnitTables {
     unit_meta: Vec<EmbarkUnitMeta>,
     pub(super) unit_religious_combat_exempt: Vec<bool>,
@@ -56,13 +59,16 @@ pub(crate) struct EmbarkUnitTables {
     any_levied_cs_building: bool,
     prince_cs: Option<(f64, f64)>,
     deity_cs: Option<(f64, f64)>,
-    /// Only civs with `ability == "taxis"` (`bit 0`), `"gifts_for_the_tlatoani"`
-    /// (`bit 1`), `"Mongolia"` (`bit 2`), or non-zero `effects["combat_strength"]`.
-    civ_combat_special: Box<[(Box<str>, u8, f64)]>,
+    /// Only Civ VI civs (`uses_civ6_mechanics`) with `ability == "taxis"` (`bit 0`),
+    /// `"gifts_for_the_tlatoani"` (`bit 1`), `"Mongolia"` (`bit 2`), or non-zero
+    /// `effects["combat_strength"]`, paired with an 8-byte inline prefix for
+    /// zero-`memcmp` lookups.
+    civ_combat_special: Box<[CivCombatSpecial]>,
     /// Bitmask over `(civ.as_bytes()[0] & 63)` for entries in `civ_combat_special`.
     civ_combat_first_mask: u64,
-    /// Only governments with non-zero `effects.combat_strength`, plus `is_oligarchy`.
-    gov_combat: Box<[(Box<str>, f64, bool)]>,
+    /// Only governments with non-zero `effects.combat_strength`, plus `is_oligarchy`,
+    /// paired with an 8-byte inline prefix for zero-`memcmp` lookups.
+    gov_combat: Box<[GovCombatEntry]>,
     /// Bitmask over `(gov.as_bytes()[0] & 63)` for entries in `gov_combat`.
     gov_combat_first_mask: u64,
     /// `(name, human_combat_strength, ai_combat_strength)` across all ruleset difficulties.
@@ -76,6 +82,30 @@ pub(crate) struct EmbarkUnitTables {
     has_tlatoani_effect: bool,
     grants_taxis: bool,
     grants_tlatoani: bool,
+}
+
+#[inline]
+fn str_prefix_u64(s: &str) -> u64 {
+    let bytes = s.as_bytes();
+    if bytes.len() >= 8 {
+        u64::from_le_bytes(bytes[..8].try_into().unwrap())
+    } else {
+        let mut buf = [0u8; 8];
+        buf[..bytes.len()].copy_from_slice(bytes);
+        u64::from_le_bytes(buf)
+    }
+}
+
+#[inline]
+fn str_eq_with_prefix(
+    candidate: &str,
+    candidate_prefix: u64,
+    query: &str,
+    query_prefix: u64,
+) -> bool {
+    candidate.len() == query.len()
+        && candidate_prefix == query_prefix
+        && (query.len() <= 8 || candidate.as_bytes()[8..] == query.as_bytes()[8..])
 }
 
 impl EmbarkUnitTables {
@@ -227,6 +257,7 @@ impl EmbarkUnitTables {
                     gov_combat_first_mask |= 1u64 << (b & 63);
                 }
                 gov_combat.push((
+                    str_prefix_u64(gov_name.as_str()),
                     gov_name.as_str().into(),
                     spec.effects.combat_strength,
                     gov_name.as_str() == "oligarchy",
@@ -236,6 +267,9 @@ impl EmbarkUnitTables {
         let mut civ_combat_special = Vec::new();
         let mut civ_combat_first_mask = 0u64;
         for (civ_name, spec) in &rules.civs {
+            if !crate::leader_roster::uses_civ6_mechanics(civ_name.as_str()) {
+                continue;
+            }
             let mut flags = 0u8;
             match spec.ability.as_str() {
                 "taxis" => flags |= Self::CIV_TAXIS,
@@ -254,7 +288,12 @@ impl EmbarkUnitTables {
                 if let Some(&b) = civ_name.as_bytes().first() {
                     civ_combat_first_mask |= 1u64 << (b & 63);
                 }
-                civ_combat_special.push((civ_name.as_str().into(), flags, cs));
+                civ_combat_special.push((
+                    str_prefix_u64(civ_name.as_str()),
+                    civ_name.as_str().into(),
+                    flags,
+                    cs,
+                ));
             }
         }
         let friendly_city_cs = crate::name!("friendly_city_combat_strength");
@@ -407,13 +446,12 @@ impl EmbarkUnitTables {
         // slots) or indexing `table`.
         match cards {
             [(c0, v0)] => {
-                let mut total = 0.0;
                 for &card in policies {
                     if card == *c0 {
-                        total += *v0;
+                        return *v0;
                     }
                 }
-                total
+                0.0
             }
             [(c0, v0), (c1, v1)] => {
                 let mut total = 0.0;
@@ -503,16 +541,17 @@ impl Game {
         if !self.takes_handicap(pid) {
             return 0.0;
         }
-        if self.difficulty == "prince" {
-            if let Some((human_cs, ai_cs)) = tables.prince_cs {
+        let diff_bytes = self.difficulty.as_bytes();
+        if diff_bytes == b"deity" {
+            if let Some((human_cs, ai_cs)) = tables.deity_cs {
                 return if self.is_human_seat(pid) {
                     human_cs
                 } else {
                     ai_cs
                 };
             }
-        } else if self.difficulty == "deity" {
-            if let Some((human_cs, ai_cs)) = tables.deity_cs {
+        } else if diff_bytes == b"prince" {
+            if let Some((human_cs, ai_cs)) = tables.prince_cs {
                 return if self.is_human_seat(pid) {
                     human_cs
                 } else {
@@ -653,6 +692,84 @@ impl Game {
         }
     }
 
+    #[cold]
+    #[inline(never)]
+    fn nihang_combat_strength_bonus(&self, u: &Unit, names: &EmbarkationNames) -> f64 {
+        let encampment_buildings = self.cities.with_ids_for_owner(u.owner, |cids| {
+            [names.barracks, names.armory, names.military_academy]
+                .iter()
+                .filter(|&&family| {
+                    cids.iter()
+                        .any(|cid| self.city_has_building_family(&self.cities[cid], family))
+                })
+                .count() as f64
+        });
+        let mut bonus = 15.0 * encampment_buildings;
+        if !u.promotions.is_empty() {
+            let lahore_bonus = self.promotion_effect(u, names.lahore_suzerain_combat);
+            if lahore_bonus > 0.0 && self.grants_city_state_unique_bonus(u.owner, "Lahore") {
+                bonus += lahore_bonus;
+            }
+        }
+        bonus
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn minor_or_levied_combat_strength_bonus(
+        &self,
+        u: &Unit,
+        owner: &Player,
+        tables: &EmbarkUnitTables,
+    ) -> f64 {
+        let mut bonus = 0.0;
+        let owner_is_minor = owner.is_minor;
+        let city_state_origin = u.levied_from.or_else(|| owner_is_minor.then_some(u.owner));
+        let minor_suzerain = city_state_origin.and_then(|minor| {
+            self.players
+                .get(minor)
+                .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
+                .and_then(|_| self.suzerain_of(minor))
+        });
+        let city_state_patron = if u.levied_from.is_some() {
+            Some(u.owner)
+        } else {
+            minor_suzerain.or_else(|| {
+                (!owner.alive || owner.is_barbarian)
+                    .then(|| self.suzerain_of(u.owner))
+                    .flatten()
+            })
+        };
+        if let Some(patron) = city_state_patron {
+            if tables.any_levied_cs_building {
+                let building_levied_cs = &tables.building_levied_cs;
+                bonus += self.cities.with_ids_for_owner(patron, |cids| {
+                    let mut total = 0.0;
+                    for &cid in cids {
+                        let c = &self.cities[&cid];
+                        for building in &c.buildings {
+                            let value = building_levied_cs
+                                .get(building.id() as usize)
+                                .copied()
+                                .unwrap_or(0.0);
+                            if value != 0.0
+                                && !c.pillaged_buildings.contains(building)
+                                && self.building_district_is_active(c, building)
+                            {
+                                total += value;
+                            }
+                        }
+                    }
+                    total
+                });
+            }
+        }
+        if let (Some(minor), Some(suzerain)) = (city_state_origin, minor_suzerain) {
+            bonus += self.envoys_at(suzerain, minor) as f64;
+        }
+        bonus
+    }
+
     pub(super) fn unit_unembarked_strength(&self, u: &Unit) -> f64 {
         let names = EmbarkationNames::get();
         let tables = embark_unit_tables(&self.rules);
@@ -670,10 +787,11 @@ impl Game {
                     .first()
                     .is_some_and(|&b| (tables.gov_combat_first_mask & (1u64 << (b & 63))) != 0)
                 {
-                    if let Some(&(_, bonus, is_oligarchy)) = tables
-                        .gov_combat
-                        .iter()
-                        .find(|(name, _, _)| name.len() == gov.len() && name.as_ref() == gov)
+                    let gov_prefix = str_prefix_u64(gov);
+                    if let Some(&(_, _, bonus, is_oligarchy)) =
+                        tables.gov_combat.iter().find(|(prefix, name, _, _)| {
+                            str_eq_with_prefix(name.as_ref(), *prefix, gov, gov_prefix)
+                        })
                     {
                         if !is_oligarchy || (meta.flags & EmbarkUnitMeta::OLIGARCHY_APPLIES) != 0 {
                             bonus
@@ -706,7 +824,9 @@ impl Game {
                 let mut found_b = false;
                 let mut class_opt: Option<&str> = None;
                 for effect in &self.active_congress_effects {
-                    if effect.expires <= self.turn || effect.resolution != "military_advisory" {
+                    if effect.expires <= self.turn
+                        || effect.resolution.as_bytes() != b"military_advisory"
+                    {
                         continue;
                     }
                     let class = *class_opt.get_or_insert_with(|| {
@@ -717,10 +837,10 @@ impl Game {
                             .unwrap_or_else(|| self.rules.units[u.kind].promotion_class.as_str())
                     });
                     if effect.target == class {
-                        if effect.outcome == "A" {
+                        if effect.outcome.as_bytes() == b"A" {
                             found_a = true;
                             break;
-                        } else if effect.outcome == "B" {
+                        } else if effect.outcome.as_bytes() == b"B" {
                             found_b = true;
                         }
                     }
@@ -900,15 +1020,18 @@ impl Game {
                 .first()
                 .is_some_and(|&b| (tables.civ_combat_first_mask & (1u64 << (b & 63))) != 0)
             {
+                let civ_prefix = str_prefix_u64(civ_str);
                 tables
                     .civ_combat_special
                     .iter()
-                    .find(|(name, _, _)| name.len() == civ_str.len() && name.as_ref() == civ_str)
-                    .map_or((0, 0.0), |&(_, flags, cs)| (flags, cs))
+                    .find(|(prefix, name, _, _)| {
+                        str_eq_with_prefix(name.as_ref(), *prefix, civ_str, civ_prefix)
+                    })
+                    .map_or((0, 0.0), |&(_, _, flags, cs)| (flags, cs))
             } else {
                 (0, 0.0)
             };
-            if (flags != 0 || cs != 0.0) && self.uses_civ6_content(u.owner) {
+            if flags != 0 || cs != 0.0 {
                 if (flags & EmbarkUnitTables::CIV_TAXIS) != 0 {
                     checked_taxis = true;
                     s += self.taxis_holy_city_strength(u.owner);
@@ -955,22 +1078,7 @@ impl Game {
             s += self.levied_unit_combat_strength(u);
         }
         if u.kind == names.nihang {
-            let encampment_buildings = self.cities.with_ids_for_owner(u.owner, |cids| {
-                [names.barracks, names.armory, names.military_academy]
-                    .iter()
-                    .filter(|&&family| {
-                        cids.iter()
-                            .any(|cid| self.city_has_building_family(&self.cities[cid], family))
-                    })
-                    .count() as f64
-            });
-            s += 15.0 * encampment_buildings;
-            if !u.promotions.is_empty() {
-                let lahore_bonus = self.promotion_effect(u, names.lahore_suzerain_combat);
-                if lahore_bonus > 0.0 && self.grants_city_state_unique_bonus(u.owner, "Lahore") {
-                    s += lahore_bonus;
-                }
-            }
+            s += self.nihang_combat_strength_bonus(u, names);
         }
         // Foreign Ministry: "City State units gain +4 Combat Strength if you
         // are the City State's Suzerain (including Leveraged Units)". Two rows,
@@ -978,49 +1086,7 @@ impl Game {
         // still holds and `_LEVERAGED_UNIT_STRENGTH` for a levied one, whose
         // `owner` is the Suzerain while `levied_from` names the city-state.
         if owner_is_minor || u.levied_from.is_some() {
-            let city_state_origin = u.levied_from.or_else(|| owner_is_minor.then_some(u.owner));
-            let minor_suzerain = city_state_origin.and_then(|minor| {
-                self.players
-                    .get(minor)
-                    .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
-                    .and_then(|_| self.suzerain_of(minor))
-            });
-            let city_state_patron = if u.levied_from.is_some() {
-                Some(u.owner)
-            } else {
-                minor_suzerain.or_else(|| {
-                    (!owner.alive || owner.is_barbarian)
-                        .then(|| self.suzerain_of(u.owner))
-                        .flatten()
-                })
-            };
-            if let Some(patron) = city_state_patron {
-                if tables.any_levied_cs_building {
-                    let building_levied_cs = &tables.building_levied_cs;
-                    s += self.cities.with_ids_for_owner(patron, |cids| {
-                        let mut total = 0.0;
-                        for &cid in cids {
-                            let c = &self.cities[&cid];
-                            for building in &c.buildings {
-                                let value = building_levied_cs
-                                    .get(building.id() as usize)
-                                    .copied()
-                                    .unwrap_or(0.0);
-                                if value != 0.0
-                                    && !c.pillaged_buildings.contains(building)
-                                    && self.building_district_is_active(c, building)
-                                {
-                                    total += value;
-                                }
-                            }
-                        }
-                        total
-                    });
-                }
-            }
-            if let (Some(minor), Some(suzerain)) = (city_state_origin, minor_suzerain) {
-                s += self.envoys_at(suzerain, minor) as f64;
-            }
+            s += self.minor_or_levied_combat_strength_bonus(u, owner, tables);
         }
         if !owner.strategic_resource_shortages.is_empty() {
             if let Some(resource) = maintenance_resource {
