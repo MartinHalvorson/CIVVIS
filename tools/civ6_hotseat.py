@@ -4729,6 +4729,9 @@ class ModdingLog:
         self.path = Path(path) if path else env.logs_dir() / "Modding.log"
         self.clock, self.settle_s = clock, settle_s
         self.offset, self.inode = self._stat()
+        # Until the game writes something here (`watch.LogFollower`).
+        self.follower = None if path else watch.LogFollower(self.path)
+        self.opened_wall = time.time()
         self.partial = ""
         self.block: dict | None = None
 
@@ -4741,6 +4744,15 @@ class ModdingLog:
 
     def poll(self) -> list[dict]:
         """The games set up since the last poll, each once."""
+        moved = self.follower.moved() if self.follower is not None else None
+        if moved is not None:
+            self.path, self.partial = moved, ""
+            self.offset, self.inode = self._stat()
+            try:
+                if self.path.stat().st_mtime >= self.opened_wall:
+                    self.offset = 0  # this start's log, all of it news
+            except OSError:
+                pass
         size, inode = self._stat()
         if inode != self.inode or size < self.offset:
             # Civ VI starts a fresh log each launch.
@@ -4754,6 +4766,8 @@ class ModdingLog:
                     self.offset = handle.tell()
             except OSError:
                 chunk = ""
+        if chunk:
+            self.follower = None
         lines = (self.partial + chunk).split("\n")
         self.partial = lines.pop()
         if chunk and self.block is not None:
@@ -5196,7 +5210,10 @@ def run_manual(args: argparse.Namespace) -> int:
 
         targets = {args.tag: run_dir,
                    **{seat_tag: run_dir / seat_tag for seat_tag in seat_by_tag}}
-        demux = watch.HotseatLogDemux(targets, on_wake=_on_wake, on_event=_on_event)
+        demux = watch.HotseatLogDemux(
+            targets, on_wake=_on_wake, on_event=_on_event,
+            on_move=lambda before, now: log(
+                f"Civ VI writes its log in {now.parent}, not in {before.parent}: reading it there"))
         bridges = [demux]
         installed = modinstall.without_unseated_row_bonuses(config)
         monitor.row_bonus_seats = sorted(

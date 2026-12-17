@@ -280,6 +280,40 @@ jobs:
             --smoke-shots "$RUNNER_TEMP/app-screens"
           cat "$RUNNER_TEMP/app-smoke.txt"
           grep -q "screens drawn with Tk" "$RUNNER_TEMP/app-smoke.txt"
+      # The install line of the Battle page, as the page carries it, over a
+      # CIVVIS that is open: what a player updating does. Windows refuses to
+      # replace a running program's files, and on 2026-12-16 that left a copy
+      # that did not start. Only the download is this run's own archive.
+      - name: The site's install line replaces an open CIVVIS (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $page = [IO.File]::ReadAllText("$PWD\beta\battle.html")
+          $line = [Net.WebUtility]::HtmlDecode([regex]::Match($page, '<pre id="bt-win-line">([^<]+)</pre>').Groups[1].Value)
+          $fetch = 'Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z'
+          if (-not $line.Contains($fetch)) { throw "the page's line does not fetch as expected: $line" }
+          $zip = (Get-Item target\hotseat-bundle\civvis-hotseat-*.zip).FullName
+          $line = $line.Replace($fetch, "Copy-Item '$zip' `$z")
+          $home_ = "$env:LOCALAPPDATA\CIVVIS\civvis-hotseat"
+          foreach ($round in 'a first install', 'over an open CIVVIS') {
+            $before = @(Get-Process CIVVIS -ErrorAction SilentlyContinue).Id
+            if ($round -ne 'a first install' -and -not $before) { throw 'no CIVVIS was open to install over' }
+            $ErrorActionPreference = 'Continue'; $Error.Clear()
+            Invoke-Expression $line
+            $refused = @($Error | Where-Object { $_.CategoryInfo.Category -in 'PermissionDenied', 'WriteError' })
+            $ErrorActionPreference = 'Stop'
+            if ($refused) { throw "${round}: $($refused.Count) files refused, first: $($refused[0])" }
+            Start-Sleep 10
+            $after = @(Get-Process CIVVIS -ErrorAction SilentlyContinue).Id
+            if (-not $after) { throw "${round}: CIVVIS.exe did not stay open" }
+            if ($before | Where-Object { $_ -in $after }) { throw "${round}: the old CIVVIS is still open" }
+            & "$home_\civvis-hotseat.exe" doctor | Select-String '^(platform|built)' | ForEach-Object { $_.Line }
+            if ($LASTEXITCODE -ne 0) { throw "${round}: doctor exit $LASTEXITCODE" }
+            "${round}: $(@(Get-ChildItem $home_ -Recurse -File).Count) files, CIVVIS.exe open"
+          }
+          Get-Process CIVVIS, civvis-hotseat -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit 0
       # What each screen looks like, for whoever changes the window (macOS: the
       # runner's own screencapture; none is taken on Windows).
       - uses: actions/upload-artifact@v4

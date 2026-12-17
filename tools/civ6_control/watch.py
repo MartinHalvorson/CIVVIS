@@ -98,6 +98,33 @@ def run_needle(tag: str | None) -> str | None:
     return f'"{tag}"'
 
 
+class LogFollower:
+    """Where the game writes one of its logs, asked again until it is heard.
+
+    A Hot Seat run opens its logs before the game starts, in the folder the last
+    start used. On Windows that was the wrong one (2026-12-16, the download of
+    2026-12-14): the game wrote in another folder, and a run that never looked
+    again was still waiting nine minutes later, with the game on turn 2."""
+
+    EVERY_S = 2.0
+
+    def __init__(self, path: Path, *, clock=time.monotonic):
+        self.path, self.clock = Path(path), clock
+        self.next_at = clock() + self.EVERY_S
+
+    def moved(self) -> Path | None:
+        """The log's new place, once, when it is no longer the last one given."""
+        now = self.clock()
+        if now < self.next_at:
+            return None
+        self.next_at = now + self.EVERY_S
+        found = env.logs_dir() / self.path.name
+        if found == self.path:
+            return None
+        self.path = found
+        return found
+
+
 class LogTail:
     """Yields decoded CIVVISJSON events from Automation.log as they appear.
 
@@ -308,8 +335,11 @@ class HotseatLogDemux:
     """
 
     def __init__(self, targets: dict[str, Path], *, log_path: Path | None = None,
-                 clock=None, on_wake=None, on_event=None):
+                 clock=None, on_wake=None, on_event=None, on_move=None):
         self.path = log_path or (env.logs_dir() / "Automation.log")
+        #: Until the first record of this run; a caller's own path stays put.
+        self.follower = LogFollower(self.path) if log_path is None else None
+        self.on_move = on_move
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.on_wake = on_wake
         self.on_event = on_event
@@ -388,7 +418,19 @@ class HotseatLogDemux:
             return None, None, None
         return tag, raw, event
 
+    def _follow(self) -> None:
+        """Read the log from its start where the game writes it now. What an
+        earlier game left in it names another run, and `_extract_raw` drops it."""
+        before, moved = self.path, self.follower.moved()
+        if moved is None:
+            return
+        self.path, self.offset, self.partial, self.delivered = moved, 0, "", None
+        if self.on_move is not None:
+            self.on_move(before, moved)
+
     def pump(self) -> int:
+        if self.follower is not None:
+            self._follow()
         try:
             status = self.path.stat()
         except OSError:
@@ -441,6 +483,7 @@ class HotseatLogDemux:
             tag, raw, decoded = self._extract_raw(line)
             if tag is None or raw is None:
                 continue
+            self.follower = None  # heard: this is the game's log
             if self._unmatched.get(tag, 0):
                 if decoded is None:
                     try:

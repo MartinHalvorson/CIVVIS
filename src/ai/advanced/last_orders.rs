@@ -320,7 +320,7 @@ impl UnitOrderBook {
         seat: usize,
         action: &Action,
         step: OrderStep,
-    ) -> Vec<(u32, bool)> {
+    ) -> ([Option<(u32, bool)>; 2], usize) {
         let (unit, other, strike) = match action {
             Action::Move { unit, .. }
             | Action::MoveTo { unit, .. }
@@ -338,7 +338,7 @@ impl UnitOrderBook {
             | Action::CondemnHeretic { unit, .. } => (*unit, None, true),
             Action::DisbandUnit { unit } => {
                 self.last.remove(unit);
-                return Vec::new();
+                return ([None, None], 0);
             }
             Action::CombineUnits { unit, with } => {
                 for id in [unit, with] {
@@ -346,15 +346,16 @@ impl UnitOrderBook {
                         self.last.remove(id);
                     }
                 }
-                return Vec::new();
+                return ([None, None], 0);
             }
-            _ => return Vec::new(),
+            _ => return ([None, None], 0),
         };
         let shot = matches!(
             action,
             Action::Ranged { .. } | Action::PriorityTarget { .. }
         );
-        let mut ordered = Vec::new();
+        let mut ordered = [None; 2];
+        let mut len = 0usize;
         let turn = g.turn;
         for uid in std::iter::once(unit).chain(other) {
             match g.units.get(&uid) {
@@ -372,7 +373,8 @@ impl UnitOrderBook {
                             within_two: false,
                         },
                     );
-                    ordered.push((uid, shot));
+                    ordered[len] = Some((uid, shot));
+                    len += 1;
                 }
                 // Gone after its own strike: it died attacking, in contact.
                 None if strike && uid == unit => {
@@ -386,12 +388,13 @@ impl UnitOrderBook {
                             within_two: true,
                         },
                     );
-                    ordered.push((uid, shot));
+                    ordered[len] = Some((uid, shot));
+                    len += 1;
                 }
                 _ => {}
             }
         }
-        ordered
+        (ordered, len)
     }
 }
 
@@ -428,15 +431,32 @@ impl AdvancedAi {
             return;
         }
         // One entry per unit ordered in this window; a shot only when every
-        // order it took was a ranged blow.
-        let mut ordered: BTreeMap<u32, bool> = BTreeMap::new();
+        // order it took was a ranged blow. Most steps order 0..=2 units, so
+        // keep small windows on the stack before falling back to a BTreeMap.
+        let mut small = [(0u32, false); 8];
+        let mut small_len = 0usize;
+        let mut overflow: Option<BTreeMap<u32, bool>> = None;
         for (actor, action) in g.log.since(start) {
             if *actor == seat {
-                for (uid, shot) in book.read(g, seat, action, step) {
-                    ordered
-                        .entry(uid)
-                        .and_modify(|all_shots| *all_shots &= shot)
-                        .or_insert(shot);
+                let (items, len) = book.read(g, seat, action, step);
+                for (uid, shot) in items[..len].iter().flatten().copied() {
+                    if let Some(map) = overflow.as_mut() {
+                        map.entry(uid)
+                            .and_modify(|all_shots| *all_shots &= shot)
+                            .or_insert(shot);
+                    } else if let Some(slot) =
+                        small[..small_len].iter_mut().find(|(id, _)| *id == uid)
+                    {
+                        slot.1 &= shot;
+                    } else if small_len < small.len() {
+                        small[small_len] = (uid, shot);
+                        small_len += 1;
+                    } else {
+                        let mut map: BTreeMap<u32, bool> =
+                            small[..small_len].iter().copied().collect();
+                        map.insert(uid, shot);
+                        overflow = Some(map);
+                    }
                 }
             }
         }
@@ -444,12 +464,25 @@ impl AdvancedAi {
         // Who owned each unit ordered: read before the pass for the ladder's
         // unit, right after it for the rest. See `advanced/unit_owner.rs`.
         let ladder = self.unit_orders.ladder;
-        for (uid, shot) in ordered {
-            let owner = match ladder {
-                Some((unit, owner)) if unit == uid => owner,
-                _ => self.owner_of(g, seat, uid),
-            };
-            self.note_claimed_order(g, uid, owner, step, shot);
+        if let Some(ordered) = overflow {
+            for (uid, shot) in ordered {
+                let owner = match ladder {
+                    Some((unit, owner)) if unit == uid => owner,
+                    _ => self.owner_of(g, seat, uid),
+                };
+                self.note_claimed_order(g, uid, owner, step, shot);
+            }
+        } else {
+            if small_len > 1 {
+                small[..small_len].sort_unstable();
+            }
+            for &(uid, shot) in &small[..small_len] {
+                let owner = match ladder {
+                    Some((unit, owner)) if unit == uid => owner,
+                    _ => self.owner_of(g, seat, uid),
+                };
+                self.note_claimed_order(g, uid, owner, step, shot);
+            }
         }
     }
 

@@ -504,6 +504,22 @@ class WindowsUserDirectory(unittest.TestCase):
                 os.utime(live / "AppOptions.txt", (3, 3))
                 self.assertEqual(civ6_env.user_dir(), live)
 
+    def test_the_log_the_game_wrote_outranks_the_options_these_tools_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            live, documents = self._tree(base)
+            for folder, log_stamp, options_stamp in ((live, 5, 1), (documents, 4, 9)):
+                (folder / "Logs").mkdir(parents=True)
+                for name, stamp in (("Logs/Modding.log", log_stamp),
+                                    ("AppOptions.txt", options_stamp)):
+                    (folder / name).write_text("x")
+                    os.utime(folder / name, (stamp, stamp))
+            windows, shell, environ = self._on_windows(base)
+            with windows, shell, environ:
+                self.assertEqual(civ6_env.user_dir(), live)
+                os.utime(documents / "Logs" / "Modding.log", (6, 6))
+                self.assertEqual(civ6_env.logs_dir(), documents / "Logs")
+
     def test_a_named_user_dir_holds_everything(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
