@@ -4,23 +4,9 @@ use crate::rules::Yields;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
 
-const TAG: &str = "campus-and-library-before-the-claims:";
-
-fn unit(name: &str) -> Item {
-    Item::Unit {
-        unit: Name::new(name),
-    }
-}
-
 fn granary() -> Item {
     Item::Building {
         building: crate::name!("granary"),
-    }
-}
-
-fn library() -> Item {
-    Item::Building {
-        building: crate::name!("library"),
     }
 }
 
@@ -51,24 +37,6 @@ fn quote(g: &mut Game, cid: u32, item: &Item, turns: f64, cost: f64) {
                 turns: Some(turns),
             },
         );
-}
-
-/// Run `claim` with a recording journal and return its thoughts' details.
-fn journalled(
-    ai: &mut AdvancedAi,
-    g: &mut Game,
-    claim: impl FnOnce(&AdvancedAi, &mut Game),
-) -> Vec<String> {
-    let journal = crate::reasoning::Journal::recording();
-    journal.begin_turn(g.turn, 0);
-    ai.attach_journal(journal.handle());
-    claim(ai, g);
-    journal
-        .since(0)
-        .thoughts
-        .into_iter()
-        .map(|thought| thought.detail)
-        .collect()
 }
 
 /// A model of the live Gran Colombia seat at Online t45, not a native
@@ -138,68 +106,6 @@ fn campus_board_with(cities: usize) -> (Game, AdvancedAi, u32, StrategicPlan, It
         .free_slot_campus_item(&g, 0, cid, &plan)
         .is_some_and(|(item, turns)| item == campus && turns == 5.0));
     (g, ai, cid, plan, campus)
-}
-
-/// The live Library gap as a model board: the six-city Online empire of
-/// `producer_empire` (a standing Campus each) with no Library built, every
-/// city making 10 Production and building a Commercial Hub with 2 paid, so
-/// the Hub is several turns from done. The gene is armed;
-/// `near-done-work-finishes` is off.
-fn library_board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
-    let (mut g, ranked) = producer_empire("CAMPUSLIBRARYFIRST", 94_131, 1);
-    for cid in &ranked {
-        let hub = BasicAi::civ_district(&g, 0, "commercial_hub");
-        // Any free tile of the city: the head's progress is what is tested,
-        // not where the Hub stands.
-        let center = g.cities[cid].pos;
-        let site = g.cities[cid]
-            .owned_tiles
-            .iter()
-            .copied()
-            .filter(|pos| *pos != center && g.map.tiles[pos].district.is_none())
-            .min()
-            .expect("a free tile");
-        let city = g.cities.get_mut(cid).unwrap();
-        city.buildings.retain(|building| *building != "library");
-        city.queue = vec![Item::District {
-            district: hub,
-            pos: site,
-        }];
-        city.production = 2.0;
-        let hub = city.queue[0].clone();
-        let adjustment = Arc::make_mut(&mut g.observed_city_yield_adjustments)
-            .remove(cid)
-            .unwrap_or_default();
-        let base = g.city_yields(*cid).production;
-        Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
-            *cid,
-            Yields {
-                production: 10.0 - base,
-                ..adjustment
-            },
-        );
-        let left = g.item_cost_for_city(0, *cid, &hub) - 2.0;
-        let rate = g.city_yields(*cid).production;
-        assert!(
-            left > 2.0 * rate,
-            "fixture: the Hub is {left} from done at {rate} a turn"
-        );
-        assert_eq!(
-            BasicAi::campus_building_item(&g, 0, *cid),
-            Some(library()),
-            "fixture: the Library is buildable"
-        );
-    }
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_campus_building_claims_the_queue();
-    ai.disable_near_done_work_finishes();
-    let plan = calm_plan(&g);
-    (g, ranked, ai, plan)
-}
-
-fn hub_head(g: &Game, cid: u32) -> bool {
-    matches!(head(g, cid), Some(Item::District { district, .. })
-        if g.district_family(district) == "commercial_hub")
 }
 
 #[test]
@@ -324,26 +230,6 @@ fn university_board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
     ai.disable_near_done_work_finishes();
     let plan = calm_plan(&g);
     (g, ranked, ai, plan)
-}
-
-/// A district head on a free tile of `cid` with `paid` Production in.
-fn district_head(g: &mut Game, cid: u32, family: &str, paid: f64) -> Item {
-    let center = g.cities[&cid].pos;
-    let site = g.cities[&cid]
-        .owned_tiles
-        .iter()
-        .copied()
-        .filter(|pos| *pos != center && g.map.tiles[pos].district.is_none())
-        .min()
-        .expect("a free tile");
-    let item = Item::District {
-        district: BasicAi::civ_district(g, 0, family),
-        pos: site,
-    };
-    let city = g.cities.get_mut(&cid).unwrap();
-    city.queue = vec![item.clone()];
-    city.production = paid;
-    item
 }
 
 /// The University passes a wonder with nothing paid on a Domination seat,

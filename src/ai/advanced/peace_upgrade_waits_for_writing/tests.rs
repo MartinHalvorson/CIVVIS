@@ -49,11 +49,6 @@ fn waits_for_writing() -> AdvancedAi {
     ai
 }
 
-fn version_1() -> AdvancedAi {
-    let ai = AdvancedAi::new();
-    ai
-}
-
 #[test]
 fn the_gene_ships_off() {
     assert!(!AdvancedAi::new().peace_upgrade_waits_for_writing);

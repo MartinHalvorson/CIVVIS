@@ -97,20 +97,6 @@ fn cavalry_beside_a_tower_gets_no_bypass() {
     assert!(!ai.tower_bypasses(&g, 0, knight, &city));
 }
 
-/// An Archer two tiles from walled `city_behind`, a hostile Warrior it can
-/// reach, and nothing it can kill.
-fn archer_and_warrior(g: &mut Game, cid: u32) -> (u32, u32) {
-    let post = at_distance(g, cid, 2)[0];
-    let archer = g.spawn_unit("archer", 0, post);
-    let enemy_at = g
-        .nbrs(post)
-        .into_iter()
-        .find(|pos| g.wdist(*pos, g.cities[&cid].pos) >= 2 && g.unit_ids_at(*pos).is_empty())
-        .unwrap();
-    let warrior = g.spawn_unit("warrior", 1, enemy_at);
-    (archer, warrior)
-}
-
 #[test]
 fn relief_army_contests_yields_siege_train_and_releases_taker() {
     let (mut g, cid) = city_behind(&["walls"]);

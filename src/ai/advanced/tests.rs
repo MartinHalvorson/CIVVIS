@@ -20609,25 +20609,6 @@ fn surprise_mobilization_slots_the_available_land_production_card() {
 
 // ═══ The Culture lane's other curve (`culture_lane_forecast`) ═══
 
-fn culture_forecast_market(kind: &str) -> Game {
-    let mut game = Game::new(2, 24, 16, 9_136_200, 250, 0);
-    game.turn = 150;
-    for pid in 0..2 {
-        game.players[pid].civ = "Rome".to_string();
-        game.players[pid].religion = Some("Home Faith".to_string());
-        game.players[pid].culture_lifetime = 1_000.0;
-        let position = game
-            .units
-            .values()
-            .find(|unit| unit.owner == pid && unit.kind == "settler")
-            .unwrap()
-            .pos;
-        game.found_city_for(pid, position, None);
-    }
-    game.grant_great_work(0, kind, 0, "forecast fixture");
-    game
-}
-
 fn g_foreign(game: &Game, pid: usize) -> i64 {
     game.foreign_tourists(pid)
 }

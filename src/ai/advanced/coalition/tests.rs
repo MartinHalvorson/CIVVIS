@@ -110,12 +110,6 @@ fn coalition_v2_ai() -> AdvancedAi {
     ai
 }
 
-fn coalition_v3_ai() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
-    ai.enable_coalition_before_war_2();
-    ai
-}
-
 /// The window opens on a peaceful Conquest target, stays shut with the
 /// gene off, and closes the turn the war starts.
 #[test]

@@ -1,5 +1,3 @@
-use super::super::early_settler_floor::EARLY_SETTLER_FLOOR_STANDARD_TURN;
-use super::super::holdable_land_keeps_settling::HOLDABLE_LAND_PAYBACK_STANDARD_TURNS;
 use super::*;
 
 /// A founded capital and a second city four to six tiles away, both idle at
@@ -41,46 +39,6 @@ fn two_idle_cities() -> (Game, u32, u32) {
     }
     game.turn = 40;
     (game, capital, second)
-}
-
-/// `no-city-limit` on a `target` seat, with or without the gene.
-fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(target);
-    ai.enable_no_city_limit();
-    if gene {}
-    ai
-}
-
-fn settlers_queued(game: &Game) -> Vec<u32> {
-    game.player_city_ids(0)
-        .into_iter()
-        .filter(|cid| {
-            matches!(
-                game.cities[cid].queue.first(),
-                Some(Item::Unit { unit }) if *unit == "settler"
-            )
-        })
-        .collect()
-}
-
-/// A soldier on each city, so the army has a body for every city.
-fn garrison(game: &mut Game) {
-    for cid in game.player_city_ids(0) {
-        let pos = game.cities[&cid].pos;
-        game.spawn_unit("warrior", 0, pos);
-    }
-}
-
-fn head(game: &mut Game, cid: u32, item: Item) {
-    let city = game.cities.get_mut(&cid).unwrap();
-    city.queue.clear();
-    city.queue.push(item);
-}
-
-fn unit(name: &str) -> Item {
-    Item::Unit {
-        unit: Name::new(name),
-    }
 }
 
 /// A city within eight tiles of a charted rival city is a frontier city.

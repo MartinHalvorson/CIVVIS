@@ -1,5 +1,4 @@
-//! `first-ship-sails-from-open-water`: the age closer's first ship comes from
-//! the city on open water, not the lake, whenever that city can deliver it.
+//! The age closer's first ship, with a lake city and a port in reach.
 
 use super::*;
 use crate::rules::Yields;
@@ -54,17 +53,16 @@ fn two_waters(lake_production: f64, port_production: f64) -> (Game, u32, u32) {
     );
     g.players[0].normal_age_threshold = 8;
     g.players[0].era_score = 6;
-    let (_, port_turns) = seat(false)
+    let (_, port_turns) = seat()
         .first_ship_for(&g, 0, port)
         .expect("fixture: a ship");
     g.world_era_countdown_end = Some(g.turn + port_turns.ceil() as u32 + 1);
     (g, lake, port)
 }
 
-fn seat(gene: bool) -> AdvancedAi {
+fn seat() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_first_ship_closes_the_dark_age();
-    if gene {}
     ai
 }
 
@@ -95,15 +93,14 @@ fn with_no_port_in_reach_the_lake_still_closes_the_age() {
     g.cities.get_mut(&port).unwrap().queue = vec![Item::Unit {
         unit: crate::name!("settler"),
     }];
-    assert!(seat(true).claim_first_ship_for_the_age(&mut g, 0));
+    assert!(seat().claim_first_ship_for_the_age(&mut g, 0));
     assert!(heads_a_ship(&g, lake));
     assert!(!heads_a_ship(&g, port));
 }
 
 #[test]
 fn only_the_city_with_a_timely_quote_can_claim_the_ship() {
-    for gene in [false, true] {
-        for timely_port in [false, true] {
+    for timely_port in [false, true] {
             let (mut g, lake, port) = two_waters(40.0, 60.0);
             let item = Item::Unit {
                 unit: crate::name!("galley"),
@@ -118,22 +115,19 @@ fn only_the_city_with_a_timely_quote_can_claim_the_ship() {
                     .turns = Some(if on_time { 3.0 } else { 4.0 });
             }
             g.world_era_countdown_end = Some(g.turn + 4);
-            assert!(seat(gene).claim_first_ship_for_the_age(&mut g, 0));
+            assert!(seat().claim_first_ship_for_the_age(&mut g, 0));
             assert_eq!(heads_a_ship(&g, port), timely_port);
             assert_eq!(heads_a_ship(&g, lake), !timely_port);
-        }
     }
 }
 
 /// A port that is already the closer's pick is not moved.
 #[test]
 fn a_port_already_chosen_is_left_alone() {
-    for gene in [false, true] {
         let (mut g, lake, port) = two_waters(40.0, 60.0);
-        assert!(seat(gene).claim_first_ship_for_the_age(&mut g, 0));
-        assert!(heads_a_ship(&g, port), "gene {gene}");
-        assert!(!heads_a_ship(&g, lake), "gene {gene}");
-    }
+        assert!(seat().claim_first_ship_for_the_age(&mut g, 0));
+        assert!(heads_a_ship(&g, port), "it keeps the ship");
+        assert!(!heads_a_ship(&g, lake), "the lake stays out");
 }
 
 /// The host refuses the port (live `civvis-t11-20261205T185601Z` t68:
@@ -147,7 +141,7 @@ fn a_refused_port_falls_back_to_the_original_pick() {
     g.spawn_test_unit("galley", 1, (17, 6));
     // Meeting its owner books Moments; the seat is still two short.
     g.players[0].era_score = 6;
-    assert!(seat(true).claim_first_ship_for_the_age(&mut g, 0));
+    assert!(seat().claim_first_ship_for_the_age(&mut g, 0));
     assert_eq!(ships_of(&g, lake), 1, "the lake city buys it");
     assert_eq!(ships_of(&g, port), 0, "the port's water is taken");
 }

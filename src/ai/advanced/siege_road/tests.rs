@@ -570,11 +570,10 @@ fn held_strip(screen: f64) -> (Game, u32, u32, Vec<u32>) {
     (game, target, soldier, mates)
 }
 
-fn blocker_ai(gene: bool, g: &Game, target: u32) -> AdvancedAi {
+fn blocker_ai(g: &Game, target: u32) -> AdvancedAi {
     let mut ai = ai(true, g, target);
     // As armed live: version 1 on beside the gene, or alone.
     ai.enable_blocker_becomes_the_target();
-    if gene {}
     ai.disable_capital_prey_opens_a_front();
     ai.disable_capital_prey_opens_a_front_2();
     ai.enable_one_war_at_a_time();
@@ -589,7 +588,7 @@ fn blocker_ai(gene: bool, g: &Game, target: u32) -> AdvancedAi {
 fn a_city_state_blocker_needs_a_weak_suzerain() {
     let (mut game, target, _, _) = held_strip(300.0);
     game.players[1].is_minor = true;
-    let ai = blocker_ai(true, &game, target);
+    let ai = blocker_ai(&game, target);
     assert!(
         ai.closed_border_blocker_is_weak(&game, 0, 1),
         "no suzerain: named"

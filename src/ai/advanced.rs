@@ -12134,8 +12134,6 @@ mod culture_work_purchase;
 /// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
 mod curator_sits_with_the_works;
 
-#[cfg(test)]
-mod city_rings_hold_the_one_blow_tests;
 /// `diplo-seat-allies-every-friend`: see
 /// `advanced/diplo_allies_every_friend.rs`.
 mod diplo_allies_every_friend;

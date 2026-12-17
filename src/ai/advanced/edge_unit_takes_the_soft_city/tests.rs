@@ -1,8 +1,5 @@
 use super::super::*;
-use super::{
-    edge_candidate, edge_unit, EdgeTarget, EdgeWindow, EDGE_LAST_TURN, EDGE_MUSTER_LAST_TURN,
-    EDGE_WAR_PATIENCE,
-};
+use super::{edge_candidate, edge_unit, EdgeTarget, EdgeWindow};
 
 /// Our capital, our second city, and the rival's city eight tiles east.
 const CAPITAL: Pos = (4, 8);
@@ -188,17 +185,6 @@ fn at_war(legions: usize, next: Option<Pos>) -> (Game, AdvancedAi, u32) {
     (g, ai, city)
 }
 
-fn from_the_start() -> AdvancedAi {
-    let ai = gene_on();
-    ai
-}
-
-/// One city of ours: the second city handed to the rival.
-fn one_city(g: &mut Game) {
-    let second = g.city_at(SECOND).unwrap();
-    g.cities.get_mut(&second).unwrap().owner = 1;
-}
-
 // ---- Version 2, from the first live game (civvis-20261113T205538Z) ----
 
 fn details(journal: &crate::reasoning::Journal) -> Vec<String> {
@@ -221,73 +207,6 @@ fn rival_defends_at(g: &mut Game, defence: i64) {
         .counters
         .insert("strongest_unit_built".to_string(), defence - base + 20);
     assert_eq!(g.city_strength(city), defence as f64);
-}
-
-/// The window named on the rival's city at turn 40, with `legions` full
-/// Legions of ours beside our capital.
-fn named_with(legions: usize) -> (Game, AdvancedAi, u32, Vec<u32>) {
-    let (mut g, city) = fixture(&["mining", "bronze_working", "iron_working"]);
-    g.players[0]
-        .strategic_resources
-        .insert(crate::name!("iron"), 40.0);
-    let bodies: Vec<u32> = [(5, 9), (5, 7), (3, 8), (3, 9)]
-        .into_iter()
-        .take(legions)
-        .map(|pos| g.spawn_test_unit("legion", 0, pos))
-        .collect();
-    let mut ai = gene_on();
-    ai.maintain_edge_unit_window(&mut g, 0);
-    assert_eq!(window(&ai).target.map(|target| target.city), Some(city));
-    (g, ai, city, bodies)
-}
-
-/// A new turn for the force: every move back.
-fn fresh_moves(g: &mut Game, bodies: &[u32]) {
-    for uid in bodies {
-        if let Some(body) = g.units.get_mut(uid) {
-            body.moves_left = 2.0;
-            body.acted = false;
-        }
-    }
-}
-
-/// Our third city, nearest the rival, and a fourth far from it.
-const THIRD: Pos = (9, 13);
-const FAR: Pos = (1, 18);
-
-/// A Warrior in our capital and a Slinger in our second city; Archery and
-/// Iron Working known, Iron in stock, the counters reading only these two.
-fn two_upgrades_on_offer(gold: f64) -> (Game, AdvancedAi, u32, u32) {
-    let (mut g, city) = fixture(&["mining", "bronze_working", "iron_working", "archery"]);
-    g.players[0]
-        .strategic_resources
-        .insert(crate::name!("iron"), 40.0);
-    let warrior = g.spawn_test_unit("warrior", 0, CAPITAL);
-    let slinger = g.spawn_test_unit("slinger", 0, SECOND);
-    g.players[0].counters.remove("strongest_unit_built");
-    g.players[0].counters.remove("strongest_ranged_built");
-    g.players[0].gold = gold;
-    g.players[0].gold_per_turn = 5.0;
-    let mut ai = gene_on();
-    ai.enable_one_upgrade_lifts_every_city();
-    ai.edge_unit_window = Some(EdgeWindow {
-        unit: Some(legion()),
-        target: Some(EdgeTarget {
-            player: 1,
-            city,
-            pos: RIVAL,
-            owner_civ: g.players[1].civ.clone(),
-        }),
-        opened: Some(30),
-        ..EdgeWindow::default()
-    });
-    (g, ai, warrior, slinger)
-}
-
-fn price(g: &Game, from: &str, to: &str) -> f64 {
-    g.unit_upgrade_price_in_formation(0, Name::new(from), Name::new(to), 0)
-        .unwrap()
-        .0
 }
 
 // ---- `edge-unit-rushes-from-the-capital` ----

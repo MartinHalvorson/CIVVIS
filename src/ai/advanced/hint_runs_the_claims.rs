@@ -69,7 +69,6 @@ impl AdvancedAi {
         // rest (`claim_open_behind_the_front`). Exact no-op while the gene is
         // off. See `advanced/rear_cities_grow_through_the_war_hold.rs`.
         let rear_grows = self.open_rear_cities_under_the_war_hold(g, pid, plan, war_holds);
-        let war_holds = war_holds;
         let growth_claims = !war_holds || rear_grows;
         // `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
         // or the original capital at war with a major, starts one ground

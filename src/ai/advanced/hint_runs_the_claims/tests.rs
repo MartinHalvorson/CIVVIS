@@ -56,13 +56,10 @@ fn board() -> (Game, u32, Item) {
     (game, capital, monument)
 }
 
-fn seat(hint_claims: bool, book_done: bool) -> AdvancedAi {
+fn seat() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_capital_monument_after_the_second_city();
-    if hint_claims {}
-    if book_done {
-        ai.base.book_pos = 4;
-    }
+    ai.base.book_pos = 4;
     ai.plan = Some(StrategicPlan {
         strategy: GrandStrategy::Expansion,
         target_player: None,
@@ -94,12 +91,5 @@ fn a_city_in_the_wars_reach_keeps_the_governors_hint() {
         .min()
         .expect("fixture: a land tile two out");
     game.spawn_test_unit("warrior", 1, near);
-    let on = seat(true, true);
-    assert!(on.hint_city_in_reach_of_war(&game, 0, capital));
-    let hint = on.preview_live_production(&game, 0, capital);
-    assert_eq!(
-        hint,
-        seat(false, true).preview_live_production(&game, 0, capital),
-        "a city with a hostile in reach keeps the governor's own hint"
-    );
+    assert!(seat().hint_city_in_reach_of_war(&game, 0, capital));
 }

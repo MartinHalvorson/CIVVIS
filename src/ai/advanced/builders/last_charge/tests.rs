@@ -36,12 +36,11 @@ fn exposed(charges: i32) -> (Game, u32, Pos) {
     (g, builder, job)
 }
 
-fn cautious(barbarian: bool, civilian: bool) -> AdvancedAi {
+fn cautious(barbarian: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     if barbarian {
         ai.enable_builder_barbarian_safety();
     }
-    if civilian {}
     ai
 }
 
@@ -49,7 +48,7 @@ fn cautious(barbarian: bool, civilian: bool) -> AdvancedAi {
 fn a_refusal_or_a_pillaged_improvement_keeps_the_escape() {
     for refused in [false, true] {
         let (mut g, builder, job) = exposed(1);
-        let mut ai = cautious(true, true);
+        let mut ai = cautious(true);
         if refused {
             let blocked = g.valid_builder_improvements(0, job).into_iter().collect();
             ai.set_refused_builder_operations(
@@ -75,7 +74,7 @@ fn a_refusal_or_a_pillaged_improvement_keeps_the_escape() {
 fn a_remembered_tile_without_its_city_grants_no_permission_to_build() {
     let (mut g, builder, job) = exposed(1);
     g.map.tiles.get_mut(&job).unwrap().owner_city = Some(u32::MAX);
-    let mut ai = cautious(true, true);
+    let mut ai = cautious(true);
     assert!(!ai.finish_exposed_builder(&mut g, 0, builder, GrandStrategy::Expansion));
     assert_eq!(g.units[&builder].charges, 1);
     assert!(g.map.tiles[&job].improvement.is_none());
@@ -84,7 +83,7 @@ fn a_remembered_tile_without_its_city_grants_no_permission_to_build() {
 #[test]
 fn the_host_lessons_alone_still_flee_and_a_spent_worker_cannot_build() {
     let (mut g, builder, job) = exposed(1);
-    let mut ai = cautious(false, false);
+    let mut ai = cautious(false);
     ai.enable_live_settler_capture_lessons();
     assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Expansion));
     assert_ne!(g.units[&builder].pos, job);

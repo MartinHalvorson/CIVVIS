@@ -545,11 +545,10 @@ fn the_race_takes_a_busy_queue_for_its_holy_site() {
 /// production hint chose a Granary. The hint must run the same Faith claim.
 #[test]
 fn faith_economy_survives_the_full_turn_and_production_hint() {
-    for (temple, hint_claims) in [(false, false), (true, false), (false, true), (true, true)] {
+    for temple in [false, true] {
         let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
         ai.skip_opening_book();
         ai.enable_religion_seat_builds_holy_sites();
-        if hint_claims {}
         g.players[0].techs.insert(crate::name!("astrology"));
         g.players[0].civics.insert(crate::name!("theology"));
         g.players[0].pantheon = Some("divine_spark".into());
@@ -961,12 +960,10 @@ fn source_recovery_resumes_one_foundation_then_builds_its_shrine() {
 #[test]
 fn source_recovery_survives_complete_turns_and_requested_city_hints() {
     for delegated in [false, true] {
-        for hints in [false, true] {
             let (mut g, mut ai, home) = stranded_founder(2);
             if delegated {
                 ai.enable_lane_delegates_production_2();
             }
-            if hints {}
             ai.enable_granary_claims_the_bound_queue();
             let target = g
                 .player_city_ids(0)
@@ -984,9 +981,8 @@ fn source_recovery_survives_complete_turns_and_requested_city_hints() {
             ai.take_turn(&mut g, 0);
             assert!(
                 recovery_claims(&g) >= 1,
-                "delegated={delegated}, hints={hints}"
+                "delegated={delegated}"
             );
-        }
     }
 }
 

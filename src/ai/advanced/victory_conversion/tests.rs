@@ -48,17 +48,6 @@ fn plan(g: &Game, target: u32, strategy: GrandStrategy) -> StrategicPlan {
     }
 }
 
-fn theater(g: &mut Game, cid: u32) {
-    let pos = g.nbrs(g.cities[&cid].pos)[0];
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .districts
-        .insert(crate::name!("theater_square"), pos);
-    g.map.tiles.get_mut(&pos).unwrap().district = Some(crate::name!("theater_square"));
-    g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
-}
-
 fn park(g: &mut Game, cid: u32) -> [Pos; 4] {
     let site = [(6, 4), (5, 5), (6, 5), (5, 6)];
     for pos in site {
@@ -269,37 +258,6 @@ fn siege_budget_rejects_an_archer_only_train_and_accepts_a_capable_force() {
     assert!(ai.conversion_siege_ready(&g, 0, enemy, &force));
     ai.disable_siege_positive_damage_budget();
     assert!(ai.conversion_siege_ready(&g, 0, enemy, &[archer]));
-}
-
-fn unwalled_swarm_with_a_resting_member() -> (Game, AdvancedAi, u32, [u32; 2]) {
-    let (mut game, mut ai, _, enemy) = board(VictoryTarget::Domination);
-    game.at_war.insert((0, 1));
-    let city = game.cities[&enemy].pos;
-    game.cities.get_mut(&enemy).unwrap().wall_hp = 0;
-    std::sync::Arc::make_mut(&mut game.observed_city_max_wall_hp).insert(enemy, 0);
-    std::sync::Arc::make_mut(&mut game.observed_city_strength).insert(enemy, 45.0);
-    std::sync::Arc::make_mut(&mut game.observed_city_ranged_strength).insert(enemy, 40.0);
-    let active = game.spawn_test_unit("man_at_arms", 0, (city.0 - 2, city.1));
-    let resting = game.spawn_test_unit("man_at_arms", 0, (city.0 - 3, city.1));
-    game.units.get_mut(&resting).unwrap().hp = super::super::battle_planner::ROTATE_HP - 1;
-    ai.enable_siege_positive_damage_budget();
-    ai.enable_siege_budget_counts_what_fires();
-    let (sealed, ring) = super::super::siege_train::ring_state(&game, enemy);
-    assert!(sealed < ring);
-    assert!(ai.siege_member_fit(&game, active));
-    assert!(!ai.siege_member_fit(&game, resting));
-    (game, ai, enemy, [active, resting])
-}
-
-fn swarm_melee_exchange_endurance(game: &Game, city: u32, force: &[u32]) -> f64 {
-    force
-        .iter()
-        .map(|uid| {
-            let unit = &game.units[uid];
-            let reply = expected_damage(game.city_strength(city), game.unit_strength(unit, true));
-            f64::from((unit.hp - 20).max(0)) / reply.max(1.0)
-        })
-        .sum()
 }
 
 #[test]

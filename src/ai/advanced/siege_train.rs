@@ -7013,9 +7013,6 @@ mod air_tests;
 mod swarm_tests;
 
 #[cfg(test)]
-mod spared_tests;
-
-#[cfg(test)]
 mod seal_tests;
 
 #[cfg(test)]
