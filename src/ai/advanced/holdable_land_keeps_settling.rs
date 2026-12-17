@@ -656,14 +656,6 @@ impl AdvancedAi {
                 }
                 continue;
             }
-            if core_is_settling_in_peace
-                && self.science_first_paid_university_holds_settler(g, pid, cid, plan, &city_ids)
-            {
-                if want_journal {
-                    *passed.entry("finishing its first University").or_default() += 1;
-                }
-                continue;
-            }
             let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
                 g.item_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
                     // `no-city-limit`: the city's Settler modifiers count, so

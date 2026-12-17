@@ -140,7 +140,6 @@ mod tests {
         g.units.get_mut(&line).unwrap().hp = 44;
         let mut ai = on();
         ai.enable_capital_defense_holds();
-        ai.enable_city_under_fire_ranks_first();
         ai.objective_board_state.city_health.insert(
             cid,
             CityHealthReading {

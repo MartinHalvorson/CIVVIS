@@ -92,8 +92,7 @@ const CULTURE_FAITH_PER_THEATER_INCOME: (f64, f64) = (20.0, 160.0);
 const CULTURE_FAITH_PER_THEATER_INCOME_3: f64 = 40.0;
 
 /// `culture-gold-buys-the-shrines`: Gold the Shrine or Temple buy leaves in
-/// the treasury on top of the army's upkeep floor
-/// (`purchases-keep-the-upkeep-reserve`). Live Deity Online Kristina
+/// the treasury on top of `purchase_upkeep_floor`. Live Deity Online Kristina
 /// 2026-11-10 (six games with a Holy Site) held 120-290 Gold and earned +8 to
 /// +81 a turn when each Holy Site finished, yet waited 2-38 turns for the
 /// Shrine and 5-53 for the Temple (Online prices 140 and 240); a reserve that
@@ -675,9 +674,6 @@ impl AdvancedAi {
         });
         let mut best: Option<(u32, Item, f64)> = None;
         for cid in cities {
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             let city = &g.cities[&cid];
             if !g.city_has_district_family(city, crate::name!("theater_square")) {
                 continue;
@@ -717,7 +713,6 @@ impl AdvancedAi {
                     && (self.culture_theater_holds(g, pid, cid, plan, head)
                         || self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, head)
-                        || self.capital_monument_holds(g, pid, cid, plan, head)
                         || self.culture_monument_finishes_first(g, pid, cid, plan, head)
                         || self.deterrent_holds_against_culture(g, pid, head)
                         || self.idle_route_trader_holds(g, pid, cid, plan, head)

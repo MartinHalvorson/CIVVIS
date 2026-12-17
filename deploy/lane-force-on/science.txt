@@ -28,7 +28,6 @@
 aqueduct-claims-the-capped-queue
 science-gold-buys-the-library
 science-heads-keep-their-queue
-science-ladder-reads-the-clock
 science-lane-outlasts-the-futile-counter
 science-power-buys-fuel
 science-seat-allies
@@ -40,7 +39,6 @@ plant-reads-the-grid
 power-the-laboratory-2
 
 # Research tree, hidden future milestones, and reconnaissance.
-rocketry-before-the-landing
 hidden-goal-opens-the-future-tree
 revealed-launch-tech-takes-the-slot
 embassy-finds-the-capital-2

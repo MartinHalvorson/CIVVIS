@@ -261,9 +261,6 @@ impl AdvancedAi {
         }
         let faith = g.players[pid].religion.clone()?;
         let order = self.plan_fragile_foreign_majority(g, pid, uid, &faith)?;
-        if self.religious_unit_holds_to_heal(g, pid, uid) {
-            return None;
-        }
         if let Some(acted) = self.holy_city_guard_step(g, pid, uid, &faith) {
             return Some(acted);
         }

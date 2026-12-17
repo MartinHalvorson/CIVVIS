@@ -14,8 +14,7 @@
 //! At each frame's unit loop the tiles each gun can reach this turn are read
 //! on the battle planner's danger field. A tile is lethal when one hostile
 //! unit's blow there, at its upper roll, meets the gun's health. City and
-//! Encampment strikes are left out: `guns-enter-together` deliberately walks
-//! two or more guns into one city's strike to share it. A move onto a lethal
+//! Encampment strikes are left out: a siege has to enter them. A move onto a lethal
 //! tile is refused unless it lowers the blow the gun stands under, and a gun
 //! that starts its turn on a lethal tile steps to the nearest tile that is
 //! not, so a stood-down gun never holds inside hostile reach. The danger
@@ -307,10 +306,10 @@ mod tests {
         assert!(ai.base.path_move(&mut g, 0, gun, (18, 10)));
     }
 
-    /// `guns-enter-together` walks guns into a city's strike on purpose: a
-    /// walled city's blow on a wounded gun is no veto here.
+    /// A siege walks guns into a city's strike on purpose: a walled city's blow
+    /// on a wounded gun is no veto here.
     #[test]
-    fn a_city_strike_is_left_to_guns_enter_together() {
+    fn a_city_strike_is_left_to_the_siege() {
         let (mut g, mut ai, gun, hostile) = fixture();
         ai.enable_guns_stay_out_of_reach();
         g.remove_unit(hostile);

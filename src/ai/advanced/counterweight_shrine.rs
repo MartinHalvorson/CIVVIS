@@ -172,8 +172,8 @@ impl AdvancedAi {
             } else {
                 g.players[pid].gold
             };
-            // `purchases-keep-the-upkeep-reserve`: a Gold Shrine leaves the
-            // army's bill behind; the Faith branch is not guarded.
+            // A Gold Shrine leaves the held upgrade bills behind; the Faith
+            // branch is not guarded.
             let floor = if currency == "gold" {
                 self.purchase_upkeep_floor(g, pid, 0.0)
             } else {

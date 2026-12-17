@@ -414,10 +414,6 @@ impl AdvancedAi {
         // is nobody nearby to take anything from".
         let weakest_rival = major_rivals
             .iter()
-            // `domination-targets-land-first`: on a Domination seat the bar's
-            // weakest rival is one we can march to. See
-            // `advanced/domination_land_first.rs`.
-            .filter(|other| self.domination_land_rank(g, pid, **other) == 0)
             .filter(|other| {
                 !self.elective_war_in_reach || self.rival_is_in_campaign_reach(g, pid, **other)
             })
@@ -876,11 +872,7 @@ impl AdvancedAi {
         // Domination, and the finishing front fell away. Over October 4-5,
         // Recovery turns at twice the strongest rival's power or more lost a
         // city within 5 turns 4 times in 82, against 110 in 807 under parity.
-        // `war-threat-holds-recovery`: a city threatened in the war's last
-        // few turns counts as threatened now. `false` with the gene off. See
-        // `advanced/war_threat_holds_recovery.rs`.
-        let threat_seen = threatened_city.is_some()
-            || (at_war && self.war_threat_holds(g, threatened_city.is_some()));
+        let threat_seen = threatened_city.is_some();
         let threat_recovery = threat_seen
             && !(self.recovery_needs_the_deficit
                 && my_power >= RECOVERY_THREAT_POWER_RATIO * recovery_opponent_power.max(1.0));
@@ -951,15 +943,6 @@ impl AdvancedAi {
                 // empire-wide change to a competing victory yields the lane.
                 && !(active_victory_target == Some(VictoryTarget::Culture)
                     && *counter == GrandStrategy::Science)
-                // `religion-lane-outlasts-the-denial`: the same for a founded
-                // Religion lane. False with the gene off. See
-                // `advanced/religion_lane_outlasts_the_denial.rs`.
-                && !self.religion_lane_outlasts_the_denial_for(
-                    g,
-                    pid,
-                    active_victory_target,
-                    *counter,
-                )
                 // `science-lane-outlasts-the-futile-counter`: a Science lane
                 // is not turned to a Conquest counter its army lacks the
                 // edge to declare. False with the gene off. See
@@ -1017,15 +1000,6 @@ impl AdvancedAi {
                 // target. False with the gene off. See
                 // `advanced/stalled_expansion_hands_over_the_lane.rs`.
                 && !self.stalled_expansion_hands_over_for(g, target, cities.len())
-                // `religion-core-ends-expansion`: a Religion lane that has
-                // founded and holds its core of cities follows the lane; the
-                // Settlers read the same city target. False with the gene
-                // off. See `advanced/religion_core_ends_expansion.rs`.
-                && !self.religion_core_ends_expansion_for(
-                    Some(target),
-                    g.players[pid].religion.is_some(),
-                    cities.len(),
-                )
                 // `domination-lane-hands-over`: a conquest lane with the opening
                 // band's cities in hand goes to war; it does not wait for a city
                 // target the map cannot meet.
@@ -1245,28 +1219,19 @@ impl AdvancedAi {
                         .any(|city| Self::city_within_declaration_range(g, pid, g.cities[city].pos))
                 })
                 .min_by(|left, right| {
-                    // `domination-targets-land-first`: a rival we can march
-                    // to before one across water. See
-                    // `advanced/domination_land_first.rs`.
-                    self.domination_land_rank(g, pid, *left)
-                        .cmp(&self.domination_land_rank(g, pid, *right))
-                        .then_with(|| {
-                            self.campaign_target_value_with_culture(
-                                g,
-                                pid,
-                                *left,
-                                rival_culture_pressures.get(left).copied(),
-                            )
-                            .total_cmp(
-                                &self.campaign_target_value_with_culture(
-                                    g,
-                                    pid,
-                                    *right,
-                                    rival_culture_pressures.get(right).copied(),
-                                ),
-                            )
-                        })
-                        .then(left.cmp(right))
+                    self.campaign_target_value_with_culture(
+                        g,
+                        pid,
+                        *left,
+                        rival_culture_pressures.get(left).copied(),
+                    )
+                    .total_cmp(&self.campaign_target_value_with_culture(
+                        g,
+                        pid,
+                        *right,
+                        rival_culture_pressures.get(right).copied(),
+                    ))
+                    .then(left.cmp(right))
                 })
         } else {
             None
@@ -1407,10 +1372,6 @@ impl AdvancedAi {
                     self.diplomatic_contender_to_eliminate(g, pid)
                         .filter(|rival| active_fronts.contains(rival))
                 })
-                // `denial-target-leads-the-fronts`: the countered rival we are
-                // already fighting, ahead of the second front and the running
-                // front. See `advanced/denial_target_front.rs`.
-                .or_else(|| self.denial_target_front(actionable_denial, active_fronts))
                 .or_else(|| {
                     self.one_war_second_front(g, pid)
                         // See `second_front_waits_for_the_front` and
@@ -1794,15 +1755,7 @@ impl AdvancedAi {
             .or_else(|| self.launched_racer_finish(g, pid))
             .filter(|(owner, _)| target_player == Some(*owner))
             .map(|(_, capital)| capital);
-        // `the-last-two-capitals-come-first`: with two or fewer capitals
-        // left, the target's own is the objective. `None` with the gene off.
-        // See `advanced/last_two_capitals.rs`.
-        let last_two_capital = if finish_or_racer.is_none() {
-            self.last_two_capitals_objective(g, pid, target_player)
-        } else {
-            None
-        };
-        let finishing_capital = finish_or_racer.or(last_two_capital).filter(|capital| {
+        let finishing_capital = finish_or_racer.filter(|capital| {
             committed_target_city.is_none_or(|committed| {
                 committed == *capital
                     || g.cities
@@ -1871,18 +1824,10 @@ impl AdvancedAi {
             finishing_capital.filter(|capital| committed_target_city != Some(*capital))
         {
             let city = &g.cities[&capital];
-            if last_two_capital == Some(capital) {
-                think!(self.journal(), Strategy, Strategy,
-                       "Campaign holds on {}", city.name;
-                       "the-last-two-capitals-come-first: one of the last {} capitals Domination needs; no committed siege, swap or second front outranks it",
-                       last_two_capitals::LAST_CAPITALS;
-                       city.pos);
-            } else {
-                think!(self.journal(), Strategy, Strategy,
-                       "Campaign holds on {}", city.name;
-                       "its capture completes Domination; no committed siege, swap or second front outranks it";
-                       city.pos);
-            }
+            think!(self.journal(), Strategy, Strategy,
+                   "Campaign holds on {}", city.name;
+                   "its capture completes Domination; no committed siege, swap or second front outranks it";
+                   city.pos);
         }
         if let Some((capital, city, reading)) = capital_yield
             .as_ref()

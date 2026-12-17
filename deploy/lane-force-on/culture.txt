@@ -24,7 +24,6 @@ culture-faith-patronizes-the-creators
 culture-faith-site-per-theater-3
 culture-bank-holds-the-counterweight
 band-bank-bars-people-under-fire
-band-buys-near-the-stage
 band-plays-its-stage
 band-plays-what-it-can-reach
 band-stall-bars-no-host

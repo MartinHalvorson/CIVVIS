@@ -7,9 +7,15 @@
 //! An adaptive seat facing a rival space race can recover a Rocketry chain
 //! that the window excluded entirely.
 
+use super::science_threat_denial::SCIENCE_THREAT_TECH_LEAD;
 use super::{AdvancedAi, VictoryTarget};
 use crate::game::Game;
 use crate::name::Name;
+
+/// The world era (0 = Ancient) from which a technology lead opens the race:
+/// the Industrial era, when Rocketry's own prerequisites (Sanitation, Steam
+/// Power) start to be researched.
+const ROCKETRY_RACE_WORLD_ERA: usize = 4;
 
 impl AdvancedAi {
     pub(super) fn admit_science_chain_steps(
@@ -36,7 +42,7 @@ impl AdvancedAi {
                 && !available
                     .iter()
                     .any(|tech| self.tech_leads_to(g, tech, goal))
-                && Self::rocketry_race_signal(g, pid).is_some() => {}
+                && Self::rocketry_race_open(g, pid) => {}
             _ => return,
         }
         for tech in g.available_techs(pid) {
@@ -44,6 +50,43 @@ impl AdvancedAi {
                 available.push(tech);
             }
         }
+    }
+
+    /// The host's public technology count for `pid`.
+    fn rocketry_race_public_techs(g: &Game, pid: usize) -> usize {
+        g.observed_public_empire_stats
+            .get(&pid)
+            .and_then(|stats| stats.techs)
+            .unwrap_or(g.players[pid].techs.len())
+    }
+
+    /// Whether the space race is on for `pid`: a rival has landed a space
+    /// project, shows a Spaceport, or (from the Industrial era) leads us by
+    /// [`SCIENCE_THREAT_TECH_LEAD`] technologies.
+    fn rocketry_race_open(g: &Game, pid: usize) -> bool {
+        if g.players.iter().any(|rival| {
+            rival.id != pid
+                && rival.alive
+                && !rival.is_minor
+                && !rival.is_barbarian
+                && Self::science_denial_stages(g, rival.id) > 0
+        }) {
+            return true;
+        }
+        let ours = Self::rocketry_race_public_techs(g, pid);
+        g.players.iter().any(|rival| {
+            rival.id != pid
+                && rival.alive
+                && !rival.is_minor
+                && !rival.is_barbarian
+                && !rival.is_free_city
+                && !g.shares_the_win(pid, rival.id)
+                && g.has_met(pid, rival.id)
+                && (Self::science_denial_pad(g, pid, rival.id).is_some()
+                    || (g.world_era >= ROCKETRY_RACE_WORLD_ERA
+                        && Self::rocketry_race_public_techs(g, rival.id)
+                            >= ours + SCIENCE_THREAT_TECH_LEAD))
+        })
     }
 }
 

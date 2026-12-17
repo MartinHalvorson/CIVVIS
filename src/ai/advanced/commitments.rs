@@ -65,14 +65,6 @@ pub const CAPTURE_STAND_DOWN_TURNS: u32 = 20;
 /// city did it inside ten of the declaration (`TIMED_WAR_CAPTURE_WINDOW`).
 pub const CAPTURE_STALL_TURNS: u32 = 6;
 
-/// `commitment-patience`: consecutive forgotten turns a settle or improve
-/// commitment survives before the ledger retires it — the target dropped and
-/// parked in the owner's avoid map for the hysteresis window, so the next
-/// pick is a different one. Three is [`STALL_TURNS`] and
-/// `SETTLER_STALL_LIMIT`: the controller's own definition of "not getting
-/// there". A passing raider moves on inside it; a camp guard does not.
-pub const COMMITMENT_PATIENCE: u32 = 3;
-
 /// The terrain walk price looks this far; a target beyond it is priced at a
 /// hex a turn, the pessimistic reading.
 const WALK_PRICE_RADIUS: i32 = 16;
@@ -1360,10 +1352,7 @@ impl AdvancedAi {
     /// parks a retired one, so the next pick is a different one. The holds it
     /// leaves standing are the step that is itself inside a hostile's reach or
     /// over the settler step-risk limit: a passing raider is a wait, not a new
-    /// decision, and `commitment-patience` prices how long. With
-    /// `route-block-is-a-wait` on, a step that is merely not legal this turn
-    /// joins them, bounded by the same `COMMITMENT_PATIENCE` — see the field
-    /// doc for the live measurement that says a route block is transient too.
+    /// decision, and `commitment-patience` prices how long.
     ///
     /// Exact no-op while the gene is off.
     pub(super) fn commitment_owners_act(&mut self, g: &mut Game, pid: usize) {
@@ -1394,7 +1383,7 @@ impl AdvancedAi {
                 .filter(|c| c.target == Target::Tile(site))
                 .map_or(0, |c| c.forgotten_streak);
             let unit_kind = g.units[&uid].kind;
-            let act = self.commitment_owner_act(g, pid, kind, uid, site, streak);
+            let act = self.commitment_owner_act(g, pid, kind, uid, site);
             let field = match act {
                 OwnerAct::Completed => "owner_completed",
                 OwnerAct::Stepped(_) => "owner_stepped",
@@ -1438,7 +1427,6 @@ impl AdvancedAi {
         kind: Kind,
         uid: u32,
         site: Pos,
-        streak: u32,
     ) -> OwnerAct {
         let current = g.units[&uid].pos;
         // A linked civilian has no move of its own; the formation carrying
@@ -1464,23 +1452,10 @@ impl AdvancedAi {
                 Kind::Capture => OwnerAct::Held("a capture has no unit owner"),
             };
         }
-        // `route-block-is-a-wait`: a step that is not legal THIS TURN is a
-        // wait, not a new decision. `route_step` returns `None` for a zone of
-        // control exactly as it does for no route at all (the predicate is
-        // private to `game`), and `can_move` refuses a tile a passing unit
-        // will vacate — so the unbounded release below discards sites over
-        // blockers that clear on their own. Measured over 53 live runs: 502
-        // of 547 releases are this one turn, and 18% of the settle drops sit
-        // within two tiles of the site. Hold until the block outlasts
-        // `COMMITMENT_PATIENCE` consecutive forgotten turns, which
-        // `reconcile_units` counts whether or not `commitment_patience` is on.
         let route_step = g
             .route_step(uid, site, 0)
             .filter(|next| g.can_move(uid, *next));
         let Some(next) = route_step else {
-            if self.route_block_is_a_wait && streak < COMMITMENT_PATIENCE {
-                return OwnerAct::Held("no legal route step toward it this turn");
-            }
             self.release_commitment(g, pid, kind, uid, site);
             return OwnerAct::Released("no legal route step toward it this turn");
         };
@@ -1497,10 +1472,6 @@ impl AdvancedAi {
         }
         if self.base.path_move(g, pid, uid, next) {
             OwnerAct::Stepped(next)
-        } else if self.route_block_is_a_wait && streak < COMMITMENT_PATIENCE {
-            // Same patience as the no-step case above: the mover refused this
-            // turn's step, which the next turn may well allow.
-            OwnerAct::Held("the route step toward it was refused")
         } else {
             self.release_commitment(g, pid, kind, uid, site);
             OwnerAct::Released("the route step toward it was refused")

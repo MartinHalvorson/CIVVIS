@@ -511,17 +511,6 @@ impl AdvancedAi {
                 250.0
             }
             (GrandStrategy::Science, "spaceport") if spaceport_count == Some(0) => 3_000.0,
-            // See `spaceport_surplus_veto`: a pad beyond what the
-            // race stage can use is two points of district and a
-            // dead queue — the flat arm below kept paying for a
-            // ninth pad while the launch chain fit in two cities.
-            (GrandStrategy::Science, "spaceport")
-                if self.spaceport_surplus_veto
-                    && spaceport_count.unwrap_or(0)
-                        >= Self::science_drive_desired_pads(&g.players[pid].science_projects) =>
-            {
-                0.0
-            }
             (GrandStrategy::Science, "spaceport") => 250.0,
             (GrandStrategy::Science, "campus") if specialization_active => 170.0,
             (GrandStrategy::Science, "campus") => 0.0,
@@ -543,13 +532,7 @@ impl AdvancedAi {
             // See `tally_culture`: the civic tree pays three a rung.
             (GrandStrategy::Science, "theater_square") if self.tally_culture => 170.0,
             (GrandStrategy::Science, "industrial_zone") => 150.0,
-            (GrandStrategy::Religion, "holy_site") => {
-                if self.holy_lane_parity {
-                    HOLY_LANE_PARITY
-                } else {
-                    210.0
-                }
-            }
+            (GrandStrategy::Religion, "holy_site") => 210.0,
             (GrandStrategy::Culture, "theater_square") => 850.0,
             (GrandStrategy::Culture, "preserve") => 210.0,
             (GrandStrategy::Diplomacy, "diplomatic_quarter") => 360.0,

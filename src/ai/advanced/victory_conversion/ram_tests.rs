@@ -56,11 +56,11 @@ fn walled_train(support: &str, melee: usize) -> (Game, AdvancedAi, u32, Vec<u32>
 fn a_ram_prices_the_reply_its_swingers_take() {
     let (g, mut ai, city, force) = walled_train("battering_ram", 4);
     let (_, endurance_off) = ai
-        .conversion_siege_entry_budget(&g, 0, city, &force, 5)
+        .conversion_siege_budget_within(&g, 0, city, &force, 5)
         .unwrap();
     ai.enable_siege_budget_counts_the_ram();
     let (_, endurance_on) = ai
-        .conversion_siege_entry_budget(&g, 0, city, &force, 5)
+        .conversion_siege_budget_within(&g, 0, city, &force, 5)
         .unwrap();
     assert!(
         endurance_on < endurance_off,
@@ -73,12 +73,12 @@ fn a_train_held_tower_carries_the_swings_past_the_walls() {
     let (g, mut ai, city, force) = walled_train("siege_tower", 4);
     assert!(g.city_allows_siege_support(city, "siege_tower"));
     let (off, _) = ai
-        .conversion_siege_entry_budget(&g, 0, city, &force, 5)
+        .conversion_siege_budget_within(&g, 0, city, &force, 5)
         .unwrap();
     assert!(off.is_infinite());
     ai.enable_siege_budget_counts_the_ram();
     let (on, _) = ai
-        .conversion_siege_entry_budget(&g, 0, city, &force, 5)
+        .conversion_siege_budget_within(&g, 0, city, &force, 5)
         .unwrap();
     let swing = expected_damage(
         g.unit_strength(&g.units[&force[0]], true),
@@ -95,9 +95,9 @@ fn a_ram_the_walls_are_immune_to_changes_nothing() {
     std::sync::Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(city, 200);
     g.observed_wall_tier_rules = true;
     assert!(!g.city_allows_siege_support(city, "battering_ram"));
-    let off = ai.conversion_siege_entry_budget(&g, 0, city, &force, 5);
+    let off = ai.conversion_siege_budget_within(&g, 0, city, &force, 5);
     ai.enable_siege_budget_counts_the_ram();
-    let on = ai.conversion_siege_entry_budget(&g, 0, city, &force, 5);
+    let on = ai.conversion_siege_budget_within(&g, 0, city, &force, 5);
     assert_eq!(off, on);
 }
 
@@ -107,8 +107,8 @@ fn a_ram_beyond_the_reading_radius_changes_nothing() {
     let ram = *force.last().unwrap();
     let far = (g.cities[&city].pos.0 - 8, g.cities[&city].pos.1);
     g.units.get_mut(&ram).unwrap().pos = far;
-    let off = ai.conversion_siege_entry_budget(&g, 0, city, &force, 5);
+    let off = ai.conversion_siege_budget_within(&g, 0, city, &force, 5);
     ai.enable_siege_budget_counts_the_ram();
-    let on = ai.conversion_siege_entry_budget(&g, 0, city, &force, 5);
+    let on = ai.conversion_siege_budget_within(&g, 0, city, &force, 5);
     assert_eq!(off, on);
 }

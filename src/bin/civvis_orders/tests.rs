@@ -535,14 +535,6 @@ fn a_live_treatment_can_be_withheld_by_name() {
         "the named frontier-loyalty control must hold it off"
     );
 
-    assert!(ai.settler_target_hysteresis);
-    withhold_live_treatment(&mut ai, "settler-target-hysteresis")
-        .expect("the settler-target-hysteresis control arm is registered");
-    assert!(
-        !ai.settler_target_hysteresis,
-        "the named settler-target-hysteresis control must hold it off"
-    );
-
     assert!(ai.tally_great_people);
     withhold_live_treatment(&mut ai, "tally-great-people")
         .expect("the tally-great-people control arm is registered");

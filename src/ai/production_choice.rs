@@ -944,28 +944,6 @@ impl BasicAi {
         } else {
             self.w.mil_per_city * n_cities as f64
         };
-        if self.front_weighted_floor_2
-            && !self.minor
-            && !self.barb
-            && can_add_military
-            && (military as f64) < military_floor
-        {
-            if let Some(objective) = self.front_objective {
-                if let Some(unit) = self
-                    .combined_arms_unit(g, pid, cid, melee, ranged)
-                    .filter(|unit| Self::is_front_city_for(g, pid, cid, unit, objective))
-                {
-                    think!(self.journal, Cities, Detail,
-                           "A city beside the front takes the floor's {unit}";
-                           "{} is {} tiles from the campaign's target and the army holds {military} \
-                            against a floor of {military_floor:.1}", g.cities[&cid].name,
-                           g.wdist(g.cities[&cid].pos, objective));
-                    return Some(Item::Unit {
-                        unit: Name::new(&unit),
-                    });
-                }
-            }
-        }
         if (self.campus_before_the_army_2 || self.campus_before_the_army_3)
             && !self.minor
             && !self.barb
@@ -2021,20 +1999,6 @@ impl BasicAi {
             .min(2.0)
     }
 
-    /// See `front_weighted_floor_2`: whether `cid` stands within
-    /// `FRONT_NEAR_TILES` of `objective` and puts `unit` there within
-    /// `FRONT_ARRIVAL_MARGIN` of the best city of ours that can build it.
-    pub(crate) fn is_front_city_for(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        unit: &str,
-        objective: Pos,
-    ) -> bool {
-        g.wdist(g.cities[&cid].pos, objective) <= FRONT_NEAR_TILES
-            && !Self::another_city_arrives_sooner(g, pid, cid, unit, objective)
-    }
-
     /// See `front_weighted_floor`: whether another city of ours that can build
     /// `unit` would put it at `objective` at least `FRONT_ARRIVAL_MARGIN`
     /// standard turns before `cid` would.
@@ -2879,7 +2843,7 @@ impl BasicAi {
     /// Production toward Settlers in the Plaza's city, a free Builder for every
     /// new city); the Intelligence Agency grants a Spy and a Spy slot and makes
     /// every operation likelier (`BUILDING_GOV_SPIES`, `GovernmentTierRequirement`
-    /// Tier2 like the Chapel), which `spies-steal-the-lead` turns into stolen
+    /// Tier2 like the Chapel), worth stolen
     /// Eurekas. The Audience Chamber was passed over: its -2 Loyalty in every
     /// city without a Governor is a real risk where loyalty flips already cost
     /// cities. A Plaza already holding another tier-one building goes straight

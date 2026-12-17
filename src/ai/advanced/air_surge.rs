@@ -1899,14 +1899,7 @@ impl AdvancedAi {
             if !self.air_surge_2
                 || self.active_victory_target(g) != Some(VictoryTarget::Domination)
                 || !techs.contains(&crate::name!("education"))
-                // `siege-tier-yields-to-the-bombers`: Ballistics sits behind
-                // Gunpowder and Metal Casting, off the Advanced Flight path,
-                // so waiting for it made the Bombard tier the surge's entry
-                // fee. See `window_yields_to_the_bombers`. Version 2 keeps
-                // this half of version 1.
-                || (!techs.contains(&crate::name!("ballistics"))
-                    && !self.siege_tier_yields_to_the_bombers
-                    && !self.siege_tier_yields_to_the_bombers_2)
+                || !techs.contains(&crate::name!("ballistics"))
                 || techs.contains(&crate::name!("industrialization"))
                 || techs.contains(&Name::new(AIR_SURGE_GOAL_TECH))
                 || g.player_city_ids(pid).len() < 2
@@ -2603,17 +2596,10 @@ impl AdvancedAi {
                     continue;
                 }
                 let turns = Self::air_surge_item_turns(g, pid, cid, &item);
-                // `surge-fields-the-bombers`: the field goes where the launch
-                // wing trains fastest, its own turns and the wing's.
-                let rank = if wants_field {
-                    turns + self.surge_launch_wing_turns(g, pid, cid)
-                } else {
-                    turns
-                };
                 if best.as_ref().is_none_or(|(old, old_city, _, _)| {
-                    rank < *old || (rank == *old && cid < *old_city)
+                    turns < *old || (turns == *old && cid < *old_city)
                 }) {
-                    best = Some((rank, cid, item, turns));
+                    best = Some((turns, cid, item, turns));
                 }
             }
         }
@@ -2710,15 +2696,6 @@ impl AdvancedAi {
         // during a siege, then asked for the repair again. Do not issue the
         // intervening order. Rank the other cities without the held city.
         let held = [confirmed_defense_city, threatened, air_cover_queue];
-        // `surge-fields-the-bombers`: an airfield city buys a Bomber when the
-        // treasury carries it, beside whatever the queues train.
-        if self.surge_fields_the_bombers
-            && self.air_surge_status.aerodromes > 0
-            && self.air_surge_status.bombers_committed < self.air_wing_bomber_goal(g, pid)
-            && self.surge_buy_a_bomber(g, pid, threatened)
-        {
-            self.air_surge_status = self.air_surge_status(g, pid, &plan);
-        }
         let status = self.air_surge_status;
         let field = Self::air_surge_field(g, pid);
         let bomber = Self::air_surge_bomber(g, pid);
@@ -2743,23 +2720,17 @@ impl AdvancedAi {
             return true;
         }
         let launch_missing = AIR_SURGE_LAUNCH_BOMBERS.saturating_sub(status.bombers_committed);
-        // `surge-fields-the-bombers`: a second field may carry the whole wing
-        // still missing, not only the launch pair. The launch pair as shipped.
-        let wing_missing = self.surge_wing_missing(
-            launch_missing,
-            bomber_goal.saturating_sub(status.bombers_committed),
-        );
         let wing_turns = |city| {
             let item = Item::Unit { unit: bomber? };
             let rate = (g.city_yields(city).production * g.item_prod_mult(pid, city, Some(&item)))
                 .max(0.1);
-            Some(wing_missing as f64 * g.item_cost_for_city(pid, city, &item) / rate)
+            Some(launch_missing as f64 * g.item_cost_for_city(pid, city, &item) / rate)
         };
         // A single slow base can monopolize the whole wing while the rest of
         // the empire trains escorts. Permit one faster alternative, including
         // its construction cost, before the launch wing is committed.
         let existing_wing_turns =
-            (status.aerodromes_committed == 1 && status.metal_ready && wing_missing > 0)
+            (status.aerodromes_committed == 1 && status.metal_ready && launch_missing > 0)
                 .then(|| {
                     g.player_city_ids(pid)
                         .into_iter()
@@ -2798,7 +2769,7 @@ impl AdvancedAi {
             && launch_missing >= 2)
             .then(|| {
                 let eta = Self::air_surge_research_eta(g, pid);
-                let per_bomber = |city| Some(wing_turns(city)? / wing_missing as f64);
+                let per_bomber = |city| Some(wing_turns(city)? / launch_missing as f64);
                 g.player_city_ids(pid)
                     .into_iter()
                     .filter(|cid| {
@@ -2891,15 +2862,8 @@ impl AdvancedAi {
                 if build_turns > remaining + f64::EPSILON {
                     continue;
                 }
-                // `surge-fields-the-bombers`: a field is ordered by its own
-                // turns and the launch wing's in that city.
-                let order_turns = if rank == 0 {
-                    build_turns + self.surge_launch_wing_turns(g, pid, cid)
-                } else {
-                    build_turns
-                };
                 let key = format!("{item:?}");
-                let candidate = (rank, order_turns, cid, key, item, build_turns);
+                let candidate = (rank, build_turns, cid, key, item, build_turns);
                 if best.as_ref().is_none_or(|old| {
                     (candidate.0, candidate.1, candidate.2, &candidate.3)
                         < (old.0, old.1, old.2, &old.3)
@@ -3224,11 +3188,6 @@ mod urgent_denial_opening_tests;
 
 #[cfg(test)]
 mod field_slot_tests;
-
-pub(crate) mod bomber_wing;
-
-#[cfg(test)]
-mod bomber_wing_tests;
 
 #[cfg(test)]
 mod wing_grows_tests;

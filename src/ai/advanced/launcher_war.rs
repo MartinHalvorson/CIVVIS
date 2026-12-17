@@ -22,11 +22,6 @@
 //!   leaves the raider in reach of half its health in blows. A raider that
 //!   reaches the pad with moves left pillages it; one whose route to the pad
 //!   is refused (a unit standing on it) closes on the tile beside it.
-//! - `no-peace-with-a-launcher`: no peace is offered to, or accepted from, a
-//!   rival with the Mars base landed and the Exoplanet not yet launched while
-//!   a pad of theirs we have seen stands — unless our own cities are falling
-//!   (one hit within [`FALLING_CITY_TURNS`] turns and at half health or
-//!   less), the exit a besieged empire still needs.
 
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
@@ -58,14 +53,6 @@ const FALLING_CITY_TURNS: u32 = 2;
 const FALLING_CITY_HP: i32 = 100;
 
 impl AdvancedAi {
-    /// A rival past its Mars base and short of the Exoplanet launch.
-    fn is_launcher(g: &Game, rival: usize) -> bool {
-        g.players.get(rival).is_some_and(|player| {
-            player.science_projects.contains("launch_mars_colony")
-                && !player.science_projects.contains("exoplanet_expedition")
-        })
-    }
-
     /// `rival`'s standing Spaceports we have seen, in position order.
     pub(super) fn standing_pads(g: &Game, pid: usize, rival: usize) -> Vec<Pos> {
         let explored = &g.players[pid].explored;
@@ -98,20 +85,6 @@ impl AdvancedAi {
                 && g.turn.saturating_sub(city.last_attacked) <= FALLING_CITY_TURNS
                 && city.hp <= FALLING_CITY_HP
         })
-    }
-
-    /// `no-peace-with-a-launcher`: whether the war with `rival` is kept —
-    /// it is past its Mars base and short of the launch, a pad of its stands,
-    /// and no city of ours is falling. `false` with the gene off.
-    pub(crate) fn launcher_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.no_peace_with_a_launcher
-            && g.victory_conditions.science
-            && g.players
-                .get(rival)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
-            && Self::is_launcher(g, rival)
-            && !Self::standing_pads(g, pid, rival).is_empty()
-            && !Self::our_cities_falling(g, pid)
     }
 
     /// `war-raids-the-pads`: plan and apply this frame's pad raids. Returns

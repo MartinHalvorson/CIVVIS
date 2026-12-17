@@ -132,7 +132,7 @@ fn a_standing_scout_the_opening_and_a_charted_walk_need_no_claim() {
     seat().claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);
     assert_eq!(scout_heads(&g, &ours), 0, "a Scout stands");
 
-    // Before `opening-scout-comes-back` stops, the opening rule answers.
+    // Inside the opening the claim waits.
     let (mut g, ours) = board();
     g.turn = g.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS) - 1;
     seat().claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);

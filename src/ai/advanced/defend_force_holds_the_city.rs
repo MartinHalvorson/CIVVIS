@@ -69,8 +69,7 @@
 //! - A posted unit's step returns before the siege step (and the Anvil within
 //!   it), the attack scan and the Engage march. So the hold decides each posted unit once.
 //! - The Anvil stands down at a held city (`anvil_defense_city` returns
-//!   `None`), and its add-ons (`anvil-spares-the-one-blow`,
-//!   `anvil-garrisons-its-melee`) with it.
+//!   `None`), and its add-on (`anvil-spares-the-one-blow`) with it.
 //! - The battle planner and the kill prepass run first. Their units are not
 //!   posted. The hold's own step then grants the centre the blows described
 //!   above.

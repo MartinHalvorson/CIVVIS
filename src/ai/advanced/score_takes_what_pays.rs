@@ -292,8 +292,7 @@ impl AdvancedAi {
             || self.score_take_names_a_city(g)
     }
 
-    /// For `score-seat-plays-for-points` (the hook its peacetime army cap
-    /// reads, beside `active_major_war`): whether the cap is lifted because
+    /// Whether the Score seat's peacetime army cap is lifted because
     /// the plan names a paying city, from the turn it is named at peace, so
     /// the corps is raised and walked in before the war. `false` with the
     /// gene off; the name is only ever held on the Score lane

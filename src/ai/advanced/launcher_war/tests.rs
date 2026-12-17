@@ -59,12 +59,6 @@ fn plan() -> StrategicPlan {
     }
 }
 
-#[test]
-fn both_genes_are_opt_in() {
-    opt_in_off_in_both_controllers("war-raids-the-pads", |ai| ai.war_raids_the_pads);
-    opt_in_off_in_both_controllers("no-peace-with-a-launcher", |ai| ai.no_peace_with_a_launcher);
-}
-
 /// G422's shape, on foot: a cavalry walks onto the pad, then waits for a
 /// movement allowance that can pay for the pillage.
 #[test]
@@ -123,40 +117,6 @@ fn no_raid_at_peace_short_of_the_moon_or_into_the_rivals_army() {
         assert!(raiders.is_empty(), "{case}: no raid");
         assert!(!g.map.tiles[&pad].pillaged, "{case}: the pad stands");
     }
-}
-
-#[test]
-fn the_war_with_a_launcher_is_kept_until_the_launch_or_our_cities_fall() {
-    let (mut g, mut ai, _, pad) = fixture();
-    assert!(
-        !ai.launcher_keeps_the_war(&g, 0, 1),
-        "off: peace stays open"
-    );
-    ai.enable_no_peace_with_a_launcher();
-    assert!(ai.launcher_keeps_the_war(&g, 0, 1));
-    // A city of ours falling reopens it.
-    let home = g.player_city_ids(0)[0];
-    {
-        let city = g.cities.get_mut(&home).unwrap();
-        city.last_attacked = g.turn;
-        city.hp = 80;
-    }
-    assert!(
-        !ai.launcher_keeps_the_war(&g, 0, 1),
-        "a falling city may sue"
-    );
-    {
-        let city = g.cities.get_mut(&home).unwrap();
-        city.last_attacked = 0;
-        city.hp = 200;
-    }
-    g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
-    assert!(!ai.launcher_keeps_the_war(&g, 0, 1), "no standing pad");
-    g.map.tiles.get_mut(&pad).unwrap().pillaged = false;
-    g.players[1]
-        .science_projects
-        .insert("exoplanet_expedition".to_string());
-    assert!(!ai.launcher_keeps_the_war(&g, 0, 1), "past the launch");
 }
 
 /// From the air: a Bomber based six tiles off pillages the pad before any

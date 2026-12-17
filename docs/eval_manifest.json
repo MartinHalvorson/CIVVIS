@@ -1,18 +1,18 @@
 {
   "coverage": {
-    "named": 38,
+    "named": 36,
     "never_named": 0,
     "never_named_treatments": [],
-    "withholdable": 38
+    "withholdable": 36
   },
   "derived": {
     "firaxis_only_count": 35,
-    "live_bridge_count": 73,
-    "native_engine_repair_count": 38,
-    "withholdable_live_count": 38
+    "live_bridge_count": 71,
+    "native_engine_repair_count": 36,
+    "withholdable_live_count": 36
   },
   "genome_coverage": {
-    "measured_by_a_screen": 67,
+    "measured_by_a_screen": 60,
     "resolved_by_a_screen": 15,
     "unreachable_by_any_screen": 43,
     "unreachable_toggles": [
@@ -127,7 +127,7 @@
       ]
     },
     "ENGINE_REPAIR_ECONOMY_TREATMENTS": {
-      "declared_count": 14,
+      "declared_count": 13,
       "items": [
         "escort-unstick",
         "buildings-before-projects",
@@ -141,12 +141,11 @@
         "slot-kind-tiebreak",
         "loyalty-rate-alarm",
         "one-launch-pad",
-        "settler-target-hysteresis",
         "culture-building-debt"
       ]
     },
     "ENGINE_REPAIR_TREATMENTS": {
-      "declared_count": 38,
+      "declared_count": 36,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -161,7 +160,6 @@
         "bounded-recovery",
         "siege-commitment",
         "garrison-under-fire",
-        "strike-opening",
         "recon-replacement",
         "barbarian-scouts-are-scouts",
         "barbarian-bargain",
@@ -181,7 +179,6 @@
         "slot-kind-tiebreak",
         "loyalty-rate-alarm",
         "one-launch-pad",
-        "settler-target-hysteresis",
         "culture-building-debt",
         "barbarian-settler-capture",
         "relief-column-marches",
@@ -189,7 +186,7 @@
       ]
     },
     "ENGINE_REPAIR_WAR_TREATMENTS": {
-      "declared_count": 24,
+      "declared_count": 23,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -204,7 +201,6 @@
         "bounded-recovery",
         "siege-commitment",
         "garrison-under-fire",
-        "strike-opening",
         "recon-replacement",
         "barbarian-scouts-are-scouts",
         "barbarian-bargain",
@@ -258,7 +254,7 @@
       ]
     },
     "LIVE_BRIDGE_TREATMENTS": {
-      "declared_count": 73,
+      "declared_count": 71,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -273,7 +269,6 @@
         "bounded-recovery",
         "siege-commitment",
         "garrison-under-fire",
-        "strike-opening",
         "recon-replacement",
         "barbarian-scouts-are-scouts",
         "barbarian-bargain",
@@ -293,7 +288,6 @@
         "slot-kind-tiebreak",
         "loyalty-rate-alarm",
         "one-launch-pad",
-        "settler-target-hysteresis",
         "culture-building-debt",
         "live-trader-route",
         "live-religious-purchase",

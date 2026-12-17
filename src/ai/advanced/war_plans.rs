@@ -1360,6 +1360,5 @@ impl AdvancedAi {
             - liberation_value
             - siege_commitment
             - self.strategic_deposit_prey_value(g, pid, city, strategy)
-            - self.foothold_value(g, pid, city, strategy)
     }
 }

@@ -298,7 +298,6 @@ impl AdvancedAi {
             let apostles = self.theological_threats(g, pid, uid);
             if Self::religious_tile_in_reach(g, pid, pos, &raiders)
                 || Self::theological_threats_reaching(g, uid, pos, &apostles) > 0
-                || self.religious_unit_holds_to_heal(g, pid, uid)
                 || self.keeps_its_last_charge(g, pid, uid)
             {
                 continue;

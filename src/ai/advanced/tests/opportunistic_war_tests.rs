@@ -86,7 +86,6 @@ fn religion_genes_fires_check() {
         let mut ais = AdvancedAi::fleet(&game);
         for ai in ais.iter_mut() {
             ai.enable_engine_repairs();
-            ai.enable_founder_temple();
         }
         crate::ai::run_game(&mut game, &mut ais);
         let mut census = StrategyCensus::default();

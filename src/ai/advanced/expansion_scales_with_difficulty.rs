@@ -65,8 +65,8 @@
 //!    nothing at all about turns after 60.
 //!
 //! 2. **The Settler cadence reaches past the capital.** The shipped
-//!    reservation in [`super::higher_level_strategy`] (`expansion-best-idle-city`
-//!    and its disciplined version two) asks for a Settler in the best idle
+//!    reservation in [`super::higher_level_strategy`]
+//!    (`expansion-best-idle-city-2`) asks for a Settler in the best idle
 //!    city, but only while `counts.settlers == 0` and only when no city in the
 //!    empire already has one queued. At a five-city pace that is the right
 //!    discipline; at nine it serializes the entire empire behind one walker.
@@ -85,11 +85,10 @@
 //!    second slot, and it counts founded cities rather than walkers — see its
 //!    own note for why that difference is the stall.
 //!
-//!    ⚠ It is **not** a member of the `expansion-best-idle-city` version
-//!    family. It carries its own tag and its own field, and enabling it clears
-//!    nothing: version one and version two remain independently screenable,
-//!    and either of them may be on beside this gene. What it shares with them
-//!    is the code path, which is the point.
+//!    ⚠ It carries its own tag and its own field, and enabling it clears
+//!    nothing: `expansion-best-idle-city-2` remains independently screenable
+//!    and may be on beside this gene. What it shares with it is the code path,
+//!    which is the point.
 //!
 //! 3. **Chops: available after all, and moved to their own gene.** The design
 //!    called for one reserved Builder charge per Settler in production, on the

@@ -239,7 +239,6 @@ impl AdvancedAi {
                 if matches!(head, Item::Wonder { .. })
                     || self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, head)
-                    || self.capital_monument_holds(g, pid, cid, plan, head)
                     || self.deterrence_unit_holds(g, pid, head)
                     || self.idle_route_trader_holds(g, pid, cid, plan, head)
                     || self.backlog_builder_holds(g, pid, cid, plan, head)

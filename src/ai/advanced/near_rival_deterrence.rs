@@ -145,12 +145,6 @@ impl AdvancedAi {
         let Some(item) = g.cities[&cid].queue.first() else {
             return true;
         };
-        // `deterrence-spares-the-faith-defence`: an uninvested district is
-        // always displaceable, so a Holy Site re-queued every turn by the
-        // religious defence never started while the deterrent took its slot.
-        if self.deterrence_spares_the_faith_defence && Self::faith_defence_item(item) {
-            return false;
-        }
         let remaining =
             g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
         if remaining <= g.city_yields(cid).production {
@@ -343,16 +337,6 @@ impl AdvancedAi {
             }
         }
         ready >= 2 && (paid_and_fortified || stopper)
-    }
-
-    /// A Holy Site, Shrine or Temple: the queue items the religious defence
-    /// (counterweight, sanctuary, founder) relies on.
-    pub(super) fn faith_defence_item(item: &Item) -> bool {
-        match item {
-            Item::District { district, .. } => district.as_str() == "holy_site",
-            Item::Building { building } => matches!(building.as_str(), "shrine" | "temple"),
-            _ => false,
-        }
     }
 
     /// See the module: one land unit in the city that trains it soonest while

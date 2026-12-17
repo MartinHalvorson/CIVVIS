@@ -26,8 +26,6 @@
 //!   every empty capital queue "while preserving the rest of the opening
 //!   book", and `second-city-closes-the-book` closes it at the second city
 //!   (turn 18) with the Monument's slot unplayed.
-//!   `capital-monument-after-the-second-city` then waits for a queue with no
-//!   Settler in it.
 //!
 //! **What it does.** With `monument-first` on and the book past its first
 //! slot, the capital's first empty queue goes to its Monument, ahead of the
@@ -47,8 +45,7 @@ use super::BasicAi;
 use crate::game::{Action, Game};
 use crate::think;
 
-/// The longest the capital's opening Monument may take, in standard turns
-/// (the cap of `capital-monument-after-the-second-city`).
+/// The longest the capital's opening Monument may take, in standard turns.
 pub(crate) const OPENING_MONUMENT_MAX_STANDARD: u32 = 20;
 
 /// A hostile soldier seen this close to the capital keeps the book's own
