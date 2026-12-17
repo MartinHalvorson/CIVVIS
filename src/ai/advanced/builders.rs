@@ -806,12 +806,12 @@ impl AdvancedAi {
                     let in_city = g
                         .city_at(position)
                         .is_some_and(|city| g.cities[&city].owner == pid);
-                    let city_distance = g
-                        .player_city_ids(pid)
-                        .into_iter()
-                        .map(|cid| g.wdist(position, g.cities[&cid].pos))
-                        .min()
-                        .unwrap_or(i32::MAX);
+                    let city_distance = g.cities.with_ids_for_owner(pid, |cids| {
+                        cids.iter()
+                            .map(|cid| g.wdist(position, g.cities[cid].pos))
+                            .min()
+                            .unwrap_or(i32::MAX)
+                    });
                     (risk, in_city, city_distance, position)
                 })
             })
@@ -927,17 +927,20 @@ impl AdvancedAi {
         // projects. A vacant pad does not turn a festival into a launch.
         let reserves_space_crew = self.native_science_reserves_project_builders(g, pid)
             || self.royal_society_reserves_space_crew(g, pid);
-        let project = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|city| {
-                !reserves_space_crew || Self::royal_society_space_head(g.cities[city].queue.first())
-            })
-            .filter_map(|city| {
-                g.project_contribution_target(pid, city)
-                    .map(|position| (g.wdist(current, position), position, city))
-            })
-            .min();
+        let project = g.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .copied()
+                .filter(|city| {
+                    let head = g.cities[city].queue.first();
+                    matches!(head, Some(crate::game::Item::Project { .. }))
+                        && (!reserves_space_crew || Self::royal_society_space_head(head))
+                })
+                .filter_map(|city| {
+                    g.project_contribution_target(pid, city)
+                        .map(|position| (g.wdist(current, position), position, city))
+                })
+                .min()
+        });
         if let Some((_, position, city)) = project {
             self.builder_targets.remove(&uid);
             if current == position && g.can_contribute_project(pid, uid, city) {
@@ -1015,12 +1018,16 @@ impl AdvancedAi {
                 .is_ok();
         }
         let mut here = self.worthwhile_improvements(g, pid, current, strategy);
-        let here_shortfall = g
-            .map
-            .get(current)
-            .and_then(|tile| tile.owner_city)
-            .map(|cid| self.city_production_foundation_shortfall(g, pid, cid))
-            .unwrap_or(0.0);
+        let here_shortfall =
+            if here.len() > 1 || (!here.is_empty() && self.journal().is_recording()) {
+                g.map
+                    .get(current)
+                    .and_then(|tile| tile.owner_city)
+                    .map(|cid| self.city_production_foundation_shortfall(g, pid, cid))
+                    .unwrap_or(0.0)
+            } else {
+                0.0
+            };
         if here_shortfall > 0.0 && here.len() > 1 {
             let mut scored_here: Vec<(f64, Name)> = here
                 .into_iter()
@@ -1128,6 +1135,7 @@ impl AdvancedAi {
         // keeps the untreated price. Empty with the gene off. See
         // `advanced/wanted_deposit_outruns_the_near_job.rs`.
         let wanted = self.builder_wanted_deposits(g, pid);
+        let journal_recording = self.journal().is_recording();
         let mut untreated_pick: Option<(f64, Pos)> = None;
         // The pick the per-turn price alone would make, to say when the
         // wanted deposit changed it.
@@ -1135,11 +1143,26 @@ impl AdvancedAi {
         let best = {
             let _memo = g.query_memo();
             let current_target = self.builder_targets.get(&uid).copied().filter(|pos| {
-                !reserved.contains(pos)
-                    && (self.commitment_patience || job_out_of_reach(*pos))
-                    && !self
-                        .worthwhile_improvements(g, pid, *pos, strategy)
-                        .is_empty()
+                !reserved.contains(pos) && (self.commitment_patience || job_out_of_reach(*pos)) && {
+                    let mut tree_cache = BuilderTreeYieldsCache::default();
+                    let tile = &g.map.tiles[pos];
+                    let mut local_city_ctx = tile
+                        .owner_city
+                        .and_then(|cid| g.cities.get(&cid))
+                        .filter(|c| c.owner == pid)
+                        .map(|c| BuilderCityCtx::new(c.id, c.pop));
+                    self.for_each_worthwhile_improvement_with_ctx(
+                        g,
+                        pid,
+                        *pos,
+                        strategy,
+                        false,
+                        &mut tree_cache,
+                        local_city_ctx.as_mut(),
+                        |_, _, _, _| ControlFlow::Break(()),
+                    )
+                    .is_break()
+                }
             });
             match current_target {
                 Some(pos) => Ok(pos),
@@ -1147,80 +1170,86 @@ impl AdvancedAi {
                     let active_victory = self.active_victory_target(g).is_some();
                     let mut tree_cache = BuilderTreeYieldsCache::default();
                     let mut best: Option<(f64, Pos)> = None;
-                    for cid in g.player_city_ids(pid) {
-                        let city = &g.cities[&cid];
-                        // Read on the first tile that prices a job: a city
-                        // whose tiles are all reserved, out of reach or
-                        // improved never needs its yields.
-                        let mut city_ctx = BuilderCityCtx::new(cid, city.pop);
-                        for pos in &city.owned_tiles {
-                            if reserved.contains(pos) || !job_out_of_reach(*pos) {
-                                continue;
-                            }
-                            let distance = g.wdist(current, *pos);
-                            let _ = self.for_each_worthwhile_improvement_with_ctx(
-                                g,
-                                pid,
-                                *pos,
-                                strategy,
-                                active_victory,
-                                &mut tree_cache,
-                                Some(&mut city_ctx),
-                                |improvement, _, marginal, ctx| {
-                                    let shortfall =
-                                        ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
-                                    let value = marginal
-                                        + self.production_foundation_improvement_bonus(
+                    g.cities.with_ids_for_owner(pid, |cids| {
+                        for &cid in cids {
+                            let city = &g.cities[&cid];
+                            // Read on the first tile that prices a job: a city
+                            // whose tiles are all reserved, out of reach or
+                            // improved never needs its yields.
+                            let mut city_ctx = BuilderCityCtx::new(cid, city.pop);
+                            for pos in &city.owned_tiles {
+                                if reserved.contains(pos) || !job_out_of_reach(*pos) {
+                                    continue;
+                                }
+                                let distance = g.wdist(current, *pos);
+                                let _ = self.for_each_worthwhile_improvement_with_ctx(
+                                    g,
+                                    pid,
+                                    *pos,
+                                    strategy,
+                                    active_victory,
+                                    &mut tree_cache,
+                                    Some(&mut city_ctx),
+                                    |improvement, _, marginal, ctx| {
+                                        let shortfall =
+                                            ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
+                                        let value = marginal
+                                            + self.production_foundation_improvement_bonus(
+                                                g,
+                                                *pos,
+                                                &improvement,
+                                                strategy,
+                                                shortfall,
+                                            );
+                                        let score = Self::builder_job_score(
                                             g,
                                             *pos,
                                             &improvement,
-                                            strategy,
-                                            shortfall,
+                                            travel,
+                                            &wanted,
+                                            value,
+                                            distance,
                                         );
-                                    let score = Self::builder_job_score(
-                                        g,
-                                        *pos,
-                                        &improvement,
-                                        travel,
-                                        &wanted,
-                                        value,
-                                        distance,
-                                    );
-                                    if best
-                                        .map(|(old, bp)| score > old || (score == old && *pos < bp))
-                                        .unwrap_or(true)
-                                    {
-                                        best = Some((score, *pos));
-                                    }
-                                    if !wanted.is_empty() {
-                                        let plain = travel.score(value, distance);
-                                        if per_turn_pick
+                                        if best
                                             .map(|(old, bp)| {
-                                                plain > old || (plain == old && *pos < bp)
+                                                score > old || (score == old && *pos < bp)
                                             })
                                             .unwrap_or(true)
                                         {
-                                            per_turn_pick = Some((plain, *pos));
+                                            best = Some((score, *pos));
                                         }
-                                    }
-                                    // Only to say when the gene changed the pick.
-                                    if travel.priced_in_turns() {
-                                        let untreated = builder_travel_turns::BuilderTravel::LEGACY
-                                            .score(value, distance);
-                                        if untreated_pick
-                                            .map(|(old, bp)| {
-                                                untreated > old || (untreated == old && *pos < bp)
-                                            })
-                                            .unwrap_or(true)
-                                        {
-                                            untreated_pick = Some((untreated, *pos));
+                                        if journal_recording && !wanted.is_empty() {
+                                            let plain = travel.score(value, distance);
+                                            if per_turn_pick
+                                                .map(|(old, bp)| {
+                                                    plain > old || (plain == old && *pos < bp)
+                                                })
+                                                .unwrap_or(true)
+                                            {
+                                                per_turn_pick = Some((plain, *pos));
+                                            }
                                         }
-                                    }
-                                    ControlFlow::Continue(())
-                                },
-                            );
+                                        // Only to say when the gene changed the pick.
+                                        if journal_recording && travel.priced_in_turns() {
+                                            let untreated =
+                                                builder_travel_turns::BuilderTravel::LEGACY
+                                                    .score(value, distance);
+                                            if untreated_pick
+                                                .map(|(old, bp)| {
+                                                    untreated > old
+                                                        || (untreated == old && *pos < bp)
+                                                })
+                                                .unwrap_or(true)
+                                            {
+                                                untreated_pick = Some((untreated, *pos));
+                                            }
+                                        }
+                                        ControlFlow::Continue(())
+                                    },
+                                );
+                            }
                         }
-                    }
+                    });
                     Err(best.map(|(_, pos)| pos))
                 }
             }
@@ -1324,54 +1353,56 @@ impl AdvancedAi {
         let active_victory = self.active_victory_target(g).is_some();
         let mut tree_cache = BuilderTreeYieldsCache::default();
         let mut scored: Vec<(f64, Pos)> = Vec::new();
-        for cid in g.player_city_ids(pid) {
-            let city = &g.cities[&cid];
-            // Read on the first tile that prices a job, as above.
-            let mut city_ctx = BuilderCityCtx::new(cid, city.pop);
-            for pos in &city.owned_tiles {
-                if reserved.contains(pos) {
-                    continue;
-                }
-                let mut here: Option<f64> = None;
-                let distance = g.wdist(current, *pos);
-                let _ = self.for_each_worthwhile_improvement_with_ctx(
-                    g,
-                    pid,
-                    *pos,
-                    strategy,
-                    active_victory,
-                    &mut tree_cache,
-                    Some(&mut city_ctx),
-                    |improvement, _, marginal, ctx| {
-                        let shortfall = ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
-                        let value = marginal
-                            + self.production_foundation_improvement_bonus(
+        g.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let city = &g.cities[&cid];
+                // Read on the first tile that prices a job, as above.
+                let mut city_ctx = BuilderCityCtx::new(cid, city.pop);
+                for pos in &city.owned_tiles {
+                    if reserved.contains(pos) {
+                        continue;
+                    }
+                    let mut here: Option<f64> = None;
+                    let distance = g.wdist(current, *pos);
+                    let _ = self.for_each_worthwhile_improvement_with_ctx(
+                        g,
+                        pid,
+                        *pos,
+                        strategy,
+                        active_victory,
+                        &mut tree_cache,
+                        Some(&mut city_ctx),
+                        |improvement, _, marginal, ctx| {
+                            let shortfall = ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
+                            let value = marginal
+                                + self.production_foundation_improvement_bonus(
+                                    g,
+                                    *pos,
+                                    &improvement,
+                                    strategy,
+                                    shortfall,
+                                );
+                            let score = Self::builder_job_score(
                                 g,
                                 *pos,
                                 &improvement,
-                                strategy,
-                                shortfall,
+                                travel,
+                                &wanted,
+                                value,
+                                distance,
                             );
-                        let score = Self::builder_job_score(
-                            g,
-                            *pos,
-                            &improvement,
-                            travel,
-                            &wanted,
-                            value,
-                            distance,
-                        );
-                        if here.is_none_or(|old| score > old) {
-                            here = Some(score);
-                        }
-                        ControlFlow::Continue(())
-                    },
-                );
-                if let Some(score) = here {
-                    scored.push((score, *pos));
+                            if here.is_none_or(|old| score > old) {
+                                here = Some(score);
+                            }
+                            ControlFlow::Continue(())
+                        },
+                    );
+                    if let Some(score) = here {
+                        scored.push((score, *pos));
+                    }
                 }
             }
-        }
+        });
         // Descending by score, position as the tiebreak: exactly the order the
         // untreated branch's running `best` would have settled on.
         scored.sort_by_shared(|(a, ap), (b, bp)| {

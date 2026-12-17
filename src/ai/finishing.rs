@@ -183,41 +183,64 @@ struct ScoredFinishingCandidate {
 struct MinStepCostEntry {
     rules_ptr: usize,
     rules_weak: std::sync::Weak<crate::rules::Rules>,
-    tiles_state_id: u64,
-    tiles_len: usize,
+    grid: crate::world::TileGridWeak,
+    rules_sub_one: bool,
+    max_road: u8,
+    max_road_pos: Option<crate::Pos>,
+    has_ggb: bool,
+    ggb_pos: Option<crate::Pos>,
     min_cost: f64,
 }
 
+#[inline]
+fn finishing_min_cost_from_state(rules_sub_one: bool, has_ggb: bool, max_road: u8) -> f64 {
+    if rules_sub_one || max_road >= 5 {
+        0.25
+    } else if max_road == 4 || has_ggb {
+        0.5
+    } else if max_road == 3 {
+        0.75
+    } else {
+        1.0
+    }
+}
+
 fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
-    let compute = || -> f64 {
-        if game
+    let ggb = crate::name!("golden_gate_bridge");
+    let compute_full = || -> (bool, u8, Option<crate::Pos>, bool, Option<crate::Pos>, f64) {
+        let rules_sub_one = game
             .rules
             .terrains
             .values()
-            .any(|spec| spec.move_cost < 1.0)
-        {
-            return 0.25;
+            .any(|spec| spec.move_cost < 1.0);
+        if rules_sub_one {
+            return (true, 0, None, false, None, 0.25);
         }
-        let ggb = crate::name!("golden_gate_bridge");
-        let mut min_cost = 1.0f64;
+        let mut max_road = 0u8;
+        let mut max_road_pos = None;
+        let mut has_ggb = false;
+        let mut ggb_pos = None;
         for tile in game.map.tiles.values().as_slice() {
-            if tile.road >= 5 {
-                return 0.25;
+            if tile.road > max_road {
+                max_road = tile.road;
+                max_road_pos = Some(tile.pos);
+                if max_road >= 5 {
+                    break;
+                }
             }
-            if tile.road == 4 || tile.wonder == Some(ggb) {
-                min_cost = min_cost.min(0.5);
-            } else if tile.road == 3 {
-                min_cost = min_cost.min(0.75);
+            if !has_ggb && tile.wonder == Some(ggb) {
+                has_ggb = true;
+                ggb_pos = Some(tile.pos);
             }
         }
-        min_cost
+        let min_cost = finishing_min_cost_from_state(false, has_ggb, max_road);
+        (false, max_road, max_road_pos, has_ggb, ggb_pos, min_cost)
     };
     let state_id = game.map.tiles.state_id();
     if state_id == 0 {
-        return compute();
+        return compute_full().5;
     }
     let rules_ptr = std::sync::Arc::as_ptr(&game.rules) as usize;
-    let tiles_len = game.map.tiles.len();
     thread_local! {
         static CACHE: std::cell::RefCell<[Option<MinStepCostEntry>; 16]> =
             const { std::cell::RefCell::new([const { None }; 16]) };
@@ -227,8 +250,7 @@ fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
         if let Some(pos) = slots.iter().position(|slot| {
             slot.as_ref().is_some_and(|e| {
                 e.rules_ptr == rules_ptr
-                    && e.tiles_state_id == state_id
-                    && e.tiles_len == tiles_len
+                    && e.grid.matches(&game.map.tiles)
                     && e.rules_weak.strong_count() > 0
             })
         }) {
@@ -238,13 +260,103 @@ fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
             }
             return val;
         }
-        let min_cost = compute();
+        // Tier-2 incremental reconciliation via TileGrid's single-tile write log
+        // avoids rescanning all map tiles after routine border/improvement/unit writes.
+        for pos in 0..slots.len() {
+            let Some(e) = slots[pos].as_ref() else {
+                continue;
+            };
+            if e.rules_ptr != rules_ptr
+                || !e.grid.same_shape(&game.map.tiles)
+                || e.rules_weak.strong_count() == 0
+            {
+                continue;
+            }
+            if e.rules_sub_one {
+                let updated = MinStepCostEntry {
+                    rules_ptr,
+                    rules_weak: std::sync::Arc::downgrade(&game.rules),
+                    grid: game.map.tiles.weak_token(),
+                    rules_sub_one: true,
+                    max_road: 0,
+                    max_road_pos: None,
+                    has_ggb: false,
+                    ggb_pos: None,
+                    min_cost: 0.25,
+                };
+                slots[pos] = Some(updated);
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return 0.25;
+            }
+            let Some(writes) = game.map.tiles.single_writes_since_state(e.grid.state_id()) else {
+                continue;
+            };
+            if writes.len() > 64 {
+                continue;
+            }
+            let mut max_road = e.max_road;
+            let mut max_road_pos = e.max_road_pos;
+            let mut has_ggb = e.has_ggb;
+            let mut ggb_pos = e.ggb_pos;
+            let mut exact = true;
+            for &(_, _, pos_opt) in writes {
+                let Some(wpos) = pos_opt else {
+                    exact = false;
+                    break;
+                };
+                let Some(tile) = game.map.get(wpos) else {
+                    exact = false;
+                    break;
+                };
+                if max_road_pos == Some(wpos) && tile.road < max_road {
+                    exact = false;
+                    break;
+                }
+                if ggb_pos == Some(wpos) && tile.wonder != Some(ggb) {
+                    exact = false;
+                    break;
+                }
+                if tile.road > max_road {
+                    max_road = tile.road;
+                    max_road_pos = Some(wpos);
+                }
+                if !has_ggb && tile.wonder == Some(ggb) {
+                    has_ggb = true;
+                    ggb_pos = Some(wpos);
+                }
+            }
+            if exact {
+                let min_cost = finishing_min_cost_from_state(false, has_ggb, max_road);
+                slots[pos] = Some(MinStepCostEntry {
+                    rules_ptr,
+                    rules_weak: std::sync::Arc::downgrade(&game.rules),
+                    grid: game.map.tiles.weak_token(),
+                    rules_sub_one: false,
+                    max_road,
+                    max_road_pos,
+                    has_ggb,
+                    ggb_pos,
+                    min_cost,
+                });
+                if pos != 0 {
+                    slots[..=pos].rotate_right(1);
+                }
+                return min_cost;
+            }
+        }
+        let (rules_sub_one, max_road, max_road_pos, has_ggb, ggb_pos, min_cost) = compute_full();
         slots.rotate_right(1);
         slots[0] = Some(MinStepCostEntry {
             rules_ptr,
             rules_weak: std::sync::Arc::downgrade(&game.rules),
-            tiles_state_id: state_id,
-            tiles_len,
+            grid: game.map.tiles.weak_token(),
+            rules_sub_one,
+            max_road,
+            max_road_pos,
+            has_ggb,
+            ggb_pos,
             min_cost,
         });
         min_cost
@@ -291,51 +403,57 @@ impl FinishingBoardCache {
         withdrawing: Option<&BTreeSet<u32>>,
     ) -> &[EligibleFriendly] {
         if self.eligible_friendlies.is_none() {
-            let min_cost = self.min_step_cost(game);
+            if mapped.is_empty() {
+                self.eligible_friendlies = Some(Vec::new());
+                return &[];
+            }
             let by_owner = game.units.by_owner_arc();
             let list = match by_owner.get(pid) {
                 None => Vec::new(),
-                Some(ids) => ids
-                    .iter()
-                    .copied()
-                    .filter_map(|uid| {
+                Some(ids) => {
+                    let mut out = Vec::new();
+                    for &uid in ids {
                         if !mapped.contains_key(&uid)
                             || excluded.is_some_and(|set| set.contains(&uid))
                             || withdrawing.is_some_and(|set| set.contains(&uid))
                         {
-                            return None;
+                            continue;
                         }
-                        let friendly = game.units.get(&uid)?;
+                        let Some(friendly) = game.units.get(&uid) else {
+                            continue;
+                        };
                         if friendly.moves_left <= 0.0 || friendly.attacks_left <= 0 {
-                            return None;
+                            continue;
                         }
                         let spec = &game.rules.units[friendly.kind];
                         if spec.class != "military" {
-                            return None;
+                            continue;
                         }
                         if friendly
                             .linked_to
                             .and_then(|peer| game.units.get(&peer))
                             .is_some_and(|peer| game.rules.units[peer.kind].class != "military")
                         {
-                            return None;
+                            continue;
                         }
                         let mut max_reach = 0i32;
                         if spec.has_ranged_attack() && spec.domain.as_deref() != Some("air") {
                             max_reach = max_reach.max(game.unit_attack_range(uid));
                         }
                         if spec.is_melee_capable() {
+                            let min_cost = self.min_step_cost(game);
                             let melee_bound =
                                 ((friendly.moves_left / min_cost).floor() as i32 + 2).max(1);
                             max_reach = max_reach.max(melee_bound);
                         }
-                        Some(EligibleFriendly {
+                        out.push(EligibleFriendly {
                             uid,
                             pos: friendly.pos,
                             max_reach,
-                        })
-                    })
-                    .collect(),
+                        });
+                    }
+                    out
+                }
             };
             self.eligible_friendlies = Some(list);
         }
