@@ -1087,11 +1087,12 @@ impl Game {
             .entry(format!("trading_post_city:{}", route.dest))
             .or_insert(1);
         let post_key = format!("trading_post_in:{destination_owner}");
-        let added = if self.players[pid].counters.contains_key(&post_key) {
-            false
-        } else {
-            self.players[pid].counters.insert(post_key, 1);
-            true
+        let added = match self.players[pid].counters.entry(post_key) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(1);
+                true
+            }
+            std::collections::btree_map::Entry::Occupied(_) => false,
         };
         if added {
             self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");

@@ -437,8 +437,21 @@ def tournament_report(path: Path, seed: int, opts: dict) -> tuple[str, int]:
         raise SystemExit(f"invalid gene_screen output on seed {seed} ({error})") from error
 
 
-def run_once(binary: Path, seed: int, opts: dict) -> tuple[float, str, int]:
-    """One game. Returns (user CPU seconds, report digest, completed turns).
+#: macOS counts what a process retired, for free and without privileges. A
+#: hosted runner is a virtual machine with no such counters, so CI reads time.
+COUNTER = Path("/usr/bin/time")
+COUNTS = {"instructions": re.compile(r"(\d+)\s+instructions retired"),
+          "cycles": re.compile(r"(\d+)\s+cycles elapsed")}
+
+
+def read_counts(text: str) -> dict[str, int]:
+    """What `/usr/bin/time -l` counted, or nothing when it did not say."""
+    found = {name: pattern.search(text) for name, pattern in COUNTS.items()}
+    return {k: int(m[1]) for k, m in found.items()} if all(found.values()) else {}
+
+
+def run_once(binary: Path, seed: int, opts: dict) -> tuple[float, str, int, dict[str, int]]:
+    """One game: (user CPU seconds, report digest, completed turns, counts).
 
     User CPU rather than wall clock: it is what the doc's own tables record, and
     it is the half of wall clock that a competing process does not inflate as
@@ -446,22 +459,24 @@ def run_once(binary: Path, seed: int, opts: dict) -> tuple[float, str, int]:
     scheduling experiment.
     """
     def measure(command):
+        if sys.platform == "darwin" and COUNTER.is_file():
+            command = [str(COUNTER), "-l", *command]
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
         done = subprocess.run(command, capture_output=True, text=True, check=False)
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         if done.returncode != 0:
             raise SystemExit(f"{binary} exited {done.returncode} on seed {seed}:\n"
                              f"{done.stderr[-2000:]}")
-        return after.ru_utime - before.ru_utime, done.stdout
+        return after.ru_utime - before.ru_utime, done.stdout, read_counts(done.stderr)
 
     if opts.get("workload") == "tournament":
         with tempfile.TemporaryDirectory(prefix="speed-ab-") as folder:
             path = Path(folder) / "rows.jsonl"
-            cpu, _ = measure(game_command(binary, seed, opts, rows=path))
+            cpu, _, counts = measure(game_command(binary, seed, opts, rows=path))
             digest, turns = tournament_report(path, seed, opts)
-            return cpu, digest, turns
-    cpu, text = measure(game_command(binary, seed, opts))
-    return cpu, report_digest(text), turns_played(text)
+            return cpu, digest, turns, counts
+    cpu, text, counts = measure(game_command(binary, seed, opts))
+    return cpu, report_digest(text), turns_played(text), counts
 
 
 def pct(before: float, after: float) -> float:
@@ -553,8 +568,9 @@ def compare(baseline: Path, candidate: Path, seeds: list[int], opts: dict,
             load["peak"] = max(load["peak"], load_average())
             measured, digests = {}, {}
             for arm in order:
-                elapsed, digest, played = run_once(binaries[arm], seed, opts)
-                measured[arm] = {"cpu": elapsed, "turns": played}
+                elapsed, digest, played, *counts = run_once(binaries[arm], seed, opts)
+                measured[arm] = {"cpu": elapsed, "turns": played,
+                                 "counts": counts[0] if counts else {}}
                 digests[arm] = digest
             pairs.append({
                 "seed": seed,
@@ -625,6 +641,27 @@ def dispersion(result: dict, budget: float | None = None) -> str:
                  "here is 'not seen', not 'not there'. Re-run on a quiet host, "
                  "or with more --interleaves")
     return said
+
+
+def counted(result: dict) -> str:
+    """Instructions and cycles, where the host counts them; else "".
+
+    The seconds above resolve about one percent on a busy host, and most speed
+    changes are smaller than that. The 63 that merged 2026-12-15..16 added
+    24,000 lines, and 33 of them read NOISE. The same binary on the same seed
+    retires the same instructions to a few parts in ten thousand whatever else
+    the host is doing, so a change that does less work shows it here.
+    """
+    said = []
+    for name in COUNTS:
+        pairs = [[p[arm].get("counts", {}).get(name) for arm in ("baseline", "candidate")]
+                 for p in result["pairs"]]
+        if not pairs or not all(a and b for a, b in pairs):
+            return ""
+        deltas = [pct(a, b) for a, b in pairs]
+        said.append(f"{name} {statistics.median(deltas):+.2f}% "
+                    f"[{min(deltas):+.2f}%, {max(deltas):+.2f}%]")
+    return "counted, per game: " + "; ".join(said)
 
 
 def secondary(result: dict) -> str:
@@ -969,6 +1006,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  {verdict(result, args.noise_floor)}")
     print(f"  {dispersion(result, args.budget)}")
     print(f"  {secondary(result)}")
+    if counted(result):
+        print(f"  {counted(result)}")
     # Only where a verdict is being handed down: that is the run whose log a
     # reviewer reads, and a by-hand reading asks for the site by name.
     if args.budget is not None and args.workload == "screen":
