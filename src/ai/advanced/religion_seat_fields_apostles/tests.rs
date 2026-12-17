@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::game::install_test_district;
 
 /// Our founder with one Holy Site city of its own faith, and one major rival
@@ -224,6 +225,31 @@ fn a_city_on_another_faith_cannot_field_an_apostle() {
         &g.cities[&home],
         "Buddhism"
     ));
+}
+
+/// The belief gene reads the lane, and the founding takes Pilgrimage first
+/// where the shipped order takes Tithe.
+#[test]
+fn a_religion_seat_founds_on_pilgrimage_first() {
+    let (g, mut ai, _) = founder(1, VictoryTarget::Religion);
+    assert!(!ai.founder_takes_the_faith_beliefs(&g), "gene off");
+    ai.enable_religion_seat_takes_the_faith_beliefs();
+    assert!(ai.founder_takes_the_faith_beliefs(&g));
+
+    let (g, mut ai, _) = founder(1, VictoryTarget::Culture);
+    ai.enable_religion_seat_takes_the_faith_beliefs();
+    assert!(!ai.founder_takes_the_faith_beliefs(&g), "a Culture seat");
+
+    let (g, mut ai, _) = founder(1, VictoryTarget::Religion);
+    assert_eq!(ai.base.founder_belief_order(&g)[0], "tithe", "shipped");
+    ai.base.founder_takes_the_faith_beliefs = true;
+    let order = ai.base.founder_belief_order(&g);
+    assert_eq!(&order[..2], ["pilgrimage", "lay_ministry"]);
+    assert_eq!(
+        order.len(),
+        g.rules.beliefs.founder.len(),
+        "every founder belief stays reachable"
+    );
 }
 
 /// A founder claims one Holy Site a turn in an idle city of two or more
@@ -909,4 +935,20 @@ fn source_recovery_does_not_freeze_behind_a_threatened_foundation() {
     assert!(
         matches!(g.cities[&safe].queue.first(), Some(Item::District { district, .. }) if *district == "lavra")
     );
+}
+
+#[test]
+fn every_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("religion-seat-builds-holy-sites", |ai| {
+        ai.religion_seat_builds_holy_sites
+    });
+    opt_in_off_in_both_controllers("religion-seat-presses-the-campaign", |ai| {
+        ai.religion_seat_presses_the_campaign
+    });
+    opt_in_off_in_both_controllers("religion-seat-fields-apostles", |ai| {
+        ai.religion_seat_fields_apostles
+    });
+    opt_in_off_in_both_controllers("religion-seat-takes-the-faith-beliefs", |ai| {
+        ai.religion_seat_takes_the_faith_beliefs
+    });
 }

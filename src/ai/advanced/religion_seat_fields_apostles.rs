@@ -715,6 +715,13 @@ impl AdvancedAi {
         }
         Some(acted)
     }
+
+    /// Whether this seat's founding should try the Faith beliefs first. Read
+    /// by `BasicAi`'s founding, which cannot see the lane.
+    pub(super) fn founder_takes_the_faith_beliefs(&self, g: &Game) -> bool {
+        self.religion_seat_takes_the_faith_beliefs
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+    }
 }
 
 #[cfg(test)]

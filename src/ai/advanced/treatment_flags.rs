@@ -772,6 +772,8 @@ impl AdvancedAi {
         religion_seat_fields_apostles => enable_religion_seat_fields_apostles, disable_religion_seat_fields_apostles;
         /// See `advanced/religion_seat_fields_apostles.rs`.
         religion_seat_presses_the_campaign => enable_religion_seat_presses_the_campaign, disable_religion_seat_presses_the_campaign;
+        /// See `advanced/religion_seat_fields_apostles.rs`.
+        religion_seat_takes_the_faith_beliefs => enable_religion_seat_takes_the_faith_beliefs, disable_religion_seat_takes_the_faith_beliefs;
         /// See `advanced/religion_seat_counts_the_pressure.rs`.
         religion_seat_counts_the_pressure => enable_religion_seat_counts_the_pressure, disable_religion_seat_counts_the_pressure;
         /// Opt-in gene `religion-seat-takes-the-debater`; see

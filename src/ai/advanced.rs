@@ -7884,6 +7884,10 @@ pub struct AdvancedAi {
     /// before they step away. See
     /// `advanced/religion_seat_fields_apostles.rs`. Off by default.
     religion_seat_presses_the_campaign: bool,
+    /// `religion-seat-takes-the-faith-beliefs`: a Religion-target seat founds
+    /// on the Faith-scaling founder beliefs first. See
+    /// `advanced/religion_seat_fields_apostles.rs`. Off by default.
+    religion_seat_takes_the_faith_beliefs: bool,
     /// `plant-reads-the-grid`: a fuel-burning plant is credited the powered
     /// yields of every city it can fuel in reach, not 4 Power for its own
     /// city. See `advanced/plant_reads_the_grid.rs`. Off by default.
@@ -25009,7 +25013,7 @@ impl AdvancedAi {
         self.hand_over_a_lost_religion_lane(g, pid);
         // `religion-seat-takes-the-faith-beliefs`: read by the founding in
         // `BasicAi`'s ancillary pass, after any hand-over above.
-        self.base.founder_takes_the_faith_beliefs = false;
+        self.base.founder_takes_the_faith_beliefs = self.founder_takes_the_faith_beliefs(g);
         // `religion-seat-charts-the-rivals`: read by the contact gap in
         // `BasicAi`'s exploration and the hull claims, after any hand-over.
         self.base.charts_rival_majorities = self.religion_seat_charts_the_rivals_active(g, pid);

@@ -4859,6 +4859,8 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "religion-seat-fields-apostles", field: "religion_seat_fields_apostles", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_fields_apostles, disable: AdvancedAi::disable_religion_seat_fields_apostles },
     // A Religion-target founder's corps yields only to a killing blow; its Apostles fight first. Unpriced, off.
     Gene { tag: "religion-seat-presses-the-campaign", field: "religion_seat_presses_the_campaign", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_presses_the_campaign, disable: AdvancedAi::disable_religion_seat_presses_the_campaign },
+    // A Religion-target seat founds on Pilgrimage or Lay Ministry first. Unpriced, off.
+    Gene { tag: "religion-seat-takes-the-faith-beliefs", field: "religion_seat_takes_the_faith_beliefs", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_takes_the_faith_beliefs, disable: AdvancedAi::disable_religion_seat_takes_the_faith_beliefs },
     // Version three of `parity-upgrades-before-it-buys`: version two's bar
     // measured the world era, which at Online speed is a clock (era 2 at turn
     // 51, era 5 at 111), so it refused nearly every gold military purchase
