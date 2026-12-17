@@ -39,6 +39,28 @@ use super::*;
 const SPY_CLAIM_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
+    /// Whether `item`, at the head of a queue, is routine work a Spy may
+    /// displace: no defensive building, military unit, Settler, Spy, Wonder,
+    /// project or repair. The steal and denial claims share this rule.
+    pub(super) fn spy_displaces(g: &Game, item: &Item) -> bool {
+        match item {
+            Item::Building { building } => g
+                .rules
+                .buildings
+                .get(building)
+                .is_some_and(|spec| spec.outer_defense <= 0),
+            Item::District { .. } => true,
+            Item::Unit { unit } => g.rules.units.get(unit).is_some_and(|spec| {
+                spec.class != "military" && *unit != "settler" && *unit != "spy"
+            }),
+            Item::Formation { .. }
+            | Item::Wonder { .. }
+            | Item::Repair { .. }
+            | Item::Project { .. }
+            | Item::Product { .. } => false,
+        }
+    }
+
     /// The Spies a denial needs against `racers`: the smaller of our
     /// capacity and their explored Spaceports plus one.
     pub(crate) fn denial_spies_needed(g: &Game, pid: usize, racers: &BTreeSet<usize>) -> usize {
