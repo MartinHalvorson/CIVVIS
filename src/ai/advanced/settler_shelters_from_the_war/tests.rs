@@ -1,3 +1,4 @@
+use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
 
 /// Two majors with a capital each on flat, explored ground, no units, met.
@@ -194,11 +195,7 @@ fn version_two_shelters_only_from_a_war() {
 
     let mut peace = base.clone();
     let settler = peace.spawn_test_unit("settler", 0, here);
-    peace.spawn_test_unit(
-        "warrior",
-        1,
-        tile_at(&peace, here, SURPRISE_SHELTER_RADIUS, home),
-    );
+    peace.spawn_test_unit("warrior", 1, tile_at(&peace, here, 2, home));
     assert_eq!(
         two.settler_shelters_from_the_war_step(&mut peace, 0, settler),
         None
@@ -211,5 +208,252 @@ fn version_two_shelters_only_from_a_war() {
     assert_eq!(
         two.settler_shelters_from_the_war_step(&mut war, 0, settler),
         Some(true)
+    );
+}
+
+fn version(n: u32) -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    match n {
+        2 => ai.enable_settler_shelters_from_the_war_2(),
+        _ => ai.enable_settler_shelters_from_the_war_3(),
+    }
+    ai
+}
+
+/// The tile `from_home` tiles out from our capital, nearest the rival.
+fn toward_rival(game: &Game, home: Pos, rival: Pos, from_home: i32) -> Pos {
+    let mut tiles: Vec<Pos> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|p| game.wdist(*p, home) == from_home && game.city_at(*p).is_none())
+        .collect();
+    tiles.sort_by_key(|p| (game.wdist(*p, rival), *p));
+    tiles[0]
+}
+
+/// Version three is a family version: opt-in, and enabling it turns version
+/// two off.
+#[test]
+fn version_three_is_opt_in_and_replaces_version_two() {
+    opt_in_off_in_both_controllers("settler-shelters-from-the-war-3", |ai| {
+        ai.settler_shelters_from_the_war_3
+    });
+    let mut ai = AdvancedAi::new();
+    ai.enable_settler_shelters_from_the_war_2();
+    ai.enable_settler_shelters_from_the_war_3();
+    assert!(ai.settler_shelters_from_the_war_3 && !ai.settler_shelters_from_the_war_2);
+}
+
+/// Hotseat rhai5-match-20261217T100113Z, TouristTrap t149-t170: the Settler
+/// held in Dangeil while "a soldier of player 3 stands 6 tiles away". A war
+/// Warrior six tiles out on the rival's side, the site four tiles out on the
+/// other: version two holds the Settler in the city, version three lets it
+/// walk, and the soldier can reach neither end of the walk.
+#[test]
+fn version_three_walks_out_away_from_a_soldier_that_cannot_reach_the_walk() {
+    let (mut game, home, rival) = board();
+    game.at_war.insert((0, 1));
+    let settler = game.spawn_test_unit("settler", 0, home);
+    let warrior_at = toward_rival(&game, home, rival, WAR_SHELTER_RADIUS);
+    game.spawn_test_unit("warrior", 1, warrior_at);
+    let site = open_tile(&game, home, rival, 4);
+    assert!(
+        game.wdist(warrior_at, site) >= 9,
+        "the site lies on the far side"
+    );
+
+    let mut two = version(2);
+    two.settler_targets.insert(settler, site);
+    assert_eq!(
+        two.settler_shelters_from_the_war_step(&mut game.clone(), 0, settler),
+        Some(true),
+        "version two holds the Settler in the city"
+    );
+
+    let mut three = version(3);
+    three.settler_targets.insert(settler, site);
+    assert_eq!(
+        three.war_soldier_reaching_the_walk(&game, 0, settler, site),
+        Some(None)
+    );
+    assert_eq!(
+        three.settler_shelters_from_the_war_step(&mut game, 0, settler),
+        None,
+        "version three leaves the walk to the routine"
+    );
+    assert_eq!(
+        game.units[&settler].pos, home,
+        "the gene itself moved nothing"
+    );
+    assert_eq!(three.settler_targets.get(&settler), Some(&site));
+}
+
+/// Hotseat rhai5-match-20261217T100113Z, TouristTrap t163: the "soldier of
+/// player 3" six tiles from Dangeil was a Scottish Caravel. A ship cannot
+/// step ashore, so it reaches no stop of a walk on land; version two holds
+/// the Settler for it, version three lets it walk. A Warrior on the same
+/// tile's distance still reaches.
+#[test]
+fn version_three_lets_a_settler_walk_past_a_war_ship() {
+    let (mut game, home, rival) = board();
+    game.at_war.insert((0, 1));
+    let settler = game.spawn_test_unit("settler", 0, home);
+    let site = open_tile(&game, home, rival, 3);
+    let sea = tile_at(&game, site, 2, home);
+    game.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
+    assert!(game.wdist(sea, home) <= WAR_SHELTER_RADIUS);
+    let ship = game.spawn_test_unit("caravel", 1, sea);
+    game.units.get_mut(&ship).unwrap().pos = sea;
+
+    let mut two = version(2);
+    two.settler_targets.insert(settler, site);
+    assert_eq!(
+        two.settler_shelters_from_the_war_step(&mut game.clone(), 0, settler),
+        Some(true),
+        "version two holds the Settler for the ship"
+    );
+
+    let mut three = version(3);
+    three.settler_targets.insert(settler, site);
+    assert_eq!(
+        three.war_soldier_reaching_the_walk(&game, 0, settler, site),
+        Some(None)
+    );
+    assert_eq!(
+        three.settler_shelters_from_the_war_step(&mut game.clone(), 0, settler),
+        None,
+        "version three walks past the ship"
+    );
+
+    let mut ashore = game.clone();
+    ashore.remove_unit(ship);
+    ashore.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("plains");
+    ashore.spawn_test_unit("warrior", 1, sea);
+    assert!(matches!(
+        three.war_soldier_reaching_the_walk(&ashore, 0, settler, site),
+        Some(Some((1, _)))
+    ));
+}
+
+/// In the open, walking away: version two turns the Settler home, version
+/// three lets it walk on, so the two tests agree and it never walks out one
+/// turn and back the next.
+#[test]
+fn version_three_lets_a_settler_in_the_open_walk_on_away_from_the_soldier() {
+    let (mut game, home, rival) = board();
+    game.at_war.insert((0, 1));
+    let here = open_tile(&game, home, rival, 2);
+    let settler = game.spawn_test_unit("settler", 0, here);
+    game.spawn_test_unit("warrior", 1, toward_rival(&game, home, rival, 3));
+    let site = open_tile(&game, home, rival, 6);
+
+    let mut two = version(2);
+    two.settler_targets.insert(settler, site);
+    assert_eq!(
+        two.settler_shelters_from_the_war_step(&mut game.clone(), 0, settler),
+        Some(true)
+    );
+    let mut three = version(3);
+    three.settler_targets.insert(settler, site);
+    assert_eq!(
+        three.settler_shelters_from_the_war_step(&mut game, 0, settler),
+        None
+    );
+}
+
+/// A soldier that can reach the walk still shelters the Settler: a Warrior
+/// two tiles from the site, and a Horseman five tiles behind a walk of eight
+/// that it outpaces.
+#[test]
+fn version_three_shelters_from_a_soldier_that_can_reach_the_walk() {
+    let (base, home, rival) = board();
+
+    let mut near_site = base.clone();
+    near_site.at_war.insert((0, 1));
+    let settler = near_site.spawn_test_unit("settler", 0, home);
+    let site = open_tile(&near_site, home, rival, 4);
+    let warrior_at = tile_at(&near_site, site, 2, home);
+    assert!(near_site.wdist(warrior_at, home) <= WAR_SHELTER_RADIUS);
+    near_site.spawn_test_unit("warrior", 1, warrior_at);
+    let mut three = version(3);
+    three.settler_targets.insert(settler, site);
+    assert_eq!(
+        three.war_soldier_reaching_the_walk(&near_site, 0, settler, site),
+        Some(Some((1, near_site.wdist(warrior_at, home))))
+    );
+    assert_eq!(
+        three.settler_shelters_from_the_war_step(&mut near_site, 0, settler),
+        Some(true)
+    );
+    assert_eq!(near_site.units[&settler].pos, home);
+
+    let mut rider = base.clone();
+    rider.at_war.insert((0, 1));
+    let settler = rider.spawn_test_unit("settler", 0, home);
+    let horseman = rider.spawn_test_unit("horseman", 1, toward_rival(&rider, home, rival, 5));
+    assert!(rider.unit_max_moves(horseman) >= 4.0);
+    let far_site = open_tile(&rider, home, rival, 8);
+    let mut three = version(3);
+    three.settler_targets.insert(settler, far_site);
+    assert_eq!(
+        three.settler_shelters_from_the_war_step(&mut rider, 0, settler),
+        Some(true),
+        "a rider that outpaces the Settler reaches a long walk"
+    );
+}
+
+/// With no site named yet, version three tests the site the routine's own
+/// picker would name: a Warrior beside the city reaches any walk out of it,
+/// and a Warrior on the rival's side is judged on the picker's site. At
+/// peace it stands aside as version two does.
+#[test]
+fn version_three_without_a_site_tests_the_pickers_site_and_stands_aside_at_peace() {
+    let (base, home, rival) = board();
+
+    let mut beside = base.clone();
+    beside.at_war.insert((0, 1));
+    let settler = beside.spawn_test_unit("settler", 0, home);
+    beside.spawn_test_unit("warrior", 1, toward_rival(&beside, home, rival, 1));
+    assert_eq!(
+        version(3).settler_shelters_from_the_war_step(&mut beside, 0, settler),
+        Some(true)
+    );
+
+    let mut across = base.clone();
+    across.at_war.insert((0, 1));
+    let settler = across.spawn_test_unit("settler", 0, home);
+    across.spawn_test_unit(
+        "warrior",
+        1,
+        toward_rival(&across, home, rival, WAR_SHELTER_RADIUS),
+    );
+    let three = version(3);
+    let picked = three
+        .best_settler_target(&across, 0, settler, 8, None)
+        .map(|(site, _)| site)
+        .expect("the open board has a site to name");
+    let expected = match three.war_soldier_reaching_the_walk(&across, 0, settler, picked) {
+        Some(None) => None,
+        _ => Some(true),
+    };
+    let mut three = three;
+    assert_eq!(
+        three.settler_shelters_from_the_war_step(&mut across, 0, settler),
+        expected
+    );
+    assert!(
+        !three.settler_targets.contains_key(&settler),
+        "the gene names no site itself"
+    );
+
+    let here = open_tile(&base, home, rival, 3);
+    let mut peace = base.clone();
+    let settler = peace.spawn_test_unit("settler", 0, here);
+    peace.spawn_test_unit("warrior", 1, tile_at(&peace, here, 2, home));
+    assert_eq!(
+        version(3).settler_shelters_from_the_war_step(&mut peace, 0, settler),
+        None
     );
 }

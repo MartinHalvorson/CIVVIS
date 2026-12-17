@@ -5536,6 +5536,20 @@ impl AdvancedAi {
         self.settler_shelters_from_the_war_2 = false;
     }
 
+    /// Opt-in gene `settler-shelters-from-the-war-3`, version three of
+    /// `settler-shelters-from-the-war`; see
+    /// `advanced/settler_shelters_from_the_war.rs`. A seat plays one version,
+    /// so this turns version two off.
+    pub fn enable_settler_shelters_from_the_war_3(&mut self) {
+        self.settler_shelters_from_the_war_3 = true;
+        self.settler_shelters_from_the_war_2 = false;
+    }
+
+    /// The twin of `enable_settler_shelters_from_the_war_3`.
+    pub fn disable_settler_shelters_from_the_war_3(&mut self) {
+        self.settler_shelters_from_the_war_3 = false;
+    }
+
     /// Opt-in gene `military-alliance-shield-2`, version two of
     /// `military-alliance-shield`: only Friendly rivals are asked, and a
     /// Military kind taken or refused falls through to another kind; see

@@ -396,6 +396,7 @@ const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "policy-deck-hysteresis",
     "threatened-city-reserve",
     "trade-building-before-bankruptcy",
+    "settler-shelters-from-the-war",
 ];
 
 /// The family of versions a tag belongs to, when its versions clear one
@@ -450,6 +451,7 @@ pub(crate) fn cleared_treatments(tag: &str) -> &'static [&'static str] {
         "power-the-laboratory-2" => &["power-the-laboratory"],
         "science-victory-drive-2" => &["science-victory-drive"],
         "score-seat-raises-wonders-3" => &["score-seat-raises-wonders-2"],
+        "settler-shelters-from-the-war-3" => &["settler-shelters-from-the-war-2"],
         _ => &[],
     }
 }

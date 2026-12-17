@@ -34524,6 +34524,20 @@ local function tick()
 			-- Competition (`CivvisCongressJoin`). `pcall`, so nothing in it can
 			-- keep the congress turn from being submitted.
 			pcall(CivvisCongressJoin.cast, pid, ballotTurn);
+			-- ★★ ONE SUBMITTED BALLOT A SESSION, WHICHEVER PATH SENT IT. The
+			-- popup callback (`castBallot`) skips a turn already latched, but only
+			-- its own cast latched, so the blocker's fallback ballot left the
+			-- popup free to submit a second one. Hotseat, MoonshotMaven twice
+			-- (rhai5-match-20261217T100113Z t101, rhai5-match-20261217T144238Z
+			-- t81): the blocker voted and forced the end of turn, the popup
+			-- voted and submitted again 0.1-0.4 s later, and the seat then sat
+			-- active with an enabled Next Turn for 205 and 208 s before it was
+			-- released. None of the other 75 sessions of those four
+			-- matches (72 cast by the blocker alone, 3 by the popup alone)
+			-- stalled its seat, and every blocker ballot landed in full. Latched
+			-- here, at the submit, so an unreadable session that returns above
+			-- still leaves the later callback its try.
+			envoyTally.ballot_turn = ballotTurn;
 			CivvisK.guard(function()
 				UI.RequestPlayerOperation(pid, PlayerOperations.WORLD_CONGRESS_SUBMIT_TURN, {});
 			end);

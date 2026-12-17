@@ -718,16 +718,29 @@ struct ViewRatesContext {
     deals_stamp: Vec<StampMix>,
     routes_stamp: Vec<StampMix>,
     city_routes_stamp: crate::fast_map::FastMap<u32, StampMix>,
+    dest_route_hash: crate::fast_map::FastMap<u32, u64>,
     has_outgoing_route: Vec<bool>,
     gov_policy_hash: Vec<Option<u64>>,
 }
 
 #[inline]
 fn public_rate_audit_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        std::env::var_os("CIVVIS_PUBLIC_RATE_AUDIT").is_some_and(|v| !v.is_empty() && v != "0")
-    })
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static STATE: AtomicU8 = AtomicU8::new(0);
+    match STATE.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => {
+            #[cold]
+            fn init() -> bool {
+                let on = std::env::var_os("CIVVIS_PUBLIC_RATE_AUDIT")
+                    .is_some_and(|v| !v.is_empty() && v != "0");
+                STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+                on
+            }
+            init()
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1055,6 +1068,7 @@ impl ViewRatesContext {
 
         if !game.routes.is_empty() {
             let loc_stamp = game.cities.location_stamp();
+            self.dest_route_hash.clear();
             for r in &game.routes {
                 let orig_owner = game.cities.get(&r.origin).map(|c| c.owner);
                 let dest_city = game.cities.get(&r.dest);
@@ -1083,34 +1097,36 @@ impl ViewRatesContext {
                     0
                 };
                 let dest_h = if let Some(dc) = dest_city {
-                    let mut dh = StampMix::new(0x6465_7374_3031);
-                    dh.u64(u64::from(dc.id));
-                    dh.usize(dc.owner);
-                    dh.pos(dc.pos);
-                    dh.u64(dc.pop as i64 as u64);
-                    dh.usize(dc.owned_tiles.len());
-                    dh.bool(dc.encampment_pillaged);
-                    dh.u64(dc.great_person_foreign_route_gold.to_bits());
-                    dh.usize(dc.districts.len());
-                    for (&d, &dpos) in &dc.districts {
-                        dh.u64(u64::from(d.id()));
-                        dh.pos(dpos);
-                        dh.bool(game.map.get(dpos).is_some_and(|t| t.pillaged));
-                    }
-                    if !dc.wonders.is_empty() {
-                        dh.usize(dc.wonders.len());
-                        for (&w, &wpos) in &dc.wonders {
-                            dh.u64(u64::from(w.id()));
-                            dh.pos(wpos);
+                    *self.dest_route_hash.entry(dc.id).or_insert_with(|| {
+                        let mut dh = StampMix::new(0x6465_7374_3031);
+                        dh.u64(u64::from(dc.id));
+                        dh.usize(dc.owner);
+                        dh.pos(dc.pos);
+                        dh.u64(dc.pop as i64 as u64);
+                        dh.usize(dc.owned_tiles.len());
+                        dh.bool(dc.encampment_pillaged);
+                        dh.u64(dc.great_person_foreign_route_gold.to_bits());
+                        dh.usize(dc.districts.len());
+                        for (&d, &dpos) in &dc.districts {
+                            dh.u64(u64::from(d.id()));
+                            dh.pos(dpos);
+                            dh.bool(game.map.get(dpos).is_some_and(|t| t.pillaged));
                         }
-                    }
-                    dh.u64(dc.atheist_pressure.to_bits());
-                    dh.usize(dc.pressure.len());
-                    for (rel, amt) in &dc.pressure {
-                        dh.bytes(rel.as_bytes());
-                        dh.u64(amt.to_bits());
-                    }
-                    dh.finish()
+                        if !dc.wonders.is_empty() {
+                            dh.usize(dc.wonders.len());
+                            for (&w, &wpos) in &dc.wonders {
+                                dh.u64(u64::from(w.id()));
+                                dh.pos(wpos);
+                            }
+                        }
+                        dh.u64(dc.atheist_pressure.to_bits());
+                        dh.usize(dc.pressure.len());
+                        for (rel, amt) in &dc.pressure {
+                            dh.bytes(rel.as_bytes());
+                            dh.u64(amt.to_bits());
+                        }
+                        dh.finish()
+                    })
                 } else {
                     0
                 };
@@ -6809,6 +6825,7 @@ impl Game {
                         })
                 };
                 if let Some((slots, changed_cids, kept_opt)) = partial {
+                    let mut had_lux_seeded = false;
                     if carry_yields {
                         if let Some((mut kept, kept_stamp)) = kept_opt {
                             for &cid in &changed_cids {
@@ -6819,6 +6836,7 @@ impl Game {
                                 kept.local_amenities.remove(&cid);
                             }
                             kept.luxuries.insert(pid, view_lux.clone());
+                            had_lux_seeded = true;
                             {
                                 let am_borrow = view.query_memo.amenities.borrow();
                                 if let Some(am_map) = am_borrow.as_ref() {
@@ -6850,6 +6868,7 @@ impl Game {
                             })
                         })
                     });
+                    let mut bridged_any_partial = false;
                     let own: Vec<(u32, crate::rules::Yields)> = slots
                         .into_iter()
                         .enumerate()
@@ -6874,6 +6893,7 @@ impl Game {
                                         temple_artemis,
                                     )
                                 {
+                                    bridged_any_partial = true;
                                     if carry_yields {
                                         if let Some((sk, sk_stamp)) = self_kept_opt.as_deref_mut() {
                                             let mut vk = view.query_memo.own_yields.borrow_mut();
@@ -6892,7 +6912,6 @@ impl Game {
                                             if let Some(v) = sk.district_yields.remove(&cid) {
                                                 vk.district_yields.insert(cid, v);
                                             }
-                                            vk.luxuries.insert(pid, view_lux.clone());
                                             view.query_memo.own_yields_stamp.set(*sk_stamp);
                                             view.query_memo
                                                 .rival_yields_epoch
@@ -6905,6 +6924,13 @@ impl Game {
                             (cid, view.city_yields(cid))
                         })
                         .collect();
+                    if carry_yields && bridged_any_partial && !had_lux_seeded {
+                        view.query_memo
+                            .own_yields
+                            .borrow_mut()
+                            .luxuries
+                            .insert(pid, view_lux.clone());
+                    }
                     if public_rate_audit_enabled() {
                         let mut check = view.clone();
                         if carry_yields {

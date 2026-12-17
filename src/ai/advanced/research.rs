@@ -1086,7 +1086,13 @@ impl AdvancedAi {
             // not by the simulator's own drawn prerequisites. `None` with the
             // gene off. See `advanced/hidden_goal_opens_the_tree.rs`.
             let hidden_goal = if recovery_ground_pick.is_none() && native_line_pick.is_none() {
-                forced_goal.and_then(|goal| self.hidden_goal_step(g, pid, goal))
+                forced_goal.and_then(|goal| {
+                    self.hidden_goal_step(g, pid, goal).or_else(|| {
+                        (goal == "seasteads" && goal_pick.is_none())
+                            .then(|| self.hidden_seasteads_fallback_step(g, pid))
+                            .flatten()
+                    })
+                })
             } else {
                 None
             };

@@ -9884,6 +9884,10 @@ pub struct AdvancedAi {
     /// from a major at war with us (no peace clause). Carries version one. See
     /// `advanced/settler_shelters_from_the_war.rs`. Off by default.
     settler_shelters_from_the_war_2: bool,
+    /// `settler-shelters-from-the-war-3`: version three, which shelters only
+    /// when a war soldier can reach the Settler's walk to its site. See
+    /// `advanced/settler_shelters_from_the_war.rs`. Off by default.
+    settler_shelters_from_the_war_3: bool,
     /// `denial-spies-count-their-losses`: the turns our Spies were lost on, set
     /// by the live bridge each turn (`observe_spy_losses`).
     spy_loss_turns: Vec<u32>,

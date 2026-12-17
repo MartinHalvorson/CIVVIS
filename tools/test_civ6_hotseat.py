@@ -1059,6 +1059,50 @@ class LiveGenomeTest(unittest.TestCase):
         self.assertIsNone(stock["OrdersPeekSeconds"])
         self.assertFalse(stock["CultureAllies"])
 
+    def test_the_mod_keys_follow_the_genes_the_decider_ships(self) -> None:
+        # Hotseat rhai5-match-20261217T100113Z: the decider shipped
+        # `culture-and-religion-race-the-congress` and the mod ran with
+        # `LaneCongressRacer` false, so the Religious seat skipped every
+        # competition and Aid Request and banked its Favor.
+        tag = "culture-and-religion-race-the-congress"
+        asked: list[str] = []
+
+        def decider(command, **_):
+            named = command[command.index("--with") + 1]
+            asked.append(named)
+            if named == tag:
+                return argparse.Namespace(returncode=2, stdout="", stderr=(
+                    f'civvis-orders: --with treatment(s) "{tag}" already ship in the deployment '
+                    "genome; name at least one ledger-held live treatment\n"))
+            return argparse.Namespace(returncode=0, stdout=GENOME_LINE, stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "civvis_orders"
+            binary.write_text("")
+            # `live_genome` names the decider it armed, whatever the genome.
+            stock = game_args(genome="stock")
+            hotseat.live_genome(stock, binary, Path(tmp), lambda line: None)
+            self.assertEqual(stock.decider_binary, binary)
+
+            def config(**given):
+                with patch.object(hotseat.subprocess, "run", side_effect=decider), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    return hotseat.hotseat_config(game_args(**given), Path("/tmp/r"),
+                                                  Path("/tmp/r/o.sqlite"))
+
+            live = config(genome="live", treatments=["recon-replacement"], decider_binary=binary)
+            self.assertTrue(live["LaneCongressRacer"])
+            self.assertIn(tag, asked)
+            self.assertNotIn("recon-replacement", asked, "a gene the run arms is not asked")
+            # The genes the decider does not ship keep their keys off.
+            self.assertFalse(live["ScienceCongressRacer"])
+            self.assertFalse(live["CultureAllies"])
+            # A table with no decider, and the stock genome, ask nothing.
+            asked.clear()
+            self.assertFalse(config(genome="live", treatments=[])["LaneCongressRacer"])
+            self.assertFalse(config(genome="stock", treatments=[], decider_binary=binary)["LaneCongressRacer"])
+            self.assertEqual(asked, [])
+
     def test_a_run_says_and_keeps_what_its_seats_play_and_an_attach_plays_the_same(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
