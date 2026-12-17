@@ -16724,13 +16724,19 @@ end;
 -- what the seat can see:
 -- - `siege`: a visible city of theirs a siege can still take: walls down (or
 --   none), and a quarter of its hit points gone with two of our land soldiers
---   within two tiles, or half gone with one. The peace arm then neither asks,
---   accepts nor offers back (`peace_held`), unless a city of ours is falling to
---   them (half its hit points gone, a soldier of theirs within two tiles).
+--   within two tiles, or half gone with one; or its walls three quarters gone
+--   with three of ours beside it, the breach an AI's offer would interrupt.
+--   The peace arm then neither asks, accepts nor offers back (`peace_held`),
+--   unless a city of ours is falling to them (half its hit points gone, a
+--   soldier of theirs within two tiles) or they hold more of our cities than we
+--   hold of theirs. M3 T100113Z turn 192: Kerma, Nubia's own city, taken by the
+--   Ottomans that turn, read 80 of 200 with its walls gone and four of
+--   TouristTrap's soldiers beside it, while Nubia lost a city every two turns.
 -- - `ground`: we hold more of their cities, captured and still occupied, than
 --   they hold of ours. An AI's package that asks anything of us is then not
---   offered back (`peace_ai_offer` phase `unpaid_losing`): we do not pay a side
---   that is losing ground to stop. Our own ask, white, still goes out.
+--   offered back (`peace_ai_offer` phase `unpaid_losing`), and our own ask
+--   carries no tribute, sweetener (`CivvisPeaceSweetener`) or ceded town
+--   (`CivvisPeaceCedeOccupied`): we do not pay a side losing ground to stop.
 -- Never against a fellow CIVVIS seat (`HotseatSeats`: that war only costs the
 -- shared result) and never off a hotseat table. Off with
 -- `HotseatHoldsAWinningWar = false`.
@@ -16794,9 +16800,10 @@ CivvisHotseatPeaceHold = function(pid, subject)
 			damage, maxDamage = tonumber(damage) or 0, tonumber(maxDamage) or 0;
 			wall, maxWall = tonumber(wall) or 0, tonumber(maxWall) or 0;
 			local near = within(ours, x, y);
-			if maxDamage > 0 and (maxWall <= 0 or wall >= maxWall)
-					and ((damage * 4 >= maxDamage and near >= 2)
-						or (damage * 2 >= maxDamage and near >= 1)) then
+			local breached = maxWall <= 0 or wall >= maxWall;
+			if maxDamage > 0 and ((breached and ((damage * 4 >= maxDamage and near >= 2)
+						or (damage * 2 >= maxDamage and near >= 1)))
+					or (not breached and wall * 4 >= maxWall * 3 and near >= 3)) then
 				reading.siege = { city = try(function() return city:GetName(); end, "?"),
 					damage = damage, max_damage = maxDamage, wall_damage = wall,
 					max_wall_damage = maxWall, near = near };
@@ -16811,13 +16818,27 @@ end;
 -- Global, so the arm spends no register on it.
 CivvisHotseatPeaceHeld = function(pid, subject, turn)
 	local hold = try(function() return CivvisHotseatPeaceHold(pid, subject); end, nil);
-	if hold == nil or hold.siege == nil or hold.falling ~= nil then return false; end
+	if hold == nil or hold.siege == nil or hold.falling ~= nil
+			or hold.theirs_held > hold.ours_held then
+		return false;
+	end
 	local siege = hold.siege;
 	emit("peace_held", { turn = turn, target = subject, city = siege.city,
 		damage = siege.damage, max_damage = siege.max_damage,
 		wall_damage = siege.wall_damage, max_wall_damage = siege.max_wall_damage,
 		near = siege.near });
 	return true;
+end;
+-- Our own ask's reading: true while `ground` holds, so the ask goes out white
+-- (no tribute, sweetener or ceded town). Read once a turn a rival.
+CivvisHotseatPeaceUnpaid = function(pid, subject, turn)
+	CivvisK.peaceUnpaid = CivvisK.peaceUnpaid or {};
+	local memo = CivvisK.peaceUnpaid[subject];
+	if memo ~= nil and memo.turn == turn then return memo.unpaid; end
+	local hold = try(function() return CivvisHotseatPeaceHold(pid, subject); end, nil);
+	local unpaid = hold ~= nil and hold.ground == true;
+	CivvisK.peaceUnpaid[subject] = { turn = turn, unpaid = unpaid };
+	return unpaid;
 end;
 -- ★★★ HOTSEAT: A SEAT TAKES THE PEACE AN AI OFFERS IT, BY OFFERING IT BACK.
 -- Hotseat rhai5-match-20261217T100113Z: Scotland, an RHAI AI, declared on
@@ -18763,7 +18784,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- See `CivvisPeaceCedeOccupied` (hotseat, never with a city ask). A
 		-- failure marks the rival, so its next ask goes out as before.
 		if cfg.Hotseat == true and not askCity and cfg.PeaceCedesOccupied ~= false
-				and not (CivvisK.peaceCedeFailed and CivvisK.peaceCedeFailed[subject]) then
+				and not (CivvisK.peaceCedeFailed and CivvisK.peaceCedeFailed[subject])
+				and not CivvisHotseatPeaceUnpaid(pid, subject, turn) then
 			local okCede, ceded = pcall(CivvisPeaceCedeOccupied, deal, pid, subject);
 			deal:Validate();
 			if not okCede or not deal:IsValid() then
@@ -18792,6 +18814,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- ledger counted 142 such tributes at a median 116 Gold, and Civilization
 		-- VI prices a gift at nothing.  A rejected deal transfers nothing.
 		cap = math.max(0, math.floor(tonumber(cap) or 0));
+		if cfg.Hotseat == true and CivvisHotseatPeaceUnpaid(pid, subject, turn) then cap = 0; end
 		if asked ~= nil and cap > 0 then
 			local tribute = deal:AddItemOfType(DealItemTypes.GOLD, pid);
 			if tribute ~= nil then
@@ -18817,7 +18840,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- payment the finished deal will not take is withdrawn; a throw marks
 		-- the rival, so its next ask goes out without one.
 		if cfg.Hotseat == true and not askCity and cfg.HotseatPeaceSweetener ~= false
-				and not (CivvisK.peaceSweetFailed and CivvisK.peaceSweetFailed[subject]) then
+				and not (CivvisK.peaceSweetFailed and CivvisK.peaceSweetFailed[subject])
+				and not CivvisHotseatPeaceUnpaid(pid, subject, turn) then
 			local okSweet, rate, sweetId = pcall(CivvisPeaceSweetener, deal, pid, player, concession);
 			if okSweet and type(rate) == "number" and rate > 0 then
 				deal:Validate();
