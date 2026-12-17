@@ -7058,6 +7058,9 @@ fn a_congress_dvp_jump_does_not_retask_an_active_domination_siege() {
 
     let mut domination = AdvancedAi::targeting(VictoryTarget::Domination);
     domination.enable_live_bridge();
+    // Isolate from whether the deployed genome currently enables
+    // `dvp-leader-is-the-front`; exercise both settings explicitly below.
+    domination.disable_dvp_leader_is_the_front();
     domination.stock_pressure_history.insert(1, history);
     assert!(domination.victory_pressure_is_urgent(&game, 1, jump));
     assert_eq!(
@@ -7081,6 +7084,17 @@ fn a_congress_dvp_jump_does_not_retask_an_active_domination_siege() {
         domination.denial_response_for_pressure(&game, 0, 100, 1, actual_alarm),
         Some(GrandStrategy::Diplomacy),
         "the real sixteen-point warning still interrupts the siege"
+    );
+    domination.enable_dvp_leader_is_the_front();
+    assert_eq!(
+        domination.denial_response_for_pressure(&game, 0, 100, 1, jump),
+        None,
+        "under dvp-leader-is-the-front a one-time DVP jump still leaves the siege alone"
+    );
+    assert_eq!(
+        domination.denial_response_for_pressure(&game, 0, 100, 1, actual_alarm),
+        Some(GrandStrategy::Conquest),
+        "under dvp-leader-is-the-front the sixteen-point clock answers with Conquest"
     );
 }
 
