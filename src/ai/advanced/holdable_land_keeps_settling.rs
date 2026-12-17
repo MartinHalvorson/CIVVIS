@@ -648,6 +648,7 @@ impl AdvancedAi {
                 Some("a raider in its ring")
             } else if (outwaited.is_none()
                 && (self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                    || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
                     || (core_is_settling_in_peace
                         && self.first_religion_temple_holds_queue(g, pid, cid, plan))
                     // `score-seat-expands-hard`: the Ancestral Hall its claim
