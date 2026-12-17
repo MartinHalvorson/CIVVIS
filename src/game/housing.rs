@@ -260,6 +260,27 @@ struct CityHousingFastPinned {
     owner_player_weak: Weak<crate::game::Player>,
 }
 
+/// Fold one `f64` into a housing key signature.
+///
+/// `to_bits` puts a small number's value in its top bits (2.0 is bit 62
+/// alone), and a multiply only carries bits upward. XOR-then-multiply
+/// therefore left a difference in those bits where it was, and the next
+/// reading with the same bits XORed it straight back out: a city whose
+/// Shrine and Temple housing went from (0, 0) to Feed the World's (2, 2)
+/// kept its key, and the cache served its old housing (proxy seed
+/// 2026121599001, turn 88, when its majority faith flipped). Each reading
+/// now goes through the SplitMix64 finalizer first, so every bit of it
+/// reaches every bit of the signature.
+#[inline]
+fn mix_housing_f64(sig: u64, value: f64) -> u64 {
+    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut z = value.to_bits().wrapping_add(MUL);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (sig ^ z).wrapping_mul(MUL)
+}
+
 #[inline]
 fn hash_housing_policies(policies: &std::collections::BTreeSet<Name>) -> u64 {
     const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -641,13 +662,9 @@ impl Game {
                 0
             } else if let Some(religion) = self.city_religion(city) {
                 let names = HousingNames::get();
-                let sh = self
-                    .religion_belief_effect(religion, names.shrine_housing)
-                    .to_bits();
-                let th = self
-                    .religion_belief_effect(religion, names.temple_housing)
-                    .to_bits();
-                (sh.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ th.rotate_left(17)) | 1
+                let sh = self.religion_belief_effect(religion, names.shrine_housing);
+                let th = self.religion_belief_effect(religion, names.temple_housing);
+                mix_housing_f64(mix_housing_f64(0xA5A5, sh), th) | 1
             } else {
                 0
             };
@@ -1110,8 +1127,9 @@ impl Game {
             if let Some(religion) = self.city_religion(city) {
                 let sh = self.religion_belief_effect(religion, names.shrine_housing);
                 let th = self.religion_belief_effect(religion, names.temple_housing);
-                csig = (csig ^ 0xA5A5_u64 ^ sh.to_bits()).wrapping_mul(MUL);
-                csig = (csig ^ th.to_bits()).wrapping_mul(MUL);
+                csig = (csig ^ 0xA5A5_u64).wrapping_mul(MUL);
+                csig = mix_housing_f64(csig, sh);
+                csig = mix_housing_f64(csig, th);
             }
         }
         csig ^= csig >> 29;
@@ -1136,11 +1154,11 @@ impl Game {
         let mut esig = u64::from(has_city_governor)
             | (u64::from(governor_active) << 1)
             | (u64::from(player.anarchy_turns == 0) << 2);
-        esig = (esig ^ gov_na.to_bits()).wrapping_mul(MUL);
-        esig = (esig ^ government.housing.to_bits()).wrapping_mul(MUL);
-        esig = (esig ^ government.district_city_housing.to_bits()).wrapping_mul(MUL);
-        esig = (esig ^ government.wall_level_housing.to_bits()).wrapping_mul(MUL);
-        esig = (esig ^ emp_wonder.to_bits()).wrapping_mul(MUL);
+        esig = mix_housing_f64(esig, gov_na);
+        esig = mix_housing_f64(esig, government.housing);
+        esig = mix_housing_f64(esig, government.district_city_housing);
+        esig = mix_housing_f64(esig, government.wall_level_housing);
+        esig = mix_housing_f64(esig, emp_wonder);
         if let Some(pantheon) = player.pantheon.as_deref() {
             if let Some((_, Some(p_idx))) = self.player_civ_and_pantheon_idx(owner) {
                 esig = (esig ^ ((p_idx as u64).wrapping_add(1))).wrapping_mul(MUL);
@@ -1566,3 +1584,92 @@ impl Game {
 
 #[cfg(test)]
 mod sweep_tests;
+
+#[cfg(test)]
+mod belief_housing_key_tests {
+    use super::*;
+
+    /// Two equal readings in a row once cancelled: 2.0 is bit 62 alone, a
+    /// multiply leaves a bit-62 difference where it is, and the second XOR
+    /// removed it again.
+    #[test]
+    fn equal_belief_readings_never_cancel_out_of_the_signature() {
+        for seed in 0..4096u64 {
+            let sig = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (seed << 7);
+            let without = mix_housing_f64(mix_housing_f64(sig, 0.0), 0.0);
+            let fed = mix_housing_f64(mix_housing_f64(sig, 2.0), 2.0);
+            assert_ne!(without, fed, "signature {sig:#x}");
+        }
+    }
+
+    fn capital_of_seat_zero(seed: u64) -> (Game, u32) {
+        let mut game = Game::new_full(2, 24, 16, seed, 200, 0, false);
+        let mut cities = Vec::new();
+        for pid in 0..2 {
+            let settler = game
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|unit| game.units[unit].kind == "settler")
+                .unwrap();
+            let city = game.found_city_for(pid, game.units[&settler].pos, None);
+            game.remove_unit(settler);
+            cities.push(city);
+        }
+        (game, cities[0])
+    }
+
+    /// The proxy game that found it: a rival city with a Shrine whose
+    /// majority faith flipped to one with Feed the World inside a turn, no
+    /// tile written in between, kept reading the old faith's housing.
+    #[test]
+    fn a_city_whose_faith_changes_reads_the_new_faiths_belief_housing() {
+        let plain = "Plain Faith".to_string();
+        let fed = "Fed Faith".to_string();
+        for seed in 91_760..91_776u64 {
+            let (mut game, city) = capital_of_seat_zero(seed);
+            game.players[0].religion = Some(plain.clone());
+            game.players[0].religion_beliefs = Vec::new();
+            game.players[1].religion = Some(fed.clone());
+            game.players[1].religion_beliefs = vec![crate::name!("feed_the_world")];
+            let center = game.cities[&city].pos;
+            let site = game.cities[&city]
+                .owned_tiles
+                .iter()
+                .copied()
+                .find(|pos| {
+                    *pos != center
+                        && game.map.tiles[pos].district.is_none()
+                        && game.map.tiles[pos].wonder.is_none()
+                })
+                .unwrap();
+            let tile = game.map.tiles.get_mut(&site).unwrap();
+            tile.district = Some(crate::name!("holy_site"));
+            tile.improvement = None;
+            tile.pillaged = false;
+            let stored = game.cities.get_mut(&city).unwrap();
+            stored.districts.insert(crate::name!("holy_site"), site);
+            stored
+                .buildings
+                .extend([crate::name!("shrine"), crate::name!("temple")]);
+            stored.pressure.insert(plain.clone(), 145.0);
+            stored.pressure.insert(fed.clone(), 7.0);
+            let before = game.city_housing_sources(&game.cities[&city]);
+            assert_eq!(
+                before,
+                game.city_housing_sources_uncached(&game.cities[&city]),
+                "seed {seed}"
+            );
+
+            let stored = game.cities.get_mut(&city).unwrap();
+            stored.pressure.insert(plain.clone(), 108.0);
+            stored.pressure.insert(fed.clone(), 227.0);
+            let after = game.city_housing_sources(&game.cities[&city]);
+            assert_eq!(
+                after,
+                game.city_housing_sources_uncached(&game.cities[&city]),
+                "seed {seed}: the cache kept the old faith's housing"
+            );
+            assert_eq!(after.buildings, before.buildings + 4.0, "seed {seed}");
+        }
+    }
+}
