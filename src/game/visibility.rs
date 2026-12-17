@@ -71,7 +71,7 @@ fn eq_str_inline(a: &str, b: &str) -> bool {
     len == 0 || ab[0] == bb[0]
 }
 
-#[inline]
+#[inline(never)]
 fn extend_positions_except_span(
     out: &mut BTreeSet<Pos>,
     tiles: &[Tile],
@@ -87,13 +87,79 @@ fn extend_positions_except_span(
     }
     let skip = covered.words();
     let both_end = end.min(skip.len());
+    if out.is_empty() {
+        struct DiffSpanIter<'a> {
+            words: &'a [u64],
+            skip: &'a [u64],
+            tiles: &'a [Tile],
+            slot: usize,
+            end: usize,
+            both_end: usize,
+            cur_bits: u64,
+            cur_base: usize,
+        }
+        impl Iterator for DiffSpanIter<'_> {
+            type Item = Pos;
+            #[inline]
+            fn next(&mut self) -> Option<Pos> {
+                loop {
+                    while self.cur_bits != 0 {
+                        let bit = self.cur_bits.trailing_zeros() as usize;
+                        self.cur_bits &= self.cur_bits - 1;
+                        if let Some(tile) = self.tiles.get(self.cur_base + bit) {
+                            return Some(tile.pos);
+                        }
+                    }
+                    while self.slot < self.end {
+                        let s = self.slot;
+                        self.slot += 1;
+                        let diff = if s < self.both_end {
+                            self.words[s] & !self.skip[s]
+                        } else {
+                            self.words[s]
+                        };
+                        if diff != 0 {
+                            self.cur_bits = diff;
+                            self.cur_base = s << 6;
+                            break;
+                        }
+                    }
+                    if self.cur_bits == 0 {
+                        return None;
+                    }
+                }
+            }
+        }
+        *out = DiffSpanIter {
+            words,
+            skip,
+            tiles,
+            slot: start,
+            end,
+            both_end,
+            cur_bits: 0,
+            cur_base: 0,
+        }
+        .collect();
+        return;
+    }
+    let tile_len = tiles.len();
     let mut push_diff = |slot: usize, mut diff: u64| {
         let base = slot << 6;
-        while diff != 0 {
-            let bit = diff.trailing_zeros() as usize;
-            diff &= diff - 1;
-            if let Some(tile) = tiles.get(base + bit) {
-                out.insert(tile.pos);
+        if base + 64 <= tile_len {
+            let chunk = &tiles[base..base + 64];
+            while diff != 0 {
+                let bit = diff.trailing_zeros() as usize;
+                diff &= diff - 1;
+                out.insert(chunk[bit].pos);
+            }
+        } else {
+            while diff != 0 {
+                let bit = diff.trailing_zeros() as usize;
+                diff &= diff - 1;
+                if let Some(tile) = tiles.get(base + bit) {
+                    out.insert(tile.pos);
+                }
             }
         }
     };
@@ -548,6 +614,22 @@ impl TlsRaySet {
     };
 }
 
+struct UnitVisionMissScratch {
+    bucket_sigs: [Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT],
+    sparse_bufs: [Vec<(u16, u64)>; UNIT_VISION_BUCKET_COUNT],
+    scratch_bits: TileBits,
+}
+
+impl UnitVisionMissScratch {
+    fn new() -> Self {
+        Self {
+            bucket_sigs: [const { Vec::new() }; UNIT_VISION_BUCKET_COUNT],
+            sparse_bufs: [const { Vec::new() }; UNIT_VISION_BUCKET_COUNT],
+            scratch_bits: TileBits::with_capacity(0),
+        }
+    }
+}
+
 thread_local! {
     static TLS_RAYS_FROM: std::cell::RefCell<Box<[TlsRaySet; TLS_RAY_SETS]>> =
         std::cell::RefCell::new(
@@ -568,10 +650,8 @@ thread_local! {
         const { std::cell::RefCell::new([const { None }; VIS_TLS_CACHE_SLOTS]) };
     static UNIT_VISION_WHOLE_SCRATCH: std::cell::RefCell<Vec<UnitVisionSig>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    static UNIT_VISION_BUCKET_SCRATCH: std::cell::RefCell<[Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT]> =
-        const { std::cell::RefCell::new([const { Vec::new() }; UNIT_VISION_BUCKET_COUNT]) };
-    static UNIT_VISION_SPARSE_SCRATCH: std::cell::RefCell<TileBits> =
-        std::cell::RefCell::new(TileBits::with_capacity(0));
+    static UNIT_VISION_MISS_SCRATCH: std::cell::RefCell<UnitVisionMissScratch> =
+        std::cell::RefCell::new(UnitVisionMissScratch::new());
 }
 
 /// Format `"discovered_continent:{continent}"` into a stack buffer so checking
@@ -1642,66 +1722,178 @@ impl Game {
                 }
             };
             if let Some(from_idx) = idx_of_unwrapped(from.0, from.1) {
-                visible.insert(from_idx);
-                if radius == 0 {
-                    return visible;
-                }
-                let mut ring1_blocker = [0i32; 6];
-                for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
-                    if let Some(idx) = idx_of_unwrapped(from.0 + dq, from.1 + dr) {
-                        visible.insert(idx);
-                        if radius >= 2 {
-                            ring1_blocker[k] =
-                                self.blocker_height_via_index(heights, idx, see_through_woods);
+                let tile_slice = tiles.values().as_slice();
+                let tiles_len = tile_slice.len();
+                {
+                    let vis_words = visible.words_mut().as_mut_slice();
+                    if let Some(w) = vis_words.get_mut(from_idx >> 6) {
+                        *w |= 1u64 << (from_idx & 63);
+                    }
+                    if radius == 0 {
+                        return visible;
+                    }
+                    let mut ring1_blocker = [0i32; 6];
+                    if radius == 1 {
+                        for &(dq, dr) in &RING1_DIRS {
+                            if let Some(idx) = idx_of_unwrapped(from.0 + dq, from.1 + dr) {
+                                if let Some(w) = vis_words.get_mut(idx >> 6) {
+                                    *w |= 1u64 << (idx & 63);
+                                }
+                            }
+                        }
+                        return visible;
+                    }
+                    if heights.tiles == tiles_len && tiles_len > 0 {
+                        if heights.sight.len() < tiles_len {
+                            heights.sight.resize(tiles_len, HeightField::UNKNOWN);
+                        }
+                        let blocker_vec = if see_through_woods {
+                            &mut heights.open
+                        } else {
+                            &mut heights.wooded
+                        };
+                        if blocker_vec.len() < tiles_len {
+                            blocker_vec.resize(tiles_len, HeightField::UNKNOWN);
+                        }
+                        let blocker_slice = &mut blocker_vec[..tiles_len];
+                        let sight_slice = &mut heights.sight[..tiles_len];
+                        for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
+                            if let Some(idx) = idx_of_unwrapped(from.0 + dq, from.1 + dr) {
+                                if let Some(w) = vis_words.get_mut(idx >> 6) {
+                                    *w |= 1u64 << (idx & 63);
+                                }
+                                let cached = blocker_slice[idx];
+                                ring1_blocker[k] = if cached != HeightField::UNKNOWN {
+                                    i32::from(cached)
+                                } else {
+                                    let h = self.blocker_height_at(
+                                        idx,
+                                        &tile_slice[idx],
+                                        see_through_woods,
+                                    );
+                                    blocker_slice[idx] = h as i16;
+                                    h
+                                };
+                            }
+                        }
+                        for k in 0..6 {
+                            let (dq1, dr1) = RING1_DIRS[k];
+                            if let Some(idx) = idx_of_unwrapped(from.0 + dq1 * 2, from.1 + dr1 * 2)
+                            {
+                                let b = ring1_blocker[k];
+                                let ok = if b <= viewer_height {
+                                    true
+                                } else {
+                                    let cached = sight_slice[idx];
+                                    let sh = if cached != HeightField::UNKNOWN {
+                                        i32::from(cached)
+                                    } else {
+                                        let h = self.sight_height_at(idx, &tile_slice[idx]);
+                                        sight_slice[idx] = h as i16;
+                                        h
+                                    };
+                                    b < sh
+                                };
+                                if ok {
+                                    if let Some(w) = vis_words.get_mut(idx >> 6) {
+                                        *w |= 1u64 << (idx & 63);
+                                    }
+                                }
+                            }
+                            let next = if k == 5 { 0 } else { k + 1 };
+                            let (dq2, dr2) = RING1_DIRS[next];
+                            if let Some(idx) =
+                                idx_of_unwrapped(from.0 + dq1 + dq2, from.1 + dr1 + dr2)
+                            {
+                                let b = ring1_blocker[k].min(ring1_blocker[next]);
+                                let ok = if b <= viewer_height {
+                                    true
+                                } else {
+                                    let cached = sight_slice[idx];
+                                    let sh = if cached != HeightField::UNKNOWN {
+                                        i32::from(cached)
+                                    } else {
+                                        let h = self.sight_height_at(idx, &tile_slice[idx]);
+                                        sight_slice[idx] = h as i16;
+                                        h
+                                    };
+                                    b < sh
+                                };
+                                if ok {
+                                    if let Some(w) = vis_words.get_mut(idx >> 6) {
+                                        *w |= 1u64 << (idx & 63);
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        for (k, &(dq, dr)) in RING1_DIRS.iter().enumerate() {
+                            if let Some(idx) = idx_of_unwrapped(from.0 + dq, from.1 + dr) {
+                                if let Some(w) = vis_words.get_mut(idx >> 6) {
+                                    *w |= 1u64 << (idx & 63);
+                                }
+                                ring1_blocker[k] =
+                                    self.blocker_height_via_index(heights, idx, see_through_woods);
+                            }
+                        }
+                        for k in 0..6 {
+                            let (dq1, dr1) = RING1_DIRS[k];
+                            if let Some(idx) = idx_of_unwrapped(from.0 + dq1 * 2, from.1 + dr1 * 2)
+                            {
+                                let b = ring1_blocker[k];
+                                if b <= viewer_height
+                                    || b < self.sight_height_via_index(heights, idx)
+                                {
+                                    if let Some(w) = vis_words.get_mut(idx >> 6) {
+                                        *w |= 1u64 << (idx & 63);
+                                    }
+                                }
+                            }
+                            let next = if k == 5 { 0 } else { k + 1 };
+                            let (dq2, dr2) = RING1_DIRS[next];
+                            if let Some(idx) =
+                                idx_of_unwrapped(from.0 + dq1 + dq2, from.1 + dr1 + dr2)
+                            {
+                                let b = ring1_blocker[k].min(ring1_blocker[next]);
+                                if b <= viewer_height
+                                    || b < self.sight_height_via_index(heights, idx)
+                                {
+                                    if let Some(w) = vis_words.get_mut(idx >> 6) {
+                                        *w |= 1u64 << (idx & 63);
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                if radius == 1 {
-                    return visible;
-                }
-                for k in 0..6 {
-                    let (dq1, dr1) = RING1_DIRS[k];
-                    if let Some(idx) = idx_of_unwrapped(from.0 + dq1 * 2, from.1 + dr1 * 2) {
-                        let b = ring1_blocker[k];
-                        if b <= viewer_height || b < self.sight_height_via_index(heights, idx) {
-                            visible.insert(idx);
-                        }
+                    if radius == 2 {
+                        return visible;
                     }
-                    let next = if k == 5 { 0 } else { k + 1 };
-                    let (dq2, dr2) = RING1_DIRS[next];
-                    if let Some(idx) = idx_of_unwrapped(from.0 + dq1 + dq2, from.1 + dr1 + dr2) {
-                        let b = ring1_blocker[k].min(ring1_blocker[next]);
-                        if b <= viewer_height || b < self.sight_height_via_index(heights, idx) {
-                            visible.insert(idx);
-                        }
-                    }
-                }
-                if radius == 2 {
-                    return visible;
-                }
-                let row_lo = -from.1;
-                let row_hi = height - 1 - from.1;
-                for dq in -radius..=radius {
-                    let lo = (-radius).max(-dq - radius).max(row_lo);
-                    let hi = radius.min(-dq + radius).min(row_hi);
-                    for dr in lo..=hi {
-                        let dist = dq.abs().max(dr.abs()).max((dq + dr).abs());
-                        if dist < 3 {
-                            continue;
-                        }
-                        let unwrapped = (from.0 + dq, from.1 + dr);
-                        if let Some(idx) = idx_of_unwrapped(unwrapped.0, unwrapped.1) {
-                            let target_height = self.sight_height_via_index(heights, idx);
-                            if self.flat_line_is_clear(
-                                heights,
-                                from,
-                                unwrapped,
-                                dist,
-                                viewer_height,
-                                target_height,
-                                see_through_woods,
-                            ) {
-                                visible.insert(idx);
+                    let row_lo = -from.1;
+                    let row_hi = height - 1 - from.1;
+                    for dq in -radius..=radius {
+                        let lo = (-radius).max(-dq - radius).max(row_lo);
+                        let hi = radius.min(-dq + radius).min(row_hi);
+                        for dr in lo..=hi {
+                            let dist = dq.abs().max(dr.abs()).max((dq + dr).abs());
+                            if dist < 3 {
+                                continue;
+                            }
+                            let unwrapped = (from.0 + dq, from.1 + dr);
+                            if let Some(idx) = idx_of_unwrapped(unwrapped.0, unwrapped.1) {
+                                let target_height = self.sight_height_via_index(heights, idx);
+                                if self.flat_line_is_clear(
+                                    heights,
+                                    from,
+                                    unwrapped,
+                                    dist,
+                                    viewer_height,
+                                    target_height,
+                                    see_through_woods,
+                                ) {
+                                    if let Some(w) = vis_words.get_mut(idx >> 6) {
+                                        *w |= 1u64 << (idx & 63);
+                                    }
+                                }
                             }
                         }
                     }
@@ -1996,7 +2188,10 @@ impl Game {
         let tiles_len = grid.len();
         let width = self.map.width;
         let height = self.map.height;
-        let mut h = stamp ^ ((u64::from(origin.0 as u32) << 32) | u64::from(origin.1 as u32));
+        // Exclude `stamp` from `set_idx` so unchanged rays preserved across
+        // `rebase_ray_cache` land in the same TLS set and can update their
+        // `stamp` in place without rescanning all 54 words in `SharedSight::new`.
+        let mut h = (u64::from(origin.0 as u32) << 32) | u64::from(origin.1 as u32);
         h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
         h ^= (u64::from(radius as u32) << 32)
             | (u64::from(viewer_height as u32) << 4)
@@ -2170,6 +2365,36 @@ impl Game {
                     &seen,
                 );
             }
+            let rebased = TLS_RAYS_FROM.with(|cell| {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for w in 0..TLS_RAY_WAYS {
+                    if let Some(e) = set.ways[w].as_mut() {
+                        if Arc::ptr_eq(e.sight.bits(), &seen)
+                            && e.key.origin == key.origin
+                            && e.key.radius == key.radius
+                            && e.key.viewer_height == key.viewer_height
+                            && e.key.flags == key.flags
+                            && e.key.rules_ptr == key.rules_ptr
+                            && e.key.slot_ptr == key.slot_ptr
+                            && e.key.tiles_len == key.tiles_len
+                            && e.key.width == key.width
+                            && e.key.height == key.height
+                        {
+                            e.key.stamp = stamp;
+                            let hit = e.sight.clone();
+                            if w != 0 {
+                                set.ways[..=w].rotate_right(1);
+                            }
+                            return Some(hit);
+                        }
+                    }
+                }
+                None
+            });
+            if let Some(shared) = rebased {
+                return shared;
+            }
             let shared = SharedSight::new(seen);
             insert_tls(&shared);
             return shared;
@@ -2298,7 +2523,7 @@ impl Game {
         tiles: &[Tile],
         audit: bool,
         cache: &mut Option<std::cell::RefMut<'a, super::VisionCache>>,
-    ) {
+    ) -> (usize, usize) {
         let entry = unit_vis.entry(unit.kind);
         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
         let (base_sight, base_stw, flying) = if entry.flags & UV_PRESENT != 0 {
@@ -2328,6 +2553,7 @@ impl Game {
         let cache_ref = cache.get_or_insert_with(|| self.vision.borrow_mut());
         if let Some(seen) = cache_ref.lookup(stamp, uid, key) {
             seen.add_to(into);
+            let span = seen.word_span();
             if audit {
                 let kept = Arc::clone(seen.bits());
                 *cache = None;
@@ -2349,7 +2575,7 @@ impl Game {
                     self.turn
                 );
             }
-            return;
+            return span;
         }
         *cache = None;
         let viewer_height = grid.index_of(origin).map_or(0, |idx| {
@@ -2365,9 +2591,11 @@ impl Game {
             false,
         );
         seen.add_to(into);
+        let span = seen.word_span();
         cache
             .get_or_insert_with(|| self.vision.borrow_mut())
             .put_shared(stamp, uid, key, seen);
+        span
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2383,7 +2611,7 @@ impl Game {
         tiles: &[Tile],
         dense_slot: Option<(i32, i32, bool, &[u32])>,
         cache: &mut Option<std::cell::RefMut<'a, super::VisionCache>>,
-    ) {
+    ) -> (usize, usize) {
         let entry = unit_vis
             .entries
             .get(sig.kind_id as usize)
@@ -2391,11 +2619,11 @@ impl Game {
             .unwrap_or_default();
         if entry.flags & UV_PRESENT == 0 {
             if let Some(unit) = self.units.get(&sig.uid) {
-                self.union_unit_with_cache(
+                return self.union_unit_with_cache(
                     into, heights, stamp, sig.uid, unit, unit_vis, names, grid, tiles, false, cache,
                 );
             }
-            return;
+            return (0, 0);
         }
         let origin = sig.origin;
         let sight_delta = ((sig.promo_packed >> 1) as u16 as i16) as i32;
@@ -2412,7 +2640,7 @@ impl Game {
         let cache_ref = cache.get_or_insert_with(|| self.vision.borrow_mut());
         if let Some(seen) = cache_ref.lookup(stamp, sig.uid, key) {
             seen.add_to(into);
-            return;
+            return seen.word_span();
         }
         *cache = None;
         let origin_idx = match dense_slot {
@@ -2443,9 +2671,11 @@ impl Game {
             false,
         );
         seen.add_to(into);
+        let span = seen.word_span();
         cache
             .get_or_insert_with(|| self.vision.borrow_mut())
             .put_shared(stamp, sig.uid, key, seen);
+        span
     }
 
     fn union_player_units_vision(
@@ -2480,27 +2710,59 @@ impl Game {
                 let mut whole_sigs =
                     UNIT_VISION_WHOLE_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
                 whole_sigs.clear();
+                let use_buckets = owner_uids.len() >= 6;
+                let mut bucket_hashes = [0x517c_c1b7_2722_0a95u64; UNIT_VISION_BUCKET_COUNT];
                 let mut whole_hash = 0x517c_c1b7_2722_0a95u64;
-                for &uid in owner_uids {
-                    let Some(unit) = self.units.get(&uid) else {
-                        continue;
-                    };
-                    let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                    let promo_packed = if unit.promotions.is_empty() {
-                        0
-                    } else {
-                        let sight_delta = unit_vis.promo_sight(unit);
-                        let stw_promo = unit_vis.promo_see_through_woods(unit);
-                        ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
-                    };
-                    let sig = UnitVisionSig {
-                        uid,
-                        origin,
-                        kind_id: unit.kind.id(),
-                        promo_packed,
-                    };
-                    whole_hash = hash_unit_vision_sig(whole_hash, sig);
-                    whole_sigs.push(sig);
+                if use_buckets {
+                    for &uid in owner_uids {
+                        let Some(unit) = self.units.get(&uid) else {
+                            continue;
+                        };
+                        let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+                        let promo_packed = if unit.promotions.is_empty() {
+                            0
+                        } else {
+                            let sight_delta = unit_vis.promo_sight(unit);
+                            let stw_promo = unit_vis.promo_see_through_woods(unit);
+                            ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
+                        };
+                        let sig = UnitVisionSig {
+                            uid,
+                            origin,
+                            kind_id: unit.kind.id(),
+                            promo_packed,
+                        };
+                        let b = (uid as usize) & (UNIT_VISION_BUCKET_COUNT - 1);
+                        bucket_hashes[b] = hash_unit_vision_sig(bucket_hashes[b], sig);
+                        whole_sigs.push(sig);
+                    }
+                    whole_hash ^= whole_sigs.len() as u64;
+                    for &bh in &bucket_hashes {
+                        whole_hash = (whole_hash ^ bh).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                        whole_hash ^= whole_hash >> 29;
+                    }
+                } else {
+                    for &uid in owner_uids {
+                        let Some(unit) = self.units.get(&uid) else {
+                            continue;
+                        };
+                        let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+                        let promo_packed = if unit.promotions.is_empty() {
+                            0
+                        } else {
+                            let sight_delta = unit_vis.promo_sight(unit);
+                            let stw_promo = unit_vis.promo_see_through_woods(unit);
+                            ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
+                        };
+                        let sig = UnitVisionSig {
+                            uid,
+                            origin,
+                            kind_id: unit.kind.id(),
+                            promo_packed,
+                        };
+                        whole_hash = hash_unit_vision_sig(whole_hash, sig);
+                        whole_sigs.push(sig);
+                    }
                 }
                 let rules_ptr = Arc::as_ptr(&self.rules);
                 let dense_slot = || {
@@ -2523,7 +2785,7 @@ impl Game {
                         slots,
                     ))
                 };
-                if whole_sigs.len() < 6 {
+                if !use_buckets {
                     enum SmallProbe {
                         Hit(SharedSight),
                         Miss(Option<TileBits>, usize),
@@ -2594,7 +2856,7 @@ impl Game {
                                 reused_bits.unwrap_or_else(|| TileBits::with_capacity(tiles_len));
                             let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
                             for &sig in &whole_sigs {
-                                self.union_unit_sig_with_cache(
+                                let _ = self.union_unit_sig_with_cache(
                                     &mut whole_bits,
                                     heights,
                                     stamp,
@@ -2637,22 +2899,17 @@ impl Game {
                     }
                 }
                 // Check `whole` first and, on miss, probe all 16 sparse buckets
-                // inside a single `UNIT_VISION_BUCKETS` borrow. Each hit bucket
-                // ORs only its ~8–15 nonzero words directly into `whole_bits`
-                // with zero per-bucket `Arc<TileBits>` allocation or full-map
-                // zero-fill churn.
-                struct BucketMiss {
-                    whole_bits: TileBits,
-                    whole_way: usize,
-                    bucket_sigs: [Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT],
-                    bucket_ways: [u8; UNIT_VISION_BUCKET_COUNT],
-                    sparse_bufs: [Vec<(u16, u64)>; UNIT_VISION_BUCKET_COUNT],
-                    bucket_hashes: [u64; UNIT_VISION_BUCKET_COUNT],
-                    missed_mask: u16,
-                }
+                // inside a single `UNIT_VISION_BUCKETS` borrow, keeping the
+                // 16 bucket signature & sparse buffers in TLS scratch instead
+                // of heap-allocating `Box<BucketMiss>`.
                 enum BucketProbe {
                     Hit(SharedSight),
-                    Miss(Box<BucketMiss>),
+                    Miss {
+                        whole_bits: TileBits,
+                        whole_way: usize,
+                        bucket_ways: [u8; UNIT_VISION_BUCKET_COUNT],
+                        missed_mask: u16,
+                    },
                 }
                 let probe = UNIT_VISION_BUCKETS.with(|cell| {
                     let mut slots = cell.borrow_mut();
@@ -2691,20 +2948,7 @@ impl Game {
                         }
                     }
                     let mut bucket_ways = [0u8; UNIT_VISION_BUCKET_COUNT];
-                    let mut sparse_bufs: [Vec<(u16, u64)>; UNIT_VISION_BUCKET_COUNT] =
-                        std::array::from_fn(|_| Vec::new());
-                    let mut bucket_hashes = [0x517c_c1b7_2722_0a95u64; UNIT_VISION_BUCKET_COUNT];
                     let mut missed_mask = 0u16;
-                    let mut bucket_sigs =
-                        UNIT_VISION_BUCKET_SCRATCH.with(|sc| std::mem::take(&mut *sc.borrow_mut()));
-                    for b in &mut bucket_sigs {
-                        b.clear();
-                    }
-                    for &sig in &whole_sigs {
-                        let b = (sig.uid as usize) & (UNIT_VISION_BUCKET_COUNT - 1);
-                        bucket_hashes[b] = hash_unit_vision_sig(bucket_hashes[b], sig);
-                        bucket_sigs[b].push(sig);
-                    }
                     let evict_whole_way =
                         usize::from(seat_cache.whole_next) % UNIT_VISION_WHOLE_WAYS;
                     seat_cache.whole_next = seat_cache.whole_next.wrapping_add(1);
@@ -2716,36 +2960,45 @@ impl Game {
                         .and_then(|s| s.into_reusable_bits(tiles_len))
                         .unwrap_or_else(|| TileBits::with_capacity(tiles_len));
                     let whole_words = whole_bits.words_mut().as_mut_slice();
-                    for b in 0..UNIT_VISION_BUCKET_COUNT {
-                        let sigs = &bucket_sigs[b];
-                        if sigs.is_empty() {
-                            continue;
+                    UNIT_VISION_MISS_SCRATCH.with(|sc| {
+                        let mut miss = sc.borrow_mut();
+                        for b in &mut miss.bucket_sigs {
+                            b.clear();
                         }
-                        let pair = &mut seat_cache.buckets[b];
-                        let bhash = bucket_hashes[b];
-                        if let Some(w) = pair.ways.iter().position(|slot| {
-                            slot.valid
-                                && slot.stamp == stamp
-                                && slot.tiles_len == tiles_len
-                                && slot.sig_hash == bhash
-                                && slot.sigs.as_slice() == sigs.as_slice()
-                        }) {
-                            for &(wi, mask) in &pair.ways[w].words {
-                                whole_words[wi as usize] |= mask;
+                        for &sig in &whole_sigs {
+                            let b = (sig.uid as usize) & (UNIT_VISION_BUCKET_COUNT - 1);
+                            miss.bucket_sigs[b].push(sig);
+                        }
+                        for b in 0..UNIT_VISION_BUCKET_COUNT {
+                            let sigs = &miss.bucket_sigs[b];
+                            if sigs.is_empty() {
+                                continue;
                             }
-                        } else {
-                            missed_mask |= 1u16 << b;
-                            let bway = usize::from(pair.next_way) % UNIT_VISION_BUCKET_WAYS;
-                            pair.next_way = pair.next_way.wrapping_add(1);
-                            bucket_ways[b] = bway as u8;
-                            let bslot = &mut pair.ways[bway];
-                            bslot.valid = false;
-                            bslot.stamp = 0;
-                            let mut buf = std::mem::take(&mut bslot.words);
-                            buf.clear();
-                            sparse_bufs[b] = buf;
+                            let pair = &mut seat_cache.buckets[b];
+                            let bhash = bucket_hashes[b];
+                            if let Some(w) = pair.ways.iter().position(|slot| {
+                                slot.valid
+                                    && slot.stamp == stamp
+                                    && slot.tiles_len == tiles_len
+                                    && slot.sig_hash == bhash
+                                    && slot.sigs.as_slice() == sigs.as_slice()
+                            }) {
+                                for &(wi, mask) in &pair.ways[w].words {
+                                    whole_words[wi as usize] |= mask;
+                                }
+                            } else {
+                                missed_mask |= 1u16 << b;
+                                let bway = usize::from(pair.next_way) % UNIT_VISION_BUCKET_WAYS;
+                                pair.next_way = pair.next_way.wrapping_add(1);
+                                bucket_ways[b] = bway as u8;
+                                let bslot = &mut pair.ways[bway];
+                                bslot.valid = false;
+                                bslot.stamp = 0;
+                                std::mem::swap(&mut miss.sparse_bufs[b], &mut bslot.words);
+                                miss.sparse_bufs[b].clear();
+                            }
                         }
-                    }
+                    });
                     if missed_mask == 0 {
                         let shared = SharedSight::new(Arc::new(whole_bits));
                         shared.add_to(into);
@@ -2755,30 +3008,16 @@ impl Game {
                         slot.sig_hash = whole_hash;
                         std::mem::swap(&mut slot.sigs, &mut whole_sigs);
                         slot.sight = Some(shared.clone());
-                        UNIT_VISION_BUCKET_SCRATCH.with(|sc| {
-                            *sc.borrow_mut() = bucket_sigs;
-                        });
                         return BucketProbe::Hit(shared);
                     }
-                    BucketProbe::Miss(Box::new(BucketMiss {
+                    BucketProbe::Miss {
                         whole_bits,
                         whole_way: evict_whole_way,
-                        bucket_sigs,
                         bucket_ways,
-                        sparse_bufs,
-                        bucket_hashes,
                         missed_mask,
-                    }))
+                    }
                 });
-                let BucketMiss {
-                    mut whole_bits,
-                    whole_way,
-                    mut bucket_sigs,
-                    bucket_ways,
-                    mut sparse_bufs,
-                    bucket_hashes,
-                    missed_mask,
-                } = match probe {
+                let (mut whole_bits, whole_way, bucket_ways, missed_mask) = match probe {
                     BucketProbe::Hit(shared) => {
                         self.vision.borrow_mut().put_unit_union(
                             stamp,
@@ -2792,51 +3031,69 @@ impl Game {
                         });
                         return;
                     }
-                    BucketProbe::Miss(miss) => *miss,
+                    BucketProbe::Miss {
+                        whole_bits,
+                        whole_way,
+                        bucket_ways,
+                        missed_mask,
+                    } => (whole_bits, whole_way, bucket_ways, missed_mask),
                 };
                 let dense_slot = dense_slot();
                 let words_len = whole_bits.words().len();
-                let mut scratch_bits = UNIT_VISION_SPARSE_SCRATCH.with(|cell| {
-                    std::mem::replace(&mut *cell.borrow_mut(), TileBits::with_capacity(0))
-                });
-                if scratch_bits.words().len() != words_len {
-                    let sw = scratch_bits.words_mut();
-                    sw.clear();
-                    sw.resize(words_len, 0);
-                }
                 let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
-                let mut mask = missed_mask;
                 let whole_words = whole_bits.words_mut().as_mut_slice();
-                while mask != 0 {
-                    let b = mask.trailing_zeros() as usize;
-                    mask &= mask - 1;
-                    for &sig in &bucket_sigs[b] {
-                        self.union_unit_sig_with_cache(
-                            &mut scratch_bits,
-                            heights,
-                            stamp,
-                            sig,
-                            unit_vis,
-                            names,
-                            grid,
-                            tiles,
-                            dense_slot,
-                            &mut cache,
-                        );
+                UNIT_VISION_MISS_SCRATCH.with(|sc| {
+                    let mut miss = sc.borrow_mut();
+                    let miss = &mut *miss;
+                    if miss.scratch_bits.words().len() != words_len {
+                        let sw = miss.scratch_bits.words_mut();
+                        sw.clear();
+                        sw.resize(words_len, 0);
                     }
-                    let sparse_out = &mut sparse_bufs[b];
-                    sparse_out.clear();
-                    for (wi, word) in scratch_bits.words_mut().iter_mut().enumerate() {
-                        let bits = *word;
-                        if bits != 0 {
-                            *word = 0;
-                            whole_words[wi] |= bits;
-                            sparse_out.push((wi as u16, bits));
+                    let mut mask = missed_mask;
+                    while mask != 0 {
+                        let b = mask.trailing_zeros() as usize;
+                        mask &= mask - 1;
+                        let mut min_w = words_len;
+                        let mut max_w = 0usize;
+                        for &sig in &miss.bucket_sigs[b] {
+                            let (s, e) = self.union_unit_sig_with_cache(
+                                &mut miss.scratch_bits,
+                                heights,
+                                stamp,
+                                sig,
+                                unit_vis,
+                                names,
+                                grid,
+                                tiles,
+                                dense_slot,
+                                &mut cache,
+                            );
+                            if s < e {
+                                if s < min_w {
+                                    min_w = s;
+                                }
+                                if e > max_w {
+                                    max_w = e;
+                                }
+                            }
+                        }
+                        let sparse_out = &mut miss.sparse_bufs[b];
+                        sparse_out.clear();
+                        let sw = miss.scratch_bits.words_mut();
+                        let end_w = max_w.min(words_len).min(sw.len());
+                        if min_w < end_w {
+                            for (offset, word) in sw[min_w..end_w].iter_mut().enumerate() {
+                                let bits = *word;
+                                if bits != 0 {
+                                    *word = 0;
+                                    let wi = min_w + offset;
+                                    whole_words[wi] |= bits;
+                                    sparse_out.push((wi as u16, bits));
+                                }
+                            }
                         }
                     }
-                }
-                UNIT_VISION_SPARSE_SCRATCH.with(|cell| {
-                    *cell.borrow_mut() = scratch_bits;
                 });
                 let shared_whole = SharedSight::new(Arc::new(whole_bits));
                 shared_whole.add_to(into);
@@ -2851,19 +3108,22 @@ impl Game {
                         .filter(|c| std::ptr::eq(c.rules.as_ptr(), rules_ptr))
                     {
                         if let Some(seat_cache) = bcache.seats.get_mut(pid) {
-                            let mut mask = missed_mask;
-                            while mask != 0 {
-                                let b = mask.trailing_zeros() as usize;
-                                mask &= mask - 1;
-                                let slot =
-                                    &mut seat_cache.buckets[b].ways[usize::from(bucket_ways[b])];
-                                slot.stamp = stamp;
-                                slot.tiles_len = tiles_len;
-                                slot.sig_hash = bucket_hashes[b];
-                                std::mem::swap(&mut slot.sigs, &mut bucket_sigs[b]);
-                                std::mem::swap(&mut slot.words, &mut sparse_bufs[b]);
-                                slot.valid = true;
-                            }
+                            UNIT_VISION_MISS_SCRATCH.with(|sc| {
+                                let mut miss = sc.borrow_mut();
+                                let mut mask = missed_mask;
+                                while mask != 0 {
+                                    let b = mask.trailing_zeros() as usize;
+                                    mask &= mask - 1;
+                                    let slot = &mut seat_cache.buckets[b].ways
+                                        [usize::from(bucket_ways[b])];
+                                    slot.stamp = stamp;
+                                    slot.tiles_len = tiles_len;
+                                    slot.sig_hash = bucket_hashes[b];
+                                    std::mem::swap(&mut slot.sigs, &mut miss.bucket_sigs[b]);
+                                    std::mem::swap(&mut slot.words, &mut miss.sparse_bufs[b]);
+                                    slot.valid = true;
+                                }
+                            });
                             let slot = &mut seat_cache.whole[whole_way];
                             slot.stamp = stamp;
                             slot.tiles_len = tiles_len;
@@ -2872,9 +3132,6 @@ impl Game {
                             slot.sight = Some(shared_whole);
                         }
                     }
-                });
-                UNIT_VISION_BUCKET_SCRATCH.with(|cell| {
-                    *cell.borrow_mut() = bucket_sigs;
                 });
                 UNIT_VISION_WHOLE_SCRATCH.with(|cell| {
                     *cell.borrow_mut() = whole_sigs;
@@ -4136,6 +4393,7 @@ impl Game {
     /// Returns `Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags))`
     /// when a full scan ran so `refresh_visibility_snapshot_with_world` can
     /// stamp `MemoryUnder` in place without allocating an extra `TileBits`.
+    #[inline(never)]
     fn record_turn_visibility(
         &mut self,
         pid: usize,
@@ -5413,6 +5671,11 @@ impl Game {
                 let grid_tiles = self.map.tiles.values().as_slice();
                 let mut last_cid = u32::MAX;
                 let mut last_owner: Option<usize> = None;
+                let mut newly_cursor = 0usize;
+                let newly_slice = newly_explored.as_slice();
+                let mem_len = remembered_tiles.len();
+                let use_merge = mem_len > 0 && fresh.len().saturating_mul(6) >= mem_len;
+                let mut mem_iter = use_merge.then(|| remembered_tiles.iter().peekable());
                 for &(index, position) in fresh {
                     let tile = &grid_tiles[index as usize];
                     let owner = match tile.owner_city {
@@ -5425,7 +5688,38 @@ impl Game {
                             last_owner
                         }
                     };
-                    let is_current = remembered_tiles.get(&position).is_some_and(|remembered| {
+                    let remembered = if mem_len == 0 {
+                        None
+                    } else if let Some(iter) = mem_iter.as_mut() {
+                        while let Some(&(&mp, _)) = iter.peek() {
+                            if mp < position {
+                                iter.next();
+                            } else {
+                                break;
+                            }
+                        }
+                        iter.peek()
+                            .and_then(|&(&mp, r)| (mp == position).then_some(r))
+                    } else if newly_cursor < newly_slice.len()
+                        && newly_slice[newly_cursor].1 == position
+                    {
+                        newly_cursor += 1;
+                        // In live games a newly explored tile is not in `remembered_tiles`,
+                        // so the O(1) stamp check avoids a BTreeMap lookup while remaining
+                        // exact if a test cleared `explored` without clearing `remembered_tiles`.
+                        if remembered_tiles.contains_key(&position) {
+                            remembered_tiles.get(&position)
+                        } else {
+                            None
+                        }
+                    } else {
+                        remembered_tiles.get(&position)
+                    };
+                    debug_assert_eq!(
+                        remembered.is_some(),
+                        remembered_tiles.get(&position).is_some()
+                    );
+                    let is_current = remembered.is_some_and(|remembered| {
                         remembered.owner == owner && remembered.tile.same_contents(tile)
                     });
                     if is_current {

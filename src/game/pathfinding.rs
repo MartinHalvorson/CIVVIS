@@ -89,6 +89,7 @@ struct TravRuleFlags {
     feature_impassable: Vec<bool>,
     passage_improvement: Vec<bool>,
     district_naval_passage: Vec<bool>,
+    district_defensible: Vec<bool>,
     wonder_naval_passage: Vec<bool>,
     golden_gate_bridge: Name,
 }
@@ -99,6 +100,7 @@ impl TravRuleFlags {
         let mountain = crate::name!("mountain");
         let naval_passage = crate::name!("naval_passage");
         let golden_gate_bridge = crate::name!("golden_gate_bridge");
+        let city_center = crate::name!("city_center");
         let mut terrain_flags = Vec::new();
         for (&name, spec) in &rules.terrains {
             let id = name.id() as usize;
@@ -142,15 +144,20 @@ impl TravRuleFlags {
             }
         }
         let mut district_naval_passage = Vec::new();
+        let mut district_defensible = Vec::new();
         for (&name, spec) in &rules.districts {
             let id = name.id() as usize;
             if id >= district_naval_passage.len() {
                 district_naval_passage.resize(id + 1, false);
+                district_defensible.resize(id + 1, false);
             }
             if !spec.effects.is_empty()
                 && spec.effects.get("naval_passage").copied().unwrap_or(0.0) > 0.0
             {
                 district_naval_passage[id] = true;
+            }
+            if name != city_center && spec.defense > 0.0 {
+                district_defensible[id] = true;
             }
         }
         let mut wonder_naval_passage = Vec::new();
@@ -169,16 +176,25 @@ impl TravRuleFlags {
             feature_impassable,
             passage_improvement,
             district_naval_passage,
+            district_defensible,
             wonder_naval_passage,
             golden_gate_bridge,
         }
+    }
+
+    #[inline(always)]
+    fn district_is_defensible(&self, district: Name) -> bool {
+        self.district_defensible
+            .get(district.id() as usize)
+            .copied()
+            .unwrap_or(false)
     }
 
     #[inline]
     fn get(rules: &Arc<crate::rules::Rules>) -> Arc<Self> {
         struct Entry {
             ptr: usize,
-            weak: std::sync::Weak<crate::rules::Rules>,
+            _weak: std::sync::Weak<crate::rules::Rules>,
             flags: Arc<TravRuleFlags>,
         }
         thread_local! {
@@ -188,8 +204,10 @@ impl TravRuleFlags {
         CACHE.with(|cell| {
             let mut slots = cell.borrow_mut();
             if let Some(pos) = slots.iter().position(|s| {
-                s.as_ref()
-                    .is_some_and(|e| e.ptr == ptr && e.weak.strong_count() > 0)
+                // `rules` is live in this frame and `_weak` pins `ArcInner`
+                // until eviction, so matching `ptr` proves identity without
+                // an atomic `strong_count()` load on every hit.
+                s.as_ref().is_some_and(|e| e.ptr == ptr)
             }) {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
@@ -200,7 +218,7 @@ impl TravRuleFlags {
             slots.rotate_right(1);
             slots[0] = Some(Entry {
                 ptr,
-                weak: Arc::downgrade(rules),
+                _weak: Arc::downgrade(rules),
                 flags: Arc::clone(&built),
             });
             built
@@ -379,21 +397,18 @@ struct BoardOwnerCityEntry {
     tiles_state_id: u64,
     secondary_state_id: u64,
     owner_city_gen: u64,
-    /// Per-tile `owner_city` id (`< ROUTE_CITY_MASK_LIMIT`), or `u16::MAX` if
-    /// unowned or `>= ROUTE_CITY_MASK_LIMIT`.
-    tile_owner: Vec<u16>,
-    /// Flat `(city_id, tile_index)` list for every tile owned by a city id `< ROUTE_CITY_MASK_LIMIT`.
-    owned_tiles: Vec<(u16, u32)>,
+    /// Per-tile `owner_city` id, or `u32::MAX` if unowned.
+    tile_owner: Vec<u32>,
+    /// Flat `(city_id, tile_index)` list for every tile with `owner_city`.
+    owned_tiles: Vec<(u32, u32)>,
 }
 
 #[inline]
-fn encode_route_tile_owner(owner_city: Option<u32>) -> u16 {
-    match owner_city {
-        Some(cid) if (cid as usize) < ROUTE_CITY_MASK_LIMIT => cid as u16,
-        _ => u16::MAX,
-    }
+fn encode_route_tile_owner(owner_city: Option<u32>) -> u32 {
+    owner_city.unwrap_or(u32::MAX)
 }
 
+#[inline]
 fn resolve_board_owner_city_gen(grid: &crate::world::TileGrid) -> Option<u64> {
     let cur_state_id = grid.state_id();
     if cur_state_id == 0 {
@@ -415,6 +430,28 @@ fn resolve_board_owner_city_gen(grid: &crate::world::TileGrid) -> Option<u64> {
         OWNER_CITY_GEN_LAST.set((cur_state_id, slot_ptr, tile_len, gen));
         return Some(gen);
     }
+    resolve_board_owner_city_gen_slow(
+        grid,
+        cur_state_id,
+        slot_arc,
+        slot_ptr,
+        tiles,
+        tile_len,
+        fast_idx,
+    )
+}
+
+#[cold]
+#[inline(never)]
+fn resolve_board_owner_city_gen_slow(
+    grid: &crate::world::TileGrid,
+    cur_state_id: u64,
+    slot_arc: &Arc<Vec<u32>>,
+    slot_ptr: usize,
+    tiles: &[Tile],
+    tile_len: usize,
+    fast_idx: usize,
+) -> Option<u64> {
     let resolved = BOARD_OWNER_CITY_TILES_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         // Pass 1: exact state hit (primary or secondary unchanged-owner branch).
@@ -455,6 +492,10 @@ fn resolve_board_owner_city_gen(grid: &crate::world::TileGrid) -> Option<u64> {
                         all_positioned = false;
                         break;
                     };
+                    if tiles[idx].owner_city == Some(u32::MAX) {
+                        all_positioned = false;
+                        break;
+                    }
                     if encode_route_tile_owner(tiles[idx].owner_city) != cache[pos].tile_owner[idx]
                     {
                         any_changed = true;
@@ -483,17 +524,17 @@ fn resolve_board_owner_city_gen(grid: &crate::world::TileGrid) -> Option<u64> {
                             continue;
                         }
                         let idx_u32 = idx as u32;
-                        if prev != u16::MAX {
+                        if prev != u32::MAX {
                             if let Some(at) = owned_tiles.iter().position(|&(_, i)| i == idx_u32) {
-                                if fresh != u16::MAX {
+                                if fresh != u32::MAX {
                                     owned_tiles[at].0 = fresh;
                                 } else {
                                     owned_tiles.swap_remove(at);
                                 }
-                            } else if fresh != u16::MAX {
+                            } else if fresh != u32::MAX {
                                 owned_tiles.push((fresh, idx_u32));
                             }
-                        } else if fresh != u16::MAX {
+                        } else if fresh != u32::MAX {
                             owned_tiles.push((fresh, idx_u32));
                         }
                         tile_owner[idx] = fresh;
@@ -523,9 +564,12 @@ fn resolve_board_owner_city_gen(grid: &crate::world::TileGrid) -> Option<u64> {
         let mut tile_owner = Vec::with_capacity(tile_len);
         let mut owned_tiles = Vec::with_capacity(tile_len / 4);
         for (idx, tile) in tiles.iter().enumerate() {
+            if tile.owner_city == Some(u32::MAX) {
+                return None;
+            }
             let encoded = encode_route_tile_owner(tile.owner_city);
             tile_owner.push(encoded);
-            if encoded != u16::MAX {
+            if encoded != u32::MAX {
                 owned_tiles.push((encoded, idx as u32));
             }
         }
@@ -569,13 +613,24 @@ fn fill_denied_city_tiles(
         };
         for &(cid, idx_u32) in &entry.owned_tiles {
             let c = cid as usize;
-            if (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0 {
+            if c < ROUTE_CITY_MASK_LIMIT && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0 {
                 let idx = idx_u32 as usize;
                 blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
             }
         }
         true
     })
+}
+
+struct ClosedBordersBitsEntry {
+    host: Arc<HostMirror>,
+    slot_ptr: usize,
+    slot_weak: std::sync::Weak<Vec<u32>>,
+    tile_len: usize,
+    first_pos: Pos,
+    last_pos: Pos,
+    all_on_grid: bool,
+    bits: Arc<Vec<u64>>,
 }
 
 type RouteCityMasks = (
@@ -956,6 +1011,8 @@ thread_local! {
             .collect::<Vec<_>>()
             .into_boxed_slice(),
     );
+    static CLOSED_BORDERS_BITS_CACHE: RefCell<Vec<ClosedBordersBitsEntry>> =
+        const { RefCell::new(Vec::new()) };
     #[cfg(not(test))]
     static TLS_MOVEMENT_SCRATCH: RefCell<TlsMovementScratch> =
         RefCell::new(TlsMovementScratch::default());
@@ -1629,6 +1686,10 @@ impl Game {
                 && self.map.topology == crate::world::Topology::Rectangle;
             let zones = traversal_zones.as_slice();
             let adj = self.map.cached_neighbor_indices();
+            let blocked_tile_slice: Option<&[u64]> = blocked_tile_bits
+                .as_deref()
+                .filter(|bits| bits.len() * 64 >= tile_count)
+                .map(Vec::as_slice);
             // Expand `start_index`'s 6 neighbors out-of-line once before the
             // A* loop so `neighbor_passer_indexed_with` and `can_stop_indexed`
             // never bloat the hot search loop's instruction cache or register set.
@@ -1648,6 +1709,7 @@ impl Game {
                     city_bits_fit,
                     &denied_city_bits,
                     &foreign_city_bits,
+                    blocked_tile_slice,
                     map_tiles,
                     city_slots,
                     zones,
@@ -1660,7 +1722,7 @@ impl Game {
             let meta_audit = astar_meta_audit_enabled();
             let word_count = tile_count.div_ceil(64);
             let run_search = pushed_any || meta_audit;
-            let passable_slice: Option<&[u64]> = if run_search && city_bits_fit {
+            let passable_slice: Option<&[u64]> = if run_search {
                 if let Some(blocked_arc) = blocked_tile_bits
                     .as_ref()
                     .filter(|bits| bits.len() * 64 >= tile_count)
@@ -2238,6 +2300,7 @@ impl Game {
         city_bits_fit: bool,
         denied_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
         foreign_city_bits: &[u64; ROUTE_CITY_MASK_WORDS],
+        blocked_tile_slice: Option<&[u64]>,
         map_tiles: &[Tile],
         city_slots: &[u32],
         zones: &[u32],
@@ -2260,6 +2323,39 @@ impl Game {
         let neighbors = match adj {
             Some(table) => table[start_index],
             None => self.map.neighbor_indices(start_index),
+        };
+        let can_path_through = |index: usize| -> bool {
+            if let Some(blocked) = blocked_tile_slice {
+                let allowed = (blocked[index >> 6] & (1u64 << (index & 63))) == 0;
+                #[cfg(debug_assertions)]
+                debug_assert_eq!(
+                    allowed,
+                    self.can_path_through_index_fast(
+                        unit.owner,
+                        index,
+                        territory_access,
+                        any_territory_denied,
+                        city_bits_fit,
+                        denied_city_bits,
+                        foreign_city_bits,
+                        map_tiles,
+                        city_slots,
+                    )
+                );
+                allowed
+            } else {
+                self.can_path_through_index_fast(
+                    unit.owner,
+                    index,
+                    territory_access,
+                    any_territory_denied,
+                    city_bits_fit,
+                    denied_city_bits,
+                    foreign_city_bits,
+                    map_tiles,
+                    city_slots,
+                )
+            }
         };
         for &neighbor_index in neighbors.as_slice() {
             let index = neighbor_index as usize;
@@ -2286,38 +2382,12 @@ impl Game {
             #[cfg(debug_assertions)]
             debug_assert_eq!(can_enter, self.can_enter_neighbor(uid, start, n));
             if !can_enter {
-                if !start_blocked_dynamic
-                    && zones[index] != 0
-                    && self.can_path_through_index_fast(
-                        unit.owner,
-                        index,
-                        territory_access,
-                        any_territory_denied,
-                        city_bits_fit,
-                        denied_city_bits,
-                        foreign_city_bits,
-                        map_tiles,
-                        city_slots,
-                    )
-                {
+                if !start_blocked_dynamic && zones[index] != 0 && can_path_through(index) {
                     start_blocked_dynamic = true;
                 }
                 continue;
             }
-            if !start_entered_outside
-                && (zones[index] == 0
-                    || !self.can_path_through_index_fast(
-                        unit.owner,
-                        index,
-                        territory_access,
-                        any_territory_denied,
-                        city_bits_fit,
-                        denied_city_bits,
-                        foreign_city_bits,
-                        map_tiles,
-                        city_slots,
-                    ))
-            {
+            if !start_entered_outside && (zones[index] == 0 || !can_path_through(index)) {
                 start_entered_outside = true;
             }
             nodes[index] = AStarNode {
@@ -2710,8 +2780,18 @@ impl Game {
             }
         };
         let mut key = vision_key(&[unit.owner as u64, self.players.len() as u64, city_owner_key]);
-        for (owner, access) in territory_access.iter().enumerate() {
-            key = vision_key(&[key, owner as u64, *access as u64]);
+        if territory_access.len() <= 64 {
+            let mut bits = 0u64;
+            for (owner, &access) in territory_access.iter().enumerate() {
+                if access {
+                    bits |= 1u64 << owner;
+                }
+            }
+            key = vision_key(&[key, territory_access.len() as u64, bits]);
+        } else {
+            for (owner, &access) in territory_access.iter().enumerate() {
+                key = vision_key(&[key, owner as u64, access as u64]);
+            }
         }
         key
     }
@@ -2843,6 +2923,33 @@ impl Game {
                 return cached;
             }
         }
+        self.build_route_city_masks_miss(
+            owner,
+            territory_access,
+            any_territory_denied,
+            tile_len,
+            slot_arc,
+            city_slots_arc,
+            owner_city_gen,
+            cache_key,
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn build_route_city_masks_miss(
+        &self,
+        owner: usize,
+        territory_access: &[bool],
+        any_territory_denied: bool,
+        tile_len: usize,
+        slot_arc: &Arc<Vec<u32>>,
+        city_slots_arc: &Arc<Vec<u32>>,
+        owner_city_gen: Option<u64>,
+        cache_key: Option<RouteCityMaskKey>,
+    ) -> RouteCityMasks {
+        let grid = &self.map.tiles;
         let mut denied_city_bits = [0u64; ROUTE_CITY_MASK_WORDS];
         let mut foreign_city_bits = [0u64; ROUTE_CITY_MASK_WORDS];
         let mut fit = true;
@@ -2856,17 +2963,31 @@ impl Game {
         for city in self.cities.values() {
             let cid = city.id as usize;
             if cid >= ROUTE_CITY_MASK_LIMIT {
-                fit = false;
-                denied_city_bits = [0u64; ROUTE_CITY_MASK_WORDS];
-                foreign_city_bits = [0u64; ROUTE_CITY_MASK_WORDS];
-                break;
+                if fit {
+                    fit = false;
+                    denied_city_bits = [0u64; ROUTE_CITY_MASK_WORDS];
+                    foreign_city_bits = [0u64; ROUTE_CITY_MASK_WORDS];
+                }
+                if any_territory_denied && !territory_access[city.owner] {
+                    any_denied_city = true;
+                }
+                if city.owner != owner && build_tile_bits {
+                    if let Some(idx) = grid.index_of(city.pos) {
+                        blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                    }
+                }
+                continue;
             }
             if any_territory_denied && !territory_access[city.owner] {
-                denied_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                if fit {
+                    denied_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                }
                 any_denied_city = true;
             }
             if city.owner != owner {
-                foreign_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                if fit {
+                    foreign_city_bits[cid >> 6] |= 1u64 << (cid & 63);
+                }
                 if build_tile_bits {
                     if let Some(idx) = grid.index_of(city.pos) {
                         blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
@@ -2874,25 +2995,66 @@ impl Game {
                 }
             }
         }
-        if fit && build_tile_bits && any_denied_city {
-            let filled = owner_city_gen.is_some_and(|gen| {
-                gen != 0 && fill_denied_city_tiles(gen, &denied_city_bits, &mut blocked_tile_words)
-            });
+        if build_tile_bits && any_denied_city {
+            let filled = if fit {
+                owner_city_gen.is_some_and(|gen| {
+                    gen != 0
+                        && fill_denied_city_tiles(gen, &denied_city_bits, &mut blocked_tile_words)
+                })
+            } else {
+                let denied_owner_mask = (territory_access.len() <= 64).then(|| {
+                    let mut mask = 0u64;
+                    for (o, &ok) in territory_access.iter().enumerate() {
+                        if !ok {
+                            mask |= 1u64 << o;
+                        }
+                    }
+                    mask
+                });
+                owner_city_gen.is_some_and(|gen| {
+                    gen != 0
+                        && self.fill_denied_city_tiles_unbounded(
+                            gen,
+                            territory_access,
+                            denied_owner_mask,
+                            &mut blocked_tile_words,
+                        )
+                })
+            };
             if !filled {
                 let map_tiles = grid.values().as_slice();
-                for (idx, tile) in map_tiles.iter().enumerate() {
-                    if let Some(cid) = tile.owner_city {
-                        let c = cid as usize;
-                        if c < ROUTE_CITY_MASK_LIMIT
-                            && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
-                        {
-                            blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                if fit {
+                    for (idx, tile) in map_tiles.iter().enumerate() {
+                        if let Some(cid) = tile.owner_city {
+                            let c = cid as usize;
+                            if c < ROUTE_CITY_MASK_LIMIT
+                                && (denied_city_bits[c >> 6] & (1u64 << (c & 63))) != 0
+                            {
+                                blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                            }
+                        }
+                    }
+                } else {
+                    let city_owners = self.cities.dense_owners();
+                    for (idx, tile) in map_tiles.iter().enumerate() {
+                        if let Some(cid) = tile.owner_city {
+                            let city_owner = match city_owners.as_deref() {
+                                Some(owners) => owners
+                                    .get(cid as usize)
+                                    .copied()
+                                    .filter(|&o| o != u16::MAX)
+                                    .map(usize::from),
+                                None => self.cities.get(&cid).map(|city| city.owner),
+                            };
+                            if city_owner.is_some_and(|o| !territory_access[o]) {
+                                blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                            }
                         }
                     }
                 }
             }
         }
-        let blocked_tile_bits = (fit && build_tile_bits).then(|| Arc::new(blocked_tile_words));
+        let blocked_tile_bits = build_tile_bits.then(|| Arc::new(blocked_tile_words));
         if let Some(key) = cache_key {
             let set_idx = (key.owner.wrapping_mul(0x9E37_79B9)
                 ^ (key.cities_loc_stamp as usize)
@@ -2941,6 +3103,60 @@ impl Game {
             });
         }
         (fit, denied_city_bits, foreign_city_bits, blocked_tile_bits)
+    }
+
+    fn fill_denied_city_tiles_unbounded(
+        &self,
+        owner_city_gen: u64,
+        territory_access: &[bool],
+        denied_owner_mask: Option<u64>,
+        blocked_tile_words: &mut [u64],
+    ) -> bool {
+        let city_owners = self.cities.dense_owners();
+        BOARD_OWNER_CITY_TILES_CACHE.with(|cell| {
+            let cache = cell.borrow();
+            let Some(entry) = cache.iter().find(|e| e.owner_city_gen == owner_city_gen) else {
+                return false;
+            };
+            match (city_owners.as_deref(), denied_owner_mask) {
+                (Some(owners), Some(mask)) => {
+                    let owners_len = owners.len();
+                    for &(cid, idx_u32) in &entry.owned_tiles {
+                        let c = cid as usize;
+                        if c < owners_len {
+                            let o = owners[c];
+                            if o != u16::MAX && (mask & (1u64 << o)) != 0 {
+                                let idx = idx_u32 as usize;
+                                blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    for &(cid, idx_u32) in &entry.owned_tiles {
+                        let city_owner = match city_owners.as_deref() {
+                            Some(owners) => owners
+                                .get(cid as usize)
+                                .copied()
+                                .filter(|&o| o != u16::MAX)
+                                .map(usize::from),
+                            None => self.cities.get(&cid).map(|city| city.owner),
+                        };
+                        if let Some(o) = city_owner {
+                            let denied = match denied_owner_mask {
+                                Some(mask) => (mask & (1u64 << o)) != 0,
+                                None => !territory_access[o],
+                            };
+                            if denied {
+                                let idx = idx_u32 as usize;
+                                blocked_tile_words[idx >> 6] |= 1u64 << (idx & 63);
+                            }
+                        }
+                    }
+                }
+            }
+            true
+        })
     }
 
     #[inline]
@@ -3240,8 +3456,12 @@ impl Game {
         let owner = unit.owner;
         let city_slots = self.city_by_pos.slots().as_slice();
         let any_territory_denied = territory_access.iter().any(|&ok| !ok);
-        let (city_bits_fit, denied_city_bits, foreign_city_bits, _) =
+        let (city_bits_fit, denied_city_bits, foreign_city_bits, blocked_tile_bits) =
             self.build_route_city_masks(owner, territory_access.as_slice(), any_territory_denied);
+        let blocked_tile_slice: Option<&[u64]> = blocked_tile_bits
+            .as_deref()
+            .filter(|bits| bits.len() * 64 >= map_tiles.len())
+            .map(Vec::as_slice);
 
         let mut legal = [0usize; crate::hex::DIRS.len()];
         let mut legal_len = 0usize;
@@ -3259,17 +3479,21 @@ impl Game {
                 }
                 continue;
             }
-            let allowed = self.can_path_through_index_fast(
-                owner,
-                index,
-                territory_access.as_slice(),
-                any_territory_denied,
-                city_bits_fit,
-                &denied_city_bits,
-                &foreign_city_bits,
-                map_tiles,
-                city_slots,
-            );
+            let allowed = if let Some(blocked) = blocked_tile_slice {
+                (blocked[index >> 6] & (1u64 << (index & 63))) == 0
+            } else {
+                self.can_path_through_index_fast(
+                    owner,
+                    index,
+                    territory_access.as_slice(),
+                    any_territory_denied,
+                    city_bits_fit,
+                    &denied_city_bits,
+                    &foreign_city_bits,
+                    map_tiles,
+                    city_slots,
+                )
+            };
             if !allowed {
                 continue;
             }
@@ -3337,17 +3561,21 @@ impl Game {
                         // reverse fields; fall back to `route_step_to_any`.
                         return None;
                     }
-                    let allowed = self.can_path_through_index_fast(
-                        owner,
-                        index,
-                        territory_access.as_slice(),
-                        any_territory_denied,
-                        city_bits_fit,
-                        &denied_city_bits,
-                        &foreign_city_bits,
-                        map_tiles,
-                        city_slots,
-                    );
+                    let allowed = if let Some(blocked) = blocked_tile_slice {
+                        (blocked[index >> 6] & (1u64 << (index & 63))) == 0
+                    } else {
+                        self.can_path_through_index_fast(
+                            owner,
+                            index,
+                            territory_access.as_slice(),
+                            any_territory_denied,
+                            city_bits_fit,
+                            &denied_city_bits,
+                            &foreign_city_bits,
+                            map_tiles,
+                            city_slots,
+                        )
+                    };
                     if !allowed {
                         continue;
                     }
@@ -4004,182 +4232,27 @@ impl Game {
                     }
                     return;
                 }
-                let mut guard = self.route_scratch.borrow_mut();
-                let s = &mut *guard;
-                if s.movement_score.len() < tile_count {
-                    s.movement_score.resize(tile_count, UNSEEN);
-                    s.movement_expanded.resize(tile_count, UNSEEN);
-                    s.movement_zoc.resize(tile_count, None);
-                }
-                if !s.movement_touched.is_empty() {
-                    for &slot in s.movement_touched.iter() {
-                        s.movement_score[slot] = UNSEEN;
-                        s.movement_expanded[slot] = UNSEEN;
-                        s.movement_zoc[slot] = None;
-                    }
-                    s.movement_touched.clear();
-                }
-                if MAX_FIRST {
-                    s.movement_heap.clear();
-                } else {
-                    s.movement_frontier.clear();
-                }
-                s.movement_score[start_index] = moves;
-                s.movement_touched.push(start_index);
-                if moves > 0.0 {
-                    if MAX_FIRST {
-                        s.movement_heap.push((moves.to_bits(), start_index));
-                    } else {
-                        s.movement_frontier.push(start_index);
-                    }
-                }
-                loop {
-                    let (cur_index, rem) = if MAX_FIRST {
-                        let Some((rem_bits, cur_index)) = s.movement_heap.pop() else {
-                            break;
-                        };
-                        let rem = f64::from_bits(rem_bits);
-                        if rem < s.movement_score[cur_index]
-                            || s.movement_expanded[cur_index] >= rem
-                        {
-                            continue;
-                        }
-                        (cur_index, rem)
-                    } else {
-                        let Some(cur_index) = s.movement_frontier.pop() else {
-                            break;
-                        };
-                        let rem = s.movement_score[cur_index];
-                        if s.movement_expanded[cur_index] >= rem {
-                            continue;
-                        }
-                        (cur_index, rem)
-                    };
-                    s.movement_expanded[cur_index] = rem;
-                    let cur_tile = &map_tiles[cur_index];
-                    let source = position(cur_tile);
-                    let source_is_water = tables.is_water(cur_tile);
-                    let cur_road = cur_tile.road;
-                    let cur_river_check = cur_tile.river_edges != [false; 6]
-                        && !source_is_water
-                        && terms.amphibious <= 0.0
-                        && !terms.ignores_river_movement_cost;
-                    let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
-                    let mut cur_embark_fac: Option<bool> = None;
-                    let fresh = cur_index == start_index && rem >= max_moves;
-                    let neighbors = self.map.neighbor_indices(cur_index);
-                    for &neighbor_index in neighbors.as_slice() {
-                        let index = neighbor_index as usize;
-                        let previous = s.movement_score[index];
-                        if previous >= rem {
-                            continue;
-                        }
-                        let dest_tile = &map_tiles[index];
-                        let min_cost = if cur_road > 0 && dest_tile.road > 0 {
-                            min_road
-                        } else {
-                            min_non_road
-                        };
-                        if min_cost > 0.0 {
-                            if (!fresh && rem < min_cost)
-                                || (O::NEEDS_MOVEMENT_LEFT && rem <= min_cost)
-                            {
-                                continue;
-                            }
-                            if previous != UNSEEN && previous >= (rem - min_cost).max(0.0) {
-                                continue;
-                            }
-                        }
-                        if previous == UNSEEN && !passable(cur_index, index, cur_tile, dest_tile) {
-                            continue;
-                        }
-                        let destination = position(dest_tile);
-                        let cost = self.price_step_for_flood(
-                            terms,
-                            tables,
-                            source,
-                            cur_index,
-                            cur_road,
-                            cur_river_check,
-                            cur_is_ggb,
-                            &mut cur_embark_fac,
-                            destination,
-                            index,
-                            city_slots,
-                        );
-                        if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
-                            continue;
-                        }
-                        let paid = (rem - cost).max(0.0);
-                        if previous >= paid
-                            || (previous != UNSEEN
-                                && !passable(cur_index, index, cur_tile, dest_tile))
-                        {
-                            continue;
-                        }
-                        let new_rem = match (fast_ordinary, destination.embarked) {
-                            (Some(ord_max), false) => paid.min(ord_max),
-                            _ => {
-                                let f =
-                                    allowance.get_or_insert_with(|| self.flood_allowance_for(unit));
-                                paid.min(f(destination))
-                            }
-                        };
-                        let enters_zoc =
-                            if !zoc_active || (V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0) {
-                                false
-                            } else if let Some(cached) = s.movement_zoc[index] {
-                                cached
-                            } else {
-                                let value = self.enters_enemy_zoc_index_ctx(&zoc, index);
-                                s.movement_zoc[index] = Some(value);
-                                value
-                            };
-                        let arrival = V::arrival(new_rem, enters_zoc);
-                        let score = arrival.remaining();
-                        if score > previous {
-                            if previous == UNSEEN {
-                                s.movement_touched.push(index);
-                            }
-                            s.movement_score[index] = score;
-                            record_parent_index(index, cur_index);
-                            let exit_min = if dest_tile.road > 0 {
-                                min_road_exit
-                            } else {
-                                min_non_road
-                            };
-                            let can_expand = if O::NEEDS_MOVEMENT_LEFT {
-                                score > exit_min
-                            } else {
-                                score >= exit_min
-                            };
-                            if score > 0.0 && !arrival.stopped() && can_expand {
-                                if MAX_FIRST {
-                                    s.movement_heap.push((score.to_bits(), index));
-                                } else {
-                                    s.movement_frontier.push(index);
-                                }
-                            }
-                        }
-                    }
-                }
-                output.reserve_reached(s.movement_touched.len());
-                for &index in s.movement_touched.iter() {
-                    let value = if index == start_index {
-                        V::start(moves)
-                    } else {
-                        V::arrival(s.movement_score[index], s.movement_zoc[index] == Some(true))
-                    };
-                    if let Some(ring1) = ring1_out.as_deref_mut() {
-                        if index == start_index
-                            || s.movement_expanded[index] != UNSEEN
-                            || s.movement_zoc[index].is_some()
-                        {
-                            ring1.push(index as u32);
-                        }
-                    }
-                    output.push_reached_indexed(index, map_tiles[index].pos, value);
-                }
+                self.relax_movement_indexed_reentrant::<V, P, R, O, MAX_FIRST>(
+                    unit,
+                    start_index,
+                    moves,
+                    max_moves,
+                    terms,
+                    tables,
+                    &zoc,
+                    zoc_active,
+                    min_non_road,
+                    min_road,
+                    min_road_exit,
+                    city_slots,
+                    tile_count,
+                    map_tiles,
+                    fast_ordinary,
+                    &passable,
+                    &mut record_parent_index,
+                    output,
+                    ring1_out,
+                );
             });
         }
         #[cfg(test)]
@@ -4541,7 +4614,7 @@ impl Game {
             moves,
             None,
             None,
-            self.neighbor_passer_indexed_for(unit, false),
+            self.flow_past_neighbor_passer_indexed(unit, false),
             true,
             |n_idx, cur_idx| {
                 flat.seen_gen[n_idx] = cur_gen;
@@ -4761,7 +4834,7 @@ impl Game {
             moves,
             Some(moves),
             None,
-            self.neighbor_passer_indexed_for(unit, false),
+            self.flow_past_neighbor_passer_indexed(unit, false),
             true,
             |_, _| {},
             &mut StrikeStands {
@@ -6827,12 +6900,630 @@ impl Game {
             moves,
             known_max_moves,
             known_terms,
-            self.neighbor_passer_indexed_for(unit, through_units),
+            self.flow_past_neighbor_passer_indexed(unit, through_units),
             true,
             |_, _| {}, // nobody asks this flood for the walk
             output,
             ring1_out,
         );
+    }
+
+    #[cfg(not(test))]
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn relax_movement_indexed_reentrant<V, P, R, O, const MAX_FIRST: bool>(
+        &self,
+        unit: &Unit,
+        start_index: usize,
+        moves: f64,
+        max_moves: f64,
+        terms: &StepTerms,
+        tables: &movement::MovementTables,
+        zoc: &zone_of_control::ZocFloodContext<'_>,
+        zoc_active: bool,
+        min_non_road: f64,
+        min_road: f64,
+        min_road_exit: f64,
+        city_slots: &[u32],
+        tile_count: usize,
+        map_tiles: &[Tile],
+        fast_ordinary: Option<f64>,
+        passable: &P,
+        record_parent_index: &mut R,
+        output: &mut O,
+        mut ring1_out: Option<&mut Vec<u32>>,
+    ) where
+        V: FloodArrival,
+        P: Fn(usize, usize, &Tile, &Tile) -> bool,
+        R: FnMut(usize, usize),
+        O: MovementFloodOutput<V>,
+    {
+        const UNSEEN: f64 = f64::NEG_INFINITY;
+        let position = self.step_on_tile(unit);
+        let mut guard = self.route_scratch.borrow_mut();
+        let s = &mut *guard;
+        if s.movement_score.len() < tile_count {
+            s.movement_score.resize(tile_count, UNSEEN);
+            s.movement_expanded.resize(tile_count, UNSEEN);
+            s.movement_zoc.resize(tile_count, None);
+        }
+        if !s.movement_touched.is_empty() {
+            for &slot in s.movement_touched.iter() {
+                s.movement_score[slot] = UNSEEN;
+                s.movement_expanded[slot] = UNSEEN;
+                s.movement_zoc[slot] = None;
+            }
+            s.movement_touched.clear();
+        }
+        if MAX_FIRST {
+            s.movement_heap.clear();
+        } else {
+            s.movement_frontier.clear();
+        }
+        s.movement_score[start_index] = moves;
+        s.movement_touched.push(start_index);
+        if moves > 0.0 {
+            if MAX_FIRST {
+                s.movement_heap.push((moves.to_bits(), start_index));
+            } else {
+                s.movement_frontier.push(start_index);
+            }
+        }
+        let mut local_allowance = None;
+        loop {
+            let (cur_index, rem) = if MAX_FIRST {
+                let Some((rem_bits, cur_index)) = s.movement_heap.pop() else {
+                    break;
+                };
+                let rem = f64::from_bits(rem_bits);
+                if rem < s.movement_score[cur_index] || s.movement_expanded[cur_index] >= rem {
+                    continue;
+                }
+                (cur_index, rem)
+            } else {
+                let Some(cur_index) = s.movement_frontier.pop() else {
+                    break;
+                };
+                let rem = s.movement_score[cur_index];
+                if s.movement_expanded[cur_index] >= rem {
+                    continue;
+                }
+                (cur_index, rem)
+            };
+            s.movement_expanded[cur_index] = rem;
+            let cur_tile = &map_tiles[cur_index];
+            let source = position(cur_tile);
+            let source_is_water = tables.is_water(cur_tile);
+            let cur_road = cur_tile.road;
+            let cur_river_check = cur_tile.river_edges != [false; 6]
+                && !source_is_water
+                && terms.amphibious <= 0.0
+                && !terms.ignores_river_movement_cost;
+            let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
+            let mut cur_embark_fac: Option<bool> = None;
+            let fresh = cur_index == start_index && rem >= max_moves;
+            let neighbors = self.map.neighbor_indices(cur_index);
+            for &neighbor_index in neighbors.as_slice() {
+                let index = neighbor_index as usize;
+                let previous = s.movement_score[index];
+                if previous >= rem {
+                    continue;
+                }
+                let dest_tile = &map_tiles[index];
+                let min_cost = if cur_road > 0 && dest_tile.road > 0 {
+                    min_road
+                } else {
+                    min_non_road
+                };
+                if min_cost > 0.0 {
+                    if (!fresh && rem < min_cost) || (O::NEEDS_MOVEMENT_LEFT && rem <= min_cost) {
+                        continue;
+                    }
+                    if previous != UNSEEN && previous >= (rem - min_cost).max(0.0) {
+                        continue;
+                    }
+                }
+                if previous == UNSEEN && !passable(cur_index, index, cur_tile, dest_tile) {
+                    continue;
+                }
+                let destination = position(dest_tile);
+                let cost = self.price_step_for_flood(
+                    terms,
+                    tables,
+                    source,
+                    cur_index,
+                    cur_road,
+                    cur_river_check,
+                    cur_is_ggb,
+                    &mut cur_embark_fac,
+                    destination,
+                    index,
+                    city_slots,
+                );
+                if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
+                    continue;
+                }
+                let paid = (rem - cost).max(0.0);
+                if previous >= paid
+                    || (previous != UNSEEN && !passable(cur_index, index, cur_tile, dest_tile))
+                {
+                    continue;
+                }
+                let new_rem = match (fast_ordinary, destination.embarked) {
+                    (Some(ord_max), false) => paid.min(ord_max),
+                    _ => {
+                        let f =
+                            local_allowance.get_or_insert_with(|| self.flood_allowance_for(unit));
+                        paid.min(f(destination))
+                    }
+                };
+                let enters_zoc = if !zoc_active || (V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0) {
+                    false
+                } else if let Some(cached) = s.movement_zoc[index] {
+                    cached
+                } else {
+                    let value = self.enters_enemy_zoc_index_ctx(zoc, index);
+                    s.movement_zoc[index] = Some(value);
+                    value
+                };
+                let arrival = V::arrival(new_rem, enters_zoc);
+                let score = arrival.remaining();
+                if score > previous {
+                    if previous == UNSEEN {
+                        s.movement_touched.push(index);
+                    }
+                    s.movement_score[index] = score;
+                    record_parent_index(index, cur_index);
+                    let exit_min = if dest_tile.road > 0 {
+                        min_road_exit
+                    } else {
+                        min_non_road
+                    };
+                    let can_expand = if O::NEEDS_MOVEMENT_LEFT {
+                        score > exit_min
+                    } else {
+                        score >= exit_min
+                    };
+                    if score > 0.0 && !arrival.stopped() && can_expand {
+                        if MAX_FIRST {
+                            s.movement_heap.push((score.to_bits(), index));
+                        } else {
+                            s.movement_frontier.push(index);
+                        }
+                    }
+                }
+            }
+        }
+        output.reserve_reached(s.movement_touched.len());
+        for &index in s.movement_touched.iter() {
+            let value = if index == start_index {
+                V::start(moves)
+            } else {
+                V::arrival(s.movement_score[index], s.movement_zoc[index] == Some(true))
+            };
+            if let Some(ring1) = ring1_out.as_deref_mut() {
+                if index == start_index
+                    || s.movement_expanded[index] != UNSEEN
+                    || s.movement_zoc[index].is_some()
+                {
+                    ring1.push(index as u32);
+                }
+            }
+            output.push_reached_indexed(index, map_tiles[index].pos, value);
+        }
+    }
+
+    #[inline]
+    fn resolve_closed_borders_bits(&self) -> Option<Arc<Vec<u64>>> {
+        let grid = &self.map.tiles;
+        let map_tiles = grid.values().as_slice();
+        let tile_len = map_tiles.len();
+        if tile_len == 0 {
+            return None;
+        }
+        let slot_arc = grid.slot_arc();
+        let slot_ptr = Arc::as_ptr(slot_arc) as usize;
+        let first_pos = map_tiles[0].pos;
+        let last_pos = map_tiles[tile_len - 1].pos;
+        CLOSED_BORDERS_BITS_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if let Some(pos) = cache.iter().position(|e| {
+                Arc::ptr_eq(&e.host, &self.host)
+                    && e.slot_ptr == slot_ptr
+                    && e.tile_len == tile_len
+                    && e.first_pos == first_pos
+                    && e.last_pos == last_pos
+            }) {
+                if pos != 0 {
+                    cache[..=pos].rotate_right(1);
+                }
+                let e = &cache[0];
+                return e.all_on_grid.then(|| Arc::clone(&e.bits));
+            }
+            drop(cache);
+            self.resolve_closed_borders_bits_miss(slot_arc, slot_ptr, tile_len, first_pos, last_pos)
+        })
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn resolve_closed_borders_bits_miss(
+        &self,
+        slot_arc: &Arc<Vec<u32>>,
+        slot_ptr: usize,
+        tile_len: usize,
+        first_pos: Pos,
+        last_pos: Pos,
+    ) -> Option<Arc<Vec<u64>>> {
+        let grid = &self.map.tiles;
+        let mut words = vec![0u64; tile_len.div_ceil(64)];
+        let mut all_on_grid = true;
+        for &pos in &self.closed_borders {
+            if let Some(idx) = grid.index_of(pos) {
+                words[idx >> 6] |= 1u64 << (idx & 63);
+            } else {
+                all_on_grid = false;
+            }
+        }
+        let bits = Arc::new(words);
+        let ret = all_on_grid.then(|| Arc::clone(&bits));
+        CLOSED_BORDERS_BITS_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            const MAX_CLOSED_SLOTS: usize = 8;
+            if cache.len() >= MAX_CLOSED_SLOTS {
+                if let Some(dead) = cache.iter().position(|e| e.slot_weak.strong_count() == 0) {
+                    cache.remove(dead);
+                } else {
+                    cache.pop();
+                }
+            }
+            cache.insert(
+                0,
+                ClosedBordersBitsEntry {
+                    host: Arc::clone(&self.host),
+                    slot_ptr,
+                    slot_weak: Arc::downgrade(slot_arc),
+                    tile_len,
+                    first_pos,
+                    last_pos,
+                    all_on_grid,
+                    bits,
+                },
+            );
+        });
+        ret
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn flow_passer_enemy_patrol_blocks(
+        &self,
+        patrols: &[(usize, Pos)],
+        owner: usize,
+        war_mask: Option<u64>,
+        pos: Pos,
+    ) -> bool {
+        patrols.iter().any(|&(patrol_owner, at)| {
+            at == pos
+                && patrol_owner != owner
+                && match war_mask {
+                    Some(mask) => (mask & (1u64 << patrol_owner)) != 0,
+                    None => self.is_at_war(owner, patrol_owner),
+                }
+        })
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn flow_passer_enemy_occ_blocks_slow(
+        &self,
+        tables: &movement::MovementTables,
+        owner: usize,
+        unit_is_religious: bool,
+        unit_is_military: bool,
+        occ: &[u32],
+    ) -> bool {
+        const PF_U_AIR: u8 = 1;
+        const PF_U_RELIGIOUS: u8 = 4;
+        const PF_U_MILITARY: u8 = 8;
+        for oid in occ {
+            let o = &self.units[oid];
+            if o.owner == owner || !self.is_at_war(owner, o.owner) {
+                continue;
+            }
+            let oflags = tables.unit_flags(o.kind);
+            if (oflags & PF_U_AIR) != 0 || unit_is_religious != ((oflags & PF_U_RELIGIOUS) != 0) {
+                continue;
+            }
+            if (oflags & PF_U_MILITARY) != 0 || !unit_is_military {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Movement-flood neighbor passer identical to `neighbor_passer_indexed_for`
+    /// except `closed_borders` probes resolve in O(1) against a `HostMirror`-
+    /// pinned `Arc<Vec<u64>>` tile bitset instead of walking `BTreeSet<Pos>`
+    /// on every unowned tile in `player_decision_view`.
+    fn flow_past_neighbor_passer_indexed<'a>(
+        &'a self,
+        u: &'a Unit,
+        through_units: bool,
+    ) -> impl Fn(usize, usize, &Tile, &Tile) -> bool + 'a {
+        const PF_U_AIR: u8 = 1;
+        const PF_U_RELIGIOUS: u8 = 4;
+        const PF_U_MILITARY: u8 = 8;
+        let tables = movement::movement_tables(&self.rules);
+        let trav_flags = TravRuleFlags::get(&self.rules);
+        let traversal = self.unit_traversal_for(u, tables);
+        let (trav_base_bit, trav_city_bit) = match traversal {
+            Some(class) if !class.sea => (
+                1u16 << ((u8::from(class.embark) << 2)
+                    | (u8::from(class.ocean) << 1)
+                    | u8::from(class.mountain)),
+                0u16,
+            ),
+            Some(class) => (
+                1u16 << (8 | (u8::from(class.ocean) << 1) | u8::from(class.mountain)),
+                1u16 << (12 | u8::from(class.mountain)),
+            ),
+            None => (0u16, 0u16),
+        };
+        let patrols = {
+            let roster = self.units.patrol_epoch();
+            let stable = self.query_memo.air_patrols_stable.borrow();
+            if let Some((_, p)) = stable.as_ref().filter(|(epoch, _)| *epoch == roster) {
+                (!p.is_empty()).then(|| Arc::clone(p))
+            } else {
+                drop(stable);
+                let p = self.air_patrols();
+                (!p.is_empty()).then_some(p)
+            }
+        };
+        let war_mask = if through_units && patrols.is_none() {
+            None
+        } else {
+            self.war_mask_cached(u.owner)
+        };
+        let has_enemy_patrols = patrols.as_ref().is_some_and(|patrols| {
+            patrols.iter().any(|&(owner, _)| {
+                owner != u.owner
+                    && match war_mask {
+                        Some(mask) => (mask & (1u64 << owner)) != 0,
+                        None => self.is_at_war(u.owner, owner),
+                    }
+            })
+        });
+        let enemy_patrols = if has_enemy_patrols { patrols } else { None };
+        let access_class = self.unit_territory_access_class(u);
+        let has_cities = !self.cities.is_empty();
+        let players_fit_u64 = self.players.len() <= 64;
+        let has_foreign_cities = if !has_cities {
+            false
+        } else {
+            let owners = self.cities.owners_mask();
+            if u.owner < 63 {
+                (owners & !(1u64 << u.owner)) != 0
+            } else {
+                owners != 0
+            }
+        };
+        let pack_denied = |slice: &[bool]| -> u64 {
+            let mut denied = 0u64;
+            for (owner, &ok) in slice.iter().enumerate() {
+                if !ok {
+                    denied |= 1u64 << owner;
+                }
+            }
+            denied
+        };
+        let (denied_mask, territory_access_fallback) = if !has_foreign_cities {
+            (0u64, None)
+        } else if players_fit_u64 {
+            let denied = if access_class == 1 {
+                0u64
+            } else {
+                let key = (u.owner, access_class);
+                let cached = self
+                    .query_memo
+                    .unit_territory_access
+                    .borrow()
+                    .as_ref()
+                    .and_then(|memo| memo.get(&key))
+                    .map(|access| pack_denied(access.as_slice()));
+                cached.unwrap_or_else(|| {
+                    let access = self.unit_territory_access(u);
+                    pack_denied(access.as_slice())
+                })
+            };
+            (denied, None)
+        } else {
+            (0u64, Some(self.unit_territory_access(u).as_ref().clone()))
+        };
+        let any_territory_denied = denied_mask != 0
+            || territory_access_fallback
+                .as_ref()
+                .is_some_and(|access| access.iter().any(|&ok| !ok));
+        let (closed_bits, closed_bounds) = if access_class == 0 && !self.closed_borders.is_empty() {
+            if let Some(bits) = self.resolve_closed_borders_bits() {
+                (Some(bits), None)
+            } else {
+                (
+                    None,
+                    self.closed_borders
+                        .first()
+                        .copied()
+                        .zip(self.closed_borders.last().copied()),
+                )
+            }
+        } else {
+            (None, None)
+        };
+        let check_territory =
+            any_territory_denied || closed_bits.is_some() || closed_bounds.is_some();
+        let city_slots = self.city_by_pos.slots().as_slice();
+        let city_owners = if has_foreign_cities {
+            self.cities.dense_owners()
+        } else {
+            None
+        };
+        let has_great_person_plots = !through_units && !self.great_person_plots.is_empty();
+        let uflags = if through_units {
+            0
+        } else {
+            tables.unit_flags(u.kind)
+        };
+        let unit_is_religious = (uflags & PF_U_RELIGIOUS) != 0;
+        let unit_is_military = (uflags & PF_U_MILITARY) != 0;
+        let uid = u.id;
+        move |_from_index, to_index, from_tile, to_tile| {
+            if trav_base_bit == 0 {
+                return false;
+            }
+            let tmask = trav_flags.tile_mask(to_tile);
+            let trav_ok = (tmask & trav_base_bit) != 0
+                || (trav_city_bit != 0
+                    && (tmask & trav_city_bit) != 0
+                    && pos_map::CityIndex::names_a_city(city_slots.get(to_index)));
+            #[cfg(debug_assertions)]
+            debug_assert_eq!(
+                trav_ok,
+                tables.can_traverse_indexed(
+                    traversal.expect("non-zero trav_base_bit implies traversal"),
+                    to_index,
+                    to_tile,
+                    city_slots,
+                )
+            );
+            if !trav_ok {
+                return false;
+            }
+            let pos = to_tile.pos;
+            if let Some(patrols) = enemy_patrols.as_deref() {
+                if self.flow_passer_enemy_patrol_blocks(patrols, u.owner, war_mask, pos) {
+                    return false;
+                }
+            }
+            if from_tile.cliff_edges != [false; 6]
+                && to_tile.cliff_edges != [false; 6]
+                && !self.unit_can_cross_cliff_between(uid, from_tile, to_tile)
+            {
+                return false;
+            }
+            let owner_of = |cid: u32| -> Option<usize> {
+                match city_owners.as_deref() {
+                    Some(table) => table
+                        .get(cid as usize)
+                        .copied()
+                        .filter(|&o| o != u16::MAX)
+                        .map(usize::from),
+                    None => self.cities.get(&cid).map(|c| c.owner),
+                }
+            };
+            let mut resolved_tile_owner: Option<Option<usize>> = None;
+            if check_territory {
+                let to_owner = to_tile.owner_city.and_then(owner_of);
+                resolved_tile_owner = Some(to_owner);
+                match to_owner {
+                    Some(owner) => {
+                        if let Some(access) = territory_access_fallback.as_ref() {
+                            if !access[owner] {
+                                return false;
+                            }
+                        } else if (denied_mask & (1u64 << owner)) != 0 {
+                            return false;
+                        }
+                    }
+                    None => {
+                        if let Some(bits) = closed_bits.as_deref() {
+                            let blocked = (bits[to_index >> 6] & (1u64 << (to_index & 63))) != 0;
+                            #[cfg(debug_assertions)]
+                            debug_assert_eq!(blocked, self.closed_borders.contains(&pos));
+                            if blocked {
+                                return false;
+                            }
+                        } else if let Some((min_pos, max_pos)) = closed_bounds {
+                            if pos >= min_pos
+                                && pos <= max_pos
+                                && self.closed_borders.contains(&pos)
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            if has_foreign_cities {
+                let city_slot = city_slots.get(to_index);
+                if pos_map::CityIndex::names_a_city(city_slot)
+                    && owner_of(*city_slot.unwrap()).is_some_and(|owner| owner != u.owner)
+                {
+                    return false;
+                }
+                if let Some(district) = to_tile.district {
+                    if !to_tile.pillaged && trav_flags.district_is_defensible(district) {
+                        let dist_owner = match resolved_tile_owner {
+                            Some(owner) => owner,
+                            None => to_tile.owner_city.and_then(owner_of),
+                        };
+                        if dist_owner.is_some_and(|owner| owner != u.owner)
+                            && self.defending_district_at(pos).is_some()
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            if through_units {
+                return true;
+            }
+            if has_great_person_plots
+                && self
+                    .great_person_plots
+                    .get(&pos)
+                    .is_some_and(|&gp_owner| gp_owner != u.owner)
+            {
+                return false;
+            }
+            if let Some(mask) = war_mask {
+                if mask != 0 {
+                    let occ = self.occ.get_index(to_index);
+                    if !occ.is_empty() {
+                        for oid in occ {
+                            let o = &self.units[oid];
+                            if (mask & (1u64 << o.owner)) == 0 {
+                                continue;
+                            }
+                            let oflags = tables.unit_flags(o.kind);
+                            if (oflags & PF_U_AIR) != 0
+                                || unit_is_religious != ((oflags & PF_U_RELIGIOUS) != 0)
+                            {
+                                continue;
+                            }
+                            if (oflags & PF_U_MILITARY) != 0 || !unit_is_military {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            } else {
+                let occ = self.occ.get_index(to_index);
+                if !occ.is_empty()
+                    && self.flow_passer_enemy_occ_blocks_slow(
+                        tables,
+                        u.owner,
+                        unit_is_religious,
+                        unit_is_military,
+                        occ,
+                    )
+                {
+                    return false;
+                }
+            }
+            true
+        }
     }
 
     pub(super) fn flow_past(

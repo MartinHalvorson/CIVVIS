@@ -1321,11 +1321,17 @@ impl Game {
             }
             let need_road_on_dest = cur_road > 0 && min_non_road > 0.0 && remaining < min_non_road;
             let source_is_water = tables.is_water(origin);
-            let fast_flat_land = land_only
-                && host_unembarked
-                && !source_is_water
-                && origin.river_edges == [false; 6]
-                && remaining >= 1.0;
+            let no_river_penalty = origin.river_edges == [false; 6]
+                || terms.ignores_river_movement_cost
+                || terms.amphibious > 0.0;
+            let fast_land_base =
+                land_only && host_unembarked && !source_is_water && no_river_penalty;
+            let fast_flat_land = fast_land_base && remaining >= 1.0;
+            let fast_road_land = fast_land_base
+                && cur_road > 0
+                && !terms.religious_flat_movement
+                && terms.woods_move_cost <= 0.0
+                && terms.hills_move_cost <= 0.0;
             let mut source_opt = None;
             let mut cur_river_check = false;
             let mut cur_is_ggb = false;
@@ -1357,17 +1363,26 @@ impl Game {
                     mark_attack_word(words, min_word, max_word, index);
                     continue;
                 }
+                if fast_road_land && tile.road > 0 {
+                    let route: f64 = match tile.road {
+                        5 => 0.25,
+                        4 => 0.5,
+                        3 => 0.75,
+                        _ => 1.0,
+                    };
+                    if remaining >= route {
+                        mark_attack_word(words, min_word, max_word, index);
+                        continue;
+                    }
+                }
                 let step = melee_step.get_or_insert_with(|| self.step_on_tile(unit));
                 let source = *source_opt.get_or_insert_with(|| {
-                    cur_river_check = origin.river_edges != [false; 6]
-                        && !source_is_water
-                        && terms.amphibious <= 0.0
-                        && !terms.ignores_river_movement_cost;
+                    cur_river_check = !no_river_penalty && !source_is_water;
                     cur_is_ggb = origin.wonder == Some(tables.golden_gate_bridge);
                     step(origin)
                 });
                 if remaining
-                    >= self.price_step_for_flood(
+                    >= self.melee_price_step_slow(
                         &terms,
                         tables,
                         source,
@@ -1385,6 +1400,38 @@ impl Game {
                 }
             }
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn melee_price_step_slow(
+        &self,
+        terms: &StepTerms,
+        tables: &movement::MovementTables,
+        source: movement::StepPosition<'_>,
+        source_index: usize,
+        cur_road: u8,
+        cur_river_check: bool,
+        cur_is_ggb: bool,
+        cur_embark_fac: &mut Option<bool>,
+        destination: movement::StepPosition<'_>,
+        dest_index: usize,
+        city_slots: &[u32],
+    ) -> f64 {
+        self.price_step_for_flood(
+            terms,
+            tables,
+            source,
+            source_index,
+            cur_road,
+            cur_river_check,
+            cur_is_ggb,
+            cur_embark_fac,
+            destination,
+            dest_index,
+            city_slots,
+        )
     }
 
     fn attack_reach_with_footprint(
@@ -1579,27 +1626,31 @@ impl Game {
             if min_word > max_word {
                 return (Vec::new(), flood);
             }
-            let total_bits: usize = words[min_word..=max_word]
-                .iter()
-                .map(|w| w.count_ones() as usize)
-                .sum();
+            let active_words = &mut words[min_word..=max_word];
+            let total_bits: usize = active_words.iter().map(|w| w.count_ones() as usize).sum();
             let mut out = Vec::with_capacity(total_bits);
-            for (word_idx, word) in words
-                .iter_mut()
-                .enumerate()
-                .take(max_word + 1)
-                .skip(min_word)
-            {
+            let tile_len = tiles.len();
+            for (offset, word) in active_words.iter_mut().enumerate() {
                 let mut bits = *word;
                 if bits == 0 {
                     continue;
                 }
                 *word = 0;
-                let base = word_idx << 6;
-                while bits != 0 {
-                    let tz = bits.trailing_zeros() as usize;
-                    out.push(tiles[base + tz].pos);
-                    bits &= bits - 1;
+                let base = (min_word + offset) << 6;
+                if base + 64 <= tile_len {
+                    let chunk = &tiles[base..base + 64];
+                    while bits != 0 {
+                        let tz = bits.trailing_zeros() as usize;
+                        out.push(chunk[tz].pos);
+                        bits &= bits - 1;
+                    }
+                } else {
+                    let chunk = &tiles[base..tile_len];
+                    while bits != 0 {
+                        let tz = bits.trailing_zeros() as usize;
+                        out.push(chunk[tz].pos);
+                        bits &= bits - 1;
+                    }
                 }
             }
             (out, flood)
