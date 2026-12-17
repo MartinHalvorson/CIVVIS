@@ -5380,7 +5380,7 @@ impl Game {
                 let seen = seat.remembered_tiles.seen_turn(position);
                 let replace = tiles.get(position).is_none_or(|(_, old)| seen > *old);
                 if replace {
-                    tiles.insert(*position, (memory.clone(), seen));
+                    tiles.insert(*position, (*memory, seen));
                 }
             }
             for (city, memory) in &self.players[*member].remembered_cities {
@@ -5401,7 +5401,7 @@ impl Game {
                 if replace {
                     player
                         .remembered_tiles
-                        .remember(*position, memory.clone(), *seen);
+                        .remember(*position, *memory, *seen);
                 }
             }
             for (city, memory) in &cities {
