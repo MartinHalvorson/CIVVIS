@@ -10321,8 +10321,6 @@ mod culture_open_borders;
 mod culture_past_the_deterrent;
 mod culture_pingala_first;
 mod culture_work_purchase;
-/// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
-mod curator_sits_with_the_works;
 
 /// `diplo-seat-allies-every-friend`: see
 /// `advanced/diplo_allies_every_friend.rs`.

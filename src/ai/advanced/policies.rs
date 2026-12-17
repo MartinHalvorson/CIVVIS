@@ -1392,12 +1392,6 @@ impl AdvancedAi {
                 continue;
             }
             if g.apply(pid, &Action::SlotPolicy { policy }).is_ok() {
-                if let (true, Some(qualifying)) = (card == "medina_quarter", None) {
-                    think!(self.journal(), Policies, Decision, "Slotted medina quarter";
-                           "{qualifying} housing-limited cities with 3 or more specialty \
-                            districts gain +2 Housing; into a free slot");
-                    continue;
-                }
                 think!(self.journal(), Policies, Decision, "Slotted {}", plain(card);
                        "priority {} of {wanted} for the {} plan, into a free slot",
                        rank + 1, objective.as_str());
@@ -1678,12 +1672,6 @@ impl AdvancedAi {
                         think!(self.journal(), Policies, Decision,
                                "Slotted {} over {}", plain(card), plain(&current);
                                "a Builder is almost finished; Serfdom adds two build charges");
-                    } else if let (true, Some(qualifying)) = (card == "medina_quarter", None) {
-                        think!(self.journal(), Policies, Decision,
-                               "Slotted medina quarter over {}", plain(&current);
-                               "{qualifying} housing-limited cities with 3 or more specialty \
-                                districts gain +2 Housing; {} was the Economic card the {} \
-                                plan wants least", plain(&current), objective.as_str());
                     } else if self.religion_orders_may_displace(
                         g,
                         pid,

@@ -649,7 +649,7 @@ impl AdvancedAi {
     /// [`DIPLOMATIC_CONTENDER_LEADER_DVP`] or more: one Congress from the
     /// win. `one_war_second_front` opens its war at once.
     fn diplomatic_contender_leader(&self, g: &Game, pid: usize) -> Option<usize> {
-        std::iter::empty()
+        None
     }
 
     /// `recovery-peace-waits`: whether the Recovery plan has stood for

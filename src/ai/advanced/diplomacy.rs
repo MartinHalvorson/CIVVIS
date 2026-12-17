@@ -2040,14 +2040,6 @@ impl AdvancedAi {
                 // the stall the gene keeps. `false` with the gene off. See
                 // `advanced/prey_war_is_kept.rs`.
                 if !science_defensive_peace
-                    && !matches!(
-                        None,
-                        Some(
-                            one_war::OneWarPeace::VictoryThreat
-                                | one_war::OneWarPeace::CapitalSecured
-                                | one_war::OneWarPeace::CapitalElsewhere
-                        )
-                    )
                     && self.prey_war_is_kept_with(g, pid, *other)
                 {
                     self.journal_prey_war_is_kept(g, pid, *other);
@@ -2062,7 +2054,6 @@ impl AdvancedAi {
                 // including the ordinary board policy. See the report flag.
                 if (!self.war_policy_via_board && outmatched)
                     || home_front_truce.is_some()
-                    || matches!(None, Some(one_war::OneWarPeace::Rout))
                 {
                     self.peace_routed.insert(*other);
                 }

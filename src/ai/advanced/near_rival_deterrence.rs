@@ -369,9 +369,6 @@ impl AdvancedAi {
             .map(|city| city.pos)
             .collect();
         let max_turns = g.standard_duration(DETERRENCE_MAX_BUILD) as f64;
-        // `deterrence-waits-for-the-income`: the first candidate the income
-        // cannot pay for. `None` with the gene off.
-        let mut unpaid = None;
         let mut best: Option<(f64, i32, u32, String)> = None;
         for &cid in &city_ids {
             if self.deterrence_spares_the_city(g, pid, cid, plan) {
@@ -428,9 +425,6 @@ impl AdvancedAi {
             }
         }
         let Some((turns, _, cid, unit)) = best else {
-            if let Some((cid, unit, shortfall)) = unpaid {
-                self.note_deterrent_waits(g, rival, cid, &unit, shortfall);
-            }
             return;
         };
         if let Some((item, campus_turns)) =
