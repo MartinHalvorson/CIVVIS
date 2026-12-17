@@ -296,7 +296,7 @@ fn a_full_army_can_add_missing_siege_for_medieval_walls() {
 fn delegated_domination_reserves_one_real_wall_breaker() {
     let (mut g, mut ai, plan, home, target) = siege_gap_case();
     ai.enable_lane_delegates_production_2();
-    assert!(ai.lane_delegates_now(Some(VictoryTarget::Domination), true));
+    assert!(ai.lane_delegates_now(Some(VictoryTarget::Domination)));
     assert!(ai
         .reserve_delegated_domination_siege(&mut g, 0, &plan)
         .is_some());

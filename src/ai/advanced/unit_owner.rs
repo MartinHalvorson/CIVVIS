@@ -25,24 +25,22 @@
 //!
 //! 1. `siege_taker` — `reserved_units`: the one unit a siege names to walk in.
 //! 2. `amphibious` — a member of the crossing in hand (`amphibious_member`).
-//! 3. `centre_keeper` — the soldier keeping a threatened City Center of ours
-//!    (`keeps_the_centre`; only with `centre-keeps-its-garrison`).
-//! 4. `defend_post` — posted this turn on a threatened city's centre or ring
+//! 3. `defend_post` — posted this turn on a threatened city's centre or ring
 //!    (`defend_hold_plan.posts`; only with `defend-force-holds-the-city` or
 //!    its version two).
-//! 5. `settler_guard` — bound to a Settler (`settler_guards`,
+//! 4. `settler_guard` — bound to a Settler (`settler_guards`,
 //!    `settler_sea_guards`).
-//! 6. `civilian_guard` — reserved to cover a Builder (`builder_support`).
-//! 7. `siege_member` — in a Domination siege force that is staging or
+//! 5. `civilian_guard` — reserved to cover a Builder (`builder_support`).
+//! 6. `siege_member` — in a Domination siege force that is staging or
 //!    investing (`active_siege_member`, `staging_siege_member`).
-//! 8. `battle_plan` — the battle plan ordered it this turn
+//! 7. `battle_plan` — the battle plan ordered it this turn
 //!    (`battle_planner_ordered`; before this turn's plan runs the set still
 //!    holds last turn's units, which no longer count).
-//! 9. `recovering` — out to heal (`battle_planner_recovering`, the base
+//! 8. `recovering` — out to heal (`battle_planner_recovering`, the base
 //!    controller's `recovering_units`).
-//! 10. `wonder_clearance` — clearing a wonder site for a Settler.
-//! 11. `camp_bounty` — this turn's barbarian-camp errand (`camp_bounty_claims`).
-//! 12. `retainers_garrison` — garrisoning an Amenity-short city under
+//! 9. `wonder_clearance` — clearing a wonder site for a Settler.
+//! 10. `camp_bounty` — this turn's barbarian-camp errand (`camp_bounty_claims`).
+//! 11. `retainers_garrison` — garrisoning an Amenity-short city under
 //!     Retainers (`retainers_garrison_claims`).
 //!
 //! **Who acts for whom** ([`Owner::acts_for`]). A step that orders a unit
@@ -51,8 +49,8 @@
 //!   a rush siege and the falling-city takers. Members are also ordered by
 //!   the breakers and the amphibious train.
 //! - `amphibious` is ordered by its train and the siege doctrine.
-//! - `centre_keeper` is ordered by the centre and garrison steps, and
-//!   `defend_post` by the defend-hold pre-pass and step as well as those.
+//! - `defend_post` is ordered by the defend-hold pre-pass and step, and by the
+//!   centre and garrison steps.
 //! - Guards (`settler_guard`, `civilian_guard`, `wonder_clearance`) are
 //!   ordered by the escort steps.
 //! - `battle_plan` is ordered by the planner's own sub-steps: withdraw,
@@ -70,10 +68,8 @@
 //! refused:
 //! - *A shot from its post.* A ranged blow does not move the unit, so the
 //!   tile its claim holds is still held. This covers recovering units,
-//!   guards, centre keepers and posted defenders. Two genes already allow it on purpose:
-//!   `ranged-kills-are-free` lets a recovering shooter or a civilian's guard
-//!   take a ranged kill from its own tile, and `centre-keeps-its-garrison`
-//!   lets a keeper fire from the centre.
+//!   guards and posted defenders: `ranged-kills-are-free` lets a recovering
+//!   shooter or a civilian's guard take a ranged kill from its own tile.
 //! - *A wounded besieger goes to heal.* The siege keeps only its healthy
 //!   members on their posts: `siege_post_holds` in the ladder and the battle
 //!   plan's rotation ("Only the wounded come out") both let a member under
@@ -134,7 +130,6 @@ use super::*;
 pub enum Owner {
     SiegeTaker,
     Amphibious,
-    CentreKeeper,
     DefendPost,
     SettlerGuard,
     CivilianGuard,
@@ -148,10 +143,9 @@ pub enum Owner {
 
 impl Owner {
     /// Every owner, most binding first: the precedence `owner_of` reads.
-    pub const ALL: [Owner; 12] = [
+    pub const ALL: [Owner; 11] = [
         Owner::SiegeTaker,
         Owner::Amphibious,
-        Owner::CentreKeeper,
         Owner::DefendPost,
         Owner::SettlerGuard,
         Owner::CivilianGuard,
@@ -167,7 +161,6 @@ impl Owner {
         match self {
             Owner::SiegeTaker => "siege_taker",
             Owner::Amphibious => "amphibious",
-            Owner::CentreKeeper => "centre_keeper",
             Owner::DefendPost => "defend_post",
             Owner::SettlerGuard => "settler_guard",
             Owner::CivilianGuard => "civilian_guard",
@@ -201,7 +194,6 @@ impl Owner {
                 S::SiegeDoctrine | S::RushSiege | S::FallingCity | S::Breaker | S::Amphibious
             ),
             Owner::Amphibious => matches!(step, S::Amphibious | S::SiegeDoctrine),
-            Owner::CentreKeeper => matches!(step, S::CentreGarrison | S::Garrison),
             Owner::DefendPost => {
                 matches!(step, S::DefendHold | S::CentreGarrison | S::Garrison)
             }
@@ -243,11 +235,7 @@ pub fn deliberate_crossing(
 ) -> Option<Deliberate> {
     use OrderStep as S;
     match owner {
-        Owner::Recovering
-        | Owner::SettlerGuard
-        | Owner::CivilianGuard
-        | Owner::CentreKeeper
-        | Owner::DefendPost
+        Owner::Recovering | Owner::SettlerGuard | Owner::CivilianGuard | Owner::DefendPost
             if shot =>
         {
             Some(Deliberate::ShotFromItsPost)
@@ -382,7 +370,6 @@ impl AdvancedAi {
         match owner {
             Owner::SiegeTaker => self.unit_is_reserved(uid),
             Owner::Amphibious => self.amphibious_member(uid),
-            Owner::CentreKeeper => self.keeps_the_centre(g, pid, uid),
             Owner::DefendPost => {
                 self.defend_hold_on()
                     && self.defend_hold_plan.turn == g.turn
@@ -459,58 +446,9 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether any city that `pid` owns (or could capture from a current war
-    /// enemy during a military pre-pass) has a war-enemy land military unit
-    /// within `CENTRE_THREAT_REACH`. When `false`, `keeps_the_centre` cannot
-    /// hold for any unit before or after the pre-pass.
-    fn any_city_could_be_centre_threatened(&self, g: &Game, pid: usize) -> bool {
-        let reach = super::centre_keeps_its_garrison::CENTRE_THREAT_REACH;
-        let war_mask = g.war_mask_cached(pid);
-        if war_mask == Some(0) {
-            return false;
-        }
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
-        let enemy_near_cities = |enemy: &crate::game::Unit| -> bool {
-            if enemy.owner == pid || enemy.hp <= 0 || !g.is_at_war(pid, enemy.owner) {
-                return false;
-            }
-            let spec = &g.rules.units[enemy.kind];
-            if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
-                return false;
-            }
-            for city in g.cities.values() {
-                if (city.owner == pid || g.is_at_war(pid, city.owner))
-                    && flat_dist.dist(g, city.pos, enemy.pos) <= reach
-                {
-                    return true;
-                }
-            }
-            false
-        };
-        if let Some(mut mask) = war_mask {
-            let by_owner = g.units.by_owner_arc();
-            while mask != 0 {
-                let owner = mask.trailing_zeros() as usize;
-                mask &= mask - 1;
-                if let Some(uids) = by_owner.get(owner) {
-                    for &uid in uids {
-                        if let Some(enemy) = g.units.get(&uid) {
-                            if enemy_near_cities(enemy) {
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-            false
-        } else {
-            g.units.values().any(enemy_near_cities)
-        }
-    }
-
     /// O(1) pre-check: whether any claim source whose owner does not act for
     /// `step` could currently hold a unit.
-    fn has_potential_crossing_claim(&self, g: &Game, pid: usize, step: OrderStep) -> bool {
+    fn has_potential_crossing_claim(&self, g: &Game, step: OrderStep) -> bool {
         (!Owner::SiegeTaker.acts_for(step) && !self.reserved_units.is_empty())
             || (!Owner::Amphibious.acts_for(step)
                 && self.amphibious_on()
@@ -518,9 +456,6 @@ impl AdvancedAi {
                     .amphibious_train
                     .as_ref()
                     .is_some_and(|train| !train.members.is_empty()))
-            || (!Owner::CentreKeeper.acts_for(step)
-                && self.centre_keeps_its_garrison
-                && self.any_city_could_be_centre_threatened(g, pid))
             || (!Owner::DefendPost.acts_for(step)
                 && self.defend_hold_on()
                 && self.defend_hold_plan.turn == g.turn
@@ -567,17 +502,7 @@ impl AdvancedAi {
         if step == OrderStep::Positions {
             return false;
         }
-        // Moving onto a threatened City Center during the pass can create a
-        // dynamic `CentreKeeper` claim when `centre-keeps-its-garrison` is on,
-        // but only if a war-enemy land military unit actually stands within
-        // `CENTRE_THREAT_REACH` of an own or capturable city.
-        if self.centre_keeps_its_garrison
-            && !Owner::CentreKeeper.acts_for(step)
-            && self.any_city_could_be_centre_threatened(g, pid)
-        {
-            return false;
-        }
-        if !self.has_potential_crossing_claim(g, pid, step) {
+        if !self.has_potential_crossing_claim(g, step) {
             return true;
         }
         !g.units.values().any(|unit| {
@@ -791,9 +716,6 @@ impl AdvancedAi {
             Owner::Amphibious => self
                 .amphibious_member_step(g, pid, uid)
                 .map(|acted| (OrderStep::Amphibious, acted)),
-            Owner::CentreKeeper => self
-                .centre_garrison_step(g, pid, uid)
-                .map(|acted| (OrderStep::CentreGarrison, acted)),
             Owner::DefendPost => self
                 .defend_hold_step(g, pid, uid)
                 .map(|acted| (OrderStep::DefendHold, acted)),

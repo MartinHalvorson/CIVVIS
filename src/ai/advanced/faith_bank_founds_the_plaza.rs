@@ -16,9 +16,9 @@
 //!   (2,919 Faith), `045915Z` (2,011), `125402Z` (5,221), `143120Z` (1,782),
 //!   `155633Z` (788) and `195501Z` (3,518). `faith-bank-raises-the-chapel`
 //!   claims only the next building of a standing Plaza, and the Plaza's own
-//!   reservation (`reserve_government_plaza`) takes only an idle,
-//!   unthreatened queue and is skipped while a war holds the claims, which in
-//!   a duel is most of the game.
+//!   reservation (since removed) took only an idle, unthreatened
+//!   queue and was skipped while a war held the claims, which in a duel is
+//!   most of the game.
 //!
 //! **The gene.** On a Conquest or Recovery plan, with at least
 //! [`CHAPEL_FAITH_BANK`] Faith banked, no soldier on the Faith menu

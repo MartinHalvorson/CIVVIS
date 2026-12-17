@@ -75,12 +75,6 @@ fn owner_of_names_each_claim_on_a_posed_board() {
     });
     checks.push((Owner::Amphibious, ai, uid));
 
-    let keeper = unit(&mut g, (10, 12));
-    g.spawn_test_unit("warrior", 1, (12, 12));
-    let mut ai = agent();
-    ai.centre_keeps_its_garrison = true;
-    checks.push((Owner::CentreKeeper, ai, keeper));
-
     let uid = unit(&mut g, (11, 13));
     let mut ai = agent();
     ai.defend_force_holds_the_city = true;
