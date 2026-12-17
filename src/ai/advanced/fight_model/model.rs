@@ -597,15 +597,11 @@ impl<'b> Sim<'b> {
     fn city_takes(&mut self, c: usize, dmg: i16, wall_mult: f32, bypass: bool) {
         let (wall, max) = (self.s.city_wall[c], self.b.cities[c].wall_max);
         if wall > 0 && max > 0 {
-            let frac = wall as f32 / max as f32;
             let through = if bypass {
                 dmg
-            } else if frac >= 0.8 {
-                1
-            } else if frac >= 0.2 {
-                dmg / 2
             } else {
-                dmg
+                crate::game::Game::city_damage_through_walls(dmg as i32, wall as i32, max as i32)
+                    as i16
             };
             let hit = ((dmg as f32 * wall_mult).round() as i16).max(1);
             self.s.city_wall[c] = (wall - hit).max(0);

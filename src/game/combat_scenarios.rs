@@ -531,6 +531,38 @@ fn walls_absorb_the_share_of_each_attack_its_parameter_names() {
 }
 
 #[test]
+fn a_walled_city_takes_the_share_of_the_roll_its_walls_have_lost() {
+    // The live host's rule (12-17, 178 live Deity games): behind walls at
+    // `w` of full, the city takes the roll times `1 - w`, at least 1, and
+    // all of it once they are gone. A city at 85% walls is no longer
+    // untouched, and one at 30% takes more than half.
+    let (mut g, centre, _) = controlled_game(4_164);
+    let capital = g.found_city_for(1, centre, None);
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    let max = g.city_max_wall_hp(&g.cities[&capital]);
+    assert_eq!(max, 100);
+    let hp_lost = |g: &Game, wall: i32| {
+        let mut probe = g.clone();
+        let city = probe.cities.get_mut(&capital).unwrap();
+        city.wall_hp = wall;
+        city.hp = 200;
+        probe.city_take_damage(0, capital, 40, 0.15, false);
+        200 - probe.cities[&capital].hp
+    };
+    assert_eq!(hp_lost(&g, 100), 1, "full walls: the floor of 1");
+    assert_eq!(hp_lost(&g, 85), 6, "85% walls: 15% of the roll");
+    assert_eq!(hp_lost(&g, 50), 20, "half the walls: half the roll");
+    assert_eq!(hp_lost(&g, 30), 28, "30% walls: 70% of the roll");
+    assert_eq!(hp_lost(&g, 0), 40, "no walls: the whole roll");
+    assert_eq!(Game::city_damage_through_walls(40, 10, 100), 36);
+    assert_eq!(Game::city_damage_through_walls(40, 0, 0), 40);
+}
+
+#[test]
 fn the_healing_rates_are_the_ones_the_parameters_name() {
     // COMBAT_HEAL_LAND_FRIENDLY 15, _NEUTRAL 10, _ENEMY 5 and
     // COMBAT_HEAL_CITY_GARRISON 20 for a unit standing in a district.
