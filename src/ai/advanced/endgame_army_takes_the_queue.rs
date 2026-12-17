@@ -209,7 +209,7 @@ impl EndgameArmy {
         if matches!(kind.as_str(), "battering_ram" | "siege_tower") {
             return;
         }
-        let Some(spec) = g.rules.units.get(&kind) else {
+        let Some(spec) = g.rules.units.get(kind) else {
             return;
         };
         if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
@@ -422,9 +422,7 @@ impl AdvancedAi {
         plan.threatened_city == Some(cid)
             || (city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= ENDGAME_ATTACK_MEMORY)
-            || g.producible_items(pid, cid)
-                .iter()
-                .any(|item| matches!(item, Item::Repair { .. }))
+            || (!city.districts.is_empty() && !g.producible_repairs(pid, cid).is_empty())
     }
 
     /// `endgame-army-takes-the-queue`: inside the window, while the land army

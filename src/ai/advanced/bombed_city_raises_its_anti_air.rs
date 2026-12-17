@@ -109,12 +109,15 @@ impl AdvancedAi {
 
     /// Whether a hostile bomber we can see reaches `pos` from its air base.
     pub(super) fn hostile_bomber_reaches(g: &Game, pid: usize, pos: Pos) -> bool {
+        if g.war_mask_cached(pid) == Some(0) {
+            return false;
+        }
         g.units.values().any(|unit| {
             if unit.owner == pid
                 || unit.hp <= 0
-                || g.rules.units[unit.kind].promotion_class != "air_bomber"
                 || !g.is_at_war(pid, unit.owner)
-                || !g.unit_visible_to(unit.id, pid)
+                || g.rules.units[unit.kind].promotion_class != "air_bomber"
+                || !g.unit_detected_by(unit, pid)
             {
                 return false;
             }
@@ -196,18 +199,27 @@ impl AdvancedAi {
         let left = g
             .turn_limit()
             .map_or(f64::INFINITY, |limit| limit.saturating_sub(g.turn) as f64);
-        let production = g.city_yields(cid).production.max(0.5);
-        g.producible_items(pid, cid)
-            .into_iter()
-            .filter(|item| anti_air_item(g, item))
-            .filter_map(|item| {
+        if g.is_arena() && g.tactics.production == 0 {
+            return None;
+        }
+        let mut production: Option<f64> = None;
+        g.rules
+            .units
+            .iter()
+            .filter(|(_, spec)| {
+                spec.class == "support" && ground_anti_air(spec) && spec.requires_resource.is_none()
+            })
+            .filter_map(|(&unit, spec)| {
+                let item = Item::Unit { unit };
+                if !g.can_produce(pid, cid, &item) {
+                    return None;
+                }
                 let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-                    g.item_remaining_cost_for_city(pid, cid, &item) / production
+                    let prod =
+                        *production.get_or_insert_with(|| g.city_yields(cid).production.max(0.5));
+                    g.item_remaining_cost_for_city(pid, cid, &item) / prod
                 });
-                let strength = match &item {
-                    Item::Unit { unit } => g.rules.units[unit].anti_air_strength,
-                    _ => 0.0,
-                };
+                let strength = spec.anti_air_strength;
                 (turns > 0.0 && turns <= max_turns && turns + 1.0 < left)
                     .then_some((item, turns, strength))
             })

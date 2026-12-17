@@ -14,6 +14,8 @@ use crate::name::Name;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 const REVIEW_STANDARD_TURNS: u32 = 10;
 const HOLD_STANDARD_TURNS: u32 = 20;
@@ -283,14 +285,41 @@ struct Pace {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct PortfolioState {
+pub(super) struct PortfolioStateInner {
     pub report: PortfolioReport,
-    reviewed: Option<u32>,
-    sampled: Option<u32>,
-    seat: Option<usize>,
-    faith_opening: Option<(u32, f64)>,
+    pub(super) reviewed: Option<u32>,
+    pub(super) sampled: Option<u32>,
+    pub(super) seat: Option<usize>,
+    pub(super) faith_opening: Option<(u32, f64)>,
     samples: BTreeMap<usize, VecDeque<Pace>>,
-    last_signature: Option<(usize, usize, usize, i64, Option<VictoryTarget>, u8)>,
+    pub(super) last_signature: Option<(usize, usize, usize, i64, Option<VictoryTarget>, u8)>,
+}
+
+/// Copy-on-write portfolio state so tactical/rehearsal `AdvancedAi::clone`
+/// calls share the bounded trace and pace history in O(1) without cloning them.
+#[derive(Clone, Debug)]
+pub(super) struct PortfolioState(Arc<PortfolioStateInner>);
+
+impl Default for PortfolioState {
+    fn default() -> Self {
+        Self(Arc::new(PortfolioStateInner::default()))
+    }
+}
+
+impl Deref for PortfolioState {
+    type Target = PortfolioStateInner;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for PortfolioState {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
 }
 
 fn empire_yields(g: &Game, pid: usize) -> Yields {
