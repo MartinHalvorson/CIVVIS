@@ -438,6 +438,9 @@ mod rival_mod_rules_tests;
 #[cfg(test)]
 mod domestic_tourist_tests;
 
+#[cfg(test)]
+mod military_power_tests;
+
 /// Put `district` on a free tile of a test city and register it.
 ///
 /// One copy for the whole repository: `src/ai/advanced/tests.rs` carried a
