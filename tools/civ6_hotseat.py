@@ -4711,6 +4711,13 @@ class ModdingLog:
     Players:`, then one `Applying Component - <id> (<action>)` line per mod
     action applied (`CivvisControlAgentUI` is ours), and closed by the next
     `Stage:` line (`Initializing a new game`).
+
+    A block with no closing line is given up after `settle_s` seconds in which
+    the log said nothing more, not `settle_s` after it opened: on a Windows
+    laptop with 4 GB (2026-12-16) our component was applied 34.6 s into the
+    block, after a steady stream of other lines (the longest pause 6.5 s), and
+    a clock started at the opening line told the player to quit a game CIVVIS
+    was in.
     """
 
     LINE = re.compile(r"^\[[\d.]+\]\s?(.*)$")
@@ -4749,6 +4756,8 @@ class ModdingLog:
                 chunk = ""
         lines = (self.partial + chunk).split("\n")
         self.partial = lines.pop()
+        if chunk and self.block is not None:
+            self.block["at"] = self.clock()  # still being written
         done = []
         for raw in lines:
             match = self.LINE.match(raw.strip())

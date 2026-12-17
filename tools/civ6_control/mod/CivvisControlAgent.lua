@@ -17683,6 +17683,10 @@ CivvisLedger.onCombatVisEnd = function(kVisData)
 			combat.turn, combat.defender.x, combat.defender.y);
 	end
 	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
+	if CivvisFrames ~= nil and combat.our_turn == true
+			and combat.attacker ~= nil and combat.attacker.unresolved == true then
+		CivvisFrames.finishAnonymousCombat(pid, combat.turn);
+	end
 	local preview = nil;
 	if combat.attacker ~= nil and combat.attacker.player == pid then
 		local pending = CivvisLedger.pending[tostring(combat.attacker.id)];
@@ -29917,6 +29921,26 @@ CivvisFrames.finishStrikeCombat = function(pid, subject, turn, x, y)
 	end
 	-- One combat ends one request, including multi-attack units. Host unit ids
 	-- are player-local; a foreign same-id attacker must not release our shot.
+	CivvisFrames.finishStrike(first);
+end;
+
+-- A Hot Seat game draws the map for the person while a CIVVIS seat plays, and
+-- every combat of that seat then came back with neither side named: the host's
+-- own reader of the same table, MapPinManager.lua:503,
+--     SetForceHideForID( kVisData[CombatVisType.ATTACKER], true );
+-- was handed playerID -1, componentID -1 (run hotseat-20261216T232441Z, four
+-- combats of four). Nothing matched, so each ranged shot held its seat for the
+-- whole grace: 30 ticks, 8.6 and 8.9 s on a 4 GB laptop, where a turn without
+-- one took about 1 s. On our own active turn the combat that ended is ours, and
+-- one combat ends one request, oldest first. A city blow keeps its own receipt.
+CivvisFrames.finishAnonymousCombat = function(pid, turn)
+	local first = nil;
+	for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
+		if shot.player == pid and shot.turn == turn and shot.city_blow_at == nil
+				and (first == nil or ticket < first) then
+			first = ticket;
+		end
+	end
 	CivvisFrames.finishStrike(first);
 end;
 

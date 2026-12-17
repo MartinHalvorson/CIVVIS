@@ -622,15 +622,30 @@ impl<'b> Sim<'b> {
             self.s.occ[tile] = NO_UNIT;
         }
         if self.zoc_side != u8::MAX {
-            if unit.side == self.zoc_side {
+            let zoc_side = self.zoc_side;
+            if unit.side == zoc_side {
                 if self.s.occ[tile] == NO_UNIT {
                     self.tile_flags[tile] &= !TF_FRIEND_OCC;
                 }
             } else if unit.has(F_ZOC) {
-                self.zoc_side = u8::MAX;
+                if self.symmetric_nbrs {
+                    if self.s.occ[tile] == NO_UNIT {
+                        let city = self.b.city_at[tile];
+                        if city == NO_CITY || self.s.city_side[city as usize] == zoc_side {
+                            self.tile_flags[tile] &= !TF_ENEMY_OCC;
+                        }
+                    }
+                    for n in self.b.nbrs[tile] {
+                        if n != NO_TILE && !self.in_zoc(zoc_side, n, false) {
+                            self.tile_flags[n as usize] &= !TF_ZOC;
+                        }
+                    }
+                } else {
+                    self.zoc_side = u8::MAX;
+                }
             } else if self.s.occ[tile] == NO_UNIT {
                 let city = self.b.city_at[tile];
-                if city == NO_CITY || self.s.city_side[city as usize] == self.zoc_side {
+                if city == NO_CITY || self.s.city_side[city as usize] == zoc_side {
                     self.tile_flags[tile] &= !TF_ENEMY_OCC;
                 }
             }
@@ -1754,11 +1769,16 @@ impl<'b> Sim<'b> {
             let me_row = &self.b.dist[me.tile as usize * n_tiles..];
             let me_range = me.range;
             let mut best_stand: Option<(u16, u8)> = None;
-            for &(t, kept) in &self.reach {
-                if kept > 0 && other_row[t as usize] <= me_range {
+            let mut best_d = u8::MAX;
+            for &(t, kept) in self.reach.get(1..).unwrap_or(&[]) {
+                if kept > 0 {
                     let d = me_row[t as usize];
-                    if best_stand.is_none_or(|(_, bd)| d < bd) {
+                    if d < best_d && other_row[t as usize] <= me_range {
+                        best_d = d;
                         best_stand = Some((t, d));
+                        if d <= 1 {
+                            break;
+                        }
                     }
                 }
             }
@@ -1849,29 +1869,71 @@ impl<'b> Sim<'b> {
                 {
                     continue;
                 }
+                let city_str = self.city_strength(c);
                 let att = effective_strength(melee, me.hp as i32);
-                let taken = mean_damage(self.city_strength(c), att);
+                let taken = mean_damage(city_str, att);
                 if self.s.city_wall[c] > 0 && self.s.city_hp[c] > 30 && taken * 2.0 > me.hp as f32 {
                     continue;
                 }
-                if !*flooded {
-                    self.flood(i);
-                    *flooded = true;
-                }
-                let stand = self.b.nbrs[tile as usize].into_iter().find(|t| {
-                    *t != NO_TILE
-                        && (self.s.occ[*t as usize] == NO_UNIT || *t == me.tile)
-                        && self
-                            .reachable_with(*t)
-                            .is_some_and(|k| k > 0 || *t == me.tile)
-                });
-                let Some(stand) = stand else { continue };
-                let dealt = mean_damage(att, self.city_strength(c));
+                let dealt = mean_damage(att, city_str);
                 let v = (dealt - taken) * 0.5 + self.city_pull(c, me.side);
-                if v > best_value {
-                    best_value = v;
-                    best = Some((stand, Aim::City(c as u8)));
+                if v <= best_value {
+                    continue;
                 }
+                let nbrs = self.b.nbrs[tile as usize];
+                let mut stand = None;
+                if !*flooded {
+                    let me_row = &self.b.dist[me.tile as usize * self.b.tiles..];
+                    if range == 1 {
+                        let mut seen_me = false;
+                        let mut earlier_candidate = false;
+                        for &t in &nbrs {
+                            if t == me.tile {
+                                seen_me = true;
+                                break;
+                            }
+                            if max_shoot_steps > 0
+                                && t != NO_TILE
+                                && self.s.occ[t as usize] == NO_UNIT
+                                && (max_shoot_steps == i32::MAX
+                                    || me_row[t as usize] as i32 <= max_shoot_steps)
+                            {
+                                earlier_candidate = true;
+                                break;
+                            }
+                        }
+                        if seen_me && !earlier_candidate {
+                            stand = Some(me.tile);
+                        }
+                    }
+                    if stand.is_none() {
+                        let any_free = nbrs.iter().any(|&t| {
+                            t == me.tile
+                                || (t != NO_TILE
+                                    && self.s.occ[t as usize] == NO_UNIT
+                                    && max_shoot_steps > 0
+                                    && (max_shoot_steps == i32::MAX
+                                        || me_row[t as usize] as i32 <= max_shoot_steps))
+                        });
+                        if !any_free {
+                            continue;
+                        }
+                        self.flood(i);
+                        *flooded = true;
+                    }
+                }
+                if stand.is_none() {
+                    stand = nbrs.into_iter().find(|t| {
+                        *t != NO_TILE
+                            && (self.s.occ[*t as usize] == NO_UNIT || *t == me.tile)
+                            && self
+                                .reachable_with(*t)
+                                .is_some_and(|k| k > 0 || *t == me.tile)
+                    });
+                }
+                let Some(stand) = stand else { continue };
+                best_value = v;
+                best = Some((stand, Aim::City(c as u8)));
             }
         }
         best
@@ -1947,7 +2009,12 @@ impl<'b> Sim<'b> {
                 if distance < nearest_enemy.1 {
                     nearest_enemy = (other.tile, distance);
                 }
-                if distance > 8 || self.garrisoned(&other) {
+                if distance > 8
+                    || (me.shoots()
+                        && !me.fires_after_moving()
+                        && distance as i32 > me.range as i32)
+                    || self.garrisoned(&other)
+                {
                     continue;
                 }
                 let Some(stand) = self.host_stand(i, j, distance, max_shoot_steps, &mut flooded)
