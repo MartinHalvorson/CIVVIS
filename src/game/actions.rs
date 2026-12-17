@@ -4347,15 +4347,20 @@ impl Game {
         if !self.commit_unit_resource(pid, cid, item) {
             return Err("insufficient strategic resources".into());
         }
-        let new_key = Self::item_progress_key(item);
         let city = self.cities.get_mut(&cid).unwrap();
         if let Some(old_item) = old {
-            let old_key = Self::item_progress_key(&old_item);
-            city.production_progress.insert(old_key, city.production);
-            city.production = city.production_progress.remove(&new_key).unwrap_or(0.0);
+            // The same wonder on another plot keeps the work it has: a
+            // city's wonder work is not tied to its plot (see
+            // `Game::saved_item_progress`).
+            if !Self::same_item_work(&old_item, item) {
+                let old_key = Self::item_progress_key(&old_item);
+                city.production_progress.insert(old_key, city.production);
+                city.production = 0.0;
+            }
+            city.production += Self::take_saved_item_progress(city, item);
         } else {
             let overflow = city.production;
-            city.production = city.production_progress.remove(&new_key).unwrap_or(0.0) + overflow;
+            city.production = Self::take_saved_item_progress(city, item) + overflow;
         }
         city.queue = vec![item.clone()];
         Ok(())

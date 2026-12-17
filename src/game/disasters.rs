@@ -1004,12 +1004,10 @@ impl Game {
                     if active {
                         // No overflow from drowned work. The next item keeps
                         // only its own banked production.
-                        city.production = city
-                            .queue
-                            .first()
-                            .map(Self::item_progress_key)
-                            .and_then(|key| city.production_progress.remove(&key))
-                            .unwrap_or(0.0);
+                        city.production = match city.queue.first().cloned() {
+                            Some(next) => Self::take_saved_item_progress(city, &next),
+                            None => 0.0,
+                        };
                     }
                 }
                 if let Some(district) = district.as_deref() {
