@@ -560,7 +560,10 @@ fn magnus_executes_harvest_logistics_resources_power_and_integration() {
         .strategic_resources
         .insert(crate::name!("oil"), 1.0);
     game.process_power(0);
-    assert_eq!(game.city_power_supply(&game.cities[&city]), 5.0);
+    // One oil is five Power with the Industrialist. The city draws what it
+    // needs from it.
+    let demand = game.city_power_demand(&game.cities[&city]);
+    assert_eq!(game.city_power_supply(&game.cities[&city]), demand.min(5.0));
     assert_eq!(game.players[0].power_fuel_consumed["oil"], 1.0);
 
     let mut without_industrialist = game.clone();
