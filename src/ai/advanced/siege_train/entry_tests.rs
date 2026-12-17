@@ -24,33 +24,11 @@ fn open_walled_city() -> (Game, u32) {
     (g, cid)
 }
 
-/// Two firing posts two tiles out, each with a start three tiles out beside
-/// it, all four tiles distinct and the posts not adjacent.
-fn two_lanes(g: &Game, cid: u32) -> [(Pos, Pos); 2] {
-    let city = g.cities[&cid].pos;
-    let posts = at_distance(g, cid, 2);
-    let lane = |post: Pos| {
-        g.nbrs(post)
-            .into_iter()
-            .find(|start| g.wdist(*start, city) == 3)
-            .map(|start| (start, post))
-    };
-    let first = lane(posts[0]).expect("a start beside the first post");
-    let second = posts
-        .iter()
-        .copied()
-        .filter(|post| g.wdist(*post, first.1) >= 3)
-        .find_map(|post| lane(post).filter(|(start, _)| g.wdist(*start, first.0) >= 2))
-        .expect("a second lane apart from the first");
-    [first, second]
-}
-
 /// A siege train AI on the live seat's defaults for the danger reading.
-fn train(gene: bool) -> AdvancedAi {
+fn train() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_siege_train();
     ai.enable_shared_danger();
-    if gene {}
     ai
 }
 
@@ -72,149 +50,6 @@ fn investing(ai: &mut AdvancedAi, cid: u32, posts: &[(u32, Pos)]) {
 /// Catapults at 50 hp: alone, the city's strike (~37 on a post) leaves no
 /// 20-point margin; shared between two (~18), it does.
 const GUN_HP: i32 = 50;
-
-fn guns_on(g: &mut Game, lanes: &[(Pos, Pos)]) -> Vec<u32> {
-    lanes
-        .iter()
-        .map(|(start, _)| {
-            let gun = g.spawn_unit("catapult", 0, *start);
-            g.units.get_mut(&gun).unwrap().hp = GUN_HP;
-            gun
-        })
-        .collect()
-}
-
-#[test]
-fn two_fit_guns_step_into_the_strike_ring_together_only_under_the_gene() {
-    for gene in [false, true] {
-        let (mut g, cid) = open_walled_city();
-        let lanes = two_lanes(&g, cid);
-        let guns = guns_on(&mut g, &lanes);
-        let mut ai = train(gene);
-        investing(
-            &mut ai,
-            cid,
-            &[(guns[0], lanes[0].1), (guns[1], lanes[1].1)],
-        );
-        let city = CityView::of(&g, cid).unwrap();
-        let alone = ai.approach_danger(&g, 0, lanes[0].1, guns[0]);
-        assert!(
-            f64::from(GUN_HP) <= alone + 20.0,
-            "fixture: one gun alone reads {alone:.1} on its post"
-        );
-        for (gun, (_, post)) in guns.iter().zip(&lanes) {
-            let moved = ai.post_step(&mut g, 0, *gun, &city);
-            if gene {
-                assert_eq!(moved, Some(true), "the gun steps in with its partner");
-                assert_eq!(g.units[gun].pos, *post);
-            } else {
-                assert_eq!(moved, None, "alone each gun reads the whole strike");
-                assert_ne!(g.units[gun].pos, *post);
-            }
-        }
-    }
-}
-
-#[test]
-fn a_gun_kept_off_its_post_is_no_breaker_under_the_gene() {
-    for gene in [false, true] {
-        let (mut g, cid) = open_walled_city();
-        let lanes = two_lanes(&g, cid);
-        let gun = guns_on(&mut g, &lanes[..1])[0];
-        let mut ai = train(gene);
-        investing(&mut ai, cid, &[(gun, lanes[0].1)]);
-        let city = CityView::of(&g, cid).unwrap();
-        let reading = ai.breach_reading(&g, 0, &city, &[gun]);
-        if gene {
-            assert_eq!((reading.guns, reading.barred_guns), (0, 1));
-        } else {
-            assert_eq!((reading.guns, reading.barred_guns), (1, 0));
-        }
-    }
-    // Two guns that enter together are both breakers.
-    let (mut g, cid) = open_walled_city();
-    let lanes = two_lanes(&g, cid);
-    let guns = guns_on(&mut g, &lanes);
-    let mut ai = train(true);
-    investing(
-        &mut ai,
-        cid,
-        &[(guns[0], lanes[0].1), (guns[1], lanes[1].1)],
-    );
-    let city = CityView::of(&g, cid).unwrap();
-    let reading = ai.breach_reading(&g, 0, &city, &guns);
-    assert_eq!((reading.guns, reading.barred_guns), (2, 0));
-}
-
-#[test]
-fn a_reserve_gun_at_a_walled_siege_joins_it_under_the_gene() {
-    let (mut g, cid) = open_walled_city();
-    let target = g.cities[&cid].pos;
-    let melee: Vec<u32> = at_distance(&g, cid, 3)
-        .into_iter()
-        .take(3)
-        .map(|pos| g.spawn_unit("swordsman", 0, pos))
-        .collect();
-    let gun = g.spawn_unit("catapult", 0, at_distance(&g, cid, 4)[0]);
-    let siege = ForceGroup {
-        id: melee[0],
-        domain: ForceDomain::Land,
-        units: melee.clone(),
-        anchor: target,
-        objective: target,
-        focus_target: Some(target),
-        posture: super::super::ForcePosture::Advance,
-        readiness: 1.0,
-        local_strength_ratio: 2.0,
-    };
-    // The Reserve holds well away from any city it could besiege.
-    let rally = (target.0 - 20, target.1);
-    let reserve = ForceGroup {
-        id: gun,
-        domain: ForceDomain::Land,
-        units: vec![gun],
-        anchor: rally,
-        objective: rally,
-        focus_target: None,
-        posture: super::super::ForcePosture::Muster,
-        readiness: 1.0,
-        local_strength_ratio: 1.0,
-    };
-    let plan = plan_against(&g, cid);
-    let view = CityView::of(&g, cid).unwrap();
-    for gene in [false, true] {
-        let mut ai = train(gene);
-        ai.force_groups = vec![siege.clone(), reserve.clone()];
-        assert_eq!(ai.siege_city_of(&g, 0, &plan, &reserve), None, "fixture");
-        let force = ai.siege_force(&g, 0, &view, &plan, &siege);
-        assert_eq!(force.contains(&gun), gene);
-    }
-}
-
-#[test]
-fn a_gun_kept_off_its_post_still_counts_against_falling_back_to_stage() {
-    // A lone gun posted inside the strike ring and kept off it: under the
-    // gene it is no breaker for the reading, but the siege is not told the
-    // walls have nothing to open them, so it does not oscillate to Stage.
-    let (mut g, cid) = open_walled_city();
-    let lanes = two_lanes(&g, cid);
-    let gun = guns_on(&mut g, &lanes[..1])[0];
-    let city = CityView::of(&g, cid).unwrap();
-    for gene in [false, true] {
-        let mut ai = train(gene);
-        investing(&mut ai, cid, &[(gun, lanes[0].1)]);
-        let reading = ai.breach_reading(&g, 0, &city, &[gun]);
-        assert_eq!(reading.barred_guns, usize::from(gene));
-        assert!(
-            !reading.leaves_walls_shut(&city),
-            "a waiting gun is a breaker (gene {gene})"
-        );
-    }
-    // No gun at all: the walls are shut, as before.
-    let ai = train(true);
-    let empty = ai.breach_reading(&g, 0, &city, &[]);
-    assert!(empty.leaves_walls_shut(&city));
-}
 
 /// `gun-queues-behind-the-column`: a one-tile defile through mountains
 /// from six tiles out to a firing post two out, one of ours standing in it
@@ -245,7 +80,7 @@ fn a_gun_boxed_behind_the_column_steps_up_only_under_the_gene() {
         }
         let friend = g.spawn_unit("warrior", 0, lane[2]);
         let gun = g.spawn_unit("catapult", 0, lane[4]);
-        let mut ai = train(false);
+        let mut ai = train();
         if gene {
             ai.enable_gun_queues_behind_the_column();
         }

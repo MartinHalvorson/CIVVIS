@@ -815,37 +815,8 @@ impl AdvancedAi {
     }
 
     /// [`Self::conversion_siege_budget`] over the members within `radius` of
-    /// the city. `stage-musters-out-of-reach` reads it at its muster radius:
-    /// the train as it would stand on its staging ring.
+    /// the city.
     pub(super) fn conversion_siege_budget_within(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        force: &[u32],
-        radius: i32,
-    ) -> Option<(f64, f64)> {
-        self.siege_budget_reading(g, pid, cid, force, radius)
-    }
-
-    /// The budget the siege's entry reads — Stage -> Invest
-    /// (`conversion_siege_ready`) and the muster's close — over the members
-    /// within `radius`. It is [`Self::conversion_siege_budget_within`] but
-    /// for `unwalled-city-spares-the-train`; the production reads keep the
-    /// shipped budget, so the guns bought for a target that walls up do not
-    /// change.
-    pub(super) fn conversion_siege_entry_budget(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        force: &[u32],
-        radius: i32,
-    ) -> Option<(f64, f64)> {
-        self.siege_budget_reading(g, pid, cid, force, radius)
-    }
-
-    fn siege_budget_reading(
         &self,
         g: &Game,
         pid: usize,
@@ -1074,7 +1045,7 @@ impl AdvancedAi {
     ) -> bool {
         !self.siege_positive_damage_budget
             || self
-                .conversion_siege_entry_budget(g, pid, cid, force, 5)
+                .conversion_siege_budget_within(g, pid, cid, force, 5)
                 .is_some_and(|(turns, endurance)| turns <= endurance * 0.8)
     }
 

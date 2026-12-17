@@ -9311,7 +9311,7 @@ pub struct AdvancedAi {
     /// a Ram makes the swing strike the walls whole (not the 0.15 an
     /// unsupported wall swing does, nor nothing while the Ram is still a
     /// tile or two short of the city), and a Tower carries it past the
-    /// walls into the city. See `AdvancedAi::siege_budget_reading`. Off by
+    /// walls into the city. See `AdvancedAi::conversion_siege_budget_within`. Off by
     /// default.
     siege_budget_counts_the_ram: bool,
     /// Prefer the wall branch for a siege gun on an active walled campaign.
@@ -9493,12 +9493,6 @@ pub struct AdvancedAi {
     /// `staging-gun-reads-the-shared-danger`: a Stage gun's danger readings
     /// take the shared field. See `siege_train::stage_gun_danger`.
     staging_gun_reads_the_shared_danger: bool,
-    /// `stage-musters-out-of-reach`: per besieged city, whether the train
-    /// may close on its staging ring this turn.
-    stage_muster_ready: BTreeMap<u32, bool>,
-    /// `stage-musters-out-of-reach`: per besieged city, the turn its train
-    /// last closed from the muster line. See `siege_train::MUSTER_COMMIT_TURNS`.
-    stage_muster_closed: BTreeMap<u32, u32>,
     /// `stranded-settler-leaves-the-corridor`: a stranded early Settler drops
     /// its home corridor. See `settler_never_idles::settler_stranded`.
     stranded_settler_leaves_the_corridor: bool,
@@ -11780,10 +11774,6 @@ mod opening_settlement;
 /// `opening-escort-stays-with-the-settler`: see
 /// `advanced/opening_escort_stays_with_the_settler.rs`.
 mod opening_escort_stays_with_the_settler;
-
-/// `opening-builder-keeps-the-defender-gold`: see
-/// `advanced/opening_builder_keeps_the_defender_gold.rs`.
-mod opening_builder_keeps_the_defender_gold;
 
 /// Four opt-in genes that play the city-state quests the engine has been
 /// paying an Envoy for since #430 and no controller has ever read:
@@ -14933,11 +14923,7 @@ impl AdvancedAi {
             .max()
             .unwrap_or(1)
             .max(1);
-        // `culture_lane_forecast` reads the same race projected to the turn
-        // limit instead of at today's ratio, and folds in with `max` so it can
-        // only ever raise the reading.
-        let culture = ((100 * g.foreign_tourists(pid) / culture_target).clamp(0, 100) as i32)
-            .max(self.culture_lane_forecast_score(g, pid));
+        let culture = (100 * g.foreign_tourists(pid) / culture_target).clamp(0, 100) as i32;
 
         let (converted, living_religious_rivals) = self.religious_conversion_tally(g, pid);
         let religion = if player.religion.is_some() {
@@ -15110,20 +15096,8 @@ impl AdvancedAi {
         }
     }
 
-    /// `science-ladder-reads-the-clock`: `science_launch_progress`, raised to
-    /// the finish clock a culture race reads on (`engine_culture_pressure`:
-    /// 100 at a finish now, 75 at `DENIAL_FINISH_HORIZON` turns) at the median
-    /// turns each launch has left (`SCIENCE_TURNS_AFTER_*`): 58 after the
-    /// Earth Satellite, 67 after the Moon Landing, 84 after the Mars Base, 94
-    /// after the Exoplanet Expedition, against the ladder's 25, 45, 65 and 78.
-    /// Live King civvis-20261005T152615Z (game 139): Mongolia launched the
-    /// Mars Base at turn 198 and read 65 while the counter stayed on Spain,
-    /// whose culture clock read 56-85 from turn 160 and never finished;
-    /// Mongolia was named at 210, launched at 213 and won on Science at 222,
-    /// never at war with us. The ladder with the gene off.
     fn science_race_pressure(&self, g: &Game, pid: usize) -> i32 {
-        let ladder = Self::science_launch_progress(g, pid);
-        ladder
+        Self::science_launch_progress(g, pid)
     }
 
     /// Public victory-screen information distilled into a single urgency
@@ -15200,11 +15174,7 @@ impl AdvancedAi {
         } else {
             0
         };
-        // `rival_suzerainty_alarm`: the Favor engine behind the points, which
-        // `lane_progress_table` already reads when the empire is our own. The
-        // weight is that function's, copied rather than chosen.
-        let suzerainties = 0;
-        let diplomacy = (player.dvp * 5 + suzerainties * 6).clamp(0, 100) as i32;
+        let diplomacy = (player.dvp * 5).clamp(0, 100) as i32;
 
         let foreign_capitals = starting_majors
             .iter()
@@ -15224,16 +15194,9 @@ impl AdvancedAi {
                     && starting_majors.contains(&city.original_owner)
             })
             .count();
-        // `domination_city_count`: the same question asked of cities rather
-        // than capitals. Numerator is what this empire has taken from
-        // somebody; denominator is every city on the board that did not
-        // originate with it, so the reading is the share of the foreign world
-        // it holds. Folded in with `max`, so it can only raise.
-        let conquered = 0;
-        let domination = ((100 * controlled_capitals)
+        let domination = (100 * controlled_capitals)
             .checked_div(foreign_capitals)
-            .unwrap_or(0) as i32)
-            .max(conquered);
+            .unwrap_or(0) as i32;
 
         // The shipped score term is a clock, not an observation: it fires only
         // in the last quarter of the game, so at the recorded large map size --
@@ -19801,8 +19764,7 @@ impl AdvancedAi {
             return;
         }
         let city_ids = g.player_city_ids(pid);
-        let per_city = 2;
-        let desired_land = peacetime_target.unwrap_or(per_city * city_ids.len());
+        let desired_land = peacetime_target.unwrap_or(2 * city_ids.len());
         for cid in city_ids {
             let counts = self.counts(g, pid);
             let land = counts
@@ -23117,11 +23079,6 @@ impl AdvancedAi {
         let desired_military = self.enemy_weighted_army_target(g, pid, desired_military);
         // See `last_civ_standing`: a final war raises the land target.
         let desired_military = self.final_war_army_target(g, pid, city_count, desired_military);
-        // `hopeless-army-yields-the-queue`: an offensive whose walls nothing
-        // we can field will breach asks only the per-city garrison; a
-        // threatened city keeps the full target. See
-        // `advanced/hopeless_army_yields_the_queue.rs`.
-        let desired_military = desired_military;
         // ★★★★ EVERY WALKER GETS A GUARD AND EVERY CLAIM A GARRISON. See
         // `land_grab`: the peacetime land army wants one body per city plus
         // one per Settler in flight, so a wider pipeline never marches alone
@@ -27585,7 +27542,6 @@ impl AdvancedAi {
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
         Self::restore_recovery_breach_production(g, held_recovery_breach);
-        Self::surge_release_field_slot(g, None);
         // Start only over a fresh Monument or keep an observed first
         // Campus active through a routine Monument or extra Trader claim.
         // Defence wins.
@@ -27914,9 +27870,6 @@ mod launch_pad_rung_tests;
 mod urban_planning_slot_tests;
 #[cfg(test)]
 mod worked_production_tests;
-
-#[cfg(test)]
-mod theater_amphitheater_tests;
 
 #[cfg(test)]
 mod domination_finish_tests;

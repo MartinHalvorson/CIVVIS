@@ -6,52 +6,6 @@
 use super::tests::{plan_against, walled_city};
 use super::*;
 
-/// `walled_city` on open grassland, at war, with a hostile Swordsman two
-/// tiles out on the west road and our Warrior two tiles beyond it, on the
-/// staging ring and inside the Swordsman's reach.
-fn ring_under_a_raider() -> (Game, u32, u32, Pos) {
-    let (mut g, cid) = walled_city();
-    let city = g.cities[&cid].pos;
-    for tile in g.map.tiles.values_mut() {
-        if tile.pos != city {
-            tile.terrain = crate::name!("grassland");
-            tile.feature = None;
-            tile.hills = false;
-        }
-    }
-    g.map_script = crate::setup::MapScript::Pangaea;
-    g.turn = 30;
-    g.at_war.insert((0, 1));
-    let raider_at = (city.0 - 2, city.1);
-    let ring = (city.0 - 4, city.1);
-    assert_eq!(g.wdist(ring, city), 4, "fixture: the ring tile");
-    g.spawn_unit("swordsman", 1, raider_at);
-    let warrior = g.spawn_unit("warrior", 0, ring);
-    (g, cid, warrior, ring)
-}
-
-fn train(gene: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
-    ai.enable_siege_train();
-    ai.enable_shared_danger();
-    if gene {}
-    ai
-}
-
-#[test]
-fn a_ready_train_keeps_the_ordinary_stage_step() {
-    let (mut g, cid, warrior, ring) = ring_under_a_raider();
-    let city = CityView::of(&g, cid).unwrap();
-    let plan = plan_against(&g, cid);
-    let mut ai = train(true);
-    ai.stage_muster_ready.insert(cid, true);
-    ai.siege_stage_step(&mut g, 0, warrior, &city, &plan);
-    assert_eq!(
-        g.units[&warrior].pos, ring,
-        "a train that can close holds its ring"
-    );
-}
-
 /// `staging-gun-reads-the-shared-danger`: two hostile Warriors reach a
 /// staging gun's tile beside two of our soldiers. Each Warrior strikes once,
 /// at one of the three; the unshared reading charges the gun both blows, the
@@ -171,82 +125,6 @@ fn mustered_train(with_breaker: bool) -> (Game, u32, AdvancedAi, ForceGroup, Str
     (g, cid, ai, group, plan)
 }
 
-#[test]
-fn a_gathered_train_with_a_breaker_reads_ready_to_close() {
-    let (g, cid, mut ai, group, plan) = mustered_train(true);
-    let city = CityView::of(&g, cid).unwrap();
-    assert!(city.wall_hp > 0, "fixture: walls stand");
-    let force = ai.siege_force(&g, 0, &city, &plan, &group);
-    assert!(
-        force
-            .iter()
-            .all(|uid| g.wdist(g.units[uid].pos, city.pos) > STAGING_FAR),
-        "fixture: the whole train musters beyond the ring"
-    );
-    ai.assess_siege(&g, 0, cid, &plan, &group);
-    assert_eq!(
-        ai.stage_muster_ready.get(&cid).copied(),
-        Some(true),
-        "a mustered train that meets the bill with a breaker closes"
-    );
-}
-
-/// The turn a train closes is recorded once, and a train that stays closed
-/// keeps that turn; a train that holds forgets it.
-#[test]
-fn a_close_records_its_turn_and_a_hold_forgets_it() {
-    let (mut g, cid, mut ai, group, plan) = mustered_train(true);
-    ai.assess_siege(&g, 0, cid, &plan, &group);
-    assert_eq!(ai.stage_muster_ready.get(&cid).copied(), Some(true));
-    assert_eq!(ai.stage_muster_closed.get(&cid).copied(), Some(30));
-    g.turn = 31;
-    ai.sieges.get_mut(&cid).unwrap().assessed = 30;
-    ai.assess_siege(&g, 0, cid, &plan, &group);
-    assert_eq!(ai.stage_muster_ready.get(&cid).copied(), Some(true));
-    assert_eq!(
-        ai.stage_muster_closed.get(&cid).copied(),
-        Some(30),
-        "still closed: the commitment counts from the first close"
-    );
-
-    let (g, cid, mut ai, group, plan) = mustered_train(false);
-    ai.stage_muster_closed.insert(cid, 29);
-    ai.assess_siege(&g, 0, cid, &plan, &group);
-    assert_eq!(
-        ai.stage_muster_ready.get(&cid).copied(),
-        Some(false),
-        "a breaker hold ends the commitment"
-    );
-    assert_eq!(ai.stage_muster_closed.get(&cid), None);
-}
-
-/// A muster stand lies out of every ranged and city strike, so the train
-/// can gather nine or ten tiles out: its bill reads over the same radius as
-/// its budget and breakers. Live Emperor game 210 held Pella's train at "0
-/// strength within 8 tiles" for ten turns while its budget within 10 read
-/// ready and the walls fell to 0.
-#[test]
-fn a_train_gathered_nine_tiles_out_meets_its_bill() {
-    let (mut g, cid, mut ai, group, plan) = mustered_train(true);
-    let spots = super::tests::at_distance(&g, cid, MUSTER_FAR + 1);
-    for (uid, pos) in group.units.iter().zip(spots) {
-        g.units.get_mut(uid).unwrap().pos = pos;
-    }
-    assert!(
-        group
-            .units
-            .iter()
-            .all(|uid| g.wdist(g.units[uid].pos, g.cities[&cid].pos) > MUSTER_FAR),
-        "fixture: the whole train stands past the old bill line"
-    );
-    ai.assess_siege(&g, 0, cid, &plan, &group);
-    assert_eq!(
-        ai.stage_muster_ready.get(&cid).copied(),
-        Some(true),
-        "the train nine tiles out meets its bill and closes"
-    );
-}
-
 /// `invest-keeps-its-cavalry`: the turn's sieges are assessed before the
 /// raid planner reads them, so a muster that closes this turn already reads
 /// closed. Live Emperor game 228 sent three Horsemen out to raid beside
@@ -263,28 +141,8 @@ fn the_raids_read_this_turns_siege_under_the_gene() {
         ai.assess_sieges_before_the_raids(&g, 0, &plan);
         if gene {
             assert_eq!(ai.sieges[&cid].assessed, g.turn);
-            assert_eq!(ai.stage_muster_ready.get(&cid).copied(), Some(true));
         } else {
             assert_eq!(ai.sieges[&cid].assessed, before);
         }
     }
-}
-
-#[test]
-fn a_gathered_train_without_a_breaker_holds_however_long_it_waits() {
-    let (mut g, cid, mut ai, group, plan) = mustered_train(false);
-    ai.assess_siege(&g, 0, cid, &plan, &group);
-    assert_eq!(
-        ai.stage_muster_ready.get(&cid).copied(),
-        Some(false),
-        "nothing opens the walls: the train holds at the muster line"
-    );
-    g.turn = 29 + g.standard_duration(16) + 1;
-    ai.sieges.get_mut(&cid).unwrap().assessed = g.turn - 1;
-    ai.assess_siege(&g, 0, cid, &plan, &group);
-    assert_eq!(
-        ai.stage_muster_ready.get(&cid).copied(),
-        Some(false),
-        "a gunless train never closes on walls it cannot open"
-    );
 }

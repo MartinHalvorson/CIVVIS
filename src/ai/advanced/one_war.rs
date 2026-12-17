@@ -287,15 +287,6 @@ pub(crate) const COUNTER_WAR_POWER_FLOOR: f64 = 0.7;
 /// out-of-reach counter.
 pub(crate) const WEAK_PREY_SHARE: f64 = 1.0 / 3.0;
 
-/// `counter-war-needs-parity`: the least power, against the rival's, at
-/// which a counter-war on any other clock is opened or takes the front.
-/// Seven urgent counter declarations below parity on 2026-10-04/05 (0.24 to
-/// 0.74) took 0.14 cities between them in the next forty turns, and all
-/// seven games were lost; G83 declared on Germany at 0.70 for a science
-/// counter and lost on Religion, G92 moved the army off a staged Qusqu onto
-/// Sydney at 0.91 and stood 12-18 tiles out for 25 turns.
-pub(crate) const COUNTER_WAR_PARITY: f64 = 1.0;
-
 /// Standard turns a front siege still in Stage counts as live for
 /// `front_siege_live`. A siege past Stage counts while it is read and its
 /// city has fallen to a new low of health within this many standard turns.
@@ -317,16 +308,6 @@ pub(crate) const STALLED_FRONT_SWAP_RATIO: f64 = 3.0;
 /// at which the declaration does not wait for a staged siege. See
 /// `culture_counter_due`.
 pub(crate) const CULTURE_COUNTER_RATIO: f64 = 1.5;
-/// `counter-war-needs-the-emperor-edge`: our military over a rival's steady
-/// power at which a culture or faith counter war opens without a staged
-/// siege. Of the 53 such declarations of October 5-6, the 27 under 2.5
-/// times lost a city of ours within 40 turns 3 times and saw our military
-/// fall by a fifth within 30 turns 5 times; the 26 at 2.5 times or more lost
-/// none and fell twice. Both Emperor counters under 2 times backfired (G188
-/// Mapuche 1.6, G192 Greece 1.6); both at 3 times or more held (G185 France
-/// 3.3, G190 Khmer 4.1). Counter wars took a city in 3 of 27 under the bar
-/// and 3 of 26 over it, so the bar costs little conquest.
-pub(crate) const COUNTER_WAR_EMPEROR_EDGE: f64 = 2.5;
 /// Standard turns the front may refuse the peace that would free the army
 /// before the second front opens beside it.
 pub(crate) const ONE_WAR_SECOND_FRONT_PATIENCE: u32 = 3;
@@ -1262,13 +1243,6 @@ impl AdvancedAi {
     /// between turns 140 and 174 against our 45 to 89 domestic, and it won
     /// on Culture at 175 at peace with us. In game 61 Norway's Tourism rose
     /// from 266 to 404 within six turns of a peace.
-    ///
-    /// `counter-war-needs-the-emperor-edge`: never under the gene. Emperor
-    /// G191 (civvis-20261006T040519Z) embargoed India at turn 160, "their
-    /// culture race reads 80% and no city of theirs is located", at 448
-    /// military against 331; by the Culture loss at 188 India's stood at 541
-    /// and ours at 405, and no siege could follow a war with no objective.
-    /// Over October 5-6 the five embargo wars took no city.
     pub(crate) fn culture_embargo_target(&self, g: &Game, pid: usize) -> Option<usize> {
         if !self.culture_counter_declares {
             return None;
@@ -1429,12 +1403,7 @@ impl AdvancedAi {
                     .religion
                     .as_deref()
                     .is_some_and(|faith| g.civ_follows_religion(pid, faith)));
-        // `counter-war-needs-parity`: any other clock needs our equal power.
-        if religious {
-            Some(COUNTER_WAR_POWER_FLOOR)
-        } else {
-            None
-        }
+        religious.then_some(COUNTER_WAR_POWER_FLOOR)
     }
 
     pub(crate) fn counter_war_hopeless(&self, g: &Game, pid: usize, rival: usize) -> bool {

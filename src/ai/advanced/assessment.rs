@@ -1758,15 +1758,7 @@ impl AdvancedAi {
             .or_else(|| self.launched_racer_finish(g, pid))
             .filter(|(owner, _)| target_player == Some(*owner))
             .map(|(_, capital)| capital);
-        // `the-last-two-capitals-come-first`: with two or fewer capitals
-        // left, the target's own is the objective. `None` with the gene off.
-        // See `advanced/last_two_capitals.rs`.
-        let last_two_capital = if finish_or_racer.is_none() {
-            None
-        } else {
-            None
-        };
-        let finishing_capital = finish_or_racer.or(last_two_capital).filter(|capital| {
+        let finishing_capital = finish_or_racer.filter(|capital| {
             committed_target_city.is_none_or(|committed| {
                 committed == *capital
                     || g.cities
@@ -1835,18 +1827,10 @@ impl AdvancedAi {
             finishing_capital.filter(|capital| committed_target_city != Some(*capital))
         {
             let city = &g.cities[&capital];
-            if last_two_capital == Some(capital) {
-                think!(self.journal(), Strategy, Strategy,
-                       "Campaign holds on {}", city.name;
-                       "the-last-two-capitals-come-first: one of the last {} capitals Domination needs; no committed siege, swap or second front outranks it",
-                       last_two_capitals::LAST_CAPITALS;
-                       city.pos);
-            } else {
-                think!(self.journal(), Strategy, Strategy,
-                       "Campaign holds on {}", city.name;
-                       "its capture completes Domination; no committed siege, swap or second front outranks it";
-                       city.pos);
-            }
+            think!(self.journal(), Strategy, Strategy,
+                   "Campaign holds on {}", city.name;
+                   "its capture completes Domination; no committed siege, swap or second front outranks it";
+                   city.pos);
         }
         if let Some((capital, city, reading)) = capital_yield
             .as_ref()

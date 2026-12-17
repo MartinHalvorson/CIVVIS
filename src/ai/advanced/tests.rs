@@ -22482,7 +22482,7 @@ fn rested(game: &mut Game, settler: u32) {
 }
 
 #[test]
-fn the_walk_deadline_holds_a_late_walk_only_with_the_clock_gene() {
+fn the_walk_deadline_leaves_a_late_walk_alone() {
     let (mut game, settler) = walk_deadline_board(93_207);
     let band = AdvancedAi::expansion_band_turn(&game);
     let deadline = AdvancedAi::settler_walk_deadline_turns(&game);
@@ -22512,76 +22512,6 @@ fn the_walk_deadline_holds_a_late_walk_only_with_the_clock_gene() {
     assert!(
         game.cities.len() > cities || game.units.contains_key(&settler),
         "the Settler founded or is still walking to the site"
-    );
-}
-
-/// The Settler is out on open ground and an enemy major's soldier stands
-/// beside it, so `settler-shelters-from-the-war` takes the turn (it heads
-/// for the capital) before the walk-deadline check runs.
-fn shelter_walk_turns(seed: u64, clock_gene: bool) -> (u32, Vec<String>) {
-    let (mut game, settler) = walk_deadline_board(seed);
-    game.at_war.insert((0, 1));
-    let mut ai = AdvancedAi::new();
-    ai.enable_settler_walk_deadline();
-    ai.enable_settler_shelters_from_the_war_2();
-    if clock_gene {}
-    let journal = crate::reasoning::Journal::recording();
-    ai.attach_journal(journal.handle());
-    let soldier = game.spawn_test_unit("warrior", 1, game.units[&settler].pos);
-    for _ in 0..3 {
-        let here = game.units[&settler].pos;
-        assert!(game.city_at(here).is_none(), "the Settler is out of a city");
-        // Keep the soldier beside the Settler, where it is always seen.
-        let beside = game
-            .wdisk(here, 1)
-            .into_iter()
-            .find(|p| {
-                *p != here
-                    && game
-                        .map
-                        .get(*p)
-                        .is_some_and(|t| !game.rules.is_water(t) && game.rules.is_passable(t))
-                    && game.unit_ids_at(*p).is_empty()
-            })
-            .expect("open ground beside the Settler");
-        game.units.get_mut(&soldier).unwrap().pos = beside;
-        rested(&mut game, settler);
-        ai.advanced_settler_step(&mut game, 0, settler);
-        game.turn += 1;
-    }
-    let lines = journal
-        .since(0)
-        .thoughts
-        .iter()
-        .map(|thought| thought.headline.clone())
-        .collect();
-    (ai.settler_turns_out(settler), lines)
-}
-
-#[test]
-fn turns_spent_walking_to_shelter_count_on_the_walk_clock_only_with_the_gene() {
-    let (off, off_lines) = shelter_walk_turns(93_208, false);
-    assert!(
-        off_lines
-            .iter()
-            .any(|line| line.contains("heads for shelter")),
-        "the shelter branch took the turns; journal:\n{}",
-        off_lines.join("\n")
-    );
-    assert_eq!(
-        off, 0,
-        "off, the branch returns before the clock and no turn out is counted"
-    );
-    let (on, on_lines) = shelter_walk_turns(93_208, true);
-    assert!(
-        on_lines
-            .iter()
-            .any(|line| line.contains("heads for shelter")),
-        "the same branch took the turns with the gene"
-    );
-    assert_eq!(
-        on, 2,
-        "on, every stepped turn after the first counts as a turn out"
     );
 }
 

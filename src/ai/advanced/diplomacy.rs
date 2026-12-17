@@ -2606,22 +2606,12 @@ impl AdvancedAi {
             && my_power >= target_power;
         // See `faith_counter_has_the_edge`: under the gene the urgent counter
         // needs the edge too, as `faith_counter_due` already does.
-        // See `counter_war_has_the_emperor_edge`
-        // (`counter-war-needs-the-emperor-edge`).
         let faith_edge = self.faith_counter_has_the_edge(g, pid, target);
         if close_enough && urgent_religion_counter && !faith_edge {
-            if self.faith_counter_has_the_edge(g, pid, target) {
-                // Only `counter-war-needs-the-emperor-edge` holds it.
-                think!(self.journal(), Military, Detail,
-                       "Holding the faith counter on {}", g.players[target].civ;
-                       "{my_power:.0} power against their steady {:.0}: an unstaged counter war needs {:.1} times their power; Emperor G188 and G192 opened theirs at 1.6 and were routed",
-                       self.steady_rival_power(g, target), one_war::COUNTER_WAR_EMPEROR_EDGE);
-            } else {
-                think!(self.journal(), Military, Detail,
-                       "Holding the faith counter on {}", g.players[target].civ;
-                       "{my_power:.0} power against their steady {:.0}: a counter war short of {:.1} times their power took no city in October 4-5's three",
-                       self.steady_rival_power(g, target), one_war::DECLARATION_EDGE_RATIO);
-            }
+            think!(self.journal(), Military, Detail,
+                   "Holding the faith counter on {}", g.players[target].civ;
+                   "{my_power:.0} power against their steady {:.0}: a counter war short of {:.1} times their power took no city in October 4-5's three",
+                   self.steady_rival_power(g, target), one_war::DECLARATION_EDGE_RATIO);
         }
         let religion_counter_ready = (urgent_religion_counter && faith_edge) || faith_counter_due;
         // See `culture_counter_due`.
@@ -2634,7 +2624,6 @@ impl AdvancedAi {
             && unstaged_open
             && objective
                 .is_some_and(|(_, pos)| self.overwhelming_power_declares(g, pid, target, pos));
-        let staged = staged;
         let road_opening_ready = !staged && unstaged_open && road_opening;
         // `unwalled-target-declares-into-the-strike`: an offensive
         // declaration on an objective with no walls waits, on its own
@@ -2866,10 +2855,9 @@ impl AdvancedAi {
             let blocker = if !close_enough {
                 "no city of theirs is within 18 tiles of one of mine".to_string()
             } else if below_counter_floor {
-                let floor = self.counter_war_power_floor(g, pid, target);
                 format!(
                     "the counter-war floor requires {:.0}% of the leader's power",
-                    floor.unwrap_or(one_war::COUNTER_WAR_PARITY) * 100.0
+                    one_war::COUNTER_WAR_POWER_FLOOR * 100.0
                 )
             } else if !ready {
                 match &policy {
@@ -3419,7 +3407,6 @@ impl AdvancedAi {
                     "linguist",
                 ],
             };
-            let promotion_priority: &[&str] = promotion_priority;
             if let Some(action) = promotion_priority
                 .iter()
                 .find_map(|wanted| {

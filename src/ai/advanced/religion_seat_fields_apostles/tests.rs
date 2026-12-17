@@ -460,21 +460,6 @@ fn racing_seat() -> (Game, AdvancedAi, u32, StrategicPlan) {
     (g, ai, home, plan)
 }
 
-/// With the gene on the founding site may take a queue that holds a Settler.
-#[test]
-fn the_race_takes_a_busy_queue_for_its_holy_site() {
-    let site = |gene: bool| {
-        let (mut g, mut ai, home, plan) = racing_seat();
-        g.cities.get_mut(&home).unwrap().districts.clear();
-        ai.enable_religion_seat_founds_first();
-        if gene {}
-        ai.religion_seat_holy_site(&g, 0, &plan)
-            .map(|(city, _)| city)
-    };
-    assert_eq!(site(false), None, "off: only an idle queue");
-    assert!(site(true).is_some(), "on: the Settler's queue");
-}
-
 /// Native Russia 140800Z t50 chose a Shrine in the turn pass, then its
 /// production hint chose a Granary. The hint must run the same Faith claim.
 #[test]

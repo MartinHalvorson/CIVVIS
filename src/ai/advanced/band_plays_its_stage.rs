@@ -276,11 +276,9 @@ impl AdvancedAi {
             .flatten();
         let mut reachable_counts = None;
         if self.base.band_plays_at_level_three {
-            // `band-stage-needs-three-venues`: see the module notes.
-            let floor = 1;
             let counts = reachable_counts
                 .get_or_insert_with(|| stage_counts(g, pid, Some(uid), ordinary.as_ref()));
-            if let Some(promotion) = level_three_promotion(g, uid, offered, floor, counts) {
+            if let Some(promotion) = level_three_promotion(g, uid, offered, 1, counts) {
                 return Some(promotion);
             }
         }

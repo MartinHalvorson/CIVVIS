@@ -176,7 +176,6 @@ impl AdvancedAi {
         // (not already training one, price, city): the city training a
         // Builder first, then the cheapest, then the lowest id.
         let mut best: Option<(bool, i64, u32)> = None;
-        let mut held: Option<(f64, u32)> = None;
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             let attacked = city.last_attacked > 0
@@ -196,9 +195,6 @@ impl AdvancedAi {
                 continue;
             };
             if price > budget + 1e-9 {
-                if price <= above_floor + 1e-9 && held.is_none_or(|(old, _)| price < old) {
-                    held = Some((price, cid));
-                }
                 continue;
             }
             let training = city
@@ -211,14 +207,6 @@ impl AdvancedAi {
             }
         }
         let Some((_, price, cid)) = best else {
-            if let Some((price, cid)) = held {
-                self.note_opening_builder_held_for_the_defender(
-                    &g.cities[&cid].name,
-                    price,
-                    above_floor,
-                    0.0,
-                );
-            }
             return false;
         };
         if g.apply(
