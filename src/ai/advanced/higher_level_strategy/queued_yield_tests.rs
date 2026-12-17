@@ -115,6 +115,31 @@ fn queue_due_next_turn(g: &mut Game, cid: u32, item: &Item) {
 }
 
 #[test]
+fn catchup_v3_adds_only_the_yield_missing_from_queued_investment() {
+    for debt in [Debt::Culture, Debt::Research] {
+        let (mut g, ai, plan, cities, item) = board(debt, 3.0);
+        queue_due_next_turn(&mut g, cities[0], &item);
+        let mut old = ai.clone();
+        if debt == Debt::Culture {
+            old.enable_culture_building_catchup_3();
+        } else {
+        }
+        assert!(old.higher_level_investment_target(&g, 0, &plan).is_none());
+        let (chosen, planned, kind) = ai.higher_level_investment_target(&g, 0, &plan).unwrap();
+        assert_eq!(kind, debt);
+        assert_eq!(planned, item);
+        assert!(cities[1..].contains(&chosen));
+        ai.reserve_higher_level_investment(&mut g, 0, &plan);
+        assert_eq!(g.cities[&chosen].queue, vec![item.clone()]);
+        assert_eq!(g.cities[&cities[0]].queue, vec![item]);
+        assert!(
+            ai.higher_level_investment_target(&g, 0, &plan).is_none(),
+            "the third city's queue stays free once incoming yield covers the gap"
+        );
+    }
+}
+
+#[test]
 fn catchup_v3_waits_for_a_nearly_complete_sufficient_answer() {
     for debt in [Debt::Culture, Debt::Research] {
         let (mut g, ai, plan, cities, item) = board(debt, 1.0);

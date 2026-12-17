@@ -28,6 +28,7 @@ fn campaign_gun() -> (Game, AdvancedAi, u32, u32) {
     let gun = g.spawn_test_unit("bombard", 0, (8, 6));
     g.units.get_mut(&gun).unwrap().xp = 15;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_city_campaign_3();
     ai.campaign = Some(city_campaign::CampaignPlan {
         target: 1,
         cities: vec![cid],

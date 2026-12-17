@@ -42,7 +42,8 @@ fn fixture() -> (Game, AdvancedAi, u32, Item) {
         },
     );
     g.replace_host_menus(menus, BTreeMap::new(), BTreeMap::new());
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_science_campus_and_library_pass_the_claims();
     (g, ai, cid, campus)
 }
 
@@ -86,7 +87,9 @@ fn free_slot_campus_clock_requires_parent_and_preserves_eligibility_holds() {
     ai.enable_free_slot_campus_clock();
     let plan = ai.assess(&g, 0);
     assert!(ai.free_slot_campus_item(&g, 0, cid, &plan).is_some());
+    ai.disable_science_campus_and_library_pass_the_claims();
     assert!(ai.free_slot_campus_item(&g, 0, cid, &plan).is_none());
+    ai.enable_science_campus_and_library_pass_the_claims();
     let mut threatened = plan.clone();
     threatened.threatened_city = Some(cid);
     assert!(ai.free_slot_campus_item(&g, 0, cid, &threatened).is_none());

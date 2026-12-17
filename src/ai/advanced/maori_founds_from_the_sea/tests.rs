@@ -148,7 +148,9 @@ fn live_settler_ai(sails: bool) -> AdvancedAi {
     ai.disable_founding_voyage_2();
     ai.disable_founding_voyage_3();
     if sails {
+        ai.enable_founding_voyage_3();
     } else {
+        ai.disable_founding_voyage_3();
     }
     ai
 }
@@ -217,6 +219,13 @@ fn the_voyage_is_only_for_a_cityless_seat_at_sea() {
         !ai.founding_voyage_step(&mut g, 0, settler),
         "a Settler on land does not sail"
     );
+}
+
+#[test]
+fn founding_voyage_is_opt_in() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers("founding-voyage-3", |ai| {
+        ai.founding_voyage_3
+    });
 }
 
 #[test]

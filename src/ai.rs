@@ -1542,10 +1542,6 @@ struct EnvelopeChange {
     removed: bool,
 }
 
-/// `parity-upgrades-before-it-buys` (both versions): a unit this many eras or
-/// more behind the world era is obsolete to buy.
-pub(crate) const OBSOLETE_BUY_ERAS_BEHIND: usize = 2;
-
 /// `parity-upgrades-before-it-buys-3`: a unit this many eras or more behind
 /// the newest technology we know is obsolete to buy. Three, not two: a Science
 /// beeline reaches one high-era technology long before the rest of the tree.

@@ -99,8 +99,10 @@ fn coastal_empire() -> (Game, Vec<u32>) {
 }
 
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
-    let ai = AdvancedAi::targeting(target);
-    if gene {}
+    let mut ai = AdvancedAi::targeting(target);
+    if gene {
+        ai.enable_diplo_seat_statue_harbor_2();
+    }
     ai
 }
 

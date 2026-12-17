@@ -115,6 +115,7 @@ fn the_congress_seat_pays_three_times_for_the_way_to_cartography() {
     // The Statue's road first: while it still credits Celestial Navigation
     // the charting credit stays at its own size.
     let mut statue = seat(true, true);
+    statue.enable_diplo_seat_statue_harbor_2();
     statue.enable_science_seat_builds_the_statue();
     statue.enable_statue_road_takes_celestial_navigation();
     assert!(statue.statue_road_research_value(&game, 0, "celestial_navigation") > 0.0);

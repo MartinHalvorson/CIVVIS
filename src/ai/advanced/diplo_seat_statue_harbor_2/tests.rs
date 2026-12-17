@@ -182,6 +182,31 @@ fn diplomatic_victory_off_adds_nothing() {
     }
 }
 
+/// Version two keeps version one: a Diplomacy seat claims the Harbor at any
+/// turn with version two alone, as with version one alone. Domination and
+/// Score seats are never Statue seats.
+#[test]
+fn version_two_keeps_version_one() {
+    let (mut game, harbor_city) = coastal_empire();
+    game.turn = 60;
+    let mut v1 = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    v1.enable_diplo_seat_statue_harbor_2();
+    assert!(claims_the_harbor(&v1, &game, harbor_city), "version one");
+    let v2 = seat(VictoryTarget::Diplomacy, true);
+    assert!(
+        claims_the_harbor(&v2, &game, harbor_city),
+        "version two, before the racing lanes' turn"
+    );
+    assert!(!seat(VictoryTarget::Diplomacy, false).statue_harbor_on());
+
+    let (game, harbor_city) = coastal_empire();
+    for target in [VictoryTarget::Domination, VictoryTarget::Score] {
+        let ai = seat(target, true);
+        assert!(!ai.every_lane_reaches_for_the_statue(&game), "{target:?}");
+        assert!(!claims_the_harbor(&ai, &game, harbor_city), "{target:?}");
+    }
+}
+
 /// Once the Harbor is queued and a tier-two government civic is in hand, a
 /// racing lane names Civil Engineering as its civic goal under version two
 /// alone (the `racer-seat-statue-civic-first` branch); before the Harbor,
@@ -313,8 +338,11 @@ fn the_harbor_goes_ahead_of_the_slot_claims() {
         board.cities[&cid].queue.first().cloned()
     };
     let mut v1 = seat(VictoryTarget::Science, false);
+    v1.enable_diplo_seat_statue_harbor_2();
     v1.enable_science_seat_builds_the_statue();
-    let v2 = seat(VictoryTarget::Science, true);
+    v1.enable_science_campus_and_library_pass_the_claims();
+    let mut v2 = seat(VictoryTarget::Science, true);
+    v2.enable_science_campus_and_library_pass_the_claims();
 
     let before = run(&v1);
     assert!(

@@ -1,7 +1,13 @@
+use super::super::test_support::opt_in_off_in_both_controllers;
 use super::super::AdvancedAi;
 use super::*;
-use crate::game::Game;
+use crate::game::{Action, Game};
 use crate::name;
+
+#[test]
+fn pass_picket_is_a_native_opt_in_off_in_both_controllers() {
+    opt_in_off_in_both_controllers("pass-picket-2", |ai| ai.pass_picket_2);
+}
 
 /// A flat two-major board at peace with every starting unit cleared, the
 /// map explored by both, no terrain anywhere. Returns the game and a
@@ -113,6 +119,138 @@ fn corridor_board() -> (Game, Vec<Pos>, Pos, Pos) {
 }
 
 #[test]
+fn an_idle_scout_holds_the_pass_toward_the_neighbour() {
+    let (mut game, walk, home, away) = corridor_board();
+    let scout = game.spawn_test_unit("scout", 0, home);
+    fresh(&mut game, scout);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&game, 0);
+    let post = *ai
+        .recon_disruption
+        .post(1)
+        .expect("the neighbour has a post");
+    assert!(post.pass, "every corridor tile cuts the walk");
+    assert!(walk.contains(&post.at));
+    assert!(game.wdist(post.at, away) >= PICKET_MIN_FROM_CITY);
+    assert!(
+        game.map.tiles[&post.at]
+            .owner_city
+            .and_then(|city| game.cities.get(&city))
+            .is_none_or(|city| city.owner == 0),
+        "the post is never inside the rival's borders"
+    );
+    // The forward-most pass: the post cuts the walk and no standable
+    // tile nearer the rival city does (the open ground round the city).
+    let passable = |pos: Pos| {
+        game.map
+            .get(pos)
+            .is_some_and(|tile| !game.rules.is_water(tile) && game.rules.is_passable(tile))
+    };
+    assert!(AdvancedAi::land_walk(&game, away, home, &passable, Some(post.at)).is_none());
+    for pos in walk.iter().copied().filter(|pos| {
+        game.wdist(*pos, away) < game.wdist(post.at, away)
+            && game.wdist(*pos, away) >= PICKET_MIN_FROM_CITY
+            && AdvancedAi::post_stands(&game, 0, *pos)
+    }) {
+        assert!(
+            AdvancedAi::land_walk(&game, away, home, &passable, Some(pos)).is_some(),
+            "{pos:?} nearer the rival city does not cut the walk"
+        );
+    }
+    assert_eq!(ai.recon_disruption.picket(scout), Some(post.at));
+    // Nothing to explore: the Scout walks to the post over the turns and
+    // then holds it.
+    let mut turns = 0;
+    loop {
+        fresh(&mut game, scout);
+        game.turn += 1;
+        ai.recon_disruption_plan(&game, 0);
+        let step = ai.recon_disruption_step(&mut game, 0, scout);
+        if game.units[&scout].pos == post.at {
+            assert_eq!(ai.recon_disruption_step(&mut game, 0, scout), Some(false));
+            break;
+        }
+        assert_eq!(step, Some(true), "the Scout walks toward its post");
+        turns += 1;
+        assert!(turns < 30, "the post is reached within thirty turns");
+    }
+    assert_eq!(
+        ai.recon_disruption.post(1).map(|post| post.at),
+        Some(post.at)
+    );
+}
+
+#[test]
+fn the_border_watch_is_the_first_tile_outside_the_border_when_nothing_cuts_the_walk() {
+    let (mut game, _) = peace_field(36);
+    let home = game.cities[&game.player_city_ids(0)[0]].pos;
+    let away = game.cities[&game.player_city_ids(1)[0]].pos;
+    let scout = game.spawn_test_unit("scout", 0, home);
+    fresh(&mut game, scout);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&game, 0);
+    let post = *ai
+        .recon_disruption
+        .post(1)
+        .expect("the neighbour has a post");
+    assert!(
+        !post.pass,
+        "an open field has no single tile that cuts the walk"
+    );
+    assert!(
+        game.wdist(post.at, away) < game.wdist(post.at, home),
+        "the watch stands on their side"
+    );
+    assert!(game.map.tiles[&post.at]
+        .owner_city
+        .and_then(|city| game.cities.get(&city))
+        .is_none_or(|city| city.owner == 0));
+    assert!(game.wdist(post.at, away) >= PICKET_MIN_FROM_CITY);
+}
+
+/// The claim is checked in a real game: on a small four-major board with
+/// both genes on for every seat, the plan draws screen stands and picket
+/// posts — including a pass — before the turn limit.
+#[test]
+fn the_picket_draws_orders_in_a_real_game() {
+    use crate::ai::Ai;
+    let mut game = Game::new_full(4, 44, 28, 26_082_413, 140, 2, true);
+    // This pins the recon gene on the board it was written against; the
+    // barbarian seat's rung moved to Emperor by default on 2026-09-11
+    // and is not what is under test here.
+    game.set_barbarian_difficulty("prince").unwrap();
+    game.set_fog_memory(false);
+    game.set_war_ledger(false);
+    let mut ais: Vec<AdvancedAi> = (0..game.players.len())
+        .map(|_| {
+            let mut ai = AdvancedAi::new();
+            ai.enable_pass_picket_2();
+            ai
+        })
+        .collect();
+    let (mut pickets, mut passes) = (0usize, 0usize);
+    while game.winner.is_none() && game.turn <= game.max_turns {
+        let pid = game.current;
+        ais[pid].take_turn(&mut game, pid);
+        let plan = &ais[pid].recon_disruption;
+        if plan.turn == Some(game.turn) {
+            pickets += plan.pickets.len();
+            passes += plan.posts.values().filter(|post| post.pass).count();
+        }
+        if game.winner.is_none() && game.current == pid {
+            let _ = game.apply(pid, &Action::EndTurn);
+        }
+    }
+    assert!(pickets > 0, "a recon unit was sent to a post");
+    assert!(
+        passes > 0,
+        "a pass was found on some walk ({pickets} picket-turns)"
+    );
+}
+
+#[test]
 fn version_two_holds_a_settlers_pass_while_version_one_explores() {
     let (mut game, walk, home, _) = corridor_board();
     let scout = game.spawn_test_unit("scout", 0, home);
@@ -138,6 +276,7 @@ fn version_two_holds_a_settlers_pass_while_version_one_explores() {
     assert!(ai.settler_at_picket(&game, 0, post));
 
     let mut original = ai.clone();
+    original.enable_pass_picket_2();
     let mut explored = game.clone();
     assert_eq!(
         original.recon_disruption_step(&mut explored, 0, scout),
@@ -164,6 +303,44 @@ fn version_two_holds_a_settlers_pass_while_version_one_explores() {
     assert_ne!(
         game.units[&scout].pos, post,
         "exploration resumes after the opening closes"
+    );
+}
+
+#[test]
+fn settler_picket_versions_are_independent_opt_ins() {
+    opt_in_off_in_both_controllers("pass-picket-2", |ai| ai.pass_picket_2);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    assert!(!ai.pass_picket_2);
+    ai.disable_pass_picket_2();
+    assert!(ai.pass_picket_2);
+    ai.enable_pass_picket_2();
+    assert!(!ai.pass_picket_2);
+    ai.disable_pass_picket_2();
+    assert!(ai.pass_picket_2);
+}
+
+/// The live seat lays `deploy/live-force-on.txt` over the deployment genome
+/// and re-applies the forced names last. Until 2026-12-12 the list named
+/// `pass-picket`, whose switch clears version two: the genome line of a seat
+/// on that day's ledger listed both names while no Scout could block a pass.
+#[test]
+fn the_live_list_seats_the_settler_block() {
+    let forced: Vec<&str> = include_str!("../../../../deploy/live-force-on.txt")
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .map(str::trim)
+        .filter(|tag| !tag.is_empty())
+        .collect();
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_bridge_universe();
+    ai.apply_gene_ledger_with_forced_live(&forced);
+    assert!(
+        ai.pass_picket_2,
+        "the live list must leave the Settler block on"
+    );
+    assert!(
+        !ai.pass_picket_2,
+        "version one's switch clears version two, so the list names only one"
     );
 }
 

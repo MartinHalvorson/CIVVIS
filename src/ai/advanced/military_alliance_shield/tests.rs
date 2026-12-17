@@ -1,3 +1,4 @@
+use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
 use crate::ai::advanced::{GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, AllianceState, Game};
@@ -52,7 +53,8 @@ fn plan(strategy: GrandStrategy, target: Option<usize>) -> StrategicPlan {
 }
 
 fn shield() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_military_alliance_shield_2();
     ai
 }
 
@@ -62,6 +64,129 @@ fn asks(game: &Game) -> Vec<(usize, Option<String>, bool)> {
         .filter(|deal| deal.from == 0)
         .map(|deal| (deal.to, deal.alliance.clone(), deal.friendship))
         .collect()
+}
+
+fn counter(game: &Game, key: &str) -> Option<i64> {
+    game.players[0].counters.get(key).copied()
+}
+
+#[test]
+fn military_alliance_shield_is_opt_in() {
+    opt_in_off_in_both_controllers("military-alliance-shield-2", |ai| {
+        ai.military_alliance_shield_2
+    });
+}
+
+/// At war with player 2, which player 1 is fighting too: player 1 is asked
+/// for a Military Alliance (friendship bundled) on any turn and any lane,
+/// player 2 never; off the gene nothing is asked.
+#[test]
+fn the_empire_fighting_our_enemy_is_asked_for_a_military_alliance() {
+    for strategy in [GrandStrategy::Science, GrandStrategy::Conquest] {
+        let mut game = board();
+        game.at_war.insert((0, 2));
+        game.at_war.insert((1, 2));
+        let mut off = AdvancedAi::new();
+        assert!(!off.military_alliance_shield_step(&mut game, 0, &plan(strategy, None), None));
+        assert!(asks(&game).is_empty());
+        assert_eq!(off.military_alliance_shield_ask(), None);
+
+        let mut ai = shield();
+        assert!(ai.military_alliance_shield_step(&mut game, 0, &plan(strategy, None), None));
+        assert_eq!(
+            asks(&game),
+            vec![(1, Some("military".to_string()), true)],
+            "{strategy:?}"
+        );
+        assert_eq!(
+            ai.military_alliance_shield_ask()
+                .map(|(partner, _)| partner),
+            Some(1)
+        );
+        assert_eq!(counter(&game, "military_alliance_shield_2:asked"), Some(1));
+        assert_eq!(
+            counter(&game, "military_alliance_shield_2:asked_common_enemy"),
+            Some(1)
+        );
+
+        // Accepted: the alliance stands, and nothing more is asked.
+        let id = game.pending_deals.iter().find(|d| d.from == 0).unwrap().id;
+        game.current = 1;
+        game.apply(1, &Action::AcceptDeal { deal: id })
+            .expect("the partner accepts");
+        game.current = 0;
+        assert_eq!(
+            game.alliance_with(0, 1).map(|a| a.kind.as_str()),
+            Some("military")
+        );
+        game.turn += 1;
+        assert!(!ai.military_alliance_shield_step(&mut game, 0, &plan(strategy, None), None));
+        assert_eq!(ai.military_alliance_shield_ask(), None);
+    }
+}
+
+/// On the live seat our own war crosses as `at_war` and a war between two
+/// rivals only as the host's report (`observed_rival_wars`): that report
+/// finds the common enemy too.
+#[test]
+fn a_rivals_war_the_host_reports_finds_the_common_enemy() {
+    let mut game = board();
+    game.at_war.insert((0, 2));
+    Arc::make_mut(&mut game.observed_rival_wars).insert((1, 2));
+    assert!(!game.is_at_war(1, 2));
+    let mut ai = shield();
+    assert!(ai.military_alliance_shield_step(
+        &mut game,
+        0,
+        &plan(GrandStrategy::Science, None),
+        None
+    ));
+    assert_eq!(asks(&game), vec![(1, Some("military".to_string()), true)]);
+    assert_eq!(
+        counter(&game, "military_alliance_shield_2:asked_common_enemy"),
+        Some(1)
+    );
+}
+
+/// At peace, on the border cadence, the strongest neighbour over the threat
+/// floor is asked; one under the floor is not; off the cadence, or on the
+/// Domination lane, nobody is.
+#[test]
+fn the_strongest_neighbour_is_asked_off_the_domination_lane() {
+    let science = plan(GrandStrategy::Science, None);
+    let mut game = board();
+    power(&mut game, 1, 30.0);
+    power(&mut game, 2, 150.0);
+    let mut ai = shield();
+    // Turn 61: not a border turn, and no war.
+    assert!(!ai.military_alliance_shield_step(&mut game, 0, &science, None));
+    game.turn = 60;
+    let mut domination = shield();
+    assert!(!domination.military_alliance_shield_step(
+        &mut game,
+        0,
+        &plan(GrandStrategy::Conquest, None),
+        None
+    ));
+    let mut domination_lane = shield();
+    domination_lane.victory_target = Some(VictoryTarget::Domination);
+    assert!(!domination_lane.military_alliance_shield_step(&mut game, 0, &science, None));
+    assert!(asks(&game).is_empty());
+
+    assert!(ai.military_alliance_shield_step(&mut game, 0, &science, None));
+    assert_eq!(asks(&game), vec![(2, Some("military".to_string()), true)]);
+    assert_eq!(
+        counter(&game, "military_alliance_shield_2:asked_border"),
+        Some(1)
+    );
+
+    // Nobody over the floor: nobody is asked.
+    let mut game = board();
+    game.turn = 60;
+    power(&mut game, 1, 30.0);
+    power(&mut game, 2, 40.0);
+    assert!(!shield().military_alliance_shield_step(&mut game, 0, &science, None));
+    assert!(asks(&game).is_empty());
 }
 
 /// The lane's own alliance first: a seat whose Research Alliance is legal,
@@ -209,6 +334,16 @@ fn shield_2() -> AdvancedAi {
     ai
 }
 
+#[test]
+fn military_alliance_shield_2_is_opt_in_and_turns_version_one_off() {
+    opt_in_off_in_both_controllers("military-alliance-shield-2", |ai| {
+        ai.military_alliance_shield_2
+    });
+    let mut ai = shield();
+    ai.enable_military_alliance_shield_2();
+    assert!(ai.military_alliance_shield_2 && !ai.military_alliance_shield_2);
+}
+
 /// Live 155735Z t102/t105: version one asked Neutral and Unfriendly rivals the
 /// agent never sent the ask to. Version two passes over a rival the host reads
 /// colder than Friendly; version one does not.
@@ -237,6 +372,42 @@ fn version_two_asks_only_a_friendly_rival() {
     assert!(ai.military_alliance_shield_step(&mut game, 0, &science, None));
     assert_eq!(asks(&game), vec![(2, Some("military".to_string()), true)]);
     assert_eq!(ai.military_alliance_shield_ask(), Some((2, "military")));
+}
+
+/// A refused Military ask falls through to Economic for the same partner,
+/// after the agent's retry floor, under version two's own memory: the shared
+/// refusal memory is not written, so the stock desk's lane ask is not barred.
+#[test]
+fn a_refused_military_ask_falls_through_to_economic() {
+    let science = plan(GrandStrategy::Science, None);
+    let mut game = board();
+    game.turn = 60;
+    power(&mut game, 2, 30.0);
+    let mut ai = shield_2();
+    ai.enable_alliance_remembers_the_refusal();
+    assert!(ai.military_alliance_shield_step(&mut game, 0, &science, None));
+    assert_eq!(asks(&game), vec![(1, Some("military".to_string()), true)]);
+    let id = game.pending_deals.iter().find(|d| d.from == 0).unwrap().id;
+    game.current = 1;
+    game.apply(1, &Action::RejectDeal { deal: id })
+        .expect("refused");
+    game.current = 0;
+    assert!(
+        !ai.alliance_refusal_barred(&game, 0, 1),
+        "the shared memory is left to the stock desk"
+    );
+    // Turn 63: inside the agent's retry floor for player 1; player 2 is under
+    // the threat floor. Nobody is asked.
+    game.turn = 63;
+    assert!(!ai.military_alliance_shield_step(&mut game, 0, &science, None));
+    // Turn 66: Military is barred for player 1; Economic is asked instead.
+    game.turn = 66;
+    assert!(ai.military_alliance_shield_step(&mut game, 0, &science, None));
+    assert_eq!(asks(&game), vec![(1, Some("economic".to_string()), true)]);
+    assert_eq!(
+        counter(&game, "military_alliance_shield_2:asked_other_kind"),
+        Some(1)
+    );
 }
 
 /// Once our Military Alliance stands, version two binds another neighbour

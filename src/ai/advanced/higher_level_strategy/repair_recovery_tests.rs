@@ -53,7 +53,8 @@ fn board() -> (Game, AdvancedAi, StrategicPlan, u32, Vec<(i32, i32)>) {
         .take(3)
         .collect::<Vec<_>>();
     assert_eq!(jobs.len(), 3);
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_builder_workforce_recovery();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Expansion,
         target_player: None,
@@ -76,6 +77,27 @@ fn pillage(g: &mut Game, jobs: &[(i32, i32)]) {
 }
 
 #[test]
+fn builder_repair_v3_reserves_one_replacement_for_three_repairs() {
+    let (mut g, ai, plan, cid, jobs) = board();
+    pillage(&mut g, &jobs);
+    let mut old = ai.clone();
+    old.enable_builder_workforce_recovery();
+    assert!(old.higher_level_investment_target(&g, 0, &plan).is_none());
+    let (chosen, item, debt) = ai.higher_level_investment_target(&g, 0, &plan).unwrap();
+    assert_eq!(chosen, cid);
+    assert_eq!(debt, Debt::Builder);
+    assert_eq!(
+        item,
+        Item::Unit {
+            unit: crate::name!("builder")
+        }
+    );
+    ai.reserve_higher_level_investment(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue, vec![item]);
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+}
+
+#[test]
 fn builder_repair_v3_combines_jobs_and_retains_the_three_tile_threshold() {
     let (mut g, ai, plan, _, jobs) = board();
     pillage(&mut g, &jobs[..2]);
@@ -83,6 +105,22 @@ fn builder_repair_v3_combines_jobs_and_retains_the_three_tile_threshold() {
     g.map.tiles.get_mut(&jobs[2]).unwrap().improvement = None;
     assert!(!g.valid_improvements(0, jobs[2]).is_empty());
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
+}
+
+#[test]
+fn builder_repair_v3_still_accepts_three_new_improvements() {
+    let (mut g, ai, plan, cid, jobs) = board();
+    for pos in jobs {
+        g.map.tiles.get_mut(&pos).unwrap().improvement = None;
+    }
+    let mut old = ai.clone();
+    old.enable_builder_workforce_recovery();
+    let old_target = old.higher_level_investment_target(&g, 0, &plan).unwrap();
+    assert_eq!(
+        ai.higher_level_investment_target(&g, 0, &plan),
+        Some(old_target)
+    );
+    assert!(g.cities[&cid].queue.is_empty());
 }
 
 #[test]
@@ -112,4 +150,43 @@ fn builder_repair_v3_ignores_repairs_no_longer_in_the_launch_city() {
     pillage(&mut g, &jobs);
     g.map.tiles.get_mut(&jobs[0]).unwrap().owner_city = None;
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+}
+
+#[test]
+fn builder_repair_v3_is_exclusive_and_default_off() {
+    super::super::test_support::opt_in_off_in_both_controllers(
+        "builder-workforce-recovery",
+        |ai| ai.builder_workforce_recovery,
+    );
+    let mut ai = AdvancedAi::new();
+    for old in ["builder-workforce-recovery", "builder-workforce-recovery"] {
+        let original = super::super::genes::gene(old).unwrap();
+        (original.enable)(&mut ai);
+        ai.enable_builder_workforce_recovery();
+        assert!(!ai.builder_workforce_recovery && !ai.builder_workforce_recovery);
+        assert!(ai.builder_workforce_recovery);
+        (original.enable)(&mut ai);
+        assert!(!ai.builder_workforce_recovery);
+    }
+    ai.enable_builder_workforce_recovery();
+    ai.disable_builder_workforce_recovery();
+    assert!(!ai.builder_workforce_recovery);
+}
+
+#[test]
+fn builder_repair_v3_live_identity_matches_the_selected_flags() {
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_bridge_universe();
+    ai.apply_gene_ledger_with_forced_live(&["builder-workforce-recovery"]);
+    let tags = super::super::gene_ledger::deployment_treatments_with_forced_live(&[
+        "builder-workforce-recovery",
+    ]);
+    for (tag, enabled) in [
+        ("builder-workforce-recovery", ai.builder_workforce_recovery),
+        ("builder-workforce-recovery", ai.builder_workforce_recovery),
+        ("builder-workforce-recovery", ai.builder_workforce_recovery),
+    ] {
+        assert_eq!(tags.contains(&tag), enabled, "{tag}");
+    }
+    assert!(ai.builder_workforce_recovery);
 }

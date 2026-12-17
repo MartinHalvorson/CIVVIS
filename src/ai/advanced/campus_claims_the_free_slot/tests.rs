@@ -121,6 +121,7 @@ fn one_citizen_native_korean_city() -> (Game, AdvancedAi, u32, StrategicPlan, It
     }
     let campus = BasicAi::first_campus_item(&game, 0, cid).expect("native first Seowon is legal");
     let mut ai = AdvancedAi::new();
+    ai.enable_science_campus_and_library_pass_the_claims();
     ai.victory_target = Some(VictoryTarget::Science);
     let plan = StrategicPlan {
         strategy: GrandStrategy::Expansion,
@@ -132,6 +133,36 @@ fn one_citizen_native_korean_city() -> (Game, AdvancedAi, u32, StrategicPlan, It
         rush: false,
     };
     (game, ai, cid, plan, campus)
+}
+
+#[test]
+fn culture_releases_first_campus_claims_after_its_tourism_technologies() {
+    let (mut game, ranked) = campus_less_empire(95_120, 1);
+    all_queue(&mut game, &ranked, &unit("knight"));
+    for tech in ["flight", "radio", "computers"] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    let campus = BasicAi::first_campus_item(&game, 0, ranked[0]).unwrap();
+    assert!(game.can_produce(0, ranked[0], &campus));
+    for version_two in [false, true] {
+        let mut ai = armed();
+        ai.victory_target = Some(VictoryTarget::Culture);
+        if version_two {
+            ai.enable_science_campus_and_library_pass_the_claims();
+        }
+        let mut other = game.clone();
+        let plan = ai.assess(&other, 0);
+        assert!(ai
+            .free_slot_campus_item(&other, 0, ranked[0], &plan)
+            .is_none());
+        ai.claim_free_slot_campus(&mut other, 0, &plan);
+        assert!(ranked
+            .iter()
+            .all(|cid| head(&other, *cid) == Some(unit("knight"))));
+        other.cities.get_mut(&ranked[0]).unwrap().queue = vec![campus.clone()];
+        assert!(!ai.free_slot_campus_holds(&other, 0, ranked[0], &plan, &campus));
+        assert!(other.can_produce(0, ranked[0], &campus));
+    }
 }
 
 #[test]
@@ -173,7 +204,8 @@ fn earlier_culture_and_other_targets_keep_their_campus_claims() {
 }
 
 fn armed() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_science_campus_and_library_pass_the_claims();
     ai
 }
 
@@ -378,6 +410,40 @@ fn at_war_a_unit_keeps_its_queue() {
         .all(|cid| head(&game, *cid) == Some(unit("knight"))));
 }
 
+/// Version 2: a two-citizen city claims, and every eligible city claims in
+/// the same turn.
+#[test]
+fn version_two_claims_every_eligible_city_from_two_citizens() {
+    let (mut game, ranked) = campus_less_empire(95_108, 1);
+    all_queue(&mut game, &ranked, &unit("knight"));
+    for cid in &ranked {
+        game.cities.get_mut(cid).unwrap().pop = FREE_SLOT_CAMPUS_MIN_POP;
+    }
+    let mut v1 = game.clone();
+    let mut ai = armed();
+    ai.disable_science_campus_and_library_pass_the_claims();
+    let plan = ai.assess(&v1, 0);
+    ai.claim_free_slot_campus(&mut v1, 0, &plan);
+    assert!(
+        ranked
+            .iter()
+            .all(|cid| head(&v1, *cid) == Some(unit("knight"))),
+        "v1: two citizens are under its floor"
+    );
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_science_campus_and_library_pass_the_claims();
+    let plan = ai.assess(&game, 0);
+    ai.claim_free_slot_campus(&mut game, 0, &plan);
+    let claimed = ranked
+        .iter()
+        .filter(|cid| is_campus(&game, &head(&game, **cid)))
+        .count();
+    assert_eq!(claimed, ranked.len(), "every city claims in one turn");
+    let campus = head(&game, ranked[0]).unwrap();
+    assert!(ai.free_slot_campus_holds(&game, 0, ranked[0], &plan, &campus));
+}
+
 /// The live shape: a long repeated Settler, another walking, and a legal
 /// first Seowon quoted at three turns. Other cities' Walls keep their queues.
 fn korean_settler_and_short_campus() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
@@ -452,6 +518,7 @@ fn korean_settler_and_short_campus_with_cities(
             );
     }
     let mut ai = AdvancedAi::new();
+    ai.enable_science_campus_and_library_pass_the_claims();
     ai.enable_early_settler_floor();
     ai.victory_target = Some(VictoryTarget::Science);
     let plan = StrategicPlan {

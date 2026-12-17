@@ -437,10 +437,11 @@ fn ordinary_governor_cooldowns_ignore_native_observation_memory() {
 }
 
 fn launch_board() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
-    let (mut g, ai, plan, old, new) = board(
+    let (mut g, mut ai, plan, old, new) = board(
         "pingala",
         &["researcher", "connoisseur", "space_initiative", "curator"],
     );
+    ai.enable_pingala_follows_research();
     g.players[0].governor_roster.insert(
         "magnus".into(),
         crate::game::GovernorState {
@@ -484,4 +485,13 @@ fn launch_post_does_not_repeat_a_native_swap_on_a_lagged_replan() {
     ai.relocate_governors_for_dividends(&mut lagged, 0, &plan);
     assert_eq!(lagged.players[0].governor_roster["pingala"].city, Some(old));
     assert_eq!(lagged.players[0].governor_roster["magnus"].city, Some(new));
+}
+
+#[test]
+fn pingala_version_two_retains_the_ordinary_research_relocation() {
+    let (mut g, mut ai, plan, old, new) = board("pingala", &["researcher", "connoisseur"]);
+    ai.enable_pingala_follows_research();
+    ai.relocate_governors_for_dividends(&mut g, 0, &plan);
+    assert_ne!(old, new);
+    assert_eq!(g.players[0].governor_roster["pingala"].city, Some(new));
 }

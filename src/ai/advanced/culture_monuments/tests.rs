@@ -140,8 +140,16 @@ fn a_built_monument_is_not_claimed_again() {
 }
 
 fn seat_v2() -> AdvancedAi {
-    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_culture_seat_monuments();
     ai
+}
+
+#[test]
+fn culture_seat_monuments_2_is_opt_in() {
+    super::super::test_support::opt_in_off_in_both_controllers("culture-seat-monuments", |ai| {
+        ai.culture_seat_monuments
+    });
 }
 
 /// Two majors at war: our capital, a second city at least eight tiles away
@@ -457,8 +465,10 @@ fn a_culture_seat_plays_as_before_with_the_science_gene_on() {
         rush: false,
     };
     for v2 in [false, true] {
-        let culture = seat(VictoryTarget::Culture, true);
-        if v2 {}
+        let mut culture = seat(VictoryTarget::Culture, true);
+        if v2 {
+            culture.enable_culture_seat_monuments();
+        }
         let mut both = culture.clone();
         both.enable_science_seat_monuments();
         let (mut before, mut after) = (busy.clone(), busy.clone());

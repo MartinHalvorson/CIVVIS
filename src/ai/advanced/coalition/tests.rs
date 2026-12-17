@@ -99,7 +99,8 @@ fn coalition_board() -> (Game, StrategicPlan, usize, usize) {
 }
 
 fn coalition_ai() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_coalition_before_war_2();
     ai
 }
 

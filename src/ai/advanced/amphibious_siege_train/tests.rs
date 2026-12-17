@@ -328,6 +328,7 @@ fn the_whole_train_crosses_and_lands_together() {
 fn armed_2(g: &Game, cid: u32, gun: u32, escorts: [u32; 2]) -> AdvancedAi {
     let mut ai = armed(g, cid, gun, escorts);
     ai.disable_amphibious_siege_train();
+    ai.enable_amphibious_siege_train_3();
     ai
 }
 
@@ -396,6 +397,20 @@ fn run_crossing(
         end_round(g);
     }
     (false, trace, switches)
+}
+
+#[test]
+fn version_two_ships_off_and_is_registered() {
+    let ai = AdvancedAi::new();
+    assert!(!ai.amphibious_siege_train_3);
+    assert!(super::super::GENES.iter().any(|gene| gene.opt_in()
+        && gene.tag == "amphibious-siege-train-3"
+        && gene.field == "amphibious_siege_train_3"));
+    // Off, a crossing's members are not locked.
+    let (g, cid, _, _, gun, escorts) = island(2);
+    let mut ai = armed(&g, cid, gun, escorts);
+    assert!(ai.form_amphibious_train(&g, 0, cid));
+    assert!(ai.amphibious_member(gun) && !ai.amphibious_locked(gun));
 }
 
 #[test]
@@ -683,6 +698,7 @@ fn the_cohesion_wait_blames_the_straggler_not_the_waiters() {
     // Version one waits on everyone.
     let mut v1 = ai.clone();
     v1.enable_amphibious_siege_train();
+    v1.disable_amphibious_siege_train_3();
     assert_eq!(v1.amphibious_waited_on(&g, &train).len(), 3);
 }
 
@@ -793,6 +809,7 @@ fn version_two_lands_on_a_wider_beach_once_within_three() {
         let mut ai = ai.clone();
         if version == 1 {
             ai.enable_amphibious_siege_train();
+            ai.disable_amphibious_siege_train_3();
         }
         let train = ai.amphibious_train.as_mut().unwrap();
         train.members = [gun, escort, second].into_iter().collect();
