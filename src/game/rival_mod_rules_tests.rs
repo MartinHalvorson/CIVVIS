@@ -23,7 +23,10 @@ fn game_with_capitals(seed: u64) -> Game {
 
 fn attach_rhai5(game: &mut Game, pid: usize) {
     for bundle in ["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"] {
-        assert!(game.attach_modifier_to_player(pid, bundle).unwrap(), "{bundle}");
+        assert!(
+            game.attach_modifier_to_player(pid, bundle).unwrap(),
+            "{bundle}"
+        );
     }
 }
 
@@ -49,7 +52,10 @@ fn rhai5_buys_builders_and_settlers_at_a_third_of_the_list_price_or_less() {
     attach_rhai5(&mut game, 0);
     let rhai = gold_quote(&game, 0, builder);
     // 70% off, rounded as the host rounds a purchase.
-    assert!((rhai - list * 0.30).abs() <= 1.0, "list {list}, RHAI {rhai}");
+    assert!(
+        (rhai - list * 0.30).abs() <= 1.0,
+        "list {list}, RHAI {rhai}"
+    );
     // The other seat is untouched.
     assert_eq!(gold_quote(&game, 1, builder), list);
     // A Settler (a size-1 capital cannot buy one, so read the bundle).
@@ -70,14 +76,23 @@ fn rhai5_cuts_upgrades_and_strategic_bills_and_lets_siege_move_and_shoot() {
 
     attach_rhai5(&mut game, 0);
     let (rhai_gold, rhai_resources) = game.upgrade_costs(0, 100.0, 20.0);
-    assert!((rhai_gold - gold * 0.55).abs() < 1e-9, "{gold} -> {rhai_gold}");
-    assert!((rhai_resources - resources * 0.65).abs() < 1e-9, "{resources} -> {rhai_resources}");
+    assert!(
+        (rhai_gold - gold * 0.55).abs() < 1e-9,
+        "{gold} -> {rhai_gold}"
+    );
+    assert!(
+        (rhai_resources - resources * 0.65).abs() < 1e-9,
+        "{resources} -> {rhai_resources}"
+    );
     assert!(game.siege_may_attack_after_moving(&game.units[&catapult]));
     assert_eq!(
         game.policy_effect(0, crate::name!("strategic_unit_cost_discount_pct")),
         20.0
     );
-    assert_eq!(game.policy_effect(1, crate::name!("strategic_unit_cost_discount_pct")), 0.0);
+    assert_eq!(
+        game.policy_effect(1, crate::name!("strategic_unit_cost_discount_pct")),
+        0.0
+    );
 }
 
 #[test]
@@ -88,6 +103,8 @@ fn rhai5_maintenance_relief_grows_from_one_to_four_gold_with_the_eras() {
     assert_eq!(relief(&game), 1.0);
     game.players[0].techs.insert(crate::name!("gunpowder"));
     assert_eq!(relief(&game), 2.0);
-    game.players[0].techs.insert(crate::name!("replaceable_parts"));
+    game.players[0]
+        .techs
+        .insert(crate::name!("replaceable_parts"));
     assert_eq!(relief(&game), 4.0);
 }

@@ -1392,7 +1392,8 @@ impl Game {
             city.owner,
             cid,
             crate::name!("strategic_resource_discount_pct"),
-        ) + self.policy_effect(city.owner, crate::name!("strategic_unit_cost_discount_pct")))
+        ) + self
+            .policy_effect(city.owner, crate::name!("strategic_unit_cost_discount_pct")))
         .clamp(0.0, 100.0);
         (base * multiplier * (100.0 - formation_discount) * (100.0 - discount) / 10_000.0).ceil()
     }

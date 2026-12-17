@@ -8047,7 +8047,10 @@ fn calibration_read(header: &Header) -> String {
         line.push_str(", the chairs' soldiers strike and hold at the live host's rates");
     }
     if !header.rival_mod.is_empty() {
-        line.push_str(&format!(", the chairs play {}'s AI-only rules", header.rival_mod));
+        line.push_str(&format!(
+            ", the chairs play {}'s AI-only rules",
+            header.rival_mod
+        ));
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9200,7 +9203,10 @@ fn main() {
     let rival_mod = text(&args, "--rival-mod");
     if let Some(name) = &rival_mod {
         if rival_mod_bundles(name).is_none() {
-            eprintln!("unknown --rival-mod {name:?}; use {}", RIVAL_MODS.join(", "));
+            eprintln!(
+                "unknown --rival-mod {name:?}; use {}",
+                RIVAL_MODS.join(", ")
+            );
             std::process::exit(2);
         }
         if !rivals {
