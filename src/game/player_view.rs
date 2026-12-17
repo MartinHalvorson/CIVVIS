@@ -525,6 +525,10 @@ struct CachedRivalPublicStats {
     mil_observer: usize,
     mil_foreign_epoch: u64,
     mil_seat_epoch: u64,
+    /// The rival's Gold when `military_power` was read: the figure folds in
+    /// a share of the treasury (`MILITARY_TREASURY_SHARE`), and no unit or
+    /// seat epoch moves when only Gold does.
+    mil_gold_bits: u64,
     military_power: f64,
 }
 
@@ -2130,6 +2134,7 @@ impl Game {
             view.players.replace_arc(other, player_arc);
             if known {
                 let (mil_power, score, tech_era, foreign_t, domestic_t) = if can_cache_rival_stats {
+                    let gold_bits = self.players.get(other).map_or(0, |p| p.gold.to_bits());
                     let (cached_stats, cached_mil) = {
                         let cache = self.query_memo.public_city_rates.borrow();
                         let entry = cache.rival_public_stats.get(other).and_then(Option::as_ref);
@@ -2149,6 +2154,7 @@ impl Game {
                         });
                         let mil_hit = entry.and_then(|e| {
                             (e.mil_rules_ptr == rules_ptr
+                                && e.mil_gold_bits == gold_bits
                                 && e.mil_seat_epoch == seat_epoch
                                 && (e.mil_vision_epoch == units_vision_epoch
                                     || (e.mil_observer == pid
@@ -2201,6 +2207,7 @@ impl Game {
                             mil_observer: pid,
                             mil_foreign_epoch: units_foreign_epoch,
                             mil_seat_epoch: seat_epoch,
+                            mil_gold_bits: gold_bits,
                             military_power: mil_power,
                         });
                         (score, tech_era, foreign_t, domestic_t)
@@ -2214,6 +2221,7 @@ impl Game {
                             entry.mil_observer = pid;
                             entry.mil_foreign_epoch = units_foreign_epoch;
                             entry.mil_seat_epoch = seat_epoch;
+                            entry.mil_gold_bits = gold_bits;
                             entry.military_power = mil_power;
                         }
                     }
