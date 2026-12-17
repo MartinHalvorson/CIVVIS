@@ -25,7 +25,9 @@ fn fixture() -> (Game, AdvancedAi) {
     g.at_war.clear();
     g.current = 0;
     g.turn = 83;
-    g.players[0].gold = 10000.0;
+    // A treasury counts toward military power (`MILITARY_TREASURY_SHARE`):
+    // the fixture holds the war reserve and not a power-sized hoard.
+    g.players[0].gold = 200.0;
     g.players[0].gold_per_turn = 10.0;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
     ai.faith_strike_wipes_the_spreaders = true;

@@ -358,32 +358,9 @@ impl Game {
         let mut active_fams = [tables.encampment; 16];
         let mut active_fams_len = 0usize;
         let mut active_fams_overflow = false;
-        if !city.districts.is_empty() {
-            for (&district, &position) in city.districts.iter() {
-                let tile = if dense_flat && position.1 >= 0 && position.1 < map_height {
-                    let mut col = position.0 + (position.1 >> 1);
-                    if flat_cylinder_width.is_some() {
-                        if col < 0 {
-                            col += map_width;
-                            if col < 0 {
-                                col = col.rem_euclid(map_width);
-                            }
-                        } else if col >= map_width {
-                            col -= map_width;
-                            if col >= map_width {
-                                col = col.rem_euclid(map_width);
-                            }
-                        }
-                        &tiles[slot_slice[(position.1 * map_width + col) as usize] as usize]
-                    } else if col >= 0 && col < map_width {
-                        &tiles[slot_slice[(position.1 * map_width + col) as usize] as usize]
-                    } else {
-                        &self.map.tiles[&position]
-                    }
-                } else {
-                    &self.map.tiles[&position]
-                };
-                if tile.pillaged {
+        if !city.districts.0.is_empty() {
+            for &(district, ref positions) in &city.districts.0 {
+                if positions.is_empty() {
                     continue;
                 }
                 let drow = tables.district_entry(district);
@@ -393,39 +370,81 @@ impl Game {
                 if city.encampment_pillaged && family == tables.encampment {
                     continue;
                 }
-                active_fam_mask |= 1u64 << (family.id() & 63);
-                if active_fams_len < active_fams.len() {
-                    if !active_fams[..active_fams_len].contains(&family) {
-                        active_fams[active_fams_len] = family;
-                        active_fams_len += 1;
-                    }
-                } else if !active_fams.contains(&family) {
-                    active_fams_overflow = true;
-                }
-                if family == names.aqueduct {
-                    has_aqueduct = true;
-                }
-                specialty_districts += usize::from(
-                    drow.map(|d| d.specialty)
-                        .unwrap_or_else(|| self.rules.districts[district].specialty),
-                );
-                if let Some(d) = drow.filter(|d| !d.has_appeal_housing) {
-                    let river_goddess = if family == tables.holy_site && tile.has_river() {
-                        self.pantheon_river_holy_site_by_family(
-                            family,
-                            position,
-                            names.river_holy_site_housing,
-                        )
+                let is_specialty = drow
+                    .map(|d| d.specialty)
+                    .unwrap_or_else(|| self.rules.districts[district].specialty);
+                let is_aqueduct = family == names.aqueduct;
+                let is_holy_site = family == tables.holy_site;
+                let is_gov_housing_fam =
+                    has_city_governor && (family == names.neighborhood || is_aqueduct);
+                let simple_base = drow
+                    .filter(|d| !d.has_appeal_housing)
+                    .map(|d| d.base_housing);
+                let mut any_active = false;
+                for &position in positions {
+                    let tile = if dense_flat && position.1 >= 0 && position.1 < map_height {
+                        let mut col = position.0 + (position.1 >> 1);
+                        if flat_cylinder_width.is_some() {
+                            if col < 0 {
+                                col += map_width;
+                                if col < 0 {
+                                    col = col.rem_euclid(map_width);
+                                }
+                            } else if col >= map_width {
+                                col -= map_width;
+                                if col >= map_width {
+                                    col = col.rem_euclid(map_width);
+                                }
+                            }
+                            &tiles[slot_slice[(position.1 * map_width + col) as usize] as usize]
+                        } else if col >= 0 && col < map_width {
+                            &tiles[slot_slice[(position.1 * map_width + col) as usize] as usize]
+                        } else {
+                            &self.map.tiles[&position]
+                        }
                     } else {
-                        0.0
+                        &self.map.tiles[&position]
                     };
-                    s.districts += d.base_housing + river_goddess;
-                } else {
-                    s.districts += self.district_housing_for_family(district, family, position);
+                    if tile.pillaged {
+                        continue;
+                    }
+                    any_active = true;
+                    specialty_districts += usize::from(is_specialty);
+                    if let Some(base_housing) = simple_base {
+                        let river_goddess = if is_holy_site && tile.has_river() {
+                            self.pantheon_river_holy_site_by_family(
+                                family,
+                                position,
+                                names.river_holy_site_housing,
+                            )
+                        } else {
+                            0.0
+                        };
+                        s.districts += base_housing + river_goddess;
+                    } else {
+                        s.districts += self.district_housing_for_family(district, family, position);
+                    }
+                    if is_gov_housing_fam {
+                        s.districts += self.governor_effect(
+                            owner,
+                            city.id,
+                            names.neighborhood_aqueduct_housing,
+                        );
+                    }
                 }
-                if has_city_governor && (family == names.neighborhood || family == names.aqueduct) {
-                    s.districts +=
-                        self.governor_effect(owner, city.id, names.neighborhood_aqueduct_housing);
+                if any_active {
+                    active_fam_mask |= 1u64 << (family.id() & 63);
+                    if active_fams_len < active_fams.len() {
+                        if !active_fams[..active_fams_len].contains(&family) {
+                            active_fams[active_fams_len] = family;
+                            active_fams_len += 1;
+                        }
+                    } else if !active_fams.contains(&family) {
+                        active_fams_overflow = true;
+                    }
+                    if is_aqueduct {
+                        has_aqueduct = true;
+                    }
                 }
             }
         }
@@ -436,130 +455,12 @@ impl Game {
         // Single pass over owned tiles: skip zero-housing improvements before
         // computing distance, and lazily load the 4 improvement housing civics
         // only when an improvement in range actually has civic-gated housing.
-        let mut civic_flags: Option<(bool, bool, bool, bool)> = None;
-        for &pos in &city.owned_tiles {
-            let index = if dense_flat && pos.1 >= 0 && pos.1 < map_height {
-                let mut col = pos.0 + (pos.1 >> 1);
-                if flat_cylinder_width.is_some() {
-                    if col < 0 {
-                        col += map_width;
-                        if col < 0 {
-                            col = col.rem_euclid(map_width);
-                        }
-                    } else if col >= map_width {
-                        col -= map_width;
-                        if col >= map_width {
-                            col = col.rem_euclid(map_width);
-                        }
-                    }
-                    slot_slice[(pos.1 * map_width + col) as usize] as usize
-                } else if col >= 0 && col < map_width {
-                    slot_slice[(pos.1 * map_width + col) as usize] as usize
-                } else {
-                    continue;
-                }
-            } else {
-                let Some(index) = self.map.tiles.index_of(pos) else {
-                    continue;
-                };
-                index
-            };
-            let tile = &tiles[index];
-            let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
-                continue;
-            };
-            let imp_lookup = tables.imp_housing(improvement);
-            if matches!(imp_lookup, Some(None)) {
-                continue;
-            }
-            let dist = if let Some(width) = flat_cylinder_width {
-                crate::hex::wdistance(city.pos, pos, width)
-            } else if flat_rectangle {
-                crate::hex::distance(city.pos, pos)
-            } else {
-                self.wdist_capped(city.pos, pos, 3)
-            };
-            if dist > 3 {
-                continue;
-            }
-            match imp_lookup {
-                Some(Some(entry)) => {
-                    s.improvements += entry.base;
-                    if entry.has_civic {
-                        let (colonialism, cultural_heritage, civil_service, civil_engineering) =
-                            *civic_flags.get_or_insert_with(|| {
-                                let bits = self.player_tech_civic_bits(owner);
-                                (
-                                    self.has_civic_with_bits(owner, bits, names.colonialism),
-                                    self.has_civic_with_bits(owner, bits, names.cultural_heritage),
-                                    self.has_civic_with_bits(owner, bits, names.civil_service),
-                                    self.has_civic_with_bits(owner, bits, names.civil_engineering),
-                                )
-                            });
-                        if colonialism {
-                            s.improvements += entry.civic[0];
-                        }
-                        if cultural_heritage {
-                            s.improvements += entry.civic[1];
-                        }
-                        if civil_service {
-                            s.improvements += entry.civic[2];
-                        }
-                        if civil_engineering {
-                            s.improvements += entry.civic[3];
-                        }
-                    }
-                }
-                Some(None) => unreachable!(),
-                None => {
-                    let spec = self
-                        .rules
-                        .improvements
-                        .get_interned(improvement)
-                        .expect("a placed improvement is in the ruleset");
-                    s.improvements += spec.housing;
-                    if !spec.effects.is_empty() {
-                        let (colonialism, cultural_heritage, civil_service, civil_engineering) =
-                            *civic_flags.get_or_insert_with(|| {
-                                let bits = self.player_tech_civic_bits(owner);
-                                (
-                                    self.has_civic_with_bits(owner, bits, names.colonialism),
-                                    self.has_civic_with_bits(owner, bits, names.cultural_heritage),
-                                    self.has_civic_with_bits(owner, bits, names.civil_service),
-                                    self.has_civic_with_bits(owner, bits, names.civil_engineering),
-                                )
-                            });
-                        if colonialism {
-                            s.improvements += spec
-                                .effects
-                                .get("housing_after_colonialism")
-                                .copied()
-                                .unwrap_or(0.0);
-                        }
-                        if improvement == names.mound && cultural_heritage {
-                            s.improvements += spec
-                                .effects
-                                .get("housing_after_cultural_heritage")
-                                .copied()
-                                .unwrap_or(0.0);
-                        }
-                        if improvement == names.mekewap && civil_service {
-                            s.improvements += spec
-                                .effects
-                                .get("housing_after_civil_service")
-                                .copied()
-                                .unwrap_or(0.0);
-                        }
-                        if improvement == names.kampung && civil_engineering {
-                            s.improvements += spec
-                                .effects
-                                .get("housing_after_civil_engineering")
-                                .copied()
-                                .unwrap_or(0.0);
-                        }
-                    }
-                }
-            }
+        if dense_flat && flat_cylinder_width.is_some() {
+            s.improvements += self.city_improvement_housing_cylinder_dense(
+                city, owner, tables, names, slot_slice, tiles,
+            );
+        } else {
+            s.improvements += self.city_improvement_housing_slow(city, owner, tables, names);
         }
         let mut active_wall_levels = 0.0;
         let count_walls = government.wall_level_housing != 0.0;
@@ -660,21 +561,8 @@ impl Game {
             || !player.attached_modifiers.is_empty()
             || self.query_memo.policy_reads_on.get()
         {
-            // Collectivism's COLLECTIVISM_ADD_HOUSING: +2 in every city.
-            s.civics += self.policy_effect(owner, names.city_housing);
-            if specialty_districts >= 2 {
-                s.civics += self.policy_effect(owner, names.housing_at_2_districts);
-            }
-            if specialty_districts >= 3 {
-                s.civics += self.policy_effect(owner, names.housing_at_3_districts);
-            }
-            let legacy = self.policy_effect(owner, names.housing_at_1_district);
-            if legacy != 0.0 && specialty_districts >= 1 {
-                s.civics += legacy;
-            }
-            if governor_active {
-                s.civics += self.policy_effect(owner, names.governor_housing);
-            }
+            s.civics +=
+                self.city_policy_housing_slow(owner, specialty_districts, governor_active, names);
         }
         if !city.products.is_empty() || !self.game_modes.is_empty() {
             s.other += self.city_resource_industry_effects(city).housing;
@@ -687,6 +575,253 @@ impl Game {
             s.other += government.wall_level_housing * active_wall_levels;
         }
         s
+    }
+
+    fn city_improvement_housing_cylinder_dense(
+        &self,
+        city: &City,
+        owner: usize,
+        tables: &AmenityRuleTables,
+        names: &HousingNames,
+        slot_slice: &[u32],
+        tiles: &[Tile],
+    ) -> f64 {
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let mut total = 0.0;
+        let mut civic_flags: Option<(bool, bool, bool, bool)> = None;
+        for &pos in &city.owned_tiles {
+            if (pos.1 as u32) >= (map_height as u32) {
+                continue;
+            }
+            let mut col = pos.0 + (pos.1 >> 1);
+            if col < 0 {
+                col += map_width;
+                if col < 0 {
+                    col = col.rem_euclid(map_width);
+                }
+            } else if col >= map_width {
+                col -= map_width;
+                if col >= map_width {
+                    col = col.rem_euclid(map_width);
+                }
+            }
+            let tile = &tiles[slot_slice[(pos.1 * map_width + col) as usize] as usize];
+            let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
+                continue;
+            };
+            let imp_lookup = tables.imp_housing(improvement);
+            if matches!(imp_lookup, Some(None)) {
+                continue;
+            }
+            if crate::hex::wdistance(city.pos, pos, map_width) > 3 {
+                continue;
+            }
+            match imp_lookup {
+                Some(Some(entry)) => {
+                    total += entry.base;
+                    if entry.has_civic {
+                        let (colonialism, cultural_heritage, civil_service, civil_engineering) =
+                            *civic_flags.get_or_insert_with(|| {
+                                let bits = self.player_tech_civic_bits(owner);
+                                (
+                                    self.has_civic_with_bits(owner, bits, names.colonialism),
+                                    self.has_civic_with_bits(owner, bits, names.cultural_heritage),
+                                    self.has_civic_with_bits(owner, bits, names.civil_service),
+                                    self.has_civic_with_bits(owner, bits, names.civil_engineering),
+                                )
+                            });
+                        if colonialism {
+                            total += entry.civic[0];
+                        }
+                        if cultural_heritage {
+                            total += entry.civic[1];
+                        }
+                        if civil_service {
+                            total += entry.civic[2];
+                        }
+                        if civil_engineering {
+                            total += entry.civic[3];
+                        }
+                    }
+                }
+                Some(None) => unreachable!(),
+                None => {
+                    total += self.city_improvement_housing_uncached_entry(
+                        owner,
+                        improvement,
+                        names,
+                        &mut civic_flags,
+                    );
+                }
+            }
+        }
+        total
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn city_improvement_housing_uncached_entry(
+        &self,
+        owner: usize,
+        improvement: Name,
+        names: &HousingNames,
+        civic_flags: &mut Option<(bool, bool, bool, bool)>,
+    ) -> f64 {
+        let spec = self
+            .rules
+            .improvements
+            .get_interned(improvement)
+            .expect("a placed improvement is in the ruleset");
+        let mut total = spec.housing;
+        if !spec.effects.is_empty() {
+            let (colonialism, cultural_heritage, civil_service, civil_engineering) = *civic_flags
+                .get_or_insert_with(|| {
+                    let bits = self.player_tech_civic_bits(owner);
+                    (
+                        self.has_civic_with_bits(owner, bits, names.colonialism),
+                        self.has_civic_with_bits(owner, bits, names.cultural_heritage),
+                        self.has_civic_with_bits(owner, bits, names.civil_service),
+                        self.has_civic_with_bits(owner, bits, names.civil_engineering),
+                    )
+                });
+            if colonialism {
+                total += spec
+                    .effects
+                    .get("housing_after_colonialism")
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            if improvement == names.mound && cultural_heritage {
+                total += spec
+                    .effects
+                    .get("housing_after_cultural_heritage")
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            if improvement == names.mekewap && civil_service {
+                total += spec
+                    .effects
+                    .get("housing_after_civil_service")
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            if improvement == names.kampung && civil_engineering {
+                total += spec
+                    .effects
+                    .get("housing_after_civil_engineering")
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+        }
+        total
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn city_improvement_housing_slow(
+        &self,
+        city: &City,
+        owner: usize,
+        tables: &AmenityRuleTables,
+        names: &HousingNames,
+    ) -> f64 {
+        let flat_cylinder_width = (self.map.sphere().is_none()
+            && self.map.topology == crate::world::Topology::Cylinder)
+            .then_some(self.map.width);
+        let flat_rectangle =
+            self.map.sphere().is_none() && self.map.topology == crate::world::Topology::Rectangle;
+        let tiles = self.map.tiles.values().as_slice();
+        let mut total = 0.0;
+        let mut civic_flags: Option<(bool, bool, bool, bool)> = None;
+        for &pos in &city.owned_tiles {
+            let Some(index) = self.map.tiles.index_of(pos) else {
+                continue;
+            };
+            let tile = &tiles[index];
+            let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
+                continue;
+            };
+            let imp_lookup = tables.imp_housing(improvement);
+            if matches!(imp_lookup, Some(None)) {
+                continue;
+            }
+            let dist = if let Some(width) = flat_cylinder_width {
+                crate::hex::wdistance(city.pos, pos, width)
+            } else if flat_rectangle {
+                crate::hex::distance(city.pos, pos)
+            } else {
+                self.wdist_capped(city.pos, pos, 3)
+            };
+            if dist > 3 {
+                continue;
+            }
+            match imp_lookup {
+                Some(Some(entry)) => {
+                    total += entry.base;
+                    if entry.has_civic {
+                        let (colonialism, cultural_heritage, civil_service, civil_engineering) =
+                            *civic_flags.get_or_insert_with(|| {
+                                let bits = self.player_tech_civic_bits(owner);
+                                (
+                                    self.has_civic_with_bits(owner, bits, names.colonialism),
+                                    self.has_civic_with_bits(owner, bits, names.cultural_heritage),
+                                    self.has_civic_with_bits(owner, bits, names.civil_service),
+                                    self.has_civic_with_bits(owner, bits, names.civil_engineering),
+                                )
+                            });
+                        if colonialism {
+                            total += entry.civic[0];
+                        }
+                        if cultural_heritage {
+                            total += entry.civic[1];
+                        }
+                        if civil_service {
+                            total += entry.civic[2];
+                        }
+                        if civil_engineering {
+                            total += entry.civic[3];
+                        }
+                    }
+                }
+                Some(None) => unreachable!(),
+                None => {
+                    total += self.city_improvement_housing_uncached_entry(
+                        owner,
+                        improvement,
+                        names,
+                        &mut civic_flags,
+                    );
+                }
+            }
+        }
+        total
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn city_policy_housing_slow(
+        &self,
+        owner: usize,
+        specialty_districts: usize,
+        governor_active: bool,
+        names: &HousingNames,
+    ) -> f64 {
+        let mut civics = self.policy_effect(owner, names.city_housing);
+        if specialty_districts >= 2 {
+            civics += self.policy_effect(owner, names.housing_at_2_districts);
+        }
+        if specialty_districts >= 3 {
+            civics += self.policy_effect(owner, names.housing_at_3_districts);
+        }
+        let legacy = self.policy_effect(owner, names.housing_at_1_district);
+        if legacy != 0.0 && specialty_districts >= 1 {
+            civics += legacy;
+        }
+        if governor_active {
+            civics += self.policy_effect(owner, names.governor_housing);
+        }
+        civics
     }
 
     /// Housing left (Housing minus Population) throttles growth at the three

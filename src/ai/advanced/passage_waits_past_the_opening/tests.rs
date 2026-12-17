@@ -13,7 +13,10 @@ fn two_traders(turn: u32, ours: f64, theirs: f64) -> Game {
     game.record_contact(0, 1);
     game.turn = turn;
     for pid in 0..2 {
-        game.players[pid].gold = 1_000.0;
+        // A treasury counts toward military power
+        // (`MILITARY_TREASURY_SHARE`): enough for the deal, under the
+        // powers each test pins.
+        game.players[pid].gold = 300.0;
         game.players[pid]
             .civics
             .insert(crate::name!("early_empire"));
