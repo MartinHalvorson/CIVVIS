@@ -216,16 +216,21 @@ fn ordinary_saved_work_finishes_the_nearest_useful_payoff() {
 }
 
 #[test]
-fn an_investment_does_not_override_the_completion_deadline_or_its_exact_site() {
+fn an_investment_does_not_override_the_completion_deadline() {
     let (mut g, ai, city, wonder, plan) = paused_wonder();
     let Item::Wonder { wonder: name, pos } = wonder else {
         unreachable!()
     };
-    let wrong_site = Item::Wonder {
+    // The host keeps a city's work on a wonder per wonder type, so the same
+    // wonder on another plot carries it.
+    let other_site = Item::Wonder {
         wonder: name,
         pos: (pos.0 + 1, pos.1),
     };
-    assert_eq!(g.item_invested_production(city, &wrong_site), 0.0);
+    assert_eq!(
+        g.item_invested_production(city, &other_site),
+        g.item_invested_production(city, &wonder)
+    );
     g.cities.get_mut(&city).unwrap().queue.clear();
     g.cities.get_mut(&city).unwrap().production = 0.0;
     g.max_turns = g.turn + 1;
