@@ -216,21 +216,6 @@ local zeroRetry, zeroRetryPlayer = fixture({ gold = 200 })
 submitted = peaceOrder(3, 8, zeroRetryPlayer, 46, 0)
 check("a zero cap adds no gold", submitted and zeroRetry.goldAmount, nil)
 
--- The signed city ID is only permission to consider a later AI reply.
--- The direct path has no managed session and must still send white peace.
-do
-	local _, first = fixture()
-	peaceOrder(3, 31, first, 94)
-	local lost, player = fixture({ gold = 200 })
-	local sent = applyOrder(player, 3, {
-		kind = "peace", subject = "31", x = 0, y = -327684,
-	}, 100)
-	check("occupied reply permission submits white peace", sent, true)
-	check("no outgoing tribute for an occupation", lost.goldAmount, nil)
-	check("the peace agreement stays locked", lost.peaceLocked, true)
-	check("only a proposal", lost.sendArgs[1], "proposed")
-end
-
 -- A routed retry carries the planner's cap, still bounded by three quarters
 -- of the treasury.  The locked peace agreement remains and the same direct
 -- proposal, not a session, is sent.
@@ -305,7 +290,7 @@ local peaceAt = assert(src:find('if kind == "peace" then', 1, true))
 local delegationAt = assert(src:find('if kind == "delegation" then', peaceAt, true))
 local peaceArm = src:sub(peaceAt, delegationAt - 1)
 check("peace arm calls tested submitter", peaceArm:find(
-	"pcall(submitMajorPeaceDeal, subject, asked, x, askCity, y)", 1, true) ~= nil, true)
+	"pcall(submitMajorPeaceDeal, subject, asked, x, askCity)", 1, true) ~= nil, true)
 check("peace arm does not reopen a deal session",
 	peaceArm:find("DiplomacyManager.RequestSession", 1, true) == nil, true)
 check("submitter uses Firaxis normal proposal",

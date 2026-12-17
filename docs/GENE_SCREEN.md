@@ -228,9 +228,64 @@ Read the gene on the `legacy` games only (the third of the batch whose rival
 rows say `rival_mix: "legacy"`). `--max-miss PP` makes the second command
 exit 1 when any level's engine games miss live by more than PP points. That
 is the gate a field must pass before its verdicts may be read as Deity
-evidence, and no field has passed it yet. The faithful field's command
+evidence, and no field has passed it yet (the closest is below). The faithful field's command
 (below) still prices the same gene against stronger rivals, but nothing in
 it is calibrated to the live seat's win rate.
+
+### ⭐ The closest field to live Deity: `oldguard` chairs at war pace 100 (2026-12-16)
+
+```
+gene_screen --rivals oldguard --handicap rivals --rival-chairs 5 --difficulty deity \
+  --rival-war-pace 100 --deployment-genome --live-genome <a live run's summary.json> \
+  --target-mix science,science,science,science,religion,religion,religion,civvis,diplomatic,culture,domination \
+  --victory-mask cycle:none,diplomatic,diplomatic+religious,diplomatic+religious,diplomatic+religious \
+  --games 120 --start-seed 71600000 --trace --out rows.jsonl
+```
+
+120 games a level, against the live record of the last seven UTC days
+(`live_status.py`, read 2026-12-16):
+
+| Level | Field | Live, 7 days | Miss (pp) |
+|---|---|---|---:|
+| Lv 8 Deity | 30/120 (25%) | 27/142 (19%) | +6 |
+| Lv 7 Immortal | 61/120 (51%) | 36/72 (50%) | +1 |
+| Lv 6 Emperor | 101/120 (84%) | 51/72 (71%) | +13 |
+| Lv 5 King | 115/120 (96%) | 75/95 (79%) | +17 |
+| Lv 4 Prince | 120/120 (100%) | 106/120 (88%) | +12 |
+
+At Deity with the Diplomatic victory closed it is 14/96 (15%) against 14/114
+(12%) live; open, 16/24 against 13/28. On 200 Science seats with Diplomatic
+closed, 7.5% were eliminated and a rival's Science victory came at a median
+t189 (live: 7% of 41 unmodded games, about t190).
+
+⚠ **It does not pass the `--max-miss 10` gate.** `sim_live_calibration.py`
+reads every live game since the benchmark began, most of them played by older
+genomes, and against that record the field misses by +12 at Deity and +26 at
+Immortal. Against recent games it is close at Deity and Immortal only. Below
+Immortal it is too easy. The seven-day record also includes games with rival
+mods.
+
+⚠ **Its economy still runs ahead of live.** At t100 a Science seat makes 69
+Science and 113 Production here, against about 37-51 and 80-82 live. War is most of
+that gap: the same seat makes 91 Science with no war pace, 56 at pace 500 and
+45 at pace 1500. Higher paces match the economy but hold seats at war more
+often than live (46% of them at t50 under pace 500, against 22%) and eliminate
+20% or more.
+
+**War is what costs the seat its games here.** On Science seats with Diplomatic
+closed it wins 26% with no war pace (77 of 300), 14% at pace 100 (28 of 200), 11% at 200,
+6% at 500. A gene that only pays in peace reads well on the standard screen and
+does not help here.
+
+**`campus-claims-the-free-slot` is not the answer to the missing Campuses.**
+Live Science seats hold 2.4 Campuses at t100 against 5.4 in the peaceful field.
+Forcing the claim on 300 paired maps (no war pace) gave +8.2 ± 1.1 Science at
+t70 and then -26 ± 10 Science and -47 ± 12 Production at t150, with wins 77
+against 82.
+
+⚠ **Do not shorten the game to read its opening.** `--turns 110` moves every
+clock that is a share of the game's length: the seat leaves its expansion half
+at t55 instead of t125. Play the full 250 turns and read the `--trace` marks.
 
 ## ⭐ ONE SCREEN (operator, 2026-08-22)
 
