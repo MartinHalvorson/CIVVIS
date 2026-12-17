@@ -16,7 +16,74 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
+use std::cell::RefCell;
+use std::sync::{Arc, OnceLock, Weak};
+
 use super::*;
+
+const CONNECTED_RES_SETS: usize = 32;
+const CONNECTED_RES_WAYS: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ConnectedResKey {
+    rules_ptr: usize,
+    owner: usize,
+    tiles_state_id: u64,
+    owned_stamp: u64,
+}
+
+impl ConnectedResKey {
+    #[inline]
+    fn hash_tag(self) -> (usize, u64) {
+        let mut h = (self.rules_ptr as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        h ^= (self.owner as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        h ^= self.tiles_state_id.wrapping_mul(0x94d0_49bb_1331_11eb);
+        h = (h ^ (h >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        h ^= self.owned_stamp;
+        h = (h ^ (h >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        h ^= h >> 31;
+        let set = (h as usize) & (CONNECTED_RES_SETS - 1);
+        let tag = if h == 0 { 1 } else { h };
+        (set, tag)
+    }
+}
+
+struct ConnectedResEntry {
+    key: ConnectedResKey,
+    _rules_guard: Weak<Rules>,
+    counts: Vec<(Name, i32)>,
+}
+
+struct ConnectedResSet {
+    tags: [u64; CONNECTED_RES_WAYS],
+    entries: [Option<ConnectedResEntry>; CONNECTED_RES_WAYS],
+    next_way: u8,
+}
+
+impl Default for ConnectedResSet {
+    fn default() -> Self {
+        Self {
+            tags: [0; CONNECTED_RES_WAYS],
+            entries: std::array::from_fn(|_| None),
+            next_way: 0,
+        }
+    }
+}
+
+thread_local! {
+    static CONNECTED_RES_CACHE: RefCell<Box<[ConnectedResSet; CONNECTED_RES_SETS]>> =
+        RefCell::new(Box::new(std::array::from_fn(|_| ConnectedResSet::default())));
+}
+
+#[inline]
+fn monopoly_cache_audit_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("CIVVIS_MONOPOLY_CACHE_AUDIT")
+            .ok()
+            .is_some_and(|v| !v.is_empty() && v != "0")
+    })
+}
 
 impl Game {
     fn corporation_owner(&self, resource: &str) -> Option<usize> {
@@ -188,10 +255,16 @@ impl Game {
     }
 
     pub(super) fn connected_resource_count_unchecked(&self, pid: usize, res: &str) -> i32 {
-        let Some(spec) = self.rules.resources.get(res) else {
+        let Some((&resource, _)) = self.rules.resources.get_key_value(res) else {
             return 0;
         };
-        let resource = Name::new(res);
+        self.connected_resource_count_for_name(pid, resource)
+    }
+
+    fn connected_resource_count_for_name_uncached(&self, pid: usize, resource: Name) -> i32 {
+        if pid < 63 && (self.cities.owners_mask() & (1u64 << pid)) == 0 {
+            return 0;
+        }
         let map_tiles = self.map.tiles.values().as_slice();
         self.cities.with_ids_for_owner(pid, |cids| {
             let mut count = 0i32;
@@ -202,20 +275,13 @@ impl Game {
                         Some(index) => &map_tiles[index],
                         None => &self.map.tiles[&position],
                     };
-                    if tile.resource != Some(resource) || tile.pillaged {
-                        continue;
-                    }
-                    let connects = position == city.pos
-                        || tile.improvement.is_some_and(|improvement| {
-                            spec.improvement == improvement.as_str()
-                                || self
-                                    .rules
-                                    .improvements
-                                    .get_interned(improvement)
-                                    .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
-                                || matches!(improvement.as_str(), "industry" | "corporation")
-                        });
-                    if connects {
+                    if tile.resource == Some(resource)
+                        && !tile.pillaged
+                        && (position == city.pos
+                            || tile.improvement.is_some_and(|improvement| {
+                                self.improvement_connects_resource(improvement, resource)
+                            }))
+                    {
                         count += 1;
                     }
                 }
@@ -224,25 +290,129 @@ impl Game {
         })
     }
 
+    fn connected_resource_counts_for_owner_uncached(&self, pid: usize) -> Vec<(Name, i32)> {
+        let map_tiles = self.map.tiles.values().as_slice();
+        self.cities.with_ids_for_owner(pid, |cids| {
+            let mut counts: Vec<(Name, i32)> = Vec::new();
+            for &cid in cids {
+                let city = &self.cities[&cid];
+                for &position in &city.owned_tiles {
+                    let tile = match self.map.tiles.index_of(position) {
+                        Some(index) => &map_tiles[index],
+                        None => &self.map.tiles[&position],
+                    };
+                    let Some(resource) = tile.resource else {
+                        continue;
+                    };
+                    if tile.pillaged {
+                        continue;
+                    }
+                    if self.tile_connects_resource(tile, resource, position == city.pos) {
+                        if let Some(slot) = counts.iter_mut().find(|(r, _)| *r == resource) {
+                            slot.1 += 1;
+                        } else {
+                            counts.push((resource, 1));
+                        }
+                    }
+                }
+            }
+            counts
+        })
+    }
+
+    #[inline]
+    fn connected_resource_count_for_name(&self, pid: usize, resource: Name) -> i32 {
+        if pid < 63 && (self.cities.owners_mask() & (1u64 << pid)) == 0 {
+            return 0;
+        }
+        let tiles_state_id = self.map.tiles.state_id();
+        if tiles_state_id == 0 || Arc::strong_count(&self.rules) <= 1 {
+            return self.connected_resource_count_for_name_uncached(pid, resource);
+        }
+        let owned_stamp = self.cities.with_vision_stamps(|stamps| stamps.owned(pid));
+        let key = ConnectedResKey {
+            rules_ptr: Arc::as_ptr(&self.rules) as usize,
+            owner: pid,
+            tiles_state_id,
+            owned_stamp,
+        };
+        let (set_idx, tag) = key.hash_tag();
+        let hit = CONNECTED_RES_CACHE.with(|cache| {
+            let cache = cache.borrow();
+            let set = &cache[set_idx];
+            for way in 0..CONNECTED_RES_WAYS {
+                if set.tags[way] != tag {
+                    continue;
+                }
+                if let Some(entry) = set.entries[way].as_ref() {
+                    if entry.key == key && entry._rules_guard.strong_count() > 0 {
+                        let val = entry
+                            .counts
+                            .iter()
+                            .find_map(|&(r, c)| (r == resource).then_some(c))
+                            .unwrap_or(0);
+                        return Some(val);
+                    }
+                }
+            }
+            None
+        });
+        if let Some(cached) = hit {
+            if monopoly_cache_audit_enabled() {
+                let fresh = self.connected_resource_count_for_name_uncached(pid, resource);
+                assert_eq!(
+                    cached, fresh,
+                    "CONNECTED_RES_CACHE mismatch for pid={pid} resource={resource}"
+                );
+            }
+            return cached;
+        }
+        let counts = self.connected_resource_counts_for_owner_uncached(pid);
+        let val = counts
+            .iter()
+            .find_map(|&(r, c)| (r == resource).then_some(c))
+            .unwrap_or(0);
+        let guard = Arc::downgrade(&self.rules);
+        CONNECTED_RES_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            let set = &mut cache[set_idx];
+            let way = set.next_way as usize;
+            set.next_way = ((way + 1) & (CONNECTED_RES_WAYS - 1)) as u8;
+            set.tags[way] = tag;
+            set.entries[way] = Some(ConnectedResEntry {
+                key,
+                _rules_guard: guard,
+                counts,
+            });
+        });
+        val
+    }
+
     /// Improved map copies controlled for the Monopolies & Corporations mode.
     /// Unlike ordinary resource access this includes suzerain city-states, but
     /// deliberately excludes diplomatic imports and synthetic luxury grants.
     pub fn controlled_resource_count(&self, pid: usize, res: &str) -> i32 {
-        if !self.resource_visible_to(pid, res) {
+        let Some((&resource, spec)) = self.rules.resources.get_key_value(res) else {
+            return 0;
+        };
+        if !self.unlocked(pid, &spec.tech, &spec.civic) {
             return 0;
         }
-        self.controlled_resource_count_via(pid, res, &self.suzerained_minors(pid))
-    }
-
-    pub(super) fn controlled_resource_count_via(
-        &self,
-        pid: usize,
-        res: &str,
-        minors: &[usize],
-    ) -> i32 {
-        let mut total = self.connected_resource_count_unchecked(pid, res);
-        for &minor in minors {
-            total += self.connected_resource_count_unchecked(minor, res);
+        let mut total = self.connected_resource_count_for_name(pid, resource);
+        let Some(player) = self.players.get(pid) else {
+            return total;
+        };
+        if player.is_minor
+            || !player.alive
+            || (player.envoys.iter().all(|&(_, count)| count < 3)
+                && player.governor_roster.is_empty())
+        {
+            return total;
+        }
+        for minor in &self.players {
+            if minor.is_minor && !minor.is_barbarian && self.suzerain_of(minor.id) == Some(pid) {
+                total += self.connected_resource_count_for_name(minor.id, resource);
+            }
         }
         total
     }
@@ -265,30 +435,63 @@ impl Game {
         if !self.game_mode("monopolies") {
             return None;
         }
-        city.owned_tiles.iter().find_map(|position| {
-            let tile = &self.map.tiles[position];
-            let corporation = match tile.improvement.as_deref() {
-                Some("industry") => false,
-                Some("corporation") => true,
-                _ => return None,
+        let industry = crate::name!("industry");
+        let corporation = crate::name!("corporation");
+        let tiles_slice = self.map.tiles.values().as_slice();
+        city.owned_tiles.iter().find_map(|&position| {
+            let tile = match self.map.tiles.index_of(position) {
+                Some(index) => &tiles_slice[index],
+                None => &self.map.tiles[&position],
             };
-            tile.resource
-                .as_ref()
-                .map(|resource| (*resource, corporation))
+            let imp = tile.improvement?;
+            let is_corp = if imp == industry {
+                false
+            } else if imp == corporation {
+                true
+            } else {
+                return None;
+            };
+            tile.resource.map(|resource| (resource, is_corp))
         })
     }
 
     pub(super) fn city_active_economic_improvement(&self, city: &City) -> Option<(Name, bool)> {
-        self.city_economic_improvement(city).filter(|_| {
-            city.owned_tiles.iter().any(|position| {
-                let tile = &self.map.tiles[position];
-                !tile.pillaged
-                    && matches!(
-                        tile.improvement.as_deref(),
-                        Some("industry" | "corporation")
-                    )
-            })
-        })
+        if !self.game_mode("monopolies") {
+            return None;
+        }
+        let industry = crate::name!("industry");
+        let corporation = crate::name!("corporation");
+        let tiles_slice = self.map.tiles.values().as_slice();
+        let mut found: Option<(Name, bool)> = None;
+        let mut any_unpillaged = false;
+        for &position in &city.owned_tiles {
+            let tile = match self.map.tiles.index_of(position) {
+                Some(index) => &tiles_slice[index],
+                None => &self.map.tiles[&position],
+            };
+            let Some(imp) = tile.improvement else {
+                continue;
+            };
+            let is_corp = if imp == industry {
+                false
+            } else if imp == corporation {
+                true
+            } else {
+                continue;
+            };
+            if !tile.pillaged {
+                any_unpillaged = true;
+            }
+            if found.is_none() {
+                if let Some(resource) = tile.resource {
+                    found = Some((resource, is_corp));
+                }
+            }
+            if found.is_some() && any_unpillaged {
+                return found;
+            }
+        }
+        None
     }
 
     /// An inactive Product stays in the city and can still move. The active
@@ -312,7 +515,7 @@ impl Game {
             }
         }
         if let Some((resource, corporation)) = self.city_active_economic_improvement(city) {
-            if let Some(resource) = self.rules.resources.get(&resource) {
+            if let Some(resource) = self.rules.resources.get_interned(resource) {
                 effects.add_scaled(
                     resource.industry_effects,
                     if corporation { 2.0 } else { 1.0 },
@@ -536,16 +739,20 @@ impl Game {
     fn monopoly_connected_holdings(&self) -> Vec<crate::fast_map::FastMap<Name, i32>> {
         // Walk each city's connected holdings once and count them for its owner.
         let mut connected = vec![crate::fast_map::FastMap::default(); self.players.len()];
+        let tiles_slice = self.map.tiles.values().as_slice();
         for city in self.cities.values() {
             let Some(counts) = connected.get_mut(city.owner) else {
                 continue;
             };
-            for position in &city.owned_tiles {
-                let tile = &self.map.tiles[position];
+            for &position in &city.owned_tiles {
+                let tile = match self.map.tiles.index_of(position) {
+                    Some(index) => &tiles_slice[index],
+                    None => &self.map.tiles[&position],
+                };
                 let Some(resource) = tile.resource else {
                     continue;
                 };
-                if self.tile_connects_resource(tile, resource, *position == city.pos) {
+                if self.tile_connects_resource(tile, resource, position == city.pos) {
                     *counts.entry(resource).or_insert(0) += 1;
                 }
             }
@@ -651,34 +858,57 @@ impl Game {
                             || !self.resource_visible_to(player.id, resource.as_str()))
                 })
                 .count() as f64;
-            let developed = self.cities.values().any(|city| {
-                city.owner == pid
-                    && city.owned_tiles.iter().any(|position| {
-                        let tile = &self.map.tiles[position];
+            let industry = crate::name!("industry");
+            let corporation = crate::name!("corporation");
+            let tiles_slice = self.map.tiles.values().as_slice();
+            let developed = self.cities.with_ids_for_owner(pid, |cids| {
+                cids.iter().any(|&cid| {
+                    self.cities[&cid].owned_tiles.iter().any(|&position| {
+                        let tile = match self.map.tiles.index_of(position) {
+                            Some(index) => &tiles_slice[index],
+                            None => &self.map.tiles[&position],
+                        };
                         tile.resource == Some(resource)
-                            && matches!(
-                                tile.improvement.as_deref(),
-                                Some("industry" | "corporation")
-                            )
+                            && tile
+                                .improvement
+                                .is_some_and(|imp| imp == industry || imp == corporation)
                     })
+                })
             });
             tourism_percent += player_controlled as f64
                 * foreign_noncontrollers
                 * if developed { 3.0 } else { 1.0 };
         }
         if monopolies > 0 {
-            let partners = self
-                .routes
-                .iter()
-                .filter(|route| route.owner == pid && route.ends > self.turn)
-                .filter_map(|route| self.cities.get(&route.dest).map(|city| city.owner))
-                .filter(|owner| {
-                    *owner != pid
-                        && !self.players[*owner].is_minor
-                        && !self.players[*owner].is_barbarian
-                })
-                .collect::<BTreeSet<_>>()
-                .len();
+            let partners = if self.players.len() <= 64 {
+                let mut mask = 0u64;
+                for route in &self.routes {
+                    if route.owner == pid && route.ends > self.turn {
+                        if let Some(city) = self.cities.get(&route.dest) {
+                            let owner = city.owner;
+                            if owner != pid
+                                && !self.players[owner].is_minor
+                                && !self.players[owner].is_barbarian
+                            {
+                                mask |= 1u64 << owner;
+                            }
+                        }
+                    }
+                }
+                mask.count_ones() as usize
+            } else {
+                self.routes
+                    .iter()
+                    .filter(|route| route.owner == pid && route.ends > self.turn)
+                    .filter_map(|route| self.cities.get(&route.dest).map(|city| city.owner))
+                    .filter(|owner| {
+                        *owner != pid
+                            && !self.players[*owner].is_minor
+                            && !self.players[*owner].is_barbarian
+                    })
+                    .collect::<BTreeSet<_>>()
+                    .len()
+            };
             gold += 5.0 * partners as f64;
         }
         (gold, tourism_percent)

@@ -242,33 +242,41 @@ impl Game {
             mix(&mut player_sig, u64::from(p.id()));
         }
         mix(&mut player_sig, player.governor_roster.len() as u64);
-        for (&gname, gstate) in &player.governor_roster {
-            let is_established = self
-                .established_roster_governor(pid, gname, gstate)
-                .is_some();
-            let is_not_disabled = self.turn >= gstate.disabled_until;
-            mix(&mut player_sig, u64::from(gname.id()));
-            mix(
-                &mut player_sig,
-                (u64::from(gstate.city.unwrap_or(u32::MAX)) << 32)
-                    | u64::from(is_established)
-                    | (u64::from(is_not_disabled) << 1),
-            );
-            for promo in &gstate.promotions {
-                mix_str(&mut player_sig, promo.as_str());
+        if !player.governor_roster.is_empty() {
+            for (&gname, gstate) in &player.governor_roster {
+                let is_established = self
+                    .established_roster_governor(pid, gname, gstate)
+                    .is_some();
+                let is_not_disabled = self.turn >= gstate.disabled_until;
+                mix(&mut player_sig, u64::from(gname.id()));
+                mix(
+                    &mut player_sig,
+                    (u64::from(gstate.city.unwrap_or(u32::MAX)) << 32)
+                        | u64::from(is_established)
+                        | (u64::from(is_not_disabled) << 1),
+                );
+                for promo in &gstate.promotions {
+                    mix_str(&mut player_sig, promo.as_str());
+                }
             }
         }
         let mut active_alliances = 0u64;
-        for (&partner, a) in &player.alliances {
-            if a.ends > self.turn {
-                active_alliances += 1;
-                mix(&mut player_sig, (partner as u64) ^ ((a.level as u64) << 16));
-                mix_str(&mut player_sig, a.kind.as_str());
+        if !player.alliances.is_empty() {
+            for (&partner, a) in &player.alliances {
+                if a.ends > self.turn {
+                    active_alliances += 1;
+                    mix(&mut player_sig, (partner as u64) ^ ((a.level as u64) << 16));
+                    mix_str(&mut player_sig, a.kind.as_str());
+                }
             }
         }
         mix(&mut player_sig, active_alliances);
         mix(&mut player_sig, player.envoys.len() as u64);
+        let mut has_3_envoys = false;
         for &(cs, cnt) in &player.envoys {
+            if cnt >= 3 {
+                has_3_envoys = true;
+            }
             mix(&mut player_sig, ((cs as u64) << 24) | (cnt as u64));
         }
         if !player.counters.rules().is_empty() {
@@ -278,8 +286,14 @@ impl Game {
         }
         player_sig ^= player_sig >> 29;
 
-        let city_stamps = self.cities.vision_stamps();
-        let mut cities_sig = city_stamps.owned(pid);
+        let names = StrategicNames::get();
+        let amani_minor = if !player.governor_roster.is_empty() {
+            self.established_governor_city(pid, names.amani)
+                .and_then(|cid| self.cities.get(&cid).map(|city| city.owner))
+        } else {
+            None
+        };
+        let mut cities_sig = self.cities.with_vision_stamps(|stamps| stamps.owned(pid));
         self.cities.with_ids_for_owner(pid, |cids| {
             mix(&mut cities_sig, cids.len() as u64);
             for &cid in cids {
@@ -309,36 +323,43 @@ impl Game {
                 }
             }
         });
-        let names = StrategicNames::get();
-        let amani_minor = if !player.governor_roster.is_empty() {
-            self.established_governor_city(pid, names.amani)
-                .and_then(|cid| self.cities.get(&cid).map(|city| city.owner))
-        } else {
-            None
-        };
         if let Some(m) = amani_minor {
             mix(&mut cities_sig, (m as u64) ^ 0xA11A_11A1);
         }
-        let may_have_cs = !player.is_minor
-            && player.alive
-            && (!player.envoys.is_empty() || amani_minor.is_some() || !player.alliances.is_empty());
+        let has_active_alliances = active_alliances > 0;
+        let may_have_cs = has_active_alliances
+            || (!player.is_minor && player.alive && (has_3_envoys || amani_minor.is_some()));
         if may_have_cs {
             for minor in &self.players {
-                if minor.is_minor && !minor.is_barbarian {
-                    let suz = self.suzerain_of(minor.id);
-                    let env = self.raw_envoys_at(pid, minor.id);
-                    let linked = minor.alive && (suz == Some(pid) || amani_minor == Some(minor.id));
-                    mix(
-                        &mut cities_sig,
-                        ((minor.id as u64) << 48)
-                            ^ (u64::from(minor.alive) << 40)
-                            ^ ((suz.unwrap_or(usize::MAX) as u64) << 16)
-                            ^ (env as u64),
-                    );
-                    if linked {
-                        mix_str(&mut cities_sig, minor.civ.as_str());
-                        mix(&mut cities_sig, city_stamps.owned(minor.id));
-                    }
+                if !minor.is_minor || minor.is_barbarian || !minor.alive {
+                    continue;
+                }
+                let is_amani = amani_minor == Some(minor.id);
+                let env = if has_3_envoys {
+                    self.raw_envoys_at(pid, minor.id)
+                } else {
+                    0
+                };
+                let is_hattusa_ally = has_active_alliances && minor.civ == "Hattusa";
+                if !is_amani && env < 3 && !is_hattusa_ally {
+                    continue;
+                }
+                let suz = self.suzerain_of(minor.id);
+                let linked = suz == Some(pid) || is_amani;
+                mix(
+                    &mut cities_sig,
+                    ((minor.id as u64) << 48)
+                        ^ ((suz.unwrap_or(usize::MAX) as u64) << 16)
+                        ^ (env as u64),
+                );
+                if linked || is_hattusa_ally {
+                    mix_str(&mut cities_sig, minor.civ.as_str());
+                }
+                if linked {
+                    let owned = self
+                        .cities
+                        .with_vision_stamps(|stamps| stamps.owned(minor.id));
+                    mix(&mut cities_sig, owned);
                 }
             }
         }
@@ -496,12 +517,7 @@ impl Game {
         if let Some(rates) = hit {
             return Some(rates);
         }
-        let std_res = StrategicNames::get().standard_resources();
-        let batch = self.modeled_strategic_resource_rates_batch_uncached(pid, &std_res);
-        let mut rates = [0.0f64; 7];
-        for (i, &(_, v)) in batch.iter().enumerate().take(7) {
-            rates[i] = v;
-        }
+        let rates = self.modeled_standard_strategic_rates_uncached(pid);
         let rules_weak = std::sync::Arc::downgrade(&self.rules);
         STRATEGIC_RATE_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
@@ -822,6 +838,13 @@ impl Game {
         self.modeled_strategic_resource_rates_batch_uncached(pid, resources)
     }
 
+    fn modeled_standard_strategic_rates_uncached(&self, pid: usize) -> [f64; 7] {
+        let std_res = StrategicNames::get().standard_resources();
+        let mut rates = [0.0f64; 7];
+        self.modeled_strategic_resource_rates_into(pid, &std_res, &mut rates);
+        rates
+    }
+
     fn modeled_strategic_resource_rates_batch_uncached(
         &self,
         pid: usize,
@@ -836,6 +859,21 @@ impl Game {
                 .map(|&r| (r, self.modeled_strategic_resource_rate(pid, r.as_str())))
                 .collect();
         }
+        let mut totals = [0.0f64; 8];
+        self.modeled_strategic_resource_rates_into(pid, resources, &mut totals[..resources.len()]);
+        resources
+            .iter()
+            .enumerate()
+            .map(|(i, &r)| (r, totals[i]))
+            .collect()
+    }
+
+    fn modeled_strategic_resource_rates_into(
+        &self,
+        pid: usize,
+        resources: &[Name],
+        out: &mut [f64],
+    ) {
         let n = resources.len();
         let names = StrategicNames::get();
         let bits = self.player_tech_civic_bits(pid);
@@ -870,7 +908,10 @@ impl Game {
             }
         }
         if !any_unlocked {
-            return resources.iter().map(|&r| (r, 0.0)).collect();
+            for v in out.iter_mut() {
+                *v = 0.0;
+            }
+            return;
         }
         let player = &self.players[pid];
         let is_major = !player.is_minor && !player.is_barbarian;
@@ -981,7 +1022,9 @@ impl Game {
             None
         };
         let has_3_envoys = player.envoys.iter().any(|&(_, count)| count >= 3);
-        let mut suzerain_minors: Vec<usize> = Vec::new();
+        // Single-pass scan over suzerained minors and Amani's minor, eliminating
+        // up to 7x redundant tile walks per batch miss and avoiding heap allocs.
+        let mut suzerain_rates = [0.0f64; 8];
         if any_positive_base && is_major && (amani_minor.is_some() || has_3_envoys) {
             for minor in &self.players {
                 if minor.alive
@@ -990,25 +1033,114 @@ impl Game {
                     && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
                     && self.suzerain_of(minor.id) == Some(pid)
                 {
-                    suzerain_minors.push(minor.id);
+                    let mut minor_counts = [0i32; 8];
+                    self.cities.with_ids_for_owner(minor.id, |cids| {
+                        for &cid in cids {
+                            let city = &self.cities[&cid];
+                            for &position in &city.owned_tiles {
+                                let tile = if dense {
+                                    let (col, row) =
+                                        crate::hex::axial_to_offset(position.0, position.1);
+                                    if col >= 0 && col < width && row >= 0 && row < height {
+                                        &map_tiles[slots[(row * width + col) as usize] as usize]
+                                    } else {
+                                        &grid[&position]
+                                    }
+                                } else {
+                                    match grid.index_of(position) {
+                                        Some(index) => &map_tiles[index],
+                                        None => &grid[&position],
+                                    }
+                                };
+                                let Some(tres) = tile.resource else {
+                                    continue;
+                                };
+                                if tile.pillaged {
+                                    continue;
+                                }
+                                for (i, &res) in resources.iter().enumerate() {
+                                    if unlocked[i] && base[i] > 0.0 && tres == res {
+                                        let connects = position == city.pos
+                                            || tile.improvement.is_some_and(|improvement| {
+                                                req_imp[i] == Some(improvement)
+                                                    || improvement == industry
+                                                    || improvement == corporation
+                                                    || self
+                                                        .rules
+                                                        .improvements
+                                                        .get_interned(improvement)
+                                                        .is_some_and(|imp_spec| {
+                                                            imp_spec.resources.contains(&res)
+                                                        })
+                                            });
+                                        if connects {
+                                            minor_counts[i] += 1;
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    });
+                    for i in 0..n {
+                        if minor_counts[i] > 0 {
+                            suzerain_rates[i] += minor_counts[i] as f64 * base[i];
+                        }
+                    }
                 }
             }
         }
-        let amani_resource_minor = if any_positive_base && amani_minor.is_some() {
-            self.amani_city_state_for_effect(pid, "city_state_resource_access")
-                .map(|(_, minor)| minor)
-        } else {
-            None
-        };
+        let mut amani_counts = [0usize; 8];
+        if any_positive_base && amani_minor.is_some() {
+            if let Some((_, minor)) =
+                self.amani_city_state_for_effect(pid, "city_state_resource_access")
+            {
+                self.cities.with_ids_for_owner(minor, |cids| {
+                    for &cid in cids {
+                        let city = &self.cities[&cid];
+                        for &position in &city.owned_tiles {
+                            let tile = if dense {
+                                let (col, row) =
+                                    crate::hex::axial_to_offset(position.0, position.1);
+                                if col >= 0 && col < width && row >= 0 && row < height {
+                                    &map_tiles[slots[(row * width + col) as usize] as usize]
+                                } else {
+                                    &grid[&position]
+                                }
+                            } else {
+                                match grid.index_of(position) {
+                                    Some(index) => &map_tiles[index],
+                                    None => &grid[&position],
+                                }
+                            };
+                            let Some(tres) = tile.resource else {
+                                continue;
+                            };
+                            if tile.pillaged {
+                                continue;
+                            }
+                            for (i, &res) in resources.iter().enumerate() {
+                                if unlocked[i] && base[i] > 0.0 && tres == res {
+                                    if self.tile_connects_resource(tile, res, position == city.pos)
+                                    {
+                                        amani_counts[i] += 1;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        }
         let mut hattusa_cached: Option<bool> = None;
         let may_have_hattusa = can_have_cs_bonus
             && (!player.alliances.is_empty()
                 || (!player.is_minor && player.alive && (amani_minor.is_some() || has_3_envoys)));
         let mut gov_rate: Option<f64> = None;
-        let mut out = Vec::with_capacity(n);
         for (i, &resource) in resources.iter().enumerate() {
             if !unlocked[i] {
-                out.push((resource, 0.0));
+                out[i] = 0.0;
                 continue;
             }
             let extra = if improved[i] > 0.0 {
@@ -1034,42 +1166,8 @@ impl Game {
             } else {
                 0.0
             };
-            let suzerain_city_states = if base[i] > 0.0 && !suzerain_minors.is_empty() {
-                suzerain_minors
-                    .iter()
-                    .map(|&minor_id| {
-                        self.connected_resource_count_unchecked(minor_id, resource.as_str()) as f64
-                            * base[i]
-                    })
-                    .sum::<f64>()
-            } else {
-                0.0
-            };
-            let amani = if base[i] > 0.0 {
-                if let Some(minor) = amani_resource_minor {
-                    let mut sources = 0usize;
-                    self.cities.with_ids_for_owner(minor, |cids| {
-                        for &cid in cids {
-                            let city = &self.cities[&cid];
-                            for &position in &city.owned_tiles {
-                                let tile = match self.map.tiles.index_of(position) {
-                                    Some(index) => &map_tiles[index],
-                                    None => &self.map.tiles[&position],
-                                };
-                                if self.tile_connects_resource(tile, resource, position == city.pos)
-                                {
-                                    sources += 1;
-                                }
-                            }
-                        }
-                    });
-                    sources as f64 * base[i]
-                } else {
-                    0.0
-                }
-            } else {
-                0.0
-            };
+            let suzerain_city_states = suzerain_rates[i];
+            let amani = amani_counts[i] as f64 * base[i];
             let hattusa = if improved[i] == 0.0
                 && may_have_hattusa
                 && *hattusa_cached
@@ -1097,7 +1195,7 @@ impl Game {
             } else {
                 0.0
             };
-            let total = improved[i] * (base[i] + extra)
+            out[i] = improved[i] * (base[i] + extra)
                 + government_bonus
                 + governor_accumulation[i]
                 + spaceport
@@ -1107,9 +1205,7 @@ impl Game {
                 + amani
                 + hattusa
                 + great_person;
-            out.push((resource, total));
         }
-        out
     }
 
     /// Gathering Storm Resource_Consumption.StockpileCap is 50 for every
@@ -1162,55 +1258,99 @@ impl Game {
             self.players[pid].strategic_resource_shortages.clear();
             return;
         }
-        let resources: Vec<Name> = self
-            .rules
-            .resources
-            .iter()
-            .filter(|(_, spec)| spec.class == "strategic")
-            .map(|(resource, _)| *resource)
-            .collect();
+        let mut resources_buf = [StrategicNames::get().horses; 16];
+        let mut n_res = 0usize;
+        let mut overflow_res: Vec<Name> = Vec::new();
+        for (&resource, spec) in self.rules.resources.iter() {
+            if spec.class == "strategic" {
+                if n_res < resources_buf.len() && overflow_res.is_empty() {
+                    resources_buf[n_res] = resource;
+                    n_res += 1;
+                } else {
+                    if overflow_res.is_empty() {
+                        overflow_res.extend_from_slice(&resources_buf[..n_res]);
+                    }
+                    overflow_res.push(resource);
+                }
+            }
+        }
+        let resources: &[Name] = if overflow_res.is_empty() {
+            &resources_buf[..n_res]
+        } else {
+            &overflow_res
+        };
         let capacity = self.strategic_stockpile_capacity(pid);
-        let updates: Vec<(Name, f64, f64)> = resources
-            .iter()
-            .map(|resource| {
-                let accumulated = (self.strategic_stockpile(pid, resource)
-                    + self.strategic_resource_rate(pid, resource))
-                .min(capacity);
-                let demand = self
-                    .units
-                    .values()
-                    .filter(|unit| unit.owner == pid && !unit.free_upkeep)
-                    .filter_map(|unit| {
-                        let spec = &self.rules.units[unit.kind];
-                        (spec.requires_resource.as_deref() == Some(resource.as_str()))
-                            .then_some(spec.resource_maintenance)
-                    })
-                    .sum::<f64>();
-                (*resource, accumulated, demand)
-            })
-            .collect();
+        let mut demands_buf = [0.0f64; 16];
+        let mut overflow_demands: Vec<f64> = if overflow_res.is_empty() {
+            Vec::new()
+        } else {
+            vec![0.0; overflow_res.len()]
+        };
+        let demands: &mut [f64] = if overflow_res.is_empty() {
+            &mut demands_buf[..n_res]
+        } else {
+            &mut overflow_demands
+        };
+        self.units.with_owner_ids(pid, |uids| {
+            for &uid in uids {
+                let unit = &self.units[&uid];
+                if unit.free_upkeep {
+                    continue;
+                }
+                let spec = &self.rules.units[unit.kind];
+                if let Some(req) = spec.requires_resource.as_deref() {
+                    if spec.resource_maintenance != 0.0 {
+                        for (i, &res) in resources.iter().enumerate() {
+                            if res.as_str() == req {
+                                demands[i] += spec.resource_maintenance;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let mut accumulated_buf = [0.0f64; 16];
+        let mut overflow_acc: Vec<f64> = if overflow_res.is_empty() {
+            Vec::new()
+        } else {
+            vec![0.0; overflow_res.len()]
+        };
+        let accumulated: &mut [f64] = if overflow_res.is_empty() {
+            &mut accumulated_buf[..n_res]
+        } else {
+            &mut overflow_acc
+        };
+        let mut plant_emissions_buf = [0.0f64; 16];
+        let mut overflow_em: Vec<f64> = if overflow_res.is_empty() {
+            Vec::new()
+        } else {
+            vec![0.0; overflow_res.len()]
+        };
+        let plant_emissions: &mut [f64] = if overflow_res.is_empty() {
+            &mut plant_emissions_buf[..n_res]
+        } else {
+            &mut overflow_em
+        };
+        for (i, &resource) in resources.iter().enumerate() {
+            accumulated[i] = (self.strategic_stockpile(pid, resource)
+                + self.strategic_resource_rate(pid, resource.as_str()))
+            .min(capacity);
+            plant_emissions[i] = self
+                .fuel_resource_profile(resource.as_str())
+                .map_or(0.0, |(_, power, co2, _)| power * co2);
+        }
         let unit_co2_mult =
             (1.0 - self.tree_effect(pid, "unit_co2_reduction_pct") / 100.0).max(0.0);
-        let fuel_emissions_per_resource: BTreeMap<Name, f64> = resources
-            .iter()
-            .filter_map(|resource| {
-                self.fuel_resource_profile(resource)
-                    .map(|(_, power, co2, _)| (*resource, power * co2))
-            })
-            .collect();
         let player = &mut self.players[pid];
         let mut maintenance_emissions = 0.0;
         player.strategic_resource_shortages.clear();
-        for (resource, accumulated, demand) in updates {
-            let paid = accumulated.min(demand);
-            let plant_emissions_per_resource = fuel_emissions_per_resource
-                .get(&resource)
-                .copied()
-                .unwrap_or(0.0);
-            maintenance_emissions += paid * plant_emissions_per_resource * 0.5 * unit_co2_mult;
-            player
-                .strategic_resources
-                .insert(resource, accumulated - paid);
+        for (i, &resource) in resources.iter().enumerate() {
+            let acc = accumulated[i];
+            let demand = demands[i];
+            let paid = acc.min(demand);
+            maintenance_emissions += paid * plant_emissions[i] * 0.5 * unit_co2_mult;
+            player.strategic_resources.insert(resource, acc - paid);
             let unpaid = (demand - paid).ceil() as i32;
             if unpaid > 0 {
                 player
