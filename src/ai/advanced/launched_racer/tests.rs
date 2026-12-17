@@ -69,7 +69,6 @@ fn launched() -> (Game, AdvancedAi, u32) {
     ai.enable_one_war_at_a_time();
     ai.coalition_before_war = false;
     ai.coalition_before_war_2 = false;
-    ai.coalition_before_war_3 = false;
     ai.one_war_observe(&g, 0);
     (g, ai, racer_capital)
 }

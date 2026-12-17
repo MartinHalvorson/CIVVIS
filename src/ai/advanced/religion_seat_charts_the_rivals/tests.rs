@@ -661,32 +661,3 @@ fn a_charting_spreader_with_no_dry_ground_left_takes_the_sea() {
         None
     );
 }
-
-#[test]
-fn surplus_reserves_real_charges_and_excludes_seekers_in_both_scouting_policies() {
-    let mut ai = seat(VictoryTarget::Religion, true);
-    let corps = [(2, 1), (4, 2), (4, 3), (6, 4)];
-    // Six charges are needed. When the full Apostle is already searching,
-    // both four-charge units have to stay. The spent unit may still chart.
-    assert_eq!(ai.surplus_scouts(&corps, &[], 3), 3);
-    assert_eq!(ai.surplus_scouts(&corps, &[4], 3), 1);
-    assert_eq!(ai.surplus_scouts(&corps, &[4], 6), 0);
-    assert_eq!(ai.surplus_scouts(&corps, &[], 0), 4);
-    // A large group of partially spent units keeps the old scout ceiling.
-    assert_eq!(
-        ai.surplus_scouts(&[(1, 1), (1, 2), (1, 3), (1, 4)], &[], 1),
-        0
-    );
-
-    ai.enable_spreaders_spread_before_they_chart_2();
-    let surplus = ai.surplus_scouts(&corps, &[4], 3);
-    assert_eq!(
-        ai.scouts_after_the_searchers(&[4], &corps, 1, surplus),
-        Some(vec![1])
-    );
-    let surplus = ai.surplus_scouts(&corps, &[1], 3);
-    assert_eq!(
-        ai.scouts_after_the_searchers(&[1], &corps, 1, surplus),
-        Some(vec![2, 3])
-    );
-}

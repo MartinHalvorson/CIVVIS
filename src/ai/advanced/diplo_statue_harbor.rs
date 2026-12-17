@@ -157,7 +157,6 @@ impl AdvancedAi {
         }
         // `statue-civic-skips-the-tier-two-wait` carries this branch with it.
         let diplomacy = (self.diplo_seat_statue_civic_first
-            || self.statue_civic_beside_the_harbor
             || self.statue_civic_skips_the_tier_two_wait)
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
@@ -187,14 +186,6 @@ impl AdvancedAi {
             .iter()
             .filter_map(|cid| g.cities.get(cid))
             .any(|city| Self::has_statue_harbor(g, city));
-        // `statue-civic-beside-the-harbor`: a Diplomatic seat does not wait
-        // for the Harbor to be queued; one buildable in time is enough.
-        let harbor = harbor
-            || (diplomacy
-                && self.statue_civic_beside_the_harbor
-                && ours
-                    .iter()
-                    .any(|cid| Self::statue_harbor_site(g, pid, *cid).is_some()));
         harbor.then_some("civil_engineering")
     }
 

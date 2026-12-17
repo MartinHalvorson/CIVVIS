@@ -40,31 +40,117 @@ fn gp_kind_slot(kind: &str) -> Option<usize> {
     }
 }
 
-struct GpKindIndex {
-    rules: std::sync::Weak<crate::rules::Rules>,
+const GP_REQ_WONDER_PROD: u8 = 1 << 0;
+const GP_REQ_CAMPUS_TOURISM: u8 = 1 << 1;
+const GP_REQ_IZ_TOURISM: u8 = 1 << 2;
+const GP_REQ_TRADE_CITY: u8 = 1 << 3;
+const GP_REQ_LAND_PROMO: u8 = 1 << 4;
+const GP_REQ_LAND_FORMATION: u8 = 1 << 5;
+const GP_REQ_NAVAL_FORMATION: u8 = 1 << 6;
+
+#[derive(Clone, Copy, Default)]
+struct GpActivationReqs {
+    flags: u8,
+    land_formation: u8,
+    naval_formation: u8,
+    gw_writing: u8,
+    gw_art: u8,
+    gw_music: u8,
+}
+
+impl GpActivationReqs {
+    fn from_effects(effects: &BTreeMap<String, f64>) -> Self {
+        let mut reqs = Self::default();
+        for (k, &v) in effects {
+            let s = k.as_str();
+            if s.is_empty() {
+                continue;
+            }
+            match (s.len(), s.as_bytes()[0]) {
+                (17, b'w') if s == "wonder_production" => reqs.flags |= GP_REQ_WONDER_PROD,
+                (14, b'c') if s == "campus_tourism" => reqs.flags |= GP_REQ_CAMPUS_TOURISM,
+                (23, b'i') if s == "industrial_zone_tourism" => reqs.flags |= GP_REQ_IZ_TOURISM,
+                (11, b'f') if s == "free_trader" => reqs.flags |= GP_REQ_TRADE_CITY,
+                (15, b'f') if s == "free_quadrireme" || s == "free_lighthouse" => {
+                    reqs.flags |= GP_REQ_TRADE_CITY;
+                }
+                (13, b'f') if s == "free_shipyard" => reqs.flags |= GP_REQ_TRADE_CITY,
+                (30, b'd') if s == "destination_foreign_trade_gold" => {
+                    reqs.flags |= GP_REQ_TRADE_CITY;
+                }
+                (25, b'l') if s == "land_unit_promotion_level" => reqs.flags |= GP_REQ_LAND_PROMO,
+                (19, b'l') if s == "land_unit_formation" => {
+                    reqs.flags |= GP_REQ_LAND_FORMATION;
+                    reqs.land_formation = v as u8;
+                }
+                (20, b'n') if s == "naval_unit_formation" => {
+                    reqs.flags |= GP_REQ_NAVAL_FORMATION;
+                    reqs.naval_formation = v as u8;
+                }
+                (18, b'g') if s == "great_work_writing" => {
+                    reqs.gw_writing = (v.round() as usize).min(u8::MAX as usize) as u8;
+                }
+                (14, b'g') if s == "great_work_art" => {
+                    reqs.gw_art = (v.round() as usize).min(u8::MAX as usize) as u8;
+                }
+                (16, b'g') if s == "great_work_music" => {
+                    reqs.gw_music = (v.round() as usize).min(u8::MAX as usize) as u8;
+                }
+                _ => {}
+            }
+        }
+        reqs
+    }
+}
+
+#[derive(Clone, Copy)]
+struct GpBuildingInfo {
+    gpp_start: u16,
+    gpp_len: u8,
+    /// `0` = none, otherwise `policy_idx + 1`.
+    policy_idx_plus1: u8,
+    policy_gp_slot: u8,
+    district_family: Option<Name>,
+}
+
+#[derive(Clone, Copy)]
+struct GpDistrictInfo {
+    gpp_start: u16,
+    gpp_len: u8,
+    stockholm_mask: u16,
+    family: Name,
+}
+
+#[derive(Clone, Copy)]
+struct GpPolicyInfo {
+    gpp_slots: [f64; 9],
+    has_gpp_slots: bool,
+    bldg_start: u16,
+    bldg_len: u8,
+    great_people_pct: f64,
+}
+
+pub(super) struct GpKindIndex {
     listed_total: usize,
     by_slot: [Box<[Name]>; 9],
-    /// Flat per-building `(start, len)` into `gpp_entries` for `spec.great_person_points`.
-    building_gpp_range: Vec<(u16, u16)>,
-    /// Optional `(policy_idx, gp_slot)` for buildings affected by `gpp_*_per_*` policy cards.
-    building_policy_slot: Vec<Option<(u8, u8)>>,
-    /// Precomputed building parent district family indexed by building `Name::id()`.
-    building_district_family: Vec<Option<Name>>,
-    /// Flat per-district `(start, len)` into `gpp_entries` for `spec.great_person_points`.
-    district_gpp_range: Vec<(u16, u16)>,
-    /// Flat per-wonder `(start, len)` into `gpp_entries` for `spec.great_person_points`.
-    wonder_gpp_range: Vec<(u16, u16)>,
+    /// `0` = absent, `1..=N` -> index into `buildings`.
+    building_slot: Box<[u16]>,
+    buildings: Box<[GpBuildingInfo]>,
+    /// `0` = absent, `1..=N` -> index into `districts`.
+    district_slot: Box<[u16]>,
+    districts: Box<[GpDistrictInfo]>,
+    /// `0` = no GPP, `1..=N` -> index into `wonder_gpp_ranges`.
+    wonder_gpp_slot: Box<[u16]>,
+    wonder_gpp_ranges: Box<[(u16, u16)]>,
     /// Shared GPP entries `(slot_or_255, kind_name, points)`.
     gpp_entries: Box<[(u8, Name, f64)]>,
-    /// Precomputed district family indexed by district `Name::id()`.
-    district_family: Vec<Option<Name>>,
-    /// Bitmask of Stockholm/Bologna GPP slots (`0..9`) indexed by district `Name::id()`.
-    district_stockholm_mask: Vec<u16>,
-    /// Flat policy `gpp_<kind>` slot deltas indexed by policy `Name::id()`.
-    policy_gpp_slots: Vec<Option<[f64; 9]>>,
-    /// Flat policy `(start, len)` into `policy_bldg_entries` for `gpp_*_per_*` effects.
-    policy_bldg_range: Vec<(u16, u16)>,
+    /// `0` = no GP policy effect, `1..=N` -> index into `policies`.
+    policy_slot: Box<[u16]>,
+    policies: Box<[GpPolicyInfo]>,
     policy_bldg_entries: Box<[(u8, f64)]>,
+    /// `0` = default (no special activation requirements), `1..=N` -> index into `gp_reqs`.
+    gp_req_slot: Box<[u16]>,
+    gp_reqs: Box<[GpActivationReqs]>,
 }
 
 const GP_BLDG_POLICY_COUNT: usize = 13;
@@ -109,7 +195,9 @@ fn gp_building_policy_effect_name(idx: usize) -> Name {
 }
 
 impl GpKindIndex {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    #[cold]
+    #[inline(never)]
+    fn build(rules: &crate::rules::Rules) -> Self {
         let listed_total: usize = rules.great_people_by_kind.values().map(Vec::len).sum();
         let by_slot = std::array::from_fn(|i| {
             rules
@@ -146,30 +234,40 @@ impl GpKindIndex {
         for &b in rules.buildings.keys() {
             max_b = max_b.max(b.id() as usize + 1);
         }
-        let mut building_gpp_range = vec![(0u16, 0u16); max_b];
-        let mut building_policy_slot = vec![None; max_b];
-        let mut building_district_family = vec![None; max_b];
+        let mut building_slot = vec![0u16; max_b];
+        let mut buildings = Vec::with_capacity(rules.buildings.len());
         for (&b, spec) in &rules.buildings {
-            let idx = b.id() as usize;
-            if !spec.great_person_points.is_empty() {
-                building_gpp_range[idx] = push_gpp(&spec.great_person_points);
+            let (gpp_start, gpp_len) = if !spec.great_person_points.is_empty() {
+                push_gpp(&spec.great_person_points)
+            } else {
+                (0, 0)
+            };
+            let (policy_idx_plus1, policy_gp_slot) = match gp_building_policy_info(b.as_str()) {
+                Some((pidx, slot)) => (pidx + 1, slot),
+                None => (0, 0),
+            };
+            let district_family = spec.district.map(&district_family_of);
+            if gpp_len > 0 || policy_idx_plus1 != 0 || district_family.is_some() {
+                buildings.push(GpBuildingInfo {
+                    gpp_start,
+                    gpp_len: gpp_len as u8,
+                    policy_idx_plus1,
+                    policy_gp_slot,
+                    district_family,
+                });
+                building_slot[b.id() as usize] = buildings.len() as u16;
             }
-            building_policy_slot[idx] = gp_building_policy_info(b.as_str());
-            building_district_family[idx] = spec.district.map(&district_family_of);
         }
 
         let mut max_d = 0usize;
         for &d in rules.districts.keys() {
             max_d = max_d.max(d.id() as usize + 1);
         }
-        let mut district_gpp_range = vec![(0u16, 0u16); max_d];
-        let mut district_family = vec![None; max_d];
-        let mut district_stockholm_mask = vec![0u16; max_d];
+        let mut district_slot = vec![0u16; max_d];
+        let mut districts = Vec::with_capacity(rules.districts.len());
         for (&d, spec) in &rules.districts {
-            let idx = d.id() as usize;
             let fam = district_family_of(d);
-            district_family[idx] = Some(fam);
-            district_stockholm_mask[idx] = match fam.as_str() {
+            let stockholm_mask = match fam.as_str() {
                 "encampment" => 1u16 << 3,
                 "harbor" => 1u16 << 0,
                 "campus" => 1u16 << 7,
@@ -179,19 +277,33 @@ impl GpKindIndex {
                 "commercial_hub" => 1u16 << 4,
                 _ => 0,
             };
-            if !spec.great_person_points.is_empty() {
-                district_gpp_range[idx] = push_gpp(&spec.great_person_points);
-            }
+            let (gpp_start, gpp_len) = if !spec.great_person_points.is_empty() {
+                push_gpp(&spec.great_person_points)
+            } else {
+                (0, 0)
+            };
+            districts.push(GpDistrictInfo {
+                gpp_start,
+                gpp_len: gpp_len as u8,
+                stockholm_mask,
+                family: fam,
+            });
+            district_slot[d.id() as usize] = districts.len() as u16;
         }
 
         let mut max_w = 0usize;
-        for &w in rules.wonders.keys() {
-            max_w = max_w.max(w.id() as usize + 1);
-        }
-        let mut wonder_gpp_range = vec![(0u16, 0u16); max_w];
         for (&w, spec) in &rules.wonders {
             if !spec.great_person_points.is_empty() {
-                wonder_gpp_range[w.id() as usize] = push_gpp(&spec.great_person_points);
+                max_w = max_w.max(w.id() as usize + 1);
+            }
+        }
+        let mut wonder_gpp_slot = vec![0u16; max_w];
+        let mut wonder_gpp_ranges = Vec::new();
+        for (&w, spec) in &rules.wonders {
+            if !spec.great_person_points.is_empty() {
+                let range = push_gpp(&spec.great_person_points);
+                wonder_gpp_ranges.push(range);
+                wonder_gpp_slot[w.id() as usize] = wonder_gpp_ranges.len() as u16;
             }
         }
 
@@ -208,31 +320,25 @@ impl GpKindIndex {
         ];
         let bldg_effect_names: [Name; GP_BLDG_POLICY_COUNT] =
             std::array::from_fn(gp_building_policy_effect_name);
-        let mut policy_gpp_slots: Vec<Option<[f64; 9]>> = Vec::new();
-        let mut policy_bldg_range: Vec<(u16, u16)> = Vec::new();
+        let great_people_pct_name = crate::name!("great_people_pct");
+        let mut policy_slot: Vec<u16> = Vec::new();
+        let mut policies: Vec<GpPolicyInfo> = Vec::new();
         let mut policy_bldg_entries: Vec<(u8, f64)> = Vec::new();
         for (&pname, spec) in &rules.policies {
             if spec.effects.is_empty() {
                 continue;
             }
-            let pid = pname.id() as usize;
             let mut row = [0.0f64; 9];
-            let mut any_slot = false;
+            let mut has_gpp_slots = false;
             for &(slot, ename) in &slot_effect_names {
                 if let Some(val) = spec.effects.get_name(ename) {
                     if val != 0.0 {
                         row[slot] = val;
-                        any_slot = true;
+                        has_gpp_slots = true;
                     }
                 }
             }
-            if any_slot {
-                if pid >= policy_gpp_slots.len() {
-                    policy_gpp_slots.resize(pid + 1, None);
-                }
-                policy_gpp_slots[pid] = Some(row);
-            }
-            let start = policy_bldg_entries.len() as u16;
+            let bldg_start = policy_bldg_entries.len() as u16;
             for (pidx, &ename) in bldg_effect_names.iter().enumerate() {
                 if let Some(val) = spec.effects.get_name(ename) {
                     if val != 0.0 {
@@ -240,79 +346,201 @@ impl GpKindIndex {
                     }
                 }
             }
-            let len = (policy_bldg_entries.len() as u16) - start;
-            if len > 0 {
-                if pid >= policy_bldg_range.len() {
-                    policy_bldg_range.resize(pid + 1, (0, 0));
+            let bldg_len = (policy_bldg_entries.len() as u16 - bldg_start) as u8;
+            let great_people_pct = spec.effects.get_name(great_people_pct_name).unwrap_or(0.0);
+            if has_gpp_slots || bldg_len > 0 || great_people_pct != 0.0 {
+                let pid = pname.id() as usize;
+                if pid >= policy_slot.len() {
+                    policy_slot.resize(pid + 1, 0);
                 }
-                policy_bldg_range[pid] = (start, len);
+                policies.push(GpPolicyInfo {
+                    gpp_slots: row,
+                    has_gpp_slots,
+                    bldg_start,
+                    bldg_len,
+                    great_people_pct,
+                });
+                policy_slot[pid] = policies.len() as u16;
+            }
+        }
+
+        let mut max_gp = 0usize;
+        for (&gp_id, spec) in &rules.great_people {
+            if !spec.effects.is_empty() {
+                max_gp = max_gp.max(gp_id.id() as usize + 1);
+            }
+        }
+        let mut gp_req_slot = vec![0u16; max_gp];
+        let mut gp_reqs = Vec::new();
+        for (&gp_id, spec) in &rules.great_people {
+            if spec.effects.is_empty() {
+                continue;
+            }
+            let reqs = GpActivationReqs::from_effects(&spec.effects);
+            if reqs.flags != 0 || reqs.gw_writing != 0 || reqs.gw_art != 0 || reqs.gw_music != 0 {
+                gp_reqs.push(reqs);
+                gp_req_slot[gp_id.id() as usize] = gp_reqs.len() as u16;
             }
         }
 
         Self {
-            rules: Arc::downgrade(rules),
             listed_total,
             by_slot,
-            building_gpp_range,
-            building_policy_slot,
-            building_district_family,
-            district_gpp_range,
-            wonder_gpp_range,
+            building_slot: building_slot.into_boxed_slice(),
+            buildings: buildings.into_boxed_slice(),
+            district_slot: district_slot.into_boxed_slice(),
+            districts: districts.into_boxed_slice(),
+            wonder_gpp_slot: wonder_gpp_slot.into_boxed_slice(),
+            wonder_gpp_ranges: wonder_gpp_ranges.into_boxed_slice(),
             gpp_entries: gpp_entries.into_boxed_slice(),
-            district_family,
-            district_stockholm_mask,
-            policy_gpp_slots,
-            policy_bldg_range,
+            policy_slot: policy_slot.into_boxed_slice(),
+            policies: policies.into_boxed_slice(),
             policy_bldg_entries: policy_bldg_entries.into_boxed_slice(),
+            gp_req_slot: gp_req_slot.into_boxed_slice(),
+            gp_reqs: gp_reqs.into_boxed_slice(),
         }
     }
 
     #[inline]
-    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules)) && self.rules.strong_count() > 0
+    fn building(&self, name: Name) -> Option<&GpBuildingInfo> {
+        let slot = self
+            .building_slot
+            .get(name.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if slot == 0 {
+            None
+        } else {
+            Some(&self.buildings[(slot - 1) as usize])
+        }
+    }
+
+    #[inline]
+    fn district(&self, name: Name) -> Option<&GpDistrictInfo> {
+        let slot = self
+            .district_slot
+            .get(name.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if slot == 0 {
+            None
+        } else {
+            Some(&self.districts[(slot - 1) as usize])
+        }
+    }
+
+    #[inline]
+    fn wonder_gpp(&self, name: Name) -> (u16, u16) {
+        let slot = self
+            .wonder_gpp_slot
+            .get(name.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if slot == 0 {
+            (0, 0)
+        } else {
+            self.wonder_gpp_ranges[(slot - 1) as usize]
+        }
+    }
+
+    #[inline]
+    fn policy(&self, name: Name) -> Option<&GpPolicyInfo> {
+        let slot = self
+            .policy_slot
+            .get(name.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if slot == 0 {
+            None
+        } else {
+            Some(&self.policies[(slot - 1) as usize])
+        }
+    }
+
+    #[inline]
+    fn activation_reqs(&self, gp_id: Name) -> GpActivationReqs {
+        let slot = self
+            .gp_req_slot
+            .get(gp_id.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if slot == 0 {
+            GpActivationReqs::default()
+        } else {
+            self.gp_reqs[(slot - 1) as usize]
+        }
     }
 }
 
-thread_local! {
-    static GP_KIND_INDEX: std::cell::RefCell<[Option<GpKindIndex>; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
+#[inline]
+fn gp_kind_index(rules: &Arc<crate::rules::Rules>) -> Option<&GpKindIndex> {
+    if Arc::strong_count(rules) <= 1 {
+        return None;
+    }
+    Some(
+        super::city_states::CachedCityStateTypes::get(rules)
+            .gp_kind_index
+            .get_or_init(|| GpKindIndex::build(rules)),
+    )
 }
 
-#[inline]
-fn with_gp_kind_index<R>(
-    rules: &Arc<crate::rules::Rules>,
-    f: impl FnOnce(Option<&GpKindIndex>) -> R,
-) -> R {
-    GP_KIND_INDEX.with(|cell| {
-        if let Ok(slots) = cell.try_borrow() {
-            for slot in slots.iter() {
-                if let Some(t) = slot.as_ref() {
-                    if t.matches(rules) {
-                        return f(Some(t));
-                    }
+#[derive(Clone, Copy)]
+enum GpActivationBlocker<'a> {
+    Live(&'a str),
+    NeedsCampus(&'static str),
+    NeedsIndustrialZone(&'static str),
+    AlreadyAttractedProphet,
+    NoReligionsLeft,
+    NeedsHolySiteOrStonehenge,
+    NeedsQueuedWonder,
+    NeedsTradeCity { is_admiral: bool },
+    NeedsPromotableLandUnit,
+    NeedsLandFormationUnit,
+    NeedsSeaFormationUnit,
+    NeedsGreatWorkSlots { count: usize, work: &'static str },
+}
+
+impl GpActivationBlocker<'_> {
+    #[cold]
+    #[inline(never)]
+    fn into_message(self) -> String {
+        match self {
+            Self::Live(blocker) => blocker.to_string(),
+            Self::NeedsCampus(role) => format!("this Great {role} requires an active Campus"),
+            Self::NeedsIndustrialZone(role) => {
+                format!("this Great {role} requires an active Industrial Zone")
+            }
+            Self::AlreadyAttractedProphet => {
+                "this civilization has already attracted a Great Prophet".into()
+            }
+            Self::NoReligionsLeft => "all available religions already have Great Prophets".into(),
+            Self::NeedsHolySiteOrStonehenge => {
+                "this Great Prophet requires an active Holy Site or Stonehenge".into()
+            }
+            Self::NeedsQueuedWonder => {
+                "this Great Engineer requires a Wonder under construction".into()
+            }
+            Self::NeedsTradeCity { is_admiral } => format!(
+                "this Great {} requires an active {}",
+                if is_admiral { "Admiral" } else { "Merchant" },
+                if is_admiral {
+                    "Harbor"
+                } else {
+                    "Commercial Hub"
                 }
+            ),
+            Self::NeedsPromotableLandUnit => {
+                "this Great General requires a promotable military land unit".into()
+            }
+            Self::NeedsLandFormationUnit => {
+                "this Great General requires a military land unit".into()
+            }
+            Self::NeedsSeaFormationUnit => "this Great Admiral requires a military sea unit".into(),
+            Self::NeedsGreatWorkSlots { count, work } => {
+                format!("this Great Person requires {count} open {work} Great Work slots")
             }
         }
-        if Arc::strong_count(rules) <= 1 {
-            return f(None);
-        }
-        let Ok(mut slots) = cell.try_borrow_mut() else {
-            return f(None);
-        };
-        if let Some(idx) = slots
-            .iter()
-            .position(|slot| slot.as_ref().is_some_and(|t| t.matches(rules)))
-        {
-            if idx != 0 {
-                slots[..=idx].rotate_right(1);
-            }
-            return f(slots[0].as_ref());
-        }
-        let built = GpKindIndex::build(rules);
-        slots.rotate_right(1);
-        slots[0] = Some(built);
-        f(slots[0].as_ref())
-    })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -359,14 +587,12 @@ impl Game {
     #[inline]
     fn with_gp_market_cache_mut<R>(&self, f: impl FnOnce(&mut GpMarketCacheEntry) -> R) -> R {
         let key = self.gp_market_cache_key();
+        let rules_ptr = std::sync::Arc::as_ptr(&self.rules);
         GP_MARKET_CACHE.with(|cell| {
             let mut slots = cell.borrow_mut();
             if let Some(pos) = slots.iter().position(|slot| {
-                slot.as_ref().is_some_and(|e| {
-                    e.key == key
-                        && e.rules_weak.strong_count() > 0
-                        && std::ptr::eq(e.rules_weak.as_ptr(), std::sync::Arc::as_ptr(&self.rules))
-                })
+                slot.as_ref()
+                    .is_some_and(|e| e.key == key && std::ptr::eq(e.rules_weak.as_ptr(), rules_ptr))
             }) {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
@@ -385,10 +611,10 @@ impl Game {
         })
     }
 
-    pub fn current_great_person(
+    fn current_great_person_with_id(
         &self,
         kind: &str,
-    ) -> Option<(&str, &crate::rules::GreatPersonSpec)> {
+    ) -> Option<(Option<Name>, &str, &crate::rules::GreatPersonSpec)> {
         // The class's people are listed at load in the order this takes them
         // (`Rules::great_people_by_kind`): the first not yet retired is the
         // earliest-era, lowest-id one the walk over the whole ruleset would
@@ -401,32 +627,28 @@ impl Game {
                 if let Some(found) = entry.current[slot] {
                     return Some(found);
                 }
-                let fast = with_gp_kind_index(rules, |idx_opt| {
-                    let idx = idx_opt?;
-                    if idx.listed_total != rules.great_people.len() {
-                        return None;
-                    }
-                    let people: &[Name] = &idx.by_slot[slot];
-                    let has_retired = !self.retired_great_people.is_empty();
-                    for &id in people {
-                        if has_retired && self.retired_great_people.contains(id.as_str()) {
-                            continue;
-                        }
-                        return Some(Some(id));
-                    }
-                    Some(None)
-                });
-                if let Some(found) = fast {
-                    entry.current[slot] = Some(found);
-                    entry.has_unretired[slot] = Some(found.is_some());
-                    return Some(found);
+                let idx = gp_kind_index(rules)?;
+                if idx.listed_total != rules.great_people.len() {
+                    return None;
                 }
-                None
+                let people: &[Name] = &idx.by_slot[slot];
+                let has_retired = !self.retired_great_people.is_empty();
+                let mut found = None;
+                for &id in people {
+                    if has_retired && self.retired_great_people.contains(id.as_str()) {
+                        continue;
+                    }
+                    found = Some(id);
+                    break;
+                }
+                entry.current[slot] = Some(found);
+                entry.has_unretired[slot] = Some(found.is_some());
+                Some(found)
             });
             if let Some(found) = cached {
                 let id = found?;
                 if let Some(spec) = rules.great_people.get_interned(id) {
-                    return Some((id.as_str(), spec));
+                    return Some((Some(id), id.as_str(), spec));
                 }
             }
         }
@@ -448,7 +670,7 @@ impl Game {
                     continue;
                 }
                 match rules.great_people.get_interned(id) {
-                    Some(spec) => current = Some((id.as_str(), spec)),
+                    Some(spec) => current = Some((Some(id), id.as_str(), spec)),
                     None => stale = true,
                 }
                 break;
@@ -464,7 +686,15 @@ impl Game {
                 spec.kind == kind && !self.retired_great_people.contains(id.as_str())
             })
             .min_by_key(|(id, spec)| (spec.era, *id))
-            .map(|(id, spec)| (id.as_str(), spec))
+            .map(|(id, spec)| (Some(*id), id.as_str(), spec))
+    }
+
+    pub fn current_great_person(
+        &self,
+        kind: &str,
+    ) -> Option<(&str, &crate::rules::GreatPersonSpec)> {
+        self.current_great_person_with_id(kind)
+            .map(|(_, id, spec)| (id, spec))
     }
 
     /// A class can run out through recruitment or the Great Merchant
@@ -524,19 +754,37 @@ impl Game {
     /// Record the price of every currently exposed class offer. Existing
     /// entries are intentionally retained when the World Era advances.
     pub(super) fn refresh_great_person_offers(&mut self) {
-        let offers: Vec<(String, String, f64)> = self
-            .rules
-            .great_people
-            .values()
-            .map(|person| person.kind.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .filter_map(|kind| {
-                let (id, person) = self.current_great_person(&kind)?;
-                Some((kind, id.to_string(), self.great_person_market_cost(person)))
-            })
-            .collect();
-        for (_, id, cost) in offers {
+        let fast_kinds = gp_kind_index(&self.rules)
+            .is_some_and(|idx| idx.listed_total == self.rules.great_people.len());
+        let offers: Vec<(String, f64)> = if fast_kinds {
+            self.rules
+                .great_people_by_kind
+                .keys()
+                .filter_map(|kind| {
+                    let (id, person) = self.current_great_person(kind)?;
+                    if self.great_person_offer_costs.contains_key(id) {
+                        return None;
+                    }
+                    Some((id.to_string(), self.great_person_market_cost(person)))
+                })
+                .collect()
+        } else {
+            self.rules
+                .great_people
+                .values()
+                .map(|person| person.kind.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .filter_map(|kind| {
+                    let (id, person) = self.current_great_person(&kind)?;
+                    if self.great_person_offer_costs.contains_key(id) {
+                        return None;
+                    }
+                    Some((id.to_string(), self.great_person_market_cost(person)))
+                })
+                .collect()
+        };
+        for (id, cost) in offers {
             self.great_person_offer_costs.entry(id).or_insert(cost);
         }
     }
@@ -562,9 +810,8 @@ impl Game {
                 }
                 self.great_person_market_cost(person)
             });
-            let can_cache = with_gp_kind_index(&self.rules, |idx_opt| {
-                idx_opt.is_some_and(|idx| idx.listed_total == self.rules.great_people.len())
-            });
+            let can_cache = gp_kind_index(&self.rules)
+                .is_some_and(|idx| idx.listed_total == self.rules.great_people.len());
             if can_cache {
                 self.with_gp_market_cache_mut(|entry| {
                     entry.offer_cost[slot] = Some(resolved);
@@ -613,9 +860,8 @@ impl Game {
                 } else {
                     self.great_person_market_cost(person)
                 };
-                let can_cache = with_gp_kind_index(&self.rules, |idx_opt| {
-                    idx_opt.is_some_and(|idx| idx.listed_total == self.rules.great_people.len())
-                });
+                let can_cache = gp_kind_index(&self.rules)
+                    .is_some_and(|idx| idx.listed_total == self.rules.great_people.len());
                 if can_cache {
                     self.with_gp_market_cache_mut(|entry| {
                         entry.offer_cost[slot] = Some(Some(c));
@@ -642,10 +888,14 @@ impl Game {
         match currency {
             "gold" => Some(200.0 + 15.0 * missing.floor()),
             "faith" => {
-                let discount = self.empire_wonder_effect(
-                    pid,
-                    crate::name!("great_person_faith_patronage_discount_pct"),
-                );
+                let discount = if self.cities.player_has_any_wonder(pid) {
+                    self.empire_wonder_effect(
+                        pid,
+                        crate::name!("great_person_faith_patronage_discount_pct"),
+                    )
+                } else {
+                    0.0
+                };
                 Some((150.0 + 10.0 * missing.floor()) * (1.0 - discount / 100.0))
             }
             _ => None,
@@ -656,11 +906,14 @@ impl Game {
         if !self.game_mode("monopolies") {
             return false;
         }
-        self.cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .flat_map(|city| city.owned_tiles.iter().copied())
-            .any(|position| self.can_found_corporation(pid, position))
+        self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter().any(|&cid| {
+                self.cities[&cid]
+                    .owned_tiles
+                    .iter()
+                    .any(|&position| self.can_found_corporation(pid, position))
+            })
+        })
     }
 
     /// Whether this empire can still recruit a Great Person of `kind`.
@@ -695,33 +948,27 @@ impl Game {
                 if let Some(earnable) = entry.has_unretired[slot] {
                     return Some(earnable);
                 }
-                let fast = with_gp_kind_index(&self.rules, |idx_opt| {
-                    let idx = idx_opt?;
-                    if idx.listed_total != self.rules.great_people.len() {
-                        return None;
-                    }
-                    let people: &[Name] = &idx.by_slot[slot];
-                    if people.is_empty() {
-                        return Some(false);
-                    }
+                let idx = gp_kind_index(&self.rules)?;
+                if idx.listed_total != self.rules.great_people.len() {
+                    return None;
+                }
+                let people: &[Name] = &idx.by_slot[slot];
+                let earnable = if people.is_empty() {
+                    false
+                } else if self.retired_great_people.len() < people.len() {
                     // Every entry in `people` is distinct; if fewer people in total
                     // have been retired across all classes, at least one remains.
-                    if self.retired_great_people.len() < people.len() {
-                        return Some(true);
-                    }
+                    true
+                } else {
                     // Check late-era candidates first: until the class is fully
                     // exhausted, the last entry is almost always still available.
-                    Some(
-                        people
-                            .iter()
-                            .rev()
-                            .any(|id| !self.retired_great_people.contains(id.as_str())),
-                    )
-                });
-                if let Some(earnable) = fast {
-                    entry.has_unretired[slot] = Some(earnable);
-                }
-                fast
+                    people
+                        .iter()
+                        .rev()
+                        .any(|id| !self.retired_great_people.contains(id.as_str()))
+                };
+                entry.has_unretired[slot] = Some(earnable);
+                Some(earnable)
             });
             if let Some(earnable) = cached {
                 return earnable;
@@ -832,387 +1079,392 @@ impl Game {
         let mut bldg_policy_cache: [Option<f64>; GP_BLDG_POLICY_COUNT] =
             [None; GP_BLDG_POLICY_COUNT];
         let mut fast_policy_slot_totals: Option<[f64; 9]> = None;
+        let mut fast_policy_pct: Option<f64> = None;
 
-        with_gp_kind_index(&self.rules, |gp_idx| {
-            if let Some(idx) = gp_idx {
-                if fast_policies_ok {
-                    let mut slot_totals = [0.0f64; 9];
-                    let mut bldg_totals = [0.0f64; GP_BLDG_POLICY_COUNT];
-                    if player.anarchy_turns == 0 {
-                        for &card in &player.policies {
-                            let cid = card.id() as usize;
-                            if let Some(Some(row)) = idx.policy_gpp_slots.get(cid) {
-                                for s in 0..9 {
-                                    slot_totals[s] += row[s];
+        let gp_idx = gp_kind_index(&self.rules);
+        if let Some(idx) = gp_idx {
+            if fast_policies_ok {
+                let mut slot_totals = [0.0f64; 9];
+                let mut bldg_totals = [0.0f64; GP_BLDG_POLICY_COUNT];
+                let mut pct_total = 0.0f64;
+                if player.anarchy_turns == 0 {
+                    for &card in &player.policies {
+                        if let Some(pinfo) = idx.policy(card) {
+                            if pinfo.has_gpp_slots {
+                                for (tot, &delta) in slot_totals.iter_mut().zip(&pinfo.gpp_slots) {
+                                    *tot += delta;
                                 }
                             }
-                            if let Some(&(start, len)) = idx.policy_bldg_range.get(cid) {
-                                if len > 0 {
-                                    for &(pidx, val) in &idx.policy_bldg_entries
-                                        [start as usize..(start + len) as usize]
-                                    {
-                                        bldg_totals[pidx as usize] += val;
-                                    }
+                            if pinfo.bldg_len > 0 {
+                                let start = pinfo.bldg_start as usize;
+                                for &(pidx, val) in
+                                    &idx.policy_bldg_entries[start..start + pinfo.bldg_len as usize]
+                                {
+                                    bldg_totals[pidx as usize] += val;
                                 }
                             }
+                            pct_total += pinfo.great_people_pct;
                         }
-                    }
-                    fast_policy_slot_totals = Some(slot_totals);
-                    for i in 0..GP_BLDG_POLICY_COUNT {
-                        bldg_policy_cache[i] = Some(bldg_totals[i]);
                     }
                 }
+                fast_policy_slot_totals = Some(slot_totals);
+                fast_policy_pct = Some(pct_total);
+                for i in 0..GP_BLDG_POLICY_COUNT {
+                    bldg_policy_cache[i] = Some(bldg_totals[i]);
+                }
             }
-            self.cities.with_ids_for_owner(pid, |cids| {
-                for &cid in cids {
-                    let c = &self.cities[&cid];
-                    if c.districts.is_empty()
-                        && c.buildings.is_empty()
-                        && c.wonders.is_empty()
-                        && !monopolies
-                    {
+        }
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let c = &self.cities[&cid];
+                if c.districts.is_empty()
+                    && c.buildings.is_empty()
+                    && c.wonders.is_empty()
+                    && !monopolies
+                {
+                    continue;
+                }
+                let mut city_slots = [0.0_f64; 9];
+                let mut city_present = [false; 9];
+                let mut city_extra: Vec<(String, f64)> = Vec::new();
+                let mut add_city = |slot: Option<usize>, kind: &str, amount: f64| {
+                    if let Some(slot) = slot.or_else(|| gp_kind_slot(kind)) {
+                        city_present[slot] = true;
+                        city_slots[slot] += amount;
+                    } else if let Some((_, v)) = city_extra.iter_mut().find(|(k, _)| k == kind) {
+                        *v += amount;
+                    } else {
+                        city_extra.push((kind.to_string(), amount));
+                    }
+                };
+                if monopolies {
+                    let industry_gpp = self.rules.improvements[industry_name]
+                        .effects
+                        .get("great_merchant_points")
+                        .copied()
+                        .unwrap_or(0.0);
+                    let tiles = self.map.tiles.values().as_slice();
+                    for &position in &c.owned_tiles {
+                        let tile = self
+                            .map
+                            .tiles
+                            .index_of(position)
+                            .map(|i| &tiles[i])
+                            .unwrap_or_else(|| &self.map.tiles[&position]);
+                        if !tile.pillaged && tile.improvement == Some(industry_name) {
+                            add_city(Some(4), "", industry_gpp);
+                        }
+                    }
+                }
+                let scottish_happiness = if has_scottish && !c.districts.is_empty() {
+                    self.scottish_enlightenment_happiness_scale(c)
+                } else {
+                    0.0
+                };
+                let mut cultural_alliance_route: Option<bool> = None;
+                let has_oracle = !c.wonders.is_empty() && c.wonders.contains_key(&oracle_name);
+                // Track active district families once during the district walk so the
+                // building pass below checks `building_district_is_active` in O(1) without
+                // re-walking `c.districts` / `c.defending_districts` / `self.map.tiles`.
+                let mut active_fams = [holy_site_name; 16];
+                let mut active_fams_len = 0usize;
+                let mut active_fams_overflow: Vec<Name> = Vec::new();
+                let record_active_fams = gp_idx.is_some() && !c.buildings.is_empty();
+                for (d, position) in &c.districts {
+                    if !self.district_is_active(c, d, *position) {
                         continue;
                     }
-                    let mut city_slots = [0.0_f64; 9];
-                    let mut city_present = [false; 9];
-                    let mut city_extra: Vec<(String, f64)> = Vec::new();
-                    let mut add_city = |slot: Option<usize>, kind: &str, amount: f64| {
-                        if let Some(slot) = slot.or_else(|| gp_kind_slot(kind)) {
-                            city_present[slot] = true;
-                            city_slots[slot] += amount;
-                        } else if let Some((_, v)) = city_extra.iter_mut().find(|(k, _)| k == kind)
+                    let dinfo_opt = gp_idx.and_then(|idx| idx.district(*d));
+                    if record_active_fams {
+                        let dfam =
+                            dinfo_opt.map_or_else(|| self.district_family(*d), |di| di.family);
+                        if !active_fams[..active_fams_len].contains(&dfam)
+                            && (active_fams_overflow.is_empty()
+                                || !active_fams_overflow.contains(&dfam))
                         {
-                            *v += amount;
-                        } else {
-                            city_extra.push((kind.to_string(), amount));
-                        }
-                    };
-                    if monopolies {
-                        let industry_gpp = self.rules.improvements[industry_name]
-                            .effects
-                            .get("great_merchant_points")
-                            .copied()
-                            .unwrap_or(0.0);
-                        for position in &c.owned_tiles {
-                            let tile = &self.map.tiles[position];
-                            if !tile.pillaged && tile.improvement == Some(industry_name) {
-                                add_city(Some(4), "", industry_gpp);
+                            if active_fams_len < active_fams.len() {
+                                active_fams[active_fams_len] = dfam;
+                                active_fams_len += 1;
+                            } else {
+                                active_fams_overflow.push(dfam);
                             }
                         }
                     }
-                    let scottish_happiness = if has_scottish && !c.districts.is_empty() {
-                        self.scottish_enlightenment_happiness_scale(c)
-                    } else {
-                        0.0
-                    };
-                    let mut cultural_alliance_route: Option<bool> = None;
-                    let has_oracle = !c.wonders.is_empty() && c.wonders.contains_key(&oracle_name);
-                    for (d, position) in &c.districts {
-                        if !self.district_is_active(c, d, *position) {
-                            continue;
+                    if let (Some(idx), Some(dinfo)) = (gp_idx, dinfo_opt) {
+                        if dinfo.gpp_len > 0 {
+                            let start = dinfo.gpp_start as usize;
+                            for &(slot, kind, points) in
+                                &idx.gpp_entries[start..start + dinfo.gpp_len as usize]
+                            {
+                                let slot_opt = (slot < 9).then_some(slot as usize);
+                                add_city(slot_opt, kind.as_str(), points);
+                                let cultural_route = if !has_cultural_alliance {
+                                    false
+                                } else {
+                                    *cultural_alliance_route.get_or_insert_with(|| {
+                                        self.routes.iter().any(|route| {
+                                            route.origin == c.id
+                                                && self.cities.get(&route.dest).is_some_and(
+                                                    |destination| {
+                                                        self.alliance_with(pid, destination.owner)
+                                                            .is_some_and(|alliance| {
+                                                                alliance.kind == "cultural"
+                                                                    && alliance.level >= 2
+                                                            })
+                                                    },
+                                                )
+                                        })
+                                    })
+                                };
+                                if cultural_route {
+                                    add_city(slot_opt, kind.as_str(), 1.0);
+                                }
+                                if has_oracle {
+                                    add_city(slot_opt, kind.as_str(), oracle_district_gpp);
+                                }
+                            }
                         }
-                        if let Some(idx) = gp_idx {
-                            let (start, len) = idx
-                                .district_gpp_range
-                                .get(d.id() as usize)
-                                .copied()
-                                .unwrap_or((0, 0));
+                    } else {
+                        let d_gpp = &self.rules.districts[d].great_person_points;
+                        if !d_gpp.is_empty() {
+                            for (kind, points) in d_gpp {
+                                add_city(None, kind.as_str(), *points);
+                                let cultural_route = if !has_cultural_alliance {
+                                    false
+                                } else {
+                                    *cultural_alliance_route.get_or_insert_with(|| {
+                                        self.routes.iter().any(|route| {
+                                            route.origin == c.id
+                                                && self.cities.get(&route.dest).is_some_and(
+                                                    |destination| {
+                                                        self.alliance_with(pid, destination.owner)
+                                                            .is_some_and(|alliance| {
+                                                                alliance.kind == "cultural"
+                                                                    && alliance.level >= 2
+                                                            })
+                                                    },
+                                                )
+                                        })
+                                    })
+                                };
+                                if cultural_route {
+                                    add_city(None, kind.as_str(), 1.0);
+                                }
+                                if has_oracle {
+                                    add_city(None, kind.as_str(), oracle_district_gpp);
+                                }
+                            }
+                        }
+                    }
+                    if scottish_happiness != 0.0 {
+                        match d.as_str() {
+                            "campus" => add_city(Some(7), "", scottish_happiness * scottish_sci),
+                            "industrial_zone" => {
+                                add_city(Some(2), "", scottish_happiness * scottish_eng)
+                            }
+                            _ => {}
+                        }
+                    }
+                    if has_stockholm_or_bologna && !c.buildings.is_empty() {
+                        let has_pillaged = !c.pillaged_buildings.is_empty();
+                        let has_active_building = if let Some(idx) = gp_idx {
+                            let dfam =
+                                dinfo_opt.map_or_else(|| self.district_family(*d), |di| di.family);
+                            c.buildings.iter().any(|&building| {
+                                !(has_pillaged && c.pillaged_buildings.contains(&building))
+                                    && idx.building(building).and_then(|bi| bi.district_family)
+                                        == Some(dfam)
+                            })
+                        } else {
+                            c.buildings.iter().any(|building| {
+                                !(has_pillaged && c.pillaged_buildings.contains(building))
+                                    && self.rules.buildings.get(building).is_some_and(|spec| {
+                                        spec.district.is_some_and(|family| {
+                                            self.district_is_family(d, family)
+                                        })
+                                    })
+                            })
+                        };
+                        if has_active_building {
+                            if let Some(dinfo) = dinfo_opt {
+                                let mut mask = dinfo.stockholm_mask;
+                                while mask != 0 {
+                                    let slot = mask.trailing_zeros() as usize;
+                                    mask &= mask - 1;
+                                    add_city(Some(slot), "", 1.0);
+                                }
+                            } else {
+                                let dfam = self.district_family(*d);
+                                let kinds: &[usize] = match dfam.as_str() {
+                                    "encampment" => &[3],
+                                    "harbor" => &[0],
+                                    "campus" => &[7],
+                                    "holy_site" => &[6],
+                                    "theater_square" => &[8, 1, 5],
+                                    "industrial_zone" => &[2],
+                                    "commercial_hub" => &[4],
+                                    _ => &[],
+                                };
+                                for &slot in kinds {
+                                    add_city(Some(slot), "", 1.0);
+                                }
+                            }
+                        }
+                    }
+                    if *d == lavra_name {
+                        if self.city_has_active_building_family(c, shrine_name) {
+                            add_city(Some(8), "", 1.0);
+                        }
+                        if self.city_has_active_building_family(c, temple_name) {
+                            add_city(Some(1), "", 1.0);
+                        }
+                        let has_worship_building = c.buildings.iter().any(|building| {
+                            !c.pillaged_buildings.contains(building)
+                                && self.building_district_is_active(c, building)
+                                && self.rules.buildings.get(building).is_some_and(|spec| {
+                                    spec.district == Some(holy_site_name)
+                                        && spec.requires.iter().any(|required| required == "temple")
+                                })
+                        });
+                        if has_worship_building {
+                            add_city(Some(5), "", 1.0);
+                        }
+                    }
+                }
+                if !c.buildings.is_empty() {
+                    let has_pillaged = !c.pillaged_buildings.is_empty();
+                    if let Some(idx) = gp_idx {
+                        for &b in &c.buildings {
+                            let Some(binfo) = idx.building(b) else {
+                                continue;
+                            };
+                            let pinfo = if has_policies && binfo.policy_idx_plus1 != 0 {
+                                Some((binfo.policy_idx_plus1 - 1, binfo.policy_gp_slot))
+                            } else {
+                                None
+                            };
+                            if binfo.gpp_len == 0 && pinfo.is_none() {
+                                continue;
+                            }
+                            if has_pillaged && c.pillaged_buildings.contains(&b) {
+                                continue;
+                            }
+                            if let Some(req_fam) = binfo.district_family {
+                                if !active_fams[..active_fams_len].contains(&req_fam)
+                                    && (active_fams_overflow.is_empty()
+                                        || !active_fams_overflow.contains(&req_fam))
+                                {
+                                    continue;
+                                }
+                            }
+                            if binfo.gpp_len > 0 {
+                                let start = binfo.gpp_start as usize;
+                                for &(slot, kind, points) in
+                                    &idx.gpp_entries[start..start + binfo.gpp_len as usize]
+                                {
+                                    add_city(
+                                        (slot < 9).then_some(slot as usize),
+                                        kind.as_str(),
+                                        points,
+                                    );
+                                }
+                            }
+                            if let Some((pidx, slot)) = pinfo {
+                                let amount =
+                                    *bldg_policy_cache[pidx as usize].get_or_insert_with(|| {
+                                        self.policy_effect(
+                                            pid,
+                                            gp_building_policy_effect_name(pidx as usize),
+                                        )
+                                    });
+                                if amount != 0.0 {
+                                    add_city(Some(slot as usize), "", amount);
+                                }
+                            }
+                        }
+                    } else {
+                        for b in &c.buildings {
+                            let b_gpp = &self.rules.buildings[b].great_person_points;
+                            let pinfo = if has_policies {
+                                gp_building_policy_info(b.as_str())
+                            } else {
+                                None
+                            };
+                            if b_gpp.is_empty() && pinfo.is_none() {
+                                continue;
+                            }
+                            if (has_pillaged && c.pillaged_buildings.contains(b))
+                                || !self.building_district_is_active(c, b)
+                            {
+                                continue;
+                            }
+                            for (kind, points) in b_gpp {
+                                add_city(None, kind.as_str(), *points);
+                            }
+                            if let Some((pidx, slot)) = pinfo {
+                                let amount =
+                                    *bldg_policy_cache[pidx as usize].get_or_insert_with(|| {
+                                        self.policy_effect(
+                                            pid,
+                                            gp_building_policy_effect_name(pidx as usize),
+                                        )
+                                    });
+                                if amount != 0.0 {
+                                    add_city(Some(slot as usize), "", amount);
+                                }
+                            }
+                        }
+                    }
+                }
+                if !c.wonders.is_empty() {
+                    if let Some(idx) = gp_idx {
+                        for &wonder in c.wonders.keys() {
+                            let (start, len) = idx.wonder_gpp(wonder);
                             if len > 0 {
                                 for &(slot, kind, points) in
                                     &idx.gpp_entries[start as usize..(start + len) as usize]
                                 {
-                                    let slot_opt = (slot < 9).then_some(slot as usize);
-                                    add_city(slot_opt, kind.as_str(), points);
-                                    let cultural_route = if !has_cultural_alliance {
-                                        false
-                                    } else {
-                                        *cultural_alliance_route.get_or_insert_with(|| {
-                                            self.routes.iter().any(|route| {
-                                                route.origin == c.id
-                                                    && self.cities.get(&route.dest).is_some_and(
-                                                        |destination| {
-                                                            self.alliance_with(
-                                                                pid,
-                                                                destination.owner,
-                                                            )
-                                                            .is_some_and(|alliance| {
-                                                                alliance.kind == "cultural"
-                                                                    && alliance.level >= 2
-                                                            })
-                                                        },
-                                                    )
-                                            })
-                                        })
-                                    };
-                                    if cultural_route {
-                                        add_city(slot_opt, kind.as_str(), 1.0);
-                                    }
-                                    if has_oracle {
-                                        add_city(slot_opt, kind.as_str(), oracle_district_gpp);
-                                    }
-                                }
-                            }
-                        } else {
-                            let d_gpp = &self.rules.districts[d].great_person_points;
-                            if !d_gpp.is_empty() {
-                                for (kind, points) in d_gpp {
-                                    add_city(None, kind.as_str(), *points);
-                                    let cultural_route = if !has_cultural_alliance {
-                                        false
-                                    } else {
-                                        *cultural_alliance_route.get_or_insert_with(|| {
-                                            self.routes.iter().any(|route| {
-                                                route.origin == c.id
-                                                    && self.cities.get(&route.dest).is_some_and(
-                                                        |destination| {
-                                                            self.alliance_with(
-                                                                pid,
-                                                                destination.owner,
-                                                            )
-                                                            .is_some_and(|alliance| {
-                                                                alliance.kind == "cultural"
-                                                                    && alliance.level >= 2
-                                                            })
-                                                        },
-                                                    )
-                                            })
-                                        })
-                                    };
-                                    if cultural_route {
-                                        add_city(None, kind.as_str(), 1.0);
-                                    }
-                                    if has_oracle {
-                                        add_city(None, kind.as_str(), oracle_district_gpp);
-                                    }
+                                    add_city(
+                                        (slot < 9).then_some(slot as usize),
+                                        kind.as_str(),
+                                        points,
+                                    );
                                 }
                             }
                         }
-                        if scottish_happiness != 0.0 {
-                            match d.as_str() {
-                                "campus" => {
-                                    add_city(Some(7), "", scottish_happiness * scottish_sci)
-                                }
-                                "industrial_zone" => {
-                                    add_city(Some(2), "", scottish_happiness * scottish_eng)
-                                }
-                                _ => {}
-                            }
-                        }
-                        if has_stockholm_or_bologna && !c.buildings.is_empty() {
-                            let has_pillaged = !c.pillaged_buildings.is_empty();
-                            let has_active_building = if let Some(idx) = gp_idx {
-                                let dfam = idx
-                                    .district_family
-                                    .get(d.id() as usize)
-                                    .copied()
-                                    .flatten()
-                                    .unwrap_or_else(|| self.district_family(*d));
-                                c.buildings.iter().any(|building| {
-                                    !(has_pillaged && c.pillaged_buildings.contains(building))
-                                        && idx
-                                            .building_district_family
-                                            .get(building.id() as usize)
-                                            .copied()
-                                            .flatten()
-                                            == Some(dfam)
-                                })
-                            } else {
-                                c.buildings.iter().any(|building| {
-                                    !(has_pillaged && c.pillaged_buildings.contains(building))
-                                        && self.rules.buildings.get(building).is_some_and(|spec| {
-                                            spec.district.is_some_and(|family| {
-                                                self.district_is_family(d, family)
-                                            })
-                                        })
-                                })
-                            };
-                            if has_active_building {
-                                if let Some(idx) = gp_idx {
-                                    let mut mask = idx
-                                        .district_stockholm_mask
-                                        .get(d.id() as usize)
-                                        .copied()
-                                        .unwrap_or(0);
-                                    while mask != 0 {
-                                        let slot = mask.trailing_zeros() as usize;
-                                        mask &= mask - 1;
-                                        add_city(Some(slot), "", 1.0);
-                                    }
-                                } else {
-                                    let dfam = self.district_family(*d);
-                                    let kinds: &[usize] = match dfam.as_str() {
-                                        "encampment" => &[3],
-                                        "harbor" => &[0],
-                                        "campus" => &[7],
-                                        "holy_site" => &[6],
-                                        "theater_square" => &[8, 1, 5],
-                                        "industrial_zone" => &[2],
-                                        "commercial_hub" => &[4],
-                                        _ => &[],
-                                    };
-                                    for &slot in kinds {
-                                        add_city(Some(slot), "", 1.0);
-                                    }
-                                }
-                            }
-                        }
-                        if *d == lavra_name {
-                            if self.city_has_active_building_family(c, shrine_name) {
-                                add_city(Some(8), "", 1.0);
-                            }
-                            if self.city_has_active_building_family(c, temple_name) {
-                                add_city(Some(1), "", 1.0);
-                            }
-                            let has_worship_building = c.buildings.iter().any(|building| {
-                                !c.pillaged_buildings.contains(building)
-                                    && self.building_district_is_active(c, building)
-                                    && self.rules.buildings.get(building).is_some_and(|spec| {
-                                        spec.district == Some(holy_site_name)
-                                            && spec
-                                                .requires
-                                                .iter()
-                                                .any(|required| required == "temple")
-                                    })
-                            });
-                            if has_worship_building {
-                                add_city(Some(5), "", 1.0);
-                            }
-                        }
-                    }
-                    if !c.buildings.is_empty() {
-                        let has_pillaged = !c.pillaged_buildings.is_empty();
-                        if let Some(idx) = gp_idx {
-                            for b in &c.buildings {
-                                let bid = b.id() as usize;
-                                let (start, len) =
-                                    idx.building_gpp_range.get(bid).copied().unwrap_or((0, 0));
-                                let pinfo = if has_policies {
-                                    idx.building_policy_slot.get(bid).copied().flatten()
-                                } else {
-                                    None
-                                };
-                                if len == 0 && pinfo.is_none() {
-                                    continue;
-                                }
-                                if (has_pillaged && c.pillaged_buildings.contains(b))
-                                    || !self.building_district_is_active(c, b)
-                                {
-                                    continue;
-                                }
-                                if len > 0 {
-                                    for &(slot, kind, points) in
-                                        &idx.gpp_entries[start as usize..(start + len) as usize]
-                                    {
-                                        add_city(
-                                            (slot < 9).then_some(slot as usize),
-                                            kind.as_str(),
-                                            points,
-                                        );
-                                    }
-                                }
-                                if let Some((pidx, slot)) = pinfo {
-                                    let amount = *bldg_policy_cache[pidx as usize]
-                                        .get_or_insert_with(|| {
-                                            self.policy_effect(
-                                                pid,
-                                                gp_building_policy_effect_name(pidx as usize),
-                                            )
-                                        });
-                                    if amount != 0.0 {
-                                        add_city(Some(slot as usize), "", amount);
-                                    }
-                                }
-                            }
-                        } else {
-                            for b in &c.buildings {
-                                let b_gpp = &self.rules.buildings[b].great_person_points;
-                                let pinfo = if has_policies {
-                                    gp_building_policy_info(b.as_str())
-                                } else {
-                                    None
-                                };
-                                if b_gpp.is_empty() && pinfo.is_none() {
-                                    continue;
-                                }
-                                if (has_pillaged && c.pillaged_buildings.contains(b))
-                                    || !self.building_district_is_active(c, b)
-                                {
-                                    continue;
-                                }
-                                for (kind, points) in b_gpp {
-                                    add_city(None, kind.as_str(), *points);
-                                }
-                                if let Some((pidx, slot)) = pinfo {
-                                    let amount = *bldg_policy_cache[pidx as usize]
-                                        .get_or_insert_with(|| {
-                                            self.policy_effect(
-                                                pid,
-                                                gp_building_policy_effect_name(pidx as usize),
-                                            )
-                                        });
-                                    if amount != 0.0 {
-                                        add_city(Some(slot as usize), "", amount);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if !c.wonders.is_empty() {
-                        if let Some(idx) = gp_idx {
-                            for wonder in c.wonders.keys() {
-                                let (start, len) = idx
-                                    .wonder_gpp_range
-                                    .get(wonder.id() as usize)
-                                    .copied()
-                                    .unwrap_or((0, 0));
-                                if len > 0 {
-                                    for &(slot, kind, points) in
-                                        &idx.gpp_entries[start as usize..(start + len) as usize]
-                                    {
-                                        add_city(
-                                            (slot < 9).then_some(slot as usize),
-                                            kind.as_str(),
-                                            points,
-                                        );
-                                    }
-                                }
-                            }
-                        } else {
-                            for wonder in c.wonders.keys() {
-                                for (kind, points) in
-                                    &self.rules.wonders[wonder].great_person_points
-                                {
-                                    add_city(None, kind.as_str(), *points);
-                                }
-                            }
-                        }
-                    }
-                    let any_city_gpp =
-                        city_present.iter().any(|&present| present) || !city_extra.is_empty();
-                    if !any_city_gpp {
-                        continue;
-                    }
-                    let city_multiplier = if has_governors {
-                        1.0 + self.governor_effect(pid, c.id, great_people_pct_name) / 100.0
                     } else {
-                        1.0
-                    };
-                    for slot in 0..9 {
-                        if city_present[slot] {
-                            earn_present[slot] = true;
-                            earn_slots[slot] += city_slots[slot] * city_multiplier;
-                        }
-                    }
-                    for (kind, amount) in city_extra {
-                        let scaled = amount * city_multiplier;
-                        if let Some((_, v)) = earn_extra.iter_mut().find(|(k, _)| *k == kind) {
-                            *v += scaled;
-                        } else {
-                            earn_extra.push((kind, scaled));
+                        for wonder in c.wonders.keys() {
+                            for (kind, points) in &self.rules.wonders[wonder].great_person_points {
+                                add_city(None, kind.as_str(), *points);
+                            }
                         }
                     }
                 }
-            });
+                let any_city_gpp =
+                    city_present.iter().any(|&present| present) || !city_extra.is_empty();
+                if !any_city_gpp {
+                    continue;
+                }
+                let city_multiplier = if has_governors {
+                    1.0 + self.governor_effect(pid, c.id, great_people_pct_name) / 100.0
+                } else {
+                    1.0
+                };
+                for slot in 0..9 {
+                    if city_present[slot] {
+                        earn_present[slot] = true;
+                        earn_slots[slot] += city_slots[slot] * city_multiplier;
+                    }
+                }
+                for (kind, amount) in city_extra {
+                    let scaled = amount * city_multiplier;
+                    if let Some((_, v)) = earn_extra.iter_mut().find(|(k, _)| *k == kind) {
+                        *v += scaled;
+                    } else {
+                        earn_extra.push((kind, scaled));
+                    }
+                }
+            }
         });
         let mut add_total_slot = |slot: usize, amount: f64| {
             earn_present[slot] = true;
@@ -1298,7 +1550,9 @@ impl Game {
                 }
             });
         }
-        let policy_pct = if has_policies {
+        let policy_pct = if let Some(pct) = fast_policy_pct {
+            pct
+        } else if has_policies {
             self.policy_effect(pid, great_people_pct_name)
         } else {
             0.0
@@ -1387,15 +1641,18 @@ impl Game {
     }
 
     fn has_queued_wonder(&self, pid: usize) -> bool {
-        self.cities.values().any(|city| {
-            city.owner == pid && matches!(city.queue.first(), Some(Item::Wonder { .. }))
+        self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .any(|cid| matches!(self.cities[cid].queue.first(), Some(Item::Wonder { .. })))
         })
     }
 
     fn has_great_person_district(&self, pid: usize, family: impl AsName) -> bool {
-        self.cities
-            .values()
-            .any(|city| city.owner == pid && self.city_has_active_district_family(city, family))
+        let family = family.as_name();
+        self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .any(|cid| self.city_has_active_district_family(&self.cities[cid], family))
+        })
     }
 
     /// A live bridge may know that Firaxis's named offer has a prerequisite
@@ -1442,8 +1699,10 @@ impl Game {
     /// them to the client so a card with enough points but no Recruit button
     /// can say what is missing instead of looking broken.
     pub(crate) fn great_person_blocker(&self, pid: usize, kind: &str) -> Option<String> {
-        let (_, spec) = self.current_great_person(kind)?;
-        self.validate_great_person_activation(pid, kind, spec).err()
+        let (gp_id, _, spec) = self.current_great_person_with_id(kind)?;
+        self.validate_great_person_activation_status(pid, kind, gp_id, spec)
+            .err()
+            .map(GpActivationBlocker::into_message)
     }
 
     pub(super) fn validate_great_person_activation(
@@ -1452,8 +1711,19 @@ impl Game {
         kind: &str,
         spec: &crate::rules::GreatPersonSpec,
     ) -> Result<(), String> {
+        self.validate_great_person_activation_status(pid, kind, None, spec)
+            .map_err(GpActivationBlocker::into_message)
+    }
+
+    fn validate_great_person_activation_status<'a>(
+        &'a self,
+        pid: usize,
+        kind: &str,
+        gp_id: Option<Name>,
+        spec: &crate::rules::GreatPersonSpec,
+    ) -> Result<(), GpActivationBlocker<'a>> {
         if let Some(blocker) = self.live_great_person_offer_blocker(pid, kind) {
-            return Err(blocker.to_string());
+            return Err(GpActivationBlocker::Live(blocker));
         }
         // The live named offer is authoritative. Its exported blocker above
         // carries the host's actual district requirement; applying CIVVIS's
@@ -1461,139 +1731,111 @@ impl Game {
         // Wonder, Campus, or Industrial Zone gate. Native/older boards keep
         // the complete local activation model.
         let live_named_offer = self.live_great_person_offer_individual(pid, kind).is_some();
-        let mut has_wonder_prod = false;
-        let mut has_campus_tourism = false;
-        let mut has_iz_tourism = false;
-        let mut has_trade_city_req = false;
-        let mut has_land_promo = false;
-        let mut land_formation: Option<f64> = None;
-        let mut naval_formation: Option<f64> = None;
-        let mut gw_writing = 0usize;
-        let mut gw_art = 0usize;
-        let mut gw_music = 0usize;
-        if !live_named_offer && !spec.effects.is_empty() {
-            for (k, &v) in &spec.effects {
-                let s = k.as_str();
-                match (s.len(), s.as_bytes()[0]) {
-                    (17, b'w') if s == "wonder_production" => has_wonder_prod = true,
-                    (14, b'c') if s == "campus_tourism" => has_campus_tourism = true,
-                    (23, b'i') if s == "industrial_zone_tourism" => has_iz_tourism = true,
-                    (11, b'f') if s == "free_trader" => has_trade_city_req = true,
-                    (15, b'f') if s == "free_quadrireme" || s == "free_lighthouse" => {
-                        has_trade_city_req = true;
-                    }
-                    (13, b'f') if s == "free_shipyard" => has_trade_city_req = true,
-                    (30, b'd') if s == "destination_foreign_trade_gold" => {
-                        has_trade_city_req = true;
-                    }
-                    (25, b'l') if s == "land_unit_promotion_level" => has_land_promo = true,
-                    (19, b'l') if s == "land_unit_formation" => land_formation = Some(v),
-                    (20, b'n') if s == "naval_unit_formation" => naval_formation = Some(v),
-                    (18, b'g') if s == "great_work_writing" => gw_writing = v.round() as usize,
-                    (14, b'g') if s == "great_work_art" => gw_art = v.round() as usize,
-                    (16, b'g') if s == "great_work_music" => gw_music = v.round() as usize,
-                    _ => {}
+        let reqs = if live_named_offer || spec.effects.is_empty() {
+            GpActivationReqs::default()
+        } else if let Some(id) = gp_id {
+            if let Some(idx) = gp_kind_index(&self.rules) {
+                if idx.listed_total == self.rules.great_people.len() {
+                    idx.activation_reqs(id)
+                } else {
+                    GpActivationReqs::from_effects(&spec.effects)
                 }
+            } else {
+                GpActivationReqs::from_effects(&spec.effects)
             }
-        }
+        } else {
+            GpActivationReqs::from_effects(&spec.effects)
+        };
+        let has_wonder_prod = (reqs.flags & GP_REQ_WONDER_PROD) != 0;
+        let has_campus_tourism = (reqs.flags & GP_REQ_CAMPUS_TOURISM) != 0;
+        let has_iz_tourism = (reqs.flags & GP_REQ_IZ_TOURISM) != 0;
+        let has_trade_city_req = (reqs.flags & GP_REQ_TRADE_CITY) != 0;
+        let has_land_promo = (reqs.flags & GP_REQ_LAND_PROMO) != 0;
         if !live_named_offer
             && kind == "scientist"
             && !self.has_great_person_district(pid, crate::name!("campus"))
         {
-            return Err("this Great Scientist requires an active Campus".into());
+            return Err(GpActivationBlocker::NeedsCampus("Scientist"));
         }
         if !live_named_offer
             && kind == "engineer"
             && !has_wonder_prod
             && !self.has_great_person_district(pid, crate::name!("industrial_zone"))
         {
-            return Err("this Great Engineer requires an active Industrial Zone".into());
+            return Err(GpActivationBlocker::NeedsIndustrialZone("Engineer"));
         }
         if !live_named_offer && kind == "merchant" {
             if has_campus_tourism && !self.has_great_person_district(pid, crate::name!("campus")) {
-                return Err("this Great Merchant requires an active Campus".into());
+                return Err(GpActivationBlocker::NeedsCampus("Merchant"));
             }
             if has_iz_tourism
                 && !self.has_great_person_district(pid, crate::name!("industrial_zone"))
             {
-                return Err("this Great Merchant requires an active Industrial Zone".into());
+                return Err(GpActivationBlocker::NeedsIndustrialZone("Merchant"));
             }
         }
         if kind == "prophet" {
+            if self.players[pid].religion.is_some() || self.players[pid].prophet_pending {
+                return Err(GpActivationBlocker::AlreadyAttractedProphet);
+            }
             let claimed = self.religions_founded()
                 + self
                     .players
                     .iter()
                     .filter(|player| player.prophet_pending)
                     .count();
-            if self.players[pid].religion.is_some() || self.players[pid].prophet_pending {
-                return Err("this civilization has already attracted a Great Prophet".into());
-            }
             if claimed >= self.max_religions() {
-                return Err("all available religions already have Great Prophets".into());
+                return Err(GpActivationBlocker::NoReligionsLeft);
             }
             let has_site = self.has_great_person_district(pid, crate::name!("holy_site"))
-                || self.cities.with_ids_for_owner(pid, |cids| {
-                    let stonehenge = crate::name!("stonehenge");
-                    cids.iter()
-                        .any(|cid| self.cities[cid].wonders.contains_key(&stonehenge))
-                });
+                || (self.cities.player_has_any_wonder(pid)
+                    && self.cities.with_ids_for_owner(pid, |cids| {
+                        let stonehenge = crate::name!("stonehenge");
+                        cids.iter()
+                            .any(|cid| self.cities[cid].wonders.contains_key(&stonehenge))
+                    }));
             if !has_site {
-                return Err("this Great Prophet requires an active Holy Site or Stonehenge".into());
+                return Err(GpActivationBlocker::NeedsHolySiteOrStonehenge);
             }
         }
         if !live_named_offer && has_wonder_prod && !self.has_queued_wonder(pid) {
-            return Err("this Great Engineer requires a Wonder under construction".into());
+            return Err(GpActivationBlocker::NeedsQueuedWonder);
         }
-        if !live_named_offer
-            && has_trade_city_req
-            && self.great_person_trade_city(pid, kind).is_none()
-        {
-            return Err(format!(
-                "this Great {} requires an active {}",
-                if kind == "admiral" {
-                    "Admiral"
-                } else {
-                    "Merchant"
-                },
-                if kind == "admiral" {
-                    "Harbor"
-                } else {
-                    "Commercial Hub"
-                }
-            ));
+        if !live_named_offer && has_trade_city_req {
+            let district = if kind == "admiral" {
+                crate::name!("harbor")
+            } else {
+                crate::name!("commercial_hub")
+            };
+            if !self.has_great_person_district(pid, district) {
+                return Err(GpActivationBlocker::NeedsTradeCity {
+                    is_admiral: kind == "admiral",
+                });
+            }
         }
-        if !live_named_offer && has_land_promo && self.great_person_promotion_unit(pid).is_none() {
-            return Err("this Great General requires a promotable military land unit".into());
+        if !live_named_offer && has_land_promo && !self.has_great_person_promotion_unit(pid) {
+            return Err(GpActivationBlocker::NeedsPromotableLandUnit);
         }
         if !live_named_offer {
-            if let Some(formation) = land_formation {
-                if self
-                    .great_person_formation_unit(pid, formation as u8, "land")
-                    .is_none()
-                {
-                    return Err("this Great General requires a military land unit".into());
-                }
+            if (reqs.flags & GP_REQ_LAND_FORMATION) != 0
+                && !self.has_great_person_formation_unit(pid, reqs.land_formation, false)
+            {
+                return Err(GpActivationBlocker::NeedsLandFormationUnit);
             }
-            if let Some(formation) = naval_formation {
-                if self
-                    .great_person_formation_unit(pid, formation as u8, "sea")
-                    .is_none()
-                {
-                    return Err("this Great Admiral requires a military sea unit".into());
-                }
+            if (reqs.flags & GP_REQ_NAVAL_FORMATION) != 0
+                && !self.has_great_person_formation_unit(pid, reqs.naval_formation, true)
+            {
+                return Err(GpActivationBlocker::NeedsSeaFormationUnit);
             }
         }
         if !live_named_offer {
             for (count, work) in [
-                (gw_writing, "writing"),
-                (gw_art, "art"),
-                (gw_music, "music"),
+                (reqs.gw_writing as usize, "writing"),
+                (reqs.gw_art as usize, "art"),
+                (reqs.gw_music as usize, "music"),
             ] {
                 if count > 0 && !self.can_house_great_works(pid, work, count) {
-                    return Err(format!(
-                        "this Great Person requires {count} open {work} Great Work slots"
-                    ));
+                    return Err(GpActivationBlocker::NeedsGreatWorkSlots { count, work });
                 }
             }
         }
@@ -1601,10 +1843,11 @@ impl Game {
     }
 
     pub(crate) fn can_activate_current_great_person(&self, pid: usize, kind: &str) -> bool {
-        self.current_great_person(kind).is_some_and(|(_, spec)| {
-            self.validate_great_person_activation(pid, kind, spec)
-                .is_ok()
-        })
+        self.current_great_person_with_id(kind)
+            .is_some_and(|(gp_id, _, spec)| {
+                self.validate_great_person_activation_status(pid, kind, gp_id, spec)
+                    .is_ok()
+            })
     }
 
     pub(super) fn claim_great_person(
@@ -1711,13 +1954,15 @@ impl Game {
     /// model. When more than one city could host the activation, use the
     /// largest eligible city (stable city ID breaks ties).
     pub(super) fn apply_great_person_district_effects(&mut self, pid: usize) {
-        let target = self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .filter(|city| self.city_district_effect(city, "border_growth_on_great_person") > 0.0)
-            .max_by_key(|city| (city.pop, Reverse(city.id)))
-            .map(|city| city.id);
+        let target = self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .copied()
+                .filter(|cid| {
+                    self.city_district_effect(&self.cities[cid], "border_growth_on_great_person")
+                        > 0.0
+                })
+                .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
+        });
         if let Some(city) = target {
             self.expand_borders(city);
         }
@@ -1727,13 +1972,11 @@ impl Game {
         if !self.grants_city_state_unique_bonus(pid, "Vatican City") {
             return;
         }
-        let Some(source) = self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .max_by_key(|city| (city.pop, Reverse(city.id)))
-            .map(|city| city.id)
-        else {
+        let Some(source) = self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .copied()
+                .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
+        }) else {
             return;
         };
         let religion = self.players[pid].religion.clone().or_else(|| {
@@ -1896,13 +2139,17 @@ impl Game {
         }
         if spec.effects.contains_key("free_library") || spec.effects.contains_key("free_university")
         {
-            let target = self
-                .cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .filter(|city| self.city_has_active_district_family(city, crate::name!("campus")))
-                .max_by_key(|city| (city.pop, Reverse(city.id)))
-                .map(|city| city.id);
+            let target = self.cities.with_ids_for_owner(pid, |cids| {
+                cids.iter()
+                    .copied()
+                    .filter(|cid| {
+                        self.city_has_active_district_family(
+                            &self.cities[cid],
+                            crate::name!("campus"),
+                        )
+                    })
+                    .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
+            });
             if let Some(city_id) = target {
                 for (effect, family) in [
                     ("free_library", "library"),
@@ -1992,77 +2239,107 @@ impl Game {
 
     fn great_person_trade_city(&self, pid: usize, kind: &str) -> Option<u32> {
         let district = if kind == "admiral" {
-            "harbor"
+            crate::name!("harbor")
         } else {
-            "commercial_hub"
+            crate::name!("commercial_hub")
         };
-        self.cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .filter(|city| self.city_has_active_district_family(city, Name::new(district)))
-            .max_by_key(|city| (city.pop, Reverse(city.id)))
-            .map(|city| city.id)
-    }
-
-    fn great_person_land_units(&self, pid: usize) -> impl Iterator<Item = u32> + '_ {
-        self.units.values().filter_map(move |unit| {
-            let spec = &self.rules.units[unit.kind];
-            (unit.owner == pid
-                && spec.class == "military"
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air")))
-            .then_some(unit.id)
+        self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .copied()
+                .filter(|cid| self.city_has_active_district_family(&self.cities[cid], district))
+                .max_by_key(|cid| (self.cities[cid].pop, Reverse(*cid)))
         })
     }
 
-    fn strongest_great_person_land_unit<I>(&self, units: I) -> Option<u32>
-    where
-        I: Iterator<Item = u32>,
-    {
-        units.max_by_key(|unit| {
-            let state = &self.units[unit];
-            let spec = &self.rules.units[state.kind];
-            (
-                (spec.strength + self.unit_formation_bonus(state)).round() as i64,
-                Reverse(*unit),
-            )
+    fn has_great_person_promotion_unit(&self, pid: usize) -> bool {
+        self.units.with_owner_ids(pid, |uids| {
+            uids.iter().any(|&uid| {
+                let state = &self.units[&uid];
+                if state.level >= 8 {
+                    return false;
+                }
+                let spec = &self.rules.units[state.kind];
+                spec.class == "military"
+                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    && spec.earns_xp
+                    && !spec.promotion_class.is_empty()
+                    && !self.promotion_pending(uid)
+            })
         })
     }
 
     fn great_person_promotion_unit(&self, pid: usize) -> Option<u32> {
-        self.strongest_great_person_land_unit(self.great_person_land_units(pid).filter(|unit| {
-            let state = &self.units[unit];
-            let spec = &self.rules.units[state.kind];
-            spec.earns_xp
-                && !spec.promotion_class.is_empty()
-                && state.level < 8
-                && !self.promotion_pending(*unit)
-        }))
+        self.units.with_owner_ids(pid, |uids| {
+            uids.iter()
+                .copied()
+                .filter(|&uid| {
+                    let state = &self.units[&uid];
+                    if state.level >= 8 {
+                        return false;
+                    }
+                    let spec = &self.rules.units[state.kind];
+                    spec.class == "military"
+                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                        && spec.earns_xp
+                        && !spec.promotion_class.is_empty()
+                        && !self.promotion_pending(uid)
+                })
+                .max_by_key(|&uid| {
+                    let state = &self.units[&uid];
+                    let spec = &self.rules.units[state.kind];
+                    (
+                        (spec.strength + self.unit_formation_bonus(state)).round() as i64,
+                        Reverse(uid),
+                    )
+                })
+        })
     }
 
-    fn great_person_formation_unit(&self, pid: usize, formation: u8, domain: &str) -> Option<u32> {
-        self.units
-            .values()
-            .filter(|unit| {
+    fn has_great_person_formation_unit(&self, pid: usize, formation: u8, sea: bool) -> bool {
+        self.units.with_owner_ids(pid, |uids| {
+            uids.iter().any(|&uid| {
+                let unit = &self.units[&uid];
+                if unit.formation >= formation {
+                    return false;
+                }
                 let spec = &self.rules.units[unit.kind];
-                let domain_matches = if domain == "sea" {
+                let domain_matches = if sea {
                     spec.domain.as_deref() == Some("sea")
                 } else {
                     !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                 };
-                unit.owner == pid
-                    && spec.class == "military"
-                    && spec.can_formations
-                    && domain_matches
-                    && unit.formation < formation
+                spec.class == "military" && spec.can_formations && domain_matches
             })
-            .max_by_key(|unit| {
-                let spec = &self.rules.units[unit.kind];
-                (
-                    (spec.strength + self.unit_formation_bonus(unit)).round() as i64,
-                    Reverse(unit.id),
-                )
-            })
-            .map(|unit| unit.id)
+        })
+    }
+
+    fn great_person_formation_unit(&self, pid: usize, formation: u8, domain: &str) -> Option<u32> {
+        let sea = domain == "sea";
+        self.units.with_owner_ids(pid, |uids| {
+            uids.iter()
+                .copied()
+                .filter(|&uid| {
+                    let unit = &self.units[&uid];
+                    if unit.formation >= formation {
+                        return false;
+                    }
+                    let spec = &self.rules.units[unit.kind];
+                    let domain_matches = if sea {
+                        spec.domain.as_deref() == Some("sea")
+                    } else {
+                        !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    };
+                    spec.class == "military" && spec.can_formations && domain_matches
+                })
+                .max_by_key(|&uid| {
+                    let unit = &self.units[&uid];
+                    let spec = &self.rules.units[unit.kind];
+                    (
+                        (spec.strength + self.unit_formation_bonus(unit)).round() as i64,
+                        Reverse(uid),
+                    )
+                })
+        })
     }
 
     pub(super) fn grant_free_building_family(&mut self, pid: usize, city_id: u32, family: &str) {
@@ -2107,17 +2384,15 @@ impl Game {
             "scientist" => self.grant_random_boosts(pid, 2, true),
             "artist" => self.grant_random_boosts(pid, 2, false),
             "engineer" => {
-                let best = self
-                    .cities
-                    .values()
-                    .filter(|c| c.owner == pid)
-                    .max_by(|a, b| {
-                        a.production
-                            .partial_cmp(&b.production)
+                let best = self.cities.with_ids_for_owner(pid, |cids| {
+                    cids.iter().copied().max_by(|a, b| {
+                        self.cities[a]
+                            .production
+                            .partial_cmp(&self.cities[b].production)
                             .unwrap()
-                            .then(a.id.cmp(&b.id))
+                            .then(a.cmp(b))
                     })
-                    .map(|c| c.id);
+                });
                 if let Some(cid) = best {
                     self.cities.get_mut(&cid).unwrap().production += 150.0;
                 }
@@ -2130,10 +2405,12 @@ impl Game {
                 let can_found = self.players[pid].religion.is_none()
                     && self.religions_founded() < self.max_religions()
                     && (self.has_great_person_district(pid, crate::name!("holy_site"))
-                        || self.cities.values().any(|city| {
-                            city.owner == pid
-                                && city.wonders.contains_key(&crate::name!("stonehenge"))
-                        }));
+                        || (self.cities.player_has_any_wonder(pid)
+                            && self.cities.with_ids_for_owner(pid, |cids| {
+                                let stonehenge = crate::name!("stonehenge");
+                                cids.iter()
+                                    .any(|cid| self.cities[cid].wonders.contains_key(&stonehenge))
+                            })));
                 if can_found {
                     self.receive_great_prophet(pid);
                 } else {

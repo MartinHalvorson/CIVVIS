@@ -969,7 +969,7 @@ fn an_affordable_direct_city_state_war_peaces_before_envoys() {
     };
     let mut proposed = Vec::new();
     assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, None),
+        queue_city_state_envoy_reclaim(&mut proposed, &state,),
         Some((9, 4)),
         "four held envoys raise our one to five and take Geneva"
     );
@@ -994,7 +994,7 @@ fn an_affordable_direct_city_state_war_peaces_before_envoys() {
     state.turn = 59;
     let mut retry = Vec::new();
     assert_eq!(
-        queue_city_state_envoy_reclaim(&mut retry, &state, None),
+        queue_city_state_envoy_reclaim(&mut retry, &state,),
         Some((9, 4))
     );
     let (sent, deferred) = defer_host_peace_retries(retry, &state, &mut retries);
@@ -1073,7 +1073,7 @@ fn city_state_envoy_reclaim_skips_derived_wars_and_short_pools() {
     };
     let mut proposed = Vec::new();
     assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, None),
+        queue_city_state_envoy_reclaim(&mut proposed, &state,),
         None,
         "do not end a war when the pool still cannot win the city-state"
     );
@@ -1082,79 +1082,11 @@ fn city_state_envoy_reclaim_skips_derived_wars_and_short_pools() {
     state.envoys_free = Some(4);
     state.rivals[0].at_war = true;
     assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, None),
+        queue_city_state_envoy_reclaim(&mut proposed, &state,),
         None,
         "a city-state follows its hostile Suzerain; direct peace would not unlock envoys"
     );
     assert!(proposed.is_empty());
-}
-
-/// `city-state-before-the-first-capital`: the city-state the early conquest
-/// opening declared on is never traded back for Envoys while the opening
-/// stands, even with the pool to take its suzerainty; any other direct
-/// city-state war still is.
-#[test]
-fn the_conquest_openings_city_state_war_is_not_reclaimed_for_envoys() {
-    // The opening's city, in the mirror's axial coordinates.
-    let opening_tile = (14, 12);
-    let (x, y) = civvis::hex::axial_to_offset(opening_tile.0, opening_tile.1);
-    let minor = |player: usize, civ: &str, city: Option<(i32, i32)>| StateMinor {
-        player,
-        civ: civ.to_string(),
-        at_war: true,
-        envoys: 0,
-        most_envoys: 0,
-        cities: city
-            .map(|(x, y)| {
-                vec![StateCity {
-                    x,
-                    y,
-                    ..StateCity::default()
-                }]
-            })
-            .unwrap_or_default(),
-        ..StateMinor::default()
-    };
-    let mut state = StateSnapshot {
-        turn: 41,
-        envoys_free: Some(6),
-        minors: vec![
-            minor(9, "CIVILIZATION_GENEVA", Some((x, y))),
-            minor(10, "CIVILIZATION_HATTUSA", Some((x + 5, y))),
-        ],
-        ..StateSnapshot::default()
-    };
-    let spared = city_state_opening_host_minor(&state, opening_tile);
-    assert_eq!(spared, Some(9), "the opening's tile names Geneva");
-
-    let mut proposed = Vec::new();
-    assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, spared),
-        Some((10, 3)),
-        "the other direct city-state war is still reclaimed"
-    );
-    assert!(
-        proposed
-            .iter()
-            .all(|order| !(order.kind == "peace" && order.subject == Some(9))),
-        "no peace for the opening's own target"
-    );
-
-    // With only the opening's target at war, nothing is reclaimed at all.
-    state.minors.truncate(1);
-    let mut proposed = Vec::new();
-    assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, spared),
-        None
-    );
-    assert!(proposed.is_empty());
-    // Off (no opening), the shipped reclaim makes that peace.
-    assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, None),
-        Some((9, 3))
-    );
-    assert_eq!(proposed[0].kind, "peace");
-    assert_eq!(proposed[0].subject, Some(9));
 }
 
 #[test]
@@ -10023,7 +9955,6 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
     let mut capped = civvis::mirror::LiveMirror::new(&snapshot, &capped_state, 2, 2, 250, 0);
     let mut bounded_ai = civvis::ai::AdvancedAi::new();
     bounded_ai.enable_live_bridge();
-    bounded_ai.enable_envoys_open_the_siege_road();
     // `decide` re-applies the deployed genome every turn, so a disable
     // here does not survive it; the arm's withholds do. Withhold whichever
     // of the two savers the current selection lets an arm withhold.
@@ -12342,91 +12273,6 @@ fn tribute_and_friendship_land_prices_the_gift_by_the_era() {
     assert_eq!(tribute_amount(2.5, 10.0), 30);
 }
 
-/// `tribute-and-friendship-land`: a delegation or embassy to a rival this
-/// frame asks for a friendship is dropped; one to any other rival stays.
-#[test]
-fn tribute_and_friendship_land_sends_the_friendship_ask_alone() {
-    let ask = |kind: &'static str, subject: i64, verb: &str| Order {
-        kind,
-        subject: Some(subject),
-        verb: Some(verb.to_string()),
-        pos: None,
-    };
-    let mut orders = vec![
-        ask("friendship", 4, "DECLARE_FRIEND"),
-        ask("delegation", 4, "DIPLOMATIC_DELEGATION"),
-        ask("delegation", 5, "DIPLOMATIC_DELEGATION"),
-        ask("sell", 4, "RESOURCE_IRON=1"),
-        ask("delegation", 4, "RESIDENT_EMBASSY"),
-    ];
-    assert_eq!(friendship_asks_alone(&mut orders), 2);
-    let left: Vec<(&str, Option<i64>)> = orders
-        .iter()
-        .map(|order| (order.kind, order.subject))
-        .collect();
-    assert_eq!(
-        left,
-        [
-            ("friendship", Some(4)),
-            ("delegation", Some(5)),
-            ("sell", Some(4))
-        ]
-    );
-    let mut orders = vec![ask("delegation", 4, "DIPLOMATIC_DELEGATION")];
-    assert_eq!(friendship_asks_alone(&mut orders), 0, "no ask, no drop");
-}
-
-/// `tribute-and-friendship-land`: a friendship order that has struck out is
-/// still sent when spared; every other struck order is withheld as before.
-#[test]
-fn tribute_and_friendship_land_spares_the_struck_friendship_ask() {
-    let issued = |kind: &str, verb: &str| IssuedOrder {
-        kind: kind.to_string(),
-        subject: Some(4),
-        verb: Some(verb.to_string()),
-        pos: None,
-    };
-    let friendship = issued("friendship", "DECLARE_FRIEND");
-    let denounce = issued("denounce", "DENOUNCE");
-    let mut refusals = HostOrderRefusals::default();
-    for turn in 51..51 + ORDER_REFUSAL_STRIKES {
-        let checks: Vec<OrderCheck> = [(&friendship, "not_friends"), (&denounce, "not_denounced")]
-            .into_iter()
-            .map(|(order, why)| OrderCheck {
-                order: order.clone(),
-                verdict: Verdict::Failed(why.to_string()),
-            })
-            .collect();
-        refusals.observe(&checks, turn);
-    }
-    let wire = |order: &IssuedOrder| Order {
-        kind: if order.kind == "friendship" {
-            "friendship"
-        } else {
-            "denounce"
-        },
-        subject: order.subject,
-        verb: order.verb.clone(),
-        pos: order.pos,
-    };
-    let state = StateSnapshot {
-        turn: 54,
-        ..StateSnapshot::default()
-    };
-    let orders = || vec![wire(&friendship), wire(&denounce)];
-    let (allowed, withheld, spared) =
-        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |_| false);
-    assert!(allowed.is_empty(), "off: both struck orders are withheld");
-    assert_eq!((withheld.len(), spared), (2, 0));
-    let (allowed, withheld, spared) =
-        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |order| {
-            order.kind == "friendship"
-        });
-    assert_eq!(allowed.len(), 1);
-    assert_eq!(allowed[0].kind, "friendship");
-    assert_eq!((withheld.len(), spared), (1, 1));
-}
-
 #[test]
 fn aztec_district_contribution_needs_the_observed_builder_on_the_active_foundation() {
     use civvis::mirror::StateDistrict;
@@ -12553,4 +12399,89 @@ fn aztec_district_command_sends_each_observed_builder_charge_once_per_turn() {
         memory.suppress_same_turn_replays(&mut next, &state, &mut production),
         0
     );
+}
+
+/// `tribute-and-friendship-land`: a delegation or embassy to a rival this
+/// frame asks for a friendship is dropped; one to any other rival stays.
+#[test]
+fn tribute_and_friendship_land_sends_the_friendship_ask_alone() {
+    let ask = |kind: &'static str, subject: i64, verb: &str| Order {
+        kind,
+        subject: Some(subject),
+        verb: Some(verb.to_string()),
+        pos: None,
+    };
+    let mut orders = vec![
+        ask("friendship", 4, "DECLARE_FRIEND"),
+        ask("delegation", 4, "DIPLOMATIC_DELEGATION"),
+        ask("delegation", 5, "DIPLOMATIC_DELEGATION"),
+        ask("sell", 4, "RESOURCE_IRON=1"),
+        ask("delegation", 4, "RESIDENT_EMBASSY"),
+    ];
+    assert_eq!(friendship_asks_alone(&mut orders), 2);
+    let left: Vec<(&str, Option<i64>)> = orders
+        .iter()
+        .map(|order| (order.kind, order.subject))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            ("friendship", Some(4)),
+            ("delegation", Some(5)),
+            ("sell", Some(4))
+        ]
+    );
+    let mut orders = vec![ask("delegation", 4, "DIPLOMATIC_DELEGATION")];
+    assert_eq!(friendship_asks_alone(&mut orders), 0, "no ask, no drop");
+}
+
+/// `tribute-and-friendship-land`: a friendship order that has struck out is
+/// still sent when spared; every other struck order is withheld as before.
+#[test]
+fn tribute_and_friendship_land_spares_the_struck_friendship_ask() {
+    let issued = |kind: &str, verb: &str| IssuedOrder {
+        kind: kind.to_string(),
+        subject: Some(4),
+        verb: Some(verb.to_string()),
+        pos: None,
+    };
+    let friendship = issued("friendship", "DECLARE_FRIEND");
+    let denounce = issued("denounce", "DENOUNCE");
+    let mut refusals = HostOrderRefusals::default();
+    for turn in 51..51 + ORDER_REFUSAL_STRIKES {
+        let checks: Vec<OrderCheck> = [(&friendship, "not_friends"), (&denounce, "not_denounced")]
+            .into_iter()
+            .map(|(order, why)| OrderCheck {
+                order: order.clone(),
+                verdict: Verdict::Failed(why.to_string()),
+            })
+            .collect();
+        refusals.observe(&checks, turn);
+    }
+    let wire = |order: &IssuedOrder| Order {
+        kind: if order.kind == "friendship" {
+            "friendship"
+        } else {
+            "denounce"
+        },
+        subject: order.subject,
+        verb: order.verb.clone(),
+        pos: order.pos,
+    };
+    let state = StateSnapshot {
+        turn: 54,
+        ..StateSnapshot::default()
+    };
+    let orders = || vec![wire(&friendship), wire(&denounce)];
+    let (allowed, withheld, spared) =
+        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |_| false);
+    assert!(allowed.is_empty(), "off: both struck orders are withheld");
+    assert_eq!((withheld.len(), spared), (2, 0));
+    let (allowed, withheld, spared) =
+        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |order| {
+            order.kind == "friendship"
+        });
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed[0].kind, "friendship");
+    assert_eq!((withheld.len(), spared), (1, 1));
 }

@@ -297,7 +297,7 @@ impl AdvancedAi {
     /// Either version of the family plays (version two carries version
     /// one's reads).
     pub(super) fn defend_hold_on(&self) -> bool {
-        self.defend_force_holds_the_city || self.defend_force_holds_the_city_2
+        self.defend_force_holds_the_city_2
     }
 
     /// Visible enemy soldiers at war within [`HOLD_ENEMY_RADIUS`] of `at`.

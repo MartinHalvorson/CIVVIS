@@ -62,9 +62,8 @@
 //! (`docs/gene_screens/fires/science-campus-and-library-pass-the-claims.action-pairs.json`).
 //!
 //! **The gene.** While the active victory target is Science, every rule of
-//! `campus-and-library-before-the-claims` plays for the seat as it does for a
-//! Domination seat ([`AdvancedAi::campus_and_library_seat_reach`]), with its
-//! reach capped at [`ScienceFirstReach::Economy`]: the first Campus that
+//! `campus_and_library_before_the_claims.rs` plays for the seat
+//! ([`AdvancedAi::campus_and_library_seat`]): the first Campus that
 //! `campus-claims-the-free-slot` (or `-2`) would claim but for a hold goes
 //! ahead of a Builder (the backlog claims' included), a Granary, an
 //! Aqueduct, an Industrial Zone, a Commercial Hub or its Market and a Holy
@@ -79,8 +78,7 @@
 //! and `science-universities-pass-the-claims`'s own passes stay open beside
 //! it.
 //!
-//! **What keeps its queue.** Every soldier, at peace or at war: the reach is
-//! never [`ScienceFirstReach::EconomyAndArmy`], so the near-rival deterrent,
+//! **What keeps its queue.** Every soldier, at peace or at war: the near-rival deterrent,
 //! a routine unit and a siege reservation's gun all stay first, and Walls,
 //! the capital's garrison and archers and the surprise-defence writers run
 //! after the claims as before. So do a threatened or freshly attacked city,
@@ -95,28 +93,20 @@
 //! Grep the journal for `campus-and-library-before-the-claims:` (the lines
 //! the shared rules write).
 
-use super::campus_and_library_before_the_claims::ScienceFirstReach;
 use super::*;
 
 impl AdvancedAi {
     /// Whether either gene that plays `campus-and-library-before-the-claims`'s
     /// rules is on: that gene or this one. The rules' writers and holds read
-    /// this; the seat test is [`Self::campus_and_library_seat_reach`].
+    /// this; the seat test is [`Self::campus_and_library_seat`].
     pub(super) fn campus_and_library_armed(&self) -> bool {
-        self.campus_and_library_before_the_claims || self.science_campus_and_library_pass_the_claims
+        self.science_campus_and_library_pass_the_claims
     }
 
-    /// The farthest the rules reach on this seat: a soldier too on a
-    /// Domination or Score seat with `campus-and-library-before-the-claims`,
-    /// the economy's heads only on a Science seat with this gene, `None`
-    /// otherwise.
-    pub(super) fn campus_and_library_seat_reach(&self, g: &Game) -> Option<ScienceFirstReach> {
-        if self.campus_and_library_before_the_claims && self.conquest_or_score_seat(g) {
-            return Some(ScienceFirstReach::EconomyAndArmy);
-        }
-        (self.science_campus_and_library_pass_the_claims
-            && self.active_victory_target(g) == Some(VictoryTarget::Science))
-        .then_some(ScienceFirstReach::Economy)
+    /// Whether the rules apply on this seat: a Science seat with the gene on.
+    pub(super) fn campus_and_library_seat(&self, g: &Game) -> bool {
+        self.science_campus_and_library_pass_the_claims
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
     }
 }
 

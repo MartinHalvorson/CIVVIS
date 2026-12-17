@@ -1280,83 +1280,6 @@ fn a_religious_basil_commits_to_conquest_and_divine_right() {
     );
 }
 
-/// The beeline is the point of the appointment: while it runs, research is
-/// forced onto the cheapest legal step toward Advanced Flight instead of the
-/// argmax the lane would otherwise take.
-#[test]
-fn the_beeline_forces_research_along_the_chain() {
-    let (mut game, _, _) = air_surge_fixture(941_104);
-    // This unit test isolates the air-surge chain itself. The ordinary
-    // controller now clears an older era before it opens the next one, so set
-    // up the same mature research position rather than letting an unrelated
-    // Ancient branch preempt Flight.
-    let flight_era = game.rules.techs[&crate::name!("flight")].era;
-    let completed_eras: Vec<Name> = game
-        .rules
-        .techs
-        .iter()
-        .filter(|(_, spec)| spec.era < flight_era)
-        .map(|(tech, _)| *tech)
-        .collect();
-    game.players[0].techs.extend(completed_eras);
-    let mut ai = air_surge_ai();
-    ai.maintain_air_surge(&game, 0);
-    assert_eq!(
-        ai.air_surge_research_goal(&game, 0),
-        Some(air_surge::AIR_SURGE_GOAL_TECH)
-    );
-
-    game.players[0].research = None;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    ai.advanced_research(&mut game, 0, &plan);
-    assert_eq!(
-        game.players[0].research.as_deref(),
-        Some("flight"),
-        "the first step of `flight -> radio -> advanced_flight` is the only \
-         available one"
-    );
-
-    // The goal retires the moment the breakthrough lands, so the appointment
-    // never holds the research slot past its own purpose.
-    air_surge_arm(&mut game);
-    ai.maintain_air_surge(&game, 0);
-    assert!(ai.air_surge_research_goal(&game, 0).is_none());
-}
-
-#[test]
-fn a_modernized_ground_army_finishes_the_appointed_air_surge() {
-    let (mut game, _, _) = air_surge_fixture(941_154);
-    game.at_war.insert((0, 1));
-    game.at_war.insert((1, 0));
-    let home = game.cities[&game.player_city_ids(0)[0]].pos;
-    for _ in 0..2 {
-        game.spawn_test_unit("artillery", 0, home);
-    }
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_air_surge_2();
-    ai.maintain_air_surge(&game, 0);
-    assert!(ai.air_surge_active());
-    assert!(
-        ai.wartime_modernization_tech(&game, 0).is_some(),
-        "a second land upgrade must actually compete for research"
-    );
-    game.players[0].techs.insert(crate::name!("composites"));
-    assert!(ai.wartime_modernization_tech(&game, 0).is_some());
-    assert_eq!(
-        ai.air_surge_research_goal(&game, 0),
-        Some(air_surge::AIR_SURGE_GOAL_TECH),
-        "once the tank line is modernized, another land upgrade cannot indefinitely postpone the wing"
-    );
-}
-
 /// The blind spot: a rival that has researched the whole chain to Rocketry and
 /// launched nothing reads zero on the shipped ladder.
 #[test]
@@ -1625,91 +1548,6 @@ fn wartime_modernization_ignores_single_stragglers_and_city_state_wars() {
 }
 
 #[test]
-fn culture_unlocks_bands_before_the_late_government_ladder() {
-    let (mut game, _, _) = empire_with_a_capital(79_174);
-    game.at_war.clear();
-    game.turn = 174;
-    game.max_turns = 250;
-    let withheld = [
-        "cold_war",
-        "professional_sports",
-        "cultural_heritage",
-        "space_race",
-        "environmentalism",
-        "social_media",
-        "corporate_libertarianism",
-        "digital_democracy",
-        "synthetic_technocracy",
-    ];
-    game.players[0].civics = game
-        .rules
-        .civics
-        .keys()
-        .copied()
-        .filter(|c| !withheld.contains(&c.as_str()))
-        .collect();
-    game.players[0].government = Some("democracy".into());
-    game.players[1].government = Some("corporate_libertarianism".into());
-    game.players[0].civic = None;
-    game.players[0]
-        .boosted_civics
-        .insert(crate::name!("professional_sports"));
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_government_ladder_2();
-    ai.government_capacity_fallback = true;
-    ai.enable_culture_cold_war_window();
-    ai.chase_every_boost = true;
-    let mut plan = StrategicPlan {
-        strategy: GrandStrategy::Culture,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 1,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    assert_eq!(ai.culture_civic_goal(&game, 0), Some("cold_war"));
-    assert!(ai
-        .government_ladder_goal(&game, 0, GrandStrategy::Culture)
-        .is_some());
-    let mut parks = game.clone();
-    parks.players[0]
-        .civics
-        .remove(&crate::name!("conservation"));
-    ai.advanced_research(&mut parks, 0, &plan);
-    assert_eq!(parks.players[0].civic.as_deref(), Some("conservation"));
-    parks.players[0].civic = None;
-    ai.culture_cold_war_window = false;
-    ai.advanced_research(&mut parks, 0, &plan);
-    assert_eq!(
-        parks.players[0].civic.as_deref(),
-        Some("professional_sports")
-    );
-    ai.enable_culture_cold_war_window();
-    let mut culture = game.clone();
-    ai.advanced_research(&mut culture, 0, &plan);
-    assert_eq!(culture.players[0].civic.as_deref(), Some("cold_war"));
-    culture.players[0].civics.insert(crate::name!("cold_war"));
-    culture.players[0].civic = None;
-    ai.advanced_research(&mut culture, 0, &plan);
-    assert_eq!(
-        culture.players[0].civic.as_deref(),
-        Some("professional_sports")
-    );
-    plan.strategy = GrandStrategy::Recovery;
-    let mut recovery = game.clone();
-    ai.advanced_research(&mut recovery, 0, &plan);
-    assert_eq!(recovery.players[0].civic.as_deref(), Some("cold_war"));
-    plan.strategy = GrandStrategy::Culture;
-    ai.culture_cold_war_window = false;
-    ai.advanced_research(&mut game, 0, &plan);
-    assert_eq!(
-        game.players[0].civic.as_deref(),
-        Some("professional_sports")
-    );
-}
-
-#[test]
 fn assigned_culture_unlocks_faith_units_through_counterplans_after_six_slots() {
     let (mut game, _, _) = empire_with_a_capital(79_175);
     game.at_war.clear();
@@ -1741,7 +1579,6 @@ fn assigned_culture_unlocks_faith_units_through_counterplans_after_six_slots() {
     game.players[0].civic = None;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_government_ladder_2();
-    ai.government_capacity_fallback = false;
     ai.enable_culture_cold_war_window();
     assert!(ai
         .government_ladder_goal(&game, 0, GrandStrategy::Culture)
@@ -1860,4 +1697,30 @@ fn a_rival_faith_at_the_bar_opens_the_prophet_race_for_a_faithless_conqueror() {
         quiet.cities.get_mut(&city).unwrap().pressure.clear();
     }
     assert!(!ai.faith_veto_due(&quiet, 0));
+}
+
+#[test]
+fn a_modernized_ground_army_finishes_the_appointed_air_surge() {
+    let (mut game, _, _) = air_surge_fixture(941_154);
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+    let home = game.cities[&game.player_city_ids(0)[0]].pos;
+    for _ in 0..2 {
+        game.spawn_test_unit("artillery", 0, home);
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_air_surge_2();
+    ai.maintain_air_surge(&game, 0);
+    assert!(ai.air_surge_active());
+    assert!(
+        ai.wartime_modernization_tech(&game, 0).is_some(),
+        "a second land upgrade must actually compete for research"
+    );
+    game.players[0].techs.insert(crate::name!("composites"));
+    assert!(ai.wartime_modernization_tech(&game, 0).is_some());
+    assert_eq!(
+        ai.air_surge_research_goal(&game, 0),
+        Some(air_surge::AIR_SURGE_GOAL_TECH),
+        "once the tank line is modernized, another land upgrade cannot indefinitely postpone the wing"
+    );
 }

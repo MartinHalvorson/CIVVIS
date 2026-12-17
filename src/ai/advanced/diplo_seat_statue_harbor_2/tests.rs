@@ -283,6 +283,36 @@ fn the_celestial_navigation_credit_reads_version_two() {
     );
 }
 
+/// The live hint runs without the claim chain (`hint-runs-the-claims` off).
+/// Live 050856Z t115 answered Wente Mapu's finished University with an
+/// Industrial Zone. Version two puts the Statue's Harbor on the hint's board
+/// itself: the harbor city's hint is the Harbor, and with the gene off it
+/// is not.
+#[test]
+fn the_live_hint_takes_the_harbor() {
+    let (game, cid) = coastal_empire();
+    let hint = |v2: bool| {
+        let mut ai = seat(VictoryTarget::Science, v2);
+        assert!(
+            !ai.hint_runs_the_claims,
+            "the live hint runs no claim chain"
+        );
+        ai.base.book_pos = 4;
+        ai.plan = Some(ai.assess(&game, 0));
+        ai.preview_live_production(&game, 0, cid)
+    };
+    let off = hint(false);
+    assert!(
+        !is_harbor(&game, off.as_ref()),
+        "with the gene off the hint is the governor's, got {off:?}"
+    );
+    let on = hint(true);
+    assert!(
+        is_harbor(&game, on.as_ref()),
+        "version two: the hint is the Statue's Harbor, got {on:?}"
+    );
+}
+
 /// Live Deity 050856Z (Mapuche, Science) at t115: Wente Mapu's one free
 /// district slot went to the claims that run ahead of the Statue's Harbor
 /// claim, and the Harbor never came. Here the harbor city holds one slot
@@ -324,35 +354,5 @@ fn the_harbor_goes_ahead_of_the_slot_claims() {
     assert!(
         is_harbor(&game, after.as_ref()),
         "version two: the Harbor claim goes first, got {after:?}"
-    );
-}
-
-/// The live hint runs without the claim chain (`hint-runs-the-claims` off).
-/// Live 050856Z t115 answered Wente Mapu's finished University with an
-/// Industrial Zone. Version two puts the Statue's Harbor on the hint's board
-/// itself: the harbor city's hint is the Harbor, and with the gene off it
-/// is not.
-#[test]
-fn the_live_hint_takes_the_harbor() {
-    let (game, cid) = coastal_empire();
-    let hint = |v2: bool| {
-        let mut ai = seat(VictoryTarget::Science, v2);
-        assert!(
-            !ai.hint_runs_the_claims,
-            "the live hint runs no claim chain"
-        );
-        ai.base.book_pos = 4;
-        ai.plan = Some(ai.assess(&game, 0));
-        ai.preview_live_production(&game, 0, cid)
-    };
-    let off = hint(false);
-    assert!(
-        !is_harbor(&game, off.as_ref()),
-        "with the gene off the hint is the governor's, got {off:?}"
-    );
-    let on = hint(true);
-    assert!(
-        is_harbor(&game, on.as_ref()),
-        "version two: the hint is the Statue's Harbor, got {on:?}"
     );
 }

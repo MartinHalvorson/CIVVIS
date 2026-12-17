@@ -430,10 +430,9 @@ impl BasicAi {
                         give_gold: 0.0,
                         request_gold: 0.0,
                         // `no_free_passage`: passage is sold, not bundled.
-                        open_borders: !self.no_free_passage
-                            && g.players[pid]
-                                .civics
-                                .contains(&crate::name!("early_empire")),
+                        open_borders: g.players[pid]
+                            .civics
+                            .contains(&crate::name!("early_empire")),
                         friendship: true,
                         peace: false,
                         alliance,

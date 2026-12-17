@@ -52,7 +52,6 @@ fn strip_with_a_detour() -> (Game, u32, u32) {
 
 fn ai(gene: bool, g: &Game, target: u32) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_capture_go_or_stand_down_2();
     if gene {
         ai.enable_siege_target_needs_a_road();
     }
@@ -488,7 +487,6 @@ fn a_blocker_the_elimination_front_displaces_is_still_declared_on() {
         ai.disable_capital_prey_opens_a_front_2();
         ai.coalition_before_war = false;
         ai.coalition_before_war_2 = false;
-        ai.coalition_before_war_3 = false;
         ai.one_war = Some(front(2, game.turn));
         let mut g = game.clone();
         run(&mut ai, &mut g, target, soldier, hold, ROAD_HOLD_TURNS);
@@ -572,171 +570,15 @@ fn held_strip(screen: f64) -> (Game, u32, u32, Vec<u32>) {
     (game, target, soldier, mates)
 }
 
-/// `turns` turns in which the soldier holds short of the screen and the
-/// mates march, reconciling the ledger after each.
-fn hold_beside_marchers(
-    ai: &mut AdvancedAi,
-    g: &mut Game,
-    target: u32,
-    soldier: u32,
-    mates: &[u32],
-    turns: u32,
-) {
-    for _ in 0..turns {
-        let _ = ai.note_stage_march(g, soldier, target, &StageMarch::Hold { wet: 30 });
-        for mate in mates {
-            let _ = ai.note_stage_march(g, *mate, target, &StageMarch::Ordinary);
-        }
-        ai.reconcile_commitments(g, 0);
-        g.turn += 1;
-    }
-}
-
-fn blocker_ai(gene: bool, g: &Game, target: u32) -> AdvancedAi {
+fn blocker_ai(g: &Game, target: u32) -> AdvancedAi {
     let mut ai = ai(true, g, target);
     // As armed live: version 1 on beside the gene, or alone.
     ai.enable_blocker_becomes_the_target();
-    if gene {
-        ai.enable_closed_border_blocker_declares();
-    }
     ai.disable_capital_prey_opens_a_front();
     ai.disable_capital_prey_opens_a_front_2();
     ai.enable_one_war_at_a_time();
     ai.one_war = Some(front(2, g.turn));
     ai
-}
-
-/// `closed-border-blocker-declares`: three turns of holds short of a
-/// screen at half our power or under name it as the road-blocker front
-/// and the second front, with no stand-down; two turns do not, nor does
-/// a run that stopped, nor the gene off (version 1 waits on a stand-down
-/// that never comes).
-#[test]
-fn a_weak_blocker_of_a_held_siege_becomes_the_second_front() {
-    let (game, target, soldier, mates) = held_strip(600.0);
-    for gene in [false, true] {
-        let mut ai = blocker_ai(gene, &game, target);
-        let mut g = game.clone();
-        hold_beside_marchers(
-            &mut ai,
-            &mut g,
-            target,
-            soldier,
-            &mates,
-            ROAD_HOLD_TURNS - 1,
-        );
-        assert_eq!(
-            ai.road_blocker_front(&g, 0),
-            None,
-            "two turns of holds name nothing"
-        );
-        hold_beside_marchers(&mut ai, &mut g, target, soldier, &mates, 1);
-        assert!(
-            !ai.capture_stood_down.contains_key(&target),
-            "fixture: the siege holds, never stood down"
-        );
-        if gene {
-            assert_eq!(
-                ai.closed_border_front(&g, 0),
-                Some(1),
-                "gene on: the screen is named"
-            );
-            assert_eq!(ai.road_blocker_front(&g, 0), Some(1));
-            assert_eq!(
-                ai.one_war_second_front(&g, 0),
-                Some(1),
-                "and opens the second front"
-            );
-            let plan = ai.plan.clone().expect("the fixture's plan");
-            assert!(ai.second_front_displaced(&g, 0, 1, &plan));
-            // At war with the screen the road is open: nothing is named.
-            let mut opened = g.clone();
-            opened.at_war.insert((0, 1));
-            opened.at_war.insert((1, 0));
-            assert_eq!(
-                ai.road_blocker_front(&opened, 0),
-                None,
-                "at war: the road is open"
-            );
-            // A run that stopped two turns ago is no hold.
-            let mut later = g.clone();
-            later.turn += 1;
-            assert_eq!(
-                ai.closed_border_front(&later, 0),
-                None,
-                "a stale run names nothing"
-            );
-        } else {
-            assert_eq!(
-                ai.road_blocker_front(&g, 0),
-                None,
-                "gene off: version 1 waits on a stand-down"
-            );
-            assert_ne!(ai.one_war_second_front(&g, 0), Some(1));
-        }
-    }
-}
-
-/// `closed-border-blocker-declares`: a break of a turn restarts the run.
-#[test]
-fn a_broken_hold_restarts_the_run() {
-    let (game, target, soldier, mates) = held_strip(600.0);
-    let mut ai = blocker_ai(true, &game, target);
-    let mut g = game.clone();
-    hold_beside_marchers(&mut ai, &mut g, target, soldier, &mates, 2);
-    g.turn += 1; // a turn without a hold
-    hold_beside_marchers(&mut ai, &mut g, target, soldier, &mates, 2);
-    assert_eq!(
-        ai.closed_border_front(&g, 0),
-        None,
-        "two and two are not three running"
-    );
-    hold_beside_marchers(&mut ai, &mut g, target, soldier, &mates, 1);
-    assert_eq!(ai.closed_border_front(&g, 0), Some(1));
-}
-
-/// `closed-border-blocker-declares`: a screen over half our power, or one
-/// we are friends with, is not named however long it holds the road.
-#[test]
-fn a_strong_or_friendly_blocker_is_not_named() {
-    let (game, target, soldier, mates) = held_strip(2_100.0);
-    let mut ai = blocker_ai(true, &game, target);
-    let mut g = game.clone();
-    hold_beside_marchers(
-        &mut ai,
-        &mut g,
-        target,
-        soldier,
-        &mates,
-        ROAD_HOLD_TURNS + 2,
-    );
-    assert_eq!(ai.closed_border_front(&g, 0), None, "over half our power");
-
-    // Weak now, but a 30-turn peak over two-thirds of ours.
-    let (game, target, soldier, mates) = held_strip(600.0);
-    let mut ai = blocker_ai(true, &game, target);
-    ai.rival_power_peak_seen
-        .entry(1)
-        .or_default()
-        .push((game.turn, 3_000.0));
-    let mut g = game.clone();
-    hold_beside_marchers(&mut ai, &mut g, target, soldier, &mates, ROAD_HOLD_TURNS);
-    assert_eq!(
-        ai.closed_border_front(&g, 0),
-        None,
-        "a recent peak at strength"
-    );
-
-    let (mut game, target, soldier, mates) = held_strip(600.0);
-    game.players[0].friends_until.insert(1, game.turn + 30);
-    let mut ai = blocker_ai(true, &game, target);
-    let mut g = game.clone();
-    hold_beside_marchers(&mut ai, &mut g, target, soldier, &mates, ROAD_HOLD_TURNS);
-    assert_eq!(
-        ai.closed_border_front(&g, 0),
-        None,
-        "a friend is no campaign target"
-    );
 }
 
 /// `closed-border-blocker-declares`: a city-state screen is named alone
@@ -746,7 +588,7 @@ fn a_strong_or_friendly_blocker_is_not_named() {
 fn a_city_state_blocker_needs_a_weak_suzerain() {
     let (mut game, target, _, _) = held_strip(300.0);
     game.players[1].is_minor = true;
-    let ai = blocker_ai(true, &game, target);
+    let ai = blocker_ai(&game, target);
     assert!(
         ai.closed_border_blocker_is_weak(&game, 0, 1),
         "no suzerain: named"
@@ -793,68 +635,4 @@ fn a_city_state_blocker_needs_a_weak_suzerain() {
         !ai.closed_border_blocker_is_weak(&ours, 0, 1),
         "our own city-state"
     );
-}
-
-/// `closed-border-blocker-declares` at the declaration desk, with version
-/// 1 armed in both runs as it is live: the plan stays on the target's
-/// war, the siege holds short of the weak screen and is never stood down
-/// for the road, and under the gene the desk declares on the screen; off
-/// it nothing does.
-#[test]
-fn the_desk_declares_on_a_weak_blocker_of_a_held_siege() {
-    let (mut game, target, soldier, mates) = held_strip(600.0);
-    game.turn = 150;
-    game.found_city_for(0, (8, 4), None);
-    game.players[0].gold = 3000.0;
-    for gene in [false, true] {
-        let mut ai = blocker_ai(gene, &game, target);
-        ai.coalition_before_war = false;
-        ai.coalition_before_war_2 = false;
-        ai.coalition_before_war_3 = false;
-        let mut g = game.clone();
-        hold_beside_marchers(&mut ai, &mut g, target, soldier, &mates, ROAD_HOLD_TURNS);
-        let mut plan = ai.plan.clone().expect("the fixture's plan");
-        for _ in 0..12 {
-            if g.is_at_war(0, 1) {
-                break;
-            }
-            plan.assessed_turn = g.turn;
-            assert_eq!(
-                plan.target_player,
-                Some(2),
-                "the plan stays on the target's war"
-            );
-            ai.advanced_diplomacy(&mut g, 0, &plan);
-            hold_beside_marchers(&mut ai, &mut g, target, soldier, &mates, 1);
-        }
-        assert!(
-            ai.siege_road_closed.is_empty(),
-            "no road stand-down for version 1"
-        );
-        if gene {
-            assert!(
-                g.is_at_war(0, 1),
-                "gene on: the weak blocker is declared on"
-            );
-        } else {
-            assert!(
-                !g.is_at_war(0, 1),
-                "gene off: nothing declares on the screen"
-            );
-        }
-    }
-}
-
-/// `closed-border-blocker-declares` is a registered, reversible opt-in.
-#[test]
-fn closed_border_blocker_declares_is_a_reversible_opt_in() {
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.closed_border_blocker_declares);
-    ai.enable_closed_border_blocker_declares();
-    assert!(ai.closed_border_blocker_declares);
-    ai.disable_closed_border_blocker_declares();
-    assert!(!ai.closed_border_blocker_declares);
-    assert!(super::super::GENES
-        .iter()
-        .any(|gene| gene.tag == "closed-border-blocker-declares" && gene.opt_in()));
 }

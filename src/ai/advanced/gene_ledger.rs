@@ -369,49 +369,26 @@ const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "pingala-follows-research",
     "recovery-reads-the-war",
     "conversion-majority-alarm",
-    "diplomatic-lane-forecast",
-    "district-planning",
-    "missionary-last-charge-explores",
     "city-campaign",
-    "opening-warrior-recon",
-    "eureka-chasing-builder",
     "coalition-before-war",
     "siege-is-progress",
     "never-an-empty-queue",
     "first-builder-reserve",
-    "wonder-adjacent-sites",
-    "rapid-city-expansion",
-    "native-emergency-purchase",
-    "skip-the-prophet-race",
-    "boost-wait-research",
-    "swap-rotation",
-    "enter-the-prophet-race",
     "settler-backlog-brake",
-    "border-parity",
-    "early-project-restraint",
-    "chase-every-boost",
     "treasury-at-work-2",
     "builder-workforce-recovery",
     "culture-building-catchup",
     "research-building-catchup",
     "age-closer",
-    "boost-first-research",
     "builder-before-the-army",
-    "campus-before-harbor",
     "campus-before-the-army",
     "colonization-earns-its-slot",
     "connect-the-luxury",
     "culture-keeps-every-border-open",
-    "culture-lane-forecast",
-    "culture-seat-theater-first",
-    "district-buildings-first",
     "domination-siege-research",
     "doomed-blow-veto",
-    "early-contact-window",
     "expansion-best-idle-city",
     "first-granary-reserve",
-    "granary-before-the-army",
-    "hostile-memory",
     "housing-research",
     "industry-before-the-army",
     "opportunistic-war",
@@ -419,8 +396,7 @@ const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "policy-deck-hysteresis",
     "threatened-city-reserve",
     "trade-building-before-bankruptcy",
-    "wonder-ring-recon",
-    "wounded-out-of-reach",
+    "settler-shelters-from-the-war",
 ];
 
 /// The family of versions a tag belongs to, when its versions clear one
@@ -451,53 +427,31 @@ pub fn mutually_exclusive_family(tag: &str) -> Option<&'static str> {
 /// family describes those flags. Independent versions clear nothing here.
 pub(crate) fn cleared_treatments(tag: &str) -> &'static [&'static str] {
     match tag {
-        "air-surge-2" => &["air-surge"],
         "amenity-project-preemption-2" => &["amenity-project-preemption"],
         "amphibious-siege-train-2" => &["amphibious-siege-train"],
         "amphibious-siege-train-3" => &["amphibious-siege-train", "amphibious-siege-train-2"],
         "bankruptcy-exits-the-drain-2" => &["bankruptcy-exits-the-drain"],
         "battle-planner-2" => &["battle-planner"],
         "battle-planner-3" => &["battle-planner", "battle-planner-2"],
-        "camps-close-the-age-2" => &["camps-close-the-age"],
-        "camps-close-the-age-3" => &["camps-close-the-age", "camps-close-the-age-2"],
+        "camps-close-the-age-3" => &["camps-close-the-age"],
         "campus-adjacency-threshold-2" => &["campus-adjacency-threshold"],
-        "capital-keeps-its-defender-2" => &["capital-keeps-its-defender"],
-        "capital-keeps-its-defender-3" => {
-            &["capital-keeps-its-defender", "capital-keeps-its-defender-2"]
-        }
-        "capture-go-or-stand-down-2" => &["capture-go-or-stand-down"],
         "coastal-city-sites-2" => &["coastal-city-sites"],
-        "declaration-needs-the-edge-2" => &["declaration-needs-the-edge"],
-        "defend-force-holds-the-city-2" => &["defend-force-holds-the-city"],
         "denial-spies-fill-every-slot-2" => &["denial-spies-fill-every-slot"],
         "denial-spies-fill-every-slot-3" => &[
             "denial-spies-fill-every-slot",
             "denial-spies-fill-every-slot-2",
         ],
-        "district-coverage-2" => &["district-coverage"],
         "government-ladder" => &["government-ladder-3"],
         "government-ladder-2" => &["government-ladder-3"],
         "government-ladder-3" => &["government-ladder", "government-ladder-2"],
-        "guns-stay-out-of-reach-2" => &["guns-stay-out-of-reach", "guns-stay-out-of-reach-3"],
-        "guns-stay-out-of-reach-3" => &["guns-stay-out-of-reach", "guns-stay-out-of-reach-2"],
-        "holy-site-where-the-threat-is-2" => &["holy-site-where-the-threat-is"],
+        "guns-stay-out-of-reach-3" => &["guns-stay-out-of-reach"],
         "military-alliance-shield-2" => &["military-alliance-shield"],
         "naval-recon-2" => &["naval-recon"],
         "naval-recon-3" => &["naval-recon", "naval-recon-2"],
         "power-the-laboratory-2" => &["power-the-laboratory"],
         "science-victory-drive-2" => &["science-victory-drive"],
-        "score-seat-raises-wonders-2" => &["score-seat-raises-wonders"],
-        "score-seat-raises-wonders-3" => {
-            &["score-seat-raises-wonders", "score-seat-raises-wonders-2"]
-        }
-        "score-seat-sprints-to-the-tally-2" => &["score-seat-sprints-to-the-tally"],
-        "settler-guard-holds-2" => &["settler-guard-holds"],
-        "settler-shelters-from-the-war-2" => &["settler-shelters-from-the-war"],
-        "settler-shelters-from-the-war-3" => &[
-            "settler-shelters-from-the-war",
-            "settler-shelters-from-the-war-2",
-        ],
-        "settler-target-hysteresis-2" => &["settler-target-hysteresis"],
+        "score-seat-raises-wonders-3" => &["score-seat-raises-wonders-2"],
+        "settler-shelters-from-the-war-3" => &["settler-shelters-from-the-war-2"],
         _ => &[],
     }
 }
@@ -1305,109 +1259,6 @@ mod tests {
             !applied.withheld.contains(&held_live),
             "an explicit arm cannot report its restored gene as withheld"
         );
-    }
-
-    #[test]
-    fn a_forced_parity_arm_wins_over_the_deployed_mutually_exclusive_version() {
-        for forced in ["border-parity-2", "border-parity-3"] {
-            let mut ai = AdvancedAi::new();
-            ai.enable_live_bridge_universe();
-            ai.apply_gene_ledger_with_forced_live(&[forced]);
-
-            assert_eq!(
-                ai.border_parity_2,
-                forced == "border-parity-2",
-                "the requested parity version must be active: {forced}"
-            );
-            assert_eq!(
-                ai.border_parity_3,
-                forced == "border-parity-3",
-                "a forced parity version must clear the deployed sibling: {forced}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_forced_parity_arm_reports_the_same_winner_as_its_flags() {
-        let baseline = deployment_treatments_with_forced_live(&[]);
-        let baseline_parity_arms = ["border-parity-2", "border-parity-3"]
-            .into_iter()
-            .filter(|tag| baseline.contains(tag))
-            .count();
-        assert!(
-            baseline_parity_arms <= 1,
-            "the deployment may select no parity arm or exactly one version"
-        );
-
-        let version_two = deployment_treatments_with_forced_live(&["border-parity-2"]);
-        assert!(version_two.contains(&"border-parity-2"));
-        assert!(!version_two.contains(&"border-parity-3"));
-
-        let version_three = deployment_treatments_with_forced_live(&["border-parity-3"]);
-        assert!(!version_three.contains(&"border-parity-2"));
-        assert!(version_three.contains(&"border-parity-3"));
-
-        // Stacked, the last forced arm the ledger holds off wins: a forced arm
-        // the deployment already ships is no override. Which arms are held is
-        // re-decided by every published batch, so read it from the ledger.
-        let order = ["border-parity-2", "border-parity-3"];
-        let stacked = deployment_treatments_with_forced_live(&order);
-        let winner = order
-            .iter()
-            .rev()
-            .copied()
-            .find(|tag| super::ledger_held_live_treatment(tag) || super::ledger_held_opt_in(tag))
-            .expect("at most one parity version ships, so a forced arm is held");
-        for tag in ["border-parity-2", "border-parity-3"] {
-            assert_eq!(
-                stacked.contains(&tag),
-                tag == winner,
-                "{tag} with {winner} winning"
-            );
-        }
-    }
-
-    #[test]
-    fn deployment_identity_reports_one_member_for_each_exclusive_family() {
-        let deployed = deployment_treatments();
-        for family in super::MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES {
-            let listed: Vec<&str> = deployed
-                .iter()
-                .copied()
-                .filter(|tag| super::mutually_exclusive_family(tag) == Some(*family))
-                .collect();
-            assert!(
-                listed.len() <= 1,
-                "{family}: deployment identity lists inactive siblings: {listed:?}"
-            );
-        }
-
-        // Reporting batches may reselect the shipped member. Pin each arm
-        // explicitly when checking that its inactive sibling is omitted.
-        for (forced, winner, loser) in [
-            (
-                "siege-is-progress-3",
-                "siege-is-progress-3",
-                "siege-is-progress-2",
-            ),
-            ("air-surge-2", "air-surge-2", "air-surge"),
-            (
-                "district-planning-3",
-                "district-planning-3",
-                "district-planning",
-            ),
-            ("battle-planner-2", "battle-planner-2", "battle-planner"),
-        ] {
-            let armed = deployment_treatments_with_forced_live(&[forced]);
-            assert!(
-                armed.contains(&winner),
-                "{forced}: active member is missing"
-            );
-            assert!(
-                !armed.contains(&loser),
-                "{forced}: inactive sibling is listed"
-            );
-        }
     }
 
     /// ★ EVERY HOST-ONLY GENE SHIPS ON. `enable_live_bridge_universe` turns on

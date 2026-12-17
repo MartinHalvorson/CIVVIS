@@ -81,17 +81,6 @@ fn recover_supplier_before_larger_city_and_reopen_recruitment() {
 }
 
 #[test]
-fn last_charge_recovers_source_instead_of_exploring() {
-    let (mut g, mut ai, source, _, uid) = fixture();
-    ai.missionary_last_charge_explores = true;
-    ai.missionary_last_charge_explores_2 = true;
-    g.units.get_mut(&uid).unwrap().charges = 1;
-    assert!(ai.advanced_missionary_step(&mut g, 0, uid, false));
-    assert!(!g.units.contains_key(&uid));
-    assert_eq!(g.city_religion(&g.cities[&source]), Some("Orthodoxy"));
-}
-
-#[test]
 fn existing_counterfaith_supplier_releases_other_equipped_cities() {
     let (mut g, ai, source, other, _) = fixture();
     crate::game::install_test_district(&mut g, other, "holy_site");

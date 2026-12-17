@@ -1766,18 +1766,6 @@ fn the_tile_an_embarked_unit_leaves_is_a_stand_for_the_galley() {
     assert!(field.danger(at(10, 7), ours) > 0.0);
 }
 
-#[test]
-fn ranged_kills_are_free_ships_off_and_is_registered() {
-    let ai = AdvancedAi::new();
-    assert!(!ai.ranged_kills_are_free, "an opt-in ships off");
-    assert!(super::super::GENES
-        .iter()
-        .any(|gene| gene.opt_in() && gene.field == "ranged_kills_are_free"));
-    super::super::test_support::opt_in_off_in_both_controllers("ranged-kills-are-free", |ai| {
-        ai.ranged_kills_are_free
-    });
-}
-
 /// Two shooters whose shots each deal 25 to a 38-hp target (a kill needs
 /// 38 x KILL_MARGIN), both kill-only (recovering or doomed) and in danger
 /// where they stand: together they are a plan, alone a shot is not, and the

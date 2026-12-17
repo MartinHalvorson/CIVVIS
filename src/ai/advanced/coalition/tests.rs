@@ -1,28 +1,6 @@
-use super::super::test_support::opt_in_off_in_both_controllers;
 use super::super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use super::*;
 use crate::game::{Action, Game};
-
-#[test]
-fn coalition_before_war_is_a_native_opt_in_off_in_both_controllers() {
-    opt_in_off_in_both_controllers("coalition-before-war", |ai| ai.coalition_before_war);
-    opt_in_off_in_both_controllers("coalition-before-war-2", |ai| ai.coalition_before_war_2);
-    opt_in_off_in_both_controllers("coalition-before-war-3", |ai| ai.coalition_before_war_3);
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_coalition_before_war();
-    assert!(ai.coalition_before_war);
-    assert!(!ai.coalition_before_war_2);
-    assert!(!ai.coalition_before_war_3);
-    ai.enable_coalition_before_war_2();
-    assert!(!ai.coalition_before_war);
-    assert!(ai.coalition_before_war_2);
-    assert!(!ai.coalition_before_war_3);
-    ai.enable_coalition_before_war_3();
-    assert!(!ai.coalition_before_war);
-    assert!(!ai.coalition_before_war_2);
-    assert!(ai.coalition_before_war_3);
-}
 
 /// Open land at exactly `distance` from `anchor`, for seating a city.
 fn open_ground_at(game: &Game, anchor: crate::Pos, distance: i32) -> crate::Pos {
@@ -129,12 +107,6 @@ fn coalition_ai() -> AdvancedAi {
 fn coalition_v2_ai() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_coalition_before_war_2();
-    ai
-}
-
-fn coalition_v3_ai() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
-    ai.enable_coalition_before_war_3();
     ai
 }
 
@@ -403,77 +375,6 @@ fn v2_limits_setup_and_invites_one_credible_partner_once() {
     game.turn += 1;
     assert!(!ai.coalition_invites_before_declaring(&mut game, 0, 1));
     assert!(game.pending_deals.iter().all(|deal| deal.from != 0));
-}
-
-/// Version three asks only a neighbour that already has the target at
-/// war. The resulting level-one military alliance is enough for the
-/// engine's immediate common-enemy combat bonus; it neither spends Envoys
-/// nor waits at the strike for a Joint War reply.
-#[test]
-fn v3_allies_with_an_active_front_without_holding_the_declaration() {
-    let (mut game, plan, near, _) = coalition_board();
-    let mut ai = coalition_v3_ai();
-    ai.coalition_observe(&mut game, 0, &plan);
-
-    // A peaceful neighbour is not a v3 candidate, even though it is
-    // legally adjacent to the target.
-    ai.coalition_alliance_step(&mut game, 0);
-    assert!(game.pending_deals.is_empty());
-
-    // Even an active front is held until our treaty with the intended
-    // target expires: otherwise an alliance would consume the military
-    // slot while the declaration remains illegal.
-    game.at_war.insert((1, 2));
-    game.peace_treaties.insert((0, 1), game.turn + 1);
-    ai.coalition_alliance_step(&mut game, 0);
-    assert!(game.pending_deals.is_empty());
-    game.peace_treaties.clear();
-
-    // The neighbour is now fighting the target. V3 makes exactly one
-    // military proposal, and does not run either of v2's costly hooks.
-    ai.coalition_alliance_step(&mut game, 0);
-    let proposal = game
-        .pending_deals
-        .iter()
-        .find(|deal| deal.from == 0 && deal.to == 2)
-        .expect("the existing target front receives the alliance offer")
-        .clone();
-    assert_eq!(proposal.alliance.as_deref(), Some("military"));
-    assert_eq!(proposal.joint_war_target, None);
-    assert_eq!(ai.coalition_city_state_bonus(&game, 0, near, 1), 0);
-    assert!(!ai.coalition_invites_before_declaring(&mut game, 0, 1));
-    ai.coalition_alliance_step(&mut game, 0);
-    assert_eq!(
-        game.pending_deals
-            .iter()
-            .filter(|deal| deal.from == 0 && deal.to == 2)
-            .count(),
-        1,
-        "a v3 window does not re-ask its active-front partner"
-    );
-
-    // Once our declaration begins, accepting that already-written deal
-    // gives our Warrior the military-alliance +5 against the target.
-    // `melee_exchange_strengths` is the engine's combat arithmetic, so
-    // this checks the actual bonus rather than duplicating it here.
-    game.at_war.insert((0, 1));
-    let attacker_pos = game.cities[&game.player_city_ids(0)[0]].pos;
-    let defender_pos = game.cities[&game.player_city_ids(1)[0]].pos;
-    let attacker = game.spawn_test_unit("warrior", 0, attacker_pos);
-    let defender = game.spawn_test_unit("warrior", 1, defender_pos);
-    let before = game
-        .melee_exchange_strengths(attacker, defender)
-        .expect("two live Warriors")
-        .0;
-    game.current = 2;
-    game.apply(2, &Action::AcceptDeal { deal: proposal.id })
-        .expect("the active-front neighbour accepts the military alliance");
-    game.current = 0;
-    let after = game
-        .melee_exchange_strengths(attacker, defender)
-        .expect("the Warriors remain live")
-        .0;
-    assert_eq!(after, before + 5.0);
 }
 
 /// The strike: every eligible neighbour is invited to a joint war and the

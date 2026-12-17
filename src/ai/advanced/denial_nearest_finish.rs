@@ -367,9 +367,7 @@ pub(super) fn countering_finish_note(strategy: GrandStrategy, finish: Option<f64
 #[cfg(test)]
 mod tests {
     use super::super::{AdvancedAi, GrandStrategy, VictoryTarget};
-    use super::{
-        countering_finish_note, CULTURE_CURVE_MIN_SPAN, DENIAL_FINISH_HORIZON, DENIAL_URGENT_FINISH,
-    };
+    use super::{countering_finish_note, CULTURE_CURVE_MIN_SPAN};
 
     #[test]
     fn countering_line_gives_a_culture_race_its_turns() {
@@ -439,42 +437,6 @@ mod tests {
             &[(130, 55, 150), (131, 55, 150)]
         );
         assert_eq!(ai.rival_culture_pressures(&g)[&1], 36);
-    }
-
-    /// Sweden's live curve (turns 165 and 185 of civvis-20261003T060034Z):
-    /// 15 then 38 visitors against a bar of 71 then 94. Its 40 percent
-    /// reading is under the 50 bar, yet it crosses in about 28 turns.
-    #[test]
-    fn a_compounding_culture_race_is_projected_to_its_finish() {
-        let mut g = Game::new_full(3, 24, 16, 9301, 300, 0, false);
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-        ai.enable_denial_nearest_finish();
-        g.turn = 165;
-        tourists(&mut g, [0, 15, 9], [71, 93, 71]);
-        ai.record_culture_curves(&g, 0);
-        assert_eq!(ai.projected_culture_finish(&g, 1), None, "one reading");
-        g.turn = 185;
-        tourists(&mut g, [0, 38, 27], [94, 154, 94]);
-        ai.record_culture_curves(&g, 0);
-        let turns = ai.projected_culture_finish(&g, 1).expect("a projection");
-        assert!((20.0..35.0).contains(&turns), "{turns}");
-        assert!(ai.rival_culture_pressures(&g)[&1] < ai.culture_threat_pressure());
-        let horizon = DENIAL_FINISH_HORIZON;
-        assert!(turns <= horizon, "{turns} against {horizon}");
-        let clock = ai
-            .nearest_finish_culture_clock(&g, 1)
-            .expect("inside the horizon");
-        assert_eq!(clock.strategy, GrandStrategy::Culture);
-        assert!(ai.domination_counter_pressure(&g, clock));
-        // A clock to answer, not yet one that opens a second front.
-        assert!(turns > DENIAL_URGENT_FINISH);
-        assert!(!ai.culture_finish_is_urgent(&g, 1));
-        assert!(!ai.urgent_victory_threat(&g, 1));
-        // A slower race projects beyond the horizon and is not a clock.
-        assert!(ai
-            .projected_culture_finish(&g, 2)
-            .is_some_and(|turns| turns > horizon));
-        assert!(ai.nearest_finish_culture_clock(&g, 2).is_none());
     }
 
     #[test]

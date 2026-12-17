@@ -96,8 +96,6 @@ fn take_turn(script: &mut BasicAi, refused_sites: &mut BTreeSet<Pos>, game: &mut
     // Production orders the board refused this turn, so the next frame's
     // view does not offer them again.
     let mut refused: Vec<(u32, Item)> = Vec::new();
-    // The board's flag, left as the last planner to play set it.
-    game.exploration_replans_need_a_sighting = false;
     for frame in 0..=REPLAN_FRAMES {
         if game.current != pid || game.winner.is_some() {
             return;

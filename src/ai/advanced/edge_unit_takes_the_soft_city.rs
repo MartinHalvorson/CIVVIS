@@ -806,13 +806,13 @@ impl AdvancedAi {
     /// it may act on. Every entry point returns on `false` before it reads
     /// the board.
     fn edge_gene_on(&self) -> bool {
-        self.edge_unit_takes_the_soft_city || self.edge_rush_armed()
+        self.edge_rush_armed()
     }
 
     /// Whether `window` runs from the start: `edge-unit-opens-from-the-start`,
     /// or the rush.
     fn edge_starts(&self, window: &EdgeWindow) -> bool {
-        self.edge_unit_opens_from_the_start || window.rushing()
+        window.rushing()
     }
 
     fn edge_count(g: &mut Game, pid: usize, key: &str) {
@@ -1324,7 +1324,7 @@ impl AdvancedAi {
                        plain(edge.unit.as_str()), edge.strength, g.turn,
                        edge.strength - edge_basic_strength(g), EDGE_RUSH_FIRST_UNMET,
                        EDGE_RUSH_FIRST, reach);
-            } else if !self.edge_unit_takes_the_soft_city {
+            } else {
                 // The rush flag alone and nothing to rush with: the window
                 // never runs this game.
                 window.spent = true;
@@ -1358,21 +1358,7 @@ impl AdvancedAi {
         // `edge-unit-opens-from-the-start`: decided on the first turn, for a
         // civilization whose edge unit is its own unique unit.
         if window.start.is_none() {
-            let unique = g
-                .rules
-                .units
-                .get(&edge.unit)
-                .is_some_and(|spec| spec.unique_to.is_some());
-            let on = self.edge_unit_opens_from_the_start && unique;
-            window.start = Some(on);
-            if on {
-                Self::edge_count(g, pid, "start");
-                think!(self.journal(), Military, Strategy,
-                       "Edge unit opening from the start: {}", plain(edge.unit.as_str());
-                       "{TAG}: start: research goes to {} from turn {} ({} technolog{} away)",
-                       plain(edge.unit.as_str()), g.turn, edge.missing.len(),
-                       if edge.missing.len() == 1 { "y" } else { "ies" });
-            }
+            window.start = Some(false);
         }
         let start = self.edge_starts(window) && window.start == Some(true);
         let reach = if rush {

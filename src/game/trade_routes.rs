@@ -33,6 +33,22 @@ struct TradeRouteNames {
     trading_dome: Name,
     market: Name,
     lighthouse: Name,
+    gilded_vault: Name,
+    route_district_gold_multiplier: Name,
+}
+
+#[inline]
+fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    std::str::from_utf8(&buf[i..]).expect("ASCII decimal digits")
 }
 
 impl TradeRouteNames {
@@ -58,6 +74,8 @@ impl TradeRouteNames {
             trading_dome: crate::name!("trading_dome"),
             market: crate::name!("market"),
             lighthouse: crate::name!("lighthouse"),
+            gilded_vault: crate::name!("gilded_vault"),
+            route_district_gold_multiplier: crate::name!("route_district_gold_multiplier"),
         })
     }
 }
@@ -107,44 +125,64 @@ impl Game {
         let names = TradeRouteNames::get();
         let has_carthage = self.grants_city_state_unique_bonus(pid, "Carthage");
         let mut cap = tree_capacity + contacts;
-        for city in self.cities.values().filter(|city| city.owner == pid) {
-            // Market and Lighthouse are the same either/or capacity tier.
-            // This follows the installed rules database: both attach
-            // MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_CAPACITY, while the base
-            // Commercial Hub and Harbor district rows attach no such modifier.
-            if self.city_has_active_building_family(city, names.market)
-                || self.city_has_active_building_family(city, names.lighthouse)
-            {
-                cap += 1;
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let city = &self.cities[&cid];
+                // Market and Lighthouse are the same either/or capacity tier.
+                // This follows the installed rules database: both attach
+                // MODIFIER_PLAYER_ADJUST_TRADE_ROUTE_CAPACITY, while the base
+                // Commercial Hub and Harbor district rows attach no such modifier.
+                if self.city_has_active_building_family(city, names.market)
+                    || self.city_has_active_building_family(city, names.lighthouse)
+                {
+                    cap += 1;
+                }
+                // The Owls of Minerva Gilded Vault is the explicit exception: a
+                // Harbor in the same city grants one additional route.
+                if !city.buildings.is_empty()
+                    && city.buildings.iter().any(|&building| {
+                        building == names.gilded_vault
+                            && (city.pillaged_buildings.is_empty()
+                                || !city.pillaged_buildings.contains(&building))
+                            && self.building_district_is_active(city, building)
+                    })
+                    && self.city_has_district_family(city, names.harbor)
+                {
+                    cap += self.rules.buildings[names.gilded_vault]
+                        .effects
+                        .get("harbor_trade_route_capacity")
+                        .copied()
+                        .unwrap_or(0.0) as i64;
+                }
+                if has_carthage && self.city_has_active_district_family(city, names.encampment) {
+                    cap += 1;
+                }
             }
-            // The Owls of Minerva Gilded Vault is the explicit exception: a
-            // Harbor in the same city grants one additional route.
-            if city.buildings.iter().any(|building| {
-                building == "gilded_vault"
-                    && !city.pillaged_buildings.contains(building)
-                    && self.building_district_is_active(city, building)
-            }) && self.city_has_district_family(city, names.harbor)
-            {
-                cap += self.rules.buildings["gilded_vault"]
-                    .effects
-                    .get("harbor_trade_route_capacity")
-                    .copied()
-                    .unwrap_or(0.0) as i64;
-            }
-            if has_carthage && self.city_has_active_district_family(city, names.encampment) {
-                cap += 1;
-            }
+        });
+        if self.cities.player_has_any_wonder(pid) {
+            cap += self.empire_wonder_effect(pid, crate::name!("trade_route_capacity")) as i64;
         }
-        cap += self.empire_wonder_effect(pid, crate::name!("trade_route_capacity")) as i64;
-        cap += self.policy_effect(pid, crate::name!("policy_trade_route_capacity")) as i64;
+        if !p.policies.is_empty()
+            || !p.attached_modifiers.is_empty()
+            || self.query_memo.policy_reads_on.get()
+        {
+            cap += self.policy_effect(pid, crate::name!("policy_trade_route_capacity")) as i64;
+        }
         cap += self.gov_effects(pid).trade_route_capacity as i64;
-        cap += p
-            .counters
-            .get("great_person_trade_capacity")
-            .copied()
-            .unwrap_or(0);
-        if self.congress_effect_active("trade_policy", "A", &pid.to_string()) {
-            cap += 1;
+        if !p.counters.is_empty() {
+            cap += p
+                .counters
+                .rules()
+                .get("great_person_trade_capacity")
+                .copied()
+                .unwrap_or(0);
+        }
+        if !self.active_congress_effects.is_empty() {
+            let mut pid_buf = [0u8; 20];
+            if self.congress_effect_active("trade_policy", "A", fmt_usize_stack(pid, &mut pid_buf))
+            {
+                cap += 1;
+            }
         }
         cap
     }
@@ -433,12 +471,18 @@ impl Game {
         {
             return Err("host rejected that trade route".into());
         }
-        if !self.active_congress_effects.is_empty()
-            && origin_city.owner != dc.owner
-            && (self.congress_effect_active("trade_policy", "B", &pid.to_string())
-                || self.congress_effect_active("trade_policy", "B", &dc.owner.to_string()))
-        {
-            return Err("World Congress embargoes that trade route".into());
+        if !self.active_congress_effects.is_empty() && origin_city.owner != dc.owner {
+            let mut pid_buf = [0u8; 20];
+            let mut dest_buf = [0u8; 20];
+            if self.congress_effect_active("trade_policy", "B", fmt_usize_stack(pid, &mut pid_buf))
+                || self.congress_effect_active(
+                    "trade_policy",
+                    "B",
+                    fmt_usize_stack(dc.owner, &mut dest_buf),
+                )
+            {
+                return Err("World Congress embargoes that trade route".into());
+            }
         }
         // The native chooser's CanStartRoute offers account for extended
         // range and trading posts. A current offer for this exact pair is
@@ -705,7 +749,7 @@ impl Game {
         let Some(wonder) = tile.wonder else {
             return false;
         };
-        let route_mult_key = crate::name!("route_district_gold_multiplier");
+        let route_mult_key = TradeRouteNames::get().route_district_gold_multiplier;
         self.rules.wonders.get_interned(wonder).is_some_and(|spec| {
             !spec.effects.is_empty() && spec.effects.get_name(route_mult_key).is_some()
         })
@@ -713,7 +757,6 @@ impl Game {
 
     fn route_map_flags(&self) -> (bool, bool) {
         struct RouteMapFlagsEntry {
-            rules_ptr: usize,
             rules_weak: std::sync::Weak<crate::rules::Rules>,
             grid_weak: crate::world::TileGridWeak,
             state_id: u64,
@@ -730,19 +773,18 @@ impl Game {
         let chain = grid.write_chain();
         let state_id = grid.state_id();
         let tiles_len = grid.len();
-        let rules_ptr = std::sync::Arc::as_ptr(&self.rules) as usize;
+        let rules_ptr = std::sync::Arc::as_ptr(&self.rules);
         let dome = TradeRouteNames::get().trading_dome;
         let tiles = grid.values().as_slice();
         let result = ROUTE_MAP_FLAGS_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
             if let Some(pos) = slots.iter().position(|slot| {
                 slot.as_ref().is_some_and(|e| {
-                    e.rules_ptr == rules_ptr
-                        && e.tiles_len == tiles_len
+                    e.state_id == state_id
                         && e.chain == chain
-                        && e.state_id == state_id
+                        && e.tiles_len == tiles_len
+                        && std::ptr::eq(e.rules_weak.as_ptr(), rules_ptr)
                         && e.grid_weak.matches(grid)
-                        && e.rules_weak.strong_count() > 0
                 })
             }) {
                 if pos != 0 {
@@ -755,31 +797,27 @@ impl Game {
                 );
             }
             if state_id != 0 {
-                let mut matched_pos: Option<(usize, bool)> = None;
+                let mut matched = None;
                 for (pos, slot) in slots.iter().enumerate() {
                     let Some(e) = slot.as_ref() else {
                         continue;
                     };
                     if e.state_id == 0
                         || e.tiles_len != tiles_len
-                        || e.rules_ptr != rules_ptr
-                        || e.rules_weak.strong_count() == 0
+                        || !std::ptr::eq(e.rules_weak.as_ptr(), rules_ptr)
                     {
                         continue;
                     }
-                    if grid
-                        .single_writes_since_state(e.state_id)
-                        .is_some_and(|ws| ws.len() <= 256)
-                    {
-                        matched_pos = Some((pos, e.chain == chain));
-                        if e.chain == chain {
-                            break;
+                    if let Some(writes) = grid.single_writes_since_state(e.state_id) {
+                        if writes.len() <= 256 {
+                            matched = Some((pos, e.chain == chain, writes));
+                            if e.chain == chain {
+                                break;
+                            }
                         }
                     }
                 }
-                if let Some((pos, same_chain)) = matched_pos {
-                    let prev_state_id = slots[pos].as_ref().unwrap().state_id;
-                    let writes = grid.single_writes_since_state(prev_state_id).unwrap();
+                if let Some((pos, same_chain, writes)) = matched {
                     let update_indices =
                         |wonders: &mut Vec<usize>, domes: &mut Vec<usize>| -> bool {
                             for &(_, _, pos_opt) in writes {
@@ -837,7 +875,6 @@ impl Game {
                             let out = (!wonders.is_empty(), !domes.is_empty());
                             slots.rotate_right(1);
                             slots[0] = Some(RouteMapFlagsEntry {
-                                rules_ptr,
                                 rules_weak: std::sync::Arc::downgrade(&self.rules),
                                 grid_weak: grid.weak_token(),
                                 state_id,
@@ -867,7 +904,6 @@ impl Game {
             );
             slots.rotate_right(1);
             slots[0] = Some(RouteMapFlagsEntry {
-                rules_ptr,
                 rules_weak: std::sync::Arc::downgrade(&self.rules),
                 grid_weak: grid.weak_token(),
                 state_id,

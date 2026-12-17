@@ -50,7 +50,7 @@ impl AdvancedAi {
             return false;
         }
         let reading = self.declaration_edge_2(g, pid, target);
-        let edge = if self.declaration_needs_the_edge_2 || self.declaration_needs_the_edge {
+        let edge = if self.declaration_needs_the_edge {
             self.declaration_has_the_edge(g, pid, target)
         } else {
             reading.passes()

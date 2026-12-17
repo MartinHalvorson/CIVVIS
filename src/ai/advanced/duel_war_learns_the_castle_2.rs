@@ -132,9 +132,7 @@ impl AdvancedAi {
         tech: Name,
         truce_warning: bool,
     ) -> Option<(f64, f64)> {
-        if !(self.duel_war_learns_the_castle_2 || self.duel_war_learns_the_castle_3)
-            || truce_warning
-            || !self.duel_castle_tier_tech(tech)
+        if !self.duel_war_learns_the_castle_3 || truce_warning || !self.duel_castle_tier_tech(tech)
         {
             return None;
         }

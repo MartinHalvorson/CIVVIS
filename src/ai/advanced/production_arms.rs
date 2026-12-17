@@ -298,23 +298,6 @@ impl AdvancedAi {
         // So the Campus is exempted from the cliff and keeps asking in
         // every city. The other four families are untouched.
         let core_capped = district_count * 2 >= city_count;
-        // ★★★ REPAIRED 2026-08-19 after the 4,000-pair native screen
-        // priced the unconditional exemption at −2.8 pp wins (z −3.7,
-        // share Δ ~0, seeds 40000000..): "keeps asking in every city"
-        // includes the size-three frontier town whose Library the
-        // funnel argument above can never staff, and the 130-point ask
-        // beat that town's growth buildings in a regime decided at a
-        // median of t134. Beyond the half-empire cliff the Campus now
-        // keeps asking only in a city big enough to feed the funnel —
-        // [`CAMPUS_EVERY_CITY_POP_FLOOR`] — so the coverage promise
-        // stays (no city is EVER told half the empire is enough once
-        // it can staff a Library) while the towns keep compounding
-        // until they qualify. Below the cliff nothing changes.
-        // `campus-before-halfway` wires that floor; withheld, the
-        // literal `false` of the 2026-08-19 repair stands.
-        let campus_keeps_asking = self.campus_before_halfway
-            && family == "campus"
-            && city.pop >= CAMPUS_EVERY_CITY_POP_FLOOR;
 
         let theater_yields = family == "theater_square"
             && self.native_small_pangaea_theater_yields_to_first_campus(frame);
@@ -345,7 +328,7 @@ impl AdvancedAi {
                 let coverage = district_count as f64 / city_count.max(1) as f64;
                 base * (1.0 - 0.5 * coverage.min(1.0))
             }
-        } else if !core_capped || campus_keeps_asking {
+        } else if !core_capped {
             match family.as_str() {
                 "campus" | "theater_square" | "commercial_hub" => 130.0,
                 "harbor" | "industrial_zone" => 90.0,
@@ -541,11 +524,6 @@ impl AdvancedAi {
             }
             (GrandStrategy::Science, "spaceport") => 250.0,
             (GrandStrategy::Science, "campus") if specialization_active => 170.0,
-            // `campus-before-halfway`: the lane's own district keeps
-            // its arm through the first half of the clock too.
-            (GrandStrategy::Science, "campus") if self.campus_before_halfway => {
-                CAMPUS_BEFORE_HALFWAY_DISTRICT
-            }
             (GrandStrategy::Science, "campus") => 0.0,
             // One coastal Harbor pays back through empire-wide trade
             // capacity and gold. During the foundation half the first
@@ -826,11 +804,6 @@ impl AdvancedAi {
                     && matches!(other.queue.first(), Some(Item::Wonder { .. }))
             })
             .count();
-        // `cheapest-wonder-first`: a wonder twelve turns from done
-        // in one of the empire's strongest cities is the densest
-        // score production buys — fifteen points and an era-score
-        // moment — and the guards below were written for the
-        // ordinary race, not for a bargain.
         // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
         // two-player game at peace takes the same bargain, and only the
         // bargain, with or without `cheapest-wonder-first`, and an older
@@ -838,7 +811,7 @@ impl AdvancedAi {
         // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
         let duel_bargain = !score_race_allowed && self.duel_peace_bargain_wonders(g, pid);
         let bargain_race = (score_race_allowed || duel_bargain)
-            && (self.cheapest_wonder_first || duel_bargain)
+            && duel_bargain
             && self.live_wonder_race
             && !lane_opens
             && plan.strategy != GrandStrategy::Recovery
@@ -856,9 +829,7 @@ impl AdvancedAi {
                         && city_count >= 3
                         && city.buildings.len() >= 3
                         && wonder_era + 2 >= g.world_era
-                        && wonders_in_flight < Self::live_wonder_race_lanes(city_count)
-                        && (!self.cheapest_wonder_first
-                            || turns <= CHEAPEST_WONDER_LANE_MAX_TURNS))));
+                        && wonders_in_flight < Self::live_wonder_race_lanes(city_count))));
         // See `strategic_wonder_value`. The lane the agent is actually
         // trying to win is its target when it has one, and its plan's
         // strategy when it does not — a targeted agent whose plan has

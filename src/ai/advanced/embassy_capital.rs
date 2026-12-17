@@ -140,15 +140,14 @@ impl AdvancedAi {
         target: Option<usize>,
     ) -> Vec<usize> {
         let science = self.embassy_capital_reads_the_racers(g);
-        let religion = self.religion_seat_reveals_the_capitals_active(g, pid);
         let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
         let early_science = self.science_embassy_window(g, pid);
         let urgent = |rival| {
             early_science
                 .is_some_and(|lead| Self::science_embassy_uncharted_racer(g, pid, rival, lead))
         };
-        if !(self.embassy_finds_the_capital || self.embassy_finds_the_capital_2 || religion)
-            || !(domination || science || religion || early_science.is_some())
+        if !(self.embassy_finds_the_capital || self.embassy_finds_the_capital_2)
+            || !(domination || science || early_science.is_some())
             || !g.players[pid]
                 .civics
                 .contains(&crate::name!("diplomatic_service"))
@@ -170,8 +169,7 @@ impl AdvancedAi {
             })
             .map(|rival| rival.id)
             .filter(|rival| !Self::original_capital_known(g, pid, *rival))
-            .filter(|rival| !religion || !BasicAi::contact_fleet_city_known(g, pid, *rival))
-            .filter(|rival| domination || science || religion || urgent(*rival))
+            .filter(|rival| domination || science || urgent(*rival))
             .filter(|rival| {
                 !g.diplomatic_mission_to(pid, *rival)
                     .is_some_and(|mission| mission.kind == "embassy")
@@ -269,10 +267,6 @@ impl AdvancedAi {
                 "Sending a Resident Embassy to {}", g.players[rival].civ;
                 "embassy-finds-the-capital-2: our Spies can reach only a city we have seen and we have never seen their capital; an Embassy reveals it; they know {} technologies and read {standing} toward us",
                 g.players[rival].techs.len());
-        } else if self.religion_seat_reveals_the_capitals_active(g, pid) {
-            crate::think!(self.journal(), Diplomacy, Decision,
-                "Sending a Resident Embassy to {}", g.players[rival].civ;
-                "religion-seat-reveals-the-capitals: our spreaders need a city to head for and we know none of theirs; an Embassy reveals the capital; they read {standing} toward us");
         } else {
             crate::think!(self.journal(), Diplomacy, Decision,
                 "Sending a Resident Embassy to {}", g.players[rival].civ;

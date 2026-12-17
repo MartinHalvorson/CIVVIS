@@ -30,7 +30,6 @@ fn bargain_board() -> (Game, u32, Item) {
 fn domination(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_live_wonder_race();
-    ai.enable_cheapest_wonder_first();
     if gene {
         ai.enable_duel_peace_takes_the_bargain_wonders();
     }
@@ -65,7 +64,6 @@ fn the_fixture_is_a_peaceful_duel_with_a_bargain_wonder() {
     );
     let mut ordinary = AdvancedAi::new();
     ordinary.enable_live_wonder_race();
-    ordinary.enable_cheapest_wonder_first();
     assert!(
         value(&ordinary, &g, cid, &item) > 0.0,
         "an untargeted seat races it"
@@ -137,7 +135,6 @@ fn other_targets_and_the_bargain_genes_are_needed() {
     let (g, cid, item) = bargain_board();
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.enable_live_wonder_race();
-    science.enable_cheapest_wonder_first();
     science.enable_duel_peace_takes_the_bargain_wonders();
     assert!(!science.duel_peace_bargain_wonders(&g, 0));
     let mut bare = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -148,40 +145,6 @@ fn other_targets_and_the_bargain_genes_are_needed() {
         "without live-wonder-race there is no bargain"
     );
     assert_eq!(bare.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
-}
-
-/// `cheapest-wonder-first` rides the live controller's randomized trial
-/// bundle; the duel bargain opens without it, in the claim and the scorer
-/// alike (`civvis-t11-20261205T213941Z` dealt it off and never claimed).
-#[test]
-fn the_bargain_opens_without_cheapest_wonder_first() {
-    let (mut g, cid, item) = bargain_board();
-    let mut lone = AdvancedAi::targeting(VictoryTarget::Domination);
-    lone.enable_live_wonder_race();
-    lone.enable_duel_peace_takes_the_bargain_wonders();
-    assert!(!lone.cheapest_wonder_first);
-    assert!(
-        value(&lone, &g, cid, &item) > 0.0,
-        "the scorer agrees with the claim"
-    );
-    assert_eq!(
-        lone.duel_bargain_wonder_item(&g, 0, cid, &plan())
-            .map(|(claimed, _)| claimed),
-        Some(item.clone())
-    );
-    let mut off = AdvancedAi::targeting(VictoryTarget::Domination);
-    off.enable_live_wonder_race();
-    assert!(
-        value(&off, &g, cid, &item) <= -10_000.0,
-        "without the gene a Domination seat still refuses it"
-    );
-    g.cities.get_mut(&cid).unwrap().queue.clear();
-    lone.claim_duel_bargain_wonder(&mut g, 0, &plan());
-    assert!(
-        matches!(g.cities[&cid].queue.first(), Some(Item::Wonder { wonder, .. }) if wonder == "great_bath"),
-        "the claim starts it: {:?}",
-        g.cities[&cid].queue
-    );
 }
 
 #[test]

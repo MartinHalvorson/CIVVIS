@@ -508,8 +508,6 @@ impl AdvancedAi {
                 && self.religion_target_war_allowed(g, pid, rival.id, religion)
                 // The target loop cannot use these scores. In the winning
                 // Saladin t167 board, this skips 14 of 17 city forecasts.
-                // `thin-majority-keeps-the-corps`: a majority no more than
-                // half plus one keeps its forecasts. Version one's verdict off.
                 && !(self.religion_finishes_majorities
                     && self.religion_campaign_releases_civ(g, rival.id, religion))
         }) {
@@ -543,13 +541,8 @@ impl AdvancedAi {
             open.sort_by_key_shared(|row| (row.0, row.1));
             for (rank, (reference, cid, rows)) in open.iter().enumerate() {
                 let city = &g.cities[cid];
-                let shipped = if self.religion_seat_flips_the_cheapest {
-                    // That gene already takes the shipped terms back.
-                    0
-                } else {
-                    city.pop.max(0) * SHIPPED_POP_WEIGHT
-                        + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS
-                };
+                let shipped = city.pop.max(0) * SHIPPED_POP_WEIGHT
+                    + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS;
                 let adjustment = if rank < owed + CAMPAIGN_SPARE {
                     let needed = if (spread, eviction) == (REFERENCE_SPREAD, REFERENCE_EVICTION) {
                         *reference

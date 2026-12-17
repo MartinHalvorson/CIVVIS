@@ -4659,6 +4659,9 @@ impl Game {
     /// — so a path is a single order and not a list of places to leave the
     /// unit. Replay one with `Action::MoveTo`; walking it with one `Move` per
     /// step stops dead at the first friendly tile.
+    ///
+    /// Test-only: the reference the path-free readers below are checked against.
+    #[cfg(test)]
     pub(crate) fn approach_reach(&self, uid: u32) -> BTreeMap<Pos, (f64, Vec<Pos>)> {
         let mut out = BTreeMap::new();
         let Some(unit) = self.units.get(&uid) else {

@@ -208,8 +208,7 @@ impl SprintBuy {
 impl AdvancedAi {
     /// A version of the gene is on and the seat aims at Score.
     pub(super) fn score_sprint_on(&self) -> bool {
-        (self.score_seat_sprints_to_the_tally || self.score_seat_sprints_to_the_tally_2)
-            && self.victory_target == Some(VictoryTarget::Score)
+        self.score_seat_sprints_to_the_tally_2 && self.victory_target == Some(VictoryTarget::Score)
     }
 
     /// The tag journal reasons start with: the version that plays.

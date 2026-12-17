@@ -1074,9 +1074,9 @@ mod tests {
     #[test]
     fn named_switches_report_one_way_and_two_way_replacements() {
         let on = |name| genes_on(name).unwrap().1;
-        let theater = on("stock+culture-seat-theater-first-2+culture-seat-theater-first");
-        assert!(theater.contains(&"culture-seat-theater-first"));
-        assert!(!theater.contains(&"culture-seat-theater-first-2"));
+        let campaign = on("stock+city-campaign-2+city-campaign");
+        assert!(campaign.contains(&"city-campaign"));
+        assert!(!campaign.contains(&"city-campaign-2"));
         let newer = on("stock+bankruptcy-exits-the-drain+bankruptcy-exits-the-drain-2");
         assert!(!newer.contains(&"bankruptcy-exits-the-drain"));
         let both = on("stock+bankruptcy-exits-the-drain-2+bankruptcy-exits-the-drain");
