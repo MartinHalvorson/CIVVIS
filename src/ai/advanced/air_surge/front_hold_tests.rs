@@ -781,34 +781,17 @@ fn an_objective_out_of_reach_re_aims_the_undeclared_surge() {
     assert_eq!(plan.appointed_turn, 150, "the clocks carry over");
     assert_eq!(plan.tech_turn, Some(160));
     assert!(ai.air_surge_census.aborts.is_empty());
-
-    // Version one keeps its stand-down.
-    let (g, mut legacy, _) = fixture();
-    legacy.disable_air_surge_2();
-    legacy.air_surge_2 = true;
-    {
-        let plan = legacy.air_surge_plan.as_mut().unwrap();
-        plan.objective_city = far.id;
-        plan.objective_pos = far.pos;
-        plan.declared_turn = None;
-        plan.phase = AirSurgePhase::Arm;
-    }
-    legacy.maintain_air_surge(&g, 0);
-    assert!(legacy.air_surge_plan.is_none());
 }
 
 #[test]
 fn the_front_hold_needs_the_domination_surge_on_that_rival() {
-    for case in ["peace", "legacy", "lane", "no_plan", "other_target"] {
+    for case in ["peace", "off", "lane", "no_plan", "other_target"] {
         let (mut g, mut ai, _) = fixture();
         at_war(&mut g);
         ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
         match case {
             "peace" => g.at_war.clear(),
-            "legacy" => {
-                ai.disable_air_surge_2();
-                ai.air_surge_2 = true;
-            }
+            "off" => ai.disable_air_surge_2(),
             "lane" => ai.victory_target = Some(VictoryTarget::Science),
             "no_plan" => ai.air_surge_plan = None,
             "other_target" => ai.air_surge_plan.as_mut().unwrap().target_player = 0,

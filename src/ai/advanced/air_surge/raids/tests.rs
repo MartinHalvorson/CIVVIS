@@ -310,7 +310,7 @@ fn an_urgent_other_front_holds_the_old_wings_spare_cavalry() {
 
 #[test]
 fn no_raid_outside_a_domination_surge_at_war_or_into_danger() {
-    for case in ["peace", "legacy", "lane", "no_plan", "arm", "danger"] {
+    for case in ["peace", "off", "lane", "no_plan", "arm", "danger"] {
         let (mut g, mut ai, target) = fixture();
         mine_near(&mut g, target);
         for pos in [(20, 12), (20, 13)] {
@@ -319,10 +319,7 @@ fn no_raid_outside_a_domination_surge_at_war_or_into_danger() {
         let raider = g.spawn_test_unit("cavalry", 0, (16, 12));
         match case {
             "peace" => g.at_war.clear(),
-            "legacy" => {
-                ai.disable_air_surge_2();
-                ai.air_surge_2 = true;
-            }
+            "off" => ai.disable_air_surge_2(),
             "lane" => ai.victory_target = Some(VictoryTarget::Culture),
             "no_plan" => ai.air_surge_plan = None,
             "arm" => ai.air_surge_plan.as_mut().unwrap().phase = AirSurgePhase::Arm,

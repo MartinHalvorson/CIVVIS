@@ -25,7 +25,7 @@ fn the_gene_is_off_in_both_controllers_and_the_toggles_are_twins() {
 /// tiers and on arrival even when the broader exhaustion gene is off.
 #[test]
 fn frontier_guard_covers_exhaustion_and_relaxed_arrival() {
-    for (frontier, guard) in [(false, false), (true, false), (true, true)] {
+    for frontier in [false, true] {
         let mut g = Game::new_full(1, 20, 12, 91_306, 120, 0, false);
         let settler = g
             .player_unit_ids(0)
@@ -42,9 +42,6 @@ fn frontier_guard_covers_exhaustion_and_relaxed_arrival() {
             ai.enable_frontier_loyalty();
         } else {
             ai.disable_frontier_loyalty();
-        }
-        if guard {
-        } else {
         }
         ai.attach_journal(Journal::recording());
         let reachable = ai

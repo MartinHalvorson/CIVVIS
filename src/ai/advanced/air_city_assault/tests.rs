@@ -858,11 +858,10 @@ fn a_wounded_taker_finishes_a_falling_city_under_the_gene() {
 }
 
 #[test]
-fn no_maneuver_without_a_return_budget_aircraft_or_the_opt_in() {
-    for case in ["movement", "aircraft", "opt_in", "peace", "home"] {
-        let (mut g, mut ai, mut plan, cavalry, bombers) = fixture();
+fn no_maneuver_without_aircraft_a_war_or_the_opt_in() {
+    for case in ["aircraft", "opt_in", "peace", "home"] {
+        let (mut g, mut ai, mut plan, _, bombers) = fixture();
         match case {
-            "movement" => g.units.get_mut(&cavalry).unwrap().moves_left = 2.0,
             "aircraft" => {
                 for uid in bombers {
                     g.remove_unit(uid);

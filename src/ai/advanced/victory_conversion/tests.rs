@@ -2,14 +2,11 @@ use super::*;
 
 mod park_purchases;
 
-const TAGS: [&str; 10] = [
+const TAGS: [&str; 7] = [
     "victory-deadline-budget",
-    "culture-tourism-payback",
     "siege-positive-damage-budget",
     "culture-faith-reservation",
     "capital-campaign-router",
-    "great-work-completion-value",
-    "upgrade-window-campaign",
     "tourism-land-reservation",
     "reinforce-before-stall",
     "capture-hold-chain",
