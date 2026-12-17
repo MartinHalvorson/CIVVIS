@@ -2282,6 +2282,9 @@ INK, PANEL, LINE = "#07110f", "#0d1817", "#29413b"
 GOLD, GOLD_HI, GOLD_INK = "#d7b66a", "#f6e4ac", "#15221c"
 TEXT, MUTED, GOOD, WARN = "#e6efe9", "#8fa69d", "#8fd6a4", "#f0b072"
 WIDTH, HEIGHT = 660, 650
+#: The shortest the window may be made: a quarter of a 1920x1200 screen beside
+#: the game leaves 500, and at 560 the links along its bottom were off the screen.
+MIN_HEIGHT = 440
 
 
 class App:
@@ -2329,7 +2332,8 @@ class App:
         root.title("CIVVIS for Civilization VI")
         root.configure(bg=INK)
         root.geometry(f"{WIDTH}x{HEIGHT}")
-        root.minsize(WIDTH, 560)
+        root.minsize(WIDTH, MIN_HEIGHT)
+        self._fitted = (HEIGHT, HEIGHT)  # the last resize `fit` made: from, to
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.build()
         self.draw(self.session.view())
@@ -2946,7 +2950,10 @@ class App:
     def fit(self) -> None:
         """Make the window as tall as what it shows, within the screen: the
         seat picker and the lesser options each add rows. What still does not
-        fit scrolls (`choices_view`). Preserves any wider width the user chose."""
+        fit scrolls (`choices_view`). Preserves any wider width the user chose,
+        and the height once they have made it their own: `fit` runs on every
+        change of screen, and used to grow a window back over what it was tiled
+        beside."""
         root = self.root
         try:
             root.update_idletasks()
@@ -2954,10 +2961,16 @@ class App:
             root.update_idletasks()
             room = root.winfo_screenheight() - 96
             height = max(560, min(max(HEIGHT, root.winfo_reqheight()), room))
-            cur_w = root.winfo_width()
+            cur_w, cur_h = root.winfo_width(), root.winfo_height()
+            # Neither what `fit` set last nor what it set it from (a resize the
+            # window manager has not carried out yet): the player's own.
+            if cur_h > 1 and cur_h not in self._fitted:
+                height = cur_h
             width = cur_w if cur_w > WIDTH else WIDTH
-            if height != root.winfo_height() or width != cur_w:
+            if height != cur_h or width != cur_w:
                 root.geometry(f"{width}x{height}")
+                if height != cur_h:
+                    self._fitted = (cur_h, height)
         except Exception:  # noqa: BLE001 - a size is never worth a failed draw
             pass
 
