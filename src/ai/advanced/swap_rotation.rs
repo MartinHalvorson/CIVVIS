@@ -100,36 +100,33 @@ impl AdvancedAi {
             return None;
         }
         let withdraw_at = self.base.w.withdraw_hp.round() as i32;
-        // V1 is left exact below its static line. V2's only new reach is a
-        // unit above that line whose visible roll-top field is already lethal.
-        let emergency = if self.swap_rotation_2 && unit.hp > withdraw_at {
-            let envelopes = self.base.enemy_attack_envelopes(g, pid);
-            let here =
-                BasicAi::incoming_damage(g, pid, uid, unit.pos, &envelopes).total * COMBAT_ROLL_MAX;
-            (here + f64::EPSILON >= f64::from(unit.hp)).then_some((envelopes, here))
-        } else {
-            None
-        };
-        if unit.hp > withdraw_at && emergency.is_none() {
+        let need_emergency = unit.hp > withdraw_at;
+        if need_emergency && !self.swap_rotation_2 {
             return None;
         }
         // In contact: the whole point is to hold the tile while the wounded
         // unit leaves it. A unit nobody is standing next to can simply walk.
-        let hostile_reach = |pos: crate::Pos| {
-            g.units
-                .values()
-                .filter(|other| {
-                    other.owner != pid
-                        && g.is_at_war(pid, other.owner)
-                        && g.rules.units[other.kind].class == "military"
-                })
-                .map(|other| g.wdist(pos, other.pos))
-                .min()
+        // Check contact and adjacent relief candidates before paying for
+        // V2 emergency attack envelopes.
+        let has_hostile_military_at = |pos: crate::Pos| {
+            g.unit_ids_at(pos).iter().any(|other_id| {
+                let other = &g.units[other_id];
+                other.owner != pid
+                    && g.is_at_war(pid, other.owner)
+                    && g.rules.units[other.kind].class == "military"
+            })
         };
-        let ours = hostile_reach(unit.pos)?;
-        if ours > 1 {
+        let ours = if has_hostile_military_at(unit.pos) {
+            0
+        } else if g.nbrs(unit.pos).into_iter().any(has_hostile_military_at) {
+            1
+        } else {
             return None;
-        }
+        };
+        // V1 is left exact below its static line. V2's only new reach is a
+        // unit above that line whose visible roll-top field is already lethal,
+        // and only `unit.pos` and its adjacent relief tiles are ever queried.
+        let mut emergency: Option<Option<(std::sync::Arc<crate::ai::AttackEnvelopes>, f64)>> = None;
         // The relief: adjacent, ours, military, melee-capable, healthier by
         // the margin, and standing further from the enemy contact. The V2-only
         // emergency also has to make both resulting stands survivable.
@@ -152,11 +149,22 @@ impl AdvancedAi {
                 if other.hp < unit.hp + ROTATION_HP_MARGIN {
                     continue;
                 }
-                let theirs = hostile_reach(other.pos).unwrap_or(i32::MAX);
-                if theirs <= ours {
+                let within_ours = has_hostile_military_at(other.pos)
+                    || (ours >= 1 && g.nbrs(other.pos).into_iter().any(has_hostile_military_at));
+                if within_ours {
                     continue;
                 }
-                if let Some((envelopes, here)) = emergency.as_ref() {
+                if need_emergency {
+                    let state = emergency.get_or_insert_with(|| {
+                        let envelopes = self
+                            .base
+                            .enemy_attack_envelopes_for_disk(g, pid, unit.pos, 1);
+                        let here = BasicAi::incoming_damage(g, pid, uid, unit.pos, &envelopes)
+                            .total
+                            * COMBAT_ROLL_MAX;
+                        (here + f64::EPSILON >= f64::from(unit.hp)).then_some((envelopes, here))
+                    });
+                    let (envelopes, here) = state.as_ref()?;
                     let withdrawal = BasicAi::incoming_damage(g, pid, uid, other.pos, envelopes)
                         .total
                         * COMBAT_ROLL_MAX;

@@ -298,7 +298,9 @@ impl AdvancedAi {
         let Some(unit) = after.units.get(&uid) else {
             return true;
         };
-        let envelopes = self.base.enemy_attack_envelopes(&after, pid);
+        let envelopes = self
+            .base
+            .enemy_attack_envelopes_for_tile_speculative(&after, pid, unit.pos);
         let incoming = BasicAi::incoming_damage(&after, pid, uid, unit.pos, &envelopes);
         incoming.total >= f64::from(unit.hp)
     }

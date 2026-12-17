@@ -310,6 +310,8 @@ thread_local! {
         const { RefCell::new([const { None }; 16]) };
     static HOSTILE_ENVELOPE_UNITS_SCRATCH: RefCell<Vec<(u32, u8)>> =
         const { RefCell::new(Vec::new()) };
+    static HOSTILE_DISK_CANDIDATES_SCRATCH: RefCell<Vec<HostileDiskCandidate>> =
+        const { RefCell::new(Vec::new()) };
     static HOSTILE_BOUNDS_CACHE: RefCell<[Option<HostileBoundsCacheEntry>; 16]> =
         const { RefCell::new([const { None }; 16]) };
 }
@@ -618,7 +620,7 @@ fn with_hostile_bounds_entry<R>(
 }
 
 #[inline]
-fn empty_attack_envelopes() -> std::sync::Arc<AttackEnvelopes> {
+pub(super) fn empty_attack_envelopes() -> std::sync::Arc<AttackEnvelopes> {
     static EMPTY: std::sync::OnceLock<std::sync::Arc<AttackEnvelopes>> = std::sync::OnceLock::new();
     std::sync::Arc::clone(EMPTY.get_or_init(|| std::sync::Arc::new(AttackEnvelopes::new())))
 }
@@ -2397,6 +2399,63 @@ impl BasicAi {
         } else {
             (std::sync::Arc::new(out), false)
         }
+    }
+
+    /// Exact hostile attack envelopes for every hostile unit whose reach can
+    /// intersect `disk(center, disk_radius)`, without computing floods for
+    /// distant enemies. Falls back to [`Self::enemy_attack_envelopes`] on
+    /// non-cylinder/sphere/host-fact boards or when
+    /// `envelope_cache_across_own_moves` is set.
+    pub(super) fn enemy_attack_envelopes_for_disk(
+        &self,
+        g: &Game,
+        pid: usize,
+        center: Pos,
+        disk_radius: i32,
+    ) -> std::sync::Arc<AttackEnvelopes> {
+        if self.envelope_cache_across_own_moves {
+            return self.enemy_attack_envelopes(g, pid);
+        }
+        if disk_radius <= 0 {
+            return self.enemy_attack_envelopes_for_tile(g, pid, center);
+        }
+        if Self::envelope_war_mask(g, pid) == Some(0) {
+            return empty_attack_envelopes();
+        }
+        let mut candidates =
+            HOSTILE_DISK_CANDIDATES_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        let result = Self::hostile_disk_candidates(g, pid, center, disk_radius, &mut candidates);
+        let out = match result {
+            None => self.enemy_attack_envelopes(g, pid),
+            Some(_) if candidates.is_empty() => empty_attack_envelopes(),
+            Some(any_stealth) => {
+                self.enemy_attack_envelopes_for_disk_candidates(g, pid, &candidates, any_stealth)
+                    .0
+            }
+        };
+        candidates.clear();
+        HOSTILE_DISK_CANDIDATES_SCRATCH.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if candidates.capacity() > slot.capacity() {
+                *slot = candidates;
+            }
+        });
+        if Self::envelope_audit_enabled() && result.is_some() {
+            let full = self.enemy_attack_envelopes(g, pid);
+            for (uid, reach) in full.iter() {
+                if reach.iter().any(|&pos| g.wdist(center, pos) <= disk_radius) {
+                    let local = out.iter().find(|(id, _)| id == uid).map(|(_, r)| r);
+                    if local.is_none_or(|r| **r != **reach) {
+                        if let Some(unit) = g.units.get(uid) {
+                            let empty = EnvelopeReach::from_tiles(Vec::new());
+                            let reported = local.map_or(&empty, |r| r.as_ref());
+                            Self::report_stale_envelope(g, unit, reported, reach);
+                        }
+                    }
+                }
+            }
+        }
+        out
     }
 
     #[inline]

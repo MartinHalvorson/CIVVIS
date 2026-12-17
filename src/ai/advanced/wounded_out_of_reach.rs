@@ -124,9 +124,8 @@ impl AdvancedAi {
         if eligible.is_empty() {
             return reserved;
         }
-        let envelopes = self.base.enemy_attack_envelopes(g, pid);
-        let threats = Self::threat_positions(g, &envelopes);
         let remembered_fire = self.remembered_ranged_reach(g, pid);
+        let mut full_threats: Option<Vec<Pos>> = None;
         for uid in eligible {
             let unit = &g.units[&uid];
             let spec = &g.rules.units[unit.kind];
@@ -134,26 +133,28 @@ impl AdvancedAi {
             let hp = f64::from(unit.hp);
             let shooter = (spec.has_ranged_attack() && !spec.is_melee_capable())
                 || spec.promotion_class == "recon";
+            let here_envelopes = self.base.enemy_attack_envelopes_for_tile(g, pid, here);
+            let incoming = BasicAi::incoming_damage(g, pid, uid, here, &here_envelopes).total
+                * COMBAT_ROLL_MAX;
+            let remembered_margin = remembered_fire.margin(g, here);
             let raiders = self.military_raider_reach(g, pid, here, REACH_SCAN_RADIUS);
-            let holding = self.refuge_at(
-                g,
-                pid,
-                uid,
-                here,
-                &envelopes,
-                &raiders,
-                &remembered_fire,
-                &threats,
-                shooter,
-            );
-            if holding.clear {
+            let clear = incoming <= 1e-9 && !raiders.covers(g, here) && remembered_margin > 0;
+            if clear {
                 continue;
             }
             let wounded = hp <= WOUNDED_LINE;
-            let roll_top_lethal = holding.incoming >= hp;
-            let remembered_lethal =
-                self.wounded_out_of_reach_2 && holding.incoming + holding.remembered_incoming >= hp;
-            let exposed_shooter = shooter && !holding.screened;
+            let roll_top_lethal = incoming >= hp;
+            let remembered_lethal = self.wounded_out_of_reach_2
+                && incoming + remembered_fire.strongest_nominal_shot(g, uid, here) >= hp;
+            let exposed_shooter = if !(wounded || roll_top_lethal || remembered_lethal) && shooter {
+                let threats = full_threats.get_or_insert_with(|| {
+                    let envelopes = self.base.enemy_attack_envelopes(g, pid);
+                    Self::threat_positions(g, &envelopes)
+                });
+                !Self::shooter_screened(g, pid, here, threats, &raiders)
+            } else {
+                false
+            };
             if !(wounded || roll_top_lethal || remembered_lethal || exposed_shooter) {
                 continue;
             }
@@ -266,10 +267,24 @@ impl AdvancedAi {
         if g.city_at(here).is_some() || g.defending_district_at(here).is_some() {
             return None;
         }
-        let envelopes = self.base.enemy_attack_envelopes(g, pid);
-        let raiders = self.military_raider_reach(g, pid, here, REACH_SCAN_RADIUS);
-        let threats = Self::threat_positions(g, &envelopes);
+        let here_envelopes = self.base.enemy_attack_envelopes_for_tile(g, pid, here);
+        let here_incoming =
+            BasicAi::incoming_damage(g, pid, uid, here, &here_envelopes).total * COMBAT_ROLL_MAX;
         let remembered_fire = self.remembered_ranged_reach(g, pid);
+        let remembered_margin = remembered_fire.margin(g, here);
+        let raiders = self.military_raider_reach(g, pid, here, REACH_SCAN_RADIUS);
+        if here_incoming <= 1e-9 && !raiders.covers(g, here) && remembered_margin > 0 {
+            return None;
+        }
+        let wounded = hp <= WOUNDED_LINE;
+        let roll_top_lethal = here_incoming >= hp;
+        let remembered_lethal = self.wounded_out_of_reach_2
+            && here_incoming + remembered_fire.strongest_nominal_shot(g, uid, here) >= hp;
+        if !(wounded || roll_top_lethal || remembered_lethal || shooter) {
+            return None;
+        }
+        let envelopes = self.base.enemy_attack_envelopes(g, pid);
+        let threats = Self::threat_positions(g, &envelopes);
         let holding = self.refuge_at(
             g,
             pid,
@@ -281,13 +296,6 @@ impl AdvancedAi {
             &threats,
             shooter,
         );
-        if holding.clear {
-            return None;
-        }
-        let wounded = hp <= WOUNDED_LINE;
-        let roll_top_lethal = holding.incoming >= hp;
-        let remembered_lethal =
-            self.wounded_out_of_reach_2 && holding.incoming + holding.remembered_incoming >= hp;
         let exposed_shooter = shooter && !holding.screened;
         if !(wounded || roll_top_lethal || remembered_lethal || exposed_shooter) {
             return None;
@@ -460,7 +468,7 @@ impl AdvancedAi {
         g.legal_unit_combat_actions(pid, uid)
             .into_iter()
             .any(|action| {
-                let mut future = g.clone();
+                let mut future = g.speculative_clone();
                 if future.apply(pid, &action).is_err() {
                     return false;
                 }
@@ -468,18 +476,26 @@ impl AdvancedAi {
                     return false;
                 };
                 let after = survivor.pos;
-                let removed: BTreeSet<i64> = g
-                    .units
-                    .values()
-                    .filter(|unit| !future.units.contains_key(&unit.id))
-                    .map(|unit| super::hostile_memory_key(g, unit))
-                    .collect();
-                let envelopes = self.base.enemy_attack_envelopes(&future, pid);
-                !BasicAi::anything_can_reach(&future, pid, after, &envelopes)
-                    && self
-                        .remembered_ranged_reach_excluding(&future, pid, &removed)
+                let envelopes = self
+                    .base
+                    .enemy_attack_envelopes_for_tile_speculative(&future, pid, after);
+                if BasicAi::anything_can_reach(&future, pid, after, &envelopes) {
+                    return false;
+                }
+                let remembered_clear = if self.hostile_last_seen.is_empty() {
+                    true
+                } else {
+                    let removed: BTreeSet<i64> = g
+                        .units
+                        .values()
+                        .filter(|unit| !future.units.contains_key(&unit.id))
+                        .map(|unit| super::hostile_memory_key(g, unit))
+                        .collect();
+                    self.remembered_ranged_reach_excluding(&future, pid, &removed)
                         .margin(&future, after)
                         > 0
+                };
+                remembered_clear
                     && !self
                         .military_raider_reach(&future, pid, after, REACH_SCAN_RADIUS)
                         .covers(&future, after)

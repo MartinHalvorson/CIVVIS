@@ -948,6 +948,142 @@ impl BasicAi {
             .filter(|next| g.can_move(uid, *next))
     }
 
+    /// Resolve both the first safe healing step and attack envelopes exact on
+    /// `here`, every position in `reachable`, and that healing step, avoiding
+    /// full-world envelope floods whenever a city route or bounded local
+    /// neutral refuge settles the choice.
+    fn safe_healing_step_with_local_envelopes(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        here: Pos,
+        reachable: &[Pos],
+    ) -> (std::sync::Arc<AttackEnvelopes>, Option<Pos>) {
+        let mut max_r = 0i32;
+        for &pos in reachable {
+            max_r = max_r.max(g.wdist(here, pos));
+        }
+        if g.units.get(&uid).is_none_or(|u| u.moves_left <= 0.0) {
+            let env = if reachable.is_empty() {
+                super::attack_envelopes::empty_attack_envelopes()
+            } else {
+                self.enemy_attack_envelopes_for_disk(g, pid, here, max_r)
+            };
+            return (env, None);
+        }
+        let _memo = g.scoped_movement_query_memo();
+        let cities = Self::healing_cities(g, pid);
+        if !cities.is_empty() {
+            if let Some(raw_step) = g.route_step_to_any(uid, &cities) {
+                let step = g.can_move(uid, raw_step).then_some(raw_step);
+                let env = if reachable.is_empty() {
+                    match step {
+                        Some(pos) => self.enemy_attack_envelopes_for_tile(g, pid, pos),
+                        None => super::attack_envelopes::empty_attack_envelopes(),
+                    }
+                } else {
+                    let radius = step.map_or(max_r, |pos| max_r.max(g.wdist(here, pos)));
+                    self.enemy_attack_envelopes_for_disk(g, pid, here, radius)
+                };
+                return (env, step);
+            }
+            let envelopes = self.enemy_attack_envelopes(g, pid);
+            let step = self.safe_healing_step(g, pid, uid, &envelopes);
+            return (envelopes, step);
+        }
+        // When `pid` has no friendly cities (for example barbarians or a
+        // cityless seat), `safe_healing_targets` produces empty `cities` and
+        // `friendly_tiles` and goes straight to `first_route_step_bounded(uid, 12, ...)`.
+        // Because BFS depth `d` only visits tiles within `wdist <= d`, disk
+        // envelopes and local district strikes settle almost every retreat
+        // without computing envelopes for distant fronts.
+        let (friendly_mask, _) = Self::healing_friendly_masks(g, pid);
+        let any_friendly_city = g.cities.values().any(|city| match friendly_mask {
+            Some(mask) => city.owner < 64 && (mask & (1u64 << city.owner)) != 0,
+            None => city.owner == pid || g.suzerain_of(city.owner) == Some(pid),
+        });
+        if !any_friendly_city
+            && !self.envelope_cache_across_own_moves
+            && g.map.sphere().is_none()
+            && g.map.topology == crate::world::Topology::Cylinder
+            && !g.map.turns_over()
+        {
+            let first_depth = max_r.clamp(4, 12);
+            let depths: &[i32] = if first_depth < 12 {
+                &[first_depth, 12]
+            } else {
+                &[12]
+            };
+            for &depth in depths {
+                let disk_r = depth.max(max_r);
+                let envelopes = self.enemy_attack_envelopes_for_disk(g, pid, here, disk_r);
+                let mut struck_tiles = crate::fast_map::FastSet::<Pos>::default();
+                if g.war_mask_cached(pid) != Some(0) {
+                    let source_limit = depth + 2;
+                    for city in g.cities.values() {
+                        if city.owner == pid || !g.is_at_war(pid, city.owner) {
+                            continue;
+                        }
+                        if city.wall_hp > 0 && g.wdist(city.pos, here) <= source_limit {
+                            g.map.for_each_disk(city.pos, 2, |position| {
+                                if !struck_tiles.contains(&position)
+                                    && g.line_of_sight_from(city.pos, position)
+                                {
+                                    struck_tiles.insert(position);
+                                }
+                            });
+                        }
+                        for state in g.defending_districts(city) {
+                            if state.hp > 0
+                                && state.wall_hp > 0
+                                && !state.pillaged
+                                && g.wdist(state.pos, here) <= source_limit
+                            {
+                                g.map.for_each_disk(state.pos, 2, |position| {
+                                    if !struck_tiles.contains(&position)
+                                        && g.line_of_sight_from(state.pos, position)
+                                    {
+                                        struck_tiles.insert(position);
+                                    }
+                                });
+                            }
+                        }
+                    }
+                }
+                let has_struck = !struck_tiles.is_empty();
+                let has_envelopes = !envelopes.is_empty();
+                if let Some(found) =
+                    g.first_route_step_bounded(uid, depth as u32, |index, pos, tile| {
+                        if tile.district.is_some() || g.city_id_at_index(index).is_some() {
+                            return false;
+                        }
+                        if tile
+                            .owner_city
+                            .is_some_and(|cid| g.cities.contains_key(&cid))
+                        {
+                            return false;
+                        }
+                        if has_struck && struck_tiles.contains(&pos) {
+                            return false;
+                        }
+                        if has_envelopes && envelopes.iter().any(|(_, reach)| reach.contains(&pos))
+                        {
+                            return false;
+                        }
+                        true
+                    })
+                {
+                    let step = found.filter(|next| g.can_move(uid, *next));
+                    return (envelopes, step);
+                }
+            }
+        }
+        let envelopes = self.enemy_attack_envelopes(g, pid);
+        let step = self.safe_healing_step(g, pid, uid, &envelopes);
+        (envelopes, step)
+    }
+
     /// An emergency withdrawal should not preempt a legal attack that leaves
     /// this unit alive outside the remaining enemy envelopes. This is a small
     /// exact forward check, not a combat-score guess: it lets a unit finish a
@@ -1070,7 +1206,7 @@ impl BasicAi {
                 .and(memory.danger)
         });
         let garrisoned = g.city_at(here).is_some() || g.defending_district_at(here).is_some();
-        let (envelopes, lethal, incoming_total) = if remembered.is_none() {
+        let (lethal, incoming_total) = if remembered.is_none() {
             if garrisoned
                 && Self::movement_hazard_damage(g, pid, here) <= 0.0
                 && g.map.get(here).is_some()
@@ -1115,16 +1251,16 @@ impl BasicAi {
             if self.can_survive_by_attacking(g, pid, uid, ranged_reserve) {
                 return (None, Some(killing_blow), Some(incoming.total));
             }
-            (self.enemy_attack_envelopes(g, pid), true, incoming.total)
+            (true, incoming.total)
         } else {
-            let envelopes = self.enemy_attack_envelopes(g, pid);
+            let here_envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
             let Some(holding) = Self::evacuation_tile(
                 g,
                 pid,
                 uid,
                 here,
                 remembered.map(|d| d.position),
-                &envelopes,
+                &here_envelopes,
             ) else {
                 return (None, None, None);
             };
@@ -1135,7 +1271,7 @@ impl BasicAi {
             if lethal && self.can_survive_by_attacking(g, pid, uid, ranged_reserve) {
                 return (None, None, Some(holding.incoming));
             }
-            (envelopes, lethal, holding.incoming)
+            (lethal, holding.incoming)
         };
 
         if lethal {
@@ -1158,15 +1294,20 @@ impl BasicAi {
             .get(&uid)
             .and_then(|memory| memory.danger)
             .map(|danger| danger.position);
+        if g.map.get(here).is_none() {
+            return (None, None, None);
+        }
+        let reachable = g.reachable(uid);
+        let (envelopes, healing_step) =
+            self.safe_healing_step_with_local_envelopes(g, pid, uid, here, &reachable);
         let Some(holding) = Self::evacuation_tile(g, pid, uid, here, danger, &envelopes) else {
             return (None, None, None);
         };
-        let mut candidates: Vec<EvacuationTile> = g
-            .reachable(uid)
+        let mut candidates: Vec<EvacuationTile> = reachable
             .into_iter()
             .filter_map(|position| Self::evacuation_tile(g, pid, uid, position, danger, &envelopes))
             .collect();
-        if let Some(step) = self.safe_healing_step(g, pid, uid, &envelopes) {
+        if let Some(step) = healing_step {
             if let Some(candidate) = Self::evacuation_tile(g, pid, uid, step, danger, &envelopes) {
                 candidates.push(candidate);
             }
@@ -3644,11 +3785,15 @@ impl BasicAi {
     /// tile that is merely less exposed than this one. When it finds nothing,
     /// the caller fortifies where it stands and heals under the axe.
     /// See `one_shot_recovery`.
+    #[allow(clippy::too_many_arguments)]
     fn step_out_of_reach_to_heal(
         &self,
         g: &mut Game,
         pid: usize,
         uid: u32,
+        holding: EvacuationTile,
+        reachable: &[Pos],
+        healing_step: Option<Pos>,
         envelopes: &std::sync::Arc<AttackEnvelopes>,
     ) -> bool {
         let Some(unit) = g.units.get(&uid) else {
@@ -3657,20 +3802,16 @@ impl BasicAi {
         if unit.moves_left <= 0.0 {
             return false;
         }
-        let here = unit.pos;
-        let Some(holding) = Self::evacuation_tile(g, pid, uid, here, None, envelopes) else {
-            return false;
-        };
         // Nothing can reach this tile next turn, so healing on it is right.
         if holding.incoming <= 1e-9 {
             return false;
         }
-        let mut candidates: Vec<EvacuationTile> = g
-            .reachable(uid)
-            .into_iter()
+        let mut candidates: Vec<EvacuationTile> = reachable
+            .iter()
+            .copied()
             .filter_map(|position| Self::evacuation_tile(g, pid, uid, position, None, envelopes))
             .collect();
-        if let Some(step) = self.safe_healing_step(g, pid, uid, envelopes) {
+        if let Some(step) = healing_step {
             candidates.extend(Self::evacuation_tile(g, pid, uid, step, None, envelopes));
         }
         // ⚠ NO DANGER ANCHOR, ON PURPOSE. With one, `evacuation_tile_cmp`
@@ -3754,50 +3895,64 @@ impl BasicAi {
             return None;
         }
 
-        if self.precise_evacuation {
+        if self.precise_evacuation && g.units[&uid].moves_left > 0.0 {
             let here = g.units[&uid].pos;
+            // Probe only `here` (reusing `retreat_step`'s single-tile result
+            // when available) before computing local/disk envelopes.
+            let here_incoming = match cached_here_incoming {
+                Some(inc) => Some(inc),
+                None => g.map.get(here).map(|_| {
+                    let here_envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
+                    Self::evacuation_incoming_damage(g, pid, uid, here, &here_envelopes)
+                }),
+            };
             // Once safely inside friendly borders, spending the turn stationary
             // is faster than sacrificing another healing tick to chase a city.
-            // Probe only `here` (reusing `retreat_step`'s single-tile result
-            // when available) before paying for full-world attack envelopes.
-            if g.unit_heal_rate(uid) >= 15 {
-                let here_incoming = match cached_here_incoming {
-                    Some(inc) => Some(inc),
-                    None => g.map.get(here).map(|_| {
-                        let here_envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
-                        Self::evacuation_incoming_damage(g, pid, uid, here, &here_envelopes)
-                    }),
-                };
-                if here_incoming.is_some_and(|inc| inc <= 1e-9) {
-                    return Some(self.fortify_or_stop(g, pid, uid));
-                }
-            }
-            let envelopes = self.enemy_attack_envelopes(g, pid);
-            let holding = Self::evacuation_tile(g, pid, uid, here, None, &envelopes);
-            if g.unit_heal_rate(uid) >= 15 && holding.is_some_and(|tile| tile.incoming <= 1e-9) {
+            if g.unit_heal_rate(uid) >= 15 && here_incoming.is_some_and(|inc| inc <= 1e-9) {
                 return Some(self.fortify_or_stop(g, pid, uid));
             }
-            // ★★★ `one_shot_recovery`, the other half: GROUND UNDER AN ENEMY'S
-            // NEXT TURN IS NOT RECOVERY GROUND, whatever it heals at. The hold
-            // above has just refused this tile, and the route hop below can
-            // only offer the first step toward distant healing ground — one
-            // tile, chosen without asking whether it is still under the same
-            // shooter. This scores every tile the unit can actually reach,
-            // which is what puts a wounded unit inside the City Center two
-            // steps away instead of one tile nearer to it.
-            if self.one_shot_recovery && self.step_out_of_reach_to_heal(g, pid, uid, &envelopes) {
-                return Some(true);
-            }
-            if let (Some(holding), Some(next)) =
-                (holding, self.safe_healing_step(g, pid, uid, &envelopes))
-            {
-                if let Some(candidate) = Self::evacuation_tile(g, pid, uid, next, None, &envelopes)
+            if let Some(here_inc) = here_incoming {
+                let holding_city = g.city_at(here).is_some_and(|city| {
+                    let owner = g.cities[&city].owner;
+                    owner == pid || g.suzerain_of(owner) == Some(pid)
+                });
+                let holding = EvacuationTile {
+                    position: here,
+                    incoming: here_inc,
+                    healing: g.healing_location(pid, here).rate(),
+                    city: holding_city,
+                    distance_from_danger: 0,
+                };
+                // ★★★ `one_shot_recovery`, the other half: GROUND UNDER AN ENEMY'S
+                // NEXT TURN IS NOT RECOVERY GROUND, whatever it heals at. When
+                // `here_inc <= 1e-9`, `step_out_of_reach_to_heal` is a no-op, so
+                // only `safe_healing_step`'s single candidate tile needs an
+                // envelope check.
+                let reachable = if self.one_shot_recovery && here_inc > 1e-9 {
+                    g.reachable(uid)
+                } else {
+                    Vec::new()
+                };
+                let (envelopes, next_opt) =
+                    self.safe_healing_step_with_local_envelopes(g, pid, uid, here, &reachable);
+                if self.one_shot_recovery
+                    && here_inc > 1e-9
+                    && self.step_out_of_reach_to_heal(
+                        g, pid, uid, holding, &reachable, next_opt, &envelopes,
+                    )
                 {
-                    if Self::evacuation_tile_is_better(candidate, holding) {
-                        return Some(
-                            self.move_to_evacuation_tile(g, pid, uid, candidate.position)
-                                || self.fortify_or_stop(g, pid, uid),
-                        );
+                    return Some(true);
+                }
+                if let Some(next) = next_opt {
+                    if let Some(candidate) =
+                        Self::evacuation_tile(g, pid, uid, next, None, &envelopes)
+                    {
+                        if Self::evacuation_tile_is_better(candidate, holding) {
+                            return Some(
+                                self.move_to_evacuation_tile(g, pid, uid, candidate.position)
+                                    || self.fortify_or_stop(g, pid, uid),
+                            );
+                        }
                     }
                 }
             }
