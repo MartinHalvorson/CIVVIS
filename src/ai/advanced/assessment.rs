@@ -566,8 +566,6 @@ impl AdvancedAi {
         // variant so a religious conversion race, a science phase, or an
         // experimental arm cannot silently return either verification or the
         // standard tournament to a six- or eight-city plan.
-        // `city_target_meets_the_map` below remains the hard practical-site
-        // gate.
         let desired_cities = if self.shared_city_target {
             desired_cities
                 .clamp(SHARED_CITY_TARGET_FLOOR, SHARED_CITY_TARGET_CEILING)
@@ -1192,8 +1190,6 @@ impl AdvancedAi {
                         })
                         .or(domination_frontier_target)
                         .or_else(|| domination_capital.map(|(owner, _)| owner))
-                        // `city_campaign`: the plan's rival before the generic
-                        // value sort. See `advanced/city_campaign.rs`.
                         // `war-policy-via-board`: a rival whose nearest
                         // city's Siege bill is over the whole roster is no
                         // target (every rival passes with the gene off). See
@@ -1252,11 +1248,6 @@ impl AdvancedAi {
             } else {
                 &wartime_majors
             };
-            // `one_war_at_a_time`: the front already chosen stays the plan's
-            // target while it is at war with us, so the army and the peace
-            // desk agree on which war this is. See `advanced/one_war.rs`.
-            // A second front the Domination plan must open (the next
-            // capital, an urgent clock) takes the plan's target first.
             // See `domination_finish_front`: the war that ends the game first,
             // under any grand strategy.
             self.domination_finish_front(g, pid)

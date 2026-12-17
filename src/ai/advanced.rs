@@ -22308,8 +22308,6 @@ impl AdvancedAi {
                     // not what this building will earn. Valued at the same 42 a
                     // point as `spec.yields` above, through the lane's own
                     // price of a beaker.
-                    // See `power_the_laboratory`: the Research Lab's larger
-                    // half is switched off until something generates power.
                     let power_unlock = if self.plant_reads_the_grid && !spec.wonder {
                         self.yield_value(self.plant_grid_yields(g, city, spec), plan.strategy)
                             * 42.0
@@ -25032,9 +25030,6 @@ impl AdvancedAi {
         // See `lane_delegates_production_2`: an assigned lane's cities may take
         // the unassigned seat's dispatch below.
         let lane_delegating = self.lane_delegates_now(active_victory_target);
-        // See `skip_the_prophet_race_2`: an adaptive seat pursues a religion
-        // unconditionally, and in this regime that trade is measured negative;
-        // v2 leaves the race at the last call.
         // See `religion_race_is_closed`: the world's religions are all
         // founded and none of them is ours, so no prophet this empire ever
         // recruits can found one. Kongo is exempt -- Taxis pays it for

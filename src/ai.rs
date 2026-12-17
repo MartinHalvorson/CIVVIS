@@ -1783,18 +1783,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `unique-unit-preference`.
     pub(crate) unique_unit_preference: bool,
-    /// `campus_before_the_army`'s Campus and Library behind the Monument and
-    /// the capital Settler, and never while this city's Settler step would
-    /// train a Settler (`settler_due`), so they displace only the military
-    /// floor and what follows it. Version 1 stood ahead of all three. Live
-    /// King 2026-10-03T113755Z, its first game, held 3 cities from t42 to
-    /// t100 against a target of 10, with its first Settler at t88, while
-    /// Campuses, Libraries, Theaters, Builders and ships took the queues. 16 domination pairs
-    /// (seeds 37150000) bought +1.44 techs at t100 (z +2.98) and +1.0
-    /// Library (z +3.30), and paid 4.8 citizens (z -3.19), 0.62 civics
-    /// (z -2.82) and 5.8 Culture (z -2.33): the culture and civics
-    /// `monument-first` buys, and the capital's walkers.
-    ///
     /// Set from `AdvancedAi` by the opt-in gene `campus-before-the-army-2`.
     pub(crate) campus_before_the_army_2: bool,
     /// The navy step (`naval < desired_navy`) waits while this city's
@@ -2008,14 +1996,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `industry-before-the-army`.
     pub(crate) industry_before_the_army: bool,
-    /// `industry_before_the_army_2`, only while the standing army already
-    /// meets its floor (`military >= military_floor`): the chain then takes
-    /// the builds the floor would leave to Builders, Traders, Harbors and the
-    /// district list, never a soldier. Version 2 over 32 domination pairs
-    /// (seeds 37150000) bought +70 production by t120 (z +3.7) and still
-    /// turned 5 rival Science wins into earlier Culture wins (none the other
-    /// way), the thinner wartime army leaving the culture leader unpressed.
-    ///
     /// Set from `AdvancedAi` by the opt-in gene `industry-before-the-army-3`.
     pub(crate) industry_before_the_army_3: bool,
     /// `industry-in-the-district-list`: the Industrial Zone joins the

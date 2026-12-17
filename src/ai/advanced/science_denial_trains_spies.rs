@@ -167,9 +167,6 @@ impl AdvancedAi {
         // after the first came back refused, leaving its city producing
         // nothing or its old build, while the first trained. Spies already
         // in training count, so the claim waits for the one in the queue.
-        // `denial-spies-fill-every-slot`: one more per pass while the host's
-        // menu still offers a Spy, which counts those in training; see
-        // `advanced/denial_spies_fill_every_slot.rs`.
         let deficit = self.denial_training_claims(g, held, queued, needed);
         if deficit == 0 {
             return;

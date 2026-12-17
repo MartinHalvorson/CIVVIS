@@ -187,13 +187,6 @@ impl AdvancedAi {
         plan.strategy
     }
 
-    /// `lane-culture-spending`: the lane the Culture Faith pass and its
-    /// reserve read. Adaptive seats derive this from their public victory
-    /// focus; a targetless seat also keeps the pass open when the projected
-    /// Culture race is still live even if the current posture is Science or
-    /// Conquest. The opt-in remains available for an explicitly targeted seat
-    /// whose current plan has not named Culture.
-    ///
     /// ⚠ **NOT `lane_or_plan`, and the difference is the whole gene.** The
     /// three genes above choose between options the empire is picking anyway,
     /// so filling in an absent lane is enough. This one and

@@ -2765,11 +2765,6 @@ impl AdvancedAi {
             // first. Empty with the gene off. See `advanced/fire_plan.rs`.
             self.plan_fire(g, pid);
         }
-        // `guns-stay-out-of-reach`: the tiles each siege gun must not end on,
-        // read once the turn's kills are settled, and a gun already standing
-        // on one steps off it. Nothing with the gene off. See
-        // `advanced/guns_stay_out_of_reach.rs`.
-        //
         // `risk-is-priced` reads its frame first: each covered unit's
         // mission, allowance, price and death chance on every tile it can
         // reach, which the guns' veto then leaves alone; a siege gun over its

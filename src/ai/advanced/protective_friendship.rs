@@ -132,12 +132,6 @@ impl AdvancedAi {
 
     /// `friendship-ends-at-the-race`: whether `rival`'s best race reads
     /// [`FRIENDSHIP_RACE_CEILING`] or more, or the counter reads it urgent.
-    /// `friendship-refuses-the-racer`: or its culture race is projected to
-    /// finish within [`FRIENDSHIP_CULTURE_HORIZON`]. A friendship outlives
-    /// the reading it was offered on: native King Domination seat 30700004
-    /// offered Gaul friendship at t105 and t126, under the ceiling, then read
-    /// "the Conquest counter is barred: we are declared friends" at 61% and
-    /// lost to Gaul's Culture at t169.
     pub(super) fn friend_is_racing(&self, g: &Game, rival: usize) -> bool {
         self.rival_pressure(g, rival).1 >= FRIENDSHIP_RACE_CEILING
             || self.urgent_victory_threat(g, rival)

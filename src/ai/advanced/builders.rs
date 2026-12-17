@@ -281,10 +281,6 @@ impl AdvancedAi {
         }
         // `eureka_chasing_builder`: the boost this improvement on this tile
         // earns. See `advanced/deity_habits.rs`.
-        // `quest_boost`: the Envoy a city-state pays for the Eureka or
-        // Inspiration this improvement completes — beside the research the
-        // line above prices, and independent of it. See
-        // `advanced/city_state_quests.rs`.
         site_value
             + self.builder_boost_premium(g, pos, improvement, value)
             // `culture-road-builds-its-triggers`: the improvement a near road

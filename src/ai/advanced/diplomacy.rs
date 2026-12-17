@@ -2202,8 +2202,6 @@ impl AdvancedAi {
         // ready.
         // See `second_front_waits_for_the_front`: a faith counter is declared
         // on while the plan, and the army, stay on the front's siege.
-        // See `second_front_waits_for_its_war`: any second front still at
-        // peace is declared on from here while the running war keeps the plan.
         // See `second_front_displaced` (`blocker-becomes-the-target`): a
         // second front the plan's running war displaced is declared on here
         // too.
