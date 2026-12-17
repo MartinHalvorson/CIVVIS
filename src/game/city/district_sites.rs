@@ -1075,6 +1075,9 @@ impl Game {
         {
             return;
         }
+        if self.wonder_left_to_others(city.owner, wname) {
+            return;
+        }
         if !self.blocked_wonders.is_empty()
             && self
                 .blocked_wonders
@@ -1982,6 +1985,9 @@ impl Game {
         if !self.host_unavailable_wonders.is_empty()
             && self.host_unavailable_wonders.contains(&wname)
         {
+            return Vec::new();
+        }
+        if self.wonder_left_to_others(city.owner, wname) {
             return Vec::new();
         }
         // A positive host answer is stronger than our reconstructed placement
