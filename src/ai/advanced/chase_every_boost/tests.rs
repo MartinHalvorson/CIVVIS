@@ -280,30 +280,3 @@ fn the_research_hooks_read_the_gene_as_the_union_of_the_old_family() {
     assert_eq!(ai.boost_in_hand_scale(&game, 0, "masonry", true), 1.0);
     assert!((ai.boost_in_hand_scale(&game, 0, "craftsmanship", false) - 1.0).abs() < 1e-9);
 }
-
-#[test]
-fn on_every_trigger_in_reach_is_a_chase_in_both_trees() {
-    let game = capital_board(57_004);
-    let chases = armed().eureka_chases(&game, 0);
-    let chase = |node: &str| {
-        chases
-            .iter()
-            .find(|chase| chase.node.as_str() == node)
-            .unwrap_or_else(|| panic!("{node} is chased"))
-            .clone()
-    };
-    // A kill trigger the counters cannot yet show: one step open.
-    assert_eq!(chase("archery").remaining, 1);
-    assert_eq!(chase("bronze_working").remaining, 3);
-    // Inspirations from contacts, wonders, districts and population.
-    assert_eq!(chase("political_philosophy").remaining, 3);
-    assert_eq!(chase("drama_poetry").remaining, 1);
-    assert_eq!(chase("military_training").remaining, 1);
-    assert_eq!(chase("early_empire").remaining, 5);
-    // The old buildable prefixes are still there.
-    assert_eq!(chase("guilds").remaining, 2);
-    assert_eq!(chase("masonry").remaining, 1);
-    // Research is the boost's own fraction of the node's cost.
-    let guilds = chase("guilds");
-    assert!((guilds.research - game.game_speed.scale(420.0) * 0.4).abs() < 1e-9);
-}

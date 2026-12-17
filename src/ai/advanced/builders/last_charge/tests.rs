@@ -94,3 +94,22 @@ fn the_host_lessons_alone_still_flee_and_a_spent_worker_cannot_build() {
     assert_eq!(g.units[&builder].charges, 1);
     assert!(g.map.tiles[&job].improvement.is_none());
 }
+
+#[test]
+fn the_capture_check_finishes_only_an_expendable_builder() {
+    for charges in [1, 2] {
+        let (mut g, builder, job) = exposed(charges);
+        let mut ai = cautious(true);
+        ai.builder_targets.insert(builder, job);
+        assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Expansion));
+        if charges == 1 {
+            assert!(!g.units.contains_key(&builder));
+            assert!(!ai.builder_targets.contains_key(&builder));
+            assert_eq!(g.map.tiles[&job].improvement, Some(crate::name!("farm")));
+        } else {
+            assert_ne!(g.units[&builder].pos, job, "the escape is real");
+            assert_eq!(g.units[&builder].charges, charges);
+            assert!(g.map.tiles[&job].improvement.is_none());
+        }
+    }
+}

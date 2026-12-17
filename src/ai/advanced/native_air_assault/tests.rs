@@ -146,3 +146,26 @@ fn continuation_keeps_the_shared_immediate_kill_prepass() {
         "an attack spent by the opening cannot be reused for a city capture"
     );
 }
+
+#[test]
+fn continuation_cannot_open_war_resume_recovery_or_attack_our_city() {
+    for case in ["peace", "recovery", "own", "off", "turn"] {
+        let (mut g, mut ai, target, _, _) = fixture();
+        match case {
+            "peace" => {
+                g.at_war.clear();
+            }
+            "recovery" => ai.plan.as_mut().unwrap().strategy = GrandStrategy::Recovery,
+            "own" => g.cities.get_mut(&g.city_at(target).unwrap()).unwrap().owner = 0,
+            "off" => ai.air_surge_2 = false,
+            "turn" => g.current = 1,
+            _ => unreachable!(),
+        }
+        let before = g.log.len();
+        assert!(
+            !ai.resume_observed_air_city_assault(&mut g, 0, target),
+            "{case}"
+        );
+        assert_eq!(g.log.len(), before, "{case}");
+    }
+}

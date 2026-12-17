@@ -856,3 +856,28 @@ fn a_wounded_taker_finishes_a_falling_city_under_the_gene() {
         "on: taken"
     );
 }
+
+#[test]
+fn no_maneuver_without_a_return_budget_aircraft_or_the_opt_in() {
+    for case in ["movement", "aircraft", "opt_in", "peace", "home"] {
+        let (mut g, mut ai, mut plan, cavalry, bombers) = fixture();
+        match case {
+            "movement" => g.units.get_mut(&cavalry).unwrap().moves_left = 2.0,
+            "aircraft" => {
+                for uid in bombers {
+                    g.remove_unit(uid);
+                }
+            }
+            "opt_in" => ai.air_surge_2 = false,
+            "peace" => g.at_war.clear(),
+            "home" => plan.strategy = GrandStrategy::Recovery,
+            _ => unreachable!(),
+        }
+        let before = g.log.len();
+        assert!(
+            ai.plan_air_city_assault(&mut g, 0, &plan).is_empty(),
+            "{case}"
+        );
+        assert_eq!(g.log.len(), before, "{case}");
+    }
+}

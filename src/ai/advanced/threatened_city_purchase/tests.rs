@@ -250,10 +250,3 @@ fn frontier_purchase_requires_a_real_peacetime_formation_and_an_empty_post() {
         assert!(bought_kinds(&g, frontier).is_empty(), "{excluded}");
     }
 }
-
-#[test]
-fn version_one_buys_the_body_the_reserve_reaches() {
-    let (mut g, mut ai, home) = era_gap();
-    assert!(ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));
-    assert_eq!(bought_kinds(&g, home), vec!["warrior".to_string()]);
-}

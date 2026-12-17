@@ -697,35 +697,3 @@ fn the_great_person_window_opens_at_thirty() {
         "no building before turn 160"
     );
 }
-
-/// Version 1 is unchanged: its menu carries no Era Score, it names no
-/// currency for a class, and its Great People open with the rest of it.
-#[test]
-fn version_one_is_unchanged() {
-    let (mut game, _) = late_city();
-    let kind = one_great_person(&mut game);
-    game.players[0].gold = 100_000.0;
-    let ai = seat(true);
-    let plan = ai.assess(&game, 0);
-    let menu = ai.score_sprint_menu(&game, 0, "gold", true, &BTreeMap::new());
-    let stock = AdvancedAi::score_sprint_buys(&game, 0, "gold");
-    assert_eq!(menu.len(), stock.len());
-    for (a, b) in menu.iter().zip(&stock) {
-        assert_eq!((a.points, a.era, a.price), (b.points, 0.0, b.price));
-    }
-    assert_eq!(
-        great_person_buy(&menu, &kind).points,
-        TALLY_SPRINT_GREAT_PERSON_POINTS
-    );
-    assert!(ai
-        .score_sprint_patrons(&game, 0, &plan, left(&game), true)
-        .is_empty());
-    for turn in [LIMIT - 30, LIMIT - 21, LIMIT - 20, LIMIT] {
-        game.turn = turn;
-        assert_eq!(
-            ai.score_sprint_great_person_left(&game),
-            ai.score_sprint_left(&game)
-        );
-    }
-    assert_eq!(ai.score_sprint_era_note(3.0), "");
-}

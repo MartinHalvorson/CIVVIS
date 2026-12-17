@@ -290,3 +290,161 @@ fn unordered_unit_turns_are_counted_at_the_end_of_the_turn() {
     let claims = ai.strategy_census().claims;
     assert_eq!((claims.unit_turns, claims.unordered_unit_turns), (2, 1));
 }
+
+/// ⭐ Each claimant, posed on its own: `owner_of` names it, and a unit no
+/// claim holds has no owner.
+#[test]
+fn owner_of_names_each_claim_on_a_posed_board() {
+    let mut g = board();
+    let enemy_city = g.city_at((26, 12)).expect("the enemy city");
+    let our_city = g.city_at((10, 12)).expect("our city");
+    let unit = |g: &mut Game, at: Pos| g.spawn_test_unit("warrior", 0, at);
+    let mut checks: Vec<(Owner, AdvancedAi, u32)> = Vec::new();
+
+    let uid = unit(&mut g, (14, 4));
+    let mut ai = agent();
+    ai.reserved_units.insert(uid);
+    checks.push((Owner::SiegeTaker, ai, uid));
+
+    let uid = unit(&mut g, (14, 5));
+    let mut ai = agent();
+    ai.amphibious_siege_train = true;
+    ai.amphibious_train = Some(amphibious_siege_train::AmphibiousTrain {
+        target: enemy_city,
+        target_pos: (26, 12),
+        port: our_city,
+        port_pos: (10, 12),
+        landing: (25, 12),
+        lane: Vec::new(),
+        members: BTreeSet::from([uid]),
+        phase: amphibious_siege_train::AmphibiousPhase::Assemble,
+        formed: g.turn,
+        ford: false,
+        progress: BTreeMap::new(),
+        progress_turn: g.turn,
+    });
+    checks.push((Owner::Amphibious, ai, uid));
+
+    let uid = unit(&mut g, (11, 13));
+    let mut ai = agent();
+    ai.defend_force_holds_the_city_2 = true;
+    ai.defend_hold_plan.turn = g.turn;
+    ai.defend_hold_plan.cities.push(our_city);
+    ai.defend_hold_plan.posts.insert(
+        uid,
+        defend_force_holds_the_city::HoldPost {
+            city: our_city,
+            at: (11, 13),
+            role: defend_force_holds_the_city::HoldRole::Ring,
+        },
+    );
+    checks.push((Owner::DefendPost, ai, uid));
+
+    // `defend-force-holds-the-city-2` carries version one's reads: its posts
+    // are the same plan, claimed the same way.
+    let uid = unit(&mut g, (9, 13));
+    let mut ai = agent();
+    ai.enable_defend_force_holds_the_city_2();
+    ai.defend_hold_plan.turn = g.turn;
+    ai.defend_hold_plan.cities.push(our_city);
+    ai.defend_hold_plan.posts.insert(
+        uid,
+        defend_force_holds_the_city::HoldPost {
+            city: our_city,
+            at: (9, 13),
+            role: defend_force_holds_the_city::HoldRole::Ring,
+        },
+    );
+    checks.push((Owner::DefendPost, ai, uid));
+
+    let uid = unit(&mut g, (14, 7));
+    let settler = g.spawn_test_unit("settler", 0, (14, 7));
+    let mut ai = agent();
+    ai.settler_guards.insert(settler, uid);
+    checks.push((Owner::SettlerGuard, ai, uid));
+
+    let uid = unit(&mut g, (14, 8));
+    let builder = g.spawn_test_unit("builder", 0, (14, 8));
+    let mut ai = agent();
+    ai.builder_support.insert(
+        builder,
+        civilian_coordination::BuilderSupport::posed(uid, (14, 8)),
+    );
+    checks.push((Owner::CivilianGuard, ai, uid));
+
+    let uid = unit(&mut g, (20, 12));
+    let mut ai = agent();
+    ai.siege_train = true;
+    ai.force_groups.push(ForceGroup {
+        id: 1,
+        domain: ForceDomain::Land,
+        units: vec![uid],
+        anchor: (20, 12),
+        objective: (26, 12),
+        focus_target: None,
+        posture: ForcePosture::Engage,
+        readiness: 1.0,
+        local_strength_ratio: 1.0,
+    });
+    ai.sieges.insert(
+        enemy_city,
+        siege_train::Siege {
+            stage: siege_train::SiegeStage::Invest,
+            taker: None,
+            entered: g.turn,
+            assessed: g.turn,
+            posts: BTreeMap::new(),
+            short_since: None,
+        },
+    );
+    checks.push((Owner::SiegeMember, ai, uid));
+
+    let uid = unit(&mut g, (14, 10));
+    let mut ai = agent();
+    ai.battle_planner_ordered.insert(uid);
+    checks.push((Owner::BattlePlan, ai, uid));
+
+    let uid = unit(&mut g, (14, 14));
+    let mut ai = agent();
+    ai.battle_planner_recovering.insert(uid);
+    checks.push((Owner::Recovering, ai, uid));
+
+    let uid = unit(&mut g, (14, 15));
+    let mut ai = agent();
+    ai.base.recovering_units.insert(uid);
+    checks.push((Owner::Recovering, ai, uid));
+
+    let uid = unit(&mut g, (14, 16));
+    let mut ai = agent();
+    ai.wonder_clearance.insert(
+        settler,
+        wonder_clearance::Clearance {
+            site: (15, 16),
+            until: g.turn + 3,
+            units: vec![uid],
+        },
+    );
+    checks.push((Owner::WonderClearance, ai, uid));
+
+    let uid = unit(&mut g, (14, 17));
+    let mut ai = agent();
+    ai.base.camp_bounty_claims.insert((16, 17), (g.turn, uid));
+    checks.push((Owner::CampBounty, ai, uid));
+
+    let uid = unit(&mut g, (14, 18));
+    let mut ai = agent();
+    ai.base.retainers_garrison_claims.insert(our_city, uid);
+    checks.push((Owner::RetainersGarrison, ai, uid));
+
+    let free = unit(&mut g, (14, 19));
+    for (owner, ai, uid) in &checks {
+        assert_eq!(ai.owner_of(&g, 0, *uid), Some(*owner), "{owner:?}");
+        assert_eq!(
+            ai.owner_of(&g, 0, free),
+            None,
+            "{owner:?} holds no other unit"
+        );
+    }
+    let posed: BTreeSet<Owner> = checks.iter().map(|(owner, _, _)| *owner).collect();
+    assert_eq!(posed.len(), Owner::ALL.len(), "every claimant is posed");
+}

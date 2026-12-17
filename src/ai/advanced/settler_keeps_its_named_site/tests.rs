@@ -270,3 +270,19 @@ fn a_second_settler_names_a_site_outside_the_firsts_spacing() {
         "precondition: off, the second Settler names a site beside the first's"
     );
 }
+
+#[test]
+fn a_threat_on_the_approach_is_named() {
+    let (mut g, mut ai, settler, site, journal) = committed(true);
+    ai.settler_threat_detour = true;
+    ai.settler_threat_deferrals.insert(site, g.turn + 10);
+    g.turn += 1;
+    frame(&mut g, &mut ai, settler);
+    assert_ne!(ai.settler_targets.get(&settler), Some(&site));
+    let line = change_line_for(&journal, site);
+    assert!(
+        line.detail.contains("deferred for a visible threat"),
+        "{}",
+        line.detail
+    );
+}

@@ -587,3 +587,35 @@ fn tour_probes_include_the_close_stage_even_when_its_city_was_founded_fourth() {
         .values()
         .any(|u| u.owner == 0 && u.kind == "rock_band" && u.pos == g.cities[&front].pos));
 }
+
+#[test]
+fn all_genes_respect_recovery_and_other_victory_targets() {
+    let (g, mut ai, home, enemy) = board(VictoryTarget::Science);
+    for tag in TAGS {
+        let gene = super::super::genes::GENES
+            .iter()
+            .find(|gene| gene.tag == tag)
+            .unwrap();
+        (gene.enable)(&mut ai);
+    }
+    ai.observe_victory_conversion(&g, 0);
+    let p = plan(&g, enemy, GrandStrategy::Science);
+    assert_eq!(
+        ai.conversion_production_adjustment(
+            &g,
+            0,
+            home,
+            &Item::Building {
+                building: crate::name!("library")
+            },
+            &p,
+            ProductionQuote {
+                turns: 5.0,
+                raw: 1000.0
+            }
+        ),
+        0.0
+    );
+    assert!(ai.conversion.parks.is_empty());
+    assert_eq!(ai.conversion_faith_reserve(&g, 0, 700.0), 700.0);
+}

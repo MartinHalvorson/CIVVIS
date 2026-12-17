@@ -754,3 +754,66 @@ fn an_in_flight_declaration_keeps_its_objective_beside_another_war() {
         "the objective holds"
     );
 }
+
+/// Live King 20260930T225143Z: losing the one base in range of Groningen
+/// stood the surge down with its cooldown while three other Dutch cities
+/// were still under the wing. Before the declaration it re-aims instead.
+#[test]
+fn an_objective_out_of_reach_re_aims_the_undeclared_surge() {
+    let (g, mut ai, capital) = fixture();
+    let far = g
+        .cities
+        .values()
+        .find(|city| city.owner == 1 && !city.is_capital)
+        .unwrap()
+        .clone();
+    assert!(!AdvancedAi::air_surge_in_range(&g, 0, far.pos));
+    {
+        let plan = ai.air_surge_plan.as_mut().unwrap();
+        plan.objective_city = far.id;
+        plan.objective_pos = far.pos;
+        plan.declared_turn = None;
+        plan.phase = AirSurgePhase::Arm;
+    }
+    ai.maintain_air_surge(&g, 0);
+    let plan = ai.air_surge_plan.as_ref().expect("the surge re-aims");
+    assert_eq!(plan.objective_city, capital);
+    assert_eq!(plan.appointed_turn, 150, "the clocks carry over");
+    assert_eq!(plan.tech_turn, Some(160));
+    assert!(ai.air_surge_census.aborts.is_empty());
+
+    // Version one keeps its stand-down.
+    let (g, mut legacy, _) = fixture();
+    legacy.disable_air_surge_2();
+    legacy.air_surge_2 = true;
+    {
+        let plan = legacy.air_surge_plan.as_mut().unwrap();
+        plan.objective_city = far.id;
+        plan.objective_pos = far.pos;
+        plan.declared_turn = None;
+        plan.phase = AirSurgePhase::Arm;
+    }
+    legacy.maintain_air_surge(&g, 0);
+    assert!(legacy.air_surge_plan.is_none());
+}
+
+#[test]
+fn the_front_hold_needs_the_domination_surge_on_that_rival() {
+    for case in ["peace", "legacy", "lane", "no_plan", "other_target"] {
+        let (mut g, mut ai, _) = fixture();
+        at_war(&mut g);
+        ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
+        match case {
+            "peace" => g.at_war.clear(),
+            "legacy" => {
+                ai.disable_air_surge_2();
+                ai.air_surge_2 = true;
+            }
+            "lane" => ai.victory_target = Some(VictoryTarget::Science),
+            "no_plan" => ai.air_surge_plan = None,
+            "other_target" => ai.air_surge_plan.as_mut().unwrap().target_player = 0,
+            _ => unreachable!(),
+        }
+        assert!(!ai.air_surge_holds_front(&g, 0, 1), "{case}");
+    }
+}

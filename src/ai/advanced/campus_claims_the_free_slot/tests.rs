@@ -669,44 +669,42 @@ fn under_the_war_hold_the_first_campus_goes_to_the_quickest_rear_city() {
     );
 }
 
-/// Every city training a routine Knight at peace: the quickest city puts its
-/// first Campus at the head, one claim a turn, and the claim holds against
-/// the rescoring; off, nothing moves and nothing holds.
 #[test]
-fn the_quickest_city_claims_its_free_slot_over_a_routine_unit() {
-    let (mut game, ranked) = campus_less_empire(95_101, 1);
-    all_queue(&mut game, &ranked, &unit("knight"));
-
-    let stock = AdvancedAi::new();
-    let mut off = game.clone();
-    let plan = stock.assess(&off, 0);
-    stock.claim_free_slot_campus(&mut off, 0, &plan);
+fn culture_keeps_core_library_claims_and_restores_delegated_openings() {
+    let (mut game, mut ai, cid, other, plan, _) = culture_with_two_campus_foundations(false);
+    let capital = game
+        .player_city_ids(0)
+        .into_iter()
+        .find(|city| *city != cid && *city != other)
+        .unwrap();
+    game.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .push(crate::name!("granary"));
+    Arc::make_mut(&mut game.host_buildable)
+        .entry(capital)
+        .or_default()
+        .insert(
+            Game::production_block_key(&Item::Building {
+                building: crate::name!("library"),
+            }),
+            crate::game::HostMenuEntry {
+                cost: Some(45.0),
+                turns: Some(5.0),
+            },
+        );
+    ai.enable_campus_building_claims_the_queue();
     assert!(
-        ranked
-            .iter()
-            .all(|cid| head(&off, *cid) == Some(unit("knight"))),
-        "off: no claim"
+        matches!(ai.campus_building_claim_item(&game, 0, capital, &plan), Some((Item::Building { building }, _, _)) if building == "library")
     );
-
-    let ai = armed();
-    let mut on = game.clone();
-    let plan = ai.assess(&on, 0);
-    ai.claim_free_slot_campus(&mut on, 0, &plan);
-    let claimed: Vec<u32> = ranked
-        .iter()
-        .copied()
-        .filter(|cid| is_campus(&on, &head(&on, *cid)))
-        .collect();
-    assert_eq!(
-        claimed,
-        vec![ranked[0]],
-        "the quickest city, one claim a turn"
+    ai.base.campus_before_the_army = true;
+    ai.base.campus_before_the_army_2 = true;
+    ai.base.campus_before_the_army_3 = true;
+    ai.culture_budgeted_base_cities(&mut game, 0);
+    assert!(
+        ai.base.campus_before_the_army
+            && ai.base.campus_before_the_army_2
+            && ai.base.campus_before_the_army_3
     );
-    let campus = head(&on, ranked[0]).unwrap();
-    assert!(ai.free_slot_campus_holds(&on, 0, ranked[0], &plan, &campus));
-    assert!(!stock.free_slot_campus_holds(&on, 0, ranked[0], &plan, &campus));
-
-    // The next turn's claim goes to the next quickest city.
-    ai.claim_free_slot_campus(&mut on, 0, &plan);
-    assert!(is_campus(&on, &head(&on, ranked[1])));
 }

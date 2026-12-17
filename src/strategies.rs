@@ -1071,6 +1071,19 @@ mod tests {
             .all(|tag| crate::ai::gene(tag).is_some_and(|gene| gene.production())));
     }
 
+    #[test]
+    fn named_switches_report_one_way_and_two_way_replacements() {
+        let on = |name| genes_on(name).unwrap().1;
+        let campaign = on("stock+city-campaign-2+city-campaign");
+        assert!(campaign.contains(&"city-campaign"));
+        assert!(!campaign.contains(&"city-campaign-2"));
+        let newer = on("stock+bankruptcy-exits-the-drain+bankruptcy-exits-the-drain-2");
+        assert!(!newer.contains(&"bankruptcy-exits-the-drain"));
+        let both = on("stock+bankruptcy-exits-the-drain-2+bankruptcy-exits-the-drain");
+        assert!(both.contains(&"bankruptcy-exits-the-drain"));
+        assert!(both.contains(&"bankruptcy-exits-the-drain-2"));
+    }
+
     /// What `genes_on` says a name plays is what the planner it seats has,
     /// read off the planner's own flags: a repair, a production gene and an
     /// opt-in, on each kind of chassis, left alone and switched each way.

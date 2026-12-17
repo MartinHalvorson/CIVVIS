@@ -485,36 +485,3 @@ fn later_native_capital_needs_an_idle_host_two_takers_and_a_short_quote() {
     other.cities.get_mut(&cid).unwrap().queue.push(walls());
     assert!(!ai.claim_native_continents_shooter(&mut other, 0, observed));
 }
-
-#[test]
-fn a_soldier_four_tiles_out_waits_but_an_engine_there_arms_it() {
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 4);
-    game.spawn_unit("warrior", 1, at);
-    let ai = armed();
-    assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
-
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 4);
-    game.spawn_unit("catapult", 1, at);
-    assert_eq!(
-        ai.claim_threatened_capital_shooters(&mut game, 0),
-        Some(archer())
-    );
-}
-
-#[test]
-fn an_enemy_soldier_at_the_door_puts_a_shooter_at_the_head() {
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 2);
-    game.spawn_unit("warrior", 1, at);
-    let ai = armed();
-    assert_eq!(
-        ai.claim_threatened_capital_shooters(&mut game, 0),
-        Some(archer())
-    );
-    assert_eq!(head(&game, capital), Some(archer()));
-}

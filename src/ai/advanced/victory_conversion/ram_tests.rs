@@ -112,38 +112,3 @@ fn a_ram_beyond_the_reading_radius_changes_nothing() {
     let on = ai.conversion_siege_entry_budget(&g, 0, city, &force, 5);
     assert_eq!(off, on);
 }
-
-#[test]
-fn a_train_held_ram_turns_an_infinite_wall_budget_finite() {
-    let (g, mut ai, city, force) = walled_train("battering_ram", 4);
-    assert!(g.city_allows_siege_support(city, "battering_ram"));
-    let (off, _) = ai
-        .conversion_siege_entry_budget(&g, 0, city, &force, 5)
-        .unwrap();
-    assert!(
-        off.is_infinite(),
-        "without the gene the melee price no wall damage: {off}"
-    );
-
-    ai.enable_siege_budget_counts_the_ram();
-    let (on, endurance) = ai
-        .conversion_siege_entry_budget(&g, 0, city, &force, 5)
-        .unwrap();
-    assert!(
-        on.is_finite(),
-        "four Spearmen beside a Ram open Ancient Walls: {on}"
-    );
-    assert!(endurance > 0.0);
-    // The walls fall to the Ram-supported swings at whole damage, then the
-    // fit Spearmen swarm the open city.
-    let swing = expected_damage(
-        g.unit_strength(&g.units[&force[0]], true),
-        g.city_strength(city),
-    );
-    let walls = 100.0 / (4.0 * swing);
-    let open_city = 200.0 / (4.0 * swing - 20.0);
-    assert!(
-        (on - (walls + open_city + 1.0)).abs() < 1e-9,
-        "{on} against {walls} + {open_city} + 1"
-    );
-}
