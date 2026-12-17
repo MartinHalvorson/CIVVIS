@@ -92,7 +92,7 @@
 //!
 //! With the gene off, or for any other target, nothing changes.
 
-use super::hopeless_army_yields_the_queue::HopelessWalls;
+use super::hopeless_walls::HopelessWalls;
 use super::*;
 use crate::shared_sort::SharedSort;
 

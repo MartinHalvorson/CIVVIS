@@ -438,28 +438,6 @@ fn the_campaign_reads_only_lethal_threats() {
     assert!(!ai.religion_seat_presses_on(&g, 0), "a Culture seat");
 }
 
-/// A founding seat with a finished Holy Site and a queue full of Settlers.
-fn racing_seat() -> (Game, AdvancedAi, u32, StrategicPlan) {
-    let (mut g, ai, home) = founder(1, VictoryTarget::Religion);
-    g.players[0].religion = None;
-    g.players[1].religion = None;
-    g.players[0].techs.insert(crate::name!("astrology"));
-    g.cities.get_mut(&home).unwrap().pressure.clear();
-    g.cities.get_mut(&home).unwrap().queue = vec![Item::Unit {
-        unit: crate::name!("settler"),
-    }];
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Religion,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: g.turn,
-        rush: false,
-    };
-    (g, ai, home, plan)
-}
-
 /// Native Russia 140800Z t50 chose a Shrine in the turn pass, then its
 /// production hint chose a Granary. The hint must run the same Faith claim.
 #[test]

@@ -2718,64 +2718,6 @@ impl AdvancedAi {
                          the peace, and the Score seat's own campaign does not name them");
                     return;
                 }
-                // `prey-waits-for-the-march`: a war the prey waiver alone
-                // opens waits for the field army's march; a denouncement's
-                // five turns run meanwhile. See `advanced/prey_declaration.rs`.
-                let prey_alone = !launcher_ready
-                    && !(staged
-                        || air_ready
-                        || religion_counter_ready
-                        || culture_counter_ready
-                        || overwhelming_ready
-                        || road_opening_ready);
-                if self.prey_waits_for_the_march_2 && prey_alone && !denounce_first {
-                    if let Some((city, pos)) = objective {
-                        let name = g
-                            .cities
-                            .get(&city)
-                            .map_or_else(String::new, |c| c.name.clone());
-                        let tag = self.prey_march_tag();
-                        let bar = self.prey_march_bar();
-                        match self.prey_march_reading(g, pid, target, pos) {
-                            Some(prey_declaration::PreyMarch::Hold(median, held)) => {
-                                think!(self.journal(), Military, Strategy,
-                                       "Holding the prey war on {} for the march", g.players[target].civ;
-                                       "{tag}: the field army's median stands {median} tiles from {name}, over the {bar} the waiver asks; held {held} of {} turns",
-                                       prey_declaration::PREY_MARCH_PATIENCE;
-                                       pos);
-                                return;
-                            }
-                            Some(prey_declaration::PreyMarch::HoldForGun(gun, held)) => {
-                                let stands = if gun == i32::MAX {
-                                    "no siege gun of ours is fielded".to_string()
-                                } else {
-                                    format!("our nearest siege gun stands {gun} tiles out")
-                                };
-                                think!(self.journal(), Military, Strategy,
-                                       "Holding the prey war on {} for a siege gun", g.players[target].civ;
-                                       "{tag}: the field army stands within {bar} tiles of {name}, but {stands}, over the {}; held {held} of {} turns",
-                                       prey_declaration::PREY_MARCH_GUN_TILES, prey_declaration::PREY_MARCH_PATIENCE;
-                                       pos);
-                                return;
-                            }
-                            Some(prey_declaration::PreyMarch::Patience(median)) => {
-                                think!(self.journal(), Military, Detail,
-                                       "The prey war on {} stops waiting for the march", g.players[target].civ;
-                                       "{tag}: {} turns held, and the field army's median stands {median} tiles from {name}",
-                                       prey_declaration::PREY_MARCH_PATIENCE;
-                                       pos);
-                            }
-                            Some(prey_declaration::PreyMarch::Stalled(median)) => {
-                                think!(self.journal(), Military, Detail,
-                                       "The prey war on {} stops waiting for the march", g.players[target].civ;
-                                       "{tag}: neither the field army's median ({median} tiles from {name}) nor our nearest siege gun came closer in {} turns",
-                                       prey_declaration::PREY_MARCH_STALL;
-                                       pos);
-                            }
-                            Some(prey_declaration::PreyMarch::Within(_)) | None => {}
-                        }
-                    }
-                }
                 if denounce_first && self.journal().wants(crate::reasoning::Level::Strategy) {
                     // The opening is a denouncement; the war is the Formal War
                     // it licenses five turns on. Say so: the line used to read

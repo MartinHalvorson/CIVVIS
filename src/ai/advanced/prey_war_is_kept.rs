@@ -28,8 +28,10 @@
 //!
 //! Off, nothing changes.
 
-use super::prey_declaration::PREY_DECLARE_RATIO;
 use super::*;
+
+/// A rival at or under this share of our military power is prey.
+pub(super) const PREY_DECLARE_RATIO: f64 = 0.4;
 
 impl AdvancedAi {
     /// Whether the war with `rival` is kept: the gene is on, the seat plays

@@ -1,28 +1,5 @@
-//! `hopeless-army-yields-the-queue`: a Domination seat stops training
-//! guns and offensive bodies for an offensive whose walls nothing it can
-//! field will breach.
-//!
-//! **Why (live Deity Gran Colombia, 4-player Pangaea, Online; the 17
-//! Domination games of 2026-11-12 00:01Z-06:48Z, turns 40-120).** The seat
-//! ends turn 100 about 20 techs behind (22 against 46 in
-//! civvis-20261112T064834Z, Science 39 against ~190) while it pays upkeep
-//! on a field army of Ancient and Classical units. Over those games it
-//! ordered 349 land soldiers and siege guns:
-//! - **At peace, 168** (128 soldiers, 40 guns). 89 of them were
-//!   `near-rival-deterrence` (29 claimed directly, 60 more the units the
-//!   claim held against `campus-claims-the-free-slot`), 19 walled-assault
-//!   guns reserved before a war (`breaker-before-the-war`) and 13
-//!   `domination-target-gets-its-breaker` guns. 58 of the 191 deterrent
-//!   decisions were taken against a rival with twice our power or more.
-//! - **At war, on the 396 of 781 war turns the siege reading said the walls
-//!   could not be opened ("nothing to open the walls", "cannot breach",
-//!   infinite turns, 0% ready), 181** (98 soldiers, 83 guns). 62 answered a
-//!   city under fire and stay; the rest were 41 walled-assault reservations,
-//!   about 22 resumed guns, 21 value-chooser switches, 12 deterrents and 5
-//!   breaker claims. Those wars landed 20 hits on a city in 396 turns, 17 of
-//!   them in one game. In 064834Z the war with Ethiopia ran 57 turns with no
-//!   hit on Gondar (walls 300, our best gun a Catapult striking 7.4 a shot
-//!   against 70) while seven Catapults were reserved for it.
+//! Walls that nothing we field or can build will open. Read by
+//! `endgame-army-takes-the-queue` and `hopeless-duel-plays-for-score`.
 //!
 //! **The reading** ([`AdvancedAi::walls_nothing_breaches`]): a city of
 //! another player whose walls stand and that neither path takes:
@@ -45,39 +22,6 @@
 //!   civvis-20261112T043248Z t85-103 stood before Smolensk's Ancient Walls
 //!   with a Ram in hand at a city strength of 67 against our best melee of
 //!   35-36 and took nothing in 40 turns of war.
-//!
-//! A buildable gun count, Ram or taker that would make the siege viable is
-//! never withheld. The offensive read is the plan's target city while we are
-//! at war with its owner or the plan is Conquest against it.
-//!
-//! **What yields**, on the Domination lane only:
-//! - the delegated walled-assault reservation
-//!   (`reserve_delegated_domination_siege`) orders no gun, and journals the
-//!   reading once a turn;
-//! - `restore_wall_breaker_queues` does not take a queue back for a gun;
-//! - `domination-target-gets-its-breaker` claims no breaker for that target;
-//! - the strategic scorer opens no missing-siege slot
-//!   (`missing_domination_siege`) and prices its land army at the per-city
-//!   garrison (`city_count`) instead of the offensive's target, so the force
-//!   gap closes and the economy's items are priced as at peace
-//!   ([`AdvancedAi::hopeless_army_target`]). The land-grab, barbarian and
-//!   rush floors still apply after it.
-//!
-//! **What still trains**: a threatened, under-fire or freshly attacked city
-//! (`plan.threatened_city`, `last_attacked` within four turns, a barbarian
-//! alarm) keeps the scorer's full army target, and the defence writers
-//! (`redirect_unsafe_city_queue_for_defense`, the confirmed-defence queue,
-//! the surprise and capital garrison purchases, the barbarian floor) are
-//! untouched. Guns already queued keep their progress, and nothing here
-//! disbands or holds back a unit already standing.
-//!
-//! **The near-rival deterrence cap** that shipped with this gene in #5169
-//! (a ranged garrison only against a neighbour of twice our power) is its
-//! own opt-in gene since 11-12, `deterrence-stops-at-a-garrison`; see
-//! `advanced/deterrence_stops_at_a_garrison.rs` for why it was split out.
-//!
-//! Off, or on any other lane, nothing changes. Grep the journal for
-//! `hopeless-army-yields-the-queue:`.
 
 use super::outclassed_siege::ONE_BLOW_GAP;
 use super::siege_production::{matched_guns, BREAKER_MATCH_MAX, BREAKER_MATCH_MAX_TURNS};

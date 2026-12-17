@@ -2447,9 +2447,6 @@ impl AdvancedAi {
         /// Opt-in gene `industrial-zone-claims-the-producer-queue`; see
         /// `AdvancedAi::claim_producer_zone`.
         industrial_zone_claims_the_producer_queue => enable_industrial_zone_claims_the_producer_queue, disable_industrial_zone_claims_the_producer_queue;
-        /// Opt-in gene `siege-tier-before-the-beeline`; see
-        /// `advanced/siege_tier_before_the_beeline.rs`.
-        siege_tier_before_the_beeline => enable_siege_tier_before_the_beeline, disable_siege_tier_before_the_beeline;
         /// A standing Campus's next building (Library, else University, else
         /// Research Lab) claims its city's queue over a deferrable head. Opt-in
         /// gene `campus-building-claims-the-queue`; see
@@ -2587,9 +2584,6 @@ impl AdvancedAi {
         /// Offer no friendship to the founder whose faith we must fight. See
         /// [`Self::friendship_spares_the_converter`].
         friendship_spares_the_converter => enable_friendship_spares_the_converter, disable_friendship_spares_the_converter;
-        /// Opt-in gene `siege-tier-yields-to-the-bombers-2`; see
-        /// [`Self::siege_tier_yields_to_the_bombers_2`].
-        siege_tier_yields_to_the_bombers_2 => enable_siege_tier_yields_to_the_bombers_2, disable_siege_tier_yields_to_the_bombers_2;
         /// Let a Spy in the space racer's city disrupt before it trains on Gain
         /// Sources. See [`Self::disrupt_before_the_sources`].
         disrupt_before_the_sources => enable_disrupt_before_the_sources, disable_disrupt_before_the_sources;
@@ -2599,9 +2593,6 @@ impl AdvancedAi {
         /// Opt-in gene `unchosen-war-takes-the-first-peace`: see
         /// [`Self::unchosen_war_takes_the_first_peace`].
         unchosen_war_takes_the_first_peace => enable_unchosen_war_takes_the_first_peace, disable_unchosen_war_takes_the_first_peace;
-        /// Opt-in gene `prey-waits-for-the-march-2`; see
-        /// [`Self::prey_waits_for_the_march_2`].
-        prey_waits_for_the_march_2 => enable_prey_waits_for_the_march_2, disable_prey_waits_for_the_march_2;
         /// Opt-in gene `upkeep-waits-for-the-income`; see
         /// [`Self::upkeep_waits_for_the_income`].
         upkeep_waits_for_the_income => enable_upkeep_waits_for_the_income, disable_upkeep_waits_for_the_income;
@@ -4365,14 +4356,6 @@ impl AdvancedAi {
     /// The twin of `enable_science_denial_war`: the base stays as it was.
     pub fn disable_science_denial_war(&mut self) {
         self.science_denial_war = false;
-    }
-
-    /// Unlock the first land siege capability for a walled Conquest objective.
-    pub fn enable_domination_siege_research(&mut self) {
-        self.domination_siege_research = true;
-    }
-    pub fn disable_domination_siege_research(&mut self) {
-        self.domination_siege_research = false;
     }
 
     /// See `BasicAi::district_buildings_first`: a standing district's first

@@ -5627,7 +5627,7 @@ pub struct AdvancedAi {
     denial_spies_count_their_losses: bool,
     /// `campus-unlock-every-lane`: every seat, not only Domination, takes
     /// the Campus unlock (Writing) once it holds two cities, in the slot the
-    /// Domination goal already holds. See `advanced/domination_research.rs`.
+    /// Domination goal already holds. See `advanced/campus_unlock.rs`.
     /// Off by default.
     campus_unlock_every_lane: bool,
     /// `culture-seat-theater-first-2`: version one, balanced against the
@@ -5896,9 +5896,6 @@ pub struct AdvancedAi {
     capital_campaign_router: bool,
     /// Independently screenable victory conversion heuristic; see `victory_conversion`.
     culture_faith_reservation: bool,
-    /// `domination-siege-research`: unlock the first land siege capability
-    /// for a Conquest objective with observed walls, before elective detours.
-    domination_siege_research: bool,
     /// `domination-capital-focus`: rank missing original capitals within
     /// the selected campaign front, independently of other rivals.
     domination_capital_focus: bool,
@@ -6839,7 +6836,7 @@ pub struct AdvancedAi {
     /// front (`diplomatic_contender_to_eliminate`) yields, without holding the
     /// contender's capital, to a rival already at war with us whose Mars stage
     /// or Exoplanet Expedition has launched or whose engine culture clock is
-    /// short. See `capital_moves_on::elimination_yields_to_a_launch`. Off by
+    /// short. See `advanced/elimination_yields_to_a_launch.rs`. Off by
     /// default.
     elimination_yields_to_a_launch: bool,
     /// Version two adds staged, freshly preflighted Culture air interception.
@@ -9010,14 +9007,6 @@ pub struct AdvancedAi {
     /// on a major at or under `prey_declaration::PREY_DECLARE_RATIO` of
     /// our power. See `advanced/prey_war_is_kept.rs`. Off by default.
     prey_war_is_kept: bool,
-    /// `prey-waits-for-the-march`: the running hold. See
-    /// `prey_declaration::PreyMarchHold`.
-    prey_march_hold: Option<prey_declaration::PreyMarchHold>,
-    /// `prey-waits-for-the-march-2`: version one with a median bar of
-    /// `prey_declaration::PREY_MARCH_TILES_2` and a siege gun within
-    /// `prey_declaration::PREY_MARCH_GUN_TILES`. See
-    /// `advanced/prey_declaration.rs`. Off by default.
-    prey_waits_for_the_march_2: bool,
     /// `racer-spies-search-for-the-pad`: once the leading space racer has
     /// landed a project, a Spy in one of its cities where Disrupt Rocketry is
     /// not offered moves on to its next city until it finds the pad. Needs
@@ -9326,12 +9315,6 @@ pub struct AdvancedAi {
     /// read and the turn it was journalled. Journal only; see
     /// `silent_counter::journal_silent_counter`.
     silent_counter_noted: BTreeMap<usize, (&'static str, u32)>,
-    /// `siege-tier-before-the-beeline`: behind 300+ walls, the next fed siege
-    /// design's technology from `domination-siege-research-2` takes the
-    /// research slot ahead of the air surge's beeline when it costs a few
-    /// turns and the Bomber is still far. See
-    /// `advanced/siege_tier_before_the_beeline.rs`. Off by default.
-    siege_tier_before_the_beeline: bool,
     /// `settler-marches-alone-when-clear`: up to live turn 80, a Settler's
     /// guard holds give way while no hostile unit or barbarian camp is near
     /// its road and all of the road is in sight. See
@@ -9825,12 +9808,6 @@ pub struct AdvancedAi {
     /// soldiers stand within [`siege_train::STAGING_COLUMN_REACH`] of its
     /// march step, not only beside it. Off by default.
     staging_gun_trusts_its_escort_2: bool,
-    /// `siege-tier-yields-to-the-bombers-2`: version 2 of
-    /// `siege-tier-yields-to-the-bombers`, which it includes. The decisive
-    /// window yields its research goal to the air surge only while the
-    /// Bomber is within `decisive_window::BOMBER_YIELD_TECHS` technologies.
-    /// Off by default.
-    siege_tier_yields_to_the_bombers_2: bool,
     /// `science-drive-answers-the-launch`: a seat assigned another lane lets
     /// `science-victory-drive` open once a rival has landed a space project
     /// and we lead the field, and races Science beside its lane while it
@@ -11051,12 +11028,6 @@ mod religious_seat_dedicates_to_the_evangelists;
 /// `retainers-leads-an-amenity-crisis`: see
 /// `advanced/retainers_leads_an_amenity_crisis.rs`.
 mod retainers_leads_an_amenity_crisis;
-/// `rival-launch-outranks-the-army-upgrade`: see
-/// `advanced/rival_launch_outranks_the_army_upgrade.rs`.
-mod rival_launch_outranks_the_army_upgrade;
-/// `rocketry-before-the-landing`: see
-/// `advanced/rocketry_before_the_landing.rs`.
-mod rocketry_before_the_landing;
 /// `royal-society-feeds-the-launch`: Royal Society and Builder project rushing
 /// for Space Race launches and Laser Stations. See
 /// `advanced/royal_society_feeds_the_launch.rs`.
@@ -11103,7 +11074,6 @@ mod last_civ_standing;
 /// Which step last ordered each military unit that died. Observes only; see
 /// `advanced/last_orders.rs`.
 mod last_orders;
-mod last_two_capitals;
 /// `launched-racer-yields-the-capital`: see `advanced/launched_racer.rs`.
 mod launched_racer;
 
@@ -11599,9 +11569,6 @@ mod siege_road;
 /// waits on, bought from a rival's trade screen. See
 /// `advanced/gun_resource.rs`.
 mod gun_resource;
-/// `gun-resource-buys-the-tile`: the deposit of the guns' Niter or Oil,
-/// bought as a tile. See `advanced/gun_resource_tile.rs`.
-mod gun_resource_tile;
 pub use gun_resource::{BarterSpare, GunResourceWant};
 /// `army-edge-raids-the-neighbour`: see
 /// `advanced/army_edge_raids_the_neighbour.rs`.
@@ -11610,10 +11577,10 @@ mod army_upgrade_materials;
 pub use army_upgrade_materials::ArmyUpgradeMaterialWant;
 mod culture_war_materials;
 
-/// `capital-taken-moves-on`: a taken capital's army moves on to the next
-/// capital. See `advanced/capital_moves_on.rs`.
-mod capital_moves_on;
 mod culture_air_interception;
+/// `elimination-yields-to-a-launch`: see
+/// `advanced/elimination_yields_to_a_launch.rs`.
+mod elimination_yields_to_a_launch;
 
 /// `science-leader-is-the-target`: at peace, the rival that out-researches
 /// the board is the campaign's rival. See `advanced/science_leader.rs`.
@@ -11630,8 +11597,6 @@ mod giant_peace;
 /// groups and the posture ladder. Opt-in gene `objective-board`; see
 /// `advanced/objective_board.rs`.
 pub mod objective_board;
-/// `prey-is-declared-on`: see `advanced/prey_declaration.rs`.
-mod prey_declaration;
 /// `prey-war-is-kept`: see `advanced/prey_war_is_kept.rs`.
 mod prey_war_is_kept;
 /// `war-faith-buys-the-army`: see `advanced/war_faith.rs`.
@@ -11910,12 +11875,12 @@ mod holdable_land_outwaits_the_queue;
 /// `founder-holds-the-holy-city`: a founder keeps its Holy City on its own
 /// faith. See `advanced/holy_city_guard.rs`.
 mod holy_city_guard;
-/// `hopeless-army-yields-the-queue`: no soldiers for walls nothing breaches.
-/// See `advanced/hopeless_army_yields_the_queue.rs`.
-mod hopeless_army_yields_the_queue;
 /// `hopeless-duel-plays-for-score`: a hopeless duel plays the Score lane.
 /// See `advanced/hopeless_duel_plays_for_score.rs`.
 mod hopeless_duel_plays_for_score;
+/// Walls nothing we field or can build will open. See
+/// `advanced/hopeless_walls.rs`.
+mod hopeless_walls;
 /// `industrial-zone-claims-the-factory`: once Industrialization is known, the
 /// Factory that reaches the most new cities (then the Coal Power Plant that
 /// powers the most Factories) claims its city's queue. See
@@ -12020,10 +11985,6 @@ mod settler_path_clear;
 mod settler_pump_leans_on_production;
 /// `shooters-man-the-capital`: see `advanced/shooters_man_the_capital.rs`.
 mod shooters_man_the_capital;
-/// `siege-tier-before-the-beeline`: the next siege tier ahead of the air
-/// surge's beeline behind Medieval walls. See
-/// `advanced/siege_tier_before_the_beeline.rs`.
-mod siege_tier_before_the_beeline;
 /// `space-city-leans-on-production`: see
 /// `advanced/space_city_leans_on_production.rs`.
 mod space_city_leans_on_production;
@@ -12088,6 +12049,7 @@ mod tribute_warms_the_neighbour;
 mod unbreachable_capital_yields_the_front;
 pub use science_victory_drive::ScienceDrive;
 
+mod campus_unlock;
 /// `capital-campus-before-the-plaza`: the capital's Campus and Library
 /// ahead of the Plaza claim. See `advanced/capital_campus_claim.rs`.
 mod capital_campus_claim;
@@ -12112,7 +12074,6 @@ mod denial_spies_skip_the_upkeep_wait;
 /// `domination-charts-every-capital`: see
 /// `advanced/domination_charts_every_capital.rs`.
 mod domination_charts_every_capital;
-mod domination_research;
 /// `domination-target-gets-its-breaker`: the Domination lane's breaker for
 /// its target. See `advanced/domination_target_gets_its_breaker.rs`.
 mod domination_target_gets_its_breaker;
@@ -14601,7 +14562,7 @@ impl AdvancedAi {
     /// How much of the Culture bar this empire will have cleared when the
     /// clock stops, at the rates the engine is publishing now, as a percentage.
     ///
-    /// See [`Self::culture_lane_forecast`]. A Culture Victory asks for more
+    /// A Culture Victory asks for more
     /// foreign tourists than any other civilization has domestic tourists, so
     /// there are exactly two curves and this projects both:
     ///
@@ -14619,18 +14580,9 @@ impl AdvancedAi {
     ///
     /// Reported as `100 * ours at the clock / the largest bar at the clock`,
     /// clamped. A seat that already leads reads 100 without the projection.
+    #[cfg(test)]
     fn culture_lane_forecast_score(&self, g: &Game, pid: usize) -> i32 {
-        self.culture_lane_forecast_score_with(g, pid, false)
-    }
-
-    /// The same public race projection used by the forecast gene, when a
-    /// caller has its own narrow reason to price the Culture sink. Keeping
-    /// the gene wrapper above preserves its off-by-default contract and its
-    /// screenable field; the adaptive Faith pass can ask the engine's
-    /// published curves whether Culture is still a winnable use of Faith
-    /// without making that forecast choose the whole grand strategy.
-    fn culture_lane_forecast_score_with(&self, g: &Game, pid: usize, enabled: bool) -> i32 {
-        let Some(race) = self.culture_forecast_race(g, pid, enabled) else {
+        let Some(race) = self.culture_forecast_race(g, pid) else {
             return 0;
         };
         // Rival city yields and our tourism share empire-wide derivations.
@@ -14649,7 +14601,7 @@ impl AdvancedAi {
         Self::culture_forecast_score(self.culture_forecast_ours(g, pid, &race), bar)
     }
 
-    /// Whether `culture_lane_forecast_score_with(g, pid, true)` reaches
+    /// Whether `culture_lane_forecast_score` reaches
     /// `floor`, without pricing the rivals the answer no longer depends on.
     ///
     /// ★★ A THRESHOLD NEEDS ONLY THE FIRST BAR IT CANNOT CLEAR. The score is
@@ -14661,7 +14613,7 @@ impl AdvancedAi {
     /// remaining sweeps are skipped. Otherwise every rival is priced and the
     /// comparison is the full score's.
     fn culture_lane_forecast_reaches(&self, g: &Game, pid: usize, floor: i32) -> bool {
-        let Some(race) = self.culture_forecast_race(g, pid, true) else {
+        let Some(race) = self.culture_forecast_race(g, pid) else {
             return 0 >= floor;
         };
         let _memo = g.query_memo();
@@ -14683,8 +14635,8 @@ impl AdvancedAi {
 
     /// The race a Culture forecast prices, or `None` where the forecast reads
     /// 0 whatever the yields: off, no Culture victory, no rival, no clock.
-    fn culture_forecast_race(&self, g: &Game, pid: usize, enabled: bool) -> Option<CultureRace> {
-        if !enabled || !g.victory_conditions.culture {
+    fn culture_forecast_race(&self, g: &Game, pid: usize) -> Option<CultureRace> {
+        if !g.victory_conditions.culture {
             return None;
         }
         let majors: Vec<usize> = g

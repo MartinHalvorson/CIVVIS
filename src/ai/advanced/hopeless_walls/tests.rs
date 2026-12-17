@@ -49,17 +49,6 @@ fn walled_war(defense: f64) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     (g, ai, plan, home, target)
 }
 
-fn armed(ai: AdvancedAi) -> AdvancedAi {
-    ai
-}
-
-fn head_is_siege(g: &Game, cid: u32) -> bool {
-    matches!(
-        g.cities[&cid].queue.first(),
-        Some(Item::Unit { unit }) if g.rules.units[unit].siege
-    )
-}
-
 /// The reading: a Catapult (35) against a city of 70 strikes ~7.4 a shot,
 /// and six take ~16 turns to breach 300 walls and take the city, so the
 /// walls are hopeless; against 50 (~16.5 a shot) four finish in ~10, and
@@ -127,38 +116,4 @@ fn fielded_bomber_and_siege_army_open_walls_that_raw_bombards_cannot() {
         None,
         "a fielded Bomber should breach 90 CS walls"
     );
-}
-
-/// A displaced gun's queue: off, it is taken back from the Monument; on, the
-/// Monument keeps it while the walls are hopeless.
-#[test]
-fn hopeless_walls_take_no_queue_back() {
-    let catapult = Item::Unit {
-        unit: crate::name!("catapult"),
-    };
-    let monument = Item::Building {
-        building: crate::name!("monument"),
-    };
-    for gene in [false, true] {
-        let (mut g, ai, plan, home, _) = walled_war(70.0);
-        let ai = if gene { armed(ai) } else { ai };
-        g.cities.get_mut(&home).unwrap().queue = vec![monument.clone()];
-        ai.restore_wall_breaker_queues(&mut g, 0, &plan, &[(home, catapult.clone())], None);
-        let expected = if gene { &monument } else { &catapult };
-        assert_eq!(g.cities[&home].queue.first(), Some(expected), "gene {gene}");
-    }
-}
-
-/// `domination-target-gets-its-breaker` lays no breaker down for walls
-/// nothing we field opens.
-#[test]
-fn hopeless_walls_claim_no_breaker() {
-    for gene in [false, true] {
-        let (mut g, mut ai, plan, home, _) = walled_war(70.0);
-        ai.enable_domination_target_gets_its_breaker();
-        let ai = if gene { armed(ai) } else { ai };
-        let claim = ai.claim_domination_breaker(&mut g, 0, &plan);
-        assert_eq!(claim.is_some(), !gene, "gene {gene}");
-        assert_eq!(head_is_siege(&g, home), !gene, "gene {gene}");
-    }
 }

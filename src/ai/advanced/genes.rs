@@ -1839,7 +1839,6 @@ pub const GENES: &[Gene] = &[
     // Domination lane with `DOMINATION_HANDOVER_CITIES` (4, the opening band's
     // floor) in hand follows its lane. Off; screen it; forced on the live seat.
     Gene { tag: "domination-lane-hands-over", field: "domination_lane_hands_over", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_lane_hands_over, disable: AdvancedAi::disable_domination_lane_hands_over },
-    Gene { tag: "domination-siege-research", field: "domination_siege_research", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_siege_research, disable: AdvancedAi::disable_domination_siege_research },
     Gene { tag: "domination-capital-focus", field: "domination_capital_focus", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_capital_focus, disable: AdvancedAi::disable_domination_capital_focus },
     // Appended above the markers, so a running screen keeps its positional
     // gene index and the append points stay free at the tail.
@@ -2986,15 +2985,6 @@ pub const GENES: &[Gene] = &[
     // or Workshop now claims its city's queue over a deferrable head. See
     // `advanced/industrial_zone_claims_the_producer_queue.rs`.
     Gene { tag: "industrial-zone-claims-the-producer-queue", field: "industrial_zone_claims_the_producer_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_industrial_zone_claims_the_producer_queue, disable: AdvancedAi::disable_industrial_zone_claims_the_producer_queue },
-    // 10-11 live census, 54 Immortal and 118 Emperor GC runs: the rivals'
-    // walls reach 400 at a median t111 (Immortal) while our Metal Casting
-    // lands at t131 and 21 of 54 runs never research it; at t125 our best gun
-    // is a Trebuchet in 27 of 49 runs. 444 research picks t60-150 walked the
-    // Advanced Flight beeline against 28 for a siege technology, and Advanced
-    // Flight came by t150 in 17 of 41 runs. The next fed siege design's
-    // technology now takes the slot ahead of the beeline when it costs a few
-    // turns. See `advanced/siege_tier_before_the_beeline.rs`.
-    Gene { tag: "siege-tier-before-the-beeline", field: "siege_tier_before_the_beeline", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_tier_before_the_beeline, disable: AdvancedAi::disable_siege_tier_before_the_beeline },
     // 10-11 live census, 63 Immortal and 105 Emperor GC runs: Campuses come
     // (Immortal 2 at t100, 4 at t125) but their buildings lag (1.5 Libraries,
     // 0 Universities at t100); the top third by Science per citizen held 4.5
@@ -3075,7 +3065,7 @@ pub const GENES: &[Gene] = &[
     // `elimination-yields-to-a-launch`: the Diplomatic Victory elimination
     // front yields to an at-war rival past its Mars launch or a short culture
     // clock, without first holding the contender's capital. See
-    // `capital_moves_on::elimination_yields_to_a_launch`.
+    // `advanced/elimination_yields_to_a_launch.rs`.
     Gene { tag: "elimination-yields-to-a-launch", field: "elimination_yields_to_a_launch", kind: Kind::OptIn, enable: AdvancedAi::enable_elimination_yields_to_a_launch, disable: AdvancedAi::disable_elimination_yields_to_a_launch },
     // Live Immortal 220550Z (civvis-20261013T220550Z), production twice the
     // second rival's, waited on oil for its Artillery from turn 126 while its
@@ -3342,12 +3332,6 @@ pub const GENES: &[Gene] = &[
     // befriended it at turns 42-54, before its faith reached us. See
     // `advanced/protective_friendship.rs`.
     Gene { tag: "friendship-spares-the-converter", field: "friendship_spares_the_converter", kind: Kind::OptIn, enable: AdvancedAi::enable_friendship_spares_the_converter, disable: AdvancedAi::disable_friendship_spares_the_converter },
-    // `siege-tier-yields-to-the-bombers-2`: over 261 Immortal control dirs
-    // the window yielded in 26 games, at a median 7 techs from the Bomber
-    // (12 in 031756Z t82, where it gave up Gunpowder; Metal Casting came at
-    // t118, after rival walls reached 400). The yield now waits until the
-    // Bomber is near. See `AdvancedAi::window_yields_to_the_bombers`.
-    Gene { tag: "siege-tier-yields-to-the-bombers-2", field: "siege_tier_yields_to_the_bombers_2", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_tier_yields_to_the_bombers_2, disable: AdvancedAi::disable_siege_tier_yields_to_the_bombers_2 },
     // `disrupt-before-the-sources`: retained live Immortal games to 10-27,
     // with Disrupt Rocketry offered, a green Spy ran Gain Sources 71 times
     // against 91 disruptions; 061046Z held a Spy in Beijing 168-196 with it
@@ -3368,11 +3352,6 @@ pub const GENES: &[Gene] = &[
     // taken 31/44 at war ages 8-11, yet 35 of 428 war turns at ages 10-30
     // carried an offer. See `advanced/unchosen_war_peace.rs`.
     Gene { tag: "unchosen-war-takes-the-first-peace", field: "unchosen_war_takes_the_first_peace", kind: Kind::OptIn, enable: AdvancedAi::enable_unchosen_war_takes_the_first_peace, disable: AdvancedAi::disable_unchosen_war_takes_the_first_peace },
-    // `prey-waits-for-the-march-2`: version one with a median bar of 6 and a
-    // siege gun within 6 of the objective; live war orders on majors took a
-    // city within 20 turns 4/43 at a median ≤6 against 2/46 at 7-10, and 1/66
-    // with no gun fielded. See `advanced/prey_declaration.rs`.
-    Gene { tag: "prey-waits-for-the-march-2", field: "prey_waits_for_the_march_2", kind: Kind::OptIn, enable: AdvancedAi::enable_prey_waits_for_the_march_2, disable: AdvancedAi::disable_prey_waits_for_the_march_2 },
     // `upkeep-waits-for-the-income`: live Immortal 10-27/10-29, 11 of the 30
     // games past turn 160 went bankrupt (the host's 10-amenity charge put
     // every city at -40% and disbanded the costliest units); income went +25
@@ -3805,7 +3784,7 @@ pub const GENES: &[Gene] = &[
     // finished at a median t64 and its turn correlates -0.59 with Science at
     // t100. Under the gene every lane takes Writing once it holds two
     // cities, in the Domination goal's slot. See
-    // `advanced/domination_research.rs`.
+    // `advanced/campus_unlock.rs`.
     Gene { tag: "campus-unlock-every-lane", field: "campus_unlock_every_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_campus_unlock_every_lane, disable: AdvancedAi::disable_campus_unlock_every_lane },
     // Live King 11-01/02 (30 games): the first Builder came at a median
     // t33.5, one improvement by t40, no chop before t40 and no improved

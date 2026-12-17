@@ -1,5 +1,7 @@
 use super::*;
-use crate::{ai::VictoryTarget, name};
+use crate::ai::advanced::{GrandStrategy, StrategicPlan};
+use crate::name;
+use crate::name::Name;
 
 fn opening() -> (Game, AdvancedAi, StrategicPlan) {
     let mut g = Game::new_full(2, 40, 24, 936012, 500, 0, false);

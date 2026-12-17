@@ -498,7 +498,7 @@ mod tests {
             GrandStrategy::Science,
             "the current posture is deliberately not Culture"
         );
-        let projected = adaptive.culture_lane_forecast_score_with(&g, 0, true);
+        let projected = adaptive.culture_lane_forecast_score(&g, 0);
         assert!(
             projected >= ADAPTIVE_CULTURE_SPENDING_SCORE,
             "fixture must clear the adaptive floor ({projected})"
@@ -516,7 +516,7 @@ mod tests {
         // exactly what the full score says, on either side of every floor.
         for game in [&g, &weak] {
             for seat in 0..game.players.len() {
-                let score = adaptive.culture_lane_forecast_score_with(game, seat, true);
+                let score = adaptive.culture_lane_forecast_score(game, seat);
                 for floor in [
                     -1,
                     0,

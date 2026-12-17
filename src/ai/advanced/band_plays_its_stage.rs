@@ -199,14 +199,10 @@ fn stage_counts(
 /// level at the most of them (levels times stages); `None` when no
 /// offered promotion raises the level anywhere the band can play, which
 /// leaves the career chooser to decide. See `advanced/band_plays_at_level_three.rs`.
-///
-/// `two_level_floor`: the fewest stages at which a two-level promotion counts
-/// as reaching level 3 (1 as shipped; 3 under `band-stage-needs-three-venues`).
 fn level_three_promotion(
     g: &Game,
     uid: u32,
     offered: &[Name],
-    two_level_floor: usize,
     counts: &StageCounts,
 ) -> Option<Name> {
     let unit = g.units.get(&uid)?;
@@ -235,8 +231,7 @@ fn level_three_promotion(
         let Some((bonus, stages)) = lift.filter(|(bonus, stages)| *bonus > 0 && *stages > 0) else {
             continue;
         };
-        let reaches = base + bonus as i32 >= super::band_plays_at_level_three::LEVEL_THREE
-            && (bonus < 2 || stages >= two_level_floor);
+        let reaches = base + bonus as i32 >= super::band_plays_at_level_three::LEVEL_THREE;
         let key = (
             reaches,
             if reaches { bonus } else { bonus * stages },
@@ -278,7 +273,7 @@ impl AdvancedAi {
         if self.base.band_plays_at_level_three {
             let counts = reachable_counts
                 .get_or_insert_with(|| stage_counts(g, pid, Some(uid), ordinary.as_ref()));
-            if let Some(promotion) = level_three_promotion(g, uid, offered, 1, counts) {
+            if let Some(promotion) = level_three_promotion(g, uid, offered, counts) {
                 return Some(promotion);
             }
         }

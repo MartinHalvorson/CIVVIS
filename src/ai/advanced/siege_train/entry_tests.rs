@@ -3,7 +3,7 @@
 //! civvis-20261005T051413Z (game 102) held four fit Bombards three tiles
 //! from walled Toronto from turn 137 to 145; not one fired in twenty turns.
 
-use super::tests::{at_distance, plan_against, walled_city};
+use super::tests::{at_distance, walled_city};
 use super::*;
 
 /// `walled_city` on open grassland, at war, its walls at full strength.
@@ -46,10 +46,6 @@ fn investing(ai: &mut AdvancedAi, cid: u32, posts: &[(u32, Pos)]) {
         },
     );
 }
-
-/// Catapults at 50 hp: alone, the city's strike (~37 on a post) leaves no
-/// 20-point margin; shared between two (~18), it does.
-const GUN_HP: i32 = 50;
 
 /// `gun-queues-behind-the-column`: a one-tile defile through mountains
 /// from six tiles out to a firing post two out, one of ours standing in it

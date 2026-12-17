@@ -1,40 +1,7 @@
-//! `capital-taken-moves-on`: once a rival's original capital is ours, the
-//! Domination army moves on to the next capital instead of mopping up the
-//! rival's towns.
-//!
-//! Domination needs only the original capitals. `one_war_peace` offers the
-//! beaten rival "the required capital is secure" peace and
-//! `one_war_second_front` names the next capital's owner, but a refused
-//! peace left the army on the remnant: the declaration desk asks a staged
-//! siege of the next capital, and the Board writes no Siege row for a rival
-//! at peace, so nothing ever staged there. Live King civvis-20261005T051413Z
-//! offered Canada that peace 57 times from turn 88 while "Holding off war
-//! with Sumeria | the Siege row for Uruk asks 489 strength and 0 is staged"
-//! and only reached Uruk's siege at 146; civvis-20261005T212727Z (game 165)
-//! offered France it 28 times after Paris fell at 195 and spent until 244
-//! eliminating France; Indonesia won on Diplomacy at 266. Over the 10-04..06
-//! control runs, captures whose game another rival won held their army on the
-//! beaten rival's ordinary towns a median 13 siege-turns (11 of 21 at 13 or
-//! more), against 7 in the wins.
-//!
-//! Under the gene:
-//!
-//! 1. After [`CAPITAL_MOVES_ON_TURNS`] standard turns of a refused
-//!    CapitalSecured peace, with the beaten rival neither the Diplomatic
-//!    Victory contender the seat must eliminate nor the rival with the
-//!    shortest victory clock, the next capital's owner is the second front
-//!    and the desk declares on it without a staged siege (it must pass the
-//!    version-2 edge), the way `blocker-becomes-the-target` opens a road. The
-//!    remnant war stays at war on the defensive; the front then moves to the
-//!    new war (`one_war_choose_front`).
-//! 2. The elimination front (`diplomatic_contender_to_eliminate`) yields when
-//!    another rival's concrete victory clock (Science Victory points, the
-//!    engine's culture clock) runs out [`CLOCK_MARGIN_TURNS`] standard turns
-//!    before the contender can reach the Diplomatic Victory, so the army goes
-//!    to the clock that ends the game first. Live King
-//!    civvis-20261006T004226Z (game 177) read "Eliminating Egypt" from turn
-//!    207 to 231 at 14-15 points and took seven more Egyptian towns; Ethiopia
-//!    won on Science at 248.
+//! `elimination-yields-to-a-launch`: the front that eliminates a Diplomatic
+//! Victory contender gives way to a rival at war with us whose own race is
+//! past the point an army can wait out. The live games behind it are on
+//! [`AdvancedAi::elimination_yields_to_a_launch`].
 
 use super::AdvancedAi;
 use crate::game::Game;

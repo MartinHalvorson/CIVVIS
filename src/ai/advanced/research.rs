@@ -434,7 +434,6 @@ impl AdvancedAi {
                 _ => None,
             };
             let production_technology_goal = self.named_production_technology_goal(g, pid, plan);
-            let domination_siege_goal = self.domination_siege_research_goal(g, pid, plan);
             let domination_campus_goal = self.domination_campus_unlock_goal(g, pid);
             // `education-follows-the-library`: `None` with the gene off. See
             // `research/domination_education.rs`.
@@ -474,17 +473,6 @@ impl AdvancedAi {
                 && self.journal().wants(crate::reasoning::Level::Detail)
             {
                 match &decisive_window {
-                    Some(window)
-                        if window.tech_goal.is_some_and(|goal| {
-                            self.window_yields_to_the_bombers(g, pid, goal)
-                        }) =>
-                    {
-                        think!(self.journal(), Research, Detail, "decisive-window: yields to the bombers";
-                               "{} for {} lies off the Advanced Flight path, and the air surge's research owns the slot ({} techs from the Bomber)",
-                               plain(window.tech_goal.map_or("", Name::as_str)),
-                               plain(window.assault.as_str()),
-                               Self::air_surge_missing_techs(g, pid))
-                    }
                     Some(window) if window.tech_goal.is_some() => {
                         think!(self.journal(), Research, Detail, "decisive-window: yields to the faith veto";
                                "{} is owed for {}, but a rival faith is at the bar and Astrology comes first",
@@ -518,9 +506,6 @@ impl AdvancedAi {
             // `engineering-for-capped-fresh-water`: read once, only if every arm
             // above it passes. See the arm below.
             let capped_engineering = std::cell::OnceCell::new();
-            // `siege-tier-before-the-beeline`: read once, only if every arm
-            // above it passes. See the arm below.
-            let siege_tier = std::cell::OnceCell::new();
             // `old-techs-before-the-beeline`: read once, only if every arm
             // above it passes. See the arm below.
             let old_techs = std::cell::OnceCell::new();
@@ -629,22 +614,6 @@ impl AdvancedAi {
                         .flatten()
                         .map(|pick| self.capped_engineering_pick(&pick))
                 }
-                // `siege-tier-before-the-beeline`: behind Medieval walls the
-                // next fed siege design's technology, a few turns away, ahead
-                // of the air surge and every lane beeline while the Bomber is
-                // still far. See `advanced/siege_tier_before_the_beeline.rs`.
-                _ if siege_tier
-                    .get_or_init(|| {
-                        self.siege_tier_before_the_beeline_goal(g, pid, plan, domination_siege_goal)
-                    })
-                    .is_some() =>
-                {
-                    siege_tier
-                        .get()
-                        .copied()
-                        .flatten()
-                        .map(|pick| self.siege_tier_pick(&pick))
-                }
                 // Open labs and the first pad before advanced backlog or air
                 // research, retaining emergencies, fuel and named production.
                 _ if foundation_goal.is_some()
@@ -732,7 +701,6 @@ impl AdvancedAi {
                 // `advanced/culture_faith_sources.rs`.
                 _ if first_launch_goal.is_none()
                     && wartime_modernization_goal.is_none()
-                    && domination_siege_goal.is_none()
                     && endgame_goal.is_none()
                     && g.players[pid].techs.len() >= PROPHET_RACE_OPENING_TECHS
                     && self.culture_faith_astrology_first(g, pid) =>
@@ -761,7 +729,6 @@ impl AdvancedAi {
                 _ if education_before_modernization.is_some() => education_before_modernization,
                 _ if religious_crossing => Some("cartography"),
                 _ if wartime_modernization_goal.is_some() => wartime_modernization_goal.as_deref(),
-                _ if domination_siege_goal.is_some() => domination_siege_goal.as_deref(),
                 // Once the late launch chain is committed, finish its remaining
                 // research before optional economic and bargain detours.
                 _ if endgame_goal.is_some() => endgame_goal,
@@ -802,7 +769,7 @@ impl AdvancedAi {
                 _ if domination_education_goal.is_some() => domination_education_goal,
                 // `campus-unlock-every-lane`: the same unlock for a Culture,
                 // Religion or adaptive seat, which otherwise has no Writing
-                // goal at all. See `advanced/domination_research.rs`.
+                // goal at all. See `advanced/campus_unlock.rs`.
                 _ if every_lane_campus_goal.is_some() => every_lane_campus_goal,
                 _ if science_harbor_goal.is_some() => science_harbor_goal,
                 _ if chemistry_goal.is_some() => chemistry_goal,
@@ -926,24 +893,6 @@ impl AdvancedAi {
             if let Some(goal) = edge_unit_goal.filter(|goal| forced_goal == Some(goal.as_str())) {
                 for tech in g.available_techs(pid) {
                     if self.tech_leads_to(g, &tech, goal.as_str()) && !available.contains(&tech) {
-                        available.push(tech);
-                    }
-                }
-            }
-            // `siege-tier-before-the-beeline`: Metal Casting and Ballistics sit
-            // a Renaissance step beyond a Medieval backlog the rolling window
-            // still holds; admit every legal step toward the siege technology
-            // while it owns the forced goal.
-            if let Some(pick) = siege_tier
-                .get()
-                .copied()
-                .flatten()
-                .filter(|pick| forced_goal == Some(pick.tech.as_str()))
-            {
-                for tech in g.available_techs(pid) {
-                    if self.tech_leads_to(g, &tech, pick.tech.as_str())
-                        && !available.contains(&tech)
-                    {
                         available.push(tech);
                     }
                 }
@@ -1245,8 +1194,6 @@ impl AdvancedAi {
                                     "a stronger hostile rival holds one of our original cities near the capital"
                                 };
                                 format!("native duel capital fortification: the host quotes a quick unlock and {warning}")
-                            } else if domination_siege_goal.as_deref() == Some(goal) {
-                                format!("domination-siege-research: unlock {} to supply the missing wall-breaking capability for the campaign", plain(goal))
                             } else if standing_army_fuel_goal.as_deref() == Some(goal) {
                                 format!("the {step} step toward {}, needed to reveal fuel for the standing army with no reserve", plain(goal))
                             } else if production_technology_goal == Some(Name::new(goal)) {

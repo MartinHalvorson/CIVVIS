@@ -847,19 +847,6 @@ fn stage_gun_danger(
     }
 }
 
-/// `guns-post-for-a-near-breach`: the heaviest single blow — a unit's, a
-/// City Center's or an Encampment's — that would land on `uid` standing on
-/// `tile` next turn.
-fn strongest_blow(g: &Game, pid: usize, tile: Pos, uid: u32) -> f64 {
-    let mut field = super::battle_planner::DangerField::with_reach(g, pid, true);
-    field
-        .contributions(tile, uid)
-        .iter()
-        .filter(|(source, _)| source.is_some())
-        .map(|(_, blow)| *blow)
-        .fold(0.0, f64::max)
-}
-
 /// The wall damage one shot of this ranged unit is expected to do to the
 /// city, as `do_ranged` resolves it: its ranged strength at its hit points,
 /// less 17 for a land ranged unit, against `city_strength`, and half of it on
