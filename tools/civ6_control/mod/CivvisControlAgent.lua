@@ -8255,6 +8255,60 @@ CivvisHotseatSpyRefused = function(pid, verb, x, y)
 	end
 	return mine and theirs;
 end;
+-- ★★ HOTSEAT: A CIVVIS SEAT SPARES A FELLOW SEAT'S RELIGION. Hotseat
+-- rhai5-match-20261217T051110Z, turn 202: HolyRoller's Buddhism held the
+-- majority in every civilization but one, Phoenicia, America, Canada and
+-- Khmer among them. The one was MoonshotMaven, another CIVVIS seat: from
+-- turn 137 it built a Holy Site "for the counterweight", from turn 167 bought
+-- counterweight Missionaries because "Buddhism holds our majority, and 2 of
+-- our cities must leave it before that majority breaks", kept its war with
+-- HolyRoller because "a peace now lets its spreaders back in", and condemned
+-- HolyRoller's Apostles. Its cities stood at 4 Shinto, 4 Protestant and 2
+-- with none. A hotseat result is ours when any of our seats wins, so a seat
+-- that is not on the religious lane no longer spreads another faith into, or
+-- removes heresy from, a city whose majority follows a religion a fellow
+-- seat founded, and no seat condemns a fellow seat's unit. A seat on the
+-- religious lane (`VictoryLane`) spreads its own faith everywhere, as
+-- before. Off with `HotseatSparesSeatFaith = false`.
+CivvisHotseatFaithRefused = function(pid, unit, verb)
+	if cfg.Hotseat ~= true or cfg.HotseatSparesSeatFaith == false then return false; end
+	if verb ~= "SPREAD_RELIGION" and verb ~= "REMOVE_HERESY" and verb ~= "CONDEMN_HERETIC" then
+		return false;
+	end
+	pid = tonumber(pid);
+	local fellow, mine = {}, false;
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do
+		seat = tonumber(seat);
+		if seat ~= nil and seat == pid then mine = true; elseif seat ~= nil then fellow[seat] = true; end
+	end
+	if not mine or next(fellow) == nil then return false; end
+	local x = tonumber(try(function() return unit:GetX(); end, nil));
+	local y = tonumber(try(function() return unit:GetY(); end, nil));
+	if x == nil or y == nil then return false; end
+	-- A condemn targets the units on the soldier's own tile.
+	if verb ~= "SPREAD_RELIGION" and verb ~= "REMOVE_HERESY" then
+		local units = try(function() return Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY); end, nil);
+		for _, other in ipairs(type(units) == "table" and units or {}) do
+			if fellow[tonumber(try(function() return other:GetOwner(); end, nil))] then return true; end
+		end
+		return false;
+	end
+	if cfg.VictoryLane == "religious" then return false; end
+	local faiths = {};
+	for seat in pairs(fellow) do
+		local created = tonumber(try(function()
+			return Players[seat]:GetReligion():GetReligionTypeCreated();
+		end, nil));
+		if created ~= nil and created >= 0 then faiths[created] = true; end
+	end
+	if next(faiths) == nil then return false; end
+	local carried = tonumber(try(function() return unit:GetReligionType(); end, nil));
+	if carried ~= nil and faiths[carried] then return false; end
+	local city = try(function() return Cities.GetPlotPurchaseCity(Map.GetPlot(x, y)); end, nil);
+	if city == nil then return false; end
+	local majority = tonumber(try(function() return city:GetReligion():GetMajorityReligion(); end, nil));
+	return majority ~= nil and faiths[majority] == true;
+end;
 
 -- UnitPanel.lua:2151-2155 and EspionageOverview.lua:644-647 use the
 -- purchase city even when a running Spy stands on its target district.
@@ -22650,6 +22704,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if verb == "CONDEMN_HERETIC" then
 			local hash = CMD["UNITCOMMAND_CONDEMN_HERETIC"];
 			if hash == nil then return false, "unknown_cmd_" .. verb; end
+			if CivvisHotseatFaithRefused(pid, unit, verb) then
+				emit("faith_refused", { turn = turn, unit = subject, verb = verb, teammate = true });
+				return false, "hotseat_teammate_faith";
+			end
 			if CivvisQueue.condemnWarPending(player, pid, row, turn) ~= nil then
 				return false, "condemn_war_pending";
 			end
@@ -22702,6 +22760,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		local hash = OP["UNITOPERATION_" .. verb];
 		if hash == nil then return false, "unknown_op_" .. verb; end
+		if CivvisHotseatFaithRefused(pid, unit, verb) then
+			emit("faith_refused", { turn = turn, unit = subject, verb = verb, teammate = true });
+			return false, "hotseat_teammate_faith";
+		end
 		if verb == "REPAIR" then
 			-- The queue can walk before repairing. Only the native spot at
 			-- request time owns the pillage bit. Repair is charge-free, so a
