@@ -3114,6 +3114,36 @@ impl Rules {
         }
     }
 
+    /// The future technology tree a seat guesses before Civilization VI shows
+    /// it: the randomized technologies' prerequisites drawn again from
+    /// `seed`, with every cost and every fixed technology unchanged.
+    ///
+    /// The live mirror is built on its own seed. On the live board, every
+    /// node the host has not revealed carries the mirror's own draw
+    /// (`Game::set_host_research_prerequisites`), and the host's quotes give
+    /// every node's real cost. A simulated seat's view plans on this guess
+    /// the same way (`Game::plan_on_the_shown_research_tree`).
+    pub(crate) fn with_guessed_future_techs(&self, seed: u64) -> Rules {
+        let mut rules = self.clone();
+        let mut unseen = self.techs.clone();
+        for (_, spec) in unseen.iter_mut() {
+            if spec.random_prereqs {
+                spec.requires.clear();
+            }
+        }
+        let mut rng = Rng::new(seed ^ 0x5445_4348_5452_4545);
+        let Ok(layout) = random_tree_layout("technology", &unseen, &mut rng) else {
+            return rules;
+        };
+        for (name, entry) in layout {
+            if let Some(spec) = rules.techs.get_mut(name) {
+                spec.requires = entry.requires;
+            }
+        }
+        rules.tech_ancestors = ancestry(&rules.techs);
+        rules
+    }
+
     /// The shipped ruleset, ignoring any installed mods.
     pub fn shipped() -> Rules {
         Rules::from_values(Rules::shipped_values()).expect("the shipped ruleset is well formed")
