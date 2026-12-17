@@ -81,7 +81,7 @@ pub enum OrderStep {
     RaidPrize,
     DoctrineAction,
     Garrison,
-    /// `centre-keeps-its-garrison`: a threatened City Center's garrison.
+    /// A threatened City Center's garrison.
     CentreGarrison,
     /// `defend-force-holds-the-city`: a held city's posts and the blows
     /// struck from them.

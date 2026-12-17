@@ -1041,17 +1041,6 @@ pub const GENES: &[Gene] = &[
     // `docs/AI_GAPS.md` names after `fog-honest-2` lost with the ambitious
     // one: skip only the refused decision, no re-plan and no early EndTurn.
     Gene { tag: "order-retry", field: "order_retry", kind: Kind::OptIn, enable: AdvancedAi::enable_order_retry, disable: AdvancedAi::disable_order_retry },
-    // The same shape one layer down: `builder_step` ranks every improvable
-    // owned tile by straight-line `wdist`, then asks `step_toward` for the
-    // single nearest one and returns `false` if it refuses. A ridge, a zone of
-    // control or a unit in the way is enough, and the sweep re-picks the same
-    // unreachable tile every turn after. Census at the deployment genome:
-    // 22 Builders stood still 25+ turns across 8 games; at t180, 25 Builders
-    // were alive holding 73 charges with NOT ONE of them in an empire that had
-    // run out of improvable tiles. One caught directly -- builder 312, seat 5,
-    // 30 turns at (10, 29), 3 charges, work 5 tiles away on its own landmass.
-    // The gene tries the next-nearest candidate instead of the turn.
-    Gene { tag: "builder-tries-the-next-tile", field: "builder_tries_the_next_tile", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_tries_the_next_tile, disable: AdvancedAi::disable_builder_tries_the_next_tile },
     // Version two pays for only an actual opening escort's fresh vision and
     // leaves the normal settlement candidate filter intact. It replaces v1
     // within a seat, so a screen can compare their distinct mechanisms.
@@ -1477,20 +1466,6 @@ pub const GENES: &[Gene] = &[
     // four, none of them Rome's, and the seat still finished holding a Holy
     // Site, 228 Prophet points, two Missionaries and 6,329 unspendable Faith.
     Gene { tag: "religion-race-is-closed", field: "religion_race_is_closed", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_race_is_closed, disable: AdvancedAi::disable_religion_race_is_closed },
-    // `governor_priority` is keyed on the grand strategy alone and ranks
-    // Moksha sixth of seven under Expansion and Recovery and seventh under
-    // Diplomacy. For an empire that founded no religion that is backwards:
-    // Moksha's `citadel_of_god` is the ONLY thing in the ruleset that stops a
-    // foreign faith taking its cities -- `RemoveHeresy` needs an Inquisitor
-    // that a religionless empire can never launch, a defensive Missionary
-    // needs a faith to spread, `CondemnHeretic` needs a war, and `do_spread`
-    // has no target-side gate at all. Live King seat
-    // `civvis-20260826T112920Z`: no religion, eleven of twelve cities ended
-    // under the score leader's faith paying that rival two points each, and
-    // the fifteen governor titles it spent went to Amani, Victor, Pingala and
-    // Reyna -- the top four of those same lists. The native screen carries the
-    // same regime: own cities under a foreign faith at the end, 1.9 of 5.9.
-    Gene { tag: "moksha-defends-the-faithless", field: "moksha_defends_the_faithless", kind: Kind::OptIn, enable: AdvancedAi::enable_moksha_defends_the_faithless, disable: AdvancedAi::disable_moksha_defends_the_faithless },
     // The ladder abandons a King game without three cities by turn 32 and that
     // rule fires on 39 of 87 King games -- the rung's dominant failure, ahead
     // of anything in the score gap. It is not production and it is not sites:
@@ -1658,10 +1633,6 @@ pub const GENES: &[Gene] = &[
     // frontier: keep one sea scout and favor water that opens a known foreign
     // landfall, while the ordinary naval-recon policy stays unchanged.
     Gene { tag: "island-exploration", field: "island_exploration", kind: Kind::OptIn, enable: AdvancedAi::enable_island_exploration, disable: AdvancedAi::disable_island_exploration },
-    // A discovered foreign landfall is time-sensitive. Once the capital's
-    // connected land has two or fewer independent city sites remaining, send
-    // a Settler to the nearest viable one before spending its last local room.
-    Gene { tag: "overseas-settlement", field: "overseas_settlement", kind: Kind::OptIn, enable: AdvancedAi::enable_overseas_settlement, disable: AdvancedAi::disable_overseas_settlement },
     // `settler-never-idles` (operator, 2026-08-27): a Settler always has
     // somewhere to go. `advanced_settler_step` held a Settler on more than a
     // dozen branches — a Loyalty forecast, a fog guess, a safe-step guard, a
@@ -1713,16 +1684,9 @@ pub const GENES: &[Gene] = &[
     // Research the tech that connects an owned, unimproved luxury before the
     // lane's beeline resumes; see `unconnected_luxury_tech`.
     Gene { tag: "connect-the-luxury", field: "connect_the_luxury", kind: Kind::OptIn, enable: AdvancedAi::enable_connect_the_luxury, disable: AdvancedAi::disable_connect_the_luxury },
-    // Hold four fifths of the strongest bordering major's military power in
-    // peacetime by buying the contact city's defender; see
-    // `border_parity_purchase`.
-    Gene { tag: "border-parity", field: "border_parity", kind: Kind::OptIn, enable: AdvancedAi::enable_border_parity, disable: AdvancedAi::disable_border_parity },
     // A few era points short of a Normal Age, any affordable Great Person is
     // worth its moment; see `era_points_short`.
     Gene { tag: "age-closer", field: "age_closer", kind: Kind::OptIn, enable: AdvancedAi::enable_age_closer, disable: AdvancedAi::disable_age_closer },
-    // A boosted, prerequisite-met technology within two turns of science is
-    // researched before the lane's beeline resumes; see `boosted_bargain_tech`.
-    Gene { tag: "boosted-bargain-first", field: "boosted_bargain_first", kind: Kind::OptIn, enable: AdvancedAi::enable_boosted_bargain_first, disable: AdvancedAi::disable_boosted_bargain_first },
     // Version two is a one-turn, close-value fallback tiebreak and never
     // interrupts a forced lane goal; see `boosted_bargain_tech_2`.
     Gene { tag: "boosted-bargain-first-2", field: "boosted_bargain_first_2", kind: Kind::OptIn, enable: AdvancedAi::enable_boosted_bargain_first_2, disable: AdvancedAi::disable_boosted_bargain_first_2 },
@@ -2316,9 +2280,6 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "tourism-land-reservation", field: "tourism_land_reservation", kind: Kind::OptIn, enable: AdvancedAi::enable_tourism_land_reservation, disable: AdvancedAi::disable_tourism_land_reservation },
     Gene { tag: "upgrade-window-campaign", field: "upgrade_window_campaign", kind: Kind::OptIn, enable: AdvancedAi::enable_upgrade_window_campaign, disable: AdvancedAi::disable_upgrade_window_campaign },
     Gene { tag: "victory-deadline-budget", field: "victory_deadline_budget", kind: Kind::OptIn, enable: AdvancedAi::enable_victory_deadline_budget, disable: AdvancedAi::disable_victory_deadline_budget },
-    // A one-turn boosted technology interrupts a peaceful lane beeline that is
-    // not about to land its target; see `boosted_bargain_tech_3`.
-    Gene { tag: "boosted-bargain-first-3", field: "boosted_bargain_first_3", kind: Kind::OptIn, enable: AdvancedAi::enable_boosted_bargain_first_3, disable: AdvancedAi::disable_boosted_bargain_first_3 },
     // Competitive economy hypotheses; see competitive_economy.rs.
     Gene { tag: "builder-charge-window", field: "builder_charge_window", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_charge_window, disable: AdvancedAi::disable_builder_charge_window },
     Gene { tag: "trade-growth-to-district", field: "trade_growth_to_district", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_growth_to_district, disable: AdvancedAi::disable_trade_growth_to_district },
@@ -2350,21 +2311,10 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "culture-building-catchup-3", field: "culture_building_catchup_3", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_building_catchup_3, disable: AdvancedAi::disable_culture_building_catchup_3 },
     Gene { tag: "research-building-catchup-3", field: "research_building_catchup_3", kind: Kind::OptIn, enable: AdvancedAi::enable_research_building_catchup_3, disable: AdvancedAi::disable_research_building_catchup_3 },
     Gene { tag: "age-closer-2", field: "age_closer_2", kind: Kind::OptIn, enable: AdvancedAi::enable_age_closer_2, disable: AdvancedAi::disable_age_closer_2 },
-    // `lane-delegates-production` (2026-09-24): an assigned lane sends every
-    // city through the strategic scorer; an unassigned seat hands its routine
-    // queues to the baseline governor. On the King ladder proxy the lane alone
-    // cost 2.3-3.0 pp of score share (z -2.8/-4.1): Settlers 18% of Production
-    // to turn 100 against 11%, military 14% against 10%, Granary 3.4 against
-    // 4.2 and trade capacity 1.8 against 3.0. With the unassigned dispatch
-    // until the development half ends the Science seat gained +1.39 pp (z
-    // +2.86). See `advanced/lane_delegates_production.rs`.
-    Gene { tag: "lane-delegates-production", field: "lane_delegates_production", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_delegates_production, disable: AdvancedAi::disable_lane_delegates_production },
-    // `lane-delegates-production-2` (2026-09-24): version one's dispatch for
-    // the whole game rather than the development half. On the King ladder
-    // proxy it beat version one by +0.96 pp on the Science lane (z +2.78) and
-    // +0.41 pp on the Domination lane (z +0.95), and matched it at Emperor
-    // (-0.03 pp, z -0.10); against the lane without either, +2.35 pp (z
-    // +4.78) and +1.38 pp (z +1.67). See `advanced/lane_delegates_production.rs`.
+    // `lane-delegates-production-2` (2026-09-24): an assigned lane's cities
+    // take the unassigned seat's production dispatch. On the King ladder proxy
+    // the Science lane gained +2.35 pp of score share (z +4.78) and the
+    // Domination lane +1.38 pp (z +1.67). See `advanced/lane_delegates_production.rs`.
     Gene { tag: "lane-delegates-production-2", field: "lane_delegates_production_2", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_delegates_production_2, disable: AdvancedAi::disable_lane_delegates_production_2 },
     // `builders-work-through-raiders` (2026-09-26): the live capture
     // lessons' barbarian-reach holds were written for Settlers; on a Builder
@@ -2980,10 +2930,6 @@ pub const GENES: &[Gene] = &[
     // a quarter of our power was passed for Mali at 201 and won on Diplomacy
     // at 235. See `one_war::diplomatic_contender_at_peace`.
     Gene { tag: "contender-at-peace-is-the-target", field: "contender_at_peace_is_the_target", kind: Kind::OptIn, enable: AdvancedAi::enable_contender_at_peace_is_the_target, disable: AdvancedAi::disable_contender_at_peace_is_the_target },
-    // 7 of 30 live runs built a Government Plaza (October 5), so no Grand
-    // Master's Chapel and no Faith-bought land units; up to 3,590 Faith
-    // unspent. See `BasicAi::plaza_in_the_district_list`.
-    Gene { tag: "plaza-in-the-district-list", field: "plaza_in_the_district_list", kind: Kind::OptIn, enable: AdvancedAi::enable_plaza_in_the_district_list, disable: AdvancedAi::disable_plaza_in_the_district_list },
     // Live King civvis-20261005T152615Z (game 139): Mongolia's Mars Base read
     // 65 under a culture clock that never finished; Mongolia won on Science.
     // See `AdvancedAi::science_race_pressure`.
@@ -5898,15 +5844,6 @@ pub const GENES: &[Gene] = &[
     // Granary, an Aqueduct or a soldier at peace, and Connoisseur is
     // Pingala's second promotion. Opt-in; see `advanced/domination_culture.rs`.
     Gene { tag: "domination-seat-raises-its-culture", field: "domination_seat_raises_its_culture", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_seat_raises_its_culture, disable: AdvancedAi::disable_domination_seat_raises_its_culture },
-    // Live Deity Gran Colombia, 62 games of 2026-11-12, 100 cities lost (68
-    // to force): none of 4,918 enemy blows on our units landed on one in our
-    // City Centers, yet a garrison with an at-war soldier within 3 stepped
-    // out on 1,564 of 5,353 turns (1,109 left the centre empty, 105 died),
-    // and 32 of the 68 falls followed a step-out in the last three turns. Every threatened
-    // city's garrison keeps its post and fires from it; an empty threatened
-    // centre takes a soldier in reach. Opt-in; see
-    // `advanced/centre_keeps_its_garrison.rs`.
-    Gene { tag: "centre-keeps-its-garrison", field: "centre_keeps_its_garrison", kind: Kind::OptIn, enable: AdvancedAi::enable_centre_keeps_its_garrison, disable: AdvancedAi::disable_centre_keeps_its_garrison },
     // Live Deity Gran Colombia, 62 games of 2026-11-12 (the #5198 census): the
     // Defend force was in Engage, not Hold, at 53 of the 62 falls that had
     // one; 9 cities fell with the force within 8 tiles but not at the walls,
@@ -6643,12 +6580,6 @@ pub const GENES: &[Gene] = &[
     // at 36 hp unable to heal t164-179 for want of its fuel. Opt-in; see
     // `advanced/guns_keep_the_oil.rs`.
     Gene { tag: "guns-keep-the-oil", field: "guns_keep_the_oil", kind: Kind::OptIn, enable: AdvancedAi::enable_guns_keep_the_oil, disable: AdvancedAi::disable_guns_keep_the_oil },
-    // Live Lv 8 culture seats logged "Saving envoys for a paying threshold"
-    // for 100-230 turns (8 of 40 reviewed games): the dividend scorer gave a
-    // slotted Merchant Confederation's Gold no value and its save ran before
-    // bank-envoys' reserve cap. Opt-in; see
-    // `advanced/idle_envoys_pay_the_confederation.rs`.
-    Gene { tag: "idle-envoys-pay-the-confederation", field: "idle_envoys_pay_the_confederation", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_envoys_pay_the_confederation, disable: AdvancedAi::disable_idle_envoys_pay_the_confederation },
     // The future era's tree is drawn per game and shown a node at a time.
     // While Smart Materials or Offworld Mission was hidden the forced goal
     // walked the cheapest technology that leads to it in the simulator's own
@@ -6796,12 +6727,6 @@ pub const GENES: &[Gene] = &[
     // production in it that finishes within 6 standard turns keeps its queue
     // against those claims. Opt-in; see `advanced/nearly_built_keeps_its_queue.rs`.
     Gene { tag: "nearly-built-keeps-its-queue", field: "nearly_built_keeps_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_nearly_built_keeps_its_queue, disable: AdvancedAi::disable_nearly_built_keeps_its_queue },
-    // A turn re-opens (a fresh view, another plan) at most once. Removing
-    // every re-plan but a refusal's cost 4.4 points of win rate (#5725's
-    // screen of `refusals-alone-reopen-the-turn`); the second re-plan is the
-    // rarer one and about a tenth of a turn's compute. Opt-in, unpriced; see
-    // `ai::player::take_turn`.
-    Gene { tag: "one-replan-per-turn", field: "one_replan_per_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_one_replan_per_turn, disable: AdvancedAi::disable_one_replan_per_turn },
     // Lv 8 Deity Religion seats civvis-t8-20261126T132453Z, 160109Z and
     // 20261127T025659Z: the opening's barbarian defense took the capital's
     // founding Holy Site (a 28/29 repair in one) for an Archer, Slinger or
@@ -7747,14 +7672,6 @@ pub const GENES: &[Gene] = &[
     // seat from its third city; science heads keep their queue. Opt-in; see
     // `advanced/culture_monuments.rs`.
     Gene { tag: "science-seat-monuments", field: "science_seat_monuments", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_monuments, disable: AdvancedAi::disable_science_seat_monuments },
-    // Live T12 Deity Science (9 runs reaching t130+, 2026-12-13..14): 8 of 9
-    // held 0 Theater Squares and 9 of 9 held 0 Amphitheaters at t100 (median
-    // 27 Culture/turn); at t150 all 7 of 7 remained stuck in Merchant Republic
-    // at 40-62 Culture/turn (missing Communism, Space Race, and Globalization).
-    // Once 3 Campuses and a Campus building stand, safe Campus-complete Science
-    // cities claim up to 2 Theater Squares and Amphitheaters ahead of routine
-    // filler work. Opt-in; see `advanced/science_culture_engine.rs`.
-    Gene { tag: "science-seat-builds-the-culture-engine", field: "science_seat_builds_the_culture_engine", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_culture_engine, disable: AdvancedAi::disable_science_seat_builds_the_culture_engine },
     // Hotseat `hotseat-20261128T031456Z`, seat p3 (Cree, Science): the
     // capital trained its first Settler from turn 7 past turn 16 at 3-4
     // Production on a Food surplus of 4-8, with no citizen preference set.
@@ -8955,12 +8872,9 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("boost-planner-builds", [Some(-21), Some(-4), Some(5)]),
     ("boost-unlock-research", [Some(-5), Some(-4), Some(12)]),
     ("boost-wait-research-2", [Some(5), Some(4), Some(-6)]),
-    ("boosted-bargain-first", [Some(2), Some(-14), Some(-3)]),
     ("boosted-bargain-first-2", [Some(-2), Some(10), Some(4)]),
-    ("boosted-bargain-first-3", [Some(-9), Some(-1), Some(2)]),
     ("border-cities-wall-against-the-stronger", [Some(2), Some(-5), Some(-7)]),
     ("border-cities-wall-against-the-stronger-2", [Some(-1), Some(2), Some(-2)]),
-    ("border-parity", [Some(0), Some(-7), Some(3)]),
     ("border-parity-2", [Some(-1), Some(-2), Some(9)]),
     ("border-parity-3", [Some(-2), Some(7), Some(0)]),
     ("bounded-recovery", [Some(-10), Some(3), Some(10)]),
@@ -8989,7 +8903,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("builder-charge-window", [Some(-9), Some(-13), Some(-5)]),
     ("builder-prices-travel-in-turns", [Some(30), Some(13), Some(21)]),
     ("builder-supply-floor", [Some(4), Some(3), Some(15)]),
-    ("builder-tries-the-next-tile", [Some(-12), Some(2), Some(-1)]),
     ("builder-workforce-recovery", [Some(-5), Some(18), Some(10)]),
     ("builder-workforce-recovery-2", [Some(0), Some(-5), Some(-4)]),
     ("builder-workforce-recovery-3", [Some(-4), Some(-10), Some(-7)]),
@@ -9060,7 +8973,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("capture-scar-deepens-on-the-ground", [Some(9), Some(-5), Some(-11)]),
     ("capture-scar-reads-the-new-city", [Some(-3), Some(0), Some(11)]),
     ("capture-waits-on-the-march", [Some(-10), Some(-1), Some(7)]),
-    ("centre-keeps-its-garrison", [Some(7), Some(10), Some(-15)]),
     ("chain-payback-window", [Some(-9), Some(4), Some(4)]),
     ("chain-payback-window-2", [Some(9), Some(-7), Some(-4)]),
     ("chase-every-boost", [Some(-7), Some(-7), Some(7)]),
@@ -9493,7 +9405,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("housing-cap-builds-the-aqueduct", [Some(2), Some(5), Some(-2)]),
     ("housing-research", [Some(6), Some(-6), Some(-8)]),
     ("housing-research-2", [Some(0), Some(1), Some(2)]),
-    ("idle-envoys-pay-the-confederation", [Some(5), Some(-15), Some(6)]),
     ("idle-faith-patronage", [Some(11), Some(7), Some(-1)]),
     ("idle-sea-scout-within-reach", [Some(-5), Some(-4), Some(8)]),
     ("immortal-skips-the-prophet-race", [Some(-16), Some(1), Some(-4)]),
@@ -9517,7 +9428,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("land-army-asks-the-host-price", [Some(5), Some(7), Some(-5)]),
     ("land-recon-before-the-first-capital", [Some(-1), Some(7), Some(4)]),
     ("lane-culture-spending", [Some(5), Some(0), Some(1)]),
-    ("lane-delegates-production", [Some(-13), Some(-28), Some(-23)]),
     ("lane-delegates-production-2", [Some(91), Some(98), Some(88)]),
     ("lane-great-people", [Some(2), Some(12), Some(3)]),
     ("lane-once-taken-holds", [Some(5), Some(-11), Some(-1)]),
@@ -9563,7 +9473,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("missionary-last-charge-explores-2", [Some(3), Some(-1), Some(1)]),
     ("mobilization-hears-the-declaration", [Some(-9), Some(1), Some(-7)]),
     ("modernize-before-spending", [Some(2), Some(-1), Some(2)]),
-    ("moksha-defends-the-faithless", [Some(-5), Some(-11), Some(-15)]),
     ("monument-first", [Some(-10), Some(-3), Some(-8)]),
     ("muster-walks-the-road", [Some(14), Some(1), Some(0)]),
     ("napoleon-a-well-organised-system", [Some(-11), Some(6), Some(-6)]),
@@ -9623,7 +9532,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("one-capped-city-calls-engineering", [Some(1), Some(3), Some(-2)]),
     ("one-launch-pad", [Some(7), Some(5), Some(-5)]),
     ("one-owner-per-unit", [Some(-8), Some(7), Some(-2)]),
-    ("one-replan-per-turn", [Some(-2), Some(-4), Some(-16)]),
     ("one-sanctuary", [Some(-1), Some(-6), Some(-6)]),
     ("one-shot-recovery", [Some(4), Some(-3), Some(1)]),
     ("one-upgrade-lifts-every-city", [Some(7), Some(19), Some(6)]),
@@ -9655,7 +9563,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("outmatched-war-prices-the-army", [Some(-7), Some(-2), Some(-5)]),
     ("overdue-clock-counts-the-held-turns", [Some(-7), Some(3), Some(1)]),
     ("overdue-settler-founds-what-it-reaches", [Some(-6), Some(7), Some(-13)]),
-    ("overseas-settlement", [Some(-4), Some(-3), Some(-5)]),
     ("overwhelming-power-declares", [Some(9), Some(-6), Some(11)]),
     ("own-column-is-not-a-refusal", [Some(-6), Some(-8), Some(4)]),
     ("own-flip-faith-war-asks-no-power", [Some(-11), Some(-6), Some(-2)]),
@@ -9690,7 +9597,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("pingala-follows-research-2", [Some(-3), Some(4), Some(5)]),
     ("pingala-runway-reads-the-rate", [Some(0), Some(-3), Some(-8)]),
     ("plant-reads-the-grid", [Some(-4), Some(-14), Some(0)]),
-    ("plaza-in-the-district-list", [Some(-13), Some(-12), Some(-18)]),
     ("plaza-keeps-the-campus-slot", [Some(-9), Some(14), Some(6)]),
     ("plaza-serves-the-scientist", [Some(5), Some(-4), Some(-20)]),
     ("plaza-serves-the-scientist-2", [Some(-6), Some(-3), Some(3)]),
@@ -9860,7 +9766,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("science-road-earns-its-eurekas", [Some(-4), Some(-1), Some(11)]),
     ("science-seat-allies", [Some(4), Some(-4), Some(-1)]),
     ("science-seat-allies-2", [Some(-8), Some(-3), Some(3)]),
-    ("science-seat-builds-the-culture-engine", [Some(-4), Some(-3), Some(-6)]),
     ("science-seat-builds-the-statue", [Some(20), Some(20), Some(19)]),
     ("science-seat-campus-before-the-settler", [Some(3), Some(-2), Some(-6)]),
     ("science-seat-monuments", [Some(2), Some(3), Some(1)]),

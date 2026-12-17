@@ -43,7 +43,6 @@ fn ranged_pressure_jobs() -> (Game, AdvancedAi, u32, Pos, Pos) {
     let builder = game.spawn_test_unit("builder", 0, (5, 5));
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_builder_barbarian_safety();
-    ai.enable_builder_tries_the_next_tile();
     ai.enable_builders_work_through_raiders();
     (game, ai, builder, preferred, alternate)
 }
@@ -131,7 +130,6 @@ fn the_original_job_returns_after_the_temporary_backoff_expires() {
 #[test]
 fn the_normal_sweep_does_not_retain_a_job_after_a_safe_retreat() {
     let (mut game, mut ai, builder, preferred, _) = ranged_pressure_jobs();
-    ai.base.builder_tries_the_next_tile = false;
     ai.builder_targets.insert(builder, preferred);
     assert!(ai.advanced_builder_step(&mut game, 0, builder, GrandStrategy::Expansion));
     assert!(!ai.builder_targets.contains_key(&builder));
@@ -144,7 +142,6 @@ fn the_normal_sweep_does_not_retain_a_job_after_a_safe_retreat() {
 #[test]
 fn the_normal_sweep_does_not_pin_a_new_job_after_a_safe_retreat() {
     let (mut game, mut ai, builder, preferred, _) = ranged_pressure_jobs();
-    ai.base.builder_tries_the_next_tile = false;
     assert!(ai.advanced_builder_step(&mut game, 0, builder, GrandStrategy::Expansion));
     assert!(!ai.builder_targets.contains_key(&builder));
     assert_eq!(

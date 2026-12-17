@@ -859,12 +859,7 @@ impl AdvancedAi {
                 .enumerate()
                 .filter_map(|(order, action)| {
                     let (uid, target) = Self::unit_strike_actor_and_target(action)?;
-                    // `centre-keeps-its-garrison`: a threatened city's
-                    // garrison makes no melee blow, which would carry it out
-                    // of the City Center on a kill. `false` with the gene off.
-                    let keeper_melee = matches!(action, Action::Attack { .. })
-                        && self.keeps_the_centre(g, pid, uid);
-                    (!spent.contains(&uid) && !self.builder_guard_reserved(uid) && !keeper_melee)
+                    (!spent.contains(&uid) && !self.builder_guard_reserved(uid))
                         .then(|| self.immediate_kill_value(g, pid, action, plan))
                         .flatten()
                         .map(|(value, eliminated)| (value, eliminated, target, uid, order, action))
@@ -1373,13 +1368,6 @@ impl AdvancedAi {
         // `advanced/defend_force_holds_the_city.rs`.
         if let Some(acted) = self.defend_hold_step(g, pid, uid) {
             self.ordering(OrderStep::DefendHold);
-            return acted;
-        }
-        // `centre-keeps-its-garrison`: a threatened city's garrison keeps
-        // its City Center, and an empty one takes a soldier in reach. `None`
-        // with the gene off. See `advanced/centre_keeps_its_garrison.rs`.
-        if let Some(acted) = self.centre_garrison_step(g, pid, uid) {
-            self.ordering(OrderStep::CentreGarrison);
             return acted;
         }
         // `capital-archers-before-the-surprise`: while a 2.5x major is

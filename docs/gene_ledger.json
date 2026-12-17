@@ -1362,20 +1362,10 @@
         4,
         -6
       ],
-      "boosted-bargain-first": [
-        2,
-        -14,
-        -3
-      ],
       "boosted-bargain-first-2": [
         -2,
         10,
         4
-      ],
-      "boosted-bargain-first-3": [
-        -9,
-        -1,
-        2
       ],
       "border-cities-wall-against-the-stronger": [
         2,
@@ -1386,11 +1376,6 @@
         -1,
         2,
         -2
-      ],
-      "border-parity": [
-        0,
-        -7,
-        3
       ],
       "border-parity-2": [
         -1,
@@ -1531,11 +1516,6 @@
         4,
         3,
         15
-      ],
-      "builder-tries-the-next-tile": [
-        -12,
-        2,
-        -1
       ],
       "builder-workforce-recovery": [
         -5,
@@ -1886,11 +1866,6 @@
         -10,
         -1,
         7
-      ],
-      "centre-keeps-its-garrison": [
-        7,
-        10,
-        -15
       ],
       "chain-payback-window": [
         -9,
@@ -4052,11 +4027,6 @@
         1,
         2
       ],
-      "idle-envoys-pay-the-confederation": [
-        5,
-        -15,
-        6
-      ],
       "idle-faith-patronage": [
         11,
         7,
@@ -4171,11 +4141,6 @@
         5,
         0,
         1
-      ],
-      "lane-delegates-production": [
-        -13,
-        -28,
-        -23
       ],
       "lane-delegates-production-2": [
         91,
@@ -4401,11 +4366,6 @@
         2,
         -1,
         2
-      ],
-      "moksha-defends-the-faithless": [
-        -5,
-        -11,
-        -15
       ],
       "monument-first": [
         -10,
@@ -4702,11 +4662,6 @@
         7,
         -2
       ],
-      "one-replan-per-turn": [
-        -2,
-        -4,
-        -16
-      ],
       "one-sanctuary": [
         -1,
         -6,
@@ -4861,11 +4816,6 @@
         -6,
         7,
         -13
-      ],
-      "overseas-settlement": [
-        -4,
-        -3,
-        -5
       ],
       "overwhelming-power-declares": [
         9,
@@ -5036,11 +4986,6 @@
         -4,
         -14,
         0
-      ],
-      "plaza-in-the-district-list": [
-        -13,
-        -12,
-        -18
       ],
       "plaza-keeps-the-campus-slot": [
         -9,
@@ -5886,11 +5831,6 @@
         -8,
         -3,
         3
-      ],
-      "science-seat-builds-the-culture-engine": [
-        -4,
-        -3,
-        -6
       ],
       "science-seat-builds-the-statue": [
         20,
@@ -7377,12 +7317,9 @@
       "boost-planner-builds": "off",
       "boost-unlock-research": "off",
       "boost-wait-research-2": "off",
-      "boosted-bargain-first": "off",
       "boosted-bargain-first-2": "off",
-      "boosted-bargain-first-3": "off",
       "border-cities-wall-against-the-stronger": "off",
       "border-cities-wall-against-the-stronger-2": "off",
-      "border-parity": "off",
       "border-parity-2": "off",
       "border-parity-3": "off",
       "bounded-recovery": "off",
@@ -7411,7 +7348,6 @@
       "builder-charge-window": "off",
       "builder-prices-travel-in-turns": "on",
       "builder-supply-floor": "on",
-      "builder-tries-the-next-tile": "off",
       "builder-workforce-recovery": "on",
       "builder-workforce-recovery-2": "off",
       "builder-workforce-recovery-3": "off",
@@ -7482,7 +7418,6 @@
       "capture-scar-deepens-on-the-ground": "off",
       "capture-scar-reads-the-new-city": "off",
       "capture-waits-on-the-march": "off",
-      "centre-keeps-its-garrison": "off",
       "chain-payback-window": "off",
       "chain-payback-window-2": "off",
       "chase-every-boost": "off",
@@ -7915,7 +7850,6 @@
       "housing-cap-builds-the-aqueduct": "off",
       "housing-research": "off",
       "housing-research-2": "off",
-      "idle-envoys-pay-the-confederation": "off",
       "idle-faith-patronage": "off",
       "idle-sea-scout-within-reach": "off",
       "immortal-skips-the-prophet-race": "off",
@@ -7939,7 +7873,6 @@
       "land-army-asks-the-host-price": "off",
       "land-recon-before-the-first-capital": "off",
       "lane-culture-spending": "off",
-      "lane-delegates-production": "remove",
       "lane-delegates-production-2": "on",
       "lane-great-people": "on",
       "lane-once-taken-holds": "off",
@@ -7985,7 +7918,6 @@
       "missionary-last-charge-explores-2": "off",
       "mobilization-hears-the-declaration": "off",
       "modernize-before-spending": "off",
-      "moksha-defends-the-faithless": "off",
       "monument-first": "off",
       "muster-walks-the-road": "off",
       "napoleon-a-well-organised-system": "off",
@@ -8045,7 +7977,6 @@
       "one-capped-city-calls-engineering": "off",
       "one-launch-pad": "off",
       "one-owner-per-unit": "off",
-      "one-replan-per-turn": "off",
       "one-sanctuary": "off",
       "one-shot-recovery": "off",
       "one-upgrade-lifts-every-city": "on",
@@ -8077,7 +8008,6 @@
       "outmatched-war-prices-the-army": "off",
       "overdue-clock-counts-the-held-turns": "off",
       "overdue-settler-founds-what-it-reaches": "off",
-      "overseas-settlement": "off",
       "overwhelming-power-declares": "off",
       "own-column-is-not-a-refusal": "off",
       "own-flip-faith-war-asks-no-power": "off",
@@ -8112,7 +8042,6 @@
       "pingala-follows-research-2": "off",
       "pingala-runway-reads-the-rate": "off",
       "plant-reads-the-grid": "off",
-      "plaza-in-the-district-list": "remove",
       "plaza-keeps-the-campus-slot": "off",
       "plaza-serves-the-scientist": "off",
       "plaza-serves-the-scientist-2": "off",
@@ -8282,7 +8211,6 @@
       "science-road-earns-its-eurekas": "off",
       "science-seat-allies": "off",
       "science-seat-allies-2": "off",
-      "science-seat-builds-the-culture-engine": "off",
       "science-seat-builds-the-statue": "on",
       "science-seat-campus-before-the-settler": "off",
       "science-seat-monuments": "on",
@@ -9264,18 +9192,6 @@
           "boost-first-research-2": null
         }
       },
-      "boosted-bargain-first": {
-        "rule_on": [
-          "boosted-bargain-first-2"
-        ],
-        "head": null,
-        "ships": "boosted-bargain-first-2",
-        "versions": {
-          "boosted-bargain-first": null,
-          "boosted-bargain-first-2": null,
-          "boosted-bargain-first-3": null
-        }
-      },
       "border-cities-wall-against-the-stronger": {
         "rule_on": [],
         "head": null,
@@ -9283,16 +9199,6 @@
         "versions": {
           "border-cities-wall-against-the-stronger": null,
           "border-cities-wall-against-the-stronger-2": null
-        }
-      },
-      "border-parity": {
-        "rule_on": [],
-        "head": null,
-        "ships": null,
-        "versions": {
-          "border-parity": null,
-          "border-parity-2": null,
-          "border-parity-3": null
         }
       },
       "breaker-supply-scales": {
@@ -9954,17 +9860,6 @@
           "industry-before-the-army": null,
           "industry-before-the-army-2": null,
           "industry-before-the-army-3": null
-        }
-      },
-      "lane-delegates-production": {
-        "rule_on": [
-          "lane-delegates-production-2"
-        ],
-        "head": null,
-        "ships": "lane-delegates-production-2",
-        "versions": {
-          "lane-delegates-production": null,
-          "lane-delegates-production-2": null
         }
       },
       "luxury-asks-pay-in-strategics": {
@@ -10767,7 +10662,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "Played by the clean build it names. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history. #8196 later cut eleven of the genes it prices (culture-defense-theater and -2, growth-prices-the-farm and -2, holy-site-where-the-threat-is and -2, refusals-alone-reopen-the-turn, settler-guard-holds-2, upgrade-card-for-the-backlog, wounded-out-of-reach and -2); their rows are history."
+      "unverified": "Played by the clean build it names. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history. #8196 later cut eleven of the genes it prices (culture-defense-theater and -2, growth-prices-the-farm and -2, holy-site-where-the-threat-is and -2, refusals-alone-reopen-the-turn, settler-guard-holds-2, upgrade-card-for-the-backlog, wounded-out-of-reach and -2); their rows are history. #8201 removed twelve more of the genes it prices (plaza-in-the-district-list, moksha-defends-the-faithless, centre-keeps-its-garrison, idle-envoys-pay-the-confederation, science-seat-builds-the-culture-engine, lane-delegates-production, one-replan-per-turn, boosted-bargain-first, boosted-bargain-first-3, builder-tries-the-next-tile, border-parity, overseas-settlement); their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-17-standard-continuous-60000-total-seats-20261217T043220Z-bfc8.json",
@@ -10815,7 +10710,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261217T043220Z-bfc8 continuous result was built from clean c44b2728e8e74f9d02380aaa22fb064e1e61e8ca; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history. #8196 later cut eleven of the genes it prices (culture-defense-theater and -2, growth-prices-the-farm and -2, holy-site-where-the-threat-is and -2, refusals-alone-reopen-the-turn, settler-guard-holds-2, upgrade-card-for-the-backlog, wounded-out-of-reach and -2); their rows are history."
+      "unverified": "The immutable 20261217T043220Z-bfc8 continuous result was built from clean c44b2728e8e74f9d02380aaa22fb064e1e61e8ca; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history. #8196 later cut eleven of the genes it prices (culture-defense-theater and -2, growth-prices-the-farm and -2, holy-site-where-the-threat-is and -2, refusals-alone-reopen-the-turn, settler-guard-holds-2, upgrade-card-for-the-backlog, wounded-out-of-reach and -2); their rows are history. #8201 removed twelve more of the genes it prices (plaza-in-the-district-list, moksha-defends-the-faithless, centre-keeps-its-garrison, idle-envoys-pay-the-confederation, science-seat-builds-the-culture-engine, lane-delegates-production, one-replan-per-turn, boosted-bargain-first, boosted-bargain-first-3, builder-tries-the-next-tile, border-parity, overseas-settlement); their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-17-standard-continuous-60000-total-seats-20261217T031637Z-60f9.json",
@@ -10863,7 +10758,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261217T031637Z-60f9 continuous result was built from clean a878c4f60668e8b54089979a76ad419e180105aa; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history. #8196 later cut eleven of the genes it prices (culture-defense-theater and -2, growth-prices-the-farm and -2, holy-site-where-the-threat-is and -2, refusals-alone-reopen-the-turn, settler-guard-holds-2, upgrade-card-for-the-backlog, wounded-out-of-reach and -2); their rows are history."
+      "unverified": "The immutable 20261217T031637Z-60f9 continuous result was built from clean a878c4f60668e8b54089979a76ad419e180105aa; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history. #8196 later cut eleven of the genes it prices (culture-defense-theater and -2, growth-prices-the-farm and -2, holy-site-where-the-threat-is and -2, refusals-alone-reopen-the-turn, settler-guard-holds-2, upgrade-card-for-the-backlog, wounded-out-of-reach and -2); their rows are history. #8201 removed twelve more of the genes it prices (plaza-in-the-district-list, moksha-defends-the-faithless, centre-keeps-its-garrison, idle-envoys-pay-the-confederation, science-seat-builds-the-culture-engine, lane-delegates-production, one-replan-per-turn, boosted-bargain-first, boosted-bargain-first-3, builder-tries-the-next-tile, border-parity, overseas-settlement); their rows are history."
     }
   ],
   "counts": {
