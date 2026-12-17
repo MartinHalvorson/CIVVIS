@@ -222,3 +222,45 @@ fn paused_income_requires_a_bounded_legal_host_quote_and_safe_city() {
         );
     }
 }
+
+#[test]
+fn income_foundation_resumes_after_the_urgent_unit_finishes() {
+    let (mut g, mut ai, cid, hub) = interrupted_hub();
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.culture_commerce_candidate(&g, 0, &plan)
+            .is_none_or(|(chosen, _)| chosen != cid),
+        "the busy military queue keeps priority"
+    );
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    assert!(g.can_produce(0, cid, &hub));
+    assert_eq!(
+        ai.culture_commerce_candidate(&g, 0, &plan),
+        Some((cid, hub.clone()))
+    );
+    ai.run_idle_queue_claims(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&hub));
+    assert!(ai.base.commercial_hub_build_holds(&g, cid, &hub, None));
+    assert_eq!(g.item_invested_production(cid, &hub), 14.0);
+}
+
+#[test]
+fn idle_culture_opportunity_survives_routine_claim_and_reaches_governor() {
+    let (mut g, mut ai, _) = fixture();
+    let plan = ai.assess(&g, 0);
+    let (cid, hub) = ai.culture_commerce_candidate(&g, 0, &plan).unwrap();
+    assert!(matches!(&hub, Item::District { district, .. } if *district == "commercial_hub"));
+    let mut full = g.clone();
+    ai.run_idle_queue_claims(&mut full, 0, &plan);
+    assert_eq!(full.cities[&cid].queue.first(), Some(&hub));
+    g.cities.get_mut(&cid).unwrap().queue = vec![unit("builder")];
+    ai.claim_culture_commerce(&mut g, 0, &plan, cid, hub.clone());
+    assert_eq!(g.cities[&cid].queue.first(), Some(&hub));
+    assert!(ai.base.commercial_hub_build_holds(&g, cid, &hub, None));
+    assert!(AdvancedAi::production_commitment_is_legal(&g, 0, cid, &hub));
+    assert_eq!(
+        ai.culture_commerce_candidate(&g, 0, &plan),
+        Some((cid, hub)),
+        "finish the one chain already queued before reserving another Hub"
+    );
+}

@@ -124,3 +124,16 @@ fn the_threatened_city_and_a_full_empire_keep_their_queues() {
         "at the settlement target the work stays banked"
     );
 }
+
+#[test]
+fn in_the_claim_chain_the_banked_settler_goes_first() {
+    let (mut game, mut ai, cid, plan) = idle_capital_with_banked_settler(10.0);
+    ai.base.book_pos = 4;
+    ai.enable_banked_settler_resumes();
+    ai.run_idle_queue_claims(&mut game, 0, &plan);
+    assert_eq!(
+        head(&game, cid),
+        Some(settler()),
+        "the banked Settler is claimed before the growth claims behind it"
+    );
+}

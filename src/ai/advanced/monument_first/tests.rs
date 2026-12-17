@@ -455,3 +455,31 @@ fn the_live_hint_asks_the_capital_monument_inside_the_book() {
         "the capital's hint inside the book"
     );
 }
+
+/// In the claim chain the Monument takes a new city's idle queue ahead of
+/// the bound Granary, and stands aside when the gene is off.
+#[test]
+fn the_chain_gives_an_idle_city_its_monument_before_the_granary() {
+    let (mut game, _capital, second) = two_cities();
+    game.players[0].techs.insert(crate::name!("pottery"));
+    let housing = game.city_housing(&game.cities[&second]);
+    game.cities.get_mut(&second).unwrap().pop = (housing.ceil() as i32).max(2);
+
+    let mut stock = AdvancedAi::new();
+    stock.enable_granary_claims_the_bound_queue();
+    let plan = stock.assess(&game, 0);
+    let mut off = game.clone();
+    stock.run_idle_queue_claims(&mut off, 0, &plan);
+    assert_ne!(head(&off, second), Some(monument()), "off: no Monument");
+
+    let mut ai = armed();
+    ai.enable_granary_claims_the_bound_queue();
+    let plan = ai.assess(&game, 0);
+    let mut on = game.clone();
+    ai.run_idle_queue_claims(&mut on, 0, &plan);
+    assert_eq!(
+        head(&on, second),
+        Some(monument()),
+        "on: the Monument first"
+    );
+}

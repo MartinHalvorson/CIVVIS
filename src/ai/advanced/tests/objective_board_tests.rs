@@ -375,3 +375,84 @@ fn a_slow_city_leaves_the_lent_army_margin_to_fast_cities() {
         "without a loan the floor is the genome's own"
     );
 }
+
+/// The counter. A Bomber is as useful against a civilization attacking us as
+/// against one we chose, and the empire that most needs a wing is the one
+/// already being invaded — so a surge appointed into a running war arms
+/// without a declaration, and keeps its beeline while it does.
+#[test]
+fn a_surge_appointed_into_a_running_war_arms_without_declaring() {
+    let (mut game, _, objective) = air_surge_fixture(941_112);
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+    let mut ai = air_surge_ai();
+    ai.maintain_air_surge(&game, 0);
+
+    let plan = ai
+        .air_surge_plan
+        .clone()
+        .expect("a running war is a counter, not a refusal");
+    assert!(plan.opened_at_war);
+    assert_eq!(
+        plan.target_player, 1,
+        "the counter arms against the invader"
+    );
+    assert_eq!(plan.objective_city, objective);
+    assert_eq!(
+        plan.phase,
+        air_surge::AirSurgePhase::Exploit,
+        "there is nothing left to declare"
+    );
+
+    // ⚠ The beeline is keyed off the technology, not the phase: a counter is
+    // in `Exploit` from its first turn and is exactly the appointment that
+    // most needs the three techs.
+    assert_eq!(
+        ai.air_surge_research_goal(&game, 0),
+        Some(air_surge::AIR_SURGE_GOAL_TECH)
+    );
+    assert!(
+        !ai.air_surge_opening(&mut game, 0, 1),
+        "a counter never consumes the war-opening decision"
+    );
+
+    // Peace closes it, exactly as a declaration of our own would have been.
+    game.at_war.remove(&(0, 1));
+    game.at_war.remove(&(1, 0));
+    ai.maintain_air_surge(&game, 0);
+    assert!(!ai.air_surge_active());
+    assert_eq!(
+        ai.air_surge_census.aborts.get("peace closed the war"),
+        Some(&1)
+    );
+}
+
+/// The window has two edges. The horizon refuses a beeline so deep it is the
+/// empire's whole research policy; the clock (its own test below) refuses one
+/// that cannot finish. Inside both, the surge appoints — including with the
+/// Bomber already in hand, where the buildout is all that is left.
+#[test]
+fn the_surge_window_is_bounded_by_the_horizon_and_the_clock() {
+    let (mut game, _, _) = air_surge_fixture(941_101);
+    let ai = air_surge_ai();
+
+    assert_eq!(AdvancedAi::air_surge_missing_techs(&game, 0), 3);
+    assert!(ai.air_surge_open(&game, 0));
+
+    // Past the horizon the window is shut however affordable the chain is.
+    let mut distant = game.clone();
+    for tech in air_surge_prerequisites(&distant)
+        .into_iter()
+        .take(air_surge::AIR_SURGE_TECH_HORIZON)
+    {
+        distant.players[0].techs.remove(&tech);
+    }
+    assert!(AdvancedAi::air_surge_missing_techs(&distant, 0) > air_surge::AIR_SURGE_TECH_HORIZON);
+    assert!(!ai.air_surge_open(&distant, 0));
+
+    // And with the Bomber already in hand there is nothing left to beeline,
+    // but the surge still opens — the buildout is the rest of the plan.
+    air_surge_arm(&mut game);
+    assert_eq!(AdvancedAi::air_surge_missing_techs(&game, 0), 0);
+    assert!(ai.air_surge_open(&game, 0));
+}

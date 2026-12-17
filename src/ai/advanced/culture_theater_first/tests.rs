@@ -952,3 +952,48 @@ fn government_plaza_is_not_deferred_by_monument_or_theater_claims() {
         &game, 0, cid, &plaza, false
     ));
 }
+
+/// A Culture seat's cities training Warriors put the Theater first; off, or
+/// for a Domination seat, nothing moves; a Settler keeps its queue.
+#[test]
+fn a_culture_seat_claims_its_theaters_over_routine_units() {
+    let (game, cities) = theater_less_empire();
+    let mut busy = game.clone();
+    for cid in &cities {
+        busy.cities.get_mut(cid).unwrap().queue = vec![unit("warrior")];
+    }
+
+    for (ai, why) in [
+        (seat(VictoryTarget::Culture, false), "off"),
+        (seat(VictoryTarget::Domination, true), "a Domination seat"),
+    ] {
+        let mut kept = busy.clone();
+        claim(&ai, &mut kept);
+        for cid in &cities {
+            assert_eq!(
+                kept.cities[cid].queue.first(),
+                Some(&unit("warrior")),
+                "{why}: no claim"
+            );
+        }
+    }
+
+    let ai = seat(VictoryTarget::Culture, true);
+    let mut on = busy.clone();
+    claim(&ai, &mut on);
+    let plan = ai.assess(&on, 0);
+    for cid in &cities {
+        let head = on.cities[cid].queue.first().cloned();
+        assert!(is_theater(&on, head.as_ref()), "the Theater goes first");
+        assert!(ai.culture_theater_holds(&on, 0, *cid, &plan, head.as_ref().unwrap()));
+    }
+
+    let mut pump = busy.clone();
+    pump.cities.get_mut(&cities[0]).unwrap().queue = vec![unit("settler")];
+    claim(&ai, &mut pump);
+    assert_eq!(
+        pump.cities[&cities[0]].queue.first(),
+        Some(&unit("settler")),
+        "a Settler keeps its queue"
+    );
+}

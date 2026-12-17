@@ -154,3 +154,31 @@ fn only_a_close_quoted_upgrade_with_a_funding_gap_needs_a_reserve() {
     Arc::make_mut(&mut board.host_research_quotes).clear();
     assert_eq!(ai.outgunned_archer_tile_reserve(&board, 0), 0.0);
 }
+
+#[test]
+fn a_production_tile_leaves_one_imminent_upgrade_funded_against_a_stronger_neighbour() {
+    let (mut g, mut ai, plan) = early_machinery();
+    let capital = AdvancedAi::capital_watch_city(&g, 0).unwrap();
+    let pos = g
+        .wdisk(HOME, 3)
+        .into_iter()
+        .find(|pos| {
+            g.plot_purchase_cost(0, capital, *pos)
+                .is_some_and(|cost| cost < 90.0)
+        })
+        .unwrap();
+    let tile = g.map.tiles.get_mut(&pos).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.feature = Some(crate::name!("forest"));
+    tile.hills = true;
+
+    assert_eq!(ai.native_capital_crossbow_reserve(&g, 0), 0.0);
+    let held = ai.outgunned_archer_tile_reserve(&g, 0);
+    assert!(held > g.players[0].gold && held < 125.0, "{held}");
+    assert!(ai.production_tile_choice(&g, 0, &plan).is_none());
+    g.players[0].gold += held;
+    assert_eq!(ai.production_tile_choice(&g, 0, &plan).unwrap().2, pos);
+    g.players[0].gold -= held;
+    ai.disable_watched_capital_keeps_its_defender_gold();
+    assert_eq!(ai.production_tile_choice(&g, 0, &plan).unwrap().2, pos);
+}

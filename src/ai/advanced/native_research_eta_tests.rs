@@ -134,3 +134,20 @@ fn native_research_eta_mixes_quotes_and_unquoted_nodes_without_losing_progress()
         g.tech_cost("flight") - 7.0 + 25.0
     );
 }
+
+#[test]
+fn native_research_eta_admits_an_air_package_with_already_earned_progress() {
+    let mut g = board(
+        &["advanced_flight"],
+        json!([{"t":"TECH_ADVANCED_FLIGHT","c":100.0,"p":99.0}]),
+        None,
+        0.0,
+    );
+    let mut ai = AdvancedAi::new();
+    ai.enable_air_surge_2();
+    let (_, production) = ai.air_surge_launch_estimate(&g, 0);
+    g.max_turns =
+        g.turn + 1 + production + g.standard_duration(air_surge::AIR_SURGE_ENDGAME_RESERVE) + 1;
+    assert!(g.tech_cost("advanced_flight") > AdvancedAi::war_science_per_turn(&g, 0));
+    assert!(ai.air_surge_affordable(&g, 0));
+}

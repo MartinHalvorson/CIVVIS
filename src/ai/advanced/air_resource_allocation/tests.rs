@@ -420,3 +420,58 @@ fn escort_choice_keeps_ready_helicopters_and_inactive_controls() {
         );
     }
 }
+
+#[test]
+fn the_bank_pays_training_once_then_carries_two_real_aircraft() {
+    let (mut g, mut ai, _, cities) = fixture(30.0);
+    assert_eq!(g.strategic_stockpile_capacity(0), 30.0);
+    g.map.tiles.get_mut(&(6, 12)).unwrap().resource = None;
+    assert_eq!(g.strategic_resource_rate(0, "aluminum"), 0.0);
+    assert!(ai.air_surge_production(&mut g, 0));
+    assert!(ai.air_surge_production(&mut g, 0));
+    assert_eq!(g.strategic_stockpile(0, crate::name!("aluminum")), 28.0);
+    for cid in cities {
+        let item = g.cities[&cid].queue[0].clone();
+        g.cities.get_mut(&cid).unwrap().production = g.item_cost_for_city(0, cid, &item);
+    }
+    next_owned_turn(&mut g);
+    assert_eq!(
+        g.units
+            .values()
+            .filter(|unit| unit.owner == 0 && unit.kind == "bomber")
+            .count(),
+        2
+    );
+    for _ in 0..g.standard_duration(air_surge::AIR_SURGE_ALUMINUM_GRACE) {
+        next_owned_turn(&mut g);
+        assert!(!g.players[0]
+            .strategic_resource_shortages
+            .contains_key(&crate::name!("aluminum")));
+    }
+    assert_eq!(g.strategic_stockpile(0, crate::name!("aluminum")), 0.0);
+}
+
+#[test]
+fn stockpile_grace_pays_existing_ground_deficit_for_real_resource_ticks() {
+    let (mut g, _, cavalry, cities) = fixture(34.0);
+    for uid in cavalry {
+        g.apply(0, &Action::UpgradeUnit { unit: uid }).unwrap();
+    }
+    assert_eq!(g.strategic_stockpile(0, crate::name!("aluminum")), 30.0);
+    // A two-plane wing plus four Helicopters burns four Aluminum per turn.
+    // Prove the short bank fails the actual upkeep processor before asking
+    // the AI to reject its apparent speed-scaled grace-period bridge.
+    let mut launched = g.clone();
+    for cid in cities {
+        launched.spawn_test_unit("bomber", 0, launched.cities[&cid].pos);
+    }
+    let grace = g.standard_duration(air_surge::AIR_SURGE_ALUMINUM_GRACE);
+    for _ in 0..grace {
+        next_owned_turn(&mut launched);
+    }
+    assert!(launched.players[0].strategic_resource_shortages[&crate::name!("aluminum")] > 0);
+    assert!(
+        AdvancedAi::air_surge_bomber_goal(&g, 0) < 2,
+        "the launch bank must cover existing ground fuel deficits too"
+    );
+}

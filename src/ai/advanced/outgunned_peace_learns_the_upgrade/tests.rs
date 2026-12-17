@@ -116,3 +116,90 @@ fn research_takes_a_step_toward_the_upgrade_at_peace() {
         "{pick} is not on the way to Machinery: {path:?}"
     );
 }
+
+#[test]
+fn a_lone_archer_is_no_army_to_upgrade() {
+    let Some(mut game) = neighbours(6) else {
+        return;
+    };
+    let archer = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "archer")
+        .unwrap();
+    game.remove_unit(archer);
+    let ai = armed();
+    assert!(ai.outgunned_peace_rival(&game, 0).is_some());
+    assert_eq!(ai.outgunned_peace_upgrade_tech(&game, 0), None);
+}
+
+#[test]
+fn a_far_friendly_or_early_rival_names_nothing() {
+    let ai = armed();
+    if let Some(game) = neighbours(DETERRENCE_NEAR_TILES + 1) {
+        assert_eq!(
+            ai.outgunned_peace_rival(&game, 0),
+            None,
+            "eleven tiles off is not a neighbour"
+        );
+    }
+    let Some(mut game) = neighbours(6) else {
+        return;
+    };
+    game.players[0].friends_until.insert(1, game.turn + 10);
+    assert_eq!(
+        ai.outgunned_peace_rival(&game, 0),
+        None,
+        "a declared friend cannot declare"
+    );
+    game.players[0].friends_until.clear();
+    let open = game.standard_duration(OUTGUNNED_UPGRADE_FROM);
+    game.turn = open - 1;
+    assert_eq!(
+        ai.outgunned_peace_rival(&game, 0),
+        None,
+        "before the window"
+    );
+    game.turn = open;
+    assert!(ai.outgunned_peace_rival(&game, 0).is_some());
+}
+
+#[test]
+fn under_twice_our_power_names_nothing() {
+    let Some(mut game) = neighbours(6) else {
+        return;
+    };
+    power(&mut game, 1, 199.0);
+    assert_eq!(armed().outgunned_peace_upgrade_tech(&game, 0), None);
+    power(&mut game, 1, 200.0);
+    assert_eq!(
+        armed().outgunned_peace_upgrade_tech(&game, 0).as_deref(),
+        Some("machinery")
+    );
+}
+
+#[test]
+fn a_neighbour_at_twice_our_power_names_the_archers_upgrade() {
+    let Some(game) = neighbours(6) else { return };
+    let ai = armed();
+    let (rival, ratio) = ai.outgunned_peace_rival(&game, 0).expect("Rome outguns us");
+    assert_eq!(rival, 1);
+    assert!((ratio - 2.5).abs() < 1e-9, "{ratio}");
+    assert_eq!(
+        ai.outgunned_peace_upgrade_tech(&game, 0).as_deref(),
+        Some("machinery")
+    );
+    assert_eq!(
+        ai.wartime_modernization_tech(&game, 0),
+        None,
+        "no war, no wartime pick"
+    );
+    let reason = ai
+        .outgunned_peace_upgrade_reason(&game, 0, "most valuable", "Machinery")
+        .expect("the gene names its reason");
+    assert!(
+        reason.starts_with("outgunned-peace-learns-the-upgrade:"),
+        "{reason}"
+    );
+    assert!(reason.contains("2.5x our power"), "{reason}");
+}
