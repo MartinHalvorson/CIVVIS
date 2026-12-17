@@ -42,13 +42,19 @@ pub(super) struct ZocFloodContext<'a> {
     district_bloom_hi: u64,
 }
 
+const ZOC_BLOOM_FAST_SLOTS: usize = 256;
+type ZocBloomFastEntry = (u64, u64, u64, u64);
+
 thread_local! {
     /// 3-instruction last-hit fast path: `(tiles_state_id, tables_id, bloom_lo, bloom_hi)`.
     /// Both `tiles_state_id` (`next_tile_state_nonce`) and `tables_id`
     /// (`NEXT_ZOC_TABLES_ID`) are process-wide monotonic non-zero u64s, so a
     /// match is ABA-free for both empty and non-empty blooms without touching
     /// `RefCell` or `Arc` atomics.
-    static ZOC_BLOOM_LAST: Cell<(u64, u64, u64, u64)> = const { Cell::new((0, 0, 0, 0)) };
+    static ZOC_BLOOM_LAST: Cell<ZocBloomFastEntry> = const { Cell::new((0, 0, 0, 0)) };
+    /// Heap-boxed 256-slot direct-mapped L1 bloom cache across views and clones.
+    static ZOC_BLOOM_FAST: RefCell<Box<[ZocBloomFastEntry; ZOC_BLOOM_FAST_SLOTS]>> =
+        RefCell::new(Box::new([(0, 0, 0, 0); ZOC_BLOOM_FAST_SLOTS]));
     static ZOC_DISTRICT_BOARD_CACHE: RefCell<Vec<ZocDistrictBoardSlot>> =
         const { RefCell::new(Vec::new()) };
 }
@@ -701,6 +707,15 @@ impl Game {
     #[inline(never)]
     fn zoc_district_bloom_slow(&self, cur_state_id: u64, tables: &ZocTables) -> (u64, u64) {
         let tables_id = tables.id;
+        let fast_idx = ((cur_state_id ^ tables_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) as usize)
+            & (ZOC_BLOOM_FAST_SLOTS - 1);
+        if let Some((bloom_lo, bloom_hi)) = ZOC_BLOOM_FAST.with(|cell| {
+            let slot = cell.borrow()[fast_idx];
+            (slot.0 == cur_state_id && slot.1 == tables_id).then_some((slot.2, slot.3))
+        }) {
+            ZOC_BLOOM_LAST.set((cur_state_id, tables_id, bloom_lo, bloom_hi));
+            return (bloom_lo, bloom_hi);
+        }
         let slot_ptr = Arc::as_ptr(self.map.tiles.slot_arc()) as usize;
         let tiles = self.map.tiles.values().as_slice();
         let tile_len = tiles.len();
@@ -845,6 +860,9 @@ impl Game {
                 },
             );
             (bloom_lo, bloom_hi)
+        });
+        ZOC_BLOOM_FAST.with(|cell| {
+            cell.borrow_mut()[fast_idx] = (cur_state_id, tables_id, bloom_lo, bloom_hi);
         });
         ZOC_BLOOM_LAST.set((cur_state_id, tables_id, bloom_lo, bloom_hi));
         (bloom_lo, bloom_hi)

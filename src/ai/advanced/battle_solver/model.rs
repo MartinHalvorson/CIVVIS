@@ -326,6 +326,18 @@ const TF_ZOC: u8 = 1;
 const TF_ENEMY_OCC: u8 = 2;
 const TF_FRIEND_OCC: u8 = 4;
 
+#[derive(Clone, Copy)]
+struct HostTarget {
+    unit: u16,
+    stand: u16,
+    hp: i16,
+    att: f32,
+    def: f32,
+    shooter: bool,
+    distance: u8,
+    still: bool,
+}
+
 #[derive(Clone, Copy, Default)]
 struct SeenLeft {
     stamp: u32,
@@ -357,8 +369,8 @@ pub struct Sim<'b> {
     /// Draws made by each unit so far: its own stream of dice.
     draws: Vec<u32>,
     /// Scratch for `act_as_host`: each unit of ours in reach, the stand it
-    /// is struck from, and what the host's choice reads of it.
-    host_targets: Vec<(u16, u16, TargetFeatures)>,
+    /// is struck from, and the raw strengths needed if `host_pick` runs.
+    host_targets: Vec<HostTarget>,
     /// Scratch for `host_utility` softmax utilities.
     host_utility: Vec<f32>,
     /// Per-tile occupancy + zone-of-control flags for `zoc_side` (`u8::MAX` when stale).
@@ -662,17 +674,38 @@ impl<'b> Sim<'b> {
         let to_idx = to as usize;
         self.s.occ[to_idx] = i as u16;
         if self.zoc_side != u8::MAX {
-            if unit.side == self.zoc_side {
+            let zoc_side = self.zoc_side;
+            if unit.side == zoc_side {
                 if self.s.occ[from] == NO_UNIT {
                     self.tile_flags[from] &= !TF_FRIEND_OCC;
                 }
                 self.tile_flags[to_idx] |= TF_FRIEND_OCC;
             } else if unit.has(F_ZOC) {
-                self.zoc_side = u8::MAX;
+                if self.symmetric_nbrs {
+                    if self.s.occ[from] == NO_UNIT {
+                        let city = self.b.city_at[from];
+                        if city == NO_CITY || self.s.city_side[city as usize] == zoc_side {
+                            self.tile_flags[from] &= !TF_ENEMY_OCC;
+                        }
+                    }
+                    self.tile_flags[to_idx] |= TF_ENEMY_OCC;
+                    for n in self.b.nbrs[from] {
+                        if n != NO_TILE && !self.in_zoc(zoc_side, n, false) {
+                            self.tile_flags[n as usize] &= !TF_ZOC;
+                        }
+                    }
+                    for n in self.b.nbrs[to_idx] {
+                        if n != NO_TILE {
+                            self.tile_flags[n as usize] |= TF_ZOC;
+                        }
+                    }
+                } else {
+                    self.zoc_side = u8::MAX;
+                }
             } else {
                 if self.s.occ[from] == NO_UNIT {
                     let city = self.b.city_at[from];
-                    if city == NO_CITY || self.s.city_side[city as usize] == self.zoc_side {
+                    if city == NO_CITY || self.s.city_side[city as usize] == zoc_side {
                         self.tile_flags[from] &= !TF_ENEMY_OCC;
                     }
                 }
@@ -945,6 +978,98 @@ impl<'b> Sim<'b> {
                 sl.stamp = stamp;
                 sl.left = kept;
                 sl.expanded_left = u16::MAX;
+            }
+            return improved_stop;
+        }
+        if max_expand_dist == 2 {
+            // Every step from a ring-1 tile leaves `<= mp - 2*cheapest_edge < cheapest_edge`,
+            // so no ring-1 tile with `< cheapest_edge` and no ring-2 tile can ever expand.
+            let mut ring1 = [0u16; 6];
+            let mut ring1_len = 0usize;
+            let start_idx = start as usize;
+            let max_cost = mp.min(IMPASSABLE - 1);
+            let nbrs = &nbrs_all[start_idx];
+            let edge_off = start_idx * 6;
+            let costs = &edge_all[edge_off..edge_off + 6];
+            for dir in 0..6 {
+                let cost = costs[dir];
+                if cost > max_cost {
+                    continue;
+                }
+                let next = nbrs[dir];
+                if next == NO_TILE {
+                    continue;
+                }
+                let next_idx = next as usize;
+                let tf = flags[next_idx];
+                if tf & TF_ENEMY_OCC != 0 {
+                    continue;
+                }
+                let kept = mp - cost;
+                let sl = &mut seen_left[next_idx];
+                let fresh = sl.stamp != stamp;
+                if !fresh && sl.left >= kept {
+                    continue;
+                }
+                if tf & TF_FRIEND_OCC == 0 {
+                    if fresh {
+                        reach.push((next, kept));
+                    } else {
+                        improved_stop = true;
+                    }
+                }
+                if fresh {
+                    sl.stamp = stamp;
+                    sl.expanded_left = u16::MAX;
+                }
+                sl.left = kept;
+                if (!CHECK_ZOC || tf & TF_ZOC == 0) && kept >= cheapest_edge {
+                    ring1[ring1_len] = next;
+                    ring1_len += 1;
+                }
+            }
+            for &tile in &ring1[..ring1_len] {
+                let tile_idx = tile as usize;
+                let sl = &mut seen_left[tile_idx];
+                let have = sl.left;
+                if sl.expanded_left == have && have != u16::MAX {
+                    continue;
+                }
+                sl.expanded_left = have;
+                let max_cost = have.min(IMPASSABLE - 1);
+                let nbrs = &nbrs_all[tile_idx];
+                let edge_off = tile_idx * 6;
+                let costs = &edge_all[edge_off..edge_off + 6];
+                for dir in 0..6 {
+                    let cost = costs[dir];
+                    if cost > max_cost {
+                        continue;
+                    }
+                    let next = nbrs[dir];
+                    if next == NO_TILE {
+                        continue;
+                    }
+                    let next_idx = next as usize;
+                    let tf = flags[next_idx];
+                    if tf & TF_ENEMY_OCC != 0 {
+                        continue;
+                    }
+                    let kept = have - cost;
+                    let sl = &mut seen_left[next_idx];
+                    let fresh = sl.stamp != stamp;
+                    if !fresh && sl.left >= kept {
+                        continue;
+                    }
+                    if tf & TF_FRIEND_OCC == 0 {
+                        if fresh {
+                            reach.push((next, kept));
+                        } else {
+                            improved_stop = true;
+                        }
+                    }
+                    sl.stamp = stamp;
+                    sl.left = kept;
+                }
             }
             return improved_stop;
         }
@@ -1331,6 +1456,15 @@ impl<'b> Sim<'b> {
                     continue;
                 }
                 if me.shoots() {
+                    let in_range = range as i32 <= me.range as i32;
+                    if !in_range
+                        && (holds
+                            || !me.fires_after_moving()
+                            || (max_shoot_steps < i32::MAX
+                                && range as i32 > me.range as i32 + max_shoot_steps))
+                    {
+                        continue;
+                    }
                     // When a strike has already beaten `best_value`, `contact`
                     // no longer affects retreat fallback (`best.is_none()` is
                     // false), so price the blow before flooding or scanning
@@ -1347,14 +1481,8 @@ impl<'b> Sim<'b> {
                     }
                     // The shooter's stand: its own tile if in range, else the
                     // nearest reach tile that is, movement left to fire.
-                    let stand = if range as i32 <= me.range as i32 {
+                    let stand = if in_range {
                         Some(me.tile)
-                    } else if holds
-                        || !me.fires_after_moving()
-                        || (max_shoot_steps < i32::MAX
-                            && range as i32 > me.range as i32 + max_shoot_steps)
-                    {
-                        None
                     } else {
                         if !flooded {
                             self.flood(i);
@@ -1666,17 +1794,29 @@ impl<'b> Sim<'b> {
             for &(t, _) in &self.reach {
                 let ti = t as usize;
                 let bonus = self.b.heal[ti][side as usize] as f32 * 0.1 + self.b.defense[ti] * 0.1;
+                let prune_d: i32 = if pick_score == f32::MIN {
+                    -1
+                } else {
+                    let mut d = ((pick_score - bonus) / 3.0).floor().clamp(-1.0, 255.0) as i32;
+                    while d < 255 && (d + 1) as f32 * 3.0 + bonus <= pick_score {
+                        d += 1;
+                    }
+                    while d >= 0 && d as f32 * 3.0 + bonus > pick_score {
+                        d -= 1;
+                    }
+                    d
+                };
                 let row = &self.b.dist[ti * tiles..];
                 let mut enemy_gap = u8::MAX;
                 let mut pruned = false;
                 for &et in &self.enemy_tiles {
                     let d = row[et as usize];
+                    if i32::from(d) <= prune_d {
+                        pruned = true;
+                        break;
+                    }
                     if d < enemy_gap {
                         enemy_gap = d;
-                        if enemy_gap as f32 * 3.0 + bonus <= pick_score {
-                            pruned = true;
-                            break;
-                        }
                     }
                 }
                 if pruned {
@@ -1941,7 +2081,7 @@ impl<'b> Sim<'b> {
 
     /// The host's choice among the units in reach: a draw on the fitted
     /// weights (`host_enemy::target_utility`), not the best trade.
-    fn host_pick(&mut self, i: usize, targets: &[(u16, u16, TargetFeatures)]) -> usize {
+    fn host_pick(&mut self, i: usize, targets: &[HostTarget]) -> usize {
         if targets.len() < 2 {
             return 0;
         }
@@ -1949,7 +2089,13 @@ impl<'b> Sim<'b> {
         utility.clear();
         let mut top = f32::MIN;
         for t in targets {
-            let u = host_enemy::target_utility(&t.2);
+            let u = host_enemy::target_utility(&TargetFeatures {
+                hp: t.hp,
+                dealt: mean_damage(t.att, t.def),
+                shooter: t.shooter,
+                distance: t.distance,
+                still: t.still,
+            });
             if u > top {
                 top = u;
             }
@@ -1999,6 +2145,25 @@ impl<'b> Sim<'b> {
         let mut edge = f32::MIN;
         let mut nearest_enemy: (u16, u8) = (NO_TILE, u8::MAX);
         if me.attacks > 0 {
+            let me_shoots = me.shoots();
+            let max_reach_dist = if me_shoots {
+                if !me.fires_after_moving() {
+                    i32::from(me.range)
+                } else if max_shoot_steps < i32::MAX {
+                    i32::from(me.range).saturating_add(max_shoot_steps)
+                } else {
+                    8
+                }
+            } else if me.has(F_MELEE) {
+                if max_shoot_steps < i32::MAX {
+                    max_shoot_steps.saturating_add(1)
+                } else {
+                    8
+                }
+            } else {
+                0
+            }
+            .min(8);
             for e_idx in 0..self.active_enemies.len() {
                 let j = self.active_enemies[e_idx] as usize;
                 let other = self.s.units[j];
@@ -2009,35 +2174,29 @@ impl<'b> Sim<'b> {
                 if distance < nearest_enemy.1 {
                     nearest_enemy = (other.tile, distance);
                 }
-                if distance > 8
-                    || (me.shoots()
-                        && !me.fires_after_moving()
-                        && distance as i32 > me.range as i32)
-                    || self.garrisoned(&other)
-                {
+                if i32::from(distance) > max_reach_dist || self.garrisoned(&other) {
                     continue;
                 }
                 let Some(stand) = self.host_stand(i, j, distance, max_shoot_steps, &mut flooded)
                 else {
                     continue;
                 };
-                let (att, def) = if me.shoots() {
+                let (att, def) = if me_shoots {
                     self.ranged_strengths(i, j)
                 } else {
                     self.melee_strengths(i, j)
                 };
                 edge = edge.max(att - def);
-                targets.push((
-                    j as u16,
+                targets.push(HostTarget {
+                    unit: j as u16,
                     stand,
-                    TargetFeatures {
-                        hp: other.hp,
-                        dealt: mean_damage(att, def),
-                        shooter: other.shoots(),
-                        distance,
-                        still: stand == me.tile,
-                    },
-                ));
+                    hp: other.hp,
+                    att,
+                    def,
+                    shooter: other.shoots(),
+                    distance,
+                    still: stand == me.tile,
+                });
             }
         } else {
             nearest_enemy = self.enemy_near_active(me.tile);
@@ -2062,16 +2221,16 @@ impl<'b> Sim<'b> {
                 home,
                 edge,
                 targets: targets.len(),
-                still: targets.iter().any(|t| t.2.still),
+                still: targets.iter().any(|t| t.still),
             };
             if self.uniform(i) < host_enemy::strike_probability(&features) {
-                let (j, stand, _) = targets[self.host_pick(i, &targets)];
+                let picked = targets[self.host_pick(i, &targets)];
                 self.host_targets = targets;
                 self.play_line(
                     i,
                     Line {
-                        tile: stand,
-                        aim: Aim::Unit(j),
+                        tile: picked.stand,
+                        aim: Aim::Unit(picked.unit),
                     },
                 );
                 return;
@@ -2153,25 +2312,25 @@ impl<'b> Sim<'b> {
     /// Start of a side's turn: `turn.rs`'s heal, fresh moves, fortify.
     #[inline(never)]
     pub fn begin_side(&mut self, side: u8) {
-        for i in 0..self.s.units.len() {
-            let unit = self.s.units[i];
-            if !unit.alive() || unit.side != side {
+        let side_idx = side as usize;
+        for u in &mut self.s.units {
+            if !u.alive() || u.side != side {
                 continue;
             }
-            let heal = if unit.acted {
-                0
-            } else {
-                self.b.heal[unit.tile as usize][side as usize] as i16
-            };
-            let u = &mut self.s.units[i];
-            u.hp = (u.hp + heal).min(100);
+            if !u.acted {
+                if u.hp < 100 {
+                    let heal = self.b.heal[u.tile as usize][side_idx] as i16;
+                    u.hp = (u.hp + heal).min(100);
+                }
+                if u.fort < 2 {
+                    u.fort += 1;
+                }
+            }
             u.mp = u.max_mp;
             u.attacks = u.max_attacks;
-            if !u.acted && u.fort < 2 {
-                u.fort += 1;
-            }
             u.acted = false;
         }
+        let n_tiles = self.b.tiles;
         for c in 0..self.b.cities.len() {
             if self.s.city_side[c] != side {
                 continue;
@@ -2183,7 +2342,7 @@ impl<'b> Sim<'b> {
             // range: the host AI's and our own habit.
             let strike = self.b.cities[c].strike;
             if strike > 0.0 && self.s.city_wall[c] > 0 {
-                let tile = self.b.cities[c].tile;
+                let tile_row = &self.b.dist[self.b.cities[c].tile as usize * n_tiles..];
                 let mut target = None;
                 let mut lowest = i16::MAX;
                 for j in 0..self.s.units.len() {
@@ -2191,7 +2350,7 @@ impl<'b> Sim<'b> {
                     if other.alive()
                         && other.side != side
                         && other.hp < lowest
-                        && self.b.d(tile, other.tile) <= 2
+                        && tile_row[other.tile as usize] <= 2
                     {
                         lowest = other.hp;
                         target = Some(j);
