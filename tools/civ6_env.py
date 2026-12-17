@@ -22,11 +22,10 @@ recently wrote, and falls back to the nested layout when neither has been
 touched.
 
 Windows (Steam only) is resolved by its own functions further down, behind
-``on_windows()``, so nothing a macOS host resolves changes. That half is
-written from the Steam depot layout and the ``Documents\\My Games`` tree and is
-UNMEASURED against a Windows Civilization VI: docs/CIV6_HOTSEAT_RELEASE.md
-lists what has to be measured before it is called supported. Epic Games and
-Linux/Proton installs are out of scope.
+``on_windows()``, so nothing a macOS host resolves changes. Its user
+directories are measured (2026-12-16, see ``windows_live_dir``); what is still
+owed is listed in docs/CIV6_HOTSEAT_RELEASE.md. Epic Games and Linux/Proton
+installs are out of scope.
 """
 
 from __future__ import annotations
@@ -118,7 +117,7 @@ def user_dir() -> Path:
     if override := os.environ.get("CIV6_USER_DIR"):
         return Path(override)
     if on_windows():
-        return windows_user_dir()
+        return windows_live_dir()
     stamps = []
     for candidate in (NESTED_USER_DIR, LEGACY_USER_DIR):
         options = candidate / "AppOptions.txt"
@@ -134,6 +133,8 @@ def logs_dir() -> Path:
 
 
 def mods_dir() -> Path:
+    if on_windows() and not os.environ.get("CIV6_USER_DIR"):
+        return windows_documents_user_dir() / "Mods"
     return user_dir() / "Mods"
 
 
@@ -191,6 +192,8 @@ def scanned_user_mods_dir() -> Path | None:
 def saves_dir() -> Path:
     if sys.platform == "darwin" and not on_windows() and not os.environ.get("CIV6_USER_DIR"):
         return MACOS_DOCUMENTS_DIR / "Saves"
+    if on_windows() and not os.environ.get("CIV6_USER_DIR"):
+        return windows_documents_user_dir() / "Saves"
     return user_dir() / "Saves"
 
 
@@ -547,10 +550,10 @@ def launch_game() -> None:
 
 # ------------------------------------------------------------------ Windows
 #
-# ⚠ UNMEASURED. Nothing in this section has been run against a Windows
-# Civilization VI. The paths are the Steam depot's and the documented
-# `Documents\My Games` tree; the process names are the depot's executables.
-# `tools/civvis_hotseat_app.py doctor` prints what each resolves to on a real
+# Measured against a Windows Civilization VI on 2026-12-16 (Steam, 1.0.12.74,
+# DirectX 12, Windows 11 ARM64): the install folder, the two user folders and
+# the process name. `tools/civvis_hotseat_app.py doctor` prints what each
+# resolves to on a real
 # machine, and docs/CIV6_HOTSEAT_RELEASE.md lists the measurements still owed.
 # Steam only: an Epic Games install and Linux/Proton are out of scope.
 
@@ -561,8 +564,13 @@ def on_windows() -> bool:
     return sys.platform == "win32"
 
 
-#: The user directory below Documents: AppOptions.txt, Logs, Mods, Saves.
+#: The documents directory, below Documents: Saves, Mods, HallofFame.sqlite and
+#: ModUserData. Older builds may keep AppOptions.txt and Logs here as well.
 WINDOWS_USER_SUBPATH = Path("My Games") / "Sid Meier's Civilization VI"
+#: The live directory, below %LOCALAPPDATA%: AppOptions.txt, Logs, Mods.sqlite
+#: and Cache. The same split, and the same folder names, as the macOS port's
+#: `NESTED_USER_DIR` and `MACOS_DOCUMENTS_DIR`.
+WINDOWS_LIVE_SUBPATH = Path("Firaxis Games") / "Sid Meier's Civilization VI"
 #: Steam's `installdir` for app 289070, used when no app manifest names one.
 STEAM_INSTALL_NAME = "Sid Meier's Civilization VI"
 #: `Base\Binaries\Win64Steam\` in the depot: the DirectX 11 and 12 builds.
@@ -604,18 +612,45 @@ def windows_user_dir_candidates(documents: Path | None = None,
     return candidates
 
 
-def windows_user_dir(candidates: list[Path] | None = None) -> Path:
-    """The Windows user directory: the same rule as macOS, the candidate whose
-    AppOptions.txt the game stamped last, else the shell's Documents one."""
+def windows_live_dir(environ: dict | None = None,
+                     documents: list[Path] | None = None) -> Path:
+    """The Windows folder the running game writes its options and logs in.
+
+    `%LOCALAPPDATA%\\Firaxis Games\\Sid Meier's Civilization VI`, measured
+    2026-12-16: AppOptions.txt, Logs\\Automation.log and Mods.sqlite were all
+    there, and `Documents\\My Games\\Sid Meier's Civilization VI` held Saves,
+    Mods and HallofFame.sqlite with no options file and no logs. Reading the
+    logs in Documents left the harness deaf: the game reached turn 1 with the
+    mod loaded and not one event was recorded.
+
+    The same rule as macOS decides when both hold options: the freshest
+    AppOptions.txt. With neither written, the live folder.
+    """
+    environ = os.environ if environ is None else environ
+    documents = windows_user_dir_candidates() if documents is None else documents
+    local = environ.get("LOCALAPPDATA")
+    if not local and environ.get("USERPROFILE"):
+        local = str(Path(environ["USERPROFILE"]) / "AppData" / "Local")
+    candidates = ([Path(local) / WINDOWS_LIVE_SUBPATH] if local else []) + documents
+    return _freshest(candidates, "AppOptions.txt") or candidates[0]
+
+
+def windows_documents_user_dir(candidates: list[Path] | None = None) -> Path:
+    """The Windows folder that holds `Saves` and `Mods`: the candidate whose
+    HallofFame.sqlite the game stamped last, else the shell's Documents one."""
     candidates = windows_user_dir_candidates() if candidates is None else candidates
+    return _freshest(candidates, "HallofFame.sqlite") or candidates[0]
+
+
+def _freshest(candidates: list[Path], name: str) -> Path | None:
+    """The candidate holding the newest file `name` (the earlier one wins a
+    tie), or None when none of them has it."""
     stamps = []
     for index, candidate in enumerate(candidates):
-        options = candidate / "AppOptions.txt"
-        if options.is_file():
-            stamps.append((options.stat().st_mtime, -index, candidate))
-    if stamps:
-        return max(stamps)[2]
-    return candidates[0]
+        held = candidate / name
+        if held.is_file():
+            stamps.append((held.stat().st_mtime, -index, candidate))
+    return max(stamps)[2] if stamps else None
 
 
 def app_options_path() -> Path:

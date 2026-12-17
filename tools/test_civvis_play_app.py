@@ -698,6 +698,14 @@ class StopOtherTest(unittest.TestCase):
         self.assertEqual(view.secondary, ("Stop that CIVVIS", "stop_other"))
 
 
+class FooterLinkTest(unittest.TestCase):
+    def test_the_site_opens_in_the_players_own_browser_only_when_asked(self):
+        app = window.App.__new__(window.App)  # no Tk: the action alone
+        with mock.patch.object(window, "open_url") as opened:
+            app.act("site")
+        opened.assert_called_once_with("https://civvis.ai/")
+
+
 class SeatPickerTest(unittest.TestCase):
     """Each of the five rows after the player's: an agent, or Civ VI's own AI."""
 
@@ -1292,7 +1300,8 @@ class SessionTest(unittest.TestCase):
         view = self.session.view()
         self.assertEqual(view.notice, window.BEHIND_NOTICE)
         self.assertNotEqual(view.title, "", "the screen under it is still the game's")
-        for words in ("behind your other windows", "Dock"):
+        for words in ("behind your other windows",
+                      "Dock" if sys.platform == "darwin" else "taskbar"):
             self.assertIn(words, window.BEHIND_NOTICE)
         self.session.want.game_seen_at -= window.FORWARD_FOR_S
         self.forward_says = "behind"
