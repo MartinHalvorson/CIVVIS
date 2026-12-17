@@ -81,7 +81,8 @@ fn fixture() -> (Game, AdvancedAi, [(u32, Pos); 2]) {
 }
 
 fn pick(g: &Game, ai: &AdvancedAi, proposals: [(u32, Pos); 2]) -> Option<u32> {
-    ai.native_wartime_second_trade_slot().map(|(cid, _)| cid)
+    ai.native_wartime_second_trade_slot(g, PID, false, proposals)
+        .map(|(cid, _)| cid)
 }
 
 #[test]

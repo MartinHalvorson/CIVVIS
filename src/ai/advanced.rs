@@ -9499,9 +9499,6 @@ pub struct AdvancedAi {
     /// `stage-musters-out-of-reach`: per besieged city, the turn its train
     /// last closed from the muster line. See `siege_train::MUSTER_COMMIT_TURNS`.
     stage_muster_closed: BTreeMap<u32, u32>,
-    /// `siege-shortfall-claims-the-projects`: per besieged city, the turn its
-    /// Stage train last held with the force short of its bill.
-    siege_force_short: BTreeMap<u32, u32>,
     /// `stranded-settler-leaves-the-corridor`: a stranded early Settler drops
     /// its home corridor. See `settler_never_idles::settler_stranded`.
     stranded_settler_leaves_the_corridor: bool,
@@ -10113,10 +10110,6 @@ pub struct AdvancedAi {
     /// stays and the others step off; see
     /// `advanced/stacked_great_people_step_apart.rs`.
     stacked_great_people_step_apart: bool,
-    /// `statue-claim-outlasts-the-army-hold`: under the outgrown-army hold the
-    /// Statue's Harbor and wonder claims still run. See
-    /// `advanced/statue_claim_outlasts_the_army_hold.rs`. Opt-in.
-    statue_claim_outlasts_the_army_hold: bool,
     /// `statue-road-takes-celestial-navigation`: with the Diplomatic victory
     /// on, a coastal seat that will reach for the Statue of Liberty takes
     /// Celestial Navigation by turn 60 Online. See
@@ -11256,9 +11249,6 @@ mod statue_civic_before_the_match_point;
 /// `statue-civic-skips-the-tier-two-wait`; see
 /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
 mod statue_civic_skips_the_tier_two_wait;
-/// `statue-claims-run-behind-the-front`; see
-/// `advanced/statue_claims_run_behind_the_front.rs`.
-mod statue_claims_run_behind_the_front;
 /// `world-leader-outvotes-the-self-votes`; see
 /// `advanced/world_leader_outvotes_the_self_votes.rs`.
 mod world_leader_outvotes_the_self_votes;
@@ -12042,9 +12032,6 @@ mod settler_path_clear;
 mod settler_pump_leans_on_production;
 /// `shooters-man-the-capital`: see `advanced/shooters_man_the_capital.rs`.
 mod shooters_man_the_capital;
-/// `siege-shortfall-claims-the-projects`: see
-/// `advanced/siege_shortfall_projects.rs`.
-mod siege_shortfall_projects;
 /// `siege-tier-before-the-beeline`: the next siege tier ahead of the air
 /// surge's beeline behind Medieval walls. See
 /// `advanced/siege_tier_before_the_beeline.rs`.

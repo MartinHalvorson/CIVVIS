@@ -335,7 +335,6 @@ fn rear_statue() -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     ai.enable_diplo_seat_wonder_claim();
     ai.enable_rear_cities_grow_through_the_war_hold();
-    ai.enable_statue_claim_outlasts_the_army_hold();
     ai.enable_statue_claim_counts_to_twenty();
     (g, city, item, ai, plan)
 }
@@ -881,32 +880,6 @@ fn a_calibrated_rival_seat_is_offered_no_statue_site() {
     assert!(!serde_json::to_string(&game)
         .unwrap()
         .contains("ai_leaves_the_statue"));
-}
-
-#[test]
-fn the_rear_claim_spares_the_front_and_requires_the_whole_rule() {
-    let (g, city, item, ai, plan) = rear_statue();
-    for guard in 0..7 {
-        let (mut g, mut ai, mut plan) = (g.clone(), ai.clone(), plan.clone());
-        match guard {
-            0 => plan.threatened_city = Some(city),
-            1 => g.cities.get_mut(&city).unwrap().last_attacked = g.turn - 1,
-            2 => ai.disable_rear_cities_grow_through_the_war_hold(),
-            3 => ai.disable_statue_claim_outlasts_the_army_hold(),
-            4 => ai.disable_statue_claim_counts_to_twenty(),
-            5 => g.victory_conditions.diplomatic = false,
-            _ => g.max_turns = g.turn + 22,
-        }
-        assert!(ai.run_idle_queue_claims(&mut g, 0, &plan));
-        assert_ne!(g.cities[&city].queue.first(), Some(&item), "guard {guard}");
-    }
-
-    // Two points would be enough at eighteen. Lesser wonders stay held.
-    let (mut g, city, temple) = mahabodhi_board();
-    g.at_war.insert((0, 1));
-    g.players[0].dvp = 18;
-    assert!(ai.clone().run_idle_queue_claims(&mut g, 0, &plan));
-    assert_ne!(g.cities[&city].queue.first(), Some(&temple));
 }
 
 #[test]

@@ -2823,8 +2823,6 @@ impl PartialEq for PolicyEffectReadSet {
     }
 }
 
-impl Eq for PolicyEffectReadSet {}
-
 impl<'a> IntoIterator for &'a PolicyEffectReadSet {
     type Item = &'a Name;
     type IntoIter = std::slice::Iter<'a, Name>;
@@ -2866,8 +2864,6 @@ impl PartialEq for PolicyCardReadSet {
         self.0.len() == other.0.len() && self.0.iter().all(|card| other.0.contains(card))
     }
 }
-
-impl Eq for PolicyCardReadSet {}
 
 #[derive(Clone, Debug, Default)]
 pub struct PolicyReadSet {
@@ -4803,8 +4799,6 @@ impl<K: PartialEq + 'static, V: PartialEq + 'static> PartialEq for CowMap<K, V> 
     }
 }
 
-impl<K: Eq + 'static, V: Eq + 'static> Eq for CowMap<K, V> {}
-
 impl<K: PartialEq + 'static, V: PartialEq + 'static> PartialEq<BTreeMap<K, V>> for CowMap<K, V> {
     #[inline]
     fn eq(&self, other: &BTreeMap<K, V>) -> bool {
@@ -5029,8 +5023,6 @@ impl<T: PartialEq + 'static> PartialEq for CowSet<T> {
         }
     }
 }
-
-impl<T: Eq + 'static> Eq for CowSet<T> {}
 
 impl<T: PartialEq + 'static> PartialEq<BTreeSet<T>> for CowSet<T> {
     #[inline]
