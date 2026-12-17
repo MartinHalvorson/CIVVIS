@@ -3317,6 +3317,10 @@ impl Game {
                 mix(&mut sig, u64::from(w.id()));
             }
         }
+        // A calibrated rival chair is offered no Statue of Liberty plot.
+        if self.wonder_left_to_others(pid, crate::name!("statue_of_liberty")) {
+            mix(&mut sig, 0x5354_4154_5545);
+        }
         if let Some(&obs_wall) = self.observed_city_max_wall_hp.get(&cid) {
             mix(&mut sig, 0x7761_6c6c);
             mix(&mut sig, obs_wall as i64 as u64);
@@ -3843,6 +3847,13 @@ impl Game {
             }
             (h ^ (h >> 29)) | 1
         };
+        // A calibrated rival chair is offered no Statue of Liberty plot.
+        let unavailable_wonders_sig =
+            if self.wonder_left_to_others(pid, crate::name!("statue_of_liberty")) {
+                (unavailable_wonders_sig ^ 0x5354_4154_5545_0000) | 1
+            } else {
+                unavailable_wonders_sig
+            };
         let key = ProducibleFastKey {
             rules_ptr: Arc::as_ptr(&self.rules) as usize,
             slot_ptr: Arc::as_ptr(self.map.tiles.slot_arc()) as usize,

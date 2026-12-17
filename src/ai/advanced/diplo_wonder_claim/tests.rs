@@ -796,3 +796,103 @@ fn a_faithful_rival_chair_leaves_the_statue_of_liberty() {
     assert!(head.is_some(), "the city is not left idle");
     assert_ne!(head, Some(statue));
 }
+
+/// `GameOptions::ai_leaves_the_statue` (`gene_screen --rivals
+/// firaxis-faithful`): a handicapped AI major is offered no site for the
+/// Statue of Liberty, so nothing of its own can go into it; the measured seat
+/// and every seat of a game without the option keep it.
+#[test]
+fn a_calibrated_rival_seat_is_offered_no_statue_site() {
+    let statue = crate::name!("statue_of_liberty");
+    let (mut game, city) = strategic_wonder_fixture(6_417, "statue_of_liberty");
+    // The fixture's terrain sheet makes land; the Statue stands on Coast
+    // beside land and the Harbor.
+    let center = game.cities[&city].pos;
+    let harbor = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| game.map.tiles[pos].district == Some(crate::name!("harbor")))
+        .expect("fixture: the Harbor stands");
+    let site = game
+        .nbrs(harbor)
+        .iter()
+        .copied()
+        .find(|pos| {
+            *pos != center
+                && game.wdist(center, *pos) <= 3
+                && game.cities[&city].owned_tiles.contains(pos)
+                && game
+                    .map
+                    .tiles
+                    .get(pos)
+                    .is_some_and(|tile| tile.district.is_none() && tile.wonder.is_none())
+                && game.nbrs(*pos).iter().any(|next| {
+                    *next != harbor
+                        && game
+                            .map
+                            .tiles
+                            .get(next)
+                            .is_some_and(|tile| !game.rules.is_water(tile))
+                })
+        })
+        .expect("fixture: a plot beside the Harbor and land");
+    {
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.hills = false;
+    }
+    let offered = |g: &Game| {
+        g.producible_items(0, city)
+            .into_iter()
+            .any(|item| matches!(item, Item::Wonder { wonder, .. } if wonder == statue))
+    };
+    let sites = game.wonder_sites(city, "statue_of_liberty");
+    assert!(!sites.is_empty(), "fixture: the Statue has a site");
+    assert!(offered(&game));
+    assert!(!game.wonder_left_to_others(0, statue));
+
+    // The setting is fixed at game start; set by hand here, a clone drops
+    // the menu memo of the game it came from.
+    game.ai_leaves_the_statue = true;
+    let mut game = game.clone();
+    assert!(game.wonder_left_to_others(0, statue));
+    assert!(!game.wonder_left_to_others(0, crate::name!("mahabodhi_temple")));
+    assert!(game.wonder_sites(city, "statue_of_liberty").is_empty());
+    assert!(!offered(&game), "the menu offers it nowhere");
+    let item = Item::Wonder {
+        wonder: statue,
+        pos: sites[0],
+    };
+    assert!(!game.can_produce(0, city, &item));
+    assert!(game
+        .apply(
+            0,
+            &Action::Produce {
+                city,
+                item: item.clone()
+            }
+        )
+        .is_err());
+
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(restored.ai_leaves_the_statue, "the setting survives a save");
+
+    // The measured seat is exempt from the handicap and keeps the Statue.
+    game.handicap_exempt.insert(0);
+    let mut game = game.clone();
+    assert!(!game.wonder_left_to_others(0, statue));
+    assert!(game.can_produce(0, city, &item));
+    assert!(offered(&game));
+
+    game.handicap_exempt.remove(&0);
+    game.ai_leaves_the_statue = false;
+    let game = game.clone();
+    assert!(game.can_produce(0, city, &item));
+    assert!(!serde_json::to_string(&game)
+        .unwrap()
+        .contains("ai_leaves_the_statue"));
+}

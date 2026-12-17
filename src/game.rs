@@ -10049,6 +10049,16 @@ pub struct GameOptions {
     /// the native rival beelines the space branch and launches its first
     /// satellite knowing ~50 techs, the live Firaxis AI knowing ~59.
     pub ai_space_tech_floor: Option<u32>,
+    /// ⭐ Every handicapped AI major leaves the Statue of Liberty alone: it is
+    /// never a site the seat may build on ([`Game::wonder_left_to_others`]).
+    /// `false` — the default, and every live game — changes nothing. A
+    /// calibration knob for `gene_screen --rivals firaxis-faithful`: in the
+    /// live Deity games that offered our seat the Statue a rival completed it
+    /// once in 41, while the native chairs, which play our own genome, start
+    /// it, sink Builder charges and Great Engineers into it, and are then
+    /// turned away from it by `AdvancedAi::rival_leaves_the_statue` (200 to
+    /// 2,700 Production left in it per chair per game, 2026-12-17).
+    pub ai_leaves_the_statue: bool,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
     /// entries. Equal non-`None` values place those seats on one team.
@@ -10198,6 +10208,7 @@ impl GameOptions {
             ai_space_project_cost_pct: None,
             ai_late_science_pct: None,
             ai_space_tech_floor: None,
+            ai_leaves_the_statue: false,
             teams: Vec::new(),
             disaster_intensity: DEFAULT_DISASTER_INTENSITY,
             game_modes: BTreeSet::new(),
@@ -11404,6 +11415,9 @@ pub struct Game {
     /// `GameOptions::ai_space_tech_floor`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_space_tech_floor: Option<u32>,
+    /// `GameOptions::ai_leaves_the_statue`. `false` in older saves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_leaves_the_statue: bool,
     /// The published game whose rules this world is played by. Kept on the
     /// save alongside the rest of the setup so a restart offers what was
     /// actually played, rather than today's default.
@@ -11788,6 +11802,8 @@ struct GameSer {
     ai_late_science_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_space_tech_floor: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ai_leaves_the_statue: bool,
     #[serde(default)]
     events: Vec<Event>,
     #[serde(default)]
@@ -12080,6 +12096,7 @@ impl From<GameSer> for Game {
             ai_space_project_cost_pct: s.ai_space_project_cost_pct,
             ai_late_science_pct: s.ai_late_science_pct,
             ai_space_tech_floor: s.ai_space_tech_floor,
+            ai_leaves_the_statue: s.ai_leaves_the_statue,
             mods: s.mods,
             base_ruleset: s.base_ruleset,
             start_era: s.start_era,
@@ -12387,6 +12404,7 @@ impl From<Game> for GameSer {
             ai_space_project_cost_pct: g.ai_space_project_cost_pct,
             ai_late_science_pct: g.ai_late_science_pct,
             ai_space_tech_floor: g.ai_space_tech_floor,
+            ai_leaves_the_statue: g.ai_leaves_the_statue,
             mods: g.mods,
             events: g.chronicle.events.into(),
             base_ruleset: g.base_ruleset,
@@ -12759,6 +12777,7 @@ impl Game {
             ai_space_project_cost_pct,
             ai_late_science_pct,
             ai_space_tech_floor,
+            ai_leaves_the_statue,
             teams,
             disaster_intensity,
             game_modes,
@@ -12925,6 +12944,7 @@ impl Game {
             ai_space_project_cost_pct,
             ai_late_science_pct,
             ai_space_tech_floor,
+            ai_leaves_the_statue,
             base_ruleset,
             start_era,
             future_era,
@@ -13686,6 +13706,17 @@ impl Game {
                 project,
                 "lagrange_laser_station" | "terrestrial_laser_station"
             )
+    }
+
+    /// Whether `pid` leaves `wonder` to others under
+    /// [`GameOptions::ai_leaves_the_statue`]: the Statue of Liberty, for a
+    /// handicapped AI major. Such a seat is offered no site for it, so no
+    /// production writer, Builder charge or Great Engineer of its own can go
+    /// into it. Always false when the option is unset.
+    pub fn wonder_left_to_others(&self, pid: usize, wonder: Name) -> bool {
+        self.ai_leaves_the_statue
+            && wonder == crate::name!("statue_of_liberty")
+            && self.calibrated_rival_seat(pid)
     }
 
     /// A handicapped AI major: the seats the calibration knobs reach.

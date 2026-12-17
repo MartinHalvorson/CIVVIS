@@ -1273,6 +1273,7 @@ impl Game {
             ai_space_project_cost_pct: self.ai_space_project_cost_pct,
             ai_late_science_pct: self.ai_late_science_pct,
             ai_space_tech_floor: self.ai_space_tech_floor,
+            ai_leaves_the_statue: self.ai_leaves_the_statue,
             base_ruleset: self.base_ruleset,
             start_era: self.start_era,
             future_era: self.future_era,
