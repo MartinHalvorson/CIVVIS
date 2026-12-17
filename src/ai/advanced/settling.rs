@@ -227,7 +227,7 @@ struct CachedWalkFlood {
     start: Pos,
     class: crate::game::TraversalClass,
     radius: i32,
-    city_stamp: Option<u64>,
+    city_stamp: u64,
     slots: Arc<[u16]>,
 }
 
@@ -460,11 +460,11 @@ struct BoardSettlingCache {
     height: i32,
     topology: crate::world::Topology,
     has_sphere: bool,
-    tile_sigs: Arc<Vec<(u64, u64)>>,
+    tile_sigs: Vec<(u64, u64)>,
     settleable_base: Option<Arc<TileBits>>,
     wonder_proximity: Option<Arc<BoardWonderProximity>>,
     river_neighbor_mask: Option<Arc<Vec<u8>>>,
-    walk_step_tables: Vec<(crate::game::TraversalClass, Option<u64>, Arc<Vec<u8>>)>,
+    walk_step_tables: Vec<(crate::game::TraversalClass, u64, Arc<Vec<u8>>)>,
     walk_floods: Vec<CachedWalkFlood>,
 }
 
@@ -647,11 +647,11 @@ impl BoardSettlingCache {
             && self.tile_sigs.len() == g.map.tiles.values().as_slice().len()
     }
 
-    fn build_tile_sigs(g: &Game) -> Arc<Vec<(u64, u64)>> {
+    fn build_tile_sigs(g: &Game) -> Vec<(u64, u64)> {
         let tiles = g.map.tiles.values().as_slice();
-        Arc::new(SettlingRuleTables::with_rules(&g.rules, |rtbl| {
+        SettlingRuleTables::with_rules(&g.rules, |rtbl| {
             tiles.iter().map(|t| rtbl.tile_sigs(t)).collect()
-        }))
+        })
     }
 
     fn apply_changes(&mut self, g: &Game, changes: &SettlingChangeSet) {
@@ -723,7 +723,7 @@ impl BoardSettlingCache {
                     let terrain_step = move_table.terrain_step.as_slice();
                     let feature_step = move_table.feature_step.as_slice();
                     self.walk_step_tables.retain_mut(|(class, cs, steps_arc)| {
-                        if cs.is_some_and(|stamp| stamp != cur_city_stamp) {
+                        if *cs != cur_city_stamp {
                             return false;
                         }
                         let steps = Arc::make_mut(steps_arc);
@@ -789,7 +789,7 @@ impl BoardSettlingCache {
                 let (new_geo, new_walk) = rtbl.tile_sigs(&tiles[idx]);
                 let (old_geo, old_walk) = self.tile_sigs[idx];
                 if changes.record_tile_diff(idx, old_geo, old_walk, new_geo, new_walk, rtbl) {
-                    Arc::make_mut(&mut self.tile_sigs)[idx] = (new_geo, new_walk);
+                    self.tile_sigs[idx] = (new_geo, new_walk);
                 }
             }
             true
@@ -819,21 +819,20 @@ impl BoardSettlingCache {
         if keep_shape {
             let mut changes = SettlingChangeSet::default();
             SettlingRuleTables::with_rules(&g.rules, |rtbl| {
-                for (idx, tile) in tiles.iter().enumerate() {
+                for (idx, (slot, tile)) in self.tile_sigs.iter_mut().zip(tiles.iter()).enumerate() {
                     let (new_geo, new_walk) = rtbl.tile_sigs(tile);
-                    let (old_geo, old_walk) = self.tile_sigs[idx];
-                    if changes.record_tile_diff(idx, old_geo, old_walk, new_geo, new_walk, rtbl) {
-                        Arc::make_mut(&mut self.tile_sigs)[idx] = (new_geo, new_walk);
+                    if changes.record_tile_diff(idx, slot.0, slot.1, new_geo, new_walk, rtbl) {
+                        *slot = (new_geo, new_walk);
                     }
                 }
             });
             self.apply_changes(g, &changes);
         } else {
-            let sigs = Arc::make_mut(&mut self.tile_sigs);
-            sigs.clear();
-            sigs.reserve(tiles.len());
+            self.tile_sigs.clear();
+            self.tile_sigs.reserve(tiles.len());
             SettlingRuleTables::with_rules(&g.rules, |rtbl| {
-                sigs.extend(tiles.iter().map(|t| rtbl.tile_sigs(t)));
+                self.tile_sigs
+                    .extend(tiles.iter().map(|t| rtbl.tile_sigs(t)));
             });
             self.settleable_base = None;
             self.wonder_proximity = None;
@@ -2103,11 +2102,7 @@ impl AdvancedAi {
             score
         };
         let mut eligible_positions: Vec<Pos> = Vec::new();
-        let mut ranked: Vec<(Pos, f64)> = if !skip_ranking && full_flat_scan {
-            Vec::with_capacity(256)
-        } else {
-            Vec::new()
-        };
+        let mut ranked: Vec<(Pos, f64)> = Vec::new();
         if radius >= 0 && !lazy_full_map {
             if full_flat_scan {
                 let base_words = settleable_base.words();
@@ -3056,8 +3051,7 @@ impl AdvancedAi {
             let unbounded_radius =
                 g.map.sphere().is_none() && radius >= g.map.width.saturating_add(g.map.height);
             let effective_radius = if unbounded_radius { i32::MAX } else { radius };
-            let is_sea = g.rules.units[unit.kind].domain.as_deref() == Some("sea");
-            let city_stamp = is_sea.then(|| g.cities.location_stamp());
+            let city_stamp = g.cities.location_stamp();
 
             let use_int = WalkMoveTable::with_rules(&g.rules, |t| t.all_int);
 

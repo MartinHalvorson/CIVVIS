@@ -213,109 +213,6 @@ fn next_tile_memory_epoch() -> u64 {
 
 const TILE_MEMORY_WRITE_LOG: usize = 64;
 
-const DENSE_TILE_CHUNK_LEN: usize = 64;
-
-#[inline]
-fn placeholder_remembered_tile() -> RememberedTile {
-    RememberedTile {
-        tile: Tile::new((0, 0)),
-        owner: None,
-        seen_turn: 0,
-    }
-}
-
-/// Persistent chunked dense backing for [`TileMemory`] bound to a dense
-/// [`TileGrid`].
-///
-/// `TileGrid` stores every map tile in strict `Pos` ascending order, so a
-/// `TileBits` presence mask iterates in exact `BTreeMap<Pos, _>` key order
-/// with zero sorting, while lookups (`get`, `seen_turn`, `contains_key`) and
-/// visibility refreshes run in O(1) without B-tree pointer chasing or
-/// `FastMap` hashing. Mutating a tile on a shared clone copies only its
-/// 64-tile chunk (11 KB) rather than the entire map.
-#[derive(Clone)]
-struct DenseTileMemory {
-    width: i32,
-    height: i32,
-    tile_len: usize,
-    slot: std::sync::Arc<Vec<u32>>,
-    present: std::sync::Arc<TileBits>,
-    len: usize,
-    chunks: std::sync::Arc<Vec<Option<std::sync::Arc<Vec<RememberedTile>>>>>,
-    stamps: std::sync::Arc<Vec<u32>>,
-}
-
-impl DenseTileMemory {
-    fn new(grid: &TileGrid) -> Self {
-        let tile_len = grid.tiles.len();
-        let num_chunks = tile_len.div_ceil(DENSE_TILE_CHUNK_LEN);
-        Self {
-            width: grid.width,
-            height: grid.height,
-            tile_len,
-            slot: std::sync::Arc::clone(&grid.slot),
-            present: std::sync::Arc::new(TileBits::with_capacity(tile_len)),
-            len: 0,
-            chunks: std::sync::Arc::new(vec![None; num_chunks]),
-            stamps: std::sync::Arc::new(vec![0u32; tile_len]),
-        }
-    }
-
-    #[inline]
-    fn matches_grid(&self, grid: &TileGrid) -> bool {
-        std::sync::Arc::ptr_eq(&self.slot, &grid.slot) && self.tile_len == grid.tiles.len()
-    }
-
-    #[inline]
-    fn index_of(&self, pos: Pos) -> Option<usize> {
-        let (col, row) = hex::axial_to_offset(pos.0, pos.1);
-        if col < 0 || col >= self.width || row < 0 || row >= self.height {
-            return None;
-        }
-        let idx = *self.slot.get((row * self.width + col) as usize)?;
-        if idx == EMPTY_SLOT || (idx as usize) >= self.tile_len {
-            None
-        } else {
-            Some(idx as usize)
-        }
-    }
-
-    #[inline]
-    fn get_index(&self, idx: usize) -> Option<&RememberedTile> {
-        if idx >= self.tile_len || !self.present.contains(idx) {
-            return None;
-        }
-        let chunk = self.chunks.get(idx >> 6)?.as_deref()?;
-        chunk.get(idx & 63)
-    }
-
-    #[inline]
-    fn seen_turn_index(&self, idx: usize) -> u32 {
-        if idx < self.tile_len && self.present.contains(idx) {
-            self.stamps[idx]
-        } else {
-            0
-        }
-    }
-
-    fn write_entry(&mut self, idx: usize, tile: RememberedTile, turn: u32) -> Option<Name> {
-        let old_res = self.get_index(idx).and_then(|prev| prev.tile.resource);
-        let was_present = self.present.contains(idx);
-        let chunks = std::sync::Arc::make_mut(&mut self.chunks);
-        let chunk_slot = &mut chunks[idx >> 6];
-        let chunk = chunk_slot.get_or_insert_with(|| {
-            std::sync::Arc::new(vec![placeholder_remembered_tile(); DENSE_TILE_CHUNK_LEN])
-        });
-        std::sync::Arc::make_mut(chunk)[idx & 63] = tile;
-        if !was_present {
-            std::sync::Arc::make_mut(&mut self.present).insert(idx);
-            self.len += 1;
-        }
-        std::sync::Arc::make_mut(&mut self.stamps)[idx] = turn;
-        old_res
-    }
-}
-
 /// JSON cannot directly encode tuple-keyed maps. Keep fast position lookup at
 /// runtime while serializing player map memory as a stable list of snapshots.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -348,13 +245,8 @@ pub struct TileMemory {
     /// shared (`Arc::strong_count > 1`), avoiding cloning `FastMap<Pos, u32>`
     /// on disposable planning views.
     stamp_overrides: Option<std::sync::Arc<Vec<(Pos, u32)>>>,
-    /// Optional O(1) persistent chunked dense backing bound to the game's
-    /// dense [`TileGrid`]. When `Some`, `tiles`/`stamps`/`overrides`/
-    /// `stamp_overrides` are empty and all reads/writes go through `dense`.
-    dense: Option<DenseTileMemory>,
-    /// Monotonic version advancing whenever `tiles`, `overrides`, or `dense`
-    /// tile contents change, while staying unchanged across `mark_seen` /
-    /// `mark_seen_many`.
+    /// Monotonic version advancing whenever `tiles` or `overrides` changes,
+    /// while staying unchanged across `mark_seen` / `mark_seen_many`.
     content_epoch: u64,
     /// Recent `(epoch, Option<Pos>)` content writes (`None` = bulk/reset),
     /// letting decision-view caching patch only changed remembered tiles.
@@ -364,24 +256,10 @@ pub struct TileMemory {
 const MAX_TILE_MEMORY_OVERRIDES: usize = 128;
 const MAX_TILE_STAMP_OVERRIDES: usize = 256;
 
-enum TileMemoryIterInner<'a> {
-    Sparse {
-        inner: std::iter::Peekable<std::collections::btree_map::Iter<'a, Pos, RememberedTile>>,
-        overrides: &'a [(Pos, RememberedTile)],
-        ov_idx: usize,
-    },
-    Dense {
-        words: &'a [u64],
-        chunks: &'a [Option<std::sync::Arc<Vec<RememberedTile>>>],
-        tile_len: usize,
-        next_word: usize,
-        cur_word: u64,
-        cur_base: usize,
-    },
-}
-
 pub struct TileMemoryIter<'a> {
-    inner: TileMemoryIterInner<'a>,
+    inner: std::iter::Peekable<std::collections::btree_map::Iter<'a, Pos, RememberedTile>>,
+    overrides: &'a [(Pos, RememberedTile)],
+    ov_idx: usize,
     remaining: usize,
 }
 
@@ -390,68 +268,30 @@ impl<'a> Iterator for TileMemoryIter<'a> {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        let item = match &mut self.inner {
-            TileMemoryIterInner::Sparse {
-                inner,
-                overrides,
-                ov_idx,
-            } => {
-                if overrides.is_empty() {
-                    inner.next()?
-                } else {
-                    match (inner.peek().copied(), overrides.get(*ov_idx)) {
-                        (Some((inner_pos, _)), Some(ov_entry)) => {
-                            match inner_pos.cmp(&ov_entry.0) {
-                                std::cmp::Ordering::Less => inner.next()?,
-                                std::cmp::Ordering::Equal => {
-                                    inner.next();
-                                    *ov_idx += 1;
-                                    (&ov_entry.0, &ov_entry.1)
-                                }
-                                std::cmp::Ordering::Greater => {
-                                    *ov_idx += 1;
-                                    (&ov_entry.0, &ov_entry.1)
-                                }
-                            }
-                        }
-                        (Some(_), None) => inner.next()?,
-                        (None, Some(ov_entry)) => {
-                            *ov_idx += 1;
-                            (&ov_entry.0, &ov_entry.1)
-                        }
-                        (None, None) => return None,
-                    }
+        if self.overrides.is_empty() {
+            let item = self.inner.next()?;
+            self.remaining = self.remaining.saturating_sub(1);
+            return Some(item);
+        }
+        let item = match (self.inner.peek().copied(), self.overrides.get(self.ov_idx)) {
+            (Some((inner_pos, _)), Some(ov_entry)) => match inner_pos.cmp(&ov_entry.0) {
+                std::cmp::Ordering::Less => self.inner.next()?,
+                std::cmp::Ordering::Equal => {
+                    self.inner.next();
+                    self.ov_idx += 1;
+                    (&ov_entry.0, &ov_entry.1)
                 }
-            }
-            TileMemoryIterInner::Dense {
-                words,
-                chunks,
-                tile_len,
-                next_word,
-                cur_word,
-                cur_base,
-            } => loop {
-                if *cur_word != 0 {
-                    let bit = cur_word.trailing_zeros() as usize;
-                    *cur_word &= *cur_word - 1;
-                    let idx = *cur_base + bit;
-                    if idx >= *tile_len {
-                        return None;
-                    }
-                    let entry = &chunks[idx >> 6].as_deref().unwrap()[idx & 63];
-                    break (&entry.tile.pos, entry);
-                }
-                if *next_word >= words.len() {
-                    return None;
-                }
-                let slot = *next_word;
-                *next_word = slot + 1;
-                let w = words[slot];
-                if w != 0 {
-                    *cur_word = w;
-                    *cur_base = slot << 6;
+                std::cmp::Ordering::Greater => {
+                    self.ov_idx += 1;
+                    (&ov_entry.0, &ov_entry.1)
                 }
             },
+            (Some(_), None) => self.inner.next()?,
+            (None, Some(ov_entry)) => {
+                self.ov_idx += 1;
+                (&ov_entry.0, &ov_entry.1)
+            }
+            (None, None) => return None,
         };
         self.remaining = self.remaining.saturating_sub(1);
         Some(item)
@@ -470,126 +310,36 @@ impl PartialEq for TileMemory {
         if self.len() != other.len() {
             return false;
         }
-        match (&self.dense, &other.dense) {
-            (Some(a), Some(b)) => {
-                if std::sync::Arc::ptr_eq(&a.slot, &b.slot)
-                    && a.tile_len == b.tile_len
-                    && std::sync::Arc::ptr_eq(&a.present, &b.present)
-                    && std::sync::Arc::ptr_eq(&a.chunks, &b.chunks)
-                    && std::sync::Arc::ptr_eq(&a.stamps, &b.stamps)
-                {
-                    return true;
-                }
-            }
-            (None, None) => {
-                let fast_stamps = self.stamp_overrides.is_none() && other.stamp_overrides.is_none();
-                if fast_stamps
-                    && !(std::sync::Arc::ptr_eq(&self.stamps, &other.stamps)
-                        || *self.stamps == *other.stamps)
-                {
-                    return false;
-                }
-                if fast_stamps && self.overrides.is_none() && other.overrides.is_none() {
-                    return std::sync::Arc::ptr_eq(&self.tiles, &other.tiles)
-                        || *self.tiles == *other.tiles;
-                }
-            }
-            _ => {}
+        let fast_stamps = self.stamp_overrides.is_none() && other.stamp_overrides.is_none();
+        if fast_stamps
+            && !(std::sync::Arc::ptr_eq(&self.stamps, &other.stamps)
+                || *self.stamps == *other.stamps)
+        {
+            return false;
+        }
+        if fast_stamps && self.overrides.is_none() && other.overrides.is_none() {
+            return std::sync::Arc::ptr_eq(&self.tiles, &other.tiles)
+                || *self.tiles == *other.tiles;
         }
         self.iter().zip(other.iter()).all(|((p1, t1), (p2, t2))| {
-            p1 == p2 && t1 == t2 && self.seen_turn(p1) == other.seen_turn(p2)
+            p1 == p2 && t1 == t2 && (fast_stamps || self.seen_turn(p1) == other.seen_turn(p2))
         })
     }
 }
 
 impl TileMemory {
-    /// Attach this memory to a dense [`TileGrid`] so all subsequent lookups,
-    /// seen-turn stamps, and snapshots run in O(1) indexed chunked arrays.
-    pub(crate) fn ensure_dense(&mut self, grid: &TileGrid) {
-        if !grid.is_complete_dense() || grid.tiles.is_empty() {
-            return;
-        }
-        if let Some(d) = &self.dense {
-            if d.matches_grid(grid) {
-                return;
-            }
-            self.demote_to_sparse();
-        }
-        if self.is_empty() {
-            self.dense = Some(DenseTileMemory::new(grid));
-            return;
-        }
-        // Only migrate when every existing entry lies inside `grid`.
-        if !self.keys().all(|pos| grid.index_of(*pos).is_some()) {
-            return;
-        }
-        let mut dense = DenseTileMemory::new(grid);
-        for (&pos, &tile) in self.iter() {
-            let idx = grid.index_of(pos).unwrap();
-            let turn = self.seen_turn(&pos);
-            dense.write_entry(idx, tile, turn);
-        }
-        self.overrides = None;
-        self.overrides_new_count = 0;
-        self.stamp_overrides = None;
-        self.tiles = std::sync::Arc::new(BTreeMap::new());
-        self.stamps = std::sync::Arc::new(crate::fast_map::FastMap::default());
-        self.dense = Some(dense);
-    }
-
-    fn demote_to_sparse(&mut self) {
-        let Some(dense) = self.dense.take() else {
-            return;
-        };
-        let mut map = BTreeMap::new();
-        let mut stamps = crate::fast_map::FastMap::default();
-        stamps.reserve(dense.len);
-        for (word_idx, &w_init) in dense.present.words().iter().enumerate() {
-            let mut w = w_init;
-            let base = word_idx << 6;
-            while w != 0 {
-                let bit = w.trailing_zeros() as usize;
-                w &= w - 1;
-                let idx = base + bit;
-                if idx >= dense.tile_len {
-                    break;
-                }
-                let entry = dense.chunks[idx >> 6].as_deref().unwrap()[idx & 63];
-                let pos = entry.tile.pos;
-                map.insert(pos, entry);
-                stamps.insert(pos, dense.stamps[idx]);
-            }
-        }
-        self.tiles = std::sync::Arc::new(map);
-        self.stamps = std::sync::Arc::new(stamps);
-        self.overrides = None;
-        self.overrides_new_count = 0;
-        self.stamp_overrides = None;
-    }
-
     #[inline]
     pub fn len(&self) -> usize {
-        if let Some(d) = &self.dense {
-            d.len
-        } else {
-            self.tiles.len() + self.overrides_new_count
-        }
+        self.tiles.len() + self.overrides_new_count
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        if let Some(d) = &self.dense {
-            d.len == 0
-        } else {
-            self.tiles.is_empty() && self.overrides_new_count == 0
-        }
+        self.tiles.is_empty() && self.overrides_new_count == 0
     }
 
     #[inline]
     pub fn contains_key(&self, pos: &Pos) -> bool {
-        if let Some(d) = &self.dense {
-            return d.index_of(*pos).is_some_and(|idx| d.present.contains(idx));
-        }
         self.tiles.contains_key(pos)
             || (self.overrides_new_count > 0
                 && self
@@ -600,10 +350,6 @@ impl TileMemory {
 
     #[inline]
     pub fn get(&self, pos: &Pos) -> Option<&RememberedTile> {
-        if let Some(d) = &self.dense {
-            let idx = d.index_of(*pos)?;
-            return d.get_index(idx);
-        }
         if let Some(ov) = self.overrides.as_deref() {
             if let Ok(i) = ov.binary_search_by_key(pos, |&(p, _)| p) {
                 return Some(&ov[i].1);
@@ -612,47 +358,12 @@ impl TileMemory {
         self.tiles.get(pos)
     }
 
-    /// Single-lookup indexed read returning `(tile, seen_turn)` in O(1) when
-    /// bound to `grid`, avoiding separate `get` + `seen_turn` B-tree/hash
-    /// probes during visibility refresh.
-    #[inline]
-    pub(crate) fn get_indexed_with_turn(
-        &self,
-        grid: &TileGrid,
-        index: usize,
-        pos: &Pos,
-    ) -> Option<(&RememberedTile, u32)> {
-        if let Some(d) = &self.dense {
-            if d.matches_grid(grid) {
-                let entry = d.get_index(index)?;
-                return Some((entry, d.stamps[index]));
-            }
-        }
-        let entry = self.get(pos)?;
-        Some((entry, self.seen_turn(pos)))
-    }
-
     #[inline]
     pub fn iter(&self) -> TileMemoryIter<'_> {
-        if let Some(d) = &self.dense {
-            return TileMemoryIter {
-                inner: TileMemoryIterInner::Dense {
-                    words: d.present.words(),
-                    chunks: d.chunks.as_slice(),
-                    tile_len: d.tile_len,
-                    next_word: 0,
-                    cur_word: 0,
-                    cur_base: 0,
-                },
-                remaining: d.len,
-            };
-        }
         TileMemoryIter {
-            inner: TileMemoryIterInner::Sparse {
-                inner: self.tiles.iter().peekable(),
-                overrides: self.overrides.as_deref().map_or(&[], Vec::as_slice),
-                ov_idx: 0,
-            },
+            inner: self.tiles.iter().peekable(),
+            overrides: self.overrides.as_deref().map_or(&[], Vec::as_slice),
+            ov_idx: 0,
             remaining: self.len(),
         }
     }
@@ -669,7 +380,7 @@ impl TileMemory {
 
     /// Whether any remembered tile still carries a resource matching `is_hidden`.
     pub(crate) fn has_hidden_resource(&self, mut is_hidden: impl FnMut(Name) -> bool) -> bool {
-        let has_overrides = self.dense.is_some() || self.overrides.is_some();
+        let has_overrides = self.overrides.is_some();
         for &(pos, res) in self.resource_positions.iter() {
             if !is_hidden(res) {
                 continue;
@@ -687,36 +398,9 @@ impl TileMemory {
         false
     }
 
-    /// Redact hidden resources into the sparse overlay (or only the touched
-    /// 64-tile chunks in dense mode) without cloning unrelated tiles.
+    /// Redact hidden resources into the sparse overlay without cloning `self.tiles`.
     pub(crate) fn redact_resources(&mut self, mut is_hidden: impl FnMut(Name) -> bool) {
         if self.resource_positions.is_empty() {
-            return;
-        }
-        if let Some(d) = self.dense.as_mut() {
-            let mut to_clear: Vec<usize> = Vec::new();
-            for &(pos, res) in self.resource_positions.iter() {
-                if !is_hidden(res) {
-                    continue;
-                }
-                if let Some(idx) = d.index_of(pos) {
-                    if d.get_index(idx)
-                        .is_some_and(|entry| entry.tile.resource.is_some_and(&mut is_hidden))
-                    {
-                        to_clear.push(idx);
-                    }
-                }
-            }
-            if to_clear.is_empty() {
-                return;
-            }
-            let chunks = std::sync::Arc::make_mut(&mut d.chunks);
-            for idx in to_clear {
-                if let Some(chunk) = chunks[idx >> 6].as_mut() {
-                    std::sync::Arc::make_mut(chunk)[idx & 63].tile.resource = None;
-                }
-            }
-            self.record_content_write(None);
             return;
         }
         let mut redacted: Vec<(Pos, RememberedTile)> = Vec::new();
@@ -899,11 +583,6 @@ impl TileMemory {
     /// The turn a tile was last seen on, or zero for one never seen.
     #[inline]
     pub fn seen_turn(&self, position: &Pos) -> u32 {
-        if let Some(d) = &self.dense {
-            return d
-                .index_of(*position)
-                .map_or(0, |idx| d.seen_turn_index(idx));
-        }
         if let Some(ov) = self.stamp_overrides.as_deref() {
             if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
                 return ov[i].1;
@@ -914,10 +593,6 @@ impl TileMemory {
 
     #[inline]
     fn stamp_for_save(&self, position: &Pos) -> Option<u32> {
-        if let Some(d) = &self.dense {
-            let idx = d.index_of(*position)?;
-            return d.present.contains(idx).then(|| d.stamps[idx]);
-        }
         if let Some(ov) = self.stamp_overrides.as_deref() {
             if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
                 return Some(ov[i].1);
@@ -930,128 +605,15 @@ impl TileMemory {
     /// touch the shared map, and avoids cloning `stamps` when already stamped.
     #[inline]
     pub fn mark_seen(&mut self, position: Pos, turn: u32) {
-        if let Some(d) = self.dense.as_mut() {
-            if let Some(idx) = d.index_of(position) {
-                if d.present.contains(idx) && d.stamps[idx] != turn {
-                    std::sync::Arc::make_mut(&mut d.stamps)[idx] = turn;
-                }
-            }
-            return;
-        }
         if self.contains_key(&position) && self.seen_turn(&position) != turn {
             self.apply_sorted_stamp_updates(&[(position, turn)]);
         }
-    }
-
-    /// Fast bitset path for marking every currently visible remembered tile
-    /// seen on `turn` without decoding `Pos` or hashing into `FastMap`.
-    pub(crate) fn mark_seen_bits(&mut self, grid: &TileGrid, visible: &TileBits, turn: u32) {
-        if let Some(d) = self.dense.as_mut() {
-            if d.matches_grid(grid) {
-                let vis_words = visible.words();
-                let pres_words = d.present.words();
-                let word_count = vis_words.len().min(pres_words.len());
-                let tile_len = d.tile_len;
-                let mut first_dirty_word = usize::MAX;
-                'scan: for w_idx in 0..word_count {
-                    let mut bits = vis_words[w_idx] & pres_words[w_idx];
-                    let base = w_idx << 6;
-                    while bits != 0 {
-                        let idx = base + bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        if idx < tile_len && d.stamps[idx] != turn {
-                            first_dirty_word = w_idx;
-                            break 'scan;
-                        }
-                    }
-                }
-                if first_dirty_word == usize::MAX {
-                    return;
-                }
-                let stamps = std::sync::Arc::make_mut(&mut d.stamps);
-                for w_idx in first_dirty_word..word_count {
-                    let mut bits = vis_words[w_idx] & pres_words[w_idx];
-                    let base = w_idx << 6;
-                    while bits != 0 {
-                        let idx = base + bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        if idx < tile_len {
-                            stamps[idx] = turn;
-                        }
-                    }
-                }
-                return;
-            }
-        }
-        let grid_tiles = grid.values().as_slice();
-        let tile_len = grid_tiles.len();
-        self.mark_seen_many(
-            visible
-                .iter()
-                .take_while(|&i| i < tile_len)
-                .map(|i| grid_tiles[i].pos),
-            turn,
-        );
-    }
-
-    /// Fast indexed path for marking a slice of `(tile_index, Pos)` seen on `turn`.
-    pub(crate) fn mark_seen_indexed(&mut self, grid: &TileGrid, items: &[(u32, Pos)], turn: u32) {
-        if let Some(d) = self.dense.as_mut() {
-            if d.matches_grid(grid) {
-                let Some(first_pos) = items.iter().position(|&(idx_u32, _)| {
-                    let idx = idx_u32 as usize;
-                    idx < d.tile_len && d.present.contains(idx) && d.stamps[idx] != turn
-                }) else {
-                    return;
-                };
-                let present = &d.present;
-                let tile_len = d.tile_len;
-                let stamps = std::sync::Arc::make_mut(&mut d.stamps);
-                for &(idx_u32, _) in &items[first_pos..] {
-                    let idx = idx_u32 as usize;
-                    if idx < tile_len && present.contains(idx) {
-                        stamps[idx] = turn;
-                    }
-                }
-                return;
-            }
-        }
-        self.mark_seen_many(items.iter().map(|&(_, pos)| pos), turn);
     }
 
     /// Batch version of [`Self::mark_seen`] that clones `stamps` at most once
     /// across an entire visibility refresh, or absorbs small updates into
     /// `stamp_overrides` when `stamps` is shared.
     pub fn mark_seen_many(&mut self, positions: impl Iterator<Item = Pos>, turn: u32) {
-        if let Some(d) = self.dense.as_mut() {
-            let mut iter = positions;
-            while let Some(pos) = iter.next() {
-                if let Some(idx) = d.index_of(pos) {
-                    if d.present.contains(idx) && d.stamps[idx] != turn {
-                        let width = d.width;
-                        let height = d.height;
-                        let tile_len = d.tile_len;
-                        let slot = d.slot.as_slice();
-                        let present = &d.present;
-                        let stamps = std::sync::Arc::make_mut(&mut d.stamps);
-                        stamps[idx] = turn;
-                        for p in iter {
-                            let (col, row) = hex::axial_to_offset(p.0, p.1);
-                            if col >= 0 && col < width && row >= 0 && row < height {
-                                if let Some(&raw) = slot.get((row * width + col) as usize) {
-                                    let i = raw as usize;
-                                    if raw != EMPTY_SLOT && i < tile_len && present.contains(i) {
-                                        stamps[i] = turn;
-                                    }
-                                }
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
-            return;
-        }
         if std::sync::Arc::strong_count(&self.stamps) > 1 {
             let mut dirty: Vec<(Pos, u32)> = Vec::new();
             let fast_stamps = self.overrides.is_none()
@@ -1112,30 +674,6 @@ impl TileMemory {
 
     /// Record what a tile looks like now.
     pub fn remember(&mut self, position: Pos, tile: RememberedTile, turn: u32) {
-        if let Some(d) = self.dense.as_mut() {
-            if let Some(idx) = d.index_of(position) {
-                let new_res = tile.tile.resource;
-                let old_res = d.write_entry(idx, tile, turn);
-                if old_res != new_res {
-                    let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
-                    match (rp.binary_search_by_key(&position, |&(p, _)| p), new_res) {
-                        (Ok(i), None) => {
-                            rp.remove(i);
-                        }
-                        (Ok(i), Some(res)) => {
-                            rp[i].1 = res;
-                        }
-                        (Err(i), Some(res)) => {
-                            rp.insert(i, (position, res));
-                        }
-                        (Err(_), None) => {}
-                    }
-                }
-                self.record_content_write(Some(position));
-                return;
-            }
-            self.demote_to_sparse();
-        }
         if std::sync::Arc::strong_count(&self.tiles) > 1
             && self.overrides.as_deref().map_or(0, Vec::len) < MAX_TILE_MEMORY_OVERRIDES
         {
@@ -1169,117 +707,12 @@ impl TileMemory {
         self.record_content_write(Some(position));
     }
 
-    /// Fast indexed batch write for visibility refresh on a dense [`TileGrid`].
-    pub(crate) fn remember_many_indexed(
-        &mut self,
-        grid: &TileGrid,
-        tiles: Vec<(u32, Pos, RememberedTile)>,
-        turn: u32,
-    ) {
-        if tiles.is_empty() {
-            return;
-        }
-        if let Some(d) = self.dense.as_mut() {
-            if d.matches_grid(grid) {
-                let track_positions = tiles.len() <= TILE_MEMORY_WRITE_LOG / 2;
-                let mut written_positions: Vec<Pos> = if track_positions {
-                    Vec::with_capacity(tiles.len())
-                } else {
-                    Vec::new()
-                };
-                let mut res_changes: Vec<(Pos, Option<Name>)> = Vec::new();
-                for (idx_u32, position, tile) in tiles {
-                    let idx = idx_u32 as usize;
-                    if track_positions {
-                        written_positions.push(position);
-                    }
-                    let new_res = tile.tile.resource;
-                    let old_res = d.write_entry(idx, tile, turn);
-                    if old_res != new_res {
-                        res_changes.push((position, new_res));
-                    }
-                }
-                if !res_changes.is_empty() {
-                    let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
-                    for (position, new_res) in res_changes {
-                        match (rp.binary_search_by_key(&position, |&(p, _)| p), new_res) {
-                            (Ok(i), None) => {
-                                rp.remove(i);
-                            }
-                            (Ok(i), Some(res)) => {
-                                rp[i].1 = res;
-                            }
-                            (Err(i), Some(res)) => {
-                                rp.insert(i, (position, res));
-                            }
-                            (Err(_), None) => {}
-                        }
-                    }
-                }
-                if track_positions {
-                    self.record_content_write_batch(&written_positions);
-                } else {
-                    self.record_content_write(None);
-                }
-                return;
-            }
-        }
-        let plain: Vec<(Pos, RememberedTile)> = tiles.into_iter().map(|(_, p, t)| (p, t)).collect();
-        self.remember_many(plain, turn);
-    }
-
     /// Batch version of [`Self::remember`] that clones each `Arc` map at most
     /// once, or records small updates in the sparse overlay when `self.tiles`
     /// is shared (e.g. inside a disposable decision view).
     pub fn remember_many(&mut self, mut tiles: Vec<(Pos, RememberedTile)>, turn: u32) {
         if tiles.is_empty() {
             return;
-        }
-        if let Some(d) = self.dense.as_mut() {
-            if tiles.iter().all(|&(p, _)| d.index_of(p).is_some()) {
-                let track_positions = tiles.len() <= TILE_MEMORY_WRITE_LOG / 2;
-                let mut written_positions: Vec<Pos> = if track_positions {
-                    Vec::with_capacity(tiles.len())
-                } else {
-                    Vec::new()
-                };
-                let mut res_changes: Vec<(Pos, Option<Name>)> = Vec::new();
-                for (position, tile) in tiles {
-                    let idx = d.index_of(position).unwrap();
-                    if track_positions {
-                        written_positions.push(position);
-                    }
-                    let new_res = tile.tile.resource;
-                    let old_res = d.write_entry(idx, tile, turn);
-                    if old_res != new_res {
-                        res_changes.push((position, new_res));
-                    }
-                }
-                if !res_changes.is_empty() {
-                    let rp = std::sync::Arc::make_mut(&mut self.resource_positions);
-                    for (position, new_res) in res_changes {
-                        match (rp.binary_search_by_key(&position, |&(p, _)| p), new_res) {
-                            (Ok(i), None) => {
-                                rp.remove(i);
-                            }
-                            (Ok(i), Some(res)) => {
-                                rp[i].1 = res;
-                            }
-                            (Err(i), Some(res)) => {
-                                rp.insert(i, (position, res));
-                            }
-                            (Err(_), None) => {}
-                        }
-                    }
-                }
-                if track_positions {
-                    self.record_content_write_batch(&written_positions);
-                } else {
-                    self.record_content_write(None);
-                }
-                return;
-            }
-            self.demote_to_sparse();
         }
         let existing_ov_len = self.overrides.as_deref().map_or(0, Vec::len);
         if std::sync::Arc::strong_count(&self.tiles) > 1
@@ -1445,20 +878,6 @@ impl TileMemory {
     }
 
     pub fn forget_all(&mut self) {
-        if let Some(d) = self.dense.as_mut() {
-            if d.len > 0 {
-                let num_chunks = d.chunks.len();
-                d.present = std::sync::Arc::new(TileBits::with_capacity(d.tile_len));
-                d.chunks = std::sync::Arc::new(vec![None; num_chunks]);
-                d.stamps = std::sync::Arc::new(vec![0u32; d.tile_len]);
-                d.len = 0;
-            }
-            if !self.resource_positions.is_empty() {
-                std::sync::Arc::make_mut(&mut self.resource_positions).clear();
-            }
-            self.record_content_write(None);
-            return;
-        }
         self.overrides = None;
         self.overrides_new_count = 0;
         self.stamp_overrides = None;
@@ -1511,7 +930,6 @@ impl From<Vec<RememberedTile>> for TileMemory {
             overrides: None,
             overrides_new_count: 0,
             stamp_overrides: None,
-            dense: None,
             content_epoch,
             writes,
         }
@@ -1522,25 +940,6 @@ impl From<Vec<RememberedTile>> for TileMemory {
 /// the two are put back together on the way out.
 impl From<TileMemory> for Vec<RememberedTile> {
     fn from(memory: TileMemory) -> Self {
-        if let Some(d) = memory.dense {
-            let mut out = Vec::with_capacity(d.len);
-            for (word_idx, &w_init) in d.present.words().iter().enumerate() {
-                let mut w = w_init;
-                let base = word_idx << 6;
-                while w != 0 {
-                    let bit = w.trailing_zeros() as usize;
-                    w &= w - 1;
-                    let idx = base + bit;
-                    if idx >= d.tile_len {
-                        break;
-                    }
-                    let mut remembered = d.chunks[idx >> 6].as_deref().unwrap()[idx & 63];
-                    remembered.seen_turn = d.stamps[idx];
-                    out.push(remembered);
-                }
-            }
-            return out;
-        }
         let restamp = |stamps: &crate::fast_map::FastMap<Pos, u32>,
                        mut remembered: RememberedTile| {
             remembered.seen_turn = stamps
@@ -3813,103 +3212,6 @@ mod cow_overlay_tests {
         reference.redact_resources(|r| r == crate::name!("horses"));
         assert!(shared == reference);
         assert!(!shared.has_hidden_resource(|r| r == crate::name!("horses")));
-    }
-
-    #[test]
-    fn dense_tile_memory_matches_sparse_across_chunks_stamps_redaction_and_save() {
-        let grid = TileGrid::new(12, 8);
-        let grid_tiles = grid.values().as_slice();
-        let make_rem = |idx: usize, owner: Option<usize>, res: Option<Name>, turn: u32| {
-            let mut tile = grid_tiles[idx];
-            tile.resource = res;
-            RememberedTile {
-                tile,
-                owner,
-                seen_turn: turn,
-            }
-        };
-
-        let mut dense = TileMemory::default();
-        dense.ensure_dense(&grid);
-        let mut sparse = TileMemory::default();
-
-        // Populate entries spanning multiple 64-tile chunks (indices 0..90).
-        let mut init_dense = Vec::new();
-        let mut init_sparse = Vec::new();
-        for idx in [0usize, 5, 19, 63, 64, 70, 88] {
-            let res = if idx == 19 {
-                Some(crate::name!("iron"))
-            } else if idx == 70 {
-                Some(crate::name!("horses"))
-            } else {
-                None
-            };
-            let rem = make_rem(idx, Some(0), res, 1);
-            init_dense.push((idx as u32, rem.tile.pos, rem));
-            init_sparse.push((rem.tile.pos, rem));
-        }
-        dense.remember_many_indexed(&grid, init_dense, 1);
-        sparse.remember_many(init_sparse, 1);
-        assert!(dense == sparse);
-
-        // Clone and mutate on a shared dense memory (copying only touched chunks).
-        let mut shared_dense = dense.clone();
-        let mut shared_sparse = sparse.clone();
-        let mut vis = TileBits::with_capacity(grid.len());
-        for idx in [0usize, 5, 64, 70, 91] {
-            vis.insert(idx);
-        }
-        shared_dense.mark_seen_bits(&grid, &vis, 4);
-        shared_sparse.mark_seen_many(
-            [0usize, 5, 64, 70, 91]
-                .into_iter()
-                .map(|i| grid_tiles[i].pos),
-            4,
-        );
-        let upd_a = make_rem(19, Some(1), None, 5);
-        let upd_b = make_rem(80, Some(0), Some(crate::name!("niter")), 5);
-        shared_dense.remember_many_indexed(
-            &grid,
-            vec![(19, upd_a.tile.pos, upd_a), (80, upd_b.tile.pos, upd_b)],
-            5,
-        );
-        shared_sparse.remember_many(vec![(upd_a.tile.pos, upd_a), (upd_b.tile.pos, upd_b)], 5);
-
-        assert!(shared_dense == shared_sparse);
-        assert!(dense == sparse);
-        assert_eq!(shared_dense.len(), shared_sparse.len());
-        assert_eq!(
-            shared_dense
-                .get_indexed_with_turn(&grid, 64, &grid_tiles[64].pos)
-                .unwrap()
-                .1,
-            4
-        );
-        assert_eq!(
-            shared_dense
-                .get_indexed_with_turn(&grid, 19, &grid_tiles[19].pos)
-                .unwrap()
-                .1,
-            5
-        );
-
-        let d_items: Vec<_> = shared_dense.iter().map(|(&p, &t)| (p, t)).collect();
-        let s_items: Vec<_> = shared_sparse.iter().map(|(&p, &t)| (p, t)).collect();
-        assert!(d_items == s_items);
-        assert!(Vec::from(shared_dense.clone()) == Vec::from(shared_sparse.clone()));
-
-        // Redaction + save/reload migration back into dense preserves exact parity.
-        shared_dense
-            .redact_resources(|r| r == crate::name!("horses") || r == crate::name!("niter"));
-        shared_sparse
-            .redact_resources(|r| r == crate::name!("horses") || r == crate::name!("niter"));
-        assert!(shared_dense == shared_sparse);
-        assert!(!shared_dense.has_hidden_resource(|r| r == crate::name!("horses")));
-        assert!(!shared_dense.has_hidden_resource(|r| r == crate::name!("niter")));
-
-        let mut reloaded = TileMemory::from(Vec::from(shared_dense.clone()));
-        reloaded.ensure_dense(&grid);
-        assert!(reloaded == TileMemory::from(Vec::from(shared_sparse.clone())));
     }
 
     #[test]
