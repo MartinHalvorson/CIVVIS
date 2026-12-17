@@ -651,12 +651,11 @@ struct LuxuryAllocBoardSlot {
 fn hash_bytes_fast(bytes: &[u8]) -> u64 {
     const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut h = 0xcbf2_9ce4_8422_2325u64 ^ (bytes.len() as u64);
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let word = u64::from_le_bytes(chunk.try_into().unwrap());
+    let (chunks, rem) = bytes.as_chunks::<8>();
+    for &chunk in chunks {
+        let word = u64::from_le_bytes(chunk);
         h = (h ^ word).wrapping_mul(MUL);
     }
-    let rem = chunks.remainder();
     if !rem.is_empty() {
         let mut tail = 0u64;
         for (i, &b) in rem.iter().enumerate() {
