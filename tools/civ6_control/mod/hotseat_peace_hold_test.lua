@@ -24,7 +24,7 @@ local function stub()
 end
 local exported = { CivvisApplyOrder = true, CivvisTrade = true, CivvisHotseatPeaceHold = true,
 	CivvisHotseatAiPeace = true, CivvisHotseatAiPeacePrice = true, CivvisHotseatPeaceAccept = true,
-	CivvisHotseatPeaceHeld = true }
+	CivvisHotseatPeaceHeld = true, CivvisHotseatPeaceUnpaid = true }
 setmetatable(_G, { __index = function(_, key)
 	if exported[key] then return rawget(_G, key) end
 	return stub()
@@ -32,7 +32,7 @@ end })
 
 -- Seat 2 is ours; 1, 2 and 3 are CIVVIS seats; 4 is an RHAI AI.
 CivvisControlConfig = { Hotseat = true, HotseatSeat = 2, HotseatSeats = { 1, 2, 3 },
-	PeaceRetryTurns = 5 }
+	PeaceRetryTurns = 5, DealSessions = false }
 
 local events = {}
 local realPrint = print
@@ -48,6 +48,10 @@ Game = {
 	GetCurrentGameTurn = function() return turn end,
 }
 DefenseTypes = { DISTRICT_GARRISON = "garrison", DISTRICT_OUTER = "outer" }
+DealDirection = { OUTGOING = "outgoing", INCOMING = "incoming" }
+DealItemTypes = { GOLD = "gold", AGREEMENTS = "agreements", CITIES = "cities" }
+DealAgreementTypes = { MAKE_PEACE = "make_peace" }
+DealProposalAction = { PROPOSED = "PROPOSED", CLOSED = "CLOSED", REJECTED = "REJECTED" }
 GameInfo = {
 	Units = {
 		[1] = { UnitType = "UNIT_MAN_AT_ARMS", Domain = "DOMAIN_LAND" },
@@ -124,6 +128,9 @@ Players = setmetatable({}, { __index = function(_, id)
 		GetDiplomacy = function() return diplomacy end,
 		GetUnits = function() return members(board.units[id] or {}) end,
 		GetCities = function() return members(board.cities[id] or {}) end,
+		GetTreasury = function() return { GetGoldYield = function() return 60 end,
+			GetTotalMaintenance = function() return 10 end,
+			GetGoldBalance = function() return 300 end } end,
 	}
 end })
 local player = Players[2]
@@ -221,6 +228,37 @@ check("a falling city of ours lets the peace through", (peace(4)) ~= "peace_held
 board.hidden["31,30"] = true
 check("an unseen attacker reads no fall", (peace(4)), "peace_held_winning")
 
+-- 7b. M3 T100113Z turn 192: Kerma, Nubia's own city, taken by the Ottomans
+-- that turn, read 80 of 200 with its walls gone and four of TouristTrap's
+-- soldiers beside it while Nubia lost a city every two turns. A city of ours
+-- they hold more of than we hold of theirs is no war we are winning.
+reset()
+city(4, "Kerma", 10, 10, { damage = 80, wall = 400, maxWall = 400, original = 2, occupied = true })
+unit(2, 1, 11, 10); unit(2, 1, 9, 10); unit(2, 2, 10, 12); unit(2, 2, 11, 11)
+reading = hold(2, 4)
+check("Kerma reads as a siege", reading.siege ~= nil, true)
+check("they hold one of ours", reading.theirs_held, 1)
+check("losing ground lets the peace through", (peace(4)) ~= "peace_held_winning", true)
+-- ... and even ground (one each) holds again.
+city(2, "Sennar", 30, 30, { original = 4, occupied = true })
+check("even ground with a siege holds", (peace(4)), "peace_held_winning")
+
+-- 7c. Walls three quarters gone, three of ours beside it: the breach is
+-- about to land, held. M3 turn 155 Bremen's shape (walls 60 of 100, two
+-- soldiers) is not.
+reset()
+city(4, "Brisbane", 10, 10, { damage = 0, wall = 75, maxWall = 100 })
+unit(2, 1, 11, 10); unit(2, 1, 9, 10); unit(2, 2, 10, 12)
+check("walls three quarters gone with three soldiers holds", (peace(4)), "peace_held_winning")
+reset()
+city(4, "Bremen", 10, 10, { damage = 0, wall = 60, maxWall = 100 })
+unit(2, 1, 11, 10); unit(2, 1, 9, 10)
+check("walls at sixty with two soldiers does not hold", (peace(4)) ~= "peace_held_winning", true)
+reset()
+city(4, "Brisbane", 10, 10, { damage = 0, wall = 75, maxWall = 100 })
+unit(2, 1, 11, 10); unit(2, 1, 9, 10)
+check("walls three quarters gone with two soldiers does not hold", (peace(4)) ~= "peace_held_winning", true)
+
 -- 8. A fellow CIVVIS seat: never held, that war only costs the shared result.
 reset()
 city(3, "Uppsala", 10, 10, { damage = 70, wall = 100, maxWall = 100 })
@@ -283,6 +321,64 @@ city(2, "Canberra", 10, 10, { original = 4, occupied = true })
 priceAsked = { gold = 0, gold_per_turn = 0, towns = 0 }
 took, phase = offerBack()
 check("free peace from a losing side goes on", phase, "still_pending")
+
+-- 11. Our own ask while they lose ground to us goes out white: no tribute,
+-- sweetener or ceded town. Without ground it carries the sweetener as before.
+trade.seatTheirs = function() return false end
+local sent
+local function workingDeal()
+	local list = {}
+	local d = {}
+	function d:AddItemOfType(kind, from)
+		local item = { kind = kind, from = from, id = #list + 1 }
+		list[#list + 1] = item
+		return {
+			SetSubType = function(_, v) item.sub = v end, SetLocked = function() end,
+			SetDuration = function(_, v) item.duration = v end,
+			SetAmount = function(_, v) item.amount = v end, SetValueType = function() end,
+			GetMaxAmount = function() return 999 end, IsValid = function() return true end,
+			GetID = function() return item.id end,
+		}
+	end
+	function d:RemoveItemByID(id)
+		for i, item in ipairs(list) do if item.id == id then table.remove(list, i); return end end
+	end
+	function d:Validate() end
+	function d:IsValid() return true end
+	function d:GetItemCount() return #list end
+	d.list = list
+	return d
+end
+local current
+DealManager = {
+	HasPendingDeal = function() return false end,
+	ClearWorkingDeal = function() current = workingDeal() end,
+	GetWorkingDeal = function() current = current or workingDeal(); return current end,
+	GetPossibleDealItems = function() return {} end,
+	SendWorkingDeal = function(action) if action == "PROPOSED" then sent = current end end,
+}
+local function goldItems()
+	local n = 0
+	for _, item in ipairs((sent or {}).list or {}) do
+		if item.kind == "gold" then n = n + 1 end
+	end
+	return n
+end
+local function ask(x)
+	sent, current = nil, nil
+	turn = turn + 10
+	applyOrder(player, 2, { kind = "peace", subject = 4, x = x, y = 0 }, turn)
+	return sent ~= nil
+end
+reset()
+check("a war we hold our own in asks", ask(0), true)
+check("and the ask carries the sweetener", goldItems(), 1)
+check("a second ask carries the tribute too", ask(40) and goldItems(), 2)
+reset()
+city(2, "Canberra", 10, 10, { original = 4, occupied = true })
+check("ground reads unpaid", rawget(_G, "CivvisHotseatPeaceUnpaid")(2, 4, turn + 10), true)
+check("while they lose ground our ask goes out", ask(40), true)
+check("white: no tribute and no sweetener", goldItems(), 0)
 
 print = realPrint
 if failures > 0 then
