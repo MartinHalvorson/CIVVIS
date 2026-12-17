@@ -323,11 +323,10 @@ impl AdvancedAi {
                 // before ocean-crossing (same-continent contact).
                 if !friendly {
                     read.natural_frontier = false;
-                    let pre_ocean_contact = !crate::ai::BasicAi::naval_recon_can_cross_ocean(g, pid)
-                        && !crate::ai::BasicAi::naval_recon_can_cross_ocean(g, other);
-                    if !at_war
-                        && (Self::border_rival_hostile(g, pid, other) || pre_ocean_contact)
-                    {
+                    let pre_ocean_contact =
+                        !crate::ai::BasicAi::naval_recon_can_cross_ocean(g, pid)
+                            && !crate::ai::BasicAi::naval_recon_can_cross_ocean(g, other);
+                    if !at_war && (Self::border_rival_hostile(g, pid, other) || pre_ocean_contact) {
                         read.neighbour_power = read.neighbour_power.max(power);
                     }
                 }
