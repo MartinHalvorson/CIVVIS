@@ -592,6 +592,7 @@ impl AdvancedAi {
         plan
     }
 
+    #[cfg(test)]
     fn religion_seat_quick_native_flip(
         g: &Game,
         pid: usize,
