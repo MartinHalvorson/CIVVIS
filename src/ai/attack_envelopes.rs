@@ -1667,102 +1667,131 @@ impl BasicAi {
         if war_mask == Some(0) {
             return empty_attack_envelopes();
         }
-        let any_stealth_hostile = |table: &EnvelopeUnitFlags| -> bool {
-            let uflags = table.flags.as_slice();
-            if let Some(mut mask) = war_mask {
-                let by_owner = g.units.by_owner_arc();
-                while mask != 0 {
-                    let owner = mask.trailing_zeros() as usize;
-                    mask &= mask - 1;
-                    if let Some(uids) = by_owner.get(owner) {
-                        for &uid in uids {
-                            let Some(u) = g.units.get(&uid) else {
-                                continue;
-                            };
-                            let f = uflags.get(u.kind.id() as usize).copied().unwrap_or(0);
-                            if (f & ENV_U_COMBAT) != 0 && table.is_stealthy_with_flags(f, u) {
-                                return true;
-                            }
-                        }
-                    }
-                }
-                false
-            } else {
-                g.units.values().any(|u| {
-                    if u.owner == pid || !g.is_at_war(pid, u.owner) {
-                        return false;
-                    }
-                    let f = uflags.get(u.kind.id() as usize).copied().unwrap_or(0);
-                    (f & ENV_U_COMBAT) != 0 && table.is_stealthy_with_flags(f, u)
-                })
-            }
-        };
-        // Zero-invalidation reuse: when only `pid`'s own units moved (or only
-        // distant tiles were written), no cached enemy envelope was evicted,
-        // and no stealthy combat enemy at war with `pid` exists whose
-        // detection could flip, the previous `Arc<AttackEnvelopes>` is
-        // bit-identically unchanged.
-        if reuse_ok
+        let by_owner = war_mask.map(|_| g.units.by_owner_arc());
+        let can_try_reuse = reuse_ok
             && !removed
             && store.len() == store_len_before
             && !Self::envelope_audit_enabled()
-            && g.host_observed.is_empty()
-        {
-            if let Some(prior_out) = prior_envelopes {
-                let any_stealth_enemy = with_envelope_unit_flags(&g.rules, any_stealth_hostile);
-                if !any_stealth_enemy {
-                    return prior_out;
-                }
-            }
-        }
-        let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
-        let mut out = AttackEnvelopes::with_capacity(store.len());
-        let mut memo = None;
+            && g.host_observed.is_empty();
         let has_delta = delta.is_some();
         with_envelope_unit_flags(&g.rules, |table| {
             let uflags = table.flags.as_slice();
+            // Zero-invalidation reuse: when only `pid`'s own units moved (or only
+            // distant tiles were written), no cached enemy envelope was evicted,
+            // and no stealthy combat enemy at war with `pid` exists whose
+            // detection could flip, the previous `Arc<AttackEnvelopes>` is
+            // bit-identically unchanged.
+            if can_try_reuse {
+                if let Some(prior_out) = prior_envelopes {
+                    let any_stealth_enemy = if let Some(mut mask) = war_mask {
+                        let by_owner = by_owner.as_deref().unwrap();
+                        let mut found = false;
+                        'stealth: while mask != 0 {
+                            let owner = mask.trailing_zeros() as usize;
+                            mask &= mask - 1;
+                            if let Some(uids) = by_owner.get(owner) {
+                                for &uid in uids {
+                                    let Some(u) = g.units.get(&uid) else {
+                                        continue;
+                                    };
+                                    let f = uflags.get(u.kind.id() as usize).copied().unwrap_or(0);
+                                    if (f & ENV_U_COMBAT) != 0 && table.is_stealthy_with_flags(f, u)
+                                    {
+                                        found = true;
+                                        break 'stealth;
+                                    }
+                                }
+                            }
+                        }
+                        found
+                    } else {
+                        g.units.values().any(|u| {
+                            if u.owner == pid || !g.is_at_war(pid, u.owner) {
+                                return false;
+                            }
+                            let f = uflags.get(u.kind.id() as usize).copied().unwrap_or(0);
+                            (f & ENV_U_COMBAT) != 0 && table.is_stealthy_with_flags(f, u)
+                        })
+                    };
+                    if !any_stealth_enemy {
+                        return prior_out;
+                    }
+                }
+            }
+            let mut war = war_mask.is_none().then(|| crate::ai::WarMemo::new(g, pid));
+            let mut out = AttackEnvelopes::with_capacity(store.len());
+            let mut memo = None;
+            let mut push_uid = |uid: u32| {
+                let Some(unit) = g.units.get(&uid) else {
+                    return;
+                };
+                let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
+                if (f & ENV_U_COMBAT) == 0 {
+                    return;
+                }
+                if table.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
+                    return;
+                }
+                let reach = Self::resolve_enemy_envelope(
+                    g,
+                    unit,
+                    f,
+                    reach_key,
+                    has_delta,
+                    flat_cylinder_width,
+                    &mut store,
+                    &mut memo,
+                );
+                if !reach.is_empty() {
+                    out.push((unit.id, reach));
+                }
+            };
             if let Some(mask) = war_mask {
-                let by_owner = g.units.by_owner_arc();
-                if mask.is_power_of_two() {
+                let by_owner = by_owner.as_deref().unwrap();
+                let count = mask.count_ones();
+                if count == 1 {
                     let owner = mask.trailing_zeros() as usize;
                     if let Some(uids) = by_owner.get(owner) {
                         for &uid in uids {
-                            let Some(unit) = g.units.get(&uid) else {
-                                continue;
-                            };
-                            let f = uflags.get(unit.kind.id() as usize).copied().unwrap_or(0);
-                            if (f & ENV_U_COMBAT) == 0 {
-                                continue;
-                            }
-                            if table.is_stealthy_with_flags(f, unit)
-                                && !g.unit_detected_by(unit, pid)
-                            {
-                                continue;
-                            }
-                            let reach = Self::resolve_enemy_envelope(
-                                g,
-                                unit,
-                                f,
-                                reach_key,
-                                has_delta,
-                                flat_cylinder_width,
-                                &mut store,
-                                &mut memo,
-                            );
-                            if !reach.is_empty() {
-                                out.push((unit.id, reach));
-                            }
+                            push_uid(uid);
                         }
+                    }
+                } else if count == 2 {
+                    // Two-way merge of two ascending `by_owner` slices: avoids
+                    // TLS scratch, sorting, and double `g.units.get` lookups.
+                    let owner_a = mask.trailing_zeros() as usize;
+                    let owner_b = (mask & (mask - 1)).trailing_zeros() as usize;
+                    let uids_a = by_owner.get(owner_a).map_or(&[][..], Vec::as_slice);
+                    let uids_b = by_owner.get(owner_b).map_or(&[][..], Vec::as_slice);
+                    let (mut ia, mut ib) = (0usize, 0usize);
+                    while ia < uids_a.len() && ib < uids_b.len() {
+                        let ua = uids_a[ia];
+                        let ub = uids_b[ib];
+                        if ua < ub {
+                            push_uid(ua);
+                            ia += 1;
+                        } else {
+                            push_uid(ub);
+                            ib += 1;
+                        }
+                    }
+                    for &uid in &uids_a[ia..] {
+                        push_uid(uid);
+                    }
+                    for &uid in &uids_b[ib..] {
+                        push_uid(uid);
                     }
                 } else {
                     let mut hostile_units = HOSTILE_ENVELOPE_UNITS_SCRATCH
                         .with(|cell| std::mem::take(&mut *cell.borrow_mut()));
                     hostile_units.clear();
                     let mut m = mask;
+                    let mut non_empty_owners = 0u32;
                     while m != 0 {
                         let owner = m.trailing_zeros() as usize;
                         m &= m - 1;
                         if let Some(uids) = by_owner.get(owner) {
+                            let before = hostile_units.len();
                             for &uid in uids {
                                 let Some(unit) = g.units.get(&uid) else {
                                     continue;
@@ -1772,9 +1801,14 @@ impl BasicAi {
                                     hostile_units.push((uid, f));
                                 }
                             }
+                            if hostile_units.len() > before {
+                                non_empty_owners += 1;
+                            }
                         }
                     }
-                    hostile_units.sort_unstable();
+                    if non_empty_owners > 1 && hostile_units.len() > 1 {
+                        hostile_units.sort_unstable();
+                    }
                     for &(uid, f) in &hostile_units {
                         let Some(unit) = g.units.get(&uid) else {
                             continue;
@@ -1831,8 +1865,8 @@ impl BasicAi {
                     }
                 }
             }
-        });
-        std::sync::Arc::new(out)
+            std::sync::Arc::new(out)
+        })
     }
 
     #[inline]
