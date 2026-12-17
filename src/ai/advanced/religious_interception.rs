@@ -142,7 +142,10 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> bool {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination) || !self.deny_leaders || !g.is_at_war(pid, rival) {
+        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.deny_leaders
+            || !g.is_at_war(pid, rival)
+        {
             return false;
         }
         let Some(stakes) = self.religious_veto_engaged(g, pid) else {
