@@ -667,11 +667,6 @@ impl AdvancedAi {
         }
         drop(memo);
         if let Some((_, city, pos)) = best {
-            // Wait at the chosen site. Passing over this city would put the
-            // next Spaceport in a slower city for the rest of the race.
-            if self.finish_lab_before_second_pad(g, city) {
-                return;
-            }
             let _ = g.apply(
                 pid,
                 &Action::Produce {
@@ -683,18 +678,6 @@ impl AdvancedAi {
                 },
             );
         }
-    }
-
-    /// The Satellite opens a second slot for later parallel launches. While
-    /// the first pad is still launching it, finish a Lab on the verge of
-    /// paying out. In the live Mapuche race (071536Z, t172) a 28-turn pad
-    /// displaced 135/220 Production with three turns left on the Lab. The
-    /// first pad then sat waiting for the next technology after the Moon.
-    fn finish_lab_before_second_pad(&self, g: &Game, cid: u32) -> bool {
-        let Some(lab @ Item::Building { building }) = g.cities[&cid].queue.first() else {
-            return false;
-        };
-        return false;
     }
 }
 

@@ -66,8 +66,6 @@ pub(super) fn band_stages(g: &Game, pid: usize) -> BTreeSet<Pos> {
         .collect()
 }
 
-impl AdvancedAi {}
-
 #[cfg(test)]
 mod tests {
     use super::*;

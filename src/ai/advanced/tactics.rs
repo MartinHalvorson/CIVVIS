@@ -6,7 +6,7 @@
 //! war-staging steps (`campaign_staging_step`, `rush_siege_step`,
 //! `wartime_reinforcement_step`, the timed-war objective/finisher steps and
 //! `war_return_home_step`), the opening strike's value
-//! (`strike_opening_value`), and the air arm (`advanced_air_action`).
+//! and the air arm (`advanced_air_action`).
 //!
 //! Moved verbatim out of the one `impl AdvancedAi` block in `advanced.rs`
 //! (2026-11-04). Methods the rest of the controller calls are `pub(super)`;
@@ -706,63 +706,11 @@ impl AdvancedAi {
     /// sighted on none of them — a tile out of range entirely is not blind, it
     /// is just far, and [`AdvancedAi::strike_opening_value`] and the depth
     /// term already speak to that.
-    /// What a tile is worth for the attack it opens.
-    ///
-    /// Movement otherwise prices only progress, support, and incoming threat;
-    /// this term gives a reachable attack its own bounded value.
-    ///
-    /// The hole is not neutral, it is one-sided. Standing where an enemy can
-    /// reach costs `mv_threat * threat_caution * 30.0 * exp(..)` — **-15.0 at
-    /// parity for a Vanguard on the shipped weights** — while closing one hex
-    /// is worth `objective_progress * progress` = +2.9 plus `role_spacing`
-    /// +2.0. **Contact is priced at roughly three times what closing is worth,
-    /// and the attack that contact buys is worth nothing at all.** A melee
-    /// unit therefore never volunteers for the tile it has to occupy to
-    /// swing.
-    ///
-    /// Measured on live run `civvis-20260803T005930Z` (Kongo vs Korea, war
-    /// t64-251), joining the run's own `orders.sqlite` to its per-turn state:
-    ///
-    /// - **7 melee ATTACK orders in 188 turns of war**, six of them inside one
-    ///   seven-turn window, against 1546 MOVE_TO.
-    /// - Of 1787 military unit-turns, **622 (35%) sat 2-4 hexes from a target
-    ///   without closing**, and **52% of those were under an `Engage`
-    ///   posture** — ordered to attack, declining to approach. 390 of the 622
-    ///   were melee, `UNIT_HEAVY_CHARIOT` alone accounting for 156 with four
-    ///   movement to spend.
-    /// - Movement itself is healthy: 67% of war `MOVE_TO` orders arrived and
-    ///   **0% named the unit's own tile**, so this is not
-    ///   `civvis-civ6-the-order-that-goes-nowhere`.
-    ///
-    /// The repair credits a tile for the strike it makes available, on the
-    /// same scale as the threat it charges, so the two are commensurable. Only
-    /// targets the group is actually prosecuting count — a hostile that merely
-    /// wanders into range is already handled by the threat term, and paying
-    /// for it here would pull the column off its objective.
-    ///
-    /// Odds are `attack / (attack + defense)`, bounded in `(0, 1)` by
-    /// construction, so unlike `mv_threat`'s uncapped `exp` this term cannot
-    /// run away. At even odds it returns `0.5 * 30.0 *
-    /// STRIKE_OPENING_SCALE` = +5.2, which offsets a third of the parity
-    /// threat penalty rather than erasing it: the intent is to make contact
-    /// *considerable*, not automatic.
-    pub(super) fn strike_opening_value(&self, input: StrikeOpening<'_>) -> f64 {
-        let StrikeOpening {
-            g,
-            pid,
-            uid,
-            tile,
-            group,
-            enemies,
-            visible,
-        } = input;
-        if self
-            .defensive_firing_radius(g, pid, uid)
+    /// Whether `tile` takes a defending shooter out of reach of the city it
+    /// holds. See `advanced/defense_formation.rs`.
+    pub(super) fn leaves_defensive_reach(&self, g: &Game, pid: usize, uid: u32, tile: Pos) -> bool {
+        self.defensive_firing_radius(g, pid, uid)
             .is_some_and(|(city, radius)| g.wdist(tile, city) > radius)
-        {
-            return f64::NEG_INFINITY;
-        }
-        return 0.0;
     }
 
     pub(super) fn force_domain(g: &Game, uid: u32) -> ForceDomain {
@@ -1658,15 +1606,9 @@ impl AdvancedAi {
             if prefer_dry && g.map.get(tile).is_some_and(|t| g.rules.is_water(t)) {
                 value -= crate::ai::WATER_MARCH_PENALTY;
             }
-            value += self.strike_opening_value(StrikeOpening {
-                g,
-                pid,
-                uid,
-                tile,
-                group,
-                enemies,
-                visible: visible.as_deref(),
-            });
+            if self.leaves_defensive_reach(g, pid, uid, tile) {
+                value = f64::NEG_INFINITY;
+            }
             if g.wdist(tile, target) <= 5 {
                 value -= self.base.w.role_spacing
                     * spacing

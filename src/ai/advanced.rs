@@ -1473,19 +1473,6 @@ pub struct ForceGroup {
     pub local_strength_ratio: f64,
 }
 
-/// Immutable inputs for scoring the tactical contact opened by one candidate
-/// destination. Keeping this frame together makes it harder for a caller to
-/// accidentally score the move against a different group's target or vision.
-struct StrikeOpening<'a> {
-    g: &'a Game,
-    pid: usize,
-    uid: u32,
-    tile: Pos,
-    group: &'a ForceGroup,
-    enemies: &'a [usize],
-    visible: Option<&'a TileBits>,
-}
-
 /// The information available when a major civilization starts one turn.
 ///
 /// Battlefront planning creates a turn-level commitment.  It must not acquire
@@ -9964,9 +9951,6 @@ pub struct AdvancedAi {
     /// (a stall counted, or progress made), keyed by the Settler's stable
     /// Civ VI id so the live mirror's per-frame board ids cannot reset it.
     settler_stall_turn: BTreeMap<i64, u32>,
-    /// `score-seat-plays-for-points`: what the gene's journal has already
-    /// said, so each line is written once per change. Observation only.
-    score_seat_journal: score_seat::ScoreSeatJournal,
     /// `score-seat-builds-the-bath`: a Score seat whose civilization has a
     /// unique Aqueduct (Rome's Bath) claims it in every city that can hold
     /// one. See `advanced/score_builds_the_bath.rs`. Opt-in.
@@ -11011,16 +10995,11 @@ mod live_gp_commitment;
 mod opportunistic_war;
 /// `raided-city-builds-its-walls`: see `advanced/raided_city_builds_its_walls.rs`.
 mod raided_city_builds_its_walls;
-/// `religion-core-ends-expansion`: see `advanced/religion_core_ends_expansion.rs`.
-mod religion_core_ends_expansion;
 /// The religion lane: the Prophet race, what a founder builds, and Faith
 /// spending. See `advanced/religion_lane.rs`.
 mod religion_lane;
 /// `religion-lane-hands-over`: see `advanced/religion_lane_hands_over.rs`.
 mod religion_lane_hands_over;
-/// `religion-lane-outlasts-the-denial`: see
-/// `advanced/religion_lane_outlasts_the_denial.rs`.
-mod religion_lane_outlasts_the_denial;
 /// `religion-lane-spreads-from-founding`: see `advanced/religion_lane_spreads.rs`.
 mod religion_lane_spreads;
 mod religion_majorities;
@@ -11079,9 +11058,6 @@ mod wanted_deposit_outruns_the_near_job;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;
-/// `war-hold-keeps-the-front-queues`: see
-/// `advanced/war_hold_keeps_the_front_queues.rs`.
-mod war_hold_keeps_the_front_queues;
 /// `war-in-hand-buys-the-gun-resource`: see
 /// `advanced/war_in_hand_buys_the_gun_resource.rs`.
 mod war_in_hand_buys_the_gun_resource;
@@ -11092,8 +11068,6 @@ mod war_learns_the_castle;
 mod war_plans;
 /// `war-target-prices-the-walls`: see `advanced/war_target_walls.rs`.
 mod war_target_walls;
-/// `war-threat-holds-recovery`: see `advanced/war_threat_holds_recovery.rs`.
-mod war_threat_holds_recovery;
 /// `watched-capital-keeps-its-defender-gold`: see
 /// `advanced/watched_capital_keeps_its_defender_gold.rs`.
 mod watched_capital_keeps_its_defender_gold;
@@ -11230,9 +11204,6 @@ mod denial_needs_a_road;
 mod denial_spies_count_their_losses;
 /// `denial-spies-cover-every-racer`: see `advanced/denial_spies_cover_every_racer.rs`.
 mod denial_spies_cover_every_racer;
-/// `denial-target-leads-the-fronts`: the countered rival we are fighting
-/// leads the wartime fronts. See `advanced/denial_target_front.rs`.
-mod denial_target_front;
 /// `denial-war-needs-the-lane-edge`: see `advanced/denial_war_needs_the_lane_edge.rs`.
 mod denial_war_needs_the_lane_edge;
 /// `denounce-only-to-declare`: see `advanced/denounce_only_to_declare.rs`.
@@ -11249,10 +11220,6 @@ mod runaway_expander;
 /// See `advanced/delegations_reach_every_rival.rs`.
 mod delegations_reach_every_rival;
 mod faith_veto;
-/// `foothold-faces-the-capital`: a Domination conquest values the rival town
-/// within Bomber range of a capital. See
-/// `advanced/foothold_faces_the_capital.rs`.
-mod foothold_faces_the_capital;
 // `formations-heed-refusals`. See `advanced/formation_refusals.rs`.
 /// Forcing replies: pricing the enemy's strongest answer to an attack. See
 /// `advanced/forcing_reply.rs`.
@@ -11492,7 +11459,6 @@ mod score_fills_its_slots;
 mod score_keeps_friends;
 /// `score-seat-plays-for-points`: a Score-target seat's production buys
 /// points. See `advanced/score_seat.rs`.
-mod score_seat;
 /// `score-seat-founds-early`: see `advanced/score_seat_founds_early.rs`.
 mod score_seat_founds_early;
 /// `score-seat-holds-its-faith-strikes`: see
@@ -11516,9 +11482,6 @@ mod site_lookahead;
 mod district_planning;
 /// `science-heads-keep-their-queue`: see `advanced/science_heads_keep_their_queue.rs`.
 mod science_heads_keep_their_queue;
-/// `science-universities-pass-the-claims`: see
-/// `advanced/science_universities_pass_the_claims.rs`.
-mod science_universities_pass_the_claims;
 /// `seen-pad-starts-the-denial`: see `advanced/seen_pad_starts_the_denial.rs`.
 mod seen_pad_starts_the_denial;
 mod seowon_protection;
@@ -11610,7 +11573,6 @@ mod religion;
 /// non-founder's answer and the spreaders' targets by how much of a rival's
 /// win is already done. One opt-in gene; see `advanced/religious_defence.rs`.
 mod religious_defence;
-mod religious_defense_production;
 /// `religious-veto-defence-2`: see `advanced/religious_veto_defence_2.rs`.
 mod religious_veto_defence_2;
 
@@ -11778,8 +11740,6 @@ mod early_settler_floor;
 /// carries its upkeep. One opt-in gene; see
 /// `advanced/endgame_army_takes_the_queue.rs`.
 mod endgame_army_takes_the_queue;
-/// `every-launch-holds-the-pad`: see `advanced/every_launch_holds_the_pad.rs`.
-mod every_launch_holds_the_pad;
 /// `expansion-scales-with-difficulty`: the measured 4-6 city opening band
 /// was read off a King-level field, and every rung above King hands the
 /// rivals a percentage of every yield and free Settlers. The city target,
@@ -11914,7 +11874,6 @@ mod amphibious_siege_train;
 mod amphibious_siege_train_3;
 /// `anvil-garrisons-its-melee`: an unwalled city's Anvil garrisons its
 /// strongest melee soldier. See `advanced/anvil_garrisons_its_melee.rs`.
-mod anvil_garrisons_its_melee;
 /// `anvil-spares-the-one-blow`: the Anvil keeps the city tile and spares its
 /// soldiers posts where one blow removes them. See
 /// `advanced/anvil_spares_the_one_blow.rs`.
@@ -12130,9 +12089,6 @@ mod siege_tier_before_the_beeline;
 /// `space-city-leans-on-production`: see
 /// `advanced/space_city_leans_on_production.rs`.
 mod space_city_leans_on_production;
-/// `space-denial-promotes-the-rocket-scientist`: see
-/// `advanced/space_denial_rocket_scientist.rs`.
-mod space_denial_rocket_scientist;
 /// `space-people-call-the-projects`: see
 /// `advanced/space_people_call_the_projects.rs`.
 mod space_people_call_the_projects;
@@ -12149,13 +12105,9 @@ mod spared_soldiers_come_to_the_capital;
 mod spears_answer_the_horse;
 mod spies_price_the_science_head;
 /// `spies-steal-the-lead`: see `advanced/spies_steal_the_lead.rs`.
-mod spies_steal_the_lead;
 /// `spreaders-spread-before-they-chart`: see
 /// `advanced/spreaders_spread_before_they_chart.rs`.
 mod spreaders_spread_before_they_chart;
-/// `spy-civics-come-first`: the Spy-slot civics sooner. See
-/// `advanced/spy_civics_come_first.rs`.
-mod spy_civics_come_first;
 /// A Spy the host reports idle spends its order's patience. See
 /// `advanced/spy_patience_reads_the_host.rs`.
 mod spy_patience_reads_the_host;
@@ -12181,9 +12133,6 @@ mod sweden_builds_open_air_museums;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
-/// `trade-district-spares-the-claimed-zone`: see
-/// `advanced/trade_district_spares_the_claimed_zone.rs`.
-mod trade_district_spares_the_claimed_zone;
 /// `trader-braves-the-far-raid`: see the module.
 mod trader_braves_the_far_raid;
 #[cfg(test)]
@@ -12235,9 +12184,6 @@ mod government_plaza;
 /// `hidden-goal-opens-the-future-tree`: see
 /// `advanced/hidden_goal_opens_the_tree.rs`.
 mod hidden_goal_opens_the_tree;
-/// `home-war-calls-off-the-camp`: see
-/// `advanced/home_war_calls_off_the_camp.rs`.
-mod home_war_calls_off_the_camp;
 /// `launch-pad-holds-its-queue`: the first pad holds its city's queue. See
 /// `advanced/launch_pad_holds_its_queue.rs`.
 mod launch_pad_holds_its_queue;
@@ -12297,9 +12243,6 @@ pub use gene_ledger::{
 mod camp_buyout;
 /// `camp-stall-goes-home`: see `advanced/camp_stall_goes_home.rs`.
 mod camp_stall_goes_home;
-/// `capital-founds-before-it-flees`: see
-/// `advanced/capital_founds_before_it_flees.rs`.
-mod capital_founds_before_it_flees;
 
 /// `camps-close-the-age`: ClearCamp rows close a first-era Age gap. One
 /// opt-in gene; see `advanced/camps_close_the_age.rs`.
@@ -12332,8 +12275,6 @@ mod early_conquest;
 mod edge_unit_takes_the_soft_city;
 /// `emptied-camp-is-taken`: see `advanced/emptied_camp_is_taken.rs`.
 mod emptied_camp_is_taken;
-/// `faith-bank-founds-the-plaza`: see `advanced/faith_bank_founds_the_plaza.rs`.
-mod faith_bank_founds_the_plaza;
 /// `faith-bank-raises-the-chapel`: see
 /// `advanced/faith_bank_raises_the_chapel.rs`.
 mod faith_bank_raises_the_chapel;
@@ -12424,9 +12365,6 @@ mod threatened_capital_trains_its_shooters;
 /// its land defender while its menu sells one. See
 /// `advanced/threatened_city_purchase.rs`.
 mod threatened_city_purchase;
-/// `threatened-war-holds-the-claims`: see
-/// `advanced/threatened_war_holds_the_claims.rs`.
-mod threatened_war_holds_the_claims;
 /// `unfriendly-soldiers-make-a-neighbour`: see
 /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
 mod unfriendly_soldiers_make_a_neighbour;
@@ -12484,7 +12422,6 @@ mod capital_archers_before_the_surprise;
 /// `capital-walls-before-the-surprise`. See
 /// `advanced/capital_walls_before_the_surprise.rs`.
 mod capital_walls_before_the_surprise;
-mod capital_watch_slinger;
 /// Commitments: every multi-turn decision — a settle site, a Builder's tile,
 /// the appointed war's objective — observed at the turn boundary and tracked
 /// to its ending, with what became of it counted. Infrastructure, not a
@@ -23248,7 +23185,6 @@ impl AdvancedAi {
         // threatened city keeps the full target. See
         // `advanced/hopeless_army_yields_the_queue.rs`.
         let desired_military = desired_military;
-        let desired_military = self.score_seat_army_target(city_count, false, desired_military);
         // ★★★★ EVERY WALKER GETS A GUARD AND EVERY CLAIM A GARRISON. See
         // `land_grab`: the peacetime land army wants one body per city plus
         // one per Settler in flight, so a wider pipeline never marches alone
@@ -28171,8 +28107,6 @@ mod religion_seat_charts_the_rivals;
 /// `religion-seat-counts-the-pressure`: see
 /// `advanced/religion_seat_counts_the_pressure.rs`.
 mod religion_seat_counts_the_pressure;
-/// A drained founder uses upkeep relief before losing its standing army.
-mod religion_seat_cuts_the_upkeep;
 /// `religion-seat-enhances-before-the-inquisition`: see
 /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
 mod religion_seat_enhances_before_the_inquisition;
@@ -28199,7 +28133,6 @@ mod religion_seat_second_city_first;
 mod religion_seat_seeks_the_unseen_rival;
 /// An active founder corps can use its first available policy window.
 mod religion_seat_slots_the_orders;
-mod religion_seat_spares_the_launcher;
 /// `religion-seat-spends-the-bank`: see
 /// `advanced/religion_seat_spends_the_bank.rs`.
 mod religion_seat_spends_the_bank;

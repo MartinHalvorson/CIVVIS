@@ -3999,14 +3999,6 @@ impl AdvancedAi {
                 }
             }
         }
-        // `detour-keeps-the-site-worth`: the fallback above is the best site
-        // whose approach is SAFE, which is not the same as a site worth the
-        // walk. Refuse one that gives up more of the deferred site's value
-        // than the floor allows; the caller keeps the original target and the
-        // deferral is rolled back below, exactly as a missing alternate is.
-        let fallback = fallback.filter(|candidate| {
-            return true;
-        });
         let Some(fallback) = fallback else {
             match previous {
                 Some(old_until) => {

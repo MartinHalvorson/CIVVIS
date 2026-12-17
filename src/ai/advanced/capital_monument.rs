@@ -34,8 +34,6 @@
 //!
 //! Off, nothing runs.
 
-use super::*;
-
 /// The longest the capital's Monument may take, in standard turns (ten live
 /// turns at Online).
 pub(crate) const CAPITAL_MONUMENT_MAX_STANDARD: u32 = 20;
@@ -43,8 +41,6 @@ pub(crate) const CAPITAL_MONUMENT_MAX_STANDARD: u32 = 20;
 /// Cities standing (not settlers on the road) before the capital stops for
 /// its Monument.
 pub(crate) const CAPITAL_MONUMENT_MIN_CITIES: usize = 2;
-
-impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

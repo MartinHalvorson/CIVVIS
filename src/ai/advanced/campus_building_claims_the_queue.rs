@@ -275,7 +275,7 @@ impl AdvancedAi {
         science_first_only: bool,
     ) -> bool {
         let best = self.campus_building_claim_pick(g, pid, plan, None, science_first_only);
-        let Some((rank, turns, cid, building, passed)) = best else {
+        let Some((_, turns, cid, building, passed)) = best else {
             return false;
         };
         let head = g.cities[&cid].queue.first().cloned();

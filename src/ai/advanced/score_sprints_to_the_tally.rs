@@ -165,6 +165,9 @@ pub(crate) const TALLY_SPRINT_ATTACK_MEMORY: u32 = 3;
 /// Outside a competitive margin, a short sprint is not a credible second route.
 const CLOSE_NATIVE_SCORE_GAP: u64 = 60;
 
+/// Turns a finished Settler is allowed to walk to its site before the tally.
+const SCORE_SPRINT_SETTLER_WALK: f64 = 4.0;
+
 /// At most this many purchases per currency a turn.
 const TALLY_SPRINT_MAX_BUYS: usize = 16;
 
@@ -465,7 +468,7 @@ impl AdvancedAi {
                 }
             }
             Item::Unit { unit } if unit.as_str() == "settler" => {
-                let walk = super::score_seat::SCORE_SPRINT_SETTLER_WALK;
+                let walk = SCORE_SPRINT_SETTLER_WALK;
                 let home = g.cities.get(&cid)?.pos;
                 if (turns.ceil() + walk) > left
                     || !self.settle_site_exists(g, pid, home, TALLY_SPRINT_SETTLER_REACH)

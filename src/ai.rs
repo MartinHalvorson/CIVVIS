@@ -3383,12 +3383,6 @@ pub struct BasicAi {
     pub(crate) first_pad_in_the_forge: bool,
     /// Independent first-slot exploration experiment.
     pub(crate) scout_first_opening: bool,
-    /// `opening-scout-comes-back`: a recon unit of ours has stood on the
-    /// board this game, so its absence is a loss.
-    pub(crate) opening_recon_fielded: bool,
-    /// `opening-scout-comes-back`: the one replacement of a lost early Scout
-    /// has been ordered.
-    pub(crate) opening_scout_replaced: bool,
     /// `scout-scout-opening`: the idle capital follows the empire's first
     /// Scout with a second one, before the second city and turn 25 at Online,
     /// once a game. See `ai/scout_scout.rs`. Set through
@@ -4581,8 +4575,6 @@ impl BasicAi {
             banked_builder_resumed: None,
             first_pad_in_the_forge: false,
             scout_first_opening: false,
-            opening_recon_fielded: false,
-            opening_scout_replaced: false,
             scout_scout_opening: false,
             second_scout_ordered: false,
             opening_ranged_support: false,

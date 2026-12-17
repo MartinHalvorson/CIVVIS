@@ -62,45 +62,12 @@ struct StageCounts {
     surf: usize,
 }
 
-enum OrdinaryStageEvidence<'a> {
-    ThisBand(&'a BTreeSet<Pos>),
-    OtherBands(BTreeSet<Pos>),
-}
-
-impl OrdinaryStageEvidence<'_> {
-    fn supports(&self, g: &Game, city: &crate::game::City, pos: Pos, family: Name) -> bool {
-        match self {
-            Self::ThisBand(plots) => plots.contains(&pos),
-            Self::OtherBands(plots) => {
-                plots.contains(&pos)
-                    || (g.city_district_family_position(city, family) == Some(pos)
-                        && city.buildings.iter().any(|building| {
-                            !city.pillaged_buildings.contains(building)
-                                && g.rules.buildings.get(building).is_some_and(|spec| {
-                                    spec.district.is_some_and(|district| {
-                                        g.district_family(district) == family
-                                    }) && spec
-                                        .effects
-                                        .get("rock_concert_tourism")
-                                        .is_some_and(|yield_| *yield_ > 0.0)
-                                })
-                        }))
-            }
-        }
-    }
-}
-
 /// `reach`: under `band-plays-what-it-can-reach`, the band being promoted. A
 /// stage then counts only in land open to our bands and within the tour's
 /// fifteen turns of it: live 20261110T164254Z took Reggae Rock for three
 /// Water Parks, two of them behind Music Censorship and the third a sea
 /// voyage away.
-fn stage_counts(
-    g: &Game,
-    pid: usize,
-    reach: Option<u32>,
-    ordinary: Option<&OrdinaryStageEvidence<'_>>,
-) -> StageCounts {
+fn stage_counts(g: &Game, pid: usize, reach: Option<u32>) -> StageCounts {
     let mut counts = StageCounts::default();
     let moves = reach.map_or(1.0, |uid| g.unit_max_moves(uid).max(1.0));
     let reachable = |pos: Pos| {
@@ -140,10 +107,7 @@ fn stage_counts(
         let theater = district.is_some_and(|d| d == "theater_square");
         let space = district.is_some_and(|d| matches!(d.as_str(), "campus" | "spaceport"));
         let harbor = district.is_some_and(|d| d == "harbor");
-        let supports = |family| {
-            district == Some(family)
-                && ordinary.is_none_or(|evidence| evidence.supports(g, city, *pos, family))
-        };
+        let supports = |family| district == Some(family);
         let arena = supports(crate::name!("entertainment_complex"));
         let park = supports(crate::name!("water_park"));
         // No route query can turn an ordinary foreign tile into a stage.
@@ -246,16 +210,15 @@ impl AdvancedAi {
         if self.base.band_plays_at_level_three {
             // `band-stage-needs-three-venues`: see the module notes.
             let floor = 1;
-            let counts =
-                reachable_counts.get_or_insert_with(|| stage_counts(g, pid, Some(uid), None));
+            let counts = reachable_counts.get_or_insert_with(|| stage_counts(g, pid, Some(uid)));
             if let Some(promotion) = level_three_promotion(g, uid, offered, floor, counts) {
                 return Some(promotion);
             }
         }
         let counts = if self.base.band_plays_what_it_can_reach {
-            reachable_counts.unwrap_or_else(|| stage_counts(g, pid, Some(uid), None))
+            reachable_counts.unwrap_or_else(|| stage_counts(g, pid, Some(uid)))
         } else {
-            stage_counts(g, pid, None, None)
+            stage_counts(g, pid, None)
         };
         let level = g.rock_band_performance_level(unit, 0).clamp(1, 4) as usize;
         let multiple = |bonus: usize| Game::rock_band_stage_multiple(level, bonus).0;

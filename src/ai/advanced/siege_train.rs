@@ -5337,7 +5337,6 @@ impl AdvancedAi {
         if self.anvil_orders_turn != Some((g.turn, cid)) {
             let heals = !g.is_arena() || g.tactics.heal;
             self.anvil_orders = anvil_orders_for(g, pid, &city, &group.units, &hostiles, heals);
-            self.anvil_garrisons_melee(g, cid);
             self.anvil_spares_the_one_blow_step(g, pid, cid, &group.units);
             self.anvil_orders_turn = Some((g.turn, cid));
             self.anvil_rotate(g, pid, &city);
@@ -5558,7 +5557,6 @@ mod capture_tests;
 #[cfg(test)]
 mod breach_tests;
 
-mod muster_home_screen;
 /// `siege-guns-take-a-reachable-post`: a gun that cannot close on its post
 /// takes one it can reach. See `siege_train/reachable_post.rs`.
 mod reachable_post;
