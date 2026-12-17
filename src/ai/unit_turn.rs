@@ -2357,15 +2357,15 @@ impl BasicAi {
     /// Known, usable foreign land a ship would be able to see after reaching
     /// `target`. This is limited to the player's explored set: an explorer may
     /// choose a visible landfall, but never a hidden island from full-map data.
-    fn island_landfall_value(
+    fn island_landfall_value_with_sight(
         &self,
         g: &Game,
         pid: usize,
-        uid: u32,
+        sight: i32,
         target: Pos,
         home_landmass: &crate::world::TileBits,
     ) -> usize {
-        g.map.disk_count(target, g.unit_sight(uid), |pos| {
+        g.map.disk_count(target, sight, |pos| {
             !g.map
                 .tiles
                 .index_of(pos)
@@ -3004,6 +3004,8 @@ impl BasicAi {
             Self::frontier_reveal_value_with_sight(g, pid, unit_sight, target)
         };
         let chosen = if contact_sweep {
+            let rival_prior =
+                super::scout_inference::RivalFrontierContext::new(g, pid, uid, home, explored_bits);
             // Rank exactly as the committed sweep would, but keep trying the
             // best horizons until one has a route through territory the unit
             // may actually enter. `route_step` keeps a Scout on its side of a
@@ -3019,11 +3021,21 @@ impl BasicAi {
             candidates.sort_by_cached_key(|target| {
                 std::cmp::Reverse((
                     island_home.as_ref().map_or(0, |home_landmass| {
-                        self.island_landfall_value(g, pid, uid, *target, home_landmass)
+                        self.island_landfall_value_with_sight(
+                            g,
+                            pid,
+                            unit_sight,
+                            *target,
+                            home_landmass,
+                        )
                     }),
                     frontier_reveal_fast(*target) as i32 * 4
-                        + Self::rival_frontier_prior(g, pid, uid, *target, home)
-                        + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
+                        + rival_prior.prior(g, pid, *target)
+                        + if charted.is_some() {
+                            Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
+                        } else {
+                            0
+                        }
                         - failed_bearing(*target),
                     home.map_or(0, |home| explore_dist.dist(g, home, *target)),
                     std::cmp::Reverse(explore_dist.dist(g, origin, *target)),
@@ -3061,7 +3073,13 @@ impl BasicAi {
             // normal frontier term still sends the ship into fresh water.
             candidates.into_iter().max_by_key(|target| {
                 (
-                    self.island_landfall_value(g, pid, uid, *target, home_landmass),
+                    self.island_landfall_value_with_sight(
+                        g,
+                        pid,
+                        unit_sight,
+                        *target,
+                        home_landmass,
+                    ),
                     frontier_reveal_fast(*target),
                     home.map_or(0, |home| explore_dist.dist(g, home, *target)),
                     std::cmp::Reverse(explore_dist.dist(g, origin, *target)),
@@ -3069,13 +3087,19 @@ impl BasicAi {
                 )
             })
         } else if self.explore_commit {
+            let rival_prior =
+                super::scout_inference::RivalFrontierContext::new(g, pid, uid, home, explored_bits);
             // Information gain plus a bounded, charted-terrain rival prior.
             // Distance from home breaks ties so explorers fan outward.
             candidates.into_iter().max_by_key(|target| {
                 (
                     frontier_reveal_fast(*target) as i32 * 4
-                        + Self::rival_frontier_prior(g, pid, uid, *target, home)
-                        + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
+                        + rival_prior.prior(g, pid, *target)
+                        + if charted.is_some() {
+                            Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
+                        } else {
+                            0
+                        }
                         - failed_bearing(*target),
                     home.map_or(0, |home| explore_dist.dist(g, home, *target)),
                     std::cmp::Reverse(explore_dist.dist(g, origin, *target)),

@@ -1857,39 +1857,120 @@ impl Game {
     }
 
     pub(crate) fn tile_defense_bonus(&self, pos: Pos) -> f64 {
+        struct TileDefenseRules {
+            rules_ptr: usize,
+            rules_weak: std::sync::Weak<crate::rules::Rules>,
+            feature_defense: Box<[f64]>,
+            defensive_wonders: Box<[Name]>,
+            improvement_defense: Box<[f64]>,
+        }
+        thread_local! {
+            static TILE_DEFENSE_RULES_TLS: std::cell::RefCell<Box<[Option<TileDefenseRules>; 4]>> =
+                std::cell::RefCell::new(Box::new([None, None, None, None]));
+        }
         let t = &self.map.tiles[&pos];
-        let mut bonus = 0.0;
-        if t.hills {
-            bonus += 3.0;
+        let mut bonus = if t.hills { 3.0 } else { 0.0 };
+        let imp = if t.pillaged { None } else { t.improvement };
+        if t.feature.is_some() || t.wonder.is_some() || imp.is_some() {
+            let ptr = std::sync::Arc::as_ptr(&self.rules) as usize;
+            let (feat_def, has_def_wonder, imp_def) = TILE_DEFENSE_RULES_TLS.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                let slot_idx = if let Some(pos) = slots.iter().position(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|e| e.rules_ptr == ptr && e.rules_weak.strong_count() > 0)
+                }) {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                    0
+                } else {
+                    let mut feature_defense = Vec::new();
+                    for (&name, spec) in &self.rules.features {
+                        if spec.defense != 0.0 {
+                            let id = name.id() as usize;
+                            if id >= feature_defense.len() {
+                                feature_defense.resize(id + 1, 0.0);
+                            }
+                            feature_defense[id] = spec.defense;
+                        }
+                    }
+                    let def_struct = crate::name!("defensive_structure");
+                    let mut defensive_wonders = Vec::new();
+                    for (&name, spec) in &self.rules.wonders {
+                        if spec.effects.get_name(def_struct).unwrap_or(0.0) > 0.0 {
+                            defensive_wonders.push(name);
+                        }
+                    }
+                    let mut improvement_defense = Vec::new();
+                    for (&name, spec) in &self.rules.improvements {
+                        if let Some(&val) = spec.effects.get("defense") {
+                            if val != 0.0 {
+                                let id = name.id() as usize;
+                                if id >= improvement_defense.len() {
+                                    improvement_defense.resize(id + 1, 0.0);
+                                }
+                                improvement_defense[id] = val;
+                            }
+                        }
+                    }
+                    slots.rotate_right(1);
+                    slots[0] = Some(TileDefenseRules {
+                        rules_ptr: ptr,
+                        rules_weak: std::sync::Arc::downgrade(&self.rules),
+                        feature_defense: feature_defense.into_boxed_slice(),
+                        defensive_wonders: defensive_wonders.into_boxed_slice(),
+                        improvement_defense: improvement_defense.into_boxed_slice(),
+                    });
+                    0
+                };
+                let tbl = slots[slot_idx].as_ref().unwrap();
+                let feat_def = t
+                    .feature
+                    .and_then(|f| tbl.feature_defense.get(f.id() as usize).copied())
+                    .unwrap_or(0.0);
+                let has_def_wonder = t.wonder.is_some_and(|w| tbl.defensive_wonders.contains(&w));
+                let imp_def = imp
+                    .and_then(|i| tbl.improvement_defense.get(i.id() as usize).copied())
+                    .unwrap_or(0.0);
+                (feat_def, has_def_wonder, imp_def)
+            });
+            bonus += feat_def;
+            if has_def_wonder {
+                // Alhambra functions as a Fort for an occupying land unit.
+                bonus += 4.0;
+            }
+            bonus += imp_def;
         }
-        // The shipped `Features.DefenseModifier`, read from the ruleset rather
-        // than listed here. The hand-written match this replaces carried the
-        // ordinary features and none of the Natural Wonders, so Ha Long Bay's
-        // +15 and Gobustan's, Chocolate Hills' and Ubsunur Hollow's rows never
-        // reached a defender.
-        bonus += t
-            .feature
-            .and_then(|feature| self.rules.features.get_interned(feature))
-            .map(|spec| spec.defense)
-            .unwrap_or(0.0);
-        if t.wonder.is_some_and(|wonder| {
-            self.rules.wonders[wonder]
-                .effects
-                .get_name(crate::name!("defensive_structure"))
-                .unwrap_or(0.0)
-                > 0.0
-        }) {
-            // Alhambra functions as a Fort for an occupying land unit.
-            bonus += 4.0;
-        }
-        if !t.pillaged {
-            bonus += t
-                .improvement
-                .as_deref()
-                .and_then(|improvement| self.rules.improvements.get(improvement))
-                .and_then(|improvement| improvement.effects.get("defense"))
-                .copied()
+        #[cfg(debug_assertions)]
+        {
+            let mut expected = 0.0;
+            if t.hills {
+                expected += 3.0;
+            }
+            expected += t
+                .feature
+                .and_then(|feature| self.rules.features.get_interned(feature))
+                .map(|spec| spec.defense)
                 .unwrap_or(0.0);
+            if t.wonder.is_some_and(|wonder| {
+                self.rules.wonders[wonder]
+                    .effects
+                    .get_name(crate::name!("defensive_structure"))
+                    .unwrap_or(0.0)
+                    > 0.0
+            }) {
+                expected += 4.0;
+            }
+            if !t.pillaged {
+                expected += t
+                    .improvement
+                    .as_deref()
+                    .and_then(|improvement| self.rules.improvements.get(improvement))
+                    .and_then(|improvement| improvement.effects.get("defense"))
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            debug_assert_eq!(bonus.to_bits(), expected.to_bits());
         }
         bonus
     }
