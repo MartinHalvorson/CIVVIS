@@ -42,6 +42,8 @@ impl EmbarkUnitMeta {
 type CivCombatSpecial = (Box<str>, u8, f64);
 type GovCombatEntry = (Box<str>, f64, bool);
 
+type BuildingLeviedCsEntry = (Name, Option<Name>, bool, f64);
+
 pub(crate) struct EmbarkUnitTables {
     /// Dense slot index (`u16::MAX` = absent) keyed by unit `Name::id()`.
     unit_slot: Vec<u16>,
@@ -56,7 +58,7 @@ pub(crate) struct EmbarkUnitTables {
     wounded_reduction_cards: Box<[(Name, f64)]>,
     belief_combat_cards: Box<[(Name, f64, f64)]>,
     /// `(building, req_district_non_cc, req_has_replacement, levied_unit_combat_strength)`.
-    building_levied_cs: Box<[(Name, Option<Name>, bool, f64)]>,
+    building_levied_cs: Box<[BuildingLeviedCsEntry]>,
     prince_cs: Option<(f64, f64)>,
     deity_cs: Option<(f64, f64)>,
     /// Only Civ VI civs (`uses_civ6_mechanics`) with `ability == "taxis"` (`bit 0`),
@@ -781,7 +783,7 @@ impl Game {
                             let count = c.buildings.iter().filter(|&&b| b == target).count();
                             if count > 0
                                 && !c.pillaged_buildings.contains(&target)
-                                && self.building_district_is_active(c, &target)
+                                && self.building_district_is_active(c, target)
                             {
                                 total += val * count as f64;
                             }
@@ -1035,6 +1037,7 @@ impl Game {
 
     #[cold]
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     fn fallback_taxis_tlatoani_bonus(
         &self,
         u: &Unit,
@@ -1072,6 +1075,7 @@ impl Game {
 
     #[cold]
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     fn wounded_combat_recovery_bonus(
         &self,
         u: &Unit,

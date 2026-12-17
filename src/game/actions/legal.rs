@@ -162,16 +162,19 @@ struct PurchaseUnitRule {
     upgrade_target_resource: Option<Name>,
 }
 
+type FaithBuildingCandidate = (Name, Option<Name>, Option<Name>);
+type FaithLandCombatBuilding = (Name, Option<Name>, bool, f64);
+
 pub(crate) struct PurchaseRuleTables {
     gold_buildings: Vec<PurchaseBuildingRule>,
     /// `(building, req_family, worship_belief)`.
-    faith_buildings: Vec<(Name, Option<Name>, Option<Name>)>,
-    valletta_faith_buildings: Vec<(Name, Option<Name>, Option<Name>)>,
+    faith_buildings: Vec<FaithBuildingCandidate>,
+    valletta_faith_buildings: Vec<FaithBuildingCandidate>,
     units: Vec<PurchaseUnitRule>,
     /// Per-civ `(base_unit, replacement_unit)` pairs pre-indexed from `rules.unit_replacements`.
     civ_unit_replacements: crate::fast_map::FastMap<Box<str>, Box<[(Name, Name)]>>,
     /// Buildings granting `faith_purchase_land_units`: `(building, req_district_non_cc, req_has_repl, value)`.
-    faith_land_combat_buildings: Box<[(Name, Option<Name>, bool, f64)]>,
+    faith_land_combat_buildings: Box<[FaithLandCombatBuilding]>,
     mercantilism_bit: (u128, bool),
     mercenaries_bit: (u128, bool),
     nationalism_bit: (u128, bool),
@@ -495,7 +498,7 @@ struct PurchasePrefilter<'a> {
     gold_buildings: Vec<GoldBuildingPrefilter<'a>>,
     /// Player-level unlocked faith-purchasable building candidates in ruleset
     /// order: `(building, district_family, worship_belief)`.
-    faith_buildings: &'a [(Name, Option<Name>, Option<Name>)],
+    faith_buildings: &'a [FaithBuildingCandidate],
     /// Player-level candidate units in ruleset order for non-host cities,
     /// carrying pre-decoded flags and borrowed spec.
     units: Vec<UnitPrefilter<'a>>,
@@ -1090,7 +1093,7 @@ impl Game {
                                 }
                                 city.buildings.contains(&target)
                                     && !city.pillaged_buildings.contains(&target)
-                                    && self.building_district_is_active(city, &target)
+                                    && self.building_district_is_active(city, target)
                             })
                     } else {
                         cids.iter().any(|cid| {
@@ -1162,7 +1165,7 @@ impl Game {
             && p.counters.rules().get("inquisition").copied().unwrap_or(0) > 0;
         let player_society_none = p.secret_society.is_none();
         let mut gold_buildings = Vec::with_capacity(24);
-        let faith_buildings: &[(Name, Option<Name>, Option<Name>)] = if p.is_minor {
+        let faith_buildings: &[FaithBuildingCandidate] = if p.is_minor {
             &[]
         } else if has_valletta {
             &rt.valletta_faith_buildings
@@ -2278,7 +2281,7 @@ impl Game {
         cid: u32,
         host_menu: bool,
         has_valletta: bool,
-        prefiltered: Option<&[(Name, Option<Name>, Option<Name>)]>,
+        prefiltered: Option<&[FaithBuildingCandidate]>,
         city_district_families: &[Name],
         acts: &mut Vec<Action>,
     ) {
