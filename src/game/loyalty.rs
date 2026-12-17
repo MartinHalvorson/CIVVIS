@@ -14,6 +14,22 @@ use super::*;
 use crate::shared_sort::SharedSort;
 use std::sync::OnceLock;
 
+/// Format `n` into a stack buffer as ASCII decimal with zero heap allocation.
+#[inline]
+fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    // SAFETY: `buf[i..]` contains only ASCII digits `b'0'..=b'9'`.
+    unsafe { std::str::from_utf8_unchecked(&buf[i..]) }
+}
+
 /// The melee units a city that revolts over its Loyalty stands up at once.
 const FREE_CITY_DEFENDERS: usize = 2;
 
@@ -282,12 +298,20 @@ impl Game {
         let mut domestic_pressure = 0.0;
         let mut foreign_pressure = 0.0;
         let mut pressure_by_civ: BTreeMap<usize, f64> = BTreeMap::new();
+        let flat_row_filter = matches!(
+            self.map.topology,
+            crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+        ) && self.map.sphere().is_none()
+            && self.map.folded(cpos) == cpos;
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
                 if owner.is_minor || owner.is_free_city || owner.is_barbarian {
                     continue;
                 }
+            }
+            if flat_row_filter && (source.pos.1 - cpos.1).abs() > 9 {
+                continue;
             }
             let distance = self.wdist_capped(source.pos, cpos, 9);
             if distance > 9 {
@@ -461,10 +485,11 @@ impl Game {
         let preslav = self.player_can_have_cs_bonus(pid)
             && self.grants_city_state_unique_bonus(pid, "Preslav");
         let congress_delta = if !self.active_congress_effects.is_empty() {
-            let pid_str = pid.to_string();
-            if self.congress_effect_active("migration_treaty", "A", &pid_str) {
+            let mut pid_buf = [0u8; 20];
+            let pid_str = fmt_usize_stack(pid, &mut pid_buf);
+            if self.congress_effect_active("migration_treaty", "A", pid_str) {
                 -5.0
-            } else if self.congress_effect_active("migration_treaty", "B", &pid_str) {
+            } else if self.congress_effect_active("migration_treaty", "B", pid_str) {
                 5.0
             } else {
                 0.0
@@ -527,20 +552,22 @@ impl Game {
         }
         let names = loyalty_names();
         self.cities.player_has_any_wonder(pid)
-            && self
-                .cities
-                .values()
-                .filter(|source| source.owner == pid && !source.wonders.is_empty())
-                .flat_map(|source| source.wonders.iter())
-                .any(|(wonder, position)| {
-                    let effects = &self.rules.wonders[wonder].effects;
-                    !effects.is_empty()
-                        && effects
-                            .get_name(names.regional_full_loyalty_range)
-                            .is_some_and(|range| {
-                                self.wdist_capped(*position, cpos, range as i32) <= range as i32
-                            })
+            && self.cities.with_ids_for_owner(pid, |cids| {
+                cids.iter().any(|cid| {
+                    let source = &self.cities[cid];
+                    !source.wonders.is_empty()
+                        && source.wonders.iter().any(|(wonder, position)| {
+                            let effects = &self.rules.wonders[wonder].effects;
+                            !effects.is_empty()
+                                && effects
+                                    .get_name(names.regional_full_loyalty_range)
+                                    .is_some_and(|range| {
+                                        self.wdist_capped(*position, cpos, range as i32)
+                                            <= range as i32
+                                    })
+                        })
                 })
+            })
     }
 
     /// Accumulate all post-starvation loyalty modifiers onto `delta` in the
@@ -577,12 +604,13 @@ impl Game {
         } else if let Some(c) = ctx {
             delta += c.no_gov_loyalty;
         } else {
-            delta += self
-                .cities
-                .values()
-                .filter(|source| source.owner == pid && !source.buildings.is_empty())
-                .map(|source| self.city_building_effect(source, names.no_governor_loyalty))
-                .sum::<f64>();
+            delta += self.cities.with_ids_for_owner(pid, |cids| {
+                cids.iter()
+                    .map(|cid| &self.cities[cid])
+                    .filter(|source| !source.buildings.is_empty())
+                    .map(|source| self.city_building_effect(source, names.no_governor_loyalty))
+                    .sum::<f64>()
+            });
         }
         if let Some(c) = ctx {
             if let Some((victor_pos, bonus)) = c.victor {
@@ -599,23 +627,41 @@ impl Game {
                 }
             }
         }
-        let tile_units = self.unit_ids_at(cpos);
-        let garrison_formation = if tile_units.is_empty() {
+        let occupier = city
+            .occupied_from
+            .filter(|former| self.players.get(*former).is_some_and(|player| player.alive));
+        let need_garrison = occupier.is_some()
+            || trace_policy_reads
+            || (delta == 0.0 && delta.is_sign_negative())
+            || match ctx {
+                Some(c) => {
+                    (has_policy_effects && c.garrison_loyalty_policy != 0.0)
+                        || c.garrison_loyalty_civ != 0.0
+                        || c.formation_garrison_loyalty_civ != 0.0
+                }
+                None => true,
+            };
+        let garrison_formation = if !need_garrison {
             None
         } else {
-            tile_units
-                .iter()
-                .filter(|uid| {
-                    let u = &self.units[uid];
-                    u.owner == pid
-                        && tf_table
-                            .unit_is_military
-                            .get(u.kind.id() as usize)
-                            .copied()
-                            .unwrap_or(false)
-                })
-                .map(|uid| self.units[uid].formation)
-                .max()
+            let tile_units = self.unit_ids_at(cpos);
+            if tile_units.is_empty() {
+                None
+            } else {
+                tile_units
+                    .iter()
+                    .filter(|uid| {
+                        let u = &self.units[uid];
+                        u.owner == pid
+                            && tf_table
+                                .unit_is_military
+                                .get(u.kind.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                    })
+                    .map(|uid| self.units[uid].formation)
+                    .max()
+            }
         };
         let garrisoned = garrison_formation.is_some();
         if let Some(formation) = garrison_formation {
@@ -643,9 +689,6 @@ impl Game {
         // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8, which is why holding a
         // fresh conquest down with troops raises its Loyalty rather than
         // merely stopping the bleed.
-        let occupier = city
-            .occupied_from
-            .filter(|former| self.players.get(*former).is_some_and(|player| player.alive));
         if let Some(former) = occupier {
             let grievances = self.players[former]
                 .grievances
@@ -750,11 +793,15 @@ impl Game {
         // worked: Sweden's Open-Air Museum stabilizes its host city, and a
         // Spanish Mission beside an overseas City Center anchors that colony.
         if !tf_table.improvement_city_loyalty.is_empty() {
+            let tiles_slice = self.map.tiles.values().as_slice();
             delta += city
                 .owned_tiles
                 .iter()
-                .filter_map(|position| {
-                    let tile = &self.map.tiles[position];
+                .filter_map(|&position| {
+                    let tile = match self.map.tiles.index_of(position) {
+                        Some(idx) => &tiles_slice[idx],
+                        None => &self.map.tiles[&position],
+                    };
                     if tile.pillaged {
                         return None;
                     }
@@ -817,32 +864,34 @@ impl Game {
                     .sum::<f64>();
             }
         } else if self.cities.player_has_any_wonder(pid) {
-            delta += self
-                .cities
-                .values()
-                .filter(|source| source.owner == pid && !source.wonders.is_empty())
-                .flat_map(|source| source.wonders.keys().map(move |wonder| (source, wonder)))
-                .map(|(source, wonder)| {
-                    let spec = &self.rules.wonders[wonder];
-                    if spec.regional_loyalty > 0.0
-                        && spec.regional_range > 0
-                        && self.wdist_capped(source.pos, cpos, spec.regional_range)
-                            <= spec.regional_range
-                    {
-                        spec.regional_loyalty
-                    } else {
-                        0.0
-                    }
-                })
-                .sum::<f64>();
+            delta += self.cities.with_ids_for_owner(pid, |cids| {
+                cids.iter()
+                    .map(|cid| &self.cities[cid])
+                    .filter(|source| !source.wonders.is_empty())
+                    .flat_map(|source| source.wonders.keys().map(move |wonder| (source, wonder)))
+                    .map(|(source, wonder)| {
+                        let spec = &self.rules.wonders[wonder];
+                        if spec.regional_loyalty > 0.0
+                            && spec.regional_range > 0
+                            && self.wdist_capped(source.pos, cpos, spec.regional_range)
+                                <= spec.regional_range
+                        {
+                            spec.regional_loyalty
+                        } else {
+                            0.0
+                        }
+                    })
+                    .sum::<f64>()
+            });
         }
         if let Some(c) = ctx {
             delta += c.congress_delta;
         } else if !self.active_congress_effects.is_empty() {
-            let pid_str = pid.to_string();
-            if self.congress_effect_active("migration_treaty", "A", &pid_str) {
+            let mut pid_buf = [0u8; 20];
+            let pid_str = fmt_usize_stack(pid, &mut pid_buf);
+            if self.congress_effect_active("migration_treaty", "A", pid_str) {
                 delta -= 5.0;
-            } else if self.congress_effect_active("migration_treaty", "B", &pid_str) {
+            } else if self.congress_effect_active("migration_treaty", "B", pid_str) {
                 delta += 5.0;
             }
         }
