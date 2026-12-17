@@ -1108,17 +1108,6 @@ impl AdvancedAi {
         desired = temporary;
         desired.retain(|card| g.rules.policies[*card].offered(&g.players[pid].age, g.world_era));
 
-        // `flower-power-in-the-dark`: Flower Power at the front of the
-        // portfolio while the Culture seat wants it; the contest and
-        // emergency cards spliced in below still rank first. See
-        // `advanced/flower_power_in_the_dark.rs`. `None` with the gene off.
-        let flower_power = self.flower_power_verdict(g, pid);
-        let flower_power_card = matches!(flower_power, Some(Ok(_))).then_some("flower_power");
-        if let Some(card) = flower_power_card {
-            desired.retain(|wanted| *wanted != card);
-            desired.insert(0, card);
-        }
-
         // `prophet-race-earns-its-points`: Revelation's +2 Prophet points a
         // turn while the race has a Prophet for this seat. The deck prices a
         // Great Person card at zero, so it never took the wildcard on its own
@@ -1415,29 +1404,9 @@ impl AdvancedAi {
                 .copied()
                 .collect()
         });
-        // `flower-power-in-the-dark`: one line when the seat lets the card go,
-        // whether this pass unslots it or the base deck already has.
-        let flower_power_dropped = match &flower_power {
-            Some(Err(why)) => {
-                let card = crate::name!("flower_power");
-                let dropped = g.players[pid].policies.contains(&card)
-                    || self.turn_start_policies.contains(&card);
-                if dropped {
-                    think!(self.journal(), Policies, Decision, "Dropping flower power";
-                           "flower-power-in-the-dark: {why}");
-                } else {
-                    think!(self.journal(), Policies, Detail, "Flower power waits";
-                           "flower-power-in-the-dark: {why}");
-                }
-                dropped
-            }
-            _ => false,
-        };
         for card in unsafe_dark_cards {
-            if !(flower_power_dropped && card == "flower_power") {
-                think!(self.journal(), Policies, Decision, "Dropping the situational card {}", plain(&card);
-                       "its downside no longer suits the {} plan", objective.as_str());
-            }
+            think!(self.journal(), Policies, Decision, "Dropping the situational card {}", plain(&card);
+                   "its downside no longer suits the {} plan", objective.as_str());
             let _ = g.apply(pid, &Action::UnslotPolicy { policy: card });
         }
 
@@ -1483,17 +1452,7 @@ impl AdvancedAi {
         // `solvent-or-hold`: each card kept this pass, and the first card it
         // kept out; journalled once after the pass.
         let mut solvency_kept: BTreeMap<Name, &str> = BTreeMap::new();
-        // `flower-power-in-the-dark`: the card keeps its rank but takes its
-        // seat last, from the card the plan ranks lowest once the others are
-        // seated. Taken first, it took the seat of an unwanted card that a
-        // higher-ranked card (Satellite Broadcasts) then could not reach.
         let mut passes: Vec<(usize, &str)> = desired.iter().copied().enumerate().collect();
-        if let Some(at) =
-            flower_power_card.and_then(|card| passes.iter().position(|(_, wanted)| *wanted == card))
-        {
-            let last = passes.remove(at);
-            passes.push(last);
-        }
         // The menu omits held cards. Let a displaced legacy try again at
         // the end, without adding it to the priorities that guide earlier
         // swaps for spies and wonders.
@@ -1537,10 +1496,6 @@ impl AdvancedAi {
                     think!(self.journal(), Policies, Decision, "Slotted medina quarter";
                            "{qualifying} housing-limited cities with 3 or more specialty \
                             districts gain +2 Housing; into a free slot");
-                    continue;
-                }
-                if flower_power_card == Some(card) {
-                    self.journal_flower_power_slotted(flower_power.as_ref(), None);
                     continue;
                 }
                 think!(self.journal(), Policies, Decision, "Slotted {}", plain(card);
@@ -1635,21 +1590,6 @@ impl AdvancedAi {
                     // slot held by Medina Quarter.
                     if self.lane_multiplier_reclaims_medina_quarter(card, current.as_str()) {
                         return true;
-                    }
-                    // `flower-power-in-the-dark`: the card takes the seat of a
-                    // card the portfolio ranks after it (the cards spliced in
-                    // ahead of it rank first), never a loyalty card, the
-                    // maintenance emergency's relief or the Amenity repair.
-                    if flower_power_card == Some(card) {
-                        let current = current.as_str();
-                        return desired
-                            .iter()
-                            .position(|wanted| *wanted == current)
-                            .is_none_or(|theirs| theirs > rank)
-                            && !matches!(current, "limitanei" | "praetorium")
-                            && !(maintenance_emergency
-                                && matches!(current, "conscription" | "levee_en_masse"))
-                            && !(liberalism_repair && current == "liberalism");
                     }
                     // `urban-planning-fills-the-slot`: the tail entry takes only
                     // an orphaned timed economy card's slot.
@@ -1890,9 +1830,7 @@ impl AdvancedAi {
                     key(first).cmp(&key(second)).then(first.cmp(second))
                 });
             });
-            if (medina_quarter.is_some() && card == "medina_quarter")
-                || flower_power_card == Some(card)
-            {
+            if medina_quarter.is_some() && card == "medina_quarter" {
                 Self::medina_quarter_weakest_first(g, &desired, &mut replaceable);
             }
             // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
@@ -1912,8 +1850,6 @@ impl AdvancedAi {
                         think!(self.journal(), Policies, Decision,
                                "Slotted {} over {}", plain(card), plain(&current);
                                "a Builder is almost finished; Serfdom adds two build charges");
-                    } else if flower_power_card == Some(card) {
-                        self.journal_flower_power_slotted(flower_power.as_ref(), Some(&current));
                     } else if let (true, Some(qualifying)) =
                         (card == "medina_quarter", medina_quarter)
                     {

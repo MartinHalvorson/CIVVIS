@@ -1382,9 +1382,29 @@ impl Game {
                 }
                 return;
             }
+            let has_nusantara = self.nusantara_site_planner == Some(city.owner);
+            let tiles_slice = self.map.tiles.values().as_slice();
             let mut ranked: Vec<(f64, Pos)> = foundations
                 .into_iter()
-                .map(|pos| (self.district_site_yields(dname, pos).total(), pos))
+                .map(|pos| {
+                    let y = if let Some(idx) = self.map.tiles.index_of(pos) {
+                        let mut ys = self.district_yields_for_city_site(
+                            city,
+                            dname,
+                            pos,
+                            idx,
+                            scan.nan_madol,
+                            tiles_slice,
+                        );
+                        if has_nusantara {
+                            ys.add(self.nusantara_site_term(dname, pos));
+                        }
+                        ys.total()
+                    } else {
+                        self.district_site_yields(dname, pos).total()
+                    };
+                    (y, pos)
+                })
                 .collect();
             ranked.sort_by_shared(|a, b| b.0.partial_cmp(&a.0).unwrap().then(a.1.cmp(&b.1)));
             for (_, pos) in ranked {
@@ -1415,6 +1435,23 @@ impl Game {
             }
         };
 
+        let tiles_slice = self.map.tiles.values().as_slice();
+        let has_nusantara = self.nusantara_site_planner == Some(city.owner);
+        let site_yield_total = |pos: Pos, idx: usize| -> f64 {
+            let mut ys = self.district_yields_for_city_site(
+                city,
+                dname,
+                pos,
+                idx,
+                scan.nan_madol,
+                tiles_slice,
+            );
+            if has_nusantara {
+                ys.add(self.nusantara_site_term(dname, pos));
+            }
+            ys.total()
+        };
+
         let mut first_fresh: Option<(Pos, usize)> = None;
         let mut best1: Option<(f64, Pos)> = None;
         let mut best2: Option<(f64, Pos)> = None;
@@ -1424,7 +1461,6 @@ impl Game {
             let player_civ = self.players[city.owner].civ.as_str();
             let vietnam_specialty = player_civ == "Vietnam" && spec.specialty;
             let gaul_specialty = player_civ == "Gaul" && spec.specialty;
-            let tiles_slice = self.map.tiles.values().as_slice();
             let has_foundations = !foundations.is_empty();
 
             #[inline]
@@ -1456,7 +1492,7 @@ impl Game {
                     return false;
                 }
                 if let Some((prev, prev_idx)) = first_fresh.take() {
-                    let prev_y = self.district_site_yields(dname, prev).total();
+                    let prev_y = site_yield_total(prev, prev_idx);
                     let cand = (prev_y, prev);
                     best1 = Some(cand);
                     if want_extra_dry_pad {
@@ -1466,7 +1502,7 @@ impl Game {
                         }
                     }
                 }
-                let y = self.district_site_yields(dname, pos).total();
+                let y = site_yield_total(pos, idx);
                 let cand = (y, pos);
                 if best1.is_none_or(|b1| is_better(cand, b1)) {
                     best2 = best1;
@@ -1603,7 +1639,14 @@ impl Game {
         } else if foundations.len() > 1 {
             let mut ranked_f: Vec<(f64, Pos)> = foundations
                 .into_iter()
-                .map(|pos| (self.district_site_yields(dname, pos).total(), pos))
+                .map(|pos| {
+                    let y = if let Some(idx) = self.map.tiles.index_of(pos) {
+                        site_yield_total(pos, idx)
+                    } else {
+                        self.district_site_yields(dname, pos).total()
+                    };
+                    (y, pos)
+                })
                 .collect();
             ranked_f.sort_by_shared(|a, b| b.0.partial_cmp(&a.0).unwrap().then(a.1.cmp(&b.1)));
             for (_, pos) in ranked_f {

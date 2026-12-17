@@ -325,7 +325,6 @@ impl AdvancedAi {
                     || self.idle_route_trader_holds(g, pid, cid, plan, head)
                     || self.backlog_builder_holds(g, pid, cid, plan, head)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, head)
-                    || self.capped_neighborhood_holds(g, pid, cid, plan, head)
                     || self.producer_zone_claim_holds(g, pid, cid, plan, head)
                     || self.trade_district_claim_holds(g, pid, cid, plan, head)
                     || Self::queued_wall_breaker(g, head)

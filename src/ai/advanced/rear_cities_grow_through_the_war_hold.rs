@@ -16,8 +16,7 @@
 //!
 //! **The gene.** While the hold is on, these claims still run, but only for
 //! rear cities: the Granary (`claim_bound_granaries`), the Aqueduct
-//! (`claim_capped_aqueduct`), the Neighbourhood (`claim_capped_neighborhood`),
-//! the backlog Builder (`claim_backlog_builder`), the Campus building
+//! (`claim_capped_aqueduct`), the backlog Builder (`claim_backlog_builder`), the Campus building
 //! (`claim_campus_building`), a free slot's first Campus district
 //! (`claim_free_slot_campus`, added after the live city-loss read: the
 //! seat's first Campus came at a median t55 and its science ran 40 against

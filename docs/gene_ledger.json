@@ -3567,11 +3567,6 @@
         6,
         8
       ],
-      "flower-power-in-the-dark": [
-        -12,
-        -6,
-        -6
-      ],
       "fog-yields-to-a-stranded-settler": [
         1,
         -2,
@@ -4432,11 +4427,6 @@
         1,
         -7
       ],
-      "modernization-prices-the-path": [
-        -1,
-        -4,
-        2
-      ],
       "modernize-before-spending": [
         2,
         -1,
@@ -4671,11 +4661,6 @@
         5,
         -10,
         -9
-      ],
-      "neighborhood-houses-the-capped-city": [
-        -4,
-        -7,
-        0
       ],
       "never-an-empty-queue": [
         1,
@@ -5571,11 +5556,6 @@
         3,
         -4,
         -5
-      ],
-      "religion-seat-spends-the-whole-bank": [
-        -9,
-        -10,
-        -11
       ],
       "religion-seat-takes-the-debater": [
         8,
@@ -7072,11 +7052,6 @@
         3,
         8
       ],
-      "universities-before-the-forge": [
-        -2,
-        5,
-        -4
-      ],
       "unseen-capital-is-unseen": [
         -9,
         12,
@@ -7166,11 +7141,6 @@
         -2,
         0,
         -4
-      ],
-      "walls-down-stack-keeps-the-melee": [
-        -6,
-        -2,
-        -8
       ],
       "walls-for-the-war-front": [
         -6,
@@ -7903,7 +7873,6 @@
       "first-ship-closes-the-dark-age": "off",
       "first-ship-sails-from-open-water": "off",
       "flipped-capital-finishes": "on",
-      "flower-power-in-the-dark": "off",
       "fog-yields-to-a-stranded-settler": "off",
       "fog-yields-to-a-stranded-settler-2": "off",
       "food-focus-grows-the-small-city": "off",
@@ -8076,7 +8045,6 @@
       "missionary-last-charge-explores": "off",
       "missionary-last-charge-explores-2": "off",
       "mobilization-hears-the-declaration": "off",
-      "modernization-prices-the-path": "off",
       "modernize-before-spending": "off",
       "moksha-defends-the-faithless": "off",
       "monument-first": "off",
@@ -8124,7 +8092,6 @@
       "near-rival-deterrence-holds-late-2": "off",
       "near-rival-deterrence-opens-early": "off",
       "nearly-built-keeps-its-queue": "off",
-      "neighborhood-houses-the-capped-city": "off",
       "never-an-empty-queue": "off",
       "never-an-empty-queue-2": "off",
       "never-an-empty-queue-3": "off",
@@ -8304,7 +8271,6 @@
       "religion-seat-slots-the-orders": "off",
       "religion-seat-spares-the-launcher": "off",
       "religion-seat-spends-the-bank": "off",
-      "religion-seat-spends-the-whole-bank": "off",
       "religion-seat-takes-the-debater": "off",
       "religion-seat-takes-the-faith-beliefs": "off",
       "religion-seat-third-city-first": "off",
@@ -8604,7 +8570,6 @@
       "unique-unit-preference": "off",
       "unit-cost-efficiency": "off",
       "unit-objective-memory": "off",
-      "universities-before-the-forge": "off",
       "unseen-capital-is-unseen": "off",
       "unwalled-city-spares-the-train": "off",
       "unwalled-city-takes-the-swarm": "off",
@@ -8623,7 +8588,6 @@
       "victory-portfolio": "remove",
       "wall-sortie-skips-the-encampment": "off",
       "walls-after-districts": "off",
-      "walls-down-stack-keeps-the-melee": "off",
       "walls-for-the-war-front": "off",
       "walls-release-the-one-blow": "off",
       "wanted-deposit-outruns-the-near-job": "off",
@@ -10915,7 +10879,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "Played by the clean build it names. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-17-standard-continuous-60000-total-seats-20261217T043220Z-bfc8.json",
@@ -10963,7 +10928,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261217T043220Z-bfc8 continuous result was built from clean c44b2728e8e74f9d02380aaa22fb064e1e61e8ca; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally."
+      "unverified": "The immutable 20261217T043220Z-bfc8 continuous result was built from clean c44b2728e8e74f9d02380aaa22fb064e1e61e8ca; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-17-standard-continuous-60000-total-seats-20261217T031637Z-60f9.json",
@@ -11011,7 +10976,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261217T031637Z-60f9 continuous result was built from clean a878c4f60668e8b54089979a76ad419e180105aa; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally."
+      "unverified": "The immutable 20261217T031637Z-60f9 continuous result was built from clean a878c4f60668e8b54089979a76ad419e180105aa; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history."
     }
   ],
   "counts": {

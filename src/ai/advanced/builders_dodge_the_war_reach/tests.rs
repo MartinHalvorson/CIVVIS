@@ -54,10 +54,14 @@ fn builders_dodge_the_war_reach_is_opt_in() {
         !bare.builders_dodge_the_war_reach,
         "the gene stays opt-in off the default genome"
     );
+    // Each batch publication can move the gene in or out of the default
+    // genome (in at #8048, out at the 2026-12-17 batch), so the live seat is
+    // held to the generated genome rather than to one of its states.
     let (_, mut ai, _, _, _) = fronts();
-    assert!(
+    assert_eq!(
         ai.builders_dodge_the_war_reach,
-        "the gene graduated to the default genome"
+        crate::ai::advanced::gene_ledger::deployment_default_on("builders-dodge-the-war-reach"),
+        "the live seat carries the gene exactly when the default genome does"
     );
     ai.builders_dodge_the_war_reach = false;
     assert!(

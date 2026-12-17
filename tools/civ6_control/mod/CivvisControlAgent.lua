@@ -8217,6 +8217,45 @@ CivvisUnitVisible = function(pid, unit)
 	end, false) == true;
 end;
 
+-- ★★ HOTSEAT: NO HOSTILE SPY MISSION IN A FELLOW CIVVIS SEAT'S CITY.
+-- A hotseat game with several CIVVIS seats is won when any one of them wins
+-- (`tools/civ6_hotseat.py`), but each seat's CIVVIS plans alone and prices
+-- the others' races as a rival's. Hotseat rhai5-match-20261217T051110Z:
+-- MoonshotMaven (Scotland) led the tech race at turn 158, 54 techs and 323
+-- Science a turn against the RHAI rivals' 44-47 and 134, and both other
+-- CIVVIS seats were building and posting Spies "against Scotland's space
+-- race": TouristTrap's Tyre, Carthage and Kty from turn 122, HolyRoller's
+-- Amsterdam and Groningen from 137, Spies into Edinburgh and Stirling from
+-- 136. Their purpose is `UNITOPERATION_SPY_DISRUPT_ROCKETRY` once a Spaceport
+-- stands. A mission that costs the target its Production, Gold, Great Works,
+-- Governor, loyalty, Favor or space projects costs our shared result when the
+-- target is one of our seats, so the spy branch refuses such a mission aimed
+-- at a plot owned by a fellow `HotseatSeats` seat (`spy_refused` with
+-- `teammate`). Travel, Counterspy, a Listening Post, Gain Sources and Steal
+-- Tech Boost take nothing from the target and stay allowed. Only a request
+-- is withheld; nothing new is asked of the engine. Off with
+-- `HotseatSpiesSpareSeats = false`. A global to stay below the chunk-local
+-- limit; it reads `HotseatSeats` itself.
+CivvisHotseatSpyRefused = function(pid, verb, x, y)
+	if cfg.Hotseat ~= true or cfg.HotseatSpiesSpareSeats == false then return false; end
+	local hostile = {
+		SPY_SIPHON_FUNDS = true, SPY_GREAT_WORK_HEIST = true, SPY_SABOTAGE_PRODUCTION = true,
+		SPY_DISRUPT_ROCKETRY = true, SPY_NEUTRALIZE_GOVERNOR = true, SPY_RECRUIT_PARTISANS = true,
+		SPY_FOMENT_UNREST = true, SPY_FABRICATE_SCANDAL = true, SPY_BREACH_DAM = true,
+	};
+	if not hostile[verb] then return false; end
+	local owner = tonumber(try(function() return Map.GetPlot(x, y):GetOwner(); end, nil));
+	pid = tonumber(pid);
+	if owner == nil or pid == nil or owner == pid then return false; end
+	local mine, theirs = false, false;
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do
+		seat = tonumber(seat);
+		if seat == pid then mine = true; end
+		if seat == owner then theirs = true; end
+	end
+	return mine and theirs;
+end;
+
 -- UnitPanel.lua:2151-2155 and EspionageOverview.lua:644-647 use the
 -- purchase city even when a running Spy stands on its target district.
 -- Only our own Spy crosses; no foreign agent or unobserved city is sampled.
@@ -22534,6 +22573,13 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local hash = OP["UNITOPERATION_" .. verb];
 			if hash == nil then return false, "unknown_op_" .. verb; end
 			if x == nil or y == nil then return false, "no_spy_target:" .. verb; end
+			-- Never a hostile mission in a fellow hotseat seat's city: see
+			-- `CivvisHotseatSpyRefused`.
+			if CivvisHotseatSpyRefused(pid, verb, x, y) then
+				emit("spy_refused", { turn = turn, unit = subject, mission = verb, x = x, y = y,
+					teammate = true });
+				return false, "hotseat_teammate_spy";
+			end
 			local params = {};
 			params[UnitOperationTypes.PARAM_X] = x;
 			params[UnitOperationTypes.PARAM_Y] = y;
