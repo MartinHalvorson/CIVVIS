@@ -1266,12 +1266,6 @@ const FAR: Pos = (1, 18);
 /// Our third city, nearest the rival, and a fourth far from it.
 const THIRD: Pos = (9, 13);
 
-fn price(g: &Game, from: &str, to: &str) -> f64 {
-    g.unit_upgrade_price_in_formation(0, Name::new(from), Name::new(to), 0)
-        .unwrap()
-        .0
-}
-
 #[test]
 fn the_rush_makes_no_friend_of_its_target() {
     let (mut g, _) = rush_fixture();
