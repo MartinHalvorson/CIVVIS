@@ -444,55 +444,6 @@ fn the_wings_aluminum_is_held_from_sale() {
     );
 }
 
-/// `aluminum-buys-the-tile`: one city of ours, Radio and Advanced Flight
-/// known (the Bomber needs Aluminum), no Aluminum drawn, and an unowned
-/// Aluminum deposit on a ring-two tile beside the city's own. Returns the
-/// game, the city and the deposit.
-fn aluminum_case() -> (Game, u32, crate::Pos) {
-    let mut g = Game::new_full(2, 40, 26, 81_407, 500, 0, false);
-    g.current = 0;
-    let settler = g
-        .units
-        .values()
-        .find(|u| u.kind == "settler" && u.owner == 0)
-        .map(|u| u.pos)
-        .expect("our settler");
-    let city = g.found_city_for(0, settler, None);
-    g.players[0]
-        .techs
-        .extend(["radio", "advanced_flight"].map(crate::name::Name::new));
-    let centre = g.cities[&city].pos;
-    let deposit = g
-        .wdisk(centre, 2)
-        .into_iter()
-        .find(|pos| {
-            g.wdist(*pos, centre) == 2
-                && g.map.get(*pos).is_some_and(|tile| {
-                    tile.owner_city.is_none()
-                        && g.rules.is_passable(tile)
-                        && !g.rules.is_water(tile)
-                })
-                && g.nbrs(*pos)
-                    .into_iter()
-                    .any(|n| g.map.tiles[&n].owner_city == Some(city))
-        })
-        .expect("an unowned ring-two tile beside the city");
-    {
-        let tile = g.map.tiles.get_mut(&deposit).unwrap();
-        tile.terrain = crate::name!("plains");
-        tile.feature = None;
-        tile.resource = Some(crate::name!("aluminum"));
-    }
-    g.players[0].explored.insert(deposit);
-    g.players[0].gold = 500.0;
-    assert!(
-        g.plot_purchase_cost(0, city, deposit).is_some(),
-        "fixture: the deposit is buyable"
-    );
-    assert_eq!(g.strategic_resource_rate(0, "aluminum"), 0.0);
-    (g, city, deposit)
-}
-
 /// `bombers-fly-on-a-small-stock`: the ask is the small stock that trains
 /// the launch wing and fuels it a few turns, not the grace-window block; that
 /// bank lifts the seat's goal to the launch wing (the grace-window goal still

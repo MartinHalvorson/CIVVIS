@@ -137,17 +137,3 @@ fn scout_first_opening_is_bounded_and_does_not_duplicate_or_preempt() {
 }
 
 // ------------------------------------------------ opening-scout-comes-back
-
-fn settler() -> Item {
-    Item::Unit {
-        unit: crate::name!("settler"),
-    }
-}
-
-/// The opening past its scripted Scout, with `opening-scout-comes-back` on.
-fn comes_back() -> (Game, BasicAi, u32) {
-    let (g, mut ai, capital) = opening();
-    ai.scout_first_opening = false;
-    ai.book_pos = 2;
-    (g, ai, capital)
-}

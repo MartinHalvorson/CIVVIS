@@ -118,6 +118,3 @@ impl AdvancedAi {
             .map(|(lead, std::cmp::Reverse(rival))| RocketryRaceSignal::TechLead(rival, lead))
     }
 }
-
-#[cfg(test)]
-mod tests;

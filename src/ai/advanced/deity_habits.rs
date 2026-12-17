@@ -295,7 +295,7 @@ mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
     use super::super::{AdvancedAi, GrandStrategy};
     use super::*;
-    use crate::game::{Action, Game, Item};
+    use crate::game::{Action, Game};
     use crate::name;
 
     #[test]

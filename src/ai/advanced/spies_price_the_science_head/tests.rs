@@ -1,6 +1,6 @@
 use super::*;
 use crate::ai::industrial_zones::tests::producer_empire;
-use crate::game::{install_test_district, HostMenuEntry};
+use crate::game::HostMenuEntry;
 use std::sync::Arc;
 
 fn spy() -> Item {

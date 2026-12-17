@@ -100,7 +100,7 @@ fn bleeding_capital(loyalty: f64, rate: f64) -> (Game, u32, u32) {
 }
 
 fn loyalty_armed() -> BasicAi {
-    let mut ai = BasicAi::new();
+    let ai = BasicAi::new();
     ai
 }
 

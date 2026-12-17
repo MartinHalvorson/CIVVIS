@@ -49,7 +49,7 @@ fn walled_war(defense: f64) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     (g, ai, plan, home, target)
 }
 
-fn armed(mut ai: AdvancedAi) -> AdvancedAi {
+fn armed(ai: AdvancedAi) -> AdvancedAi {
     ai
 }
 

@@ -106,24 +106,3 @@ fn a_lone_gun_enters_for_a_near_breach_only_under_the_gene() {
         }
     }
 }
-
-/// Two posts two tiles out, each with a start three tiles out beside it, the
-/// posts apart.
-fn two_lanes(g: &Game, cid: u32) -> [(Pos, Pos); 2] {
-    let city = g.cities[&cid].pos;
-    let posts = at_distance(g, cid, 2);
-    let lane = |post: Pos| {
-        g.nbrs(post)
-            .into_iter()
-            .find(|start| g.wdist(*start, city) == 3)
-            .map(|start| (start, post))
-    };
-    let first = lane(posts[0]).expect("a start beside the first post");
-    let second = posts
-        .iter()
-        .copied()
-        .filter(|post| g.wdist(*post, first.1) >= 3)
-        .find_map(|post| lane(post).filter(|(start, _)| g.wdist(*start, first.0) >= 2))
-        .expect("a second lane apart from the first");
-    [first, second]
-}

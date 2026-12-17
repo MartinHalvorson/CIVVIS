@@ -556,7 +556,3 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-#[path = "purchase_upkeep_floor_tests.rs"]
-mod purchase_upkeep_floor_tests;

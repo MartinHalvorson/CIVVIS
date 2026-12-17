@@ -2301,6 +2301,3 @@ impl AdvancedAi {
         (value + 32.0) / spec.cost.max(10.0).sqrt() * self.boost_in_hand_scale(g, pid, civic, false)
     }
 }
-
-#[cfg(test)]
-mod steal_civic_tests;

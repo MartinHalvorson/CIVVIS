@@ -285,8 +285,4 @@ mod tests {
             .body_pace(&g, warrior, &group, target, &[enemy])
             .is_none());
     }
-
-    fn g_dist(a: Pos, b: Pos) -> i32 {
-        hex::distance(a, b)
-    }
 }

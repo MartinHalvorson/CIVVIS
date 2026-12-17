@@ -4,7 +4,7 @@
 //! muster line once a gun stands in range.
 
 use super::reachable_post::{stalled_guns, HeldPost, GUN_POST_PATIENCE_TURNS};
-use super::tests::{plan_against, walled_city};
+use super::tests::walled_city;
 use super::*;
 
 const TAG: &str = "siege-guns-take-a-reachable-post";
@@ -277,25 +277,4 @@ fn a_post_the_old_search_drew_is_not_cleared() {
     let view = CityView::of(&g, cid).unwrap();
     assert_eq!(ai.clear_gun_post(&mut g, 0, spear, &view), None);
     assert_eq!(g.units[&spear].pos, near);
-}
-
-/// `muster_tests`' board: a hostile Swordsman two west of the city, our
-/// Warrior four west on the staging ring inside its reach.
-fn ring_under_a_raider() -> (Game, u32, u32, Pos) {
-    let (mut g, cid) = walled_city();
-    let city = g.cities[&cid].pos;
-    for tile in g.map.tiles.values_mut() {
-        if tile.pos != city {
-            tile.terrain = crate::name!("grassland");
-            tile.feature = None;
-            tile.hills = false;
-        }
-    }
-    g.map_script = crate::setup::MapScript::Pangaea;
-    g.turn = 30;
-    g.at_war.insert((0, 1));
-    g.spawn_unit("swordsman", 1, (city.0 - 2, city.1));
-    let ring = (city.0 - 4, city.1);
-    let warrior = g.spawn_unit("warrior", 0, ring);
-    (g, cid, warrior, ring)
 }

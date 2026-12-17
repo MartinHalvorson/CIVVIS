@@ -460,11 +460,6 @@ fn racing_seat() -> (Game, AdvancedAi, u32, StrategicPlan) {
     (g, ai, home, plan)
 }
 
-fn runs_prayers(g: &Game, city: u32) -> bool {
-    matches!(g.cities[&city].queue.first(),
-        Some(Item::Project { project }) if project == "holy_site_prayers")
-}
-
 /// With the gene on the founding site may take a queue that holds a Settler.
 #[test]
 fn the_race_takes_a_busy_queue_for_its_holy_site() {

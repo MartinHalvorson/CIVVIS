@@ -4,7 +4,7 @@
 //! Immortal Jenne (civvis-20261013T184508Z) held turns 111-117 with seven to
 //! nine units at 23.7-65.0 turns, its ring 0/6 sealed.
 
-use super::tests::{at_distance, ring_of, walled_city};
+use super::tests::{at_distance, walled_city};
 use super::*;
 
 /// `walled_city` on flat dry grassland with no river near, at war.
@@ -22,18 +22,6 @@ fn open_ground() -> (Game, u32) {
         }
     }
     g.at_war.insert((0, 1));
-    (g, cid)
-}
-
-/// `open_ground` with no wall pool and a City Center of 45, so one
-/// Crossbowman's shot (23 after the district penalty) falls short of the
-/// open ring's heal of 20 and the shipped budget reads it infinite.
-fn open_city() -> (Game, u32) {
-    let (mut g, cid) = open_ground();
-    g.cities.get_mut(&cid).unwrap().wall_hp = 0;
-    std::sync::Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(cid, 0);
-    std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(cid, 45.0);
-    std::sync::Arc::make_mut(&mut g.observed_city_ranged_strength).insert(cid, 40.0);
     (g, cid)
 }
 

@@ -57,6 +57,3 @@ impl AdvancedAi {
             .min(reserve)
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -66,11 +66,6 @@ fn captured_front() -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-/// The closure clock as `one_war_observe` keeps it, set `turns` back.
-fn refused_for(ai: &mut AdvancedAi, g: &Game, turns: u32) {
-    ai.one_war.as_mut().expect("the front").closure_wanted_since = Some(g.turn - turns);
-}
-
 /// Player 1 a crushed Diplomatic Victory contender at 15 points, its capital
 /// ours; player 2 holds the next capital.
 fn contender_front() -> (Game, AdvancedAi) {
@@ -87,7 +82,7 @@ fn contender_front() -> (Game, AdvancedAi) {
 /// the new rule can release the front. Player 2 is the rival whose race is
 /// read.
 fn launch_front() -> (Game, AdvancedAi) {
-    let (mut g, mut ai) = contender_front();
+    let (mut g, ai) = contender_front();
     for city in g.cities.values_mut() {
         if city.owner == 0 && city.original_owner == 1 {
             city.original_owner = 0;

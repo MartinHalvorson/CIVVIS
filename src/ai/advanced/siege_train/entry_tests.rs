@@ -146,54 +146,6 @@ fn a_gun_kept_off_its_post_is_no_breaker_under_the_gene() {
     assert_eq!((reading.guns, reading.barred_guns), (2, 0));
 }
 
-/// `march_past_a_remembered_cuirassier`'s board: a lone Trebuchet nine tiles
-/// from the walled city, a Cuirassier seen last turn five tiles past the
-/// march's next step and in the fog now.
-fn march_past_a_remembered_cuirassier() -> (Game, u32, u32, Pos, Pos, AdvancedAi) {
-    let (mut g, cid) = walled_city();
-    for tile in g.map.tiles.values_mut() {
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-        tile.hills = false;
-    }
-    g.at_war.insert((0, 1));
-    g.turn = 50;
-    let target = g.cities[&cid].pos;
-    let start = (target.0 - 9, target.1);
-    let gun = g.spawn_unit("trebuchet", 0, start);
-    let next = march_step(&g, gun, target, STAGING_FAR).expect("an open march");
-    let seen_at = (next.0, next.1 + 5);
-    let mut ai = AdvancedAi::new();
-    ai.enable_siege_train();
-    ai.enable_staging_gun_remembers_hostiles();
-    ai.hostile_last_seen.insert(
-        424_242,
-        super::super::RememberedHostile {
-            pos: seen_at,
-            when: g.turn - 1,
-            owner: 1,
-            kind: crate::name!("cuirassier"),
-        },
-    );
-    (g, cid, gun, start, next, ai)
-}
-
-/// Fit Trebuchets marching in the band past the staging ring (six to eight
-/// tiles out), away from the lone gun's lane.
-fn marching_guns(g: &mut Game, cid: u32, count: usize) -> Vec<u32> {
-    let target = g.cities[&cid].pos;
-    let mut tiles: Vec<Pos> = (STAGING_FAR + 1..=STAGING_FAR + 3)
-        .flat_map(|distance| at_distance(g, cid, distance))
-        .filter(|pos| pos.0 > target.0)
-        .collect();
-    tiles.sort_unstable();
-    tiles
-        .into_iter()
-        .take(count)
-        .map(|pos| g.spawn_unit("trebuchet", 0, pos))
-        .collect()
-}
-
 #[test]
 fn a_reserve_gun_at_a_walled_siege_joins_it_under_the_gene() {
     let (mut g, cid) = open_walled_city();

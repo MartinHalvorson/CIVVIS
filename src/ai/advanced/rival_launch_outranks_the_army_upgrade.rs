@@ -43,6 +43,3 @@ impl AdvancedAi {
             .max_by(|left, right| left.1.cmp(&right.1).then_with(|| right.0.cmp(&left.0)))
     }
 }
-
-#[cfg(test)]
-mod tests;

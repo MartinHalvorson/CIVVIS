@@ -38,12 +38,6 @@ fn train(gene: bool) -> AdvancedAi {
     ai
 }
 
-fn danger(g: &Game, uid: u32, at: Pos) -> f64 {
-    let mut field = super::super::battle_planner::DangerField::with_reach(g, 0, true);
-    field.share(g);
-    field.rotation_danger(at, uid)
-}
-
 #[test]
 fn a_ready_train_keeps_the_ordinary_stage_step() {
     let (mut g, cid, warrior, ring) = ring_under_a_raider();
@@ -293,98 +287,4 @@ fn a_gathered_train_without_a_breaker_holds_however_long_it_waits() {
         Some(false),
         "a gunless train never closes on walls it cannot open"
     );
-}
-
-/// `muster-walks-the-road`: `walled_city` on open grassland at war, with a
-/// bay of coast on every tile five to seven out from the city on its own row
-/// and the rows north of it, and our Warrior eight tiles west. Every tile in
-/// its reach nearer the city by straight distance is water; the dry road runs
-/// south round the bay. Live Emperor civvis-20261008T192219Z (game 433) held
-/// Taiyuan's train 22-25 tiles out that way from turn 183.
-fn behind_a_bay() -> (Game, u32, u32, Pos) {
-    let (mut g, cid) = walled_city();
-    let city = g.cities[&cid].pos;
-    for tile in g.map.tiles.values_mut() {
-        if tile.pos != city {
-            tile.terrain = crate::name!("grassland");
-            tile.feature = None;
-            tile.hills = false;
-        }
-    }
-    g.map_script = crate::setup::MapScript::Pangaea;
-    g.turn = 30;
-    g.at_war.insert((0, 1));
-    let bay: Vec<Pos> = g
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .filter(|pos| (5..=7).contains(&g.wdist(*pos, city)) && pos.1 <= city.1 + 2)
-        .collect();
-    for pos in bay {
-        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
-    }
-    let start = (city.0 - 8, city.1);
-    assert_eq!(g.wdist(start, city), 8, "fixture: the start");
-    let warrior = g.spawn_unit("warrior", 0, start);
-    (g, cid, warrior, start)
-}
-
-/// The shortest road enters a neighbouring walled city's strike ring. The
-/// safe road first heads away from the objective, then returns on its south.
-fn muster_detour_board() -> (Game, u32, u32, Pos, Vec<Pos>) {
-    let (mut g, cid) = walled_city();
-    let city = g.cities[&cid].pos;
-    let at = |x, y| (city.0 + x, city.1 + y);
-    let start = at(-12, 0);
-    let threat = at(-9, -2);
-    let detour = vec![
-        start,
-        at(-13, 1),
-        at(-13, 2),
-        at(-13, 3),
-        at(-12, 3),
-        at(-12, 4),
-        at(-11, 4),
-        at(-10, 4),
-        at(-9, 4),
-        at(-8, 4),
-        at(-7, 4),
-        at(-6, 4),
-        at(-5, 4),
-    ];
-    let short: Vec<Pos> = (-12..=-5).map(|x| at(x, 0)).collect();
-    for tile in g.map.tiles.values_mut() {
-        tile.terrain = if detour.contains(&tile.pos)
-            || short.contains(&tile.pos)
-            || tile.pos == city
-            || tile.pos == threat
-        {
-            crate::name!("grassland")
-        } else {
-            crate::name!("mountain")
-        };
-        tile.feature = None;
-        tile.hills = false;
-    }
-    // Pose a world campaign so the siege member's turn cycle matches the
-    // production staging path.
-    g.map_script = crate::setup::MapScript::Pangaea;
-    // A random storm added 30 non-combat damage on the third march. This
-    // controlled case isolates the neighbouring city's fire and route.
-    g.disaster_intensity = 0;
-    g.storms.clear();
-    g.turn = 30;
-    g.at_war.insert((0, 1));
-    let neighbor = g.found_city_for(1, threat, Some("Road blocker".into()));
-    g.cities.get_mut(&neighbor).unwrap().wall_hp = 100;
-    let uid = g.spawn_unit("warrior", 0, start);
-    assert!(
-        detour
-            .windows(2)
-            .all(|edge| g.nbrs(edge[0]).contains(&edge[1])),
-        "the detour must be a connected road"
-    );
-    assert_eq!(g.wdist(start, city), 12);
-    (g, cid, uid, start, detour)
 }
