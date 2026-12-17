@@ -637,3 +637,18 @@ fn the_cadence_pauses_when_no_safe_site_is_left() {
         .higher_level_investment_target(&g, 0, &plan)
         .is_none());
 }
+
+#[test]
+fn registered_independent_opt_ins() {
+    use super::super::test_support::opt_in_off_in_both_controllers as check;
+    check("builder-workforce-recovery", |ai| {
+        ai.builder_workforce_recovery
+    });
+    check("culture-building-catchup", |ai| ai.culture_building_catchup);
+    check("research-building-catchup", |ai| {
+        ai.research_building_catchup
+    });
+    check("trade-building-before-bankruptcy", |ai| {
+        ai.trade_building_before_bankruptcy
+    });
+}

@@ -828,4 +828,32 @@ mod tests {
             "one missing city menu retains the hold"
         );
     }
+
+    /// Every one of them is off in production and comes back off.
+    #[test]
+    fn the_victory_lane_genes_are_native_opt_ins() {
+        let mut ai = AdvancedAi::new();
+        assert!(!ai.lane_great_people);
+        assert!(!ai.lane_culture_spending);
+        assert!(!ai.lane_space_race);
+        assert!(!ai.competition_victory_points);
+
+        ai.enable_lane_great_people();
+        ai.enable_lane_culture_spending();
+        ai.enable_lane_space_race();
+        ai.enable_competition_victory_points();
+        assert!(ai.lane_great_people);
+        assert!(ai.lane_culture_spending);
+        assert!(ai.lane_space_race);
+        assert!(ai.competition_victory_points);
+
+        ai.disable_lane_great_people();
+        ai.disable_lane_culture_spending();
+        ai.disable_lane_space_race();
+        ai.disable_competition_victory_points();
+        assert!(!ai.lane_great_people);
+        assert!(!ai.lane_culture_spending);
+        assert!(!ai.lane_space_race);
+        assert!(!ai.competition_victory_points);
+    }
 }

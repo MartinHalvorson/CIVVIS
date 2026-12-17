@@ -978,3 +978,19 @@ fn source_recovery_does_not_freeze_behind_a_threatened_foundation() {
         matches!(g.cities[&safe].queue.first(), Some(Item::District { district, .. }) if *district == "lavra")
     );
 }
+
+#[test]
+fn every_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("religion-seat-builds-holy-sites", |ai| {
+        ai.religion_seat_builds_holy_sites
+    });
+    opt_in_off_in_both_controllers("religion-seat-presses-the-campaign", |ai| {
+        ai.religion_seat_presses_the_campaign
+    });
+    opt_in_off_in_both_controllers("religion-seat-fields-apostles", |ai| {
+        ai.religion_seat_fields_apostles
+    });
+    opt_in_off_in_both_controllers("religion-seat-takes-the-faith-beliefs", |ai| {
+        ai.religion_seat_takes_the_faith_beliefs
+    });
+}

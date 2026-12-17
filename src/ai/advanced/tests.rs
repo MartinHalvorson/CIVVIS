@@ -24551,3 +24551,57 @@ fn a_chain_that_cannot_finish_in_time_is_never_appointed() {
     game.max_turns = game.turn + research + production + game.standard_duration(60);
     assert!(ai.air_surge_affordable(&game, 0));
 }
+
+/// ★★★★ THE REGISTRY'S PRODUCTION ROWS ARE REAL: a `Kind::Production` gene
+/// names a behaviour `promoted_policy_envoy` really turns on, so withholding
+/// it withholds something; a `Kind::OptIn` gene names one production ships
+/// OFF, so enabling it enables something. The one registry replaced the two
+/// tables these guards used to read (`PRODUCTION_TREATMENTS`,
+/// `PRODUCTION_OPT_INS`) and the question is the same.
+#[test]
+fn production_and_opt_in_rows_are_real() {
+    let source = concat!(
+        include_str!("../advanced.rs"),
+        include_str!("treatment_flags.rs")
+    );
+    let start = source
+        .find("fn promoted_policy_envoy(")
+        .expect("promoted_policy_envoy must exist to be checked");
+    let body = &source[start..];
+    let end = body
+        .find("\n    }\n")
+        .expect("promoted_policy_envoy must be a complete function");
+    let bundle = &body[..end];
+
+    for gene in GENES.iter() {
+        let field = gene.field;
+        // Either form the constructor uses: the toggle, or the field directly.
+        let enabled = bundle.contains(&format!("enable_{field}();"))
+            || bundle.contains(&format!("{field} = true;"));
+        if gene.production() {
+            assert!(
+                enabled,
+                "`{}` is a production gene but promoted_policy_envoy never turns `{field}` \
+                 on, so withholding it withholds nothing",
+                gene.tag
+            );
+        }
+        if gene.opt_in() {
+            assert!(
+                !enabled,
+                "`{}` is an opt-in but promoted_policy_envoy already turns `{field}` on; a \
+                 shipped behaviour is `Kind::Production`",
+                gene.tag
+            );
+        }
+    }
+    let mut ai = AdvancedAi::new();
+    assert!(!ai.lane_space_race, "an opt-in must ship off");
+    for gene in GENES.iter().filter(|gene| gene.opt_in()) {
+        (gene.enable)(&mut ai);
+    }
+    assert!(
+        ai.lane_space_race,
+        "opting in must actually flip the opt-in's flag on"
+    );
+}

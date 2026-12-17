@@ -1371,4 +1371,41 @@ mod tests {
         assert!(elo.iter().all(|value| value.is_finite()));
         assert!(elo[0] > elo[1] + 300.0);
     }
+
+    /// What `genes_on` says a name plays is what the planner it seats has,
+    /// read off the planner's own flags: a repair, a production gene and an
+    /// opt-in, on each kind of chassis, left alone and switched each way.
+    #[test]
+    fn the_genes_a_name_lists_are_the_flags_its_planner_has() {
+        let tags = [
+            "war-reinforcement",
+            "great-person-housing",
+            "lane-space-race",
+            "no-city-limit",
+        ];
+        let flags = |ai: &AdvancedAi| {
+            [
+                ai.war_reinforcement,
+                ai.great_person_housing,
+                ai.lane_space_race,
+                ai.plays_no_city_limit(),
+            ]
+        };
+        for base in ["jack", "moonshot", "forward", "stock"] {
+            for tag in tags {
+                for name in [
+                    base.to_string(),
+                    format!("{base}+{tag}"),
+                    format!("{base}!{tag}"),
+                ] {
+                    let (ai, written) = planner_named(&name).unwrap();
+                    let (said, on) = genes_on(&name).unwrap();
+                    assert_eq!(said, written);
+                    for (flag, set) in tags.into_iter().zip(flags(&ai)) {
+                        assert_eq!(on.contains(&flag), set, "{name}: {flag}");
+                    }
+                }
+            }
+        }
+    }
 }

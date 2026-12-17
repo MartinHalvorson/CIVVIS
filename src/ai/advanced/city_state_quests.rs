@@ -759,4 +759,40 @@ mod tests {
         );
         assert!(!ai.base.quest_camp_is_named(&g, 0, (3, 3)));
     }
+
+    /// The quest Envoy is paid on the unit that completes the boost.
+    #[test]
+    fn quest_boost_pays_the_envoy_on_the_trigger() {
+        let mut g = Game::new(2, 24, 16, 19, 80, 4);
+        let minor = g
+            .players
+            .iter()
+            .find(|player| player.is_minor && !player.is_barbarian)
+            .map(|player| player.id)
+            .expect("a city-state");
+        g.record_contact(0, minor);
+        let mut ai = AdvancedAi::new();
+        ai.enable_quest_boost();
+        // Whatever the archer trigger completes on this board, ask for it.
+        let chase = ai
+            .eureka_chases(&g, 0)
+            .iter()
+            .find(|chase| chase.trigger == "units_of:archer")
+            .cloned();
+        let Some(chase) = chase else {
+            return; // no archer boost on this ruleset; the other tests cover the path
+        };
+        g.players[0]
+            .quests
+            .insert(minor, quest("trigger_tech_boost", chase.node.as_ref()));
+        let paid = ai.quest_boost_premium(
+            &g,
+            0,
+            &Item::Unit {
+                unit: name!("archer"),
+            },
+            GrandStrategy::Science,
+        );
+        assert!(paid > 0.0);
+    }
 }
