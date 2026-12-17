@@ -2530,6 +2530,9 @@ impl Game {
         {
             return None;
         }
+        if u.promotions.is_empty() && u.attacks_left < 1 {
+            return None;
+        }
         if u.linked_to.is_some() && !self.is_linked_leader(uid) {
             return None;
         }
@@ -2539,11 +2542,8 @@ impl Game {
         if !zoc_checked && self.formation_movement_locked_by_zoc_for(u) {
             return None;
         }
-        if u.promotions.is_empty() {
-            if u.attacks_left < 1 {
-                return None;
-            }
-        } else if u.attacks_left < self.unit_max_attacks(uid)
+        if !u.promotions.is_empty()
+            && u.attacks_left < self.unit_max_attacks(uid)
             && MovementTables::promo_sum(&tables.promo_move_after_attack, &u.promotions) == 0.0
         {
             return None;
