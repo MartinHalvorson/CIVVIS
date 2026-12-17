@@ -205,7 +205,7 @@ fn finishing_min_cost_from_state(rules_sub_one: bool, has_ggb: bool, max_road: u
     }
 }
 
-fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
+pub(super) fn cached_min_step_cost_info(game: &crate::game::Game) -> (f64, bool) {
     let ggb = crate::name!("golden_gate_bridge");
     let compute_full = || -> (bool, u8, Option<crate::Pos>, bool, Option<crate::Pos>, f64) {
         let rules_sub_one = game
@@ -238,7 +238,8 @@ fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
     };
     let state_id = game.map.tiles.state_id();
     if state_id == 0 {
-        return compute_full().5;
+        let (rules_sub_one, _, _, has_ggb, _, min_cost) = compute_full();
+        return (min_cost, !rules_sub_one && !has_ggb);
     }
     let rules_ptr = std::sync::Arc::as_ptr(&game.rules) as usize;
     thread_local! {
@@ -254,7 +255,8 @@ fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
                     && e.rules_weak.strong_count() > 0
             })
         }) {
-            let val = slots[pos].as_ref().unwrap().min_cost;
+            let e = slots[pos].as_ref().unwrap();
+            let val = (e.min_cost, !e.rules_sub_one && !e.has_ggb);
             if pos != 0 {
                 slots[..=pos].rotate_right(1);
             }
@@ -288,7 +290,7 @@ fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
                 }
-                return 0.25;
+                return (0.25, false);
             }
             let Some(writes) = game.map.tiles.single_writes_since_state(e.grid.state_id()) else {
                 continue;
@@ -343,7 +345,7 @@ fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
                 }
-                return min_cost;
+                return (min_cost, !has_ggb);
             }
         }
         let (rules_sub_one, max_road, max_road_pos, has_ggb, ggb_pos, min_cost) = compute_full();
@@ -359,7 +361,7 @@ fn cached_min_step_cost(game: &crate::game::Game) -> f64 {
             ggb_pos,
             min_cost,
         });
-        min_cost
+        (min_cost, !rules_sub_one && !has_ggb)
     })
 }
 
@@ -370,6 +372,48 @@ struct EligibleFriendly {
     /// Upper bound on hex distance to any target this unit can legally strike
     /// this turn (max of ranged attack range and melee approach + attack).
     max_reach: i32,
+    /// Upper bound on hex distance for a melee approach + attack (0 if not melee-capable).
+    melee_bound: i32,
+}
+
+#[inline]
+fn exact_melee_bound(
+    game: &crate::game::Game,
+    pos: crate::Pos,
+    moves_left: f64,
+    min_cost: f64,
+    non_road_at_least_one: bool,
+) -> i32 {
+    if moves_left <= 0.0 {
+        return 0;
+    }
+    if min_cost <= 0.0 {
+        return i32::MAX;
+    }
+    // Exact dyadic Civ VI step costs (0.25, 0.5, 0.75, 1.0): to take `k` steps
+    // and still have `moves_left > 0.0` for `do_attack`, `k * step < moves_left`,
+    // so `distance = k + 1 <= ceil(moves_left / step)`.
+    let is_dyadic = non_road_at_least_one && matches!(min_cost, 0.25 | 0.5 | 0.75 | 1.0);
+    if !is_dyadic {
+        return ((moves_left / min_cost).floor() as i32 + 2).max(1);
+    }
+    if min_cost < 1.0 && game.map.get(pos).is_some_and(|t| t.road == 0) {
+        if moves_left <= 1.0 {
+            return 1;
+        }
+        let any_nbr_road = game
+            .nbrs(pos)
+            .into_iter()
+            .any(|nb| game.map.get(nb).is_some_and(|t| t.road > 0));
+        if !any_nbr_road {
+            if moves_left <= 2.0 {
+                return 2;
+            }
+            return 2 + ((moves_left - 2.0) / min_cost).ceil() as i32;
+        }
+        return 1 + ((moves_left - 1.0) / min_cost).ceil() as i32;
+    }
+    ((moves_left / min_cost).ceil() as i32).max(1)
 }
 
 #[derive(Default)]
@@ -377,7 +421,7 @@ struct FinishingBoardCache {
     eligible_friendlies: Option<Vec<EligibleFriendly>>,
     vision_and_viewers: Option<(std::sync::Arc<crate::world::TileBits>, BTreeSet<usize>)>,
     reachable: crate::fast_map::FastMap<u32, (i32, crate::world::TileBits)>,
-    min_step_cost: Option<f64>,
+    min_step_cost: Option<(f64, bool)>,
 }
 
 impl FinishingBoardCache {
@@ -388,10 +432,10 @@ impl FinishingBoardCache {
         self.min_step_cost = None;
     }
 
-    fn min_step_cost(&mut self, game: &crate::game::Game) -> f64 {
+    fn min_step_cost_info(&mut self, game: &crate::game::Game) -> (f64, bool) {
         *self
             .min_step_cost
-            .get_or_insert_with(|| cached_min_step_cost(game))
+            .get_or_insert_with(|| cached_min_step_cost_info(game))
     }
 
     fn ensure_friendlies_filtered(
@@ -437,19 +481,26 @@ impl FinishingBoardCache {
                             continue;
                         }
                         let mut max_reach = 0i32;
+                        let mut melee_bound = 0i32;
                         if spec.has_ranged_attack() && spec.domain.as_deref() != Some("air") {
                             max_reach = max_reach.max(game.unit_attack_range(uid));
                         }
                         if spec.is_melee_capable() {
-                            let min_cost = self.min_step_cost(game);
-                            let melee_bound =
-                                ((friendly.moves_left / min_cost).floor() as i32 + 2).max(1);
+                            let (min_cost, non_road_at_least_one) = self.min_step_cost_info(game);
+                            melee_bound = exact_melee_bound(
+                                game,
+                                friendly.pos,
+                                friendly.moves_left,
+                                min_cost,
+                                non_road_at_least_one,
+                            );
                             max_reach = max_reach.max(melee_bound);
                         }
                         out.push(EligibleFriendly {
                             uid,
                             pos: friendly.pos,
                             max_reach,
+                            melee_bound,
                         });
                     }
                     out
@@ -569,14 +620,20 @@ fn live_finishing_candidates_scored(
             }
         } else if spec.is_melee_capable()
             && distance > 1
-            && distance <= (friendly.moves_left / cache.min_step_cost(game)).floor() as i32 + 2
+            && distance <= entry.melee_bound
             && !game.strike_blocked(unit, target_pos)
             && game.unit_can_melee_target_domain(unit, target_pos)
             // The approach below clones the whole game and searches a route
             // per step. A unit whose movement cannot end beside the target
-            // this turn walks part of the way, stops, and yields no line; one
-            // flood of its movement says so before the clone is paid for.
-            && {
+            // this turn walks part of the way, stops, and yields no line;
+            // when at most one move step fits before attacking (`melee_bound == 2`),
+            // check the 1–2 common neighbors directly; otherwise one flood
+            // of its movement settles it before the clone is paid for.
+            && if distance == 2 && entry.melee_bound == 2 && !cache.reachable.contains_key(&unit) {
+                game.nbrs(friendly.pos).into_iter().any(|nb| {
+                    game.wdist_capped(nb, target_pos, 1) == 1 && game.can_move(unit, nb)
+                })
+            } else {
                 let (max_reach_dist, reach_bits) =
                     cache.reachable.entry(unit).or_insert_with(|| {
                         let tiles = game.reachable(unit);
