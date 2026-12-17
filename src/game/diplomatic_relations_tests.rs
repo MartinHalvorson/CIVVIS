@@ -157,6 +157,10 @@ fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
     let mut game = game_with_contacts(2, 91_101);
     game.players[0].gold = 100.0;
     game.players[1].gold = 0.0;
+    // A treasury counts toward military power, which an agenda can read;
+    // the host's figures are pinned so the mission is priced on its own.
+    std::sync::Arc::make_mut(&mut game.observed_military_power)
+        .extend([(0, 1_000.0), (1, 1_000.0)]);
     let visibility_before = game.diplomatic_visibility(0, 1);
     let recipient_opinion_before = game.relationship_opinion(1, 0);
     let sender_opinion_before = game.relationship_opinion(0, 1);

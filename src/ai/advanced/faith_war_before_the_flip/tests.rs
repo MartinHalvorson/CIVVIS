@@ -37,7 +37,9 @@ fn before_the_flip() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     g.at_war.clear();
     g.current = 0;
     g.turn = 60;
-    g.players[0].gold = 10000.0;
+    // A treasury counts toward military power (`MILITARY_TREASURY_SHARE`):
+    // the fixture holds the war reserve and not a power-sized hoard.
+    g.players[0].gold = 500.0;
     g.players[0].gold_per_turn = 5.0;
     let missionary = g.spawn_test_unit("missionary", 1, (4, 8));
     g.units.get_mut(&missionary).unwrap().religion = Some(FAITH.into());
@@ -566,7 +568,9 @@ fn small_world(
     g.at_war.clear();
     g.current = 0;
     g.turn = 60;
-    g.players[0].gold = 10000.0;
+    // A treasury counts toward military power (`MILITARY_TREASURY_SHARE`):
+    // the fixture holds the war reserve and not a power-sized hoard.
+    g.players[0].gold = 500.0;
     g.players[0].gold_per_turn = 5.0;
     let missionary = g.spawn_test_unit("missionary", 1, (4, 8));
     g.units.get_mut(&missionary).unwrap().religion = Some(FAITH.into());
