@@ -5399,9 +5399,7 @@ impl Game {
                 let replace = player.remembered_tiles.get(position).is_none()
                     || *seen > player.remembered_tiles.seen_turn(position);
                 if replace {
-                    player
-                        .remembered_tiles
-                        .remember(*position, *memory, *seen);
+                    player.remembered_tiles.remember(*position, *memory, *seen);
                 }
             }
             for (city, memory) in &cities {
