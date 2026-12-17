@@ -58,7 +58,8 @@ fn coal_is_burned_in_whole_units_and_powered_yields_stop_when_stock_runs_out() {
 
     game.process_power(0);
     assert_eq!(game.city_power_demand(&game.cities[&city]), 3.0);
-    assert_eq!(game.city_power_supply(&game.cities[&city]), 4.0);
+    // The city draws what it needs; the empire burns the whole unit.
+    assert_eq!(game.city_power_supply(&game.cities[&city]), 3.0);
     assert!(game.city_is_powered(&game.cities[&city]));
     assert_eq!(game.strategic_stockpile(0, crate::name!("coal")), 1.0);
     assert_eq!(game.players[0].power_fuel_consumed["coal"], 1.0);
@@ -156,7 +157,7 @@ fn fuel_priority_is_efficiency_then_stockpile_then_technology() {
             .insert(Name::new(resource), amount);
     }
     game.process_power(0);
-    assert_eq!(game.city_power_supply(&game.cities[&target]), 16.0);
+    assert_eq!(game.city_power_supply(&game.cities[&target]), 10.0);
     assert_eq!(game.players[0].power_fuel_consumed["uranium"], 1.0);
     assert_eq!(game.strategic_stockpile(0, crate::name!("oil")), 10.0);
     assert_eq!(game.strategic_stockpile(0, crate::name!("coal")), 20.0);
@@ -177,6 +178,85 @@ fn fuel_priority_is_efficiency_then_stockpile_then_technology() {
     game.process_power(0);
     assert_eq!(game.players[0].power_fuel_consumed["oil"], 3.0);
     assert_eq!(game.strategic_stockpile(0, crate::name!("coal")), 10.0);
+}
+
+#[test]
+fn the_empire_burns_each_fuel_once_rounded_up_to_whole_units() {
+    // Two cities on one coal plant, each a fraction of a unit short: the
+    // host burns the empire's draw rounded up, not each city's.
+    let (mut game, plant_city) = power_game();
+    install_power_plant(&mut game, plant_city, "coal_power_plant");
+    let plant_pos = game.cities[&plant_city].pos;
+    let second_pos = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|position| {
+            let distance = game.wdist(plant_pos, *position);
+            (4..=5).contains(&distance)
+                && game.rules.is_passable(&game.map.tiles[position])
+                && !game.rules.is_water(&game.map.tiles[position])
+        })
+        .min()
+        .unwrap();
+    let second = game.found_city_for(0, second_pos, Some("Second Grid".to_string()));
+    for city in [plant_city, second] {
+        install_test_district(&mut game, city, "campus");
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .buildings
+            .push(crate::name!("research_lab"));
+    }
+    let demands: Vec<f64> = [plant_city, second]
+        .iter()
+        .map(|city| game.city_power_demand(&game.cities[city]))
+        .collect();
+    let per_city: f64 = demands.iter().map(|demand| (demand / 4.0).ceil()).sum();
+    let pooled = (demands.iter().sum::<f64>() / 4.0).ceil();
+    assert!(pooled < per_city, "{demands:?}");
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), 10.0);
+
+    game.process_power(0);
+    assert_eq!(game.players[0].power_fuel_consumed["coal"], pooled);
+    assert_eq!(
+        game.strategic_stockpile(0, crate::name!("coal")),
+        10.0 - pooled
+    );
+    for (city, demand) in [plant_city, second].into_iter().zip(demands) {
+        assert_eq!(game.city_power_supply(&game.cities[&city]), demand);
+        assert!(game.city_is_powered(&game.cities[&city]));
+    }
+}
+
+#[test]
+fn a_short_stockpile_powers_what_its_whole_units_cover() {
+    // One unit of coal is four Power for the empire, however many cities
+    // draw on it.
+    let (mut game, city) = power_game();
+    install_power_plant(&mut game, city, "coal_power_plant");
+    for district in ["campus", "commercial_hub"] {
+        install_test_district(&mut game, city, district);
+    }
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .extend([crate::name!("research_lab"), crate::name!("stock_exchange")]);
+    let demand = game.city_power_demand(&game.cities[&city]);
+    assert!(demand > 4.0, "{demand}");
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), 1.0);
+
+    game.process_power(0);
+    assert_eq!(game.city_power_supply(&game.cities[&city]), 4.0);
+    assert!(!game.city_is_powered(&game.cities[&city]));
+    assert_eq!(game.strategic_stockpile(0, crate::name!("coal")), 0.0);
+    assert_eq!(game.players[0].power_fuel_consumed["coal"], 1.0);
 }
 
 #[test]
