@@ -72,6 +72,31 @@ def a_result(pairs: list[dict]) -> dict:
                               {"start": 1.0, "peak": 1.0, "end": 1.0})
 
 
+class TheHostCountsWhatTheClockCannotSee(unittest.TestCase):
+    SAID = ("        9.01 real         8.90 user         0.08 sys\n"
+            "           412345678  maximum resident set size\n"
+            "        200000000000  instructions retired\n"
+            "         40000000000  cycles elapsed\n")
+
+    def test_the_two_counts_are_read_together_or_not_at_all(self):
+        self.assertEqual(speed_ab.read_counts(self.SAID),
+                         {"instructions": 200_000_000_000, "cycles": 40_000_000_000})
+        self.assertEqual(speed_ab.read_counts(""), {})
+        self.assertEqual(speed_ab.read_counts(self.SAID.split("instructions")[0]), {})
+
+    def test_compare_carries_the_counts_to_the_printed_line(self):
+        ran = {"a": (1.0, "same", 100, {"instructions": 1000, "cycles": 500}),
+               "b": (1.0, "same", 100, {"instructions": 997, "cycles": 505})}
+        with mock.patch.object(speed_ab, "run_once", lambda b, s, o: ran[b.name]):
+            result = speed_ab.compare(Path("a"), Path("b"), [1, 2], {})
+        said = speed_ab.counted(result)
+        self.assertIn("instructions -0.30%", said)
+        self.assertIn("cycles +1.00%", said)
+
+    def test_a_host_that_does_not_count_prints_nothing(self):
+        self.assertEqual(speed_ab.counted(a_result([a_pair(1, 1.0, 1.0, 100)])), "")
+
+
 class TheReportIdentityCheck(unittest.TestCase):
     def test_the_timing_line_is_stripped_not_compared(self):
         """Two runs of the same game differ in elapsed time and nothing else."""
@@ -1191,7 +1216,7 @@ class TournamentWorkload(unittest.TestCase):
                 self.write(path, self.rows)
             else:
                 path.write_text("{")
-            return mock.Mock(returncode=0, stdout="")
+            return mock.Mock(returncode=0, stdout="", stderr="")
 
         with mock.patch.object(speed_ab.subprocess, "run", worker):
             binary = Path("gene_screen")
