@@ -101,7 +101,7 @@ impl Game {
         let mut observations = BTreeMap::new();
         let mut eligibility = BTreeMap::new();
         for (name, spec) in self.rules.techs.iter() {
-            if !shown(name) || !spec.requires.iter().all(|parent| shown(parent)) {
+            if !shown(name) || !spec.requires.iter().all(&shown) {
                 continue;
             }
             let can = (!player.techs.contains(name) || spec.repeatable)
