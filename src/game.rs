@@ -8963,6 +8963,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "every_pad_posts"
                 | "kristina_plaza_claims"
                 | "land_eye_claims"
+                | "leader_mass_posts"
                 | "native_active_laser_disrupts"
                 | "plaza_district_claims"
                 | "plaza_tier_claims"
