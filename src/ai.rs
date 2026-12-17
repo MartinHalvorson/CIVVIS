@@ -504,8 +504,8 @@ mod weather_damage_is_not_a_siege;
 mod weights;
 
 mod slinger_first;
-pub use advanced::battle_solver::host_enemy;
 pub use advanced::commitments::{CommitmentCensus, CommitmentLedger};
+pub use advanced::fight_model::host_enemy;
 pub use advanced::victory_portfolio::{
     DevelopmentPhase, PortfolioReport, PortfolioTrace, VictoryEstimate,
 };

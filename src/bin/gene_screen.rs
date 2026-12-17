@@ -685,16 +685,6 @@ const POWER_FACTOR: f64 = 280.0;
 
 const P_ON: f64 = 0.25;
 const P_DEFAULT_ON: f64 = 0.75;
-/// Keep both arms populated for costly experiments that have repeatedly
-/// failed to improve wins. See the batch evidence in docs/GENE_SCREEN.md.
-const COST_LIMITED_GENES: [&str; 5] = [
-    "unit-preservation",
-    "battle-solver",
-    "land-grab-outlasts-the-opening",
-    "every-lane-fights-the-conversion",
-    "friendship-spares-the-target",
-];
-const COST_LIMITED_ON_RATE: f64 = 0.05;
 
 /// ⭐ THE CONTESTED FIELD, and why it exists (2026-08-24).
 ///
@@ -3012,36 +3002,6 @@ fn on_probabilities(
         }
     }
     probabilities
-}
-
-/// Apply the tournament's lower rates only to a full standard self-play
-/// screen using the ordinary draw. If a gene ships on or gains a version,
-/// the deployment and family probabilities take precedence.
-fn limit_costly_tournament_draws(
-    header: &mut Header,
-    genes: &[Gene],
-    families: &[Vec<usize>],
-    custom_draw: bool,
-) -> bool {
-    if custom_draw
-        || shape_of(header) != "standard"
-        || !header.rivals.is_empty()
-        || !header.seat_civ.is_empty()
-        || header.screened.len() != genes.len()
-    {
-        return false;
-    }
-    let mut limited = false;
-    for (i, gene) in genes.iter().enumerate() {
-        if !gene.default_on
-            && COST_LIMITED_GENES.contains(&gene.tag)
-            && !families.iter().any(|family| family.contains(&i))
-        {
-            header.prior[i] = COST_LIMITED_ON_RATE;
-            limited = true;
-        }
-    }
-    limited
 }
 
 /// Draw one seat's genome: gene `i` on with probability `probabilities[i]`,
@@ -9606,7 +9566,7 @@ fn main() {
         );
         std::process::exit(2);
     }
-    let mut header = Header {
+    let header = Header {
         target_mix: target_mix_text,
         player_contract: civvis::ai::player::CONTRACT.to_string(),
         kind: "header".to_string(),
@@ -9717,32 +9677,7 @@ fn main() {
             seed_last: start_seed + target_games as u64 - 1,
         },
     };
-    let limited = limit_costly_tournament_draws(
-        &mut header,
-        &genes,
-        &families,
-        [
-            "--p-on",
-            "--p-default-on",
-            "--genes",
-            "--live-genome",
-            "--target-mix",
-        ]
-        .iter()
-        .any(|flag| present(&args, flag)),
-    );
     let probabilities = &header.prior;
-    if limited {
-        let rates: Vec<String> = genes
-            .iter()
-            .zip(probabilities)
-            .filter(|(gene, &p)| {
-                COST_LIMITED_GENES.contains(&gene.tag) && p == COST_LIMITED_ON_RATE
-            })
-            .map(|(gene, p)| format!("{}={p}", gene.tag))
-            .collect();
-        println!("tournament cost limits: {}", rates.join(", "));
-    }
     // ⚠ PRINTED BEFORE THE BATCH, not after it. An eight-hour screen whose
     // build could not be identified is eight hours the ledger will refuse, and
     // the operator can see that in the first line instead of at the end.
@@ -13349,92 +13284,6 @@ mod tests {
             let want = if gene.default_on { P_DEFAULT_ON } else { P_ON };
             assert_eq!(p[i], want, "{}", gene.tag);
         }
-    }
-
-    #[test]
-    fn standard_tournament_plays_costly_opt_ins_less_without_perturbing_other_draws() {
-        let mut genes = gene_table();
-        for gene in &mut genes {
-            if COST_LIMITED_GENES.contains(&gene.tag) {
-                gene.default_on = false;
-            }
-        }
-        let tags: Vec<&str> = genes.iter().map(|gene| gene.tag).collect();
-        let mut header = screen_header(&tags);
-        let families = families_of(&header.genes);
-        let screened = vec![true; genes.len()];
-        let control = on_probabilities(&genes, &screened, P_ON, P_DEFAULT_ON, &families);
-        header.prior.clone_from(&control);
-
-        assert!(!limit_costly_tournament_draws(
-            &mut header,
-            &genes,
-            &families,
-            true
-        ));
-        assert_eq!(header.prior, control);
-        assert!(limit_costly_tournament_draws(
-            &mut header,
-            &genes,
-            &families,
-            false
-        ));
-        let limited: Vec<usize> = genes
-            .iter()
-            .enumerate()
-            .filter_map(|(i, gene)| COST_LIMITED_GENES.contains(&gene.tag).then_some(i))
-            .collect();
-        assert_eq!(limited.len(), COST_LIMITED_GENES.len());
-        for (i, (&actual, &baseline)) in header.prior.iter().zip(&control).enumerate() {
-            assert_eq!(
-                actual,
-                if limited.contains(&i) {
-                    COST_LIMITED_ON_RATE
-                } else {
-                    baseline
-                },
-                "{}",
-                genes[i].tag,
-            );
-        }
-        let mut removed = [0; COST_LIMITED_GENES.len()];
-        for game in 0..64 {
-            for seat in 0..SCREEN_PLAYERS {
-                let a = draw_genome(67, game, SCREEN_PLAYERS, seat, &control, &families);
-                let b = draw_genome(67, game, SCREEN_PLAYERS, seat, &header.prior, &families);
-                for (i, (before, after)) in a.into_iter().zip(b).enumerate() {
-                    if before != after {
-                        let index = limited
-                            .iter()
-                            .position(|&candidate| candidate == i)
-                            .unwrap();
-                        assert!(before && !after);
-                        removed[index] += 1;
-                    }
-                }
-            }
-        }
-        assert!(removed.iter().all(|&count| count > 0));
-
-        header.prior.clone_from(&control);
-        header.turns -= 1;
-        assert!(!limit_costly_tournament_draws(
-            &mut header,
-            &genes,
-            &families,
-            false
-        ));
-        assert_eq!(header.prior, control);
-        header.turns += 1;
-        genes[limited[0]].default_on = true;
-        header.prior[limited[0]] = P_DEFAULT_ON;
-        assert!(limit_costly_tournament_draws(
-            &mut header,
-            &genes,
-            &families,
-            false
-        ));
-        assert_eq!(header.prior[limited[0]], P_DEFAULT_ON);
     }
 
     /// ⭐ A family holds at most three versions (operator, 2026-08-25): the

@@ -359,6 +359,7 @@ impl AdvancedAi {
                 }
                 || self.short_seowon_holds_settler_floor(g, pid, cid)
                 || self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
                 || (n_cities >= 5
                     && walkers > 0
                     && !at_major_war

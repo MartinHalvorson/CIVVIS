@@ -435,14 +435,17 @@ impl AdvancedAi {
             // edge unit's resource, then its own, while its window is open.
             // `None` with the gene off.
             let edge_unit_goal = self.edge_unit_research_goal(g, pid);
-            // `border-cities-wall-against-the-stronger-2`: a hostile stronger
-            // neighbour's city near our walled city asks for its next wall
-            // tier's unlock, after the Masonry goals. `None` with the version
-            // off. See `advanced/border_cities_wall_against_the_stronger.rs`.
+            // `border-cities-wall-against-the-stronger`: an unwalled city
+            // bordering a hostile or clearly stronger major unlocks Masonry
+            // before the declaration; version 2 climbs to Castles / Siege
+            // Tactics once Ancient Walls stand. `None` with the genes off.
+            // See `advanced/border_cities_wall_against_the_stronger.rs`.
+            let border_masonry_goal = self.border_masonry_research(g, pid);
             let border_climb_goal = self.border_climb_research(g, pid);
             let defensive_walls_goal = self
                 .frontier_walls_research_goal(g, pid)
                 .or_else(|| self.defensive_walls_research_goal(g, pid, plan))
+                .or(border_masonry_goal)
                 .or(border_climb_goal);
             let standing_army_fuel_goal = self.standing_army_fuel_goal(g, pid);
             // `breaker-research-first`: no non-breaker upgrade while a siege
@@ -508,6 +511,11 @@ impl AdvancedAi {
             // technologies. `None` with the gene off. See
             // `advanced/science_seat_writes_first.rs`.
             let science_writes_first_goal = self.science_seat_writes_first_goal(g, pid);
+            let science_writes_before_long_chains = self.science_seat_writes_before_long_chains(
+                g,
+                pid,
+                wartime_modernization_goal.as_deref(),
+            );
             let endgame_goal = self.science_endgame_research_goal(g, pid);
             let endgame_research_preempts_wartime =
                 self.science_endgame_research_preempts_wartime(g, pid, endgame_goal);
@@ -810,6 +818,15 @@ impl AdvancedAi {
                     && self.culture_faith_astrology_first(g, pid) =>
                 {
                     Some("astrology")
+                }
+                // `science-seat-writes-first`: finish the two-tech Ancient
+                // Writing unlock before starting a multi-tech wartime
+                // modernization chain (e.g. Bronze Working -> Machinery) or a
+                // worked-tile production detour (e.g. Construction). One-step
+                // immediate military upgrades, walls, Archery, barbarians, and
+                // fuel still outrank it.
+                _ if science_writes_before_long_chains.is_some() => {
+                    science_writes_before_long_chains
                 }
                 _ if production_technology_goal.is_some() => production_technology_goal
                     .as_ref()
@@ -1299,6 +1316,11 @@ impl AdvancedAi {
                                     && stone_research_goal.as_deref() == Some(goal))
                             {
                                 format!("city-state before the first capital: the {step} step toward {}, which the stepping stone's force needs (the Battering Ram, then the unique melee line)", plain(goal))
+                            } else if let Some(reason) = border_masonry_goal
+                                .filter(|tech| tech.as_str() == goal)
+                                .and_then(|_| self.border_masonry_research_reason(g, pid))
+                            {
+                                reason
                             } else if let Some(reason) = border_climb_goal
                                 .filter(|tech| tech.as_str() == goal)
                                 .and_then(|tech| self.border_climb_research_reason(g, pid, tech))

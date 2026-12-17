@@ -173,3 +173,51 @@ fn a_tech_in_progress_finishes_first() {
     assert_eq!(pick(false).as_deref(), Some("sailing"));
     assert_eq!(pick(true).as_deref(), Some("sailing"));
 }
+
+#[test]
+fn writing_beats_multi_tech_wartime_machinery_chain_but_yields_to_one_step_upgrade() {
+    // At war with an Archer needing Machinery (5 techs away: Bronze Working ->
+    // Wheel -> Iron Working -> Engineering -> Machinery) while Pottery is
+    // already known: Writing takes one short Ancient tech and unlocks Campuses
+    // instead of losing 30+ turns to the Machinery chain.
+    let (mut g, mut ai, plan) = moonshot(&["animal_husbandry", "archery", "mining", "pottery"], 26);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.spawn_test_unit("archer", 0, (6, 12));
+    ai.enable_science_seat_writes_first();
+    assert_eq!(
+        ai.science_seat_writes_before_long_chains(&g, 0, Some("machinery")),
+        Some("writing"),
+        "multi-tech Machinery chain yields to Writing"
+    );
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("writing"),
+        "Science seat takes Writing instead of Bronze Working toward Machinery"
+    );
+
+    // Once Machinery itself is immediately available (1 step away), the
+    // immediate combat upgrade still outranks Writing.
+    let (mut near, mut ai_near, _plan) = moonshot(
+        &[
+            "animal_husbandry",
+            "archery",
+            "mining",
+            "pottery",
+            "bronze_working",
+            "wheel",
+            "iron_working",
+            "engineering",
+        ],
+        45,
+    );
+    near.at_war.insert((0, 1));
+    near.at_war.insert((1, 0));
+    ai_near.enable_science_seat_writes_first();
+    assert_eq!(
+        ai_near.science_seat_writes_before_long_chains(&near, 0, Some("machinery")),
+        None,
+        "immediately available wartime upgrade still comes first"
+    );
+}

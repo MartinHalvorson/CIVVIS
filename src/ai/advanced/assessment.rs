@@ -128,6 +128,35 @@ fn with_assessment_terrain_table<R>(
 }
 
 impl AdvancedAi {
+    /// The land grab's city target for `land` known passable tiles: the
+    /// fog-estimated capacity at one city per [`LAND_GRAB_TILES_PER_CITY`]
+    /// tiles, wider on the Science lane while its cities can still mature.
+    pub(super) fn land_grab_city_target(
+        &self,
+        g: &Game,
+        land: usize,
+        science_targeted: bool,
+    ) -> usize {
+        let land = if self.fog_land_capacity {
+            Self::fog_land_estimate(g, land)
+        } else {
+            land
+        };
+        // The science lane widens while a founded city can still mature
+        // into the super-linear pop term; see
+        // `SCIENCE_EXPANSION_CITY_CEILING`. Every other lane, and the
+        // science lane's second half, keep the shared ceiling.
+        let ceiling = if self.science_expansion_phase
+            && science_targeted
+            && g.turn < g.standard_duration(SCIENCE_EXPANSION_UNTIL_TURN)
+        {
+            SCIENCE_EXPANSION_CITY_CEILING
+        } else {
+            LAND_GRAB_CITY_CEILING
+        };
+        (2 + land / LAND_GRAB_TILES_PER_CITY).clamp(LAND_GRAB_CITY_FLOOR, ceiling)
+    }
+
     /// Whether every live major war against `pid` was opened by the other
     /// side.
     ///
@@ -569,10 +598,7 @@ impl AdvancedAi {
         // the practical-site search and the payback deadline pace the count.
         let ordinary_city_target = (city_floor + g.turn as usize / city_cadence).min(city_ceiling);
         let desired_cities = if self.rapid_city_expansion_2 {
-            // `land-grab-outlasts-the-opening` keeps the land grab's horizon
-            // here; see `advanced/land_grab_outlasts.rs`.
-            let rapid = rapid_city_expansion::city_target(g, ordinary_city_target, city_ceiling);
-            self.rapid_city_target(g, rapid, land, science_targeted)
+            rapid_city_expansion::city_target(g, ordinary_city_target, city_ceiling)
         } else if self.land_grab {
             self.land_grab_city_target(g, land, science_targeted)
         } else {

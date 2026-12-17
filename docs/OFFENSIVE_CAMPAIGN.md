@@ -171,7 +171,7 @@ runs (the 11 others carry no arm). That recorded list differs from
 | What can we get from a peace deal | `peace-asks-a-city` asks for a city while we hold the upper hand. | yes | We never hold the upper hand: 0 requests carried a concession. | 0 of the peace requests to the targets of our 38 wars |
 | Trade right after peace | `strategic_bilateral_trade` runs every turn. Nothing is triggered by a peace. | yes (not keyed on peace) | Missing. | 5 of 25 peaces were followed by a deal within 5 turns |
 | More cash now if war is soon | `war_eve_liquidation` takes lump Gold over Gold per turn. | yes | It never closes (row above). | 0 of 38 |
-| Play to eliminate units / dealt over taken | `battle_planner` (`battle-planner-2`), `docs/BATTLE_SOLVER.md` (`battle-solver`, `solver-plays-the-host`), `risk-is-priced`, `war-kills-the-bands-2`. | planner yes; solver and risk no | The planner prices one turn against one reply. The solver plays the fight forward and is unarmed. Per-unit attrition is already built; it is not this PR's work. | 1.73 kills per loss overall, but 0.61 in our own wars; damage 0.95 |
+| Play to eliminate units / dealt over taken | `battle_planner` (`battle-planner-2`), `risk-is-priced`, `war-kills-the-bands-2`. | planner yes; risk no | The planner prices one turn against one reply. The solver that played fights forward won exchanges and not games, and was cut (`docs/BATTLE_SOLVER.md`). Per-unit attrition is already built; it is not this PR's work. | 1.73 kills per loss overall, but 0.61 in our own wars; damage 0.95 |
 
 **Ranked by the cities each gap loses:**
 1. **The war in hand is never planned.** This is the largest gap: every

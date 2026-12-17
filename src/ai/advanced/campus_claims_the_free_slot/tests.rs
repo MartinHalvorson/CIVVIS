@@ -970,3 +970,150 @@ fn under_the_war_hold_the_first_campus_goes_to_the_quickest_rear_city() {
         "the quickest rear city claims its first Campus"
     );
 }
+
+/// Live Science seats arm `science-campus-and-library-pass-the-claims` with
+/// both `campus-claims-the-free-slot` and `-2` off. It opens every 3+ citizen
+/// city's first Campus ahead of economy heads (and holds them) without pulling
+/// in 2-citizen cities or non-Science targets.
+#[test]
+fn science_campus_and_library_pass_opens_free_slot_campuses_without_free_slot_flags() {
+    let (mut game, ranked) = campus_less_empire(95_101, 1);
+    // Keep production modest so the Granary is multi-turn (not finishing this turn)
+    // while every city's Campus still stays well inside FIRST_CAMPUS_MAX_TURNS.
+    for &cid in &ranked {
+        let base = game.city_yields(cid).production
+            - game
+                .observed_city_yield_adjustments
+                .get(&cid)
+                .map_or(0.0, |y| y.production);
+        Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+            cid,
+            Yields {
+                production: 10.0 - base,
+                ..Default::default()
+            },
+        );
+    }
+    all_queue(&mut game, &ranked, &building("granary"));
+    // Make the last city 2-pop to verify the 3-citizen floor is kept when -2 is off.
+    let small = *ranked.last().unwrap();
+    game.cities.get_mut(&small).unwrap().pop = FREE_SLOT_CAMPUS_MIN_POP - 1;
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_campus_and_library_pass_the_claims();
+    assert!(!ai.campus_claims_the_free_slot);
+    assert!(!ai.campus_claims_the_free_slot_2);
+
+    // Culture seat with the exact same flags stays a no-op.
+    let mut culture = ai.clone();
+    culture.victory_target = Some(VictoryTarget::Culture);
+    let mut culture_game = game.clone();
+    let culture_plan = culture.assess(&culture_game, 0);
+    culture.claim_free_slot_campus(&mut culture_game, 0, &culture_plan);
+    assert!(ranked
+        .iter()
+        .all(|cid| head(&culture_game, *cid) == Some(building("granary"))));
+
+    let plan = ai.assess(&game, 0);
+    ai.claim_free_slot_campus(&mut game, 0, &plan);
+    for &cid in &ranked[..ranked.len() - 1] {
+        let h = head(&game, cid);
+        assert!(is_campus(&game, &h), "3+ pop city {cid} claims its Campus");
+        let item = h.unwrap();
+        assert!(ai.free_slot_campus_holds(&game, 0, cid, &plan, &item));
+        assert!(ai.campus_and_library_holds(&game, 0, cid, &plan, &item));
+    }
+    assert_eq!(
+        head(&game, small),
+        Some(building("granary")),
+        "2-citizen city stays below the 3-citizen floor without version 2"
+    );
+}
+
+/// `science-seat-campus-before-the-settler` and
+/// `outgrown-hold-lets-the-first-campus-through` still work when both broad
+/// free-slot Campus flags are off, without opening unrelated ordinary claims.
+#[test]
+fn first_campus_before_settler_and_outgrown_hold_work_without_free_slot_flags() {
+    let (base, ranked) = campus_less_empire(95_101, 3);
+    let cid = ranked[0];
+
+    // Outgrown-army hold: normal claim_free_slot_campus is a no-op, while
+    // claim_first_campus_through_the_hold claims and holds the first Campus.
+    let mut g = base.clone();
+    all_queue(&mut g, &ranked, &building("market"));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_outgrown_hold_lets_the_first_campus_through();
+    assert!(!ai.campus_claims_the_free_slot);
+    assert!(!ai.campus_claims_the_free_slot_2);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    let mut normal = g.clone();
+    ai.claim_free_slot_campus(&mut normal, 0, &plan);
+    assert!(ranked
+        .iter()
+        .all(|id| head(&normal, *id) == Some(building("market"))));
+
+    ai.claim_first_campus_through_the_hold(&mut g, 0, &plan);
+    let claimed = ranked
+        .iter()
+        .copied()
+        .filter(|id| is_campus(&g, &head(&g, *id)))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        claimed.len(),
+        1,
+        "exactly one first Campus through the hold"
+    );
+    let campus = head(&g, claimed[0]).unwrap();
+    assert!(ai.free_slot_campus_holds(&g, 0, claimed[0], &plan, &campus));
+
+    // Science first-campus-before-settler: passes the early Settler floor even
+    // without the broad free-slot flags, and holds against the floor.
+    let mut sg = base;
+    sg.game_speed = GameSpeed::Online;
+    sg.turn = 35;
+    for &extra in &ranked[3..] {
+        sg.cities.get_mut(&extra).unwrap().owner = 1;
+    }
+    let kept = &ranked[..3];
+    for &id in kept {
+        sg.cities.get_mut(&id).unwrap().queue = vec![building("walls")];
+    }
+    sg.cities.get_mut(&cid).unwrap().queue = vec![unit("settler")];
+    let mut sai = AdvancedAi::targeting(VictoryTarget::Science);
+    sai.enable_early_settler_floor();
+    sai.enable_science_seat_campus_before_the_settler();
+    assert!(!sai.campus_claims_the_free_slot);
+    assert!(!sai.campus_claims_the_free_slot_2);
+    let mut splan = plan;
+    splan.strategy = GrandStrategy::Science;
+    splan.desired_cities = 9;
+    splan.assessed_turn = sg.turn;
+    let first = BasicAi::first_campus_item(&sg, 0, cid).unwrap();
+    Arc::make_mut(&mut sg.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&first),
+            crate::game::HostMenuEntry {
+                cost: Some(50.0),
+                turns: Some(5.0),
+            },
+        );
+    for &other in &kept[1..] {
+        sg.cities.get_mut(&other).unwrap().pop = 1;
+    }
+    assert!(sai.early_settler_floor_holds(&sg, 0, cid, &splan));
+    sai.claim_free_slot_campus(&mut sg, 0, &splan);
+    let head_item = head(&sg, cid);
+    assert!(is_campus(&sg, &head_item));
+    assert!(sai.first_campus_holds_the_settler(&sg, 0, cid, &splan));
+}

@@ -145,41 +145,6 @@ fn only_a_rival_at_least_as_strong_as_us_is_befriended() {
     );
 }
 
-/// `friendship-spares-the-target`: the strongest rival, named by the
-/// plan as the campaign's target, is passed over for the next.
-#[test]
-fn the_campaign_target_is_not_befriended() {
-    let mut game = three_majors();
-    let mut ai = AdvancedAi::new();
-    ai.enable_befriend_the_strongest();
-    ai.plan = Some(super::super::StrategicPlan {
-        strategy: super::super::GrandStrategy::Conquest,
-        target_player: Some(2),
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    });
-    let mut v1 = game.clone();
-    ai.propose_protective_friendship(&mut v1, 0);
-    assert!(
-        v1.pending_deals
-            .iter()
-            .any(|deal| deal.from == 0 && deal.to == 2),
-        "without the gene the target is asked"
-    );
-
-    ai.enable_friendship_spares_the_target();
-    ai.propose_protective_friendship(&mut game, 0);
-    let deal = game
-        .pending_deals
-        .iter()
-        .find(|deal| deal.from == 0)
-        .expect("another rival is asked");
-    assert_eq!(deal.to, 1, "the campaign target is passed over");
-}
-
 /// `friendship-spares-the-prey`: with the strongest rival befriended,
 /// a rival under half our power is not asked next.
 #[test]

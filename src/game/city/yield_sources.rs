@@ -632,7 +632,7 @@ impl Game {
                 None
             };
             let wildcard_modifies = table.wildcard_modifies;
-            let has_rule_counters = !player.counters.rules().is_empty();
+            let has_rule_counters = player.counters.has_gp_building_yield_rules();
             let mut gp_library: Option<f64> = None;
             let mut gp_university: Option<f64> = None;
             let mut gp_research_lab: Option<f64> = None;
@@ -752,7 +752,6 @@ impl Game {
                         let v = *gp_library.get_or_insert_with(|| {
                             player
                                 .counters
-                                .rules()
                                 .get("great_person:library_science")
                                 .copied()
                                 .unwrap_or(0) as f64
@@ -765,7 +764,6 @@ impl Game {
                         let v = *gp_university.get_or_insert_with(|| {
                             player
                                 .counters
-                                .rules()
                                 .get("great_person:university_science")
                                 .copied()
                                 .unwrap_or(0) as f64
@@ -778,7 +776,6 @@ impl Game {
                         let v = *gp_research_lab.get_or_insert_with(|| {
                             player
                                 .counters
-                                .rules()
                                 .get("great_person:research_lab_science")
                                 .copied()
                                 .unwrap_or(0) as f64
@@ -791,7 +788,6 @@ impl Game {
                         let v = *gp_workshop.get_or_insert_with(|| {
                             player
                                 .counters
-                                .rules()
                                 .get("great_person:workshop_culture")
                                 .copied()
                                 .unwrap_or(0) as f64

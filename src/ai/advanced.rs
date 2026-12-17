@@ -1113,11 +1113,6 @@ pub struct StrategyCensus {
     /// `safest-stand`: units the rotation found no zero-danger tile for and
     /// stood on the least dangerous one instead.
     pub battle_plan_fallbacks: u32,
-    pub battle_solver_fights: u32,
-    pub battle_solver_rollouts: u64,
-    pub battle_solver_lines: u32,
-    pub battle_solver_dropped: u32,
-    pub battle_solver_resolves: u32,
     /// `doomed-blow-veto`: units whose every blow would have left them dead
     /// next turn, taken from the ladder and given to the rotation.
     pub battle_plan_doomed: u32,
@@ -1229,11 +1224,6 @@ impl StrategyCensus {
         self.battle_plan_rotations += other.battle_plan_rotations;
         self.strike_reach_widened += other.strike_reach_widened;
         self.battle_plan_fallbacks += other.battle_plan_fallbacks;
-        self.battle_solver_fights += other.battle_solver_fights;
-        self.battle_solver_rollouts += other.battle_solver_rollouts;
-        self.battle_solver_lines += other.battle_solver_lines;
-        self.battle_solver_dropped += other.battle_solver_dropped;
-        self.battle_solver_resolves += other.battle_solver_resolves;
         self.battle_plan_doomed += other.battle_plan_doomed;
         self.battle_plan_slots += other.battle_plan_slots;
         self.battle_plan_positioned += other.battle_plan_positioned;
@@ -5737,9 +5727,6 @@ pub struct AdvancedAi {
     /// Band bank to the defence only, not to Great People. See
     /// `advanced/culture_band_bank.rs`. Off by default.
     band_bank_bars_people_under_fire: bool,
-    /// `battle-solver`: play every local fight forward and choose the turn
-    /// by how the battle ends. See `advanced/battle_solver.rs`.
-    battle_solver: bool,
     /// Follow the objective board's own Defend assignment. Off by default.
     anvil_follows_the_defense: bool,
     /// `band-buys-near-the-stage`: a Rock Band is bought in the city nearest
@@ -7997,9 +7984,6 @@ pub struct AdvancedAi {
     /// a friendship only to a rival whose military power is at least ours.
     /// Off by default.
     friendship_only_with_the_stronger: bool,
-    /// `friendship-spares-the-target`: `befriend-the-strongest` offers no
-    /// friendship to the plan's campaign target. Off by default.
-    friendship_spares_the_target: bool,
     /// `friendship-spares-the-prey`: `befriend-the-strongest` offers no
     /// friendship to a rival under `protective_friendship::FRIENDSHIP_PREY_RATIO`
     /// of our military power. Off by default.
@@ -8868,11 +8852,6 @@ pub struct AdvancedAi {
     /// `futile-siege-stands-down`: by city tile, the run of futile Stage
     /// readings. Empty with the gene off.
     futile_sieges: BTreeMap<Pos, futile_siege::FutileRun>,
-    /// `every-lane-fights-the-conversion`: the faith war, the heretic hunt
-    /// and the religious interception answer on every victory lane, not the
-    /// Domination lane alone. See
-    /// `advanced/every_lane_fights_the_conversion.rs`. Off by default.
-    every_lane_fights_the_conversion: bool,
     /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
@@ -9973,10 +9952,6 @@ pub struct AdvancedAi {
     /// crossing on a quiet sea instead of waiting again at every water tile.
     /// See `advanced/naval_crossing.rs`.
     naval_crossing_keeps_going: bool,
-    /// `land-grab-outlasts-the-opening`: under `rapid-city-expansion-2` the
-    /// city target keeps the land grab's land-aware horizon. See
-    /// `advanced/land_grab_outlasts.rs`.
-    land_grab_outlasts_the_opening: bool,
     /// `launch-pad-keeps-its-rung`: the city holding the empire's unfinished
     /// first Spaceport may resume it, and keeps the 3,000 first-pad rung
     /// until a pad stands.
@@ -12056,12 +12031,6 @@ pub struct AdvancedAi {
     /// (a stall counted, or progress made), keyed by the Settler's stable
     /// Civ VI id so the live mirror's per-frame board ids cannot reset it.
     settler_stall_turn: BTreeMap<i64, u32>,
-    /// `solver-plays-the-host`: the battle solver's modelled enemy strikes,
-    /// picks its target and closes by tables fitted to the live host AI
-    /// (`advanced/battle_solver/host_enemy.rs`, `docs/HOST_ENEMY_MODEL.md`)
-    /// instead of the greedy pick at a flat 0.5. Acts only with
-    /// `battle-solver` on. Off by default.
-    solver_plays_the_host: bool,
     /// `score-seat-plays-for-points`: a Score-target seat starts nothing in
     /// the last turns that cannot finish before the tally (its wonder price
     /// and Plaza choice were withdrawn; the wonders are
@@ -12654,8 +12623,6 @@ pub struct AdvancedAi {
     /// treasury instead of a flat 30 Gold at war. Opt-in gene
     /// `upkeep-reserve`; see `gold_and_cards::UPKEEP_RESERVE_TURNS`.
     upkeep_reserve: bool,
-    /// Check combat orders against two enemy replies and retain full recovery.
-    unit_preservation: bool,
     /// Price route food by the next population-gated district slot.
     trade_growth_to_district: bool,
     /// Price route production by time saved on an active space project.
@@ -14102,11 +14069,11 @@ mod fire_plan;
 /// the kill plan and the heal rotation — ahead of the per-unit ladder. One
 /// opt-in gene; see `advanced/battle_planner.rs`.
 mod battle_planner;
-/// `pub(super)` so `ai` can re-export `host_enemy` for the harness switch
-/// `--rival-host-tactics` (`src/host_tactics.rs`).
-pub(super) mod battle_solver;
 /// `defenders-hold-the-walls`: see `advanced/defenders_hold_the_walls.rs`.
 mod defenders_hold_the_walls;
+/// `pub(super)` so `ai` can re-export `host_enemy` for the harness switch
+/// `--rival-host-tactics` (`src/host_tactics.rs`).
+pub(super) mod fight_model;
 /// `guns-keep-the-oil`: see `advanced/guns_keep_the_oil.rs`.
 mod guns_keep_the_oil;
 mod guns_stay_out_of_reach;
@@ -14118,7 +14085,6 @@ mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
 /// census, and the gene that refuses them. See `advanced/unit_owner.rs`.
 mod unit_owner;
-mod unit_preservation;
 pub(super) use battle_planner::strike_reach_of as movement_strike_reach;
 
 /// Close as a body, and screen the shooters: two opt-in genes in the deployed
@@ -14137,7 +14103,7 @@ mod siege_at_the_walls_dies_first;
 /// `advanced/assault_census.rs`.
 mod assault_census;
 /// `assault-forecast-is-read` and `siege-goes-on-the-forecast`: the chance a
-/// siege force takes its city, turn by turn, on the battle solver's board.
+/// siege force takes its city, turn by turn, on `fight_model`'s board.
 /// See `advanced/assault_forecast.rs`.
 mod assault_forecast;
 
@@ -14281,8 +14247,6 @@ mod government_reach;
 mod governor_dividends;
 mod higher_level_strategy;
 mod host_government_deck;
-/// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
-mod land_grab_outlasts;
 /// The Settler lens beside an unread site, inside
 /// `person-units-threaten-civilians`: see
 /// `advanced/lens_reads_beside_the_site.rs`.
@@ -14756,9 +14720,6 @@ mod domination_research;
 /// `domination-target-gets-its-breaker`: the Domination lane's breaker for
 /// its target. See `advanced/domination_target_gets_its_breaker.rs`.
 mod domination_target_gets_its_breaker;
-/// `every-lane-fights-the-conversion`: see
-/// `advanced/every_lane_fights_the_conversion.rs`.
-mod every_lane_fights_the_conversion;
 /// `every-pad-holds-its-queue`: see `advanced/every_pad_holds_its_queue.rs`.
 mod every_pad_holds_its_queue;
 mod government_plaza;
@@ -30256,48 +30217,7 @@ impl AdvancedAi {
         self.observe_unchosen_wars(g, pid);
         let frame_log_start = g.log.len();
         let pool = self.work_pool.clone();
-        if self.unit_preservation && !g.players[pid].is_minor && !g.players[pid].is_barbarian {
-            // These are observed-rule settings, not speculative combat outcomes.
-            // The safety forecast and committed replay use the same host rules.
-            g.observed_wall_tier_rules = self.breach_support_reads_the_wall_tier;
-            g.observed_builders_avoid_mountains = self.builders_route_around_mountains;
-            self.retire_defeated_majors(g, pid);
-            let mut proposed = g.clone_keeping_yields();
-            let start = proposed.log.len();
-            proposed
-                .with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
-            g.absorb_kept_yield_counts(&proposed);
-            let actions: Vec<Action> = proposed
-                .log
-                .since(start)
-                .filter(|(seat, _)| *seat == pid)
-                .map(|(_, action)| action.clone())
-                .collect();
-            let planned_posts = self.snapshot_planned_post_positions(&proposed);
-            let proposed_food_bias = proposed.players[pid].citizen_food_bias;
-            let proposed_directives = std::mem::take(&mut proposed.players[pid].city_directives);
-            let proposed_heist_menu = proposed.heist_reads_the_host_menu;
-            // Release `proposed` before preservation checks and replay so `g`
-            // regains unique `Arc` ownership of tiles/players/units/cities/memory
-            // instead of deep-cloning them on every replayed action.
-            drop(proposed);
-            let actions = self.preserve_unit_actions(g, pid, &actions);
-            // These preferences are decisions rather than simulated turn yields.
-            g.players[pid].citizen_food_bias = proposed_food_bias;
-            g.players[pid].city_directives = proposed_directives;
-            g.heist_reads_the_host_menu = proposed_heist_menu;
-            g.board_written();
-            g.with_deferred_visibility_pool(pool.as_deref(), |g| {
-                for action in actions {
-                    let _ = g.apply(pid, &action);
-                }
-            });
-            // `defend-force-holds-the-city`: the hold drew its posts on the
-            // proposal; a soldier whose orders were held back never took its post.
-            self.drop_unheld_posts_from_snapshot(&planned_posts, g);
-        } else {
-            g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
-        }
+        g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
         self.napoleon_return_weights();
         self.note_frame_declarations(g, pid, frame_log_start);
     }

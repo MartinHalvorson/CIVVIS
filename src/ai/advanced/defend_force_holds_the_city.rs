@@ -42,7 +42,7 @@
 //!    it. Cavalry fills in after them.
 //!    A post's expected cost is the sum, over the enemy melee that reach
 //!    it, of the fitted host's chance to strike
-//!    (`battle_solver::host_enemy::strike_probability`, #5197: by its class,
+//!    (`fight_model::host_enemy::strike_probability`, #5197: by its class,
 //!    owner, health, home ground, the strength edge over the post's holder,
 //!    and whether it strikes without moving, which alone multiplies the odds
 //!    about six-fold) times the expected blow. A soldier is not posted where
@@ -128,8 +128,8 @@
 //!    even when it has no land defence plan. This includes cities founded
 //!    later in the same turn. No other soldiers are drawn into the defence.
 
-use super::battle_solver::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
 use super::centre_keeps_its_garrison::CENTRE_THREAT_REACH;
+use super::fight_model::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
 use super::objective_board::ObjectiveKey;
 use super::*;
 use crate::game::expected_damage;
@@ -336,7 +336,7 @@ impl AdvancedAi {
                         _ => HostClass::Melee,
                     },
                     owner: {
-                        // As the solver reads it (`battle_solver/extract.rs`).
+                        // The Free Cities count as a city-state.
                         let player = &g.players[enemy.owner];
                         if player.is_minor || player.is_free_city {
                             Owner::CityState
@@ -1398,7 +1398,7 @@ impl AdvancedAi {
     /// The hold draws its posts on a planning board, and not every order on
     /// it reaches the real one: `ai::player::take_turn` executes a frame's
     /// orders only until a result goes stale and plans the next frame from
-    /// there, and `unit-preservation` replays only the orders it judges safe.
+    /// there.
     /// A soldier whose move was not carried over stands where it started, not
     /// on its post. Keep only the posts whose soldier stands on `real` where
     /// it stood on `planned`, so the plan names no post the turn did not take.

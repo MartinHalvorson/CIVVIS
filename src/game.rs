@@ -529,7 +529,7 @@ pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
-/// Battle board: the engine reads a local battle solver takes once per fight.
+/// Battle board: the engine reads `ai/advanced/fight_model` takes once per fight.
 /// See `game/battle_board.rs`.
 mod battle_board;
 /// Boosts: eurekas and inspirations, their triggers and progress, and tree
@@ -1625,16 +1625,22 @@ struct VisionFrameCache {
     /// Per seat: branch-local memo of tiles already checked for unmet contacts
     /// while no foreign unit or city moved (`Game::record_contacts_in_sight_bounded`).
     contacts: std::cell::RefCell<Vec<Option<ContactsMemo>>>,
+    /// Memoized content hash of the diplomatic/suzerainty/alliance fields
+    /// visibility actually reads, keyed on `(players.epoch_beyond_sight, turn,
+    /// cities.location_stamp)` so unrelated gold/faith/tech/counter writes do
+    /// not flush `input_stamps`, `viewers`, or `suzerain_map`.
+    diplomacy_content: std::cell::RefCell<Option<(u64, u32, u64, u64)>>,
 }
 
 /// One seat's contact-scan coverage while all unmet units and cities stay put.
 #[derive(Default)]
 struct ContactsMemo {
     unmet_mask: u64,
-    foreign_epoch: u64,
+    unmet_units_epoch: u64,
     city_gen: u64,
     map_len: usize,
     slot_ptr: usize,
+    full_frame_stamp: Option<u64>,
     checked_sight: TileBits,
     unmet_cities: Vec<(u8, u32)>,
 }
@@ -1737,6 +1743,7 @@ impl Clone for VisionFrameCache {
             // its parent's until something it reads moves.
             standing: std::cell::RefCell::new(self.standing.borrow().clone()),
             contacts: std::cell::RefCell::new(Vec::new()),
+            diplomacy_content: std::cell::RefCell::new(*self.diplomacy_content.borrow()),
         }
     }
 }
@@ -2648,16 +2655,17 @@ pub struct QueryCache {
     /// probes skip `CITY_YIELDS_BOARD_CACHE` key hashing and do not evict live
     /// cities.
     in_what_if: std::cell::Cell<bool>,
-    /// Epoch-validated world-global fold for `city_yields_board_key`:
-    /// `(players_epoch_beyond_sight, cities_location_stamp, turn, wars_len, congress_sig, world_global_sig)`.
-    yields_world_sig: std::cell::Cell<Option<YieldsWorldSigCache>>,
+    /// Per-owner epoch-validated minor/religion/congress folds for
+    /// `city_yields_board_key`, indexed by `owner`:
+    /// `(players_epoch_beyond_sight, cities_location_stamp, turn, congress_sig, owner_world_sig, minor_ids_mask, owner_flags)`.
+    yields_world_sigs: std::cell::RefCell<Vec<Option<YieldsWorldSigEntry>>>,
     /// Per-owner epoch-validated folds for `city_yields_board_key`, indexed by
     /// `owner` so interleaved `self.cities.values()` walks do not thrash a
     /// single-owner slot.
-    /// `(seat_epoch, cities_location_stamp, turn, owner_base_sig, owner_envoys_sig)`.
+    /// `(seat_epoch, cities_location_stamp, turn, owner_base_sig)`.
     yields_owner_sigs: std::cell::RefCell<Vec<Option<YieldsOwnerSigEntry>>>,
     /// Per-owner epoch-validated empire-cities folds for `city_yields_board_key`,
-    /// indexed by `owner`: `(cities_gen, garrison_units_epoch, mode_flags, empire_cities_sig)`.
+    /// indexed by `owner`: `(cities_gen, city_power_state_id, mode_flags, empire_cities_sig)`.
     yields_empire_cities_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireSigEntry>>>,
     /// Per-owner board-validated 128-bit local-tile folds for cross-board Pass-3
     /// `CITY_YIELDS_BOARD_CACHE` reconciliation across `player_decision_view` and
@@ -2990,8 +2998,8 @@ impl Clone for QueryCache {
 /// guard clears it.
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
-type YieldsWorldSigCache = (u64, u64, u32, usize, u64, u64);
-type YieldsOwnerSigEntry = (u64, u64, u32, u64, u64);
+type YieldsWorldSigEntry = (u64, u64, u32, u64, u64, u64, u8);
+type YieldsOwnerSigEntry = (u64, u64, u32, u64);
 type YieldsEmpireSigEntry = (u64, u64, u8, u64);
 type YieldsEmpireTilesSigEntry = (u64, u64, u64, u32, u64, (u64, u64));
 /// `true` at `Name::id` for improvements that grant passage — see
@@ -3963,6 +3971,10 @@ pub struct Players(
     /// it moves for every write but those to a seat's sight memory. See
     /// [`Players::epoch_beyond_sight`].
     u64,
+    /// Per-seat full write epochs parallel to `self.0`: incremented on every
+    /// mutable access to seat `index` (including `sight_mut` and policy
+    /// toggles) while keeping `self.0` as `(Arc<Player>, u64)`.
+    Vec<u64>,
 );
 
 impl Players {
@@ -3977,6 +3989,7 @@ impl Players {
     pub fn push(&mut self, player: Player) {
         self.mark_written();
         self.0.push((Arc::new(player), self.2));
+        self.3.push(1);
     }
 
     /// Move both counters: every write route but [`Self::sight_mut`].
@@ -3994,6 +4007,9 @@ impl Players {
     pub fn get_mut(&mut self, index: usize) -> Option<&mut Player> {
         self.mark_written();
         let next = self.2;
+        if let Some(full) = self.3.get_mut(index) {
+            *full = full.wrapping_add(1);
+        }
         self.0.get_mut(index).map(|(seat, epoch)| {
             *epoch = next;
             Arc::make_mut(seat)
@@ -4015,6 +4031,7 @@ impl Players {
     /// Panics when `index` is out of range, as indexing does.
     pub(crate) fn sight_mut(&mut self, index: usize) -> PlayerSight<'_> {
         self.1 = self.1.wrapping_add(1);
+        self.3[index] = self.3[index].wrapping_add(1);
         let Player {
             explored, aside, ..
         } = Arc::make_mut(&mut self.0[index].0);
@@ -4032,6 +4049,7 @@ impl Players {
         index: usize,
         f: impl FnOnce(&mut BTreeSet<Name>),
     ) {
+        self.3[index] = self.3[index].wrapping_add(1);
         f(&mut Arc::make_mut(&mut self.0[index].0).policies);
     }
 
@@ -4042,6 +4060,9 @@ impl Players {
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Player> {
         self.mark_written();
         let next = self.2;
+        for full in &mut self.3 {
+            *full = full.wrapping_add(1);
+        }
         self.0.iter_mut().map(move |(seat, epoch)| {
             *epoch = next;
             Arc::make_mut(seat)
@@ -4061,6 +4082,7 @@ impl Players {
     /// Panics when `index` is out of range, as the assignment does.
     pub fn replace(&mut self, index: usize, player: Player) {
         self.mark_written();
+        self.3[index] = self.3[index].wrapping_add(1);
         self.0[index] = (Arc::new(player), self.2);
     }
 
@@ -4083,6 +4105,14 @@ impl Players {
     pub(in crate::game) fn seat_epoch(&self, index: usize) -> Option<u64> {
         self.0.get(index).map(|(_, epoch)| *epoch)
     }
+
+    /// Per-seat full write epoch: increments on every mutable access to
+    /// seat `index` (including [`Self::sight_mut`] and policy toggles),
+    /// unaffected by writes to other seats.
+    #[inline]
+    pub(in crate::game) fn seat_full_epoch(&self, index: usize) -> Option<u64> {
+        self.3.get(index).copied()
+    }
 }
 
 /// What [`Players::sight_mut`] lends: one seat's sight memory, and only it.
@@ -4096,6 +4126,7 @@ impl<'a> PlayerSight<'a> {
     /// branch still shares copies it here, as `Player`'s `DerefMut` does, so
     /// a sweep that only adds explored ground never asks for this.
     pub(crate) fn memory(self) -> SightMemory<'a> {
+        self.aside.1 = self.aside.1.wrapping_add(1);
         let aside = Arc::make_mut(&mut self.aside.0);
         SightMemory {
             explored: self.explored,
@@ -4132,6 +4163,7 @@ impl std::ops::IndexMut<usize> for Players {
     fn index_mut(&mut self, index: usize) -> &mut Player {
         self.mark_written();
         let next = self.2;
+        self.3[index] = self.3[index].wrapping_add(1);
         let (seat, epoch) = &mut self.0[index];
         *epoch = next;
         Arc::make_mut(seat)
@@ -4152,6 +4184,7 @@ impl<'a> IntoIterator for &'a Players {
 
 impl From<Vec<Player>> for Players {
     fn from(players: Vec<Player>) -> Players {
+        let len = players.len();
         Players(
             players
                 .into_iter()
@@ -4159,6 +4192,7 @@ impl From<Vec<Player>> for Players {
                 .collect(),
             0,
             0,
+            vec![0; len],
         )
     }
 }
@@ -4175,14 +4209,12 @@ impl From<Players> for Vec<Player> {
 
 impl FromIterator<Player> for Players {
     fn from_iter<I: IntoIterator<Item = Player>>(players: I) -> Players {
-        Players(
-            players
-                .into_iter()
-                .map(|seat| (Arc::new(seat), 0))
-                .collect(),
-            0,
-            0,
-        )
+        let vec: Vec<(Arc<Player>, u64)> = players
+            .into_iter()
+            .map(|seat| (Arc::new(seat), 0))
+            .collect();
+        let len = vec.len();
+        Players(vec, 0, 0, vec![0; len])
     }
 }
 
@@ -4768,6 +4800,16 @@ struct MemoryUnder {
     turn_vis_extra_stamp: u64,
     turn_vis_map_len: u32,
     turn_vis_flags: u8,
+    /// True when populated by the explored-only (`!keeps_memory`) fast path,
+    /// where `covered` persists across turns while `explored_state_id` matches.
+    explored_only: bool,
+    explored_state_id: u64,
+    /// Bitmask of owners of cities or defending districts visible in `sight`,
+    /// or `u64::MAX` when falling back to the global `memory_world_stamp`.
+    city_owners_mask: u64,
+    /// Per-seat city memory stamp keyed only on `city_owners_mask`, location
+    /// stamp, vision geometry, and seat memory lengths.
+    city_world_stamp: u64,
 }
 
 impl<T> Clone for SharedVec<T> {
@@ -8452,7 +8494,19 @@ pub struct TurnSightBits {
 /// `PlayerAside` behind an `Arc`, saved as its fields so a save reads exactly
 /// as it did when they sat in `Player`.
 #[derive(Clone, Default)]
-pub struct SharedAside(Arc<PlayerAside>);
+pub struct SharedAside(pub(crate) Arc<PlayerAside>, u64);
+
+impl SharedAside {
+    #[inline]
+    pub(in crate::game) fn epoch(&self) -> u64 {
+        self.1
+    }
+
+    #[inline]
+    pub(in crate::game) fn as_ptr(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
+}
 
 impl Serialize for SharedAside {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -8462,7 +8516,7 @@ impl Serialize for SharedAside {
 
 impl<'de> Deserialize<'de> for SharedAside {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        PlayerAside::deserialize(deserializer).map(|memory| SharedAside(Arc::new(memory)))
+        PlayerAside::deserialize(deserializer).map(|memory| SharedAside(Arc::new(memory), 0))
     }
 }
 
@@ -8476,6 +8530,7 @@ impl std::ops::Deref for Player {
 
 impl std::ops::DerefMut for Player {
     fn deref_mut(&mut self) -> &mut PlayerAside {
+        self.aside.1 = self.aside.1.wrapping_add(1);
         Arc::make_mut(&mut self.aside.0)
     }
 }
@@ -8554,6 +8609,64 @@ pub fn is_agent_note(key: &str) -> bool {
         )
 }
 
+const RULE_HOT_WARLORDS_THRONE: u16 = 1 << 0;
+const RULE_HOT_GP_OIL: u16 = 1 << 1;
+const RULE_HOT_INQUISITION: u16 = 1 << 2;
+const RULE_HOT_FUTURE_TECH: u16 = 1 << 3;
+const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
+const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
+const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
+const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
+const RULE_HOT_GP_STRAT_ROUTE: u16 = 1 << 8;
+const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
+const RULE_HOT_TRADING_POST: u16 = 1 << 10;
+const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
+const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 =
+    RULE_HOT_GP_LIBRARY | RULE_HOT_GP_UNIVERSITY | RULE_HOT_GP_RESEARCH_LAB | RULE_HOT_GP_WORKSHOP;
+const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
+    | RULE_HOT_GP_BUILDING_YIELD_MASK
+    | RULE_HOT_GP_STRAT_ROUTE
+    | RULE_HOT_EMERG_ROUTE
+    | RULE_HOT_TRADING_POST
+    | RULE_HOT_GREAT_WORK;
+
+#[inline]
+fn rule_hot_bit(key: &str) -> u16 {
+    let bytes = key.as_bytes();
+    match bytes.first().copied() {
+        Some(b'w') if key == "warlords_throne_until" => RULE_HOT_WARLORDS_THRONE,
+        Some(b'i') if key == "inquisition" => RULE_HOT_INQUISITION,
+        Some(b'e') if key == "emergency_city_state_route_gold" => RULE_HOT_EMERG_ROUTE,
+        Some(b't') => {
+            if bytes.starts_with(b"trading_post_city:") {
+                RULE_HOT_TRADING_POST
+            } else if key == "tree_completions:future_tech" {
+                RULE_HOT_FUTURE_TECH
+            } else {
+                0
+            }
+        }
+        Some(b'g') => {
+            if bytes.starts_with(b"great_work:") {
+                RULE_HOT_GREAT_WORK
+            } else if let Some(rest) = bytes.strip_prefix(b"great_person:") {
+                match rest {
+                    b"oil_per_turn" => RULE_HOT_GP_OIL,
+                    b"library_science" => RULE_HOT_GP_LIBRARY,
+                    b"university_science" => RULE_HOT_GP_UNIVERSITY,
+                    b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
+                    b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
+                    b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
+                    _ => 0,
+                }
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
+}
+
 /// A seat's named tallies, answering as one map.
 ///
 /// The rules keep tallies here that they read back (goody huts claimed,
@@ -8566,10 +8679,19 @@ pub fn is_agent_note(key: &str) -> bool {
 /// one map interface and the key decides where it lives (`is_agent_note`), so
 /// every reader and writer is unchanged; a save writes them as one map, as
 /// before.
-#[derive(Clone, Default, PartialEq, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Counters {
     rules: Arc<BTreeMap<String, i64>>,
     notes: Arc<BTreeMap<String, i64>>,
+    rule_hot_mask: u16,
+}
+
+impl PartialEq for Counters {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        (Arc::ptr_eq(&self.rules, &other.rules) || self.rules == other.rules)
+            && (Arc::ptr_eq(&self.notes, &other.notes) || self.notes == other.notes)
+    }
 }
 
 impl Counters {
@@ -8589,20 +8711,40 @@ impl Counters {
         }
     }
 
+    #[inline]
     pub fn get(&self, key: &str) -> Option<&i64> {
+        let hb = rule_hot_bit(key);
+        if hb != 0 && (self.rule_hot_mask & hb) == 0 {
+            return None;
+        }
         self.side(key).get(key)
     }
 
+    #[inline]
     pub fn get_mut(&mut self, key: &str) -> Option<&mut i64> {
+        let hb = rule_hot_bit(key);
+        if hb != 0 && (self.rule_hot_mask & hb) == 0 {
+            return None;
+        }
         self.side_mut(key).get_mut(key)
     }
 
+    #[inline]
     pub fn contains_key(&self, key: &str) -> bool {
+        let hb = rule_hot_bit(key);
+        if hb != 0 && (self.rule_hot_mask & hb) == 0 {
+            return false;
+        }
         self.side(key).contains_key(key)
     }
 
     pub fn insert(&mut self, key: String, value: i64) -> Option<i64> {
-        self.side_mut(&key).insert(key, value)
+        if !is_agent_note(&key) {
+            self.rule_hot_mask |= rule_hot_bit(&key);
+            Arc::make_mut(&mut self.rules).insert(key, value)
+        } else {
+            Arc::make_mut(&mut self.notes).insert(key, value)
+        }
     }
 
     pub fn remove(&mut self, key: &str) -> Option<i64> {
@@ -8613,6 +8755,7 @@ impl Counters {
         if is_agent_note(&key) {
             Arc::make_mut(&mut self.notes).entry(key)
         } else {
+            self.rule_hot_mask |= rule_hot_bit(&key);
             Arc::make_mut(&mut self.rules).entry(key)
         }
     }
@@ -8637,6 +8780,58 @@ impl Counters {
 
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty() && self.notes.is_empty()
+    }
+
+    /// True if any yield-, amenity-, Great-Work-, or trade-route-affecting rule
+    /// counter has ever been written to this seat (O(1) bitmask prefilter).
+    #[inline]
+    pub(crate) fn has_yield_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_YIELD_MASK) != 0
+    }
+
+    /// True if any Great Person building-yield bonus counter (`library_science`,
+    /// `university_science`, `research_lab_science`, `workshop_culture`) may exist.
+    #[inline]
+    pub(crate) fn has_gp_building_yield_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
+    }
+
+    /// True if any `great_work:*` rule counter may exist.
+    #[inline]
+    pub(crate) fn has_great_work_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_GREAT_WORK) != 0
+    }
+
+    /// True if any `trading_post_city:*` rule counter may exist.
+    #[inline]
+    pub(crate) fn has_trading_post_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_TRADING_POST) != 0
+    }
+
+    #[inline]
+    pub(crate) fn for_each_rule_in_range(
+        &self,
+        start: &str,
+        end_excl: &str,
+        mut f: impl FnMut(&str, i64),
+    ) {
+        for (k, &v) in self.rules.range::<str, _>((
+            std::ops::Bound::Included(start),
+            std::ops::Bound::Excluded(end_excl),
+        )) {
+            f(k.as_str(), v);
+        }
+    }
+
+    #[inline]
+    pub(crate) fn has_rule_in_range(&self, start: &str, end_excl: &str) -> bool {
+        self.rules
+            .range::<str, _>((
+                std::ops::Bound::Included(start),
+                std::ops::Bound::Excluded(end_excl),
+            ))
+            .next()
+            .is_some()
     }
 
     /// Every tally, rules' and agents' together, in key order.
@@ -18990,3 +19185,69 @@ mod ranged_handicap_tests;
 
 #[cfg(test)]
 mod seat_cheat_level_tests;
+
+#[cfg(test)]
+mod rule_counters_hot_mask_tests {
+    use super::*;
+
+    #[test]
+    fn rule_counters_hot_mask_and_range_walk_match_materialized() {
+        let mut base = Counters::default();
+        assert!(!base.has_yield_rules());
+        assert!(!base.has_gp_building_yield_rules());
+        assert!(!base.has_great_work_rules());
+        assert!(!base.has_trading_post_rules());
+        base.insert("kills".into(), 9);
+        assert!(!base.has_yield_rules());
+
+        base.insert("trading_post_city:10".into(), 1);
+        base.insert("trading_post_city:30".into(), 1);
+        base.insert("great_work:writing".into(), 2);
+        assert!(base.has_yield_rules());
+        assert!(base.has_trading_post_rules());
+        assert!(base.has_great_work_rules());
+        assert!(!base.has_gp_building_yield_rules());
+
+        let mut fork = base.clone();
+        fork.insert("trading_post_city:20".into(), 1);
+        fork.remove("trading_post_city:30");
+        *fork.entry("great_work:art".into()).or_insert(0) += 1;
+        fork.insert("great_person:library_science".into(), 2);
+        assert!(fork.has_gp_building_yield_rules());
+        assert_eq!(fork.get("great_person:library_science"), Some(&2));
+        assert_eq!(fork.get("great_person:university_science"), None);
+
+        let mut tp = Vec::new();
+        fork.for_each_rule_in_range("trading_post_city:", "trading_post_city;", |k, v| {
+            tp.push((k.to_string(), v));
+        });
+        assert_eq!(
+            tp,
+            vec![
+                ("trading_post_city:10".to_string(), 1),
+                ("trading_post_city:20".to_string(), 1),
+            ]
+        );
+
+        let mut gw = Vec::new();
+        fork.for_each_rule_in_range("great_work:", "great_work;", |k, v| {
+            gw.push((k.to_string(), v));
+        });
+        assert_eq!(
+            gw,
+            vec![
+                ("great_work:art".to_string(), 1),
+                ("great_work:writing".to_string(), 2),
+            ]
+        );
+
+        let roundtrip: Counters =
+            serde_json::from_str(&serde_json::to_string(&fork).unwrap()).unwrap();
+        assert_eq!(roundtrip, fork);
+        assert!(roundtrip.has_yield_rules());
+        assert!(roundtrip.has_gp_building_yield_rules());
+        assert!(roundtrip.has_great_work_rules());
+        assert!(roundtrip.has_trading_post_rules());
+        assert_eq!(roundtrip.get("great_person:library_science"), Some(&2));
+    }
+}

@@ -259,7 +259,7 @@ impl AdvancedAi {
             .filter(|city| {
                 Self::city_needs_religious_support(g, pid, city, religion)
                     || (city.owner != pid
-                        && !g.is_at_war(pid, city.owner)
+                        && self.religion_target_war_allowed(g, pid, city.owner, religion)
                         && g.city_religion(city) != Some(religion)
                         && self.religion_campaign_needs_city(g, pid, city, religion))
             })

@@ -109,8 +109,6 @@ impl AdvancedAi {
         /// Opt-in gene `apostle-evangelizes-unspent`; see
         /// `advanced/apostle_evangelizes_unspent.rs`.
         apostle_evangelizes_unspent => enable_apostle_evangelizes_unspent, disable_apostle_evangelizes_unspent;
-        /// `battle-solver`: see `advanced/battle_solver.rs`.
-        battle_solver => enable_battle_solver, disable_battle_solver;
         /// `band-plays-its-stage`: Rock Bands take the promotions and tours that
         /// keep them alive, because album sales compound over a band's career.
         base.band_plays_its_stage => enable_band_plays_its_stage, disable_band_plays_its_stage;
@@ -640,11 +638,6 @@ impl AdvancedAi {
         /// Opt-in gene `futile-siege-stands-down`: a futile staging siege
         /// leaves the board; see `advanced/futile_siege.rs`.
         futile_siege_stands_down => enable_futile_siege_stands_down, disable_futile_siege_stands_down;
-        /// Opt-in gene `every-lane-fights-the-conversion`: the faith war, the
-        /// heretic hunt and the religious interception answer on every
-        /// victory lane, not the Domination lane alone; see
-        /// `advanced/every_lane_fights_the_conversion.rs`.
-        every_lane_fights_the_conversion => enable_every_lane_fights_the_conversion, disable_every_lane_fights_the_conversion;
         /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.
@@ -1212,9 +1205,6 @@ impl AdvancedAi {
         /// the turn the empire holds two cities; see
         /// `advanced/second_city_closes_the_book.rs`.
         second_city_closes_the_book => enable_second_city_closes_the_book, disable_second_city_closes_the_book;
-        /// Opt-in gene `solver-plays-the-host`; see
-        /// `advanced/battle_solver/host_enemy.rs`.
-        solver_plays_the_host => enable_solver_plays_the_host, disable_solver_plays_the_host;
         /// Opt-in `score-seat-takes-what-pays`; see
         /// `advanced/score_takes_what_pays.rs`.
         score_seat_takes_what_pays => enable_score_seat_takes_what_pays, disable_score_seat_takes_what_pays;
@@ -3357,9 +3347,6 @@ impl AdvancedAi {
         /// Version 2 of `faith-war-is-no-front`. See
         /// [`Self::faith_war_is_no_front_2`].
         faith_war_is_no_front_2 => enable_faith_war_is_no_front_2, disable_faith_war_is_no_front_2;
-        /// Offer no friendship to the campaign's target. See
-        /// [`Self::friendship_spares_the_target`].
-        friendship_spares_the_target => enable_friendship_spares_the_target, disable_friendship_spares_the_target;
         /// Let a mustered siege count the guns it mustered when it stages. See
         /// [`Self::stage_reads_the_muster_breakers`].
         stage_reads_the_muster_breakers => enable_stage_reads_the_muster_breakers, disable_stage_reads_the_muster_breakers;
@@ -3538,9 +3525,6 @@ impl AdvancedAi {
         /// Opt-in gene `defence-holds-under-fire`; see
         /// [`Self::defence_holds_under_fire`].
         defence_holds_under_fire => enable_defence_holds_under_fire, disable_defence_holds_under_fire;
-        /// Opt-in gene `land-grab-outlasts-the-opening`; see
-        /// [`Self::land_grab_outlasts_the_opening`].
-        land_grab_outlasts_the_opening => enable_land_grab_outlasts_the_opening, disable_land_grab_outlasts_the_opening;
         /// Opt-in gene `science-seat-allies`; see [`Self::science_seat_allies`].
         science_seat_allies => enable_science_seat_allies, disable_science_seat_allies;
         /// Opt-in gene `science-seat-allies-2`; see
@@ -5799,14 +5783,6 @@ impl AdvancedAi {
         self.district_buildings_first_2 = false;
         self.base.district_buildings_first = true;
         self.base.capital_library_first = false;
-    }
-    /// Enable combat preservation and full-health recovery.
-    pub fn enable_unit_preservation(&mut self) {
-        self.unit_preservation = true;
-    }
-    /// Withhold combat preservation for paired evaluation.
-    pub fn disable_unit_preservation(&mut self) {
-        self.unit_preservation = false;
     }
 
     /// The twin of `enable_district_buildings_first`.

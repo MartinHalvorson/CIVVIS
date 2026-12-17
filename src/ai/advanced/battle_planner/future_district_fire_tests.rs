@@ -12,13 +12,8 @@ fn position(oppidum: bool) -> (Game, u32, Pos, Pos, u32) {
     (g, city, source, target, victim)
 }
 
-fn forecasts(g: &Game, target: Pos, victim: u32) -> [(usize, f64); 3] {
-    [
-        DangerField::new(g, 1),
-        DangerField::with_reach(g, 1, true),
-        DangerField::second_turn(g, 1),
-    ]
-    .map(|mut field| {
+fn forecasts(g: &Game, target: Pos, victim: u32) -> [(usize, f64); 2] {
+    [DangerField::new(g, 1), DangerField::with_reach(g, 1, true)].map(|mut field| {
         let blows = field.contributions(target, victim);
         // No unit fires here: every blow is a fort's, tagged as a structure
         // source for the shared-danger reading.
@@ -139,7 +134,7 @@ fn assert_inactive_fort_has_no_future_fire(oppidum: bool) {
             _ => inactive.map.tiles.get_mut(&source).unwrap().pillaged = true,
         }
         inactive.set_defending_district_state(city, state);
-        assert_eq!(forecasts(&inactive, target, victim), [(0, 0.0); 3]);
+        assert_eq!(forecasts(&inactive, target, victim), [(0, 0.0); 2]);
     }
 }
 
@@ -160,7 +155,7 @@ fn fort_outside_two_tiles_has_no_future_fire() {
         let target = (source.0 + if oppidum { 3 } else { -3 }, source.1);
         g.relocate(victim, target);
         assert!(g.wdist(source, target) > 2);
-        assert_eq!(forecasts(&g, target, victim), [(0, 0.0); 3]);
+        assert_eq!(forecasts(&g, target, victim), [(0, 0.0); 2]);
     }
 }
 
@@ -169,7 +164,7 @@ fn peaceful_forts_have_no_future_fire() {
     for oppidum in [false, true] {
         let (mut g, _, _, target, victim) = position(oppidum);
         g.at_war.clear();
-        assert_eq!(forecasts(&g, target, victim), [(0, 0.0); 3]);
+        assert_eq!(forecasts(&g, target, victim), [(0, 0.0); 2]);
     }
 }
 

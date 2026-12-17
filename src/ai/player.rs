@@ -197,6 +197,10 @@ impl PaceSample {
 }
 
 pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
+    game.with_deferred_visibility(|game| take_turn_deferred(ai, game, pid));
+}
+
+fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // Production orders the authoritative board refused this turn. A view
     // can offer what the board will not build — a wonder site on a strategic
     // resource the seat has not revealed yet is one measured case — and
@@ -219,8 +223,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // the cursor plans the same frame. As a played world's close it was
         // a whole world turn: the next seat's upkeep, the round's world
         // systems on a wrap, the monopoly census and every seat's sight,
-        // computed on a copy nothing reads again, once per frame and twice
-        // with `unit_preservation` (its proposal is a clone of this view).
+        // computed on a copy nothing reads again, once per frame.
         // Measured on `civvis site-bench` at 150-200 turns, seeds 7, 11, 13
         // and 17: 1.6-2.0% of all instructions, every checkpoint identical.
         view.set_planning_role(crate::game::PlanningRole::Seat);
@@ -243,6 +246,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         if game.current != pid || game.winner.is_some() {
             return;
         }
+        game.flush_deferred_visibility_if_pending();
         let mut view = open_view(ai, game, &refused);
         let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
         let mut movement_memory = ai.observed_movement_memory();
@@ -274,6 +278,7 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
                 continue;
             }
             finishing = Default::default();
+            game.flush_deferred_visibility_if_pending();
             view = open_view(ai, game, &refused);
             movement_memory = ai.observed_movement_memory();
         }
@@ -360,10 +365,11 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
                 if *seat != pid || matches!(action, Action::EndTurn) {
                     continue;
                 }
-                match execute_observed_action_recorded(
+                match execute_observed_action_recorded_inner(
                     game,
                     pid,
                     action,
+                    !changed,
                     &mut executed_movement,
                     &mut refused,
                     &mut ai.refused_city_sites,
@@ -566,6 +572,56 @@ fn final_production_only<'a>(
         .collect()
 }
 
+fn action_is_immediate_replan_attack(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Attack { .. }
+            | Action::Ranged { .. }
+            | Action::CityStrike { .. }
+            | Action::EncampmentStrike { .. }
+            | Action::DistrictStrike { .. }
+            | Action::AirStrike { .. }
+            | Action::TheologicalAttack { .. }
+    )
+}
+
+fn action_cannot_explore(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Produce { .. }
+            | Action::Research { .. }
+            | Action::Civic { .. }
+            | Action::Fortify { .. }
+            | Action::SlotPolicy { .. }
+            | Action::UnslotPolicy { .. }
+            | Action::Government { .. }
+            | Action::ChooseDedication { .. }
+            | Action::ChoosePantheon { .. }
+            | Action::ChooseSecretSociety { .. }
+            | Action::AppointGovernor { .. }
+            | Action::PromoteGovernor { .. }
+            | Action::CongressVote { .. }
+            | Action::ProposeDeal { .. }
+            | Action::RejectDeal { .. }
+            | Action::Denounce { .. }
+            | Action::SendDelegation { .. }
+            | Action::SendEmbassy { .. }
+            | Action::DemandGold { .. }
+            | Action::RequestPromise { .. }
+            | Action::MoveProduct { .. }
+            | Action::EvangelizeBelief { .. }
+            | Action::LaunchInquisition { .. }
+            | Action::LinkUnits { .. }
+            | Action::UnlinkUnits { .. }
+            | Action::DisbandUnit { .. }
+            | Action::BuyBuilding { .. }
+            | Action::RepairImprovement { .. }
+            | Action::ContributeProject { .. }
+            | Action::ContributeDistrict { .. }
+            | Action::PromoteSpy { .. }
+    )
+}
+
 fn execute_frame_recorded<'a>(
     game: &mut Game,
     pid: usize,
@@ -579,10 +635,11 @@ fn execute_frame_recorded<'a>(
     for (target, actions) in &finishing.execution {
         if game.units.contains_key(target) {
             for action in actions {
-                match execute_observed_action_recorded(
+                match execute_observed_action_recorded_inner(
                     game,
                     pid,
                     action,
+                    !changed,
                     movement,
                     refused,
                     refused_sites,
@@ -600,10 +657,11 @@ fn execute_frame_recorded<'a>(
     }
     for (seat, action) in ordinary {
         if *seat == pid && !matches!(action, Action::EndTurn) {
-            match execute_observed_action_recorded(
+            match execute_observed_action_recorded_inner(
                 game,
                 pid,
                 action,
+                !changed,
                 movement,
                 refused,
                 refused_sites,
@@ -639,6 +697,26 @@ fn execute_observed_action_recorded(
     refused: &mut Vec<(u32, Item)>,
     refused_sites: &mut BTreeSet<Pos>,
 ) -> Option<bool> {
+    execute_observed_action_recorded_inner(
+        game,
+        pid,
+        action,
+        true,
+        movement,
+        refused,
+        refused_sites,
+    )
+}
+
+fn execute_observed_action_recorded_inner(
+    game: &mut Game,
+    pid: usize,
+    action: &Action,
+    need_refresh_check: bool,
+    movement: &mut Vec<(u32, crate::Pos, crate::Pos)>,
+    refused: &mut Vec<(u32, Item)>,
+    refused_sites: &mut BTreeSet<Pos>,
+) -> Option<bool> {
     if game.current != pid || game.winner.is_some() {
         return None;
     }
@@ -647,10 +725,15 @@ fn execute_observed_action_recorded(
         _ => None,
     };
     let explored = game.players[pid].explored.len();
+    let is_immediate_attack = action_is_immediate_replan_attack(action);
+    let cannot_explore = action_cannot_explore(action);
     // `exploration-replans-need-a-sighting`: what the seat sees of others
-    // before the order, read only when the gene asks.
-    let sightings = game
-        .exploration_replans_need_a_sighting
+    // before the order, read only when the gene asks and the order can still
+    // alter `changed` via exploration.
+    let sightings = (need_refresh_check
+        && game.exploration_replans_need_a_sighting
+        && !is_immediate_attack
+        && !cannot_explore)
         .then(|| foreign_in_sight(game, pid));
     let allocator = game.next_id;
     let moved_unit = match action {
@@ -659,6 +742,17 @@ fn execute_observed_action_recorded(
         }
         _ => None,
     };
+    let defer_safe = cannot_explore
+        || matches!(
+            action,
+            Action::Ranged { .. }
+                | Action::CityStrike { .. }
+                | Action::EncampmentStrike { .. }
+                | Action::DistrictStrike { .. }
+                | Action::AirStrike { .. }
+                | Action::TheologicalAttack { .. }
+        )
+        || moved_unit.is_some_and(|(uid, _)| !game.unit_has_special_sight(uid));
     if game.apply(pid, action).is_err() {
         *game.players[pid]
             .counters
@@ -720,6 +814,9 @@ fn execute_observed_action_recorded(
         };
         return economic.then_some(true);
     }
+    if !defer_safe || game.players[pid].team.is_some() {
+        game.flush_deferred_visibility_if_pending();
+    }
     if let Some((unit, from)) = moved_unit {
         if let Some(to) = game
             .units
@@ -733,19 +830,12 @@ fn execute_observed_action_recorded(
     Some(
         game.current != pid
             || game.winner.is_some()
-            || (game.players[pid].explored.len() != explored
+            || (need_refresh_check
+                && !cannot_explore
+                && game.players[pid].explored.len() != explored
                 && sightings.is_none_or(|before| foreign_in_sight(game, pid) != before))
             || game.next_id != allocator
-            || matches!(
-                action,
-                Action::Attack { .. }
-                    | Action::Ranged { .. }
-                    | Action::CityStrike { .. }
-                    | Action::EncampmentStrike { .. }
-                    | Action::DistrictStrike { .. }
-                    | Action::AirStrike { .. }
-                    | Action::TheologicalAttack { .. }
-            ),
+            || is_immediate_attack,
     )
 }
 

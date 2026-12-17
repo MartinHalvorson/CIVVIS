@@ -107,6 +107,7 @@ impl VolleyDist {
 /// after its own wound penalty and the defence that blow meets before the
 /// target's wound penalty, since a melee blow and a shot read different
 /// defences. Exact, including the target's wound penalty after each hit.
+#[cfg(test)]
 pub fn kill_probability(hp: i32, blows: &[(f32, f32)]) -> f64 {
     let mut dist = VolleyDist::new(hp);
     for &(att, def_base) in blows {

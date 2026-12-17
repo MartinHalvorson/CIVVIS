@@ -40,37 +40,20 @@ version will use the one version."* That is the whole design:
 | estimate | seats-on minus seats-off, per gene, with every error **clustered by game** (the seats of one game share a winner) |
 | adjusted | the same Δ from one regression of the seat outcome on every screened gene at once, so a gene is not credited with its neighbours' chance imbalance |
 
-The full six-seat tournament samples five costly, default-off single-version
-genes at **5%** each. Eight disjoint published batches with CPU timing
-(31,705 games through December 11, 2026) estimated the following per enabled
-seat for the first two. The table pools reports by inverse variance.
+From 2026-12-11 to 2026-12-16 the tournament drew five costly, losing opt-in
+genes at 5% instead of 25%. All five were cut from the code and the limit with
+them (#8154, #8164): a gene that costs time and loses games is deleted, not
+drawn less often. Each was off in the default genome, armed on no live lane,
+failed the operator's gene rule (Δ below −0.2 pp or P(Δ>0) below 20%) and had
+no later version:
 
-| Gene | CPU time per turn | Win rate |
-|---|---:|---:|
-| `unit-preservation` | +7.01% ± 0.13% SE | −1.15 pp ± 0.19 pp SE |
-| `battle-solver` | +4.11% ± 0.12% SE | −0.35 pp ± 0.20 pp SE |
-
-The other three joined on December 11, 2026. The analyzer's read of batch
-20261211T171649Z-2658 (41,556 seats, errors clustered by game) priced them, and
-a seat-level contrast over the seven local batches from 51bd to 0d0b (128,706
-seats) checked the sign batch by batch:
-
-| Gene | CPU time per turn | Win rate (2658, adjusted) | z | Batches below zero |
-|---|---:|---:|---:|---:|
-| `land-grab-outlasts-the-opening` | +1.21% ± 0.26% SE | −1.3 pp ± 0.4 pp SE | −3.18 | 7 of 7 |
-| `every-lane-fights-the-conversion` | +0.96% ± 0.24% SE | −1.1 pp ± 0.4 pp SE | −2.20 | 4 of 7 |
-| `friendship-spares-the-target` | +0.97% ± 0.24% SE | −0.7 pp ± 0.4 pp SE | −1.73 | 7 of 7 |
-
-Each fails the operator's gene rule (Δ below −0.2 pp or P(Δ>0) below 20%),
-and none has a later version. At 25% each was on about 1.5 seats a game, so
-the three together cost about 4% of game CPU. At 5% they cost under 1%.
-
-A 10,000-game batch still draws about 3,000 treated seats for each gene.
-Pass `--p-on 0.25` to reproduce the uniform default-off draw for a control.
-Targeted screens, explicit draw rates, and live-genome probes use their
-requested rates. A gene that ships on or joins a version family uses the
-ordinary deployment or family rate. Each segment records its actual rates
-in the header's `prior` array.
+| Gene | CPU time per turn | Win rate | Source |
+|---|---:|---:|---|
+| `unit-preservation` | +7.01% ± 0.13% SE | −1.15 pp ± 0.19 pp SE | eight disjoint batches, 31,705 games through 2026-12-11 |
+| `battle-solver` | +4.11% ± 0.12% SE | −0.35 pp ± 0.20 pp SE | the same eight (`docs/BATTLE_SOLVER.md`) |
+| `land-grab-outlasts-the-opening` | +1.21% ± 0.26% SE | −1.3 pp ± 0.4 pp SE | batch 20261211T171649Z-2658, 41,556 seats |
+| `every-lane-fights-the-conversion` | +0.96% ± 0.24% SE | −1.1 pp ± 0.4 pp SE | the same batch |
+| `friendship-spares-the-target` | +0.97% ± 0.24% SE | −0.7 pp ± 0.4 pp SE | the same batch |
 
 The standing cadence this implies:
 
@@ -245,9 +228,64 @@ Read the gene on the `legacy` games only (the third of the batch whose rival
 rows say `rival_mix: "legacy"`). `--max-miss PP` makes the second command
 exit 1 when any level's engine games miss live by more than PP points. That
 is the gate a field must pass before its verdicts may be read as Deity
-evidence, and no field has passed it yet. The faithful field's command
+evidence, and no field has passed it yet (the closest is below). The faithful field's command
 (below) still prices the same gene against stronger rivals, but nothing in
 it is calibrated to the live seat's win rate.
+
+### ⭐ The closest field to live Deity: `oldguard` chairs at war pace 100 (2026-12-16)
+
+```
+gene_screen --rivals oldguard --handicap rivals --rival-chairs 5 --difficulty deity \
+  --rival-war-pace 100 --deployment-genome --live-genome <a live run's summary.json> \
+  --target-mix science,science,science,science,religion,religion,religion,civvis,diplomatic,culture,domination \
+  --victory-mask cycle:none,diplomatic,diplomatic+religious,diplomatic+religious,diplomatic+religious \
+  --games 120 --start-seed 71600000 --trace --out rows.jsonl
+```
+
+120 games a level, against the live record of the last seven UTC days
+(`live_status.py`, read 2026-12-16):
+
+| Level | Field | Live, 7 days | Miss (pp) |
+|---|---|---|---:|
+| Lv 8 Deity | 30/120 (25%) | 27/142 (19%) | +6 |
+| Lv 7 Immortal | 61/120 (51%) | 36/72 (50%) | +1 |
+| Lv 6 Emperor | 101/120 (84%) | 51/72 (71%) | +13 |
+| Lv 5 King | 115/120 (96%) | 75/95 (79%) | +17 |
+| Lv 4 Prince | 120/120 (100%) | 106/120 (88%) | +12 |
+
+At Deity with the Diplomatic victory closed it is 14/96 (15%) against 14/114
+(12%) live; open, 16/24 against 13/28. On 200 Science seats with Diplomatic
+closed, 7.5% were eliminated and a rival's Science victory came at a median
+t189 (live: 7% of 41 unmodded games, about t190).
+
+⚠ **It does not pass the `--max-miss 10` gate.** `sim_live_calibration.py`
+reads every live game since the benchmark began, most of them played by older
+genomes, and against that record the field misses by +12 at Deity and +26 at
+Immortal. Against recent games it is close at Deity and Immortal only. Below
+Immortal it is too easy. The seven-day record also includes games with rival
+mods.
+
+⚠ **Its economy still runs ahead of live.** At t100 a Science seat makes 69
+Science and 113 Production here, against about 37-51 and 80-82 live. War is most of
+that gap: the same seat makes 91 Science with no war pace, 56 at pace 500 and
+45 at pace 1500. Higher paces match the economy but hold seats at war more
+often than live (46% of them at t50 under pace 500, against 22%) and eliminate
+20% or more.
+
+**War is what costs the seat its games here.** On Science seats with Diplomatic
+closed it wins 26% with no war pace (77 of 300), 14% at pace 100 (28 of 200), 11% at 200,
+6% at 500. A gene that only pays in peace reads well on the standard screen and
+does not help here.
+
+**`campus-claims-the-free-slot` is not the answer to the missing Campuses.**
+Live Science seats hold 2.4 Campuses at t100 against 5.4 in the peaceful field.
+Forcing the claim on 300 paired maps (no war pace) gave +8.2 ± 1.1 Science at
+t70 and then -26 ± 10 Science and -47 ± 12 Production at t150, with wins 77
+against 82.
+
+⚠ **Do not shorten the game to read its opening.** `--turns 110` moves every
+clock that is a share of the game's length: the seat leaves its expansion half
+at t55 instead of t125. Play the full 250 turns and read the `--trace` marks.
 
 ## ⭐ ONE SCREEN (operator, 2026-08-22)
 

@@ -1051,30 +1051,28 @@ impl Game {
         debug_assert_eq!(GREAT_WORK_COUNTERS.len(), 6);
         let mut counts = [0usize; 6];
         let mut total = 0usize;
-        let rules = player.counters.rules();
-        if rules.is_empty() {
+        if !player.counters.has_great_work_rules() {
             return (counts, total);
         }
-        for (key, &raw) in rules.range::<str, _>((
-            std::ops::Bound::Included("great_work:art"),
-            std::ops::Bound::Included("great_work:writing"),
-        )) {
-            if raw <= 0 {
-                continue;
-            }
-            let idx = match key.as_str() {
-                "great_work:art" => 0,
-                "great_work:artifact" => 1,
-                "great_work:music" => 2,
-                "great_work:relic" => 3,
-                "great_work:religious_art" => 4,
-                "great_work:writing" => 5,
-                _ => continue,
-            };
-            let count = raw as usize;
-            counts[idx] = count;
-            total += count;
-        }
+        player
+            .counters
+            .for_each_rule_in_range("great_work:", "great_work;", |key, raw| {
+                if raw <= 0 {
+                    return;
+                }
+                let idx = match key {
+                    "great_work:art" => 0,
+                    "great_work:artifact" => 1,
+                    "great_work:music" => 2,
+                    "great_work:relic" => 3,
+                    "great_work:religious_art" => 4,
+                    "great_work:writing" => 5,
+                    _ => return,
+                };
+                let count = raw as usize;
+                counts[idx] = count;
+                total += count;
+            });
         (counts, total)
     }
 

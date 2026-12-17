@@ -336,6 +336,108 @@ CivvisPeaceCityAsk = function(deal, pid, subject)
 	return best;
 end;
 
+-- ★★ HOTSEAT: A PEACE OFFER CEDES THE TOWNS THE RIVAL ALREADY HOLDS.
+-- Hotseat rhai5-match-20261217T013828Z (three CIVVIS seats against three RHAI
+-- v5 rivals at Prince): Cree took Scythia's Kul Oba on turn 39 and India took
+-- Ethiopia's Mekele on turn 45. Both seats asked for a white peace from turn
+-- 44 and 50, and both rivals answered with the same package: mutual peace
+-- with that one occupied town ceded on our side (Cree's turn 56 copy even
+-- paid us 5 Gold). Nothing answers an AI's package in hotseat (#7966's
+-- ratification stays out of hotseat, and an AI seat is no `deal` order's
+-- counterpart), so each package sat pending, every later ask returned
+-- `pending`, and both wars still ran at turn 105, 60 turns on. The town is
+-- the rival's either way: the offer now carries what the rival asks for.
+-- An entry qualifies as the shipped screen lists it, from our side
+-- (Expansion2 DiplomacyDealView.lua PopulateAvailableCities :1907-1944):
+-- SubType 1 is CEDE_OCCUPIED, the ID is in the occupier's city list, and the
+-- entry is usable when valid or only missing a dependency. It is added with
+-- OnClickAvailableCity's own calls (:1574-1597). The occupier must be the
+-- subject, the town ours by origin, and never a capital, current or original.
+-- Returns the list of {id, name} ceded (empty when there is none).
+-- Off with `PeaceCedesOccupied = false`. Exported globally to stay below the
+-- chunk-local limit.
+CivvisPeaceCedeOccupied = function(deal, pid, subject)
+	local ceded = {};
+	local possible = DealManager.GetPossibleDealItems(pid, subject, DealItemTypes.CITIES, deal);
+	if type(possible) ~= "table" then return ceded; end
+	local missing = DealValidationResult and DealValidationResult.MISSING_DEPENDENCY;
+	for _, entry in ipairs(possible) do
+		local id = tonumber(entry.ForType);
+		local usable = entry.IsValid == true
+			or (missing ~= nil and entry.ValidationResult == missing);
+		if usable and tonumber(entry.SubType) == 1 and id ~= nil then
+			local city = Players[subject]:GetCities():FindID(id);
+			if city ~= nil and city:GetOwner() == subject and city:GetOriginalOwner() == pid
+					and city:IsOriginalCapital() == false and city:IsCapital() == false then
+				local item = deal:AddItemOfType(DealItemTypes.CITIES, pid, subject, 1, id);
+				if item ~= nil then
+					item:SetSubType(1);
+					item:SetValueType(id);
+					if item:IsValid(deal) then
+						ceded[#ceded + 1] = { id = id, name = city:GetName() };
+					else
+						deal:RemoveItemByID(item:GetID());
+					end
+				end
+			end
+		end
+	end
+	return ceded;
+end;
+
+-- ★★ HOTSEAT: A PEACE OFFER CARRIES THE SMALL PAYMENT THE AI WOULD COUNTER
+-- FOR. Hotseat rhai5-match-20261217T013828Z: an RHAI rival answered a
+-- session-less PROPOSED peace with its own package (`deal_incoming`,
+-- `their_outgoing`, round 2), and since nothing in hotseat answers an AI's
+-- package, our proposal stayed pending and every later ask returned
+-- `pending`: HolyRoller's to Cree from turn 134 to past 170, MoonshotMaven's
+-- to India from turn 60 until the engine dropped both deals at turn 81 (the
+-- turn-82 ask was countered and pending again at 83). Several of those
+-- packages asked only a few Gold beyond peace: Cree's turn-124 counter to
+-- HolyRoller was mutual peace for 3 Gold and 1 Gold a turn for 30 turns;
+-- India's turn-55 counter to MoonshotMaven was its occupied Mekele, 2 Gold
+-- and 1 Gold a turn. An offer the AI accepts as sent needs no answer:
+-- hotseat-centaur-20261215T0723Z's seat 0 made peace with player 4 on the
+-- very turns (62, 131) its direct ask went out. So a hotseat peace offer now
+-- adds up to `HotseatPeaceSweetenerGpt` (3) Gold a turn for 30 turns, the
+-- shipped screen's multi-turn Gold item (Expansion2 DiplomacyDealView.lua
+-- OnClickAvailableMultiTurnGold :936-946: AddItemOfType(GOLD, from),
+-- SetDuration first, the amount clipped to GetMaxAmount; 30 turns is its
+-- ms_DefaultMultiTurnGoldDuration, :65), within the budget #7966 set for a
+-- counter we pay: net income at least ten times the rate and a treasury of
+-- thirty times it beside any tribute on the same offer. Returns the rate
+-- added and the item's ID, or 0; an item that throws is removed before the
+-- error is passed on. Off with `HotseatPeaceSweetener = false`.
+-- Exported globally to stay below the chunk-local limit.
+CivvisPeaceSweetener = function(deal, pid, player, lump)
+	local most = math.floor(tonumber(cfg.HotseatPeaceSweetenerGpt) or 3);
+	if most < 1 then return 0; end
+	local treasury = player:GetTreasury();
+	local income = treasury:GetGoldYield() - treasury:GetTotalMaintenance();
+	local balance = treasury:GetGoldBalance() - (tonumber(lump) or 0);
+	local rate = most;
+	while rate >= 1 and not (income >= 10 * rate and balance >= 30 * rate) do rate = rate - 1; end
+	if rate < 1 then return 0; end
+	local item = deal:AddItemOfType(DealItemTypes.GOLD, pid);
+	if item == nil then return 0; end
+	local itemId = item:GetID();
+	local done, amount = pcall(function()
+		item:SetDuration(30);
+		local most = math.min(rate, math.floor(tonumber(item:GetMaxAmount()) or 0));
+		if most < 1 then return 0; end
+		item:SetAmount(most);
+		if not item:IsValid() then return 0; end
+		return most;
+	end);
+	if not done or amount < 1 then
+		-- Never leave a half-built item in the offer.
+		deal:RemoveItemByID(itemId);
+		if not done then error(amount, 0); end
+		return 0;
+	end
+	return amount, itemId;
+end;
+
 -- BEGIN holy-city observation
 -- ReligionScreen.lua:795 forwards every GetHolyCityID return to GetCity.
 -- Keep that call shape, but distinguish an API error from a missing city:
@@ -14448,7 +14550,7 @@ CivvisTrade.SESSION_ORDER_KINDS = { peace = true, friendship = true, alliance = 
 CivvisTrade.concertWaits = function(turn)
 	return try(function() return CivvisTrade.holdsEndTurn(turn); end, false) == true;
 end;
-CivvisTrade.ask = function(pid, subject, action, kind, turn, peaceCounterCap)
+CivvisTrade.ask = function(pid, subject, action, kind, turn)
 	local trade = CivvisTrade;
 	local lastQuarantined = CivvisTrade.quarantinedUntil(subject);
 	local peaceLast = kind == "peace" and CivvisTrade.peaceQuarantinedUntil(subject) or nil;
@@ -14469,8 +14571,6 @@ CivvisTrade.ask = function(pid, subject, action, kind, turn, peaceCounterCap)
 		return "direct";
 	end
 	trade.sessions[subject] = { kind = kind, action = action, turn = turn, sent = false,
-		peace_counter_cap = peaceCounterCap and peaceCounterCap > 0 and peaceCounterCap or nil,
-		peace_counter_city = peaceCounterCap and peaceCounterCap < 0 and -peaceCounterCap or nil,
 		opened_at = try(function() return CivvisClock.now(); end, nil) };
 	pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
 	DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
@@ -15222,65 +15322,55 @@ CivvisTrade.counterTerms = function(pid, other, into)
 	return into;
 end;
 
--- Read both working deals in full. A truncated report, an unknown supplier
--- or a second cost cannot authorize a payment. The only allowed exchange is
--- mutual peace plus a single 30-turn payment from our seat.
-CivvisTrade.peaceCounterRate = function(deal, pid, other)
-	if deal:GetItemCount() ~= 3 then return nil; end
-	local peace, rate = {}, nil;
-	for item in deal:Items() do
-		local from = item:GetFromPlayerID();
-		if item:GetType() == DealItemTypes.AGREEMENTS and item:GetSubType() == DealAgreementTypes.MAKE_PEACE
-				and (from == pid or from == other) and not peace[from] and item:GetDuration() == 0 then
-			peace[from] = true;
-		elseif item:GetType() == DealItemTypes.GOLD and from == pid and rate == nil
-				and item:GetDuration() == 30 then
-			rate = item:GetAmount();
-			if type(rate) ~= "number" or rate < 1 or rate > 5 or rate % 1 ~= 0 then return nil; end
-		else
-			return nil;
-		end
-	end
-	if peace[pid] and peace[other] then return rate; end
-end;
-
--- Expansion2 DiplomacyDealView.lua OnClickAvailableCity / PopulateCities:
--- SubType 1 is CEDE_OCCUPIED. The city ID is in the OTHER player's list.
--- In Vietnam 001145Z t100 that was Đà Nẵng, held by Georgia since t39.
--- A regular city transfer, a capital, or a different town never qualifies.
-CivvisTrade.occupiedPeaceTerms = function(deal, pid, other, wanted)
-	local count = deal:GetItemCount();
-	if count ~= 3 and count ~= 5 then return nil; end
-	local peace, occupied, favor, income, seen = {}, false, nil, nil, 0;
+-- What a peace package costs us, or nil when it holds anything but mutual
+-- peace, our Gold and towns of ours the rival already occupies. Whatever else
+-- comes from the rival's side is welcome, except another agreement.
+-- 95 live Deity games to 2026-12-17: we declined 37 priced peaces in 12 of
+-- them, 29 for only Gold (usually 3 to 5 a turn) or such a town, and those
+-- wars ran on for 745 more turns. The one price we paid ended its war the
+-- next turn. A white peace leaves an occupied town with the rival as well.
+-- SubType 1 is CEDE_OCCUPIED and the city ID is in the occupier's list
+-- (Expansion2 DiplomacyDealView.lua PopulateAvailableCities :1942-1944).
+CivvisTrade.peacePrice = function(deal, pid, other)
+	local count, seen = deal:GetItemCount(), 0;
+	local peace, price = {}, { gold = 0, gold_per_turn = 0, towns = 0 };
 	for item in deal:Items() do
 		seen = seen + 1;
 		local from, kind = item:GetFromPlayerID(), item:GetType();
-		if kind == DealItemTypes.AGREEMENTS and item:GetSubType() == DealAgreementTypes.MAKE_PEACE
-				and (from == pid or from == other) and not peace[from] and item:GetDuration() == 0 then
+		if from ~= pid and from ~= other then return nil; end
+		if kind == DealItemTypes.AGREEMENTS then
+			if item:GetSubType() ~= DealAgreementTypes.MAKE_PEACE or peace[from] then return nil; end
 			peace[from] = true;
-		elseif DealItemTypes.CITIES ~= nil and kind == DealItemTypes.CITIES and from == pid
-				and not occupied and item:GetSubType() == 1 and item:GetValueType() == wanted then
-			local city = Players[other]:GetCities():FindID(wanted);
+		elseif from == pid and kind == DealItemTypes.GOLD then
+			local amount, duration = item:GetAmount(), item:GetDuration();
+			if type(amount) ~= "number" or amount < 1 then return nil; end
+			if duration == 0 then price.gold = price.gold + amount;
+			elseif duration == 30 then price.gold_per_turn = price.gold_per_turn + amount;
+			else return nil; end
+		elseif from == pid and DealItemTypes.CITIES ~= nil and kind == DealItemTypes.CITIES then
+			local city = item:GetSubType() == 1 and Players[other]:GetCities():FindID(item:GetValueType());
 			if not city or city:GetOwner() ~= other or city:GetOriginalOwner() ~= pid
-					or city:IsOriginalCapital() ~= false or city:IsCapital() ~= false then return nil; end
-			occupied = true;
-		elseif DealItemTypes.FAVOR ~= nil and kind == DealItemTypes.FAVOR and from == pid
-				and favor == nil then
-			favor = item:GetAmount();
-			if type(favor) ~= "number" or favor % 1 ~= 0 or favor < 1 or favor > 15
-					or not (Players[pid]:GetFavor() >= favor) then return nil; end
-		elseif kind == DealItemTypes.GOLD and from == other and income == nil and item:GetDuration() == 30 then
-			income = item:GetAmount();
-			if type(income) ~= "number" or income % 1 ~= 0 or income < 1 then return nil; end
-		else
+					or city:IsOriginalCapital() ~= false then return nil; end
+			price.towns = price.towns + 1;
+		elseif from == pid then
 			return nil;
 		end
 	end
-	if seen ~= count or not occupied or not peace[pid] or not peace[other] then return nil; end
-	-- Optional sale only when Diplomatic victory is off (checked by the
-	-- planner), at least ten Gold over the term for each point of Favor.
-	if count == 5 and (not favor or not income or 3 * income < favor) then return nil; end
-	return { occupied_city = wanted, favor = favor, receive_per_turn = income };
+	if seen ~= count or not peace[pid] or not peace[other] then return nil; end
+	return price;
+end;
+
+-- At most 300 Gold over the thirty turns, from a treasury that stays above
+-- zero for all of them.
+CivvisTrade.PEACE_GOLD = 300;
+CivvisTrade.peaceAffordable = function(pid, price)
+	if price.gold + 30 * price.gold_per_turn > CivvisTrade.PEACE_GOLD then return false; end
+	local treasury = Players[pid]:GetTreasury();
+	local left = treasury:GetGoldBalance() - price.gold;
+	if price.gold > 0 and left < 0 then return false; end
+	if price.gold_per_turn == 0 then return true; end
+	local net = treasury:GetGoldYield() - treasury:GetTotalMaintenance() - price.gold_per_turn;
+	return left >= 0 and left + 30 * net >= 0;
 end;
 
 -- DiplomacyDealView.lua:421-448 and 537-544 allow acceptance of a valid
@@ -15289,7 +15379,7 @@ end;
 CivvisTrade.acceptPeaceCounter = function(pid, other, session, turn, statement)
 	local trade = CivvisTrade;
 	local wait = session.counter_wait;
-	if not (session.peace_counter_cap or session.peace_counter_city) or cfg.Hotseat == true or session.kind ~= "peace"
+	if cfg.Hotseat == true or session.kind ~= "peace"
 			or trade.peace_counter_turn == turn
 			or session.turn ~= turn or session.action ~= "PROPOSED" or not session.sent
 			or session.unasked or session.end_turn_hold_expired or session.withdraw_attempted
@@ -15304,30 +15394,15 @@ CivvisTrade.acceptPeaceCounter = function(pid, other, session, turn, statement)
 				or live.pending ~= false or live.incoming ~= live.outgoing then return nil; end
 		local incoming = DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
 		local outgoing = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
-		if session.peace_counter_city then
-			if live.incoming ~= incoming:GetItemCount() or live.outgoing ~= outgoing:GetItemCount() then return nil; end
-			local a = trade.occupiedPeaceTerms(incoming, pid, other, session.peace_counter_city);
-			if not a then return nil; end
-			outgoing:Validate();
-			if outgoing:IsValid() ~= true then return nil; end
-			local b = trade.occupiedPeaceTerms(outgoing, pid, other, session.peace_counter_city);
-			if not b or a.favor ~= b.favor or a.receive_per_turn ~= b.receive_per_turn
-					or DealManager.AreWorkingDealsEqual(pid, other) ~= true
-					or DealManager.HasPendingDeal(pid, other) ~= false then return nil; end
-			return a;
-		end
-		if live.incoming ~= 3 then return nil; end
-		local cost = trade.peaceCounterRate(incoming, pid, other);
-		if not cost or cost > session.peace_counter_cap then return nil; end
-		local treasury = Players[pid]:GetTreasury();
-		local income = treasury:GetGoldYield() - treasury:GetTotalMaintenance();
-		if not (income >= 10 * cost and treasury:GetGoldBalance() >= 30 * cost) then return nil; end
+		local price = trade.peacePrice(incoming, pid, other);
+		if not price or not trade.peaceAffordable(pid, price) then return nil; end
 		outgoing:Validate();
-		if outgoing:IsValid() ~= true
-				or trade.peaceCounterRate(outgoing, pid, other) ~= cost
+		local ours = outgoing:IsValid() == true and trade.peacePrice(outgoing, pid, other);
+		if not ours or ours.gold ~= price.gold or ours.gold_per_turn ~= price.gold_per_turn
+				or ours.towns ~= price.towns
 				or DealManager.AreWorkingDealsEqual(pid, other) ~= true
 				or DealManager.HasPendingDeal(pid, other) ~= false then return nil; end
-		return { gold_per_turn = cost, duration = 30, cap = session.peace_counter_cap };
+		return price;
 	end, nil);
 	if terms == nil or trade.sessions[other] ~= session then return false; end
 
@@ -15459,10 +15534,7 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		CivvisTrade.pollPeace();
 		return;
 	end
-	if (session.peace_counter_cap or session.peace_counter_city)
-			and trade.acceptPeaceCounter(pid, other, session, turn, kVariants) then
-		return;
-	end
+	if trade.acceptPeaceCounter(pid, other, session, turn, kVariants) then return; end
 	-- ★★ A REFUSED ALLIANCE IS FOLLOWED BY THE RIVAL'S COUNTER. Live King
 	-- 2026-11-01: every Culture seat froze on the turn a rival refused our
 	-- alliance ask (102116Z t120 from four saves, 063953Z t186, 091422Z t120,
@@ -18164,7 +18236,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- 200-register main-chunk ceiling and make the entire mod fail to compile.
 	-- Returns `(submitted, concession, reason)`.  `submitted` names an actual
 	-- `SendWorkingDeal` call, deliberately not merely a `pcall` that did not throw.
-	local function submitMajorPeaceDeal(subject, asked, cap, askCity, counterCap)
+	local function submitMajorPeaceDeal(subject, asked, cap, askCity)
 		if DealManager.HasPendingDeal(pid, subject) then
 			return false, 0, "pending";
 		end
@@ -18201,6 +18273,27 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			end
 		end
 
+		-- See `CivvisPeaceCedeOccupied` (hotseat, never with a city ask). A
+		-- failure marks the rival, so its next ask goes out as before.
+		if cfg.Hotseat == true and not askCity and cfg.PeaceCedesOccupied ~= false
+				and not (CivvisK.peaceCedeFailed and CivvisK.peaceCedeFailed[subject]) then
+			local okCede, ceded = pcall(CivvisPeaceCedeOccupied, deal, pid, subject);
+			deal:Validate();
+			if not okCede or not deal:IsValid() then
+				CivvisK.peaceCedeFailed = CivvisK.peaceCedeFailed or {};
+				CivvisK.peaceCedeFailed[subject] = turn;
+				emit("peace_cede_occupied", { turn = turn, target = subject, failed = true,
+					error = okCede and "invalid_deal" or tostring(ceded):sub(1, 160) });
+				return false, 0, "cede_failed";
+			end
+			if #ceded > 0 then
+				local ids, names = {}, {};
+				for i, city in ipairs(ceded) do ids[i], names[i] = city.id, city.name; end
+				emit("peace_cede_occupied", { turn = turn, target = subject,
+					cities = ids, names = names });
+			end
+		end
+
 		local concession = 0;
 		-- A free peace offer is the right first question.  Once the same rival
 		-- remains at war through the host's retry window, it has already declined
@@ -18233,6 +18326,27 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				end
 			end
 		end
+		-- See `CivvisPeaceSweetener` (hotseat, never with a city ask). A
+		-- payment the finished deal will not take is withdrawn; a throw marks
+		-- the rival, so its next ask goes out without one.
+		if cfg.Hotseat == true and not askCity and cfg.HotseatPeaceSweetener ~= false
+				and not (CivvisK.peaceSweetFailed and CivvisK.peaceSweetFailed[subject]) then
+			local okSweet, rate, sweetId = pcall(CivvisPeaceSweetener, deal, pid, player, concession);
+			if okSweet and type(rate) == "number" and rate > 0 then
+				deal:Validate();
+				if deal:IsValid() then
+					emit("peace_sweetener", { turn = turn, target = subject,
+						gold_per_turn = rate, duration = 30 });
+				else
+					pcall(function() deal:RemoveItemByID(sweetId); end);
+				end
+			elseif not okSweet then
+				CivvisK.peaceSweetFailed = CivvisK.peaceSweetFailed or {};
+				CivvisK.peaceSweetFailed[subject] = turn;
+				emit("peace_sweetener", { turn = turn, target = subject, failed = true,
+					error = tostring(rate):sub(1, 160) });
+			end
+		end
 		-- The optional Gold item changes the finished package.  Match the shipped
 		-- proposal surface by validating that final package before it can be sent.
 		deal:Validate();
@@ -18243,17 +18357,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- session), because a session-less PROPOSED is never evaluated — 253 of
 		-- them were submitted over 42 runs without one answer. With
 		-- `DealSessions = false` this is the direct send it used to be.
-		-- y=1 asks for a city. On a recent white retry, 2..5 caps our
-		-- payment and a negative ID names a city already held by the AI.
-		-- Neither permission changes the proposal.
-		local wait = cfg.PeaceRetryTurns or 5;
-		if not (type(asked) == "number" and turn - asked >= wait and turn - asked <= 2 * wait
-				and cap == 0 and not askCity and type(counterCap) == "number"
-				and counterCap % 1 == 0 and ((counterCap >= 2 and counterCap <= 5)
-					or (counterCap <= -2 and counterCap >= -2147483647))) then
-			counterCap = nil;
-		end
-		local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "peace", turn, counterCap);
+		-- A priced answer is `CivvisTrade.acceptPeaceCounter`'s.
+		local sent = CivvisTrade.ask(pid, subject, "PROPOSED", "peace", turn);
 		if sent == "quarantined" then
 			return false, 0, "quarantined";
 		end
@@ -18943,7 +19048,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local askCity = y == 1 and cfg.PeaceAsksACity ~= false
 				and (asked == nil or (turn - asked) > 2 * (cfg.PeaceRetryTurns or 5))
 				and not (CivvisK.peaceCityFailed and CivvisK.peaceCityFailed[subject]);
-			ran, submitted, concession, reason = pcall(submitMajorPeaceDeal, subject, asked, x, askCity, y);
+			ran, submitted, concession, reason = pcall(submitMajorPeaceDeal, subject, asked, x, askCity);
 			if not ran then
 				submitted, concession, reason = false, 0, "throw";
 			end

@@ -29,6 +29,14 @@ pub(super) const RAY_KEEP_MARGIN: i32 = 2;
 /// against it would cost more than casting them again.
 const RAY_KEEP_MAX_CHANGED: usize = 64;
 
+pub(super) struct PrecomputedVisionKey {
+    players_epoch: u64,
+    cities_gen: u64,
+    tiles_epoch: u64,
+    key: VisionInputMemoKey,
+    city_stamps: Option<Arc<CityVisionStamps>>,
+}
+
 impl Game {
     /// A number that changes whenever anything a sweep reads could have
     /// changed: the map itself, and the cities whose centers and Encampments
@@ -689,20 +697,84 @@ impl Game {
         self.diplomacy_epoch_with_city_stamps(&city_stamps)
     }
 
+    fn diplomacy_content_stamp(&self, cities_loc: u64) -> u64 {
+        let pe = self.players.epoch_beyond_sight();
+        let turn = self.turn;
+        if let Some((c_pe, c_turn, c_loc, c_stamp)) = *self.vision_frames.diplomacy_content.borrow()
+        {
+            if c_pe == pe && c_turn == turn && c_loc == cities_loc {
+                return c_stamp;
+            }
+        }
+        let amani = crate::name!("amani");
+        let mut stamp = vision_key(&[0x6469_706c_3031, self.players.len() as u64]);
+        for p in self.players.iter() {
+            stamp = vision_key(&[
+                stamp,
+                p.id as u64,
+                u64::from(p.alive)
+                    | (u64::from(p.is_minor) << 1)
+                    | (u64::from(p.is_barbarian) << 2)
+                    | (p.team.map_or(u64::MAX >> 4, |t| t as u64) << 4),
+            ]);
+            if !p.envoys.is_empty() {
+                stamp = vision_key(&[stamp, 1, p.envoys.len() as u64]);
+                for &(minor, count) in &p.envoys {
+                    stamp = vision_key(&[stamp, minor as u64, count as u64]);
+                }
+            }
+            if !p.alliances.is_empty() {
+                let mut active = 0u64;
+                for (&partner, alliance) in &p.alliances {
+                    if alliance.ends > turn {
+                        active += 1;
+                        let mut kh = 0xcbf2_9ce4_8422_2325u64;
+                        for &b in alliance.kind.as_bytes() {
+                            kh = (kh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                        }
+                        stamp = vision_key(&[stamp, 2, partner as u64, alliance.level as u64, kh]);
+                    }
+                }
+                if active > 0 {
+                    stamp = vision_key(&[stamp, 3, active]);
+                }
+            }
+            if !p.governor_roster.is_empty() {
+                if let Some(state) = p.governor_roster.get_interned(amani) {
+                    let est = self
+                        .established_roster_governor(p.id, amani, state)
+                        .map_or(u64::MAX, u64::from);
+                    let active = u64::from(turn >= state.disabled_until);
+                    let city = state.city.map_or(u64::MAX, u64::from);
+                    stamp = vision_key(&[stamp, 4, city, est, active]);
+                }
+            }
+        }
+        *self.vision_frames.diplomacy_content.borrow_mut() = Some((pe, turn, cities_loc, stamp));
+        stamp
+    }
+
     fn diplomacy_epoch_with_city_stamps(&self, city_stamps: &CityVisionStamps) -> u64 {
+        let cities_loc = self.cities.location_stamp();
         let mut stamp = vision_key(&[
-            self.players.epoch_beyond_sight(),
-            self.cities.generation(),
+            self.diplomacy_content_stamp(cities_loc),
+            cities_loc,
             city_stamps.input,
-            self.turn as u64,
-            self.active_emergencies.len() as u64,
         ]);
         if !self.active_emergencies.is_empty() {
+            let turn = self.turn;
+            let mut active = 0u64;
             for emergency in &self.active_emergencies {
-                stamp = vision_key(&[stamp, emergency.ends as u64, emergency.members.len() as u64]);
-                for member in &emergency.members {
-                    stamp = vision_key(&[stamp, *member as u64]);
+                if emergency.ends > turn {
+                    active += 1;
+                    stamp = vision_key(&[stamp, 0x65, emergency.members.len() as u64]);
+                    for member in &emergency.members {
+                        stamp = vision_key(&[stamp, *member as u64]);
+                    }
                 }
+            }
+            if active > 0 {
+                stamp = vision_key(&[stamp, 0x66, active]);
             }
         }
         stamp
@@ -736,7 +808,7 @@ impl Game {
                 spy.captured_by
                     .map(|owner| owner as u64)
                     .unwrap_or(u64::MAX),
-                spy.ready_turn as u64,
+                u64::from(spy.ready_turn <= self.turn),
                 spy.city.unwrap_or(u32::MAX) as u64,
             ]);
         }
@@ -849,9 +921,45 @@ impl Game {
         pid: usize,
         read: impl FnOnce(u64, u64) -> R,
     ) -> R {
-        let mut city_stamps = None;
-        let key = (pid != MIRRORED_SEAT || self.host_observed.is_empty())
-            .then(|| self.vision_input_memo_key_with_city_stamps(&mut city_stamps));
+        self.with_vision_input_stamp_and_geometry_shared(pid, None, read)
+    }
+
+    pub(super) fn with_vision_input_stamp_and_geometry_shared<R>(
+        &self,
+        pid: usize,
+        mut shared: Option<&mut Option<PrecomputedVisionKey>>,
+        read: impl FnOnce(u64, u64) -> R,
+    ) -> R {
+        let mut local_city_stamps = None;
+        let use_memo_key = pid != MIRRORED_SEAT || self.host_observed.is_empty();
+        let key = if use_memo_key {
+            if let Some(slot) = shared.as_deref_mut() {
+                let players_epoch = self.players.epoch_beyond_sight();
+                let cities_gen = self.cities.generation();
+                let tiles_epoch = self.map.tiles.epoch();
+                let need_rebuild = slot.as_ref().is_none_or(|p| {
+                    p.players_epoch != players_epoch
+                        || p.cities_gen != cities_gen
+                        || p.tiles_epoch != tiles_epoch
+                });
+                if need_rebuild {
+                    let mut cs = None;
+                    let k = self.vision_input_memo_key_with_city_stamps(&mut cs);
+                    *slot = Some(PrecomputedVisionKey {
+                        players_epoch,
+                        cities_gen,
+                        tiles_epoch,
+                        key: k,
+                        city_stamps: cs,
+                    });
+                }
+                slot.as_ref().map(|p| p.key)
+            } else {
+                Some(self.vision_input_memo_key_with_city_stamps(&mut local_city_stamps))
+            }
+        } else {
+            None
+        };
         if let Some(key) = key {
             if let Some(stamp) = self.matching_vision_input_stamp(pid, key) {
                 return read(stamp, key.geometry);
@@ -865,7 +973,14 @@ impl Game {
             }
             return read(stamp, geometry);
         }
-        let city_stamps = city_stamps.unwrap_or_else(|| self.cities.vision_stamps());
+        let city_stamps = local_city_stamps
+            .or_else(|| {
+                shared
+                    .as_deref()
+                    .and_then(|s| s.as_ref())
+                    .and_then(|p| p.city_stamps.clone())
+            })
+            .unwrap_or_else(|| self.cities.vision_stamps());
         let diplomacy = key.map_or_else(
             || self.diplomacy_epoch_with_city_stamps(&city_stamps),
             |k| k.diplomacy,
@@ -992,9 +1107,17 @@ impl Game {
     /// miss, and reusing the geometry stamp already computed for the input
     /// stamp.
     pub(super) fn vision_frame_cached(&self, pid: usize) -> Arc<TileBits> {
-        self.with_vision_input_stamp_and_geometry(pid, |input_stamp, geometry| {
+        self.vision_frame_cached_with_shared_key(pid, None).1
+    }
+
+    pub(super) fn vision_frame_cached_with_shared_key(
+        &self,
+        pid: usize,
+        shared: Option<&mut Option<PrecomputedVisionKey>>,
+    ) -> (u64, Arc<TileBits>) {
+        self.with_vision_input_stamp_and_geometry_shared(pid, shared, |input_stamp, geometry| {
             if let Some(visible) = self.matching_vision_frame(pid, input_stamp) {
-                return visible;
+                return (input_stamp, visible);
             }
             struct TlsVisionFrameEntry {
                 rules_ptr: usize,
@@ -1094,7 +1217,7 @@ impl Game {
                     );
                 }
                 self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
-                return visible;
+                return (input_stamp, visible);
             }
             self.with_suzerain_read_memo(|| {
                 let visible = self.with_tls_height_field(Some(geometry), |heights| {
@@ -1143,7 +1266,7 @@ impl Game {
                     }
                 });
                 self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
-                visible
+                (input_stamp, visible)
             })
         })
     }

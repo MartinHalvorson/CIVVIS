@@ -381,7 +381,7 @@ impl AdvancedAi {
         let city = &g.cities[&cid];
         if city.owner == pid
             || !living_major(&g.players[city.owner])
-            || g.is_at_war(pid, city.owner)
+            || !self.religion_target_war_allowed(g, pid, city.owner, faith)
             || g.civ_follows_religion(city.owner, faith)
             || g.city_religion(city) == Some(faith)
             || g.governor_effect(
@@ -505,7 +505,7 @@ impl AdvancedAi {
                 && !rival.is_barbarian
                 && !rival.is_free_city
                 && !g.same_team(pid, rival.id)
-                && !g.is_at_war(pid, rival.id)
+                && self.religion_target_war_allowed(g, pid, rival.id, religion)
                 // The target loop cannot use these scores. In the winning
                 // Saladin t167 board, this skips 14 of 17 city forecasts.
                 // `thin-majority-keeps-the-corps`: a majority no more than
@@ -559,7 +559,7 @@ impl AdvancedAi {
                     if cheapest.as_ref().is_none_or(|(least, _)| needed < *least) {
                         cheapest = Some((needed, city.name.clone()));
                     }
-                    let travel = Self::religion_seat_quick_native_flip(
+                    let travel = Self::religion_seat_quick_native_flip_inner(
                         g,
                         pid,
                         uid,
@@ -567,6 +567,7 @@ impl AdvancedAi {
                         religion,
                         needed,
                         charges_left,
+                        true,
                     );
                     CAMPAIGN_BONUS - needed.min(CHARGE_CAP) as i32 * CHARGE_COST
                         + if (1..=charges_left).contains(&needed) {
@@ -591,6 +592,7 @@ impl AdvancedAi {
         plan
     }
 
+    #[cfg(test)]
     fn religion_seat_quick_native_flip(
         g: &Game,
         pid: usize,
@@ -600,8 +602,31 @@ impl AdvancedAi {
         needed: u32,
         charges_left: u32,
     ) -> i32 {
+        Self::religion_seat_quick_native_flip_inner(
+            g,
+            pid,
+            uid,
+            city,
+            religion,
+            needed,
+            charges_left,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn religion_seat_quick_native_flip_inner(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        city: &crate::game::City,
+        religion: &str,
+        needed: u32,
+        charges_left: u32,
+        allow_war: bool,
+    ) -> i32 {
         if g.host_observed.is_empty()
-            || g.is_at_war(pid, city.owner)
+            || (!allow_war && g.is_at_war(pid, city.owner))
             || g.civ_follows_religion(city.owner, religion)
         {
             return 0;
