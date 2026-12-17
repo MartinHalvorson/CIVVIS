@@ -117,6 +117,20 @@ struct LandStepBfs {
     queue: VecDeque<(usize, i32)>,
 }
 
+struct ObservedHostile {
+    id: u32,
+    pos: Pos,
+    owner: usize,
+    is_air: bool,
+    strength: f64,
+}
+
+#[derive(Default)]
+struct BoardHostiles {
+    visible: Vec<(Pos, f64)>,
+    observed: Vec<ObservedHostile>,
+}
+
 impl LandStepBfs {
     const fn new() -> Self {
         Self {
@@ -1142,76 +1156,6 @@ impl AdvancedAi {
         seen + remembered
     }
 
-    /// Visible hostile military units clustered into forces: single linkage
-    /// at [`FORCE_LINK`]. Barbarians count within [`THREAT_RELIEF_RADIUS`]
-    /// of one of our cities; on an arena everything hostile counts.
-    fn hostile_forces(
-        &self,
-        g: &Game,
-        pid: usize,
-        visible: &crate::world::TileBits,
-        our_cities: &[(u32, Pos)],
-        field_settlers: &[Pos],
-    ) -> Vec<Vec<u32>> {
-        let arena = g.is_arena();
-        let mut hostiles: Vec<u32> = g
-            .units
-            .values()
-            .filter(|unit| unit.owner != pid && g.is_at_war(pid, unit.owner))
-            .filter(|unit| {
-                let spec = &g.rules.units[unit.kind];
-                spec.class == "military" && spec.domain.as_deref() != Some("air")
-            })
-            .filter(|unit| self.observed(g, pid, visible, unit))
-            .filter(|unit| {
-                if arena {
-                    return true;
-                }
-                let barbarian = Some(unit.owner) == g.barb_pid;
-                if barbarian && BasicAi::is_barbarian_scout(g, unit.id) {
-                    return false;
-                }
-                let home = our_cities
-                    .iter()
-                    .any(|(_, pos)| g.wdist(*pos, unit.pos) <= THREAT_RELIEF_RADIUS);
-                // `raiders-holding-a-settler-are-hunted`: a raider beside a
-                // Settler of ours in the field counts wherever our cities
-                // are. Empty with the gene off.
-                let holds =
-                    super::raiders_holding_a_settler::holds_a_settler(g, unit.pos, field_settlers);
-                // `taken-settler-is-retaken`: a barbarian standing on a
-                // civilian it took from us counts wherever it stands. False
-                // with the gene off.
-                let captor = self.holds_a_taken_civilian(g, pid, unit.pos);
-                !barbarian || home || holds || captor
-            })
-            .map(|unit| unit.id)
-            .collect();
-        hostiles.sort_unstable();
-        let mut forces: Vec<Vec<u32>> = Vec::new();
-        let mut remaining: BTreeSet<u32> = hostiles.into_iter().collect();
-        while let Some(seed) = remaining.iter().next().copied() {
-            remaining.remove(&seed);
-            let mut force = vec![seed];
-            let mut frontier = vec![seed];
-            while let Some(from) = frontier.pop() {
-                let near: Vec<u32> = remaining
-                    .iter()
-                    .copied()
-                    .filter(|other| g.wdist(g.units[&from].pos, g.units[other].pos) <= FORCE_LINK)
-                    .collect();
-                for other in near {
-                    remaining.remove(&other);
-                    force.push(other);
-                    frontier.push(other);
-                }
-            }
-            force.sort_unstable();
-            forces.push(force);
-        }
-        forces
-    }
-
     /// The strongest bordering major we are not at war with, while our power
     /// is under [`DETER_POWER_RATIO`] of theirs: `(rival, our contact city)`.
     fn deter_target(
@@ -1315,6 +1259,115 @@ impl AdvancedAi {
         }
     }
 
+    /// Pre-collected observed hostile military unit for one `board_rows` pass,
+    /// avoiding repeated full `g.units.values()` + `g.rules.units` scans across
+    /// every city and force check.
+    fn collect_board_hostiles(
+        &self,
+        g: &Game,
+        pid: usize,
+        visible: &crate::world::TileBits,
+    ) -> BoardHostiles {
+        if g.war_mask_cached(pid) == Some(0) {
+            return BoardHostiles::default();
+        }
+        let mut visible_hostiles = Vec::new();
+        let mut observed_hostiles = Vec::new();
+        for unit in g.units.values() {
+            if unit.owner == pid || !g.is_at_war(pid, unit.owner) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" {
+                continue;
+            }
+            let is_visible = g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid);
+            let is_observed = self.observed(g, pid, visible, unit);
+            if !is_visible && !is_observed {
+                continue;
+            }
+            let strength = effective_strength(g.unit_strength(unit, false), unit.hp);
+            if is_visible {
+                visible_hostiles.push((unit.pos, strength));
+            }
+            if is_observed {
+                observed_hostiles.push(ObservedHostile {
+                    id: unit.id,
+                    pos: unit.pos,
+                    owner: unit.owner,
+                    is_air: spec.domain.as_deref() == Some("air"),
+                    strength,
+                });
+            }
+        }
+        BoardHostiles {
+            visible: visible_hostiles,
+            observed: observed_hostiles,
+        }
+    }
+
+    fn hostile_forces_from_observed(
+        &self,
+        g: &Game,
+        pid: usize,
+        our_cities: &[(u32, Pos)],
+        field_settlers: &[Pos],
+        observed_hostiles: &[ObservedHostile],
+    ) -> Vec<Vec<u32>> {
+        let arena = g.is_arena();
+        let mut hostiles: Vec<(u32, Pos)> = observed_hostiles
+            .iter()
+            .filter(|h| !h.is_air)
+            .filter(|h| {
+                if arena {
+                    return true;
+                }
+                let barbarian = Some(h.owner) == g.barb_pid;
+                if barbarian && BasicAi::is_barbarian_scout(g, h.id) {
+                    return false;
+                }
+                if !barbarian {
+                    return true;
+                }
+                let home = our_cities
+                    .iter()
+                    .any(|(_, cpos)| g.wdist(*cpos, h.pos) <= THREAT_RELIEF_RADIUS);
+                let holds =
+                    super::raiders_holding_a_settler::holds_a_settler(g, h.pos, field_settlers);
+                let captor = self.holds_a_taken_civilian(g, pid, h.pos);
+                home || holds || captor
+            })
+            .map(|h| (h.id, h.pos))
+            .collect();
+        hostiles.sort_unstable();
+        let n = hostiles.len();
+        let mut visited = vec![false; n];
+        let mut forces: Vec<Vec<u32>> = Vec::new();
+        let mut frontier: Vec<usize> = Vec::new();
+        for start in 0..n {
+            if visited[start] {
+                continue;
+            }
+            visited[start] = true;
+            let mut force = vec![hostiles[start].0];
+            frontier.clear();
+            frontier.push(start);
+            while let Some(fi) = frontier.pop() {
+                let from_pos = hostiles[fi].1;
+                for j in 0..n {
+                    if !visited[j] && g.wdist(from_pos, hostiles[j].1) <= FORCE_LINK {
+                        visited[j] = true;
+                        force.push(hostiles[j].0);
+                        frontier.push(j);
+                    }
+                }
+            }
+            force.sort_unstable();
+            forces.push(force);
+        }
+        forces
+    }
+
     /// Every row of the board this turn, unranked.
     fn board_rows(
         &mut self,
@@ -1334,6 +1387,16 @@ impl AdvancedAi {
             .collect();
         let arena = g.is_arena();
         let turn = g.turn;
+        let BoardHostiles {
+            visible: visible_hostiles,
+            observed: observed_hostiles,
+        } = self.collect_board_hostiles(g, pid, visible);
+        let early_defence = self.capital_keeps_its_defender_2 || self.capital_keeps_its_defender_3;
+        let early_city_ids: Vec<u32> = if early_defence {
+            early_cities(g, pid)
+        } else {
+            Vec::new()
+        };
 
         // Defend and Relieve: every city under pressure.
         let mut defended: BTreeSet<u32> = BTreeSet::new();
@@ -1364,30 +1427,65 @@ impl AdvancedAi {
                 self.objective_board_state.damage_rate.remove(cid);
             }
             self.objective_board_state.city_health.insert(*cid, sample);
-            let danger = self.city_pressure_with_belief(g, pid, *cid, visible);
+            let danger = self.city_pressure_with_belief_from_hostiles(
+                g,
+                pid,
+                *cid,
+                visible,
+                &visible_hostiles,
+            );
+            let has_contact = observed_hostiles
+                .iter()
+                .any(|h| g.wdist(h.pos, *pos) <= CAPITAL_DEFENSE_CONTACT);
             // `capital-defense-holds`: a damaged city with a hostile beside it
             // keeps its row through the pressure gate, and a capital we hold
             // with a hostile beside it, damaged or pressed, is an urgent
             // Defend. Damage counts the walls: a walled city keeps its hit
             // points whole until they fall. All three read false when off.
-            let adjacent_contact =
-                self.capital_defense_holds && self.capital_defense_contact(g, pid, *pos, visible);
-            let damaged = self.capital_defense_holds
-                && (city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city));
+            let adjacent_contact = self.capital_defense_holds && has_contact;
+            let damaged_raw =
+                city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city);
+            let damaged = self.capital_defense_holds && damaged_raw;
             let contact = adjacent_contact
                 || (damaged && self.native_recovery_capital_contact(g, pid, plan, *cid, visible));
             // `city-under-fire-ranks-first`: a city losing health with a
             // hostile beside it keeps its row through the pressure gate. Off,
             // `under_fire` reads false.
-            let under_fire = self.city_under_fire(g, pid, *cid, visible);
+            let under_fire = self.city_under_fire_ranks_first
+                && damaged_raw
+                && has_contact
+                && self
+                    .objective_board_state
+                    .damage_rate
+                    .get(cid)
+                    .is_some_and(|r| *r > 0.0);
             let breached_capital = Self::native_breached_capital_has_taker(g, pid, *cid);
             // `capital-keeps-its-defender-2`: an early city with a hostile
             // soldier in relief range has its row before the pressure gate.
-            let early_defence =
-                self.capital_keeps_its_defender_2 || self.capital_keeps_its_defender_3;
-            let early = early_defence && early_cities(g, pid).contains(cid);
-            let early_threat = early
-                && self.hostile_strength_near(g, pid, *pos, THREAT_RELIEF_RADIUS, visible) > 0.0;
+            let early = early_defence && early_city_ids.contains(cid);
+            let mut cached_hostile_near: Option<f64> = None;
+            let mut hostile_near = || -> f64 {
+                *cached_hostile_near.get_or_insert_with(|| {
+                    let seen: f64 = observed_hostiles
+                        .iter()
+                        .filter(|h| g.wdist(h.pos, *pos) <= THREAT_RELIEF_RADIUS)
+                        .map(|h| h.strength)
+                        .sum();
+                    let remembered = if self.belief_pressure {
+                        self.belief.remembered_hidden_military_threat(
+                            g,
+                            pid,
+                            *pos,
+                            THREAT_RELIEF_RADIUS,
+                            BELIEF_PRESSURE_HORIZON,
+                        )
+                    } else {
+                        0.0
+                    };
+                    seen + remembered
+                })
+            };
+            let early_threat = early && hostile_near() > 0.0;
             // `capital-keeps-its-defender-3`: a stronger major's soldier
             // parked within SURPRISE_TILES of an early city at peace.
             let surprise = if early && self.capital_keeps_its_defender_3 {
@@ -1412,8 +1510,7 @@ impl AdvancedAi {
                 city.is_capital && contact && (damaged || danger >= BASTION_PRESSURE);
             defended.insert(*cid);
             // `capital-keeps-its-defender-3`: the parked strength counts.
-            let hostile = self.hostile_strength_near(g, pid, *pos, THREAT_RELIEF_RADIUS, visible)
-                + surprise.1;
+            let hostile = hostile_near() + surprise.1;
             // `capital-defense-holds`: a damaged city answers for only the
             // share of its strength its hit points still hold. Bogota at 20
             // of 200 subtracted its full strength and asked for 24, two
@@ -1446,13 +1543,9 @@ impl AdvancedAi {
                 _ => {
                     // Not yet hit: the turns the nearest hostile needs to
                     // reach the city, never under the floor.
-                    let nearest = g
-                        .units
-                        .values()
-                        .filter(|unit| unit.owner != pid && g.is_at_war(pid, unit.owner))
-                        .filter(|unit| g.rules.units[unit.kind].class == "military")
-                        .filter(|unit| self.observed(g, pid, visible, unit))
-                        .map(|unit| g.wdist(unit.pos, *pos))
+                    let nearest = observed_hostiles
+                        .iter()
+                        .map(|h| g.wdist(h.pos, *pos))
                         .filter(|distance| *distance <= THREAT_RELIEF_RADIUS)
                         .min();
                     nearest
@@ -1754,7 +1847,13 @@ impl AdvancedAi {
         // `raiders-holding-a-settler-are-hunted`: our Settlers in the field;
         // empty with the gene off. See `advanced/raiders_holding_a_settler.rs`.
         let field_settlers = self.settlers_in_the_field(g, pid);
-        for force in self.hostile_forces(g, pid, visible, &our_cities, &field_settlers) {
+        for force in self.hostile_forces_from_observed(
+            g,
+            pid,
+            &our_cities,
+            &field_settlers,
+            &observed_hostiles,
+        ) {
             let tiles: Vec<Pos> = force.iter().map(|uid| g.units[uid].pos).collect();
             let Some(at) = medoid(g, &tiles) else {
                 continue;

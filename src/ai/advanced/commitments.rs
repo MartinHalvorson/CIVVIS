@@ -1012,12 +1012,16 @@ impl AdvancedAi {
     /// pass and before `EndTurn`, so `Unit::acted` still says what each unit
     /// did this turn.
     pub(super) fn reconcile_commitments(&mut self, g: &mut Game, pid: usize) {
-        let new_cities: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid && !self.commitments.cities_seen.contains(&city.id))
-            .map(|city| city.pos)
-            .collect();
+        let mut new_cities: Vec<Pos> = Vec::new();
+        g.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                if !self.commitments.cities_seen.contains(&cid) {
+                    if let Some(city) = g.cities.get(&cid) {
+                        new_cities.push(city.pos);
+                    }
+                }
+            }
+        });
         let presence = |g: &Game, at: Pos| {
             g.units.with_owner_ids(pid, |uids| {
                 uids.iter().any(|uid| {
@@ -1132,13 +1136,15 @@ impl AdvancedAi {
         // the controller's own maps and the board say. Only the first hold
         // that applies is named, in this order.
         let war_mask = g.war_mask_cached(pid);
-        let hostile_near = |g: &Game, at: Pos| {
+        let mut hostile_military_pos: Option<Vec<Pos>> = None;
+        let mut hostile_near = |g: &Game, at: Pos| {
             if war_mask == Some(0) {
                 return false;
             }
-            match war_mask {
+            let positions = hostile_military_pos.get_or_insert_with(|| match war_mask {
                 Some(mut mask) => {
                     let by_owner = g.units.by_owner_arc();
+                    let mut out = Vec::new();
                     while mask != 0 {
                         let enemy = mask.trailing_zeros() as usize;
                         mask &= mask - 1;
@@ -1148,23 +1154,26 @@ impl AdvancedAi {
                         if let Some(uids) = by_owner.get(enemy) {
                             for uid in uids {
                                 let unit = &g.units[uid];
-                                if g.rules.units[unit.kind].class == "military"
-                                    && g.wdist_capped(unit.pos, at, 2) <= 2
-                                {
-                                    return true;
+                                if g.rules.units[unit.kind].class == "military" {
+                                    out.push(unit.pos);
                                 }
                             }
                         }
                     }
-                    false
+                    out
                 }
-                None => g.units.values().any(|unit| {
-                    unit.owner != pid
-                        && g.is_at_war(pid, unit.owner)
-                        && g.rules.units[unit.kind].class == "military"
-                        && g.wdist_capped(unit.pos, at, 2) <= 2
-                }),
-            }
+                None => g
+                    .units
+                    .values()
+                    .filter(|unit| {
+                        unit.owner != pid
+                            && g.is_at_war(pid, unit.owner)
+                            && g.rules.units[unit.kind].class == "military"
+                    })
+                    .map(|unit| unit.pos)
+                    .collect(),
+            });
+            positions.iter().any(|&pos| g.wdist_capped(pos, at, 2) <= 2)
         };
         let in_own_city = |g: &Game, at: Pos| {
             g.city_at(at)

@@ -159,14 +159,26 @@ _MOD_ID = re.compile(r'<Mod\s+[^>]*\bid="([^"]+)"', re.I)
 _PROPERTIES = re.compile(r"<Properties>", re.I)
 _ENABLED = re.compile(r"\s*<EnabledByDefault>[^<]*</EnabledByDefault>", re.I)
 _INGAME_END = re.compile(r"</InGameActions>", re.I)
+_FILES_END = re.compile(r"</Files>", re.I)
 
 #: Sukritact's Simple UI Adjustments replaces `CityBannerManager` and
 #: `WonderBuiltPopup` via `<ReplaceUIScript>` without putting those two files in
 #: `<ImportFiles>`, so a higher-LoadOrder wrapper (`CivvisHotseatView.lua`,
 #: `CivvisControlAutoClose.lua`) cannot chain `include(...)` on them unless our
 #: temporary `CivvisMod_SukritactSimpleUi` copy exports them into VFS.
+#:
+#: The banner script is exported under a name of ours, never its own. The
+#: shipped `CityBannerManager.lua` ends with
+#: `include("CityBannerManager_", true)`, which loads every exported file whose
+#: name begins so, and `CityBannerManager_Suk_UI.lua` itself includes the shipped
+#: script: exported as it is named, it loaded twice. Its second load saved its
+#: own `CityBanner.Initialize` as the "base" one, so the first city founded
+#: called it without end (live 2026-12-16: the Lua stack passed 16 GB on turn 1
+#: and took the desktop with it).
+SUKRITACT_BANNER = "UI/Common/CityBannerManager_Suk_UI.lua"
+SUKRITACT_BANNER_EXPORT = "UI/Common/CivvisSuk_CityBannerManager.lua"
 SUKRITACT_VFS_FILES: tuple[str, ...] = (
-    "UI/Common/CityBannerManager_Suk_UI.lua",
+    SUKRITACT_BANNER_EXPORT,
     "UI/Common/Suk_WonderBuiltPopup.lua",
 )
 SUKRITACT_IMPORT_ACTION = (
@@ -281,15 +293,26 @@ def prepare_modinfo(name: str, modinfo: str) -> str:
 
     Sets `<EnabledByDefault>1</EnabledByDefault>` and, for our temporary copy of
     Sukritact's Simple UI Adjustments, adds VFS `<ImportFiles>` entries for
-    `CityBannerManager_Suk_UI.lua` and `Suk_WonderBuiltPopup.lua` so
-    `CivvisHotseatView.lua` and `CivvisControlAutoClose.lua` can chain them.
+    its city banner script (as `SUKRITACT_BANNER_EXPORT`, see there) and
+    `Suk_WonderBuiltPopup.lua` so `CivvisHotseatView.lua` and
+    `CivvisControlAutoClose.lua` can chain them.
     """
     text = enabled_by_default(modinfo)
     if name == "sukritact-simple-ui" and "Civvis_Suk_ImportFiles" not in text:
         match = _INGAME_END.search(text)
         if match is not None:
             text = text[:match.start()] + SUKRITACT_IMPORT_ACTION + text[match.start():]
+            listed = list(_FILES_END.finditer(text))
+            if listed:
+                at = listed[-1].start()
+                text = text[:at] + f"  <File>{SUKRITACT_BANNER_EXPORT}</File>\n  " + text[at:]
     return text
+
+
+def add_exports(name: str, copy: Path) -> None:
+    """The files `prepare_modinfo` names that the mod does not ship itself."""
+    if name == "sukritact-simple-ui" and (copy / SUKRITACT_BANNER).is_file():
+        shutil.copyfile(copy / SUKRITACT_BANNER, copy / SUKRITACT_BANNER_EXPORT)
 
 
 def content_digest(root: Path) -> str:
@@ -529,6 +552,11 @@ def ensure_fetched(names: list[str] | tuple[str, ...], *,
         if not isinstance(result, dict) or result.get("error"):
             errors[mod.name] = str((result or {}).get("error") or "Steam returned no folder")
             continue
+        if not result.get("folder"):
+            # Path("") is the working directory: copying it would look like a
+            # Workshop item with no .modinfo in it.
+            errors[mod.name] = "Steam returned no folder"
+            continue
         folder = Path(result["folder"])
         staging = Path(tempfile.mkdtemp(prefix=f"civvis-player-mod-{mod.name}-"))
         try:
@@ -607,6 +635,7 @@ def sync(parent: Path, names: list[str] | tuple[str, ...], *,
                 prepare_modinfo(name, modinfo.read_text(encoding="utf-8-sig", errors="replace")),
                 encoding="utf-8",
             )
+            add_exports(name, modinfo.parent)
             if target.is_dir() and content_digest(target) == content_digest(copy):
                 installed.append(name)
                 continue

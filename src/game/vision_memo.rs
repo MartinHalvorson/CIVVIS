@@ -118,18 +118,23 @@ impl Game {
             stamp: u64,
         }
         thread_local! {
-            static TLS_MAP_GEOMETRY: std::cell::RefCell<[Option<TlsMapGeometryEntry>; 24]> =
-                const { std::cell::RefCell::new([const { None }; 24]) };
+            static TLS_MAP_GEOMETRY: std::cell::RefCell<Box<[Option<TlsMapGeometryEntry>]>> =
+                std::cell::RefCell::new(
+                    (0..48)
+                        .map(|_| None)
+                        .collect::<Vec<_>>()
+                        .into_boxed_slice(),
+                );
         }
         let state_id = grid.state_id();
         let tls_hit = TLS_MAP_GEOMETRY.with(|cell| {
             let mut slots = cell.borrow_mut();
             if let Some(pos) = slots.iter().position(|slot| {
                 slot.as_ref().is_some_and(|e| {
-                    e.grid.matches(grid)
+                    e.geometry.tiles.len() == grid.len()
                         && e.geometry.chain == chain
                         && e.geometry.epoch == epoch
-                        && e.geometry.tiles.len() == grid.len()
+                        && ((state_id != 0 && e.state_id == state_id) || e.grid.matches(grid))
                 })
             }) {
                 if pos != 0 {
@@ -543,8 +548,7 @@ impl Game {
             key ^ (key >> 29)
         }
         let mut sum = 0u64;
-        let roster = by_owner.get_or_insert_with(|| self.units.by_owner_arc());
-        if let Some(uids) = roster.get(viewer) {
+        let mut fold_uids = |uids: &[u32]| {
             for &uid in uids {
                 let Some(unit) = self.units.get(&uid) else {
                     continue;
@@ -567,6 +571,13 @@ impl Game {
                 }
                 sum = sum.wrapping_add(key);
             }
+        };
+        if let Some(roster) = by_owner.as_ref() {
+            if let Some(uids) = roster.get(viewer) {
+                fold_uids(uids);
+            }
+        } else {
+            self.units.with_owner_ids(viewer, fold_uids);
         }
         let stamp = mix2(viewer as u64, sum);
         if stamp == 0 {
@@ -1027,15 +1038,20 @@ impl Game {
                 }
             }
             thread_local! {
-                static VISION_FRAME_TLS: std::cell::RefCell<[TlsVisionFrameSet; 64]> =
-                    const { std::cell::RefCell::new([TlsVisionFrameSet::EMPTY; 64]) };
+                static VISION_FRAME_TLS: std::cell::RefCell<Box<[TlsVisionFrameSet]>> =
+                    std::cell::RefCell::new(
+                        (0..256)
+                            .map(|_| TlsVisionFrameSet::EMPTY)
+                            .collect::<Vec<_>>()
+                            .into_boxed_slice(),
+                    );
             }
             let rules_ptr = Arc::as_ptr(&self.rules) as usize;
             let grid = &self.map.tiles;
             let slot_arc = grid.slot_arc();
             let slot_ptr = Arc::as_ptr(slot_arc) as usize;
             let tiles_len = grid.len();
-            let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 63;
+            let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 255;
             let tls_hit = VISION_FRAME_TLS.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
@@ -1051,14 +1067,17 @@ impl Game {
                             && e.tiles_len == tiles_len
                             && e.rules_ptr == rules_ptr
                             && e.slot_ptr == slot_ptr
+                            && e.grid_weak.same_shape(grid)
                             && e.rules_weak.strong_count() > 0
                             && e.slot_weak.strong_count() > 0
-                            && e.grid_weak.same_shape(grid)
                         {
                             let vis = Arc::clone(&e.visible);
                             let stamp = set.tick();
                             if let Some(entry) = set.ways[w].as_mut() {
                                 entry.last_use = stamp;
+                            }
+                            if w != 0 {
+                                set.ways.swap(0, w);
                             }
                             return Some(vis);
                         }
@@ -1124,6 +1143,9 @@ impl Game {
                         last_use: stamp,
                         visible: Arc::clone(&visible),
                     });
+                    if victim != 0 {
+                        set.ways.swap(0, victim);
+                    }
                 });
                 self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
                 visible

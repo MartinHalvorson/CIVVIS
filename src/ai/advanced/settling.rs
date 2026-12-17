@@ -227,7 +227,7 @@ struct CachedWalkFlood {
     start: Pos,
     class: crate::game::TraversalClass,
     radius: i32,
-    city_stamp: u64,
+    city_stamp: Option<u64>,
     slots: Arc<[u16]>,
 }
 
@@ -460,11 +460,11 @@ struct BoardSettlingCache {
     height: i32,
     topology: crate::world::Topology,
     has_sphere: bool,
-    tile_sigs: Vec<(u64, u64)>,
+    tile_sigs: Arc<Vec<(u64, u64)>>,
     settleable_base: Option<Arc<TileBits>>,
     wonder_proximity: Option<Arc<BoardWonderProximity>>,
     river_neighbor_mask: Option<Arc<Vec<u8>>>,
-    walk_step_tables: Vec<(crate::game::TraversalClass, u64, Arc<Vec<u8>>)>,
+    walk_step_tables: Vec<(crate::game::TraversalClass, Option<u64>, Arc<Vec<u8>>)>,
     walk_floods: Vec<CachedWalkFlood>,
 }
 
@@ -647,11 +647,11 @@ impl BoardSettlingCache {
             && self.tile_sigs.len() == g.map.tiles.values().as_slice().len()
     }
 
-    fn build_tile_sigs(g: &Game) -> Vec<(u64, u64)> {
+    fn build_tile_sigs(g: &Game) -> Arc<Vec<(u64, u64)>> {
         let tiles = g.map.tiles.values().as_slice();
-        SettlingRuleTables::with_rules(&g.rules, |rtbl| {
+        Arc::new(SettlingRuleTables::with_rules(&g.rules, |rtbl| {
             tiles.iter().map(|t| rtbl.tile_sigs(t)).collect()
-        })
+        }))
     }
 
     fn apply_changes(&mut self, g: &Game, changes: &SettlingChangeSet) {
@@ -723,7 +723,7 @@ impl BoardSettlingCache {
                     let terrain_step = move_table.terrain_step.as_slice();
                     let feature_step = move_table.feature_step.as_slice();
                     self.walk_step_tables.retain_mut(|(class, cs, steps_arc)| {
-                        if *cs != cur_city_stamp {
+                        if cs.is_some_and(|stamp| stamp != cur_city_stamp) {
                             return false;
                         }
                         let steps = Arc::make_mut(steps_arc);
@@ -789,7 +789,7 @@ impl BoardSettlingCache {
                 let (new_geo, new_walk) = rtbl.tile_sigs(&tiles[idx]);
                 let (old_geo, old_walk) = self.tile_sigs[idx];
                 if changes.record_tile_diff(idx, old_geo, old_walk, new_geo, new_walk, rtbl) {
-                    self.tile_sigs[idx] = (new_geo, new_walk);
+                    Arc::make_mut(&mut self.tile_sigs)[idx] = (new_geo, new_walk);
                 }
             }
             true
@@ -819,20 +819,21 @@ impl BoardSettlingCache {
         if keep_shape {
             let mut changes = SettlingChangeSet::default();
             SettlingRuleTables::with_rules(&g.rules, |rtbl| {
-                for (idx, (slot, tile)) in self.tile_sigs.iter_mut().zip(tiles.iter()).enumerate() {
+                for (idx, tile) in tiles.iter().enumerate() {
                     let (new_geo, new_walk) = rtbl.tile_sigs(tile);
-                    if changes.record_tile_diff(idx, slot.0, slot.1, new_geo, new_walk, rtbl) {
-                        *slot = (new_geo, new_walk);
+                    let (old_geo, old_walk) = self.tile_sigs[idx];
+                    if changes.record_tile_diff(idx, old_geo, old_walk, new_geo, new_walk, rtbl) {
+                        Arc::make_mut(&mut self.tile_sigs)[idx] = (new_geo, new_walk);
                     }
                 }
             });
             self.apply_changes(g, &changes);
         } else {
-            self.tile_sigs.clear();
-            self.tile_sigs.reserve(tiles.len());
+            let sigs = Arc::make_mut(&mut self.tile_sigs);
+            sigs.clear();
+            sigs.reserve(tiles.len());
             SettlingRuleTables::with_rules(&g.rules, |rtbl| {
-                self.tile_sigs
-                    .extend(tiles.iter().map(|t| rtbl.tile_sigs(t)));
+                sigs.extend(tiles.iter().map(|t| rtbl.tile_sigs(t)));
             });
             self.settleable_base = None;
             self.wonder_proximity = None;
@@ -1689,10 +1690,10 @@ impl AdvancedAi {
         let mut any = false;
         for city in g.cities.values() {
             if city.owner != pid
-                && explored.contains(&city.pos)
                 && g.players
                     .get(city.owner)
                     .is_some_and(|player| player.alive && player.is_minor && !player.is_barbarian)
+                && explored.contains(&city.pos)
             {
                 g.map
                     .for_each_disk(city.pos, CITY_STATE_SETTLEMENT_BUFFER, |pos| {
@@ -2020,17 +2021,12 @@ impl AdvancedAi {
         let mut own_cids_stack = [0u32; 32];
         let mut own_cids_len = 0usize;
         let mut own_cids_overflow = false;
-        for city in g.cities.values() {
-            if city.owner == pid {
-                if own_cids_len < own_cids_stack.len() {
-                    own_cids_stack[own_cids_len] = city.id;
-                    own_cids_len += 1;
-                } else {
-                    own_cids_overflow = true;
-                    break;
-                }
-            }
-        }
+        g.cities.with_ids_for_owner(pid, |ids| {
+            let take = ids.len().min(own_cids_stack.len());
+            own_cids_stack[..take].copy_from_slice(&ids[..take]);
+            own_cids_len = take;
+            own_cids_overflow = ids.len() > own_cids_stack.len();
+        });
         let own_cids = &own_cids_stack[..own_cids_len];
         let has_own_city = own_cids_overflow || own_cids_len > 0;
         let is_own_city = |cid: u32| -> bool {
@@ -2039,19 +2035,6 @@ impl AdvancedAi {
             } else {
                 g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             }
-        };
-        let is_eligible_after_base_and_city_excl = |index: usize| -> bool {
-            if city_state_exclusion.contains(index) {
-                return false;
-            }
-            let tile = &tiles[index];
-            (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
-                && tile.owner_city.is_none_or(is_own_city)
-        };
-        let is_eligible_index = |index: usize| -> bool {
-            settleable_base.contains(index)
-                && !city_exclusion.contains(index)
-                && is_eligible_after_base_and_city_excl(index)
         };
         let full_flat_scan = g.map.sphere().is_none()
             && radius >= g.map.width.saturating_add(g.map.height)
@@ -2120,7 +2103,11 @@ impl AdvancedAi {
             score
         };
         let mut eligible_positions: Vec<Pos> = Vec::new();
-        let mut ranked: Vec<(Pos, f64)> = Vec::new();
+        let mut ranked: Vec<(Pos, f64)> = if !skip_ranking && full_flat_scan {
+            Vec::with_capacity(256)
+        } else {
+            Vec::new()
+        };
         if radius >= 0 && !lazy_full_map {
             if full_flat_scan {
                 let base_words = settleable_base.words();
@@ -2162,13 +2149,27 @@ impl AdvancedAi {
                     }
                     let mut min_word = word_count;
                     let mut max_word = 0usize;
+                    let base_words = settleable_base.words();
+                    let city_words = city_exclusion.words();
+                    let cs_words = city_state_exclusion.words();
                     let mut mark_eligible = |index: usize| {
                         let w = index >> 6;
                         let bit = 1u64 << (index & 63);
                         if (words[w] & bit) != 0 {
                             return;
                         }
-                        if is_eligible_index(index) {
+                        if (base_words.get(w).copied().unwrap_or(0) & bit) == 0 {
+                            return;
+                        }
+                        if (city_words.get(w).copied().unwrap_or(0) & bit) != 0
+                            || (cs_words.get(w).copied().unwrap_or(0) & bit) != 0
+                        {
+                            return;
+                        }
+                        let tile = &tiles[index];
+                        if (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
+                            && tile.owner_city.is_none_or(is_own_city)
+                        {
                             words[w] |= bit;
                             if w < min_word {
                                 min_word = w;
@@ -3055,7 +3056,8 @@ impl AdvancedAi {
             let unbounded_radius =
                 g.map.sphere().is_none() && radius >= g.map.width.saturating_add(g.map.height);
             let effective_radius = if unbounded_radius { i32::MAX } else { radius };
-            let city_stamp = g.cities.location_stamp();
+            let is_sea = g.rules.units[unit.kind].domain.as_deref() == Some("sea");
+            let city_stamp = is_sea.then(|| g.cities.location_stamp());
 
             let use_int = WalkMoveTable::with_rules(&g.rules, |t| t.all_int);
 
@@ -6323,9 +6325,11 @@ fn settlement_shortlist(ranked: &mut [(Pos, f64)], limit: Option<usize>) -> usiz
     };
     let n = limit.min(ranked.len());
     if n > 0 && n < ranked.len() {
-        ranked.select_nth_unstable_by(n, prefilter_order);
+        ranked.select_nth_unstable_by(n - 1, prefilter_order);
     }
-    ranked[..n].sort_by_shared(prefilter_order);
+    if n > 1 {
+        ranked[..n].sort_unstable_by_shared(prefilter_order);
+    }
     n
 }
 

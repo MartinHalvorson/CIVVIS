@@ -263,7 +263,7 @@ impl Game {
     fn settler_lens_static_and_cities(
         &self,
         pid: usize,
-        out_cities: &mut Vec<LensCitySource>,
+        mut out_cities: Option<&mut Vec<LensCitySource>>,
     ) -> Option<(u64, u64, f64)> {
         if !self.observed_city_palaces.is_empty() {
             return None;
@@ -299,11 +299,13 @@ impl Game {
             player_side_overflow.resize(self.players.len(), 0);
             player_age_overflow.resize(self.players.len(), 1.0);
         }
+        let pid_team = self.players[pid].team;
+        let pid_has_alliances = !self.players[pid].alliances.is_empty();
         for (idx, player) in self.players.iter().enumerate() {
-            let age_code = match player.age.as_str() {
-                "golden" | "heroic" => 2u64,
-                "dark" => 1u64,
-                _ => 0u64,
+            let (age_code, age_factor) = match player.age.as_str() {
+                "golden" | "heroic" => (2u64, 1.5f64),
+                "dark" => (1u64, 0.5f64),
+                _ => (0u64, 1.0f64),
             };
             let flags = age_code
                 | (u64::from(player.is_minor) << 2)
@@ -316,29 +318,31 @@ impl Game {
             }
             let side = if idx == pid {
                 1u8
-            } else if self.same_team(pid, idx)
-                || self
-                    .alliance_with(pid, idx)
-                    .is_some_and(|alliance| alliance.kind == "cultural")
+            } else if pid_team.is_some() && player.team == pid_team
+                || (pid_has_alliances
+                    && self
+                        .alliance_with(pid, idx)
+                        .is_some_and(|alliance| alliance.kind == "cultural"))
             {
                 0u8
             } else {
                 2u8
             };
             if side != 0 {
-                let age = self.citizen_age_factor(idx);
                 if use_stack_players {
                     player_side[idx] = side;
-                    player_age[idx] = age;
+                    player_age[idx] = age_factor;
                 } else {
                     player_side_overflow[idx] = side;
-                    player_age_overflow[idx] = age;
+                    player_age_overflow[idx] = age_factor;
                 }
             }
         }
-        for (&partner, alliance) in &self.players[pid].alliances {
-            if alliance.kind == "cultural" && alliance.ends > self.turn {
-                mix((partner as u64) ^ 0x9e3779b97f4a7c15);
+        if pid_has_alliances {
+            for (&partner, alliance) in &self.players[pid].alliances {
+                if alliance.kind == "cultural" && alliance.ends > self.turn {
+                    mix((partner as u64) ^ 0x9e3779b97f4a7c15);
+                }
             }
         }
         let static_stamp = h;
@@ -354,7 +358,9 @@ impl Game {
             self.citizen_age_factor(pid)
         };
 
-        out_cities.clear();
+        if let Some(out) = out_cities.as_deref_mut() {
+            out.clear();
+        }
         let mut ch: u64 = 0xcbf29ce484222325;
         let mut cmix = |v: u64| {
             ch ^= v;
@@ -385,13 +391,15 @@ impl Game {
             cmix((u64::from(city.pos.0 as u32) << 32) | u64::from(city.pos.1 as u32));
             cmix(city.pop as u32 as u64);
             cmix(per_citizen_bits);
-            out_cities.push(LensCitySource {
-                id: city.id,
-                pos: city.pos,
-                side_code,
-                pop: city.pop,
-                per_citizen_bits,
-            });
+            if let Some(out) = out_cities.as_deref_mut() {
+                out.push(LensCitySource {
+                    id: city.id,
+                    pos: city.pos,
+                    side_code,
+                    pop: city.pop,
+                    per_citizen_bits,
+                });
+            }
         }
         Some((static_stamp, ch, pid_age))
     }
@@ -604,12 +612,9 @@ impl Game {
     /// incremental explored/dirty-city patching, and zero-allocation
     /// [`Self::settler_lens_tiles_unchanged_since_state`].
     pub(crate) fn board_settler_lens_cached(&self, pid: usize) -> Arc<NativeSettlementPressure> {
-        let mut cur_cities =
-            LENS_CITIES_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         let Some((static_stamp, cities_stamp, pid_age)) =
-            self.settler_lens_static_and_cities(pid, &mut cur_cities)
+            self.settler_lens_static_and_cities(pid, None)
         else {
-            LENS_CITIES_SCRATCH.with(|cell| *cell.borrow_mut() = cur_cities);
             return Arc::new(self.board_settler_lens(pid));
         };
         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
@@ -617,37 +622,29 @@ impl Game {
         const MAX_INCREMENTAL_EXPLORED: usize = 64;
         const MAX_DIRTY_CITIES: usize = 8;
         let cur_explored = &self.players[pid].explored;
-        struct IncrementalCandidate {
-            idx: usize,
-            base_reading: Arc<NativeSettlementPressure>,
-            base_explored: crate::explored_set::ExploredSnapshot,
-            dirty_centers: [Pos; MAX_DIRTY_CITIES],
-            dirty_len: usize,
-            diff_positions: Vec<Pos>,
-        }
-        let mut incremental_cand: Option<IncrementalCandidate> = None;
         let exact_hit = SETTLER_LENS_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
-            // Pass 1: exact `state_id` hit before walking tile write logs.
+            // Pass 1: exact `state_id` hit before walking tile write logs
+            // (check cheap integer fields before atomic `Weak::strong_count`).
             let hit_idx = slots
                 .iter()
                 .position(|entry| {
                     entry.state_id == cur_state_id
                         && entry.pid == pid
-                        && entry.static_stamp == static_stamp
                         && entry.cities_stamp == cities_stamp
+                        && entry.static_stamp == static_stamp
                         && entry.rules_ptr == rules_ptr
-                        && entry.rules_weak.strong_count() > 0
                         && entry.explored.matches(cur_explored)
+                        && entry.rules_weak.strong_count() > 0
                 })
                 .or_else(|| {
                     slots.iter().position(|entry| {
                         entry.pid == pid
-                            && entry.static_stamp == static_stamp
                             && entry.cities_stamp == cities_stamp
+                            && entry.static_stamp == static_stamp
                             && entry.rules_ptr == rules_ptr
-                            && entry.rules_weak.strong_count() > 0
                             && entry.explored.matches(cur_explored)
+                            && entry.rules_weak.strong_count() > 0
                             && self.settler_lens_tiles_unchanged_since_state(
                                 pid,
                                 entry.state_id,
@@ -673,6 +670,44 @@ impl Game {
                     Some(updated)
                 };
             }
+            None
+        });
+        if let Some(hit) = exact_hit {
+            if Self::settler_lens_audit_enabled() {
+                let fresh = self.board_settler_lens(pid);
+                assert_eq!(
+                    hit.plots.len(),
+                    fresh.plots.len(),
+                    "CIVVIS_LENS_AUDIT len mismatch turn {} seat {}",
+                    self.turn,
+                    pid
+                );
+                for (&(cp, cv), &(fp, fv)) in hit.plots.iter().zip(fresh.plots.iter()) {
+                    assert_eq!(
+                        (cp, cv.to_bits()),
+                        (fp, fv.to_bits()),
+                        "CIVVIS_LENS_AUDIT plot mismatch turn {} seat {}",
+                        self.turn,
+                        pid
+                    );
+                }
+            }
+            return hit;
+        }
+        let mut cur_cities =
+            LENS_CITIES_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+        let _ = self.settler_lens_static_and_cities(pid, Some(&mut cur_cities));
+        struct IncrementalCandidate {
+            idx: usize,
+            base_reading: Arc<NativeSettlementPressure>,
+            base_explored: crate::explored_set::ExploredSnapshot,
+            dirty_centers: [Pos; MAX_DIRTY_CITIES],
+            dirty_len: usize,
+            diff_positions: Vec<Pos>,
+        }
+        let mut incremental_cand: Option<IncrementalCandidate> = None;
+        SETTLER_LENS_TLS.with(|cell| {
+            let slots = cell.borrow();
             // Fast path when a small batch of newly explored tiles arrived, a
             // handful of cities grew/changed, or both (the common cross-turn
             // case) while static ages/alliances and existing tile passability
@@ -729,65 +764,57 @@ impl Game {
                     break;
                 }
             }
-            None
         });
-        let cached = match exact_hit {
-            Some(hit) => Some(hit),
-            None => match incremental_cand {
-                Some(cand) => {
-                    let after_cities = if cand.dirty_len == 0 {
-                        Some(cand.base_reading)
-                    } else {
-                        self.board_settler_lens_patch_cities(
-                            pid,
-                            &cand.base_reading,
-                            &cand.base_explored,
-                            &cur_cities,
-                            &cand.dirty_centers[..cand.dirty_len],
-                            pid_age,
-                        )
-                    };
-                    let updated_opt = match after_cities {
-                        Some(patched) => {
-                            if cand.diff_positions.is_empty() {
-                                Some(patched)
-                            } else {
-                                self.board_settler_lens_incremental(
-                                    pid,
-                                    &patched,
-                                    &cand.diff_positions,
-                                )
-                            }
+        let cached = match incremental_cand {
+            Some(cand) => {
+                let after_cities = if cand.dirty_len == 0 {
+                    Some(cand.base_reading)
+                } else {
+                    self.board_settler_lens_patch_cities(
+                        pid,
+                        &cand.base_reading,
+                        &cand.base_explored,
+                        &cur_cities,
+                        &cand.dirty_centers[..cand.dirty_len],
+                        pid_age,
+                    )
+                };
+                let updated_opt = match after_cities {
+                    Some(patched) => {
+                        if cand.diff_positions.is_empty() {
+                            Some(patched)
+                        } else {
+                            self.board_settler_lens_incremental(pid, &patched, &cand.diff_positions)
                         }
-                        None => None,
-                    };
-                    if let Some(updated) = updated_opt {
-                        SETTLER_LENS_TLS.with(|cell| {
-                            let mut slots = cell.borrow_mut();
-                            if cand.idx < slots.len()
-                                && slots[cand.idx].pid == pid
-                                && slots[cand.idx].static_stamp == static_stamp
-                                && slots[cand.idx].rules_ptr == rules_ptr
-                            {
-                                if cand.idx != 0 {
-                                    slots[..=cand.idx].rotate_right(1);
-                                }
-                                let entry = &mut slots[0];
-                                entry.cities_stamp = cities_stamp;
-                                entry.cities.clear();
-                                entry.cities.extend_from_slice(&cur_cities);
-                                entry.state_id = cur_state_id;
-                                entry.explored = cur_explored.snapshot();
-                                entry.reading = Arc::clone(&updated);
-                            }
-                        });
-                        Some(updated)
-                    } else {
-                        None
                     }
+                    None => None,
+                };
+                if let Some(updated) = updated_opt {
+                    SETTLER_LENS_TLS.with(|cell| {
+                        let mut slots = cell.borrow_mut();
+                        if cand.idx < slots.len()
+                            && slots[cand.idx].pid == pid
+                            && slots[cand.idx].static_stamp == static_stamp
+                            && slots[cand.idx].rules_ptr == rules_ptr
+                        {
+                            if cand.idx != 0 {
+                                slots[..=cand.idx].rotate_right(1);
+                            }
+                            let entry = &mut slots[0];
+                            entry.cities_stamp = cities_stamp;
+                            entry.cities.clear();
+                            entry.cities.extend_from_slice(&cur_cities);
+                            entry.state_id = cur_state_id;
+                            entry.explored = cur_explored.snapshot();
+                            entry.reading = Arc::clone(&updated);
+                        }
+                    });
+                    Some(updated)
+                } else {
+                    None
                 }
-                None => None,
-            },
+            }
+            None => None,
         };
         if let Some(hit) = cached {
             LENS_CITIES_SCRATCH.with(|cell| *cell.borrow_mut() = cur_cities);

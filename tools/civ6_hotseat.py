@@ -4711,6 +4711,13 @@ class ModdingLog:
     Players:`, then one `Applying Component - <id> (<action>)` line per mod
     action applied (`CivvisControlAgentUI` is ours), and closed by the next
     `Stage:` line (`Initializing a new game`).
+
+    A block with no closing line is given up after `settle_s` seconds in which
+    the log said nothing more, not `settle_s` after it opened: on a Windows
+    laptop with 4 GB (2026-12-16) our component was applied 34.6 s into the
+    block, after a steady stream of other lines (the longest pause 6.5 s), and
+    a clock started at the opening line told the player to quit a game CIVVIS
+    was in.
     """
 
     LINE = re.compile(r"^\[[\d.]+\]\s?(.*)$")
@@ -4722,6 +4729,9 @@ class ModdingLog:
         self.path = Path(path) if path else env.logs_dir() / "Modding.log"
         self.clock, self.settle_s = clock, settle_s
         self.offset, self.inode = self._stat()
+        # Until the game writes something here (`watch.LogFollower`).
+        self.follower = None if path else watch.LogFollower(self.path)
+        self.opened_wall = time.time()
         self.partial = ""
         self.block: dict | None = None
 
@@ -4734,6 +4744,15 @@ class ModdingLog:
 
     def poll(self) -> list[dict]:
         """The games set up since the last poll, each once."""
+        moved = self.follower.moved() if self.follower is not None else None
+        if moved is not None:
+            self.path, self.partial = moved, ""
+            self.offset, self.inode = self._stat()
+            try:
+                if self.path.stat().st_mtime >= self.opened_wall:
+                    self.offset = 0  # this start's log, all of it news
+            except OSError:
+                pass
         size, inode = self._stat()
         if inode != self.inode or size < self.offset:
             # Civ VI starts a fresh log each launch.
@@ -4747,8 +4766,12 @@ class ModdingLog:
                     self.offset = handle.tell()
             except OSError:
                 chunk = ""
+        if chunk:
+            self.follower = None
         lines = (self.partial + chunk).split("\n")
         self.partial = lines.pop()
+        if chunk and self.block is not None:
+            self.block["at"] = self.clock()  # still being written
         done = []
         for raw in lines:
             match = self.LINE.match(raw.strip())
@@ -5187,7 +5210,10 @@ def run_manual(args: argparse.Namespace) -> int:
 
         targets = {args.tag: run_dir,
                    **{seat_tag: run_dir / seat_tag for seat_tag in seat_by_tag}}
-        demux = watch.HotseatLogDemux(targets, on_wake=_on_wake, on_event=_on_event)
+        demux = watch.HotseatLogDemux(
+            targets, on_wake=_on_wake, on_event=_on_event,
+            on_move=lambda before, now: log(
+                f"Civ VI writes its log in {now.parent}, not in {before.parent}: reading it there"))
         bridges = [demux]
         installed = modinstall.without_unseated_row_bonuses(config)
         monitor.row_bonus_seats = sorted(

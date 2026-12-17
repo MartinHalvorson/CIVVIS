@@ -60,6 +60,7 @@ MANUAL_LOBBY = "--manual-lobby"
 #: (`tools/package_hotseat.py`); elsewhere the window's program is the harness.
 CONSOLE_PROGRAM = "civvis-hotseat.exe"
 STEAM_URL = "steam://rungameid/289070"
+SITE_URL = "https://civvis.ai/"
 HELP_URL = "https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
 DOWNLOAD_URL = "https://civvis.ai/battle-civvis-ai-in-civ-6/"
 RELEASE_CHECK_URL = "https://civvis.ai/github/releases/download/hotseat/SHA256SUMS.txt"
@@ -90,7 +91,8 @@ HARNESS_RECHECK_S = 30.0
 #: A launch this old with no game process: say how to start the game by hand.
 LAUNCH_LATE_S = 45.0
 #: A game process this old that has not finished loading: say what macOS may be
-#: showing (`civ6_control.launcher.gatekeeper_refusal`).
+#: showing (`civ6_control.launcher.gatekeeper_refusal`), and on Windows what to
+#: do if the game is in fact up and this window has not heard it.
 LOAD_LATE_S = 240.0
 #: The harness option that has the game open its own Hot Seat setup page and
 #: seat CIVVIS's rows (`civ6_hotseat.py --front-lobby`), and the word the game
@@ -198,6 +200,10 @@ FORWARD_FOR_S = 45.0
 BEHIND_AFTER_S = 6.0
 BEHIND_NOTICE = ("Civilization VI is running behind your other windows. "
                  "Click it in the Dock.")
+# The site quotes the line above and reads it from this file as a plain string
+# (`beta/battle_page_test.py`), so Windows's own word is put in afterwards.
+if sys.platform != "darwin":
+    BEHIND_NOTICE = BEHIND_NOTICE.replace("Dock", "taskbar")
 
 
 # ------------------------------------------------------------------ options
@@ -1346,12 +1352,16 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                         "here, or from Steam as you always do.",
                         primary=("Start Civilization VI", "launch"), secondary=stop)
         if not snapshot.menu_ready:
-            late = since is not None and since > LOAD_LATE_S and sys.platform == "darwin"
+            late = since is not None and since > LOAD_LATE_S
             return View("loading", "Civilization VI is loading",
-                        ("Still loading. If macOS is showing a message that Civilization VI "
+                        ("This takes a minute or two." if not late else
+                         "Still loading. If macOS is showing a message that Civilization VI "
                          "is damaged or cannot be opened, press Cancel there, open System "
                          "Settings, Privacy & Security, and choose Open Anyway."
-                         if late else "This takes a minute or two."),
+                         if sys.platform == "darwin" else
+                         "Still loading, which a slow PC can take. If Civilization VI is "
+                         "already at its main menu or in a game, CIVVIS cannot hear it: quit "
+                         "Civilization VI, press Stop CIVVIS here, then Play again."),
                         secondary=stop, busy=True, tone="warn" if late else "plain")
         if snapshot.verdict == "not_loaded":
             return View("restart_civ", "Quit Civilization VI and start it again",
@@ -2277,6 +2287,9 @@ INK, PANEL, LINE = "#07110f", "#0d1817", "#29413b"
 GOLD, GOLD_HI, GOLD_INK = "#d7b66a", "#f6e4ac", "#15221c"
 TEXT, MUTED, GOOD, WARN = "#e6efe9", "#8fa69d", "#8fd6a4", "#f0b072"
 WIDTH, HEIGHT = 660, 650
+#: The shortest the window may be made: a quarter of a 1920x1200 screen beside
+#: the game leaves 500, and at 560 the links along its bottom were off the screen.
+MIN_HEIGHT = 440
 
 
 class App:
@@ -2324,7 +2337,8 @@ class App:
         root.title("CIVVIS for Civilization VI")
         root.configure(bg=INK)
         root.geometry(f"{WIDTH}x{HEIGHT}")
-        root.minsize(WIDTH, 560)
+        root.minsize(WIDTH, MIN_HEIGHT)
+        self._fitted = (HEIGHT, HEIGHT)  # the last resize `fit` made: from, to
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.build()
         self.draw(self.session.view())
@@ -2422,7 +2436,8 @@ class App:
         foot = tk.Frame(root, bg=INK)
         foot.pack(side="bottom", fill="x", padx=pad, pady=(6, 14))
         for label, action in (("Remove CIVVIS from Civ VI", "remove"), ("Game records", "records"),
-                              ("Details", "details"), ("Help", "help")):
+                              ("Details", "details"), ("Help", "help"),
+                              ("Open CIVVIS.ai", "site")):
             link = tk.Label(foot, text=label, bg=INK, fg=MUTED, font=self.fonts["small"],
                             cursor="hand2")
             link.pack(side="left", padx=(0, 16))
@@ -2940,7 +2955,10 @@ class App:
     def fit(self) -> None:
         """Make the window as tall as what it shows, within the screen: the
         seat picker and the lesser options each add rows. What still does not
-        fit scrolls (`choices_view`). Preserves any wider width the user chose."""
+        fit scrolls (`choices_view`). Preserves any wider width the user chose,
+        and the height once they have made it their own: `fit` runs on every
+        change of screen, and used to grow a window back over what it was tiled
+        beside."""
         root = self.root
         try:
             root.update_idletasks()
@@ -2948,10 +2966,16 @@ class App:
             root.update_idletasks()
             room = root.winfo_screenheight() - 96
             height = max(560, min(max(HEIGHT, root.winfo_reqheight()), room))
-            cur_w = root.winfo_width()
+            cur_w, cur_h = root.winfo_width(), root.winfo_height()
+            # Neither what `fit` set last nor what it set it from (a resize the
+            # window manager has not carried out yet): the player's own.
+            if cur_h > 1 and cur_h not in self._fitted:
+                height = cur_h
             width = cur_w if cur_w > WIDTH else WIDTH
-            if height != root.winfo_height() or width != cur_w:
+            if height != cur_h or width != cur_w:
                 root.geometry(f"{width}x{height}")
+                if height != cur_h:
+                    self._fitted = (cur_h, height)
         except Exception:  # noqa: BLE001 - a size is never worth a failed draw
             pass
 
@@ -3355,6 +3379,11 @@ class App:
             open_url(APP_MANAGEMENT_URL)
         elif action == "help":
             open_url(HELP_URL)
+        elif action == "site":
+            # In the player's own default browser, and only when asked: the
+            # home page runs a live game, which costs a small computer dearly
+            # beside Civilization VI.
+            open_url(SITE_URL)
         elif action == "records":
             self.runs.mkdir(parents=True, exist_ok=True)
             open_url(str(self.runs))

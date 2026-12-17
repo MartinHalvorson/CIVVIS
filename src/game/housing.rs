@@ -239,6 +239,37 @@ struct CityHousingBoardKey {
     empire_sig: u64,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CityHousingFastStamp {
+    rules_ptr: usize,
+    city_id: u32,
+    owner: usize,
+    cities_owners_ptr: usize,
+    owner_player_ptr: usize,
+    owner_seat_epoch: u64,
+    owner_policies_sig: u64,
+    mohenjo_daro: bool,
+    religion_housing_sig: u64,
+    turn: u32,
+}
+
+struct CityHousingFastPinned {
+    stamp: CityHousingFastStamp,
+    tiles_state_id: u64,
+    cities_owners_weak: Weak<Vec<u16>>,
+    owner_player_weak: Weak<crate::game::Player>,
+}
+
+#[inline]
+fn hash_housing_policies(policies: &std::collections::BTreeSet<Name>) -> u64 {
+    const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut h = policies.len() as u64;
+    for &p in policies {
+        h = (h ^ u64::from(p.id())).wrapping_mul(MUL);
+    }
+    h ^ (h >> 29)
+}
+
 struct CityHousingBoardSlot {
     key: CityHousingBoardKey,
     rules_weak: Weak<Rules>,
@@ -247,6 +278,7 @@ struct CityHousingBoardSlot {
     local_tiles_hash: u64,
     sources: HousingSources,
     last_use: u32,
+    fast_stamp: Option<CityHousingFastPinned>,
 }
 
 struct CityHousingBoardSet {
@@ -276,13 +308,18 @@ impl CityHousingBoardSet {
 }
 
 #[inline]
+fn housing_board_set_index_parts(city_id: u32, owner: usize) -> usize {
+    ((city_id as usize).wrapping_mul(0x9E37_79B9) ^ owner.wrapping_mul(0x517C_C1B7)) & 1023
+}
+
+#[inline]
 fn housing_board_set_index(key: &CityHousingBoardKey) -> usize {
-    ((key.city_id as usize).wrapping_mul(0x9E37_79B9) ^ key.owner.wrapping_mul(0x517C_C1B7)) & 255
+    housing_board_set_index_parts(key.city_id, key.owner)
 }
 
 thread_local! {
     static CITY_HOUSING_BOARD_CACHE: RefCell<Box<[CityHousingBoardSet]>> = RefCell::new(
-        (0..256)
+        (0..1024)
             .map(|_| CityHousingBoardSet::EMPTY)
             .collect::<Vec<_>>()
             .into_boxed_slice(),
@@ -546,10 +583,20 @@ impl Game {
         if self.query_memo.policy_reads_on.get() {
             return self.city_housing_sources_uncached(city);
         }
-        let is_stored_city = self
-            .cities
-            .get(&city.id)
-            .is_some_and(|stored| std::ptr::eq(stored, city));
+        let is_stored_city = self.cities.get(&city.id).is_some_and(|stored| {
+            std::ptr::eq(stored, city)
+                || (stored.owner == city.owner
+                    && stored.pos == city.pos
+                    && stored.is_capital == city.is_capital
+                    && stored.encampment_pillaged == city.encampment_pillaged
+                    && stored.buildings == city.buildings
+                    && stored.pillaged_buildings == city.pillaged_buildings
+                    && stored.districts.0 == city.districts.0
+                    && stored.wonders == city.wonders
+                    && stored.owned_tiles == city.owned_tiles
+                    && stored.pressure == city.pressure
+                    && stored.products == city.products)
+        });
         if is_stored_city {
             if let Some(memo) = self.query_memo.housing.borrow().as_ref() {
                 if let Some(&cached) = memo.get(&city.id) {
@@ -575,6 +622,111 @@ impl Game {
             && self.game_modes.is_empty()
             && self.rules.techs.len() <= 128
             && self.rules.civics.len() <= 128;
+        let cities_owners_arc =
+            (is_stored_city && can_board_cache && self.active_congress_effects.is_empty())
+                .then(|| self.cities.dense_owners())
+                .flatten();
+        let fast_stamp = cities_owners_arc.as_ref().map(|co_arc| {
+            let (p_arc, seat_ep) = &self.players.0[owner];
+            let mohenjo_daro = self.mohenjo_daro_waters_every_city(owner);
+            let has_shrine_or_temple = !city.pressure.is_empty()
+                && !city.buildings.is_empty()
+                && with_housing_rule_tables(&self.rules, |htables| {
+                    city.buildings.iter().any(|&b| {
+                        let r = htables.building(b);
+                        r.is_shrine_family || r.is_temple_family
+                    })
+                });
+            let religion_housing_sig = if !has_shrine_or_temple {
+                0
+            } else if let Some(religion) = self.city_religion(city) {
+                let names = HousingNames::get();
+                let sh = self
+                    .religion_belief_effect(religion, names.shrine_housing)
+                    .to_bits();
+                let th = self
+                    .religion_belief_effect(religion, names.temple_housing)
+                    .to_bits();
+                (sh.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ th.rotate_left(17)) | 1
+            } else {
+                0
+            };
+            let owner_policies_sig = if p_arc.anarchy_turns == 0 && !p_arc.policies.is_empty() {
+                hash_housing_policies(&p_arc.policies)
+            } else {
+                0
+            };
+            CityHousingFastStamp {
+                rules_ptr: Arc::as_ptr(&self.rules) as usize,
+                city_id: city.id,
+                owner,
+                cities_owners_ptr: Arc::as_ptr(co_arc) as usize,
+                owner_player_ptr: Arc::as_ptr(p_arc) as usize,
+                owner_seat_epoch: *seat_ep,
+                owner_policies_sig,
+                mohenjo_daro,
+                religion_housing_sig,
+                turn: self.turn,
+            }
+        });
+        let make_fast_pinned = |fs: CityHousingFastStamp| -> CityHousingFastPinned {
+            CityHousingFastPinned {
+                stamp: fs,
+                tiles_state_id,
+                cities_owners_weak: Arc::downgrade(
+                    cities_owners_arc
+                        .as_ref()
+                        .expect("fast_stamp requires cities_owners_arc"),
+                ),
+                owner_player_weak: Arc::downgrade(&self.players.0[owner].0),
+            }
+        };
+        if let Some(fs) = fast_stamp {
+            let set_idx = housing_board_set_index_parts(city.id, owner);
+            let fast_hit = CITY_HOUSING_BOARD_CACHE.with(|cell| {
+                let mut sets = cell.borrow_mut();
+                let set = &mut sets[set_idx];
+                for w in 0..set.ways.len() {
+                    if let Some(s) = set.ways[w].as_ref() {
+                        if let Some(pinned) = s.fast_stamp.as_ref() {
+                            if pinned.tiles_state_id == tiles_state_id
+                                && pinned.stamp.city_id == city.id
+                                && pinned.stamp == fs
+                                && s.rules_weak.strong_count() > 0
+                                && pinned.cities_owners_weak.strong_count() > 0
+                                && pinned.owner_player_weak.strong_count() > 0
+                            {
+                                let src = s.sources;
+                                let stamp = set.tick();
+                                if let Some(slot) = set.ways[w].as_mut() {
+                                    slot.last_use = stamp;
+                                }
+                                if w != 0 {
+                                    set.ways.swap(0, w);
+                                }
+                                return Some(src);
+                            }
+                        }
+                    }
+                }
+                None
+            });
+            if let Some(cached) = fast_hit {
+                if housing_cache_audit_enabled() {
+                    let fresh = self.city_housing_sources_uncached(city);
+                    assert_eq!(
+                        cached, fresh,
+                        "CIVVIS_HOUSING_CACHE_AUDIT: stale fast city housing for city {} (seat {}) on turn {}",
+                        city.id, owner, self.turn
+                    );
+                }
+                if let Some(memo) = self.query_memo.housing.borrow_mut().as_mut() {
+                    memo.insert(city.id, cached);
+                }
+                self.keep_housing_sources(city, cached);
+                return cached;
+            }
+        }
         let board_key = if can_board_cache {
             self.city_housing_board_key(city)
         } else {
@@ -599,6 +751,9 @@ impl Game {
                                 let stamp = set.tick();
                                 if let Some(slot) = set.ways[w].as_mut() {
                                     slot.last_use = stamp;
+                                    if let Some(fs) = fast_stamp {
+                                        slot.fast_stamp = Some(make_fast_pinned(fs));
+                                    }
                                 }
                                 return Some(src);
                             }
@@ -657,6 +812,9 @@ impl Game {
                             } else {
                                 slot.tiles_state_id = tiles_state_id;
                             }
+                            if let Some(fs) = fast_stamp {
+                                slot.fast_stamp = Some(make_fast_pinned(fs));
+                            }
                             slot.last_use = stamp;
                             return Some(slot.sources);
                         }
@@ -677,6 +835,9 @@ impl Game {
                             if let Some(slot) = set.ways[w].as_mut() {
                                 if slot.tiles_state_id != tiles_state_id {
                                     slot.secondary_tiles_state_id = tiles_state_id;
+                                }
+                                if let Some(fs) = fast_stamp {
+                                    slot.fast_stamp = Some(make_fast_pinned(fs));
                                 }
                                 slot.last_use = stamp;
                             }
@@ -757,6 +918,7 @@ impl Game {
                     local_tiles_hash,
                     sources,
                     last_use: stamp,
+                    fast_stamp: fast_stamp.map(make_fast_pinned),
                 });
             });
         }

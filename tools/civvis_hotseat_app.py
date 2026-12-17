@@ -68,11 +68,10 @@ APP_COMMAND = "app"
 SEAT = 1
 
 WINDOWS_WARNING = (
-    "WINDOWS: this bundle builds and passes its self-check on Windows, but nothing "
-    "about the game itself has been measured on Windows -- where Civilization VI "
-    "looks for mods, whether it writes Logs\\Automation.log, whether the mod's "
-    "ATTACH DATABASE works, the Hot Seat menus. Treat a game here as an experiment; "
-    "docs/CIV6_HOTSEAT_RELEASE.md lists what to measure.")
+    "WINDOWS: CIVVIS has played the first 11 turns of Civilization VI on one "
+    "Windows 11 laptop (2026-12-16: Steam, DirectX 11). Later turns, DirectX 12 and "
+    "other computers are unmeasured; docs/CIV6_HOTSEAT_RELEASE.md lists what to "
+    "measure.")
 
 
 def main(argv: list[str] | None = None) -> int:

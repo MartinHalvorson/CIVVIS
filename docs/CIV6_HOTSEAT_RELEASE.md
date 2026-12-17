@@ -23,7 +23,7 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
-| The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
+| The harness with the game | **measured** from a checkout: the project plays on it | **measured** for the first 10 to 11 turns on one laptop (2026-12-16, Windows 11 on ARM, Steam, DirectX 11); later turns unmeasured |
 | The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI, and self-checked (11 of 11) on a Windows on ARM laptop under emulation, without the game (2026-12-05); section 2 |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
@@ -112,10 +112,12 @@ The question a player asks first, so the answer with its evidence:
      ```
 
    - **Windows (PowerShell)** — installs cleanly into `%LOCALAPPDATA%\CIVVIS`
-     and opens `CIVVIS.exe`:
+     and opens `CIVVIS.exe`. It closes a CIVVIS that is open first: Windows does
+     not let a running program be replaced, and without that step the line left a
+     mix of old and new files that did not start (seen 2026-12-16):
 
      ```powershell
-     $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"
+     $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"
      ```
 4. The window says whether it found Civilization VI. Pick your leader/civ,
    difficulty, speed, map, map size, and mods, then press **Play**.
@@ -348,7 +350,8 @@ the game: Civ VI and your game stay up, and within seconds every seat is a
 person's again (the mod acts only while it hears the harness). Along the bottom
 of the window: **Remove CIVVIS from Civ VI** (with the game closed), **Game
 records** (the folder below), **Details** (bundle build version and what the
-harness is saying) and **Help** (this document).
+harness is saying), **Help** (this document) and **Open CIVVIS.ai** (the site, in
+your default browser).
 
 ### From a terminal instead
 
@@ -362,8 +365,8 @@ civvis-hotseat\civvis-hotseat.exe doctor                           # Windows (Co
 
 - `doctor` prints where it found the game, your user folder (`AppOptions.txt`,
   `Logs`, `Mods`), the places a mod can be, whether the game is running, and
-  what the download contains. On Windows it says plainly that game behaviour
-  there is unverified.
+  what the download contains. On Windows it says how little of the game has
+  been played there.
 - `selfcheck` proves the download works on this computer without touching the
   game, all in a scratch folder: it installs the mod the way `--manual-lobby`
   does, feeds a recorded opening board through a scratch `Automation.log`, has
@@ -562,11 +565,11 @@ on a runner with no game.
 | macOS asking for App Management in CIVVIS's own name (opened the way Finder opens it, not started from a terminal) | measured 2026-12-03 on macOS 27.2: macOS refuses without asking, the window says "macOS needs your permission", CIVVIS is listed under App Management, switching it on brings "will not be able to update or delete other applications until it is quit" with Quit & Reopen, and Play in the reopened window installs in 2 s; a second start asked nothing. Whether a newer build keeps the switch is **unmeasured**. Since #6531 a game a person plays does not need the switch: three games started in the application's own name by a copy with no grant, no permission screen (2026-12-04, section 2) | not applicable |
 | `--help`, `--status`, `--stop`, `doctor` from the unpacked archive | measured | measured, in CI |
 | `selfcheck`: screen-free from the first import; the `--manual-lobby` install (five seat agents, the cover, `RequireHarness` in every prelude, no `FrontEndActions`) from the bundle into a scratch install tree; the `Automation.log` relay; a frozen worker answers a recorded board into SQLite with a `ready` row; the bundled decider takes every gene of the bundled live list and every mod arm is known (since 2026-11-28; tests only until the first CI run of it); the worker is recognised and stopped; a stale game lock is taken over; a child of the program inherits screen-free mode; the frozen `--manual-lobby` harness installs, `--status` sees it, `--stop` ends it and its beat and mod go | measured | measured, in CI |
-| Steam install and user folder resolution | measured | unit-tested over fake trees (`tools/test_civ6_env.py`); on the runner, with no game, `doctor` reports the install not found and the user folder as `C:\Users\runneradmin\Documents\My Games\Sid Meier's Civilization VI` |
+| Steam install and user folder resolution | measured | measured 2026-12-16 from a checkout: the install is found through Steam, options and logs in `%LOCALAPPDATA%\Firaxis Games\Sid Meier's Civilization VI`, saves and mods in `Documents\My Games` (which OneDrive may hold) |
 | reading the process table and a process's command line | measured (`ps`) | measured, in CI: the Toolhelp table names the program, and PowerShell's command line lets `--status` recognise it |
-| the game discovers the mod | measured: the install's `DLC` tree, and one user `Mods` folder, the one beside the saves (2026-12-04; the two other folders named `Mods` are not scanned) | **unmeasured** |
-| `Automation.Log` writes, and where | measured: `<user dir>/Logs/Automation.log`, newline-terminated | **unmeasured** |
-| `DB.Query("ATTACH DATABASE ...")` reaches our SQLite file | measured | **unmeasured** |
+| the game discovers the mod | measured: the install's `DLC` tree, and one user `Mods` folder, the one beside the saves (2026-12-04; the two other folders named `Mods` are not scanned) | measured 2026-12-16 (`hotseat-20261216T232441Z`, from a checkout): the install's `DLC` tree |
+| `Automation.Log` writes, and where | measured: `<user dir>/Logs/Automation.log`, newline-terminated | measured 2026-12-16: `%LOCALAPPDATA%\Firaxis Games\Sid Meier's Civilization VI\Logs\Automation.log`, not the folder in Documents |
+| `DB.Query("ATTACH DATABASE ...")` reaches our SQLite file | measured | measured 2026-12-16: five CIVVIS seats played 10 turns on their workers' orders (`hotseat-20261216T232441Z`), and 11 in the next game (`hotseat-20261216T234005Z`) |
 | paths in the mod's SQL | measured for macOS paths | **unmeasured** (see below) |
 | Hot Seat menus, hand-over screen | measured | **unmeasured** |
 | the cover over CIVVIS's turns, the person's own map uncovered with no hand-over dialog | **seen live** (`cover-live-7`: six game turns, 12 Start Turn presses with no crash, 0 of 16 screenshots wrong) | **unmeasured** |
@@ -579,14 +582,41 @@ on a runner with no game.
 | a CIVVIS turn's status lines and emergency screen not left on screen for the person's turn | tests only (`hotseat_cover_test.lua` 10) | tests only |
 | a CIVVIS seat's Historic Moments and boost popups closed under the cover, not kept for the person's turn | tests only (`hotseat_cover_queue_test.lua` 2b); the fault itself was seen live (`hotseat-20261128T031456Z`) | tests only |
 | a seat's defeat shown on a CIVVIS turn: the end screen over the cover, that turn still covered after Next Player | tests only (`hotseat_cover_test.lua` 8b) | tests only |
-| the game's process names | measured (`Civ6_Exe_Child`) | **unmeasured** (`CivilizationVI.exe`, `CivilizationVI_DX12.exe` from the Steam depot) |
-| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: measured 2026-12-03 (`own-name-20261203T0652Z`): the copy in Applications, started with `open`, its App Management switch already on, asked nothing and played 8 turns (16 CIVVIS orders, `source civvis`); the game quit, the mod removed, `codesign -v Civ6.app` valid. The player's side was a stand-in, not a person | **unmeasured** |
+| the game's process names | measured (`Civ6_Exe_Child`) | `CivilizationVI.exe` measured 2026-12-16 (DirectX 11); `CivilizationVI_DX12.exe` from the Steam depot |
+| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: measured 2026-12-03 (`own-name-20261203T0652Z`): the copy in Applications, started with `open`, its App Management switch already on, asked nothing and played 8 turns (16 CIVVIS orders, `source civvis`); the game quit, the mod removed, `codesign -v Civ6.app` valid. The player's side was a stand-in, not a person | measured for 11 turns with CI's x86-64 bundle of #8135 (`hotseat-20261217T003357Z`, 2026-12-16, under emulation, a stand-in on the player's seat); the published archive with these fixes: **unmeasured** |
 | a browser-downloaded copy past Gatekeeper / SmartScreen | the stop itself measured (2026-12-01, the browser's mark set by hand: "CIVVIS" Not Opened, Move to Trash / Done); Open Anyway and a real browser download **unmeasured**. A copy fetched with `curl` opens with no stop (measured) | **unmeasured** |
 
 ### Found on the way, fixed for Windows in this bundle
 
 These were defects on the harness's non-screen path, found by reading it for
 Windows; each is fixed behind a platform check, so macOS runs exactly as before.
+
+Found by playing on a 4 GB Windows 11 ARM64 laptop on 2026-12-16 (from a
+checkout; the last three are not behind a platform check):
+
+- **The harness read the logs in the wrong folder.** The game reached turn 1
+  with the mod loaded and not one event was recorded (the table above has the
+  right folder).
+- **Steam answered no mod folder.** The interface version asked for is now read
+  from the game's own program.
+- **The ARM64 download could not fetch a mod.** Steam's library is x86-64 only, and
+  an ARM64 program cannot load it. Windows' own PowerShell, started as an x86-64
+  program, now asks Steam instead (`tools/civ6_control/steam_workshop_x64.py`).
+  Measured with mods already on the disk; a first download that way is
+  **unmeasured**.
+- **Founding a city ran the game out of memory.** Sukritact's
+  `CityBannerManager_Suk_UI.lua` was exported under its own name and included by
+  name as well. The shipped `CityBannerManager.lua` ends with
+  `include("CityBannerManager_", true)`, so it loaded twice and
+  `CityBanner:Initialize` called itself without end: four games of four passed
+  11 GB and were ended. Exported as `CivvisSuk_CityBannerManager.lua` it loads
+  once, and three games of three stayed up for their 10 or 11 turns.
+- **A slow start was reported as "CIVVIS mod NOT loaded".** The component was
+  logged 34.6 s into its block and the limit was 30 s; the clock now restarts
+  while the log grows.
+- **A ranged shot could hold its seat about 9 s.** The combat came back naming
+  neither side, so the wait ran its whole grace. On the seat's own turn such a
+  combat now ends the oldest shot waiting.
 
 - **`os.kill(pid, 0)` is not a probe on Windows.** Signal 0 there is
   `CTRL_C_EVENT` (a console control event, not "does it exist") and every other

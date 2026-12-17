@@ -324,7 +324,7 @@ class MacosResolutionIsUnchanged(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, \
                 mock.patch.object(civ6_env, "on_windows", return_value=False), \
                 mock.patch.object(civ6_env, "windows_install_candidates", refuse), \
-                mock.patch.object(civ6_env, "windows_user_dir", refuse), \
+                mock.patch.object(civ6_env, "windows_live_dir", refuse), \
                 mock.patch.object(civ6_env, "windows_processes", refuse), \
                 mock.patch.dict(os.environ, {"CIV6_INSTALL": temporary, "CIV6_DIR": "",
                                              "CIV6_USER_DIR": ""}), \
@@ -455,21 +455,81 @@ class WindowsSteamResolution(unittest.TestCase):
 
 
 class WindowsUserDirectory(unittest.TestCase):
-    def test_documents_my_games_is_the_user_dir(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            documents = Path(temporary) / "Documents"
-            user = documents / "My Games" / "Sid Meier's Civilization VI"
-            self.assertEqual(civ6_env.windows_user_dir_candidates(documents, environ={}), [user])
-            with mock.patch.object(civ6_env, "on_windows", return_value=True), \
-                    mock.patch.object(civ6_env, "windows_documents_dir", return_value=documents), \
-                    mock.patch.dict(os.environ, {"CIV6_USER_DIR": "", "USERPROFILE": "",
-                                                 "OneDrive": ""}):
-                self.assertEqual(civ6_env.user_dir(), user)
-                self.assertEqual(civ6_env.logs_dir(), user / "Logs")
-                self.assertEqual(civ6_env.mods_dir(), user / "Mods")
-                self.assertEqual(civ6_env.app_options_path(), user / "AppOptions.txt")
+    """Measured 2026-12-16 on Windows (1.0.12.74): the game keeps its options
+    and logs under %LOCALAPPDATA% and its saves under Documents."""
 
-    def test_a_redirected_documents_folder_is_chosen_by_its_fresh_options(self):
+    def _tree(self, base: Path) -> tuple[Path, Path]:
+        live = base / "Local" / "Firaxis Games" / "Sid Meier's Civilization VI"
+        documents = base / "Documents" / "My Games" / "Sid Meier's Civilization VI"
+        return live, documents
+
+    def _on_windows(self, base: Path, **named: str):
+        return (mock.patch.object(civ6_env, "on_windows", return_value=True),
+                mock.patch.object(civ6_env, "windows_documents_dir",
+                                  return_value=base / "Documents"),
+                mock.patch.dict(os.environ, {"CIV6_USER_DIR": "", "USERPROFILE": "",
+                                             "OneDrive": "",
+                                             "LOCALAPPDATA": str(base / "Local"), **named}))
+
+    def test_options_and_logs_are_local_and_saves_are_in_documents(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            live, documents = self._tree(base)
+            windows, shell, environ = self._on_windows(base)
+            with windows, shell, environ:
+                for state in ("never started", "started"):
+                    with self.subTest(state):
+                        self.assertEqual(civ6_env.user_dir(), live)
+                        self.assertEqual(civ6_env.logs_dir(), live / "Logs")
+                        self.assertEqual(civ6_env.app_options_path(), live / "AppOptions.txt")
+                        self.assertEqual(civ6_env.saves_dir(), documents / "Saves")
+                        self.assertEqual(civ6_env.mods_dir(), documents / "Mods")
+                    # What the measured machine held after a start.
+                    live.mkdir(parents=True, exist_ok=True)
+                    (live / "AppOptions.txt").write_text("x")
+                    (documents / "Saves").mkdir(parents=True, exist_ok=True)
+                    (documents / "HallofFame.sqlite").write_text("x")
+
+    def test_a_build_that_keeps_its_options_in_documents_is_followed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            live, documents = self._tree(base)
+            for folder, stamp in ((live, 1), (documents, 2)):
+                folder.mkdir(parents=True)
+                (folder / "AppOptions.txt").write_text("x")
+                os.utime(folder / "AppOptions.txt", (stamp, stamp))
+            windows, shell, environ = self._on_windows(base)
+            with windows, shell, environ:
+                self.assertEqual(civ6_env.user_dir(), documents)
+                os.utime(live / "AppOptions.txt", (3, 3))
+                self.assertEqual(civ6_env.user_dir(), live)
+
+    def test_the_log_the_game_wrote_outranks_the_options_these_tools_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            live, documents = self._tree(base)
+            for folder, log_stamp, options_stamp in ((live, 5, 1), (documents, 4, 9)):
+                (folder / "Logs").mkdir(parents=True)
+                for name, stamp in (("Logs/Modding.log", log_stamp),
+                                    ("AppOptions.txt", options_stamp)):
+                    (folder / name).write_text("x")
+                    os.utime(folder / name, (stamp, stamp))
+            windows, shell, environ = self._on_windows(base)
+            with windows, shell, environ:
+                self.assertEqual(civ6_env.user_dir(), live)
+                os.utime(documents / "Logs" / "Modding.log", (6, 6))
+                self.assertEqual(civ6_env.logs_dir(), documents / "Logs")
+
+    def test_a_named_user_dir_holds_everything(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            windows, shell, environ = self._on_windows(base, CIV6_USER_DIR=str(base / "own"))
+            with windows, shell, environ:
+                self.assertEqual(civ6_env.user_dir(), base / "own")
+                self.assertEqual(civ6_env.saves_dir(), base / "own" / "Saves")
+                self.assertEqual(civ6_env.mods_dir(), base / "own" / "Mods")
+
+    def test_the_documents_folder_is_the_one_the_game_stamped(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             shell = base / "OneDrive" / "Documents"
@@ -478,15 +538,17 @@ class WindowsUserDirectory(unittest.TestCase):
                 shell, environ={"USERPROFILE": str(profile)})
             self.assertEqual(candidates, [shell / civ6_env.WINDOWS_USER_SUBPATH,
                                           profile / "Documents" / civ6_env.WINDOWS_USER_SUBPATH])
-            self.assertEqual(civ6_env.windows_user_dir(candidates), candidates[0],
+            self.assertEqual(civ6_env.windows_documents_user_dir(candidates), candidates[0],
                              "nothing written yet: the shell's Documents")
             for candidate, stamp in zip(candidates, (1, 2)):
                 candidate.mkdir(parents=True)
-                (candidate / "AppOptions.txt").write_text("x")
-                os.utime(candidate / "AppOptions.txt", (stamp, stamp))
-            self.assertEqual(civ6_env.windows_user_dir(candidates), candidates[1])
+                (candidate / "HallofFame.sqlite").write_text("x")
+                os.utime(candidate / "HallofFame.sqlite", (stamp, stamp))
+            self.assertEqual(civ6_env.windows_documents_user_dir(candidates), candidates[1])
 
-    def test_mod_locations_say_they_are_unmeasured(self):
+    def test_mod_locations_say_what_has_been_measured(self):
+        """The install's DLC folder, by the Windows games of 2026-12-16; the
+        user folder by nobody."""
         with tempfile.TemporaryDirectory() as temporary, \
                 mock.patch.object(civ6_env, "on_windows", return_value=True), \
                 mock.patch.dict(os.environ, {"CIV6_INSTALL": temporary,
@@ -495,7 +557,8 @@ class WindowsUserDirectory(unittest.TestCase):
         self.assertEqual([(name, path) for name, path, _ in rows],
                          [("install DLC", Path(temporary) / "DLC"),
                           ("user Mods", Path(temporary) / "Mods")])
-        self.assertTrue(all("UNMEASURED" in evidence for _, _, evidence in rows))
+        self.assertEqual(["UNMEASURED" in evidence for _, _, evidence in rows], [False, True])
+        self.assertIn("measured on Windows 2026-12-16", rows[0][2])
 
 
 class ScannedUserModsFolder(unittest.TestCase):
