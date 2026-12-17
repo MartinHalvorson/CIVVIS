@@ -1489,12 +1489,14 @@ impl AdvancedAi {
         // may mutate the board. Holding a clone instead of a borrow keeps the
         // decision's turn-start unit frame explicit and lets a route escape
         // apply before the ordinary local fallback is considered.
-        let unit = g.units[&uid].clone();
-        let upos = unit.pos;
+        let (upos, unit_kind, unit_hp) = {
+            let u = &g.units[&uid];
+            (u.pos, u.kind, u.hp)
+        };
         let prefer_dry =
-            self.base.come_ashore && g.rules.units[unit.kind].domain.as_deref() != Some("sea");
+            self.base.come_ashore && g.rules.units[unit_kind].domain.as_deref() != Some("sea");
         let role = Self::force_role(g, uid);
-        let spec = &g.rules.units[unit.kind];
+        let spec = &g.rules.units[unit_kind];
         let target = match group.posture {
             ForcePosture::Hold if self.relief_column_marches => {
                 self.relief_hold_point(g, group).unwrap_or(group.anchor)
@@ -1509,7 +1511,7 @@ impl AdvancedAi {
         // their existing rules.
         let cover_shooter = role == ForceRole::Ranged
             && super::battle_planner::DangerField::native_duel_city_trade(g, pid)
-            && !g.is_embarked(&unit)
+            && !g.is_embarked(&g.units[&uid])
             && !self.holds_the_walls(g, pid, uid)
             && [target, group.objective]
                 .iter()
@@ -1525,35 +1527,67 @@ impl AdvancedAi {
             ForceRole::Support => 2,
             ForceRole::AirStrike => spec.range.max(3),
         };
-        let vanguard_depth = group
-            .units
-            .iter()
-            .filter(|other| {
-                **other != uid
-                    && g.units.contains_key(other)
-                    && matches!(
-                        Self::force_role(g, **other),
-                        ForceRole::Vanguard | ForceRole::Mobile
-                    )
-            })
-            .map(|other| g.wdist(g.units[other].pos, target))
-            .min();
+        let mut friend_positions_stack = [Pos::default(); 16];
+        let mut friend_positions_len = 0usize;
+        let mut friend_positions_overflow: Vec<Pos> = Vec::new();
+        let mut vanguard_depth: Option<i32> = None;
+        for other in &group.units {
+            if *other == uid {
+                continue;
+            }
+            let Some(other_unit) = g.units.get(other) else {
+                continue;
+            };
+            if friend_positions_overflow.is_empty()
+                && friend_positions_len < friend_positions_stack.len()
+            {
+                friend_positions_stack[friend_positions_len] = other_unit.pos;
+                friend_positions_len += 1;
+            } else {
+                if friend_positions_overflow.is_empty() {
+                    friend_positions_overflow.reserve(group.units.len());
+                    friend_positions_overflow
+                        .extend_from_slice(&friend_positions_stack[..friend_positions_len]);
+                }
+                friend_positions_overflow.push(other_unit.pos);
+            }
+            if matches!(
+                Self::force_role(g, *other),
+                ForceRole::Vanguard | ForceRole::Mobile
+            ) {
+                let d = g.wdist(other_unit.pos, target);
+                vanguard_depth = Some(vanguard_depth.map_or(d, |cur| cur.min(d)));
+            }
+        }
+        let friend_positions = if friend_positions_overflow.is_empty() {
+            &friend_positions_stack[..friend_positions_len]
+        } else {
+            friend_positions_overflow.as_slice()
+        };
         // The production memory path needs the same fog-safe hostile frame
         // and records only the danger this controller was allowed to see at
         // turn start.
         let danger_hostiles: Vec<u32> = if self.base.unit_objective_memory {
-            g.units
-                .values()
-                .filter(|other| {
-                    enemies.contains(&other.owner)
-                        && g.unit_visible_to(other.id, pid)
-                        && visible.as_ref().is_none_or(|visible| {
-                            g.sees(visible, other.pos)
-                                && self.battlefront_unit_visible(g, pid, other.id)
-                        })
-                })
-                .map(|other| other.id)
-                .collect()
+            let mut out = Vec::new();
+            for &enemy in enemies {
+                g.units.with_owner_ids(enemy, |uids| {
+                    for &oid in uids {
+                        let other = &g.units[&oid];
+                        if g.unit_visible_to(oid, pid)
+                            && visible.as_ref().is_none_or(|visible| {
+                                g.sees(visible, other.pos)
+                                    && self.battlefront_unit_visible(g, pid, oid)
+                            })
+                        {
+                            out.push(oid);
+                        }
+                    }
+                });
+            }
+            if enemies.len() > 1 && out.len() > 1 {
+                out.sort_unstable();
+            }
+            out
         } else {
             Vec::new()
         };
@@ -1587,20 +1621,25 @@ impl AdvancedAi {
         // frame the threat term below reads. Nothing here runs with both
         // genes off; see `advanced/close_as_a_body.rs`.
         let field_enemies: Vec<Pos> = if self.close_as_a_body || self.screen_the_shooters {
-            g.units
-                .values()
-                .filter(|other| {
-                    let enemy_spec = &g.rules.units[other.kind];
-                    enemies.contains(&other.owner)
-                        && enemy_spec.class == "military"
-                        && (enemy_spec.is_melee_capable() || enemy_spec.has_ranged_attack())
-                        && visible.as_ref().is_none_or(|visible| {
-                            g.sees(visible, other.pos)
-                                && self.battlefront_unit_visible(g, pid, other.id)
-                        })
-                })
-                .map(|other| other.pos)
-                .collect()
+            let mut out = Vec::new();
+            for &enemy in enemies {
+                g.units.with_owner_ids(enemy, |uids| {
+                    for &oid in uids {
+                        let other = &g.units[&oid];
+                        let enemy_spec = &g.rules.units[other.kind];
+                        if enemy_spec.class == "military"
+                            && (enemy_spec.is_melee_capable() || enemy_spec.has_ranged_attack())
+                            && visible.as_ref().is_none_or(|visible| {
+                                g.sees(visible, other.pos)
+                                    && self.battlefront_unit_visible(g, pid, oid)
+                            })
+                        {
+                            out.push(other.pos);
+                        }
+                    }
+                });
+            }
+            out
         } else {
             Vec::new()
         };
@@ -1641,11 +1680,9 @@ impl AdvancedAi {
             if let Some(pace) = &body_pace {
                 value -= self.body_pace_penalty(g, tile, target, pace, progress);
             }
-            let nearest_friend = group
-                .units
+            let nearest_friend = friend_positions
                 .iter()
-                .filter(|other| **other != uid && g.units.contains_key(other))
-                .map(|other| g.wdist(tile, g.units[other].pos))
+                .map(|&fpos| g.wdist(tile, fpos))
                 .min();
             if let Some(distance) = nearest_friend {
                 value -= self.base.w.cohesion * cohesion * (distance - 2).max(0) as f64;
@@ -1688,8 +1725,8 @@ impl AdvancedAi {
                             let base = self
                                 .base
                                 .defence_base_where_it_would_stand(g, uid, tile)
-                                .unwrap_or_else(|| g.unit_strength(&unit, true));
-                            crate::game::effective_strength(base, unit.hp)
+                                .unwrap_or_else(|| g.unit_strength(&g.units[&uid], true));
+                            crate::game::effective_strength(base, unit_hp)
                         });
                         value -= self.base.w.mv_threat
                             * threat_caution
