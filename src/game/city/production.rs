@@ -3449,8 +3449,7 @@ impl Game {
                         let mut mask = 1u64;
                         let mut shift = 1u32;
                         let eps_amt = amt + f64::EPSILON;
-                        for i in 0..usize::from(len) {
-                            let raw_cost = tables.resource_base_costs[slot][i];
+                        for &raw_cost in &tables.resource_base_costs[slot][..usize::from(len)] {
                             let base = self.game_speed.scale(raw_cost).floor().max(1.0);
                             let c1 = (base * 1.0 * 100.0 * (100.0 - disc) / 10_000.0).ceil();
                             let cl2 = (base * 2.0 * (100.0 - land_fdisc) * (100.0 - disc)
