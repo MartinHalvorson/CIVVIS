@@ -84,7 +84,6 @@
 //! journal line naming the unit, the tile, the death chance and the
 //! allowance. Off by default; nothing is read or written with the gene off.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::battle_planner::{wounded_penalty, BlowPair, DangerField, STRUCTURE_SOURCE};
@@ -314,12 +313,12 @@ pub(crate) struct UnitRisk {
     /// The price in the unit's own hit points: `price / (cost / 100)`.
     pub(crate) hp_equivalent: f64,
     hp: i32,
-    tiles: HashMap<Pos, TileRisk>,
+    tiles: crate::fast_map::FastMap<Pos, TileRisk>,
 }
 
 /// Every covered unit's frame, keyed by unit. Shared, so a clone of the
 /// controller for a parallel unit plan is cheap.
-pub(crate) type PricedRiskMap = Arc<HashMap<u32, UnitRisk>>;
+pub(crate) type PricedRiskMap = Arc<crate::fast_map::FastMap<u32, UnitRisk>>;
 
 /// The chance a unit at `hp` is dead before our next turn: `hazard` lands
 /// first, then each `(att, def_base, p)` blow lands with probability `p`,
@@ -377,7 +376,7 @@ impl Striker {
         } else {
             Owner::Major
         };
-        let home = g.wdisk(unit.pos, 1).into_iter().any(|pos| {
+        let home = g.map.disk_any(unit.pos, 1, |pos| {
             g.city_at(pos)
                 .is_some_and(|cid| g.cities[&cid].owner == unit.owner)
         });
@@ -586,13 +585,31 @@ impl UnitRisk {
         if unit.hp == self.hp && all_stand {
             return risk.death;
         }
-        let volley: Vec<(f32, f32, f64)> = risk
-            .blows
-            .iter()
-            .filter(|blow| blow.source.stands(g, unit.owner))
-            .map(|blow| (blow.att, blow.def_base, blow.p))
-            .collect();
-        death_chance(unit.hp, risk.hazard, &volley)
+        let mut volley_stack = [(0.0_f32, 0.0_f32, 0.0_f64); 12];
+        let mut volley_len = 0usize;
+        let mut volley_overflow: Vec<(f32, f32, f64)> = Vec::new();
+        for blow in &risk.blows {
+            if !blow.source.stands(g, unit.owner) {
+                continue;
+            }
+            let entry = (blow.att, blow.def_base, blow.p);
+            if volley_overflow.is_empty() && volley_len < volley_stack.len() {
+                volley_stack[volley_len] = entry;
+                volley_len += 1;
+            } else {
+                if volley_overflow.is_empty() {
+                    volley_overflow.reserve(risk.blows.len());
+                    volley_overflow.extend_from_slice(&volley_stack[..volley_len]);
+                }
+                volley_overflow.push(entry);
+            }
+        }
+        let volley = if volley_overflow.is_empty() {
+            &volley_stack[..volley_len]
+        } else {
+            volley_overflow.as_slice()
+        };
+        death_chance(unit.hp, risk.hazard, volley)
     }
 
     /// Why the move `from -> to` is refused, if it is: its death chance is
@@ -628,18 +645,81 @@ fn fighting_strength(g: &Game, uid: u32) -> f64 {
     }
 }
 
-/// What losing `uid` costs, in hammers: production cost at its hit points, a
-/// premium per promotion, and a fraction of that once it is obsolete against
-/// `strongest_hostile` (the strongest visible hostile's fighting strength).
-pub(crate) fn unit_price(g: &Game, uid: u32, strongest_hostile: f64) -> f64 {
-    let unit = &g.units[&uid];
-    let cost = g.rules.units[unit.kind].cost;
+fn unit_price_with_spec(
+    g: &Game,
+    unit: &crate::game::Unit,
+    spec: &crate::rules::UnitSpec,
+    strongest_hostile: f64,
+) -> f64 {
+    let cost = spec.cost;
     let mut price = cost * f64::from(unit.hp.clamp(0, 100)) / 100.0
         + PROMOTION_PREMIUM * cost * unit.promotions.len() as f64;
-    if strongest_hostile - fighting_strength(g, uid) >= OBSOLETE_STRENGTH_GAP {
+    let melee = g.unit_strength(unit, false);
+    let strength = if spec.has_ranged_attack() {
+        melee.max(g.unit_ranged_attack_strength(unit))
+    } else {
+        melee
+    };
+    if strongest_hostile - strength >= OBSOLETE_STRENGTH_GAP {
         price *= OBSOLETE_PRICE_SHARE;
     }
     price
+}
+
+/// What losing `uid` costs, in hammers: production cost at its hit points, a
+/// premium per promotion, and a fraction of that once it is obsolete against
+/// `strongest_hostile` (the strongest visible hostile's fighting strength).
+#[cfg(test)]
+pub(crate) fn unit_price(g: &Game, uid: u32, strongest_hostile: f64) -> f64 {
+    let unit = &g.units[&uid];
+    let spec = &g.rules.units[unit.kind];
+    unit_price_with_spec(g, unit, spec, strongest_hostile)
+}
+
+fn terrain_step_bounds(rules: &Arc<crate::rules::Rules>) -> (bool, f64) {
+    struct TerrainStepCacheEntry {
+        rules_ptr: usize,
+        rules_weak: std::sync::Weak<crate::rules::Rules>,
+        zero_cost_terrain: bool,
+        min_terrain_step: f64,
+    }
+    thread_local! {
+        static TERRAIN_STEP_TLS: std::cell::RefCell<Box<[Option<TerrainStepCacheEntry>; 4]>> =
+            std::cell::RefCell::new(Box::new([None, None, None, None]));
+    }
+    let ptr = Arc::as_ptr(rules) as usize;
+    TERRAIN_STEP_TLS.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        if let Some(pos) = slots.iter().position(|slot| {
+            slot.as_ref()
+                .is_some_and(|e| e.rules_ptr == ptr && e.rules_weak.strong_count() > 0)
+        }) {
+            if pos != 0 {
+                slots[..=pos].rotate_right(1);
+            }
+            let e = slots[0].as_ref().unwrap();
+            return (e.zero_cost_terrain, e.min_terrain_step);
+        }
+        let mut zero_cost_terrain = false;
+        let mut min_terrain_step = f64::INFINITY;
+        for spec in rules.terrains.values() {
+            if spec.passable {
+                if spec.move_cost <= 0.0 {
+                    zero_cost_terrain = true;
+                } else if spec.move_cost < min_terrain_step {
+                    min_terrain_step = spec.move_cost;
+                }
+            }
+        }
+        slots.rotate_right(1);
+        slots[0] = Some(TerrainStepCacheEntry {
+            rules_ptr: ptr,
+            rules_weak: Arc::downgrade(rules),
+            zero_cost_terrain,
+            min_terrain_step,
+        });
+        (zero_cost_terrain, min_terrain_step)
+    })
 }
 
 /// The land military units the reading covers: on land, not embarked, with
@@ -1140,17 +1220,12 @@ impl AdvancedAi {
         let frame = Frame::read(g, pid, &hostiles, &mut field, &mut pairs_buf);
         let has_combat_threat = field.has_any_combat_threat();
         let (any_map_hazard, mut min_step) = priced_risk_map_scan_cached(g);
-        let mut zero_cost_terrain = false;
-        for spec in g.rules.terrains.values() {
-            if spec.passable {
-                if spec.move_cost <= 0.0 {
-                    zero_cost_terrain = true;
-                } else if spec.move_cost < min_step {
-                    min_step = spec.move_cost;
-                }
-            }
+        let (zero_cost_terrain, min_terrain_step) = terrain_step_bounds(&g.rules);
+        if min_terrain_step < min_step {
+            min_step = min_terrain_step;
         }
-        let mut map = HashMap::with_capacity(units.len());
+        let mut map = crate::fast_map::FastMap::default();
+        map.reserve(units.len());
         for uid in units {
             let unit = &g.units[&uid];
             let hp = unit.hp;
@@ -1158,9 +1233,10 @@ impl AdvancedAi {
             if !class_is_read(mission) {
                 continue;
             }
-            let cost = g.rules.units[unit.kind].cost.max(1.0);
-            let price = unit_price(g, uid, strongest);
-            let mut tiles = HashMap::new();
+            let spec = &g.rules.units[unit.kind];
+            let cost = spec.cost.max(1.0);
+            let price = unit_price_with_spec(g, unit, spec, strongest);
+            let mut tiles = crate::fast_map::FastMap::default();
             let skip_flood = !any_map_hazard && {
                 if !has_combat_threat {
                     true
