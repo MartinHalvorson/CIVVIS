@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-use crate::ai::advanced::{GrandStrategy, StrategicPlan, VictoryTarget};
+use crate::ai::advanced::VictoryTarget;
 use crate::ai::Ai;
 use crate::game::{Action, ObservedWarTypes, TradeRoute};
 use crate::reasoning::Journal;
@@ -343,6 +343,3 @@ fn the_raw_bar_calibrates_to_the_declaration_bar() {
 }
 
 // ---- `declared-capture-is-the-objective` ----------------------------------
-
-/// A walled second city of player 1, east of the open one at [`TARGET`].
-const WALLED: Pos = (28, 8);

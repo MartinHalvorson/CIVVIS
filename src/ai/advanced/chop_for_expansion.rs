@@ -192,7 +192,7 @@ mod tests {
         assert!(g.cities[&city].owned_tiles.contains(&wood));
         g.map.tiles.get_mut(&wood).unwrap().feature = Some(crate::name!("forest"));
         let builder = g.spawn_test_unit("builder", 0, wood);
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
         (g, ai, city, builder, wood)
     }
 

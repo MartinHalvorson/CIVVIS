@@ -437,7 +437,7 @@ fn ordinary_governor_cooldowns_ignore_native_observation_memory() {
 }
 
 fn launch_board() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
-    let (mut g, mut ai, plan, old, new) = board(
+    let (mut g, ai, plan, old, new) = board(
         "pingala",
         &["researcher", "connoisseur", "space_initiative", "curator"],
     );

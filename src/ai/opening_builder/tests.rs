@@ -22,7 +22,7 @@ fn opening() -> (Game, BasicAi, u32) {
         tile.hills = false;
     }
     g.spawn_test_unit("warrior", 0, home);
-    let mut ai = BasicAi::new();
+    let ai = BasicAi::new();
     (g, ai, capital)
 }
 

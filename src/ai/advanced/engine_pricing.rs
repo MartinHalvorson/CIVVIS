@@ -51,10 +51,6 @@
 //! and a fidelity question, not a controller gene; `docs/AI_GAPS.md`
 //! records it.
 
-#[cfg(test)]
-use super::AdvancedAi;
-#[cfg(test)]
-use crate::game::effective_strength;
 use crate::game::Game;
 use crate::{ai::BasicAi, Pos};
 

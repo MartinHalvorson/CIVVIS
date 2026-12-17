@@ -1,5 +1,4 @@
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::game::install_test_district;
 use std::sync::Arc;
 
@@ -48,7 +47,7 @@ fn g200_turn_103(lane: VictoryTarget) -> (Game, AdvancedAi, u32) {
     g.players[0].faith = 565.0;
     g.current = 0;
     g.turn = 103;
-    let mut ai = AdvancedAi::targeting(lane);
+    let ai = AdvancedAi::targeting(lane);
     assert!(g.civ_follows_religion(0, "Buddhism"));
     assert!(g
         .unit_purchase_cost(0, quito, "missionary", "faith")

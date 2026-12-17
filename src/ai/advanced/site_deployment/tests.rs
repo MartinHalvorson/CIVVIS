@@ -1,5 +1,5 @@
 use super::*;
-use crate::ai::{run_game, Ai};
+use crate::ai::run_game;
 use crate::game::GameOptions;
 
 fn played(options: &GameOptions, seat: impl Fn() -> AdvancedAi) -> String {

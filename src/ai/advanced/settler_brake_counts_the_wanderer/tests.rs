@@ -32,7 +32,7 @@ fn capital_and_settler() -> (Game, u32) {
 }
 
 fn seat(gene: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     if gene {}
     ai
 }

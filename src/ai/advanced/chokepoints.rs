@@ -685,25 +685,12 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
-    use super::*;
-    use crate::game::Game;
-    use crate::name;
 
     #[test]
     fn encampment_seals_the_pass_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("encampment-seals-the-pass", |ai| {
             ai.encampment_seals_the_pass
         });
-    }
-
-    /// The tile at an offset column and row of the fixture board.
-    fn at(game: &Game, col: i32, row: i32) -> Pos {
-        let pos = crate::hex::offset_to_axial(col, row);
-        assert!(
-            game.map.tiles.contains_key(&pos),
-            "the fixture board has no tile at column {col}, row {row}"
-        );
-        pos
     }
 
     // ------------------------------------------------------------------

@@ -2869,7 +2869,7 @@ fn recovery_v2_does_not_sum_weak_fronts_into_extra_recovery() {
         "version one reads only the 70-power major"
     );
 
-    let mut v2 = AdvancedAi::new();
+    let v2 = AdvancedAi::new();
     assert_ne!(
         v2.assess(&game, 0).strategy,
         GrandStrategy::Recovery,
@@ -2900,7 +2900,7 @@ fn recovery_v2_keeps_v1s_posture_and_raises_its_research_floor() {
         "the fixture must enter v1's current-opponent Recovery posture"
     );
 
-    let mut v2 = AdvancedAi::new();
+    let v2 = AdvancedAi::new();
     assert_eq!(
         v2.assess(&game, 0).strategy,
         GrandStrategy::Recovery,
@@ -19063,62 +19063,6 @@ fn deal_board() -> Game {
 }
 
 // ═══ One war at a time (advanced/one_war.rs) ═══
-
-/// Three majors, cities founded, two armoured bodies each; player 0 at war
-/// with both neighbours and a Conquest plan on player 1.
-fn one_war_board() -> (Game, StrategicPlan) {
-    let mut game = Game::new_full(3, 24, 16, 7_923, 300, 0, false);
-    for pid in 0..3 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| game.units[unit].kind == "settler")
-            .expect("every major starts with a settler");
-        game.found_city_for(pid, game.units[&settler].pos, None);
-        game.remove_unit(settler);
-    }
-    for pid in 0..3 {
-        let home = game.cities[&game.player_city_ids(pid)[0]].pos;
-        for _ in 0..2 {
-            game.spawn_test_unit("modern_armor", pid, home);
-        }
-    }
-    for enemy in [1, 2] {
-        game.record_contact(0, enemy);
-        game.at_war.insert((0, enemy));
-    }
-    game.turn = 60;
-    game.current = 0;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(game.player_city_ids(1)[0]),
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    (game, plan)
-}
-
-fn one_war_peace_deal(game: &Game, from: usize, joint_war_target: Option<usize>) -> DiplomaticDeal {
-    DiplomaticDeal {
-        id: 1,
-        from,
-        to: 0,
-        give_gold: 0.0,
-        request_gold: 0.0,
-        open_borders: false,
-        friendship: false,
-        peace: joint_war_target.is_none(),
-        alliance: None,
-        defensive_pact: false,
-        joint_war_target,
-        promise: None,
-        demand: false,
-        expires: game.turn + 10,
-    }
-}
 
 // ═══ No gifts: the engine allows one (Civilization VI's rule) and the AI never makes one ═══
 

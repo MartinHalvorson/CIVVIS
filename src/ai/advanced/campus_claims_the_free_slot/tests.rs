@@ -173,7 +173,7 @@ fn earlier_culture_and_other_targets_keep_their_campus_claims() {
 }
 
 fn armed() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 

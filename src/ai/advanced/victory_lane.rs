@@ -538,7 +538,7 @@ mod tests {
         let g = game();
         let mut science = AdvancedAi::targeting(VictoryTarget::Science);
         science.enable_lane_space_race();
-        let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+        let culture = AdvancedAi::targeting(VictoryTarget::Culture);
         for strategy in [
             GrandStrategy::Expansion,
             GrandStrategy::Conquest,

@@ -206,7 +206,6 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::advanced::{GrandStrategy, StrategicPlan};
 
     /// Two founded capitals, no units anywhere, no camps, player 0 to move.
     pub(super) fn siege_board(seed: u64) -> (Game, u32, Pos) {

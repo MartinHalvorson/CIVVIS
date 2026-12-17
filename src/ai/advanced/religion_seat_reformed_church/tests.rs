@@ -1,5 +1,4 @@
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
 fn founder(target: VictoryTarget) -> (Game, AdvancedAi) {
     let mut g = Game::new_full(2, 40, 24, 936_314, 250, 0, false);

@@ -140,7 +140,7 @@ fn a_built_monument_is_not_claimed_again() {
 }
 
 fn seat_v2() -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai
 }
 
@@ -457,7 +457,7 @@ fn a_culture_seat_plays_as_before_with_the_science_gene_on() {
         rush: false,
     };
     for v2 in [false, true] {
-        let mut culture = seat(VictoryTarget::Culture, true);
+        let culture = seat(VictoryTarget::Culture, true);
         if v2 {}
         let mut both = culture.clone();
         both.enable_science_seat_monuments();

@@ -30,7 +30,7 @@ fn fixture(target: VictoryTarget) -> (Game, AdvancedAi, u32, Pos, Pos) {
         unit: crate::name!("settler"),
     }];
     let builder = g.spawn_test_unit("builder", 0, start);
-    let mut ai = AdvancedAi::targeting(target);
+    let ai = AdvancedAi::targeting(target);
     (g, ai, builder, start, wood)
 }
 

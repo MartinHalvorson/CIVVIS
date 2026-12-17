@@ -1,7 +1,6 @@
-use super::super::test_support::opt_in_off_in_both_controllers;
 use super::super::AdvancedAi;
 use super::*;
-use crate::game::{Action, Game};
+use crate::game::Game;
 use crate::name;
 
 /// A flat two-major board at peace with every starting unit cleared, the

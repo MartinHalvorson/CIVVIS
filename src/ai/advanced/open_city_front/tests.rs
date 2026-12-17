@@ -1,6 +1,5 @@
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-use crate::ai::advanced::{GrandStrategy, StrategicPlan, VictoryTarget};
+use crate::ai::advanced::{GrandStrategy, VictoryTarget};
 use std::sync::Arc;
 
 /// Open grassland: our capital in the west; player 1, at war with us, holds a

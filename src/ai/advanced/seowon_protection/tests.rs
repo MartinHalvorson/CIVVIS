@@ -81,7 +81,7 @@ fn seowon_protection_uses_the_engine_loss_and_policy_multiplier() {
 #[test]
 fn seowon_protection_keeps_campus_science_pricing_through_expansion() {
     let (g, _, _, site) = fixture();
-    let mut ai = on();
+    let ai = on();
     let science = loss(&ai, &g, site, "theater_square");
     let expansion = ai.seowon_site_loss_value(
         &g,

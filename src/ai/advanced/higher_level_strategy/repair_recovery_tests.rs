@@ -53,7 +53,7 @@ fn board() -> (Game, AdvancedAi, StrategicPlan, u32, Vec<(i32, i32)>) {
         .take(3)
         .collect::<Vec<_>>();
     assert_eq!(jobs.len(), 3);
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Expansion,
         target_player: None,

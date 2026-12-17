@@ -1,5 +1,5 @@
 use super::*;
-use crate::ai::advanced::{genes, GrandStrategy};
+use crate::ai::advanced::GrandStrategy;
 use crate::name::Name;
 use crate::setup::GameSpeed;
 use std::collections::BTreeSet;
@@ -322,7 +322,7 @@ fn g111_scientist(g: &mut Game) -> f64 {
 }
 
 fn spender() -> AdvancedAi {
-    let mut ai = candidate();
+    let ai = candidate();
     ai
 }
 

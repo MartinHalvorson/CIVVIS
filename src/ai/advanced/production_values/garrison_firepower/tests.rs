@@ -63,7 +63,7 @@ fn fixture() -> (Game, u32, u32, u32) {
 }
 
 fn answer(g: &mut Game, cid: u32, target: VictoryTarget) -> Option<Item> {
-    let mut ai = AdvancedAi::targeting(target);
+    let ai = AdvancedAi::targeting(target);
     ai.redirect_unsafe_city_queue_for_defense(g, 0, Some(cid));
     g.cities[&cid].queue.first().cloned()
 }

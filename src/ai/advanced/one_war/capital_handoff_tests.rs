@@ -61,7 +61,7 @@ fn captured_front() -> (Game, AdvancedAi, StrategicPlan, u32) {
 
 #[test]
 fn the_next_capital_owner_precedes_mopping_up_the_finished_rival() {
-    let (mut g, mut ai, _, _) = captured_front();
+    let (mut g, ai, _, _) = captured_front();
     g.apply(0, &Action::MakePeace { player: 1 }).unwrap();
     let next = g
         .cities

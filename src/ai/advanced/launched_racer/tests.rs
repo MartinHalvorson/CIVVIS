@@ -1,6 +1,5 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-use crate::ai::advanced::{GrandStrategy, StrategicPlan};
 use std::sync::Arc;
 
 /// 155202Z's shape on open grassland: player 1's original capital is ours

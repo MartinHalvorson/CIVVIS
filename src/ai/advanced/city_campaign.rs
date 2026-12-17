@@ -1315,7 +1315,7 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
-    use super::super::GrandStrategy;
+
     use super::*;
     use crate::game::Game;
     use crate::name;

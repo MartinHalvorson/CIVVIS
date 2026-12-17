@@ -47,7 +47,7 @@
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use crate::ai::advanced::GENES;
+
     use crate::Pos;
 
     fn found_capital(game: &mut Game, pid: usize) -> u32 {

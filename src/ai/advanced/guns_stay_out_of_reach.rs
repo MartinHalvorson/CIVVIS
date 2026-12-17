@@ -221,7 +221,4 @@ impl AdvancedAi {
 mod v2_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ai::advanced::VictoryTarget;
-}
+mod tests {}

@@ -1,4 +1,3 @@
-use super::super::early_settler_floor::EARLY_SETTLER_FLOOR_STANDARD_TURN;
 use super::super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::reasoning::Journal;

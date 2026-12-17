@@ -73,7 +73,7 @@ fn treasury_successor_buys_near_work_instead_of_the_finished_city() {
     assert_eq!(bought_builder(&old_game), g.cities[&cities[0]].pos);
 
     let mut game = g.clone();
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     assert!(ai.young_empire_purchase(&mut game, 0, 100.0));
     assert_eq!(bought_builder(&game), g.cities[&cities[1]].pos);
 }

@@ -314,7 +314,7 @@ fn the_harbor_goes_ahead_of_the_slot_claims() {
     };
     let mut v1 = seat(VictoryTarget::Science, false);
     v1.enable_science_seat_builds_the_statue();
-    let mut v2 = seat(VictoryTarget::Science, true);
+    let v2 = seat(VictoryTarget::Science, true);
 
     let before = run(&v1);
     assert!(

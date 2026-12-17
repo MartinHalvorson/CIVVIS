@@ -1,4 +1,3 @@
-use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
 use crate::ai::advanced::{GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, AllianceState, Game};
@@ -53,7 +52,7 @@ fn plan(strategy: GrandStrategy, target: Option<usize>) -> StrategicPlan {
 }
 
 fn shield() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let ai = AdvancedAi::new();
     ai
 }
 

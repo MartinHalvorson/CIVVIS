@@ -31,7 +31,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32) {
             ..Default::default()
         },
     );
-    let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
+    let ai = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
     let plan = StrategicPlan {
         strategy: GrandStrategy::Expansion,
         target_player: None,
