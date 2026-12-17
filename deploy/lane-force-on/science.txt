@@ -16,7 +16,7 @@
 #   138/384, +4.4 pp, +33/-16, McNemar p=0.0213, elims 6->6) + 192 Immortal
 #   Science (135/192 -> 136/192, +0.5 pp, elims 0->0).
 #
-# - 2026-12-17: six tags left this list with the 47 `live-force-on.txt` dropped
+# - 2026-12-17: six tags left this list with the 46 `live-force-on.txt` dropped
 #   (1,600 paired Deity maps: 430 -> 484 wins; Science seats 146 -> 159 of 585).
 #
 # Drops `campus-claims-the-free-slot-2` (P(>0)=1.0%, -0.87pp, hurt Science in
