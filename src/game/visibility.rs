@@ -3022,7 +3022,7 @@ impl Game {
     }
 
     fn snapshot_tile(&self, position: Pos) -> Option<RememberedTile> {
-        let tile = self.map.get(position)?.clone();
+        let tile = *self.map.get(position)?;
         let owner = tile
             .owner_city
             .and_then(|city| self.cities.get(&city))
