@@ -1761,15 +1761,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `first-granary-reserve-3`.
     pub(crate) housing_reserve: bool,
-    /// The capital's first Campus before its next Settler, once the empire
-    /// holds three cities. The capital is the settler pump of the land grab:
-    /// on live King Gran Colombia it trained eight Settlers between turns 6
-    /// and 57 (2026-10-01T053931Z) and sat at population 2-3 with no Campus
-    /// until turn 66 (none by turn 75 in T050754Z), while science trailed
-    /// 15 against 56 at turn 60.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `campus-before-harbor-2`.
-    pub(crate) capital_campus_first: bool,
     /// A city's Monument ahead of the military floor and the Settler step.
     /// In the opening book the capital's Monument is its second build
     /// (`ai/monument_opens_the_city.rs`); past the book this governor's step
@@ -2208,15 +2199,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `district-buildings-first`.
     pub(crate) district_buildings_first: bool,
-    /// The capital's Library ahead of its next Settler once it holds a
-    /// Campus, at the slot `capital_campus_first` gives the Campus itself.
-    /// `campus-before-harbor-2` opens the capital's Campus there, but its
-    /// Library then waited behind the military floor, the Settlers and every
-    /// district the city lacked: live King 2026-10-03T040354Z, the best game
-    /// of the series, held 7 Campuses and 2 Libraries at turn 100.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `district-buildings-first-2`.
-    pub(crate) capital_library_first: bool,
     /// A city whose standing Campus can build its next building -- the
     /// Library, else the University, else the Research Lab, each within
     /// `campus_buildings::CAMPUS_BUILDING_MAX_TURNS` -- builds it before the
@@ -3135,11 +3117,6 @@ pub struct BasicAi {
     /// instead of the Warlord's Throne and the Grand Master's Chapel. See
     /// `BasicAi::plaza_building_item_for`. False on a bare `BasicAi`.
     pub(crate) plaza_serves_science: bool,
-    /// `score-seat-expands-hard`: set by `AdvancedAi` each turn while the gene
-    /// acts; the Government Plaza's tier buildings are then the Ancestral Hall
-    /// and the Grand Master's Chapel. See `BasicAi::plaza_hall_first_item`.
-    /// False on a bare `BasicAi`.
-    pub(crate) plaza_hall_first: bool,
     /// `launch-pad-keeps-its-rung`: an idle city resumes its own placed,
     /// unfinished Spaceport foundation while no pad of ours stands. See
     /// `launch_pad_resume.rs`. Set by the Advanced gene; off by default.
@@ -4539,7 +4516,6 @@ impl BasicAi {
             victor_first_for_a_short_runway: false,
             science_building_first: false,
             housing_reserve: false,
-            capital_campus_first: false,
             monument_first: false,
             builder_before_the_army: false,
             builder_before_the_army_2: false,
@@ -4574,7 +4550,6 @@ impl BasicAi {
             industrial_hub: false,
             industrial_zone_in_the_producers: false,
             district_buildings_first: false,
-            capital_library_first: false,
             campus_buildings_first: false,
             nuclear_goal_needs_a_launcher: false,
             lent_military_floor_base: None,
@@ -4675,7 +4650,6 @@ impl BasicAi {
             obsolete_military_buys_barred: false,
             obsolete_buys_read_our_techs: false,
             plaza_serves_science: false,
-            plaza_hall_first: false,
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,
             dig_museums_wanted: 0,

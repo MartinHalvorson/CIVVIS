@@ -387,7 +387,6 @@ fn a_handed_seat_keeps_the_racers_claim() {
     );
 
     let mut seat = racer.clone();
-    seat.enable_handed_lane_keeps_the_competition();
     let offered = offers(&seat, &trailing, &plan);
     assert!(!offered.is_empty(), "the handed seat keeps the claim");
     for (_, item, points) in &offered {
@@ -412,7 +411,6 @@ fn a_handed_seat_keeps_the_racers_claim() {
     );
     let mut assigned = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     assigned.enable_racer_seat_claims_the_competition();
-    assigned.enable_handed_lane_keeps_the_competition();
     assert!(
         offers(&assigned, &trailing, &plan).is_empty(),
         "an assigned Diplomatic seat was never handed the lane"
@@ -435,7 +433,6 @@ fn the_diplomatic_seats_gene_still_takes_every_competition() {
     let plan = wonder_plan(GrandStrategy::Diplomacy, leading.turn);
     let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
     seat.enable_racer_seat_claims_the_competition();
-    seat.enable_handed_lane_keeps_the_competition();
     seat.took_the_diplomatic_lane = true;
     seat.retarget(VictoryTarget::Diplomacy);
     assert!(offers(&seat, &leading, &plan).is_empty());

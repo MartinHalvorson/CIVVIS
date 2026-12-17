@@ -32,9 +32,8 @@ fn exploring_step(seed: u64) -> (Game, u32, Pos) {
     (game, unit, to)
 }
 
-/// Whether `move unit to` re-opens the turn on `game`, with the gene as `on`.
-fn reopens(mut game: Game, unit: u32, to: Pos, on: bool) -> Option<bool> {
-    game.exploration_replans_need_a_sighting = on;
+/// Whether `move unit to` re-opens the turn on `game`.
+fn reopens(mut game: Game, unit: u32, to: Pos) -> Option<bool> {
     let explored = game.players[0].explored.len();
     let reopened = execute_observed_action_recorded(
         &mut game,

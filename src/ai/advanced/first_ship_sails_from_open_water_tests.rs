@@ -53,9 +53,7 @@ fn two_waters(lake_production: f64, port_production: f64) -> (Game, u32, u32) {
     );
     g.players[0].normal_age_threshold = 8;
     g.players[0].era_score = 6;
-    let (_, port_turns) = seat()
-        .first_ship_for(&g, 0, port)
-        .expect("fixture: a ship");
+    let (_, port_turns) = seat().first_ship_for(&g, 0, port).expect("fixture: a ship");
     g.world_era_countdown_end = Some(g.turn + port_turns.ceil() as u32 + 1);
     (g, lake, port)
 }
@@ -101,33 +99,33 @@ fn with_no_port_in_reach_the_lake_still_closes_the_age() {
 #[test]
 fn only_the_city_with_a_timely_quote_can_claim_the_ship() {
     for timely_port in [false, true] {
-            let (mut g, lake, port) = two_waters(40.0, 60.0);
-            let item = Item::Unit {
-                unit: crate::name!("galley"),
-            };
-            for city in [lake, port] {
-                let on_time = (city == port) == timely_port;
-                Arc::make_mut(&mut g.host_buildable)
-                    .entry(city)
-                    .or_default()
-                    .entry(Game::production_block_key(&item))
-                    .or_default()
-                    .turns = Some(if on_time { 3.0 } else { 4.0 });
-            }
-            g.world_era_countdown_end = Some(g.turn + 4);
-            assert!(seat().claim_first_ship_for_the_age(&mut g, 0));
-            assert_eq!(heads_a_ship(&g, port), timely_port);
-            assert_eq!(heads_a_ship(&g, lake), !timely_port);
+        let (mut g, lake, port) = two_waters(40.0, 60.0);
+        let item = Item::Unit {
+            unit: crate::name!("galley"),
+        };
+        for city in [lake, port] {
+            let on_time = (city == port) == timely_port;
+            Arc::make_mut(&mut g.host_buildable)
+                .entry(city)
+                .or_default()
+                .entry(Game::production_block_key(&item))
+                .or_default()
+                .turns = Some(if on_time { 3.0 } else { 4.0 });
+        }
+        g.world_era_countdown_end = Some(g.turn + 4);
+        assert!(seat().claim_first_ship_for_the_age(&mut g, 0));
+        assert_eq!(heads_a_ship(&g, port), timely_port);
+        assert_eq!(heads_a_ship(&g, lake), !timely_port);
     }
 }
 
 /// A port that is already the closer's pick is not moved.
 #[test]
 fn a_port_already_chosen_is_left_alone() {
-        let (mut g, lake, port) = two_waters(40.0, 60.0);
-        assert!(seat().claim_first_ship_for_the_age(&mut g, 0));
-        assert!(heads_a_ship(&g, port), "it keeps the ship");
-        assert!(!heads_a_ship(&g, lake), "the lake stays out");
+    let (mut g, lake, port) = two_waters(40.0, 60.0);
+    assert!(seat().claim_first_ship_for_the_age(&mut g, 0));
+    assert!(heads_a_ship(&g, port), "it keeps the ship");
+    assert!(!heads_a_ship(&g, lake), "the lake stays out");
 }
 
 /// The host refuses the port (live `civvis-t11-20261205T185601Z` t68:

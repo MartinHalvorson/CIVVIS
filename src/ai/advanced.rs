@@ -6151,15 +6151,6 @@ pub struct AdvancedAi {
     /// original capital opens a second front beside the burning war. See
     /// `one_war::capital_prey_beside_the_front`. Off by default.
     capital_prey_opens_a_front: bool,
-    /// `conquest-opening-needs-the-production`: the early conquest opening
-    /// names its target only when the capital can raise and march the strike
-    /// force inside the window the opening would get. See
-    /// `early_conquest::conquest_force_estimate`. Off by default.
-    conquest_opening_needs_the_production: bool,
-    /// `conquest-opening-stays-near`: the early conquest opening names only a
-    /// city within [`early_conquest::CONQUEST_NEAR_REACH_TILES`] of our
-    /// capital. See `AdvancedAi::conquest_reach`. Off by default.
-    conquest_opening_stays_near: bool,
     /// `dialogue-never-declares-war`: the controller's dialogue closer never
     /// answers a leader statement with a choice whose diplomatic action
     /// declares war. Live King civvis-20261005T045443Z (game 101) answered
@@ -6265,10 +6256,6 @@ pub struct AdvancedAi {
     /// Production instead of improving a tile. Off ships the shipped
     /// behaviour exactly.
     chop_for_expansion: bool,
-    /// `early-conquest-opening`: an opening that assembled or declared has
-    /// been released, and this game has had its one attempt. `false`
-    /// whenever the gene is off.
-    conquest_closed: bool,
     /// The denial war `science_threat_denial` opened and has not yet closed.
     denial_war: Option<science_threat_denial::DenialWar>,
     /// Opt-in bottleneck reservation; see `higher_level_strategy`.
@@ -7240,11 +7227,6 @@ pub struct AdvancedAi {
     /// drop foreign cities whenever one of ours is on the list. See
     /// `advanced/founder_home.rs`.
     founder_converts_its_own_cities: bool,
-    /// `early-conquest-stands-down`: the early conquest opening still scans
-    /// for its target (and its scouts keep their caution) but never opens:
-    /// no capital reservation, no rally, no declaration. See
-    /// `AdvancedAi::conquest_stands_down` in `advanced/early_conquest.rs`.
-    early_conquest_stands_down: bool,
     /// `falling-city-outranks-the-heal`: a recovering melee unit near a
     /// falling city stays in the fight. See
     /// `AdvancedAi::falling_city_calls`.
@@ -7802,19 +7784,6 @@ pub struct AdvancedAi {
     /// that leads it by 10 or more techs. See `advanced/faith_strike.rs`.
     /// Opt-in.
     faith_strike_fears_the_tech_lead: bool,
-    /// `first-capital-strikes-the-open-window`: the first-capital opening
-    /// keeps its force and the campaign through its window, declares when
-    /// the bodies at the rally cover the bill, opens its reservation at two
-    /// cities on a soft capital, and is not released at the deadline while
-    /// its army was held away. See
-    /// `advanced/first_capital_strikes_the_open_window.rs`. Off by default.
-    first_capital_strikes_the_open_window: bool,
-    /// `first-capital-walks-the-one-landmass`: on a map with one landmass,
-    /// `first-capital-before-the-walls` counts uncharted ground as land in
-    /// its walk to the target capital, and the nearest free scout charts the
-    /// fog on that walk. See `advanced/first_capital_walks_the_one_landmass.rs`.
-    /// Off by default.
-    first_capital_walks_the_one_landmass: bool,
     /// `faith-war-on-a-small-world`: on a world of four living majors or
     /// fewer, the faith war on a founder whose faith already holds another
     /// major (or whose race reads 50%) opens without the power floor, the
@@ -7982,10 +7951,6 @@ pub struct AdvancedAi {
     /// walks to the wounded of its faith instead of at the nearest rival. See
     /// `advanced/guru_walks_to_the_wounded.rs`. Off by default.
     guru_walks_to_the_wounded: bool,
-    /// `government-reach-pays-the-switch`: a seat holding its listed
-    /// government takes `government-capacity-fallback`'s reach only for a
-    /// real gain in slots. See `advanced/government_reach.rs`. Off by default.
-    government_reach_pays_the_switch: bool,
     /// `gold-buys-the-opening-builder`: in the opening, with no Builder afield
     /// and work for one, the treasury buys the Builder. See
     /// `advanced/gold_buys_the_opening_builder.rs`. Off by default.
@@ -8251,18 +8216,6 @@ pub struct AdvancedAi {
     /// Science and a Farm +1 Food per adjacent own Seowon (Three Kingdoms).
     /// See `advanced/korea_mines_beside_the_seowon.rs`. Off by default.
     korea_mines_beside_the_seowon: bool,
-    /// `group-steps-read-the-field`: the frame's danger field for the group
-    /// step, rebuilt when the visible hostiles at war change.
-    /// `gutted-rival-passes-the-edge`: on an assigned Domination lane, a
-    /// staged declaration passes `declaration-needs-the-edge-2` against a
-    /// target whose steady power is at most 60% of its own 30-turn peak, at
-    /// 1.5 times what it has left. The peak rule was fitted on wars against
-    /// intact rivals. A rival that another empire has just gutted keeps its
-    /// old peak for 30 turns: in civvis-20261109T050249Z Macedon fell from
-    /// 684 to about 200 by turn 118 at defense 58-65 and walls 0-100, we
-    /// stood at 360-478, and no war opened until turn 151. The same window
-    /// came in 4 of 5 Gran Colombia games of 2026-11-09. Opt-in.
-    gutted_rival_passes_the_edge: bool,
     /// `good-land-lifts-the-city-target`: the plan's city target rises above
     /// the shared ten, to at most twelve, by one city for each good seat the
     /// empire can hold, while a city founded now still repays. See
@@ -8315,10 +8268,6 @@ pub struct AdvancedAi {
     /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
-    /// `handed-lane-keeps-the-competition`: a seat handed the Diplomatic
-    /// lane keeps the racer's competition claim. See
-    /// `advanced/diplo_competition_claim.rs`. Opt-in.
-    handed_lane_keeps_the_competition: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -8488,15 +8437,6 @@ pub struct AdvancedAi {
     /// the long way round a peaceful major's closed borders holds short of
     /// them instead, naming that major. See `AdvancedAi::long_road_holds`.
     long_road_names_the_blocker: bool,
-    /// `opening-yields-to-walls`: a declared conquest opening that has taken
-    /// nothing asks for terms and stands down once its target walls up with no
-    /// breaker held, or once it has spent the patience window without denting
-    /// the city. Over the 10-04/05 control runs 13 of 16 openings took
-    /// nothing; 9 of the 13 targets built walls 1-38 turns after the
-    /// declaration, and every one of the 13 ran until the whole strike force
-    /// was dead or the rival made peace (20-130 turns). See
-    /// `early_conquest::conquest_yields_to_walls`.
-    opening_yields_to_walls: bool,
     /// `luxury-buy-asks`: the live bridge asks a peaceful rival for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`). Off: no rival
     /// ever priced one -- 644 EQUALIZE asks of October 4-5, none closed.
@@ -8790,11 +8730,6 @@ pub struct AdvancedAi {
     /// baseline governor. See `advanced/lane_delegates_production.rs`.
     lane_delegates_production_2: bool,
 
-    /// `opening-force-keeps-its-members`: the undeclared early-conquest
-    /// opening's strike force is not drafted into non-urgent Destroy, Escort
-    /// or ClearCamp rows beyond `SIEGE_MEMBER_STRIKE_REACH`; see
-    /// `objective_board` and `conquest_force_member`.
-    opening_force_keeps_its_members: bool,
     /// `one-sanctuary`: the religious-defense sanctuary builds at most one
     /// Holy Site district for the empire. See
     /// `advanced/adopted_faith_sanctuary.rs`.
@@ -8893,10 +8828,6 @@ pub struct AdvancedAi {
     /// `outclassed-siege-stands-down`: by city tile, the first and the last
     /// turn of the field's current outclassed streak. Empty with the gene off.
     outclassed_sieges: BTreeMap<Pos, (u32, u32)>,
-    /// Reserve a missing land eye before economy claims while the first
-    /// capital opening still lacks a reachable target. Opt-in; see
-    /// `advanced/first_capital_recon.rs`.
-    land_recon_before_the_first_capital: bool,
     /// `open-city-is-the-objective`: at war with a major for any reason, an
     /// open city our land melee in reach would take within a few turns is
     /// the campaign's objective and the war's front, no peace is offered or
@@ -9213,10 +9144,6 @@ pub struct AdvancedAi {
     plant_reads_the_grid: bool,
     /// Replace an obsolete native path with the revealed launch milestone. Opt-in.
     revealed_launch_tech_takes_the_slot: bool,
-    /// `parity-upgrades-before-it-buys`: border parity upgrades the army we
-    /// hold before it buys, never buys an obsolete unit, and stops buying when
-    /// parity is out of reach. See `advanced/parity_upgrades_before_it_buys.rs`.
-    parity_upgrades_before_it_buys: bool,
     /// `parity-upgrades-before-it-buys-2`: version one, and the base
     /// controller's wartime defender purchases skip a unit two or more eras
     /// behind the world. See
@@ -9719,10 +9646,6 @@ pub struct AdvancedAi {
     /// bridge's retry window is not spent on an offer the host never signs.
     /// See `advanced/unchosen_war_peace.rs`. Opt-in.
     peace_waits_for_the_host_minimum: bool,
-    /// `research-follows-the-first-capital`: keep the preparing first-capital
-    /// army's breaker and unique melee research after the stepping stone ends.
-    /// See `advanced/first_capital_research.rs`. Off by default.
-    research_follows_the_first_capital: bool,
     /// `rear-cities-grow-through-the-war-hold`: while
     /// `threatened-war-holds-the-claims` holds the claims, the Granary,
     /// Aqueduct, Neighbourhood, backlog Builder, Campus building, parallel
@@ -10938,11 +10861,6 @@ pub struct AdvancedAi {
     /// Engineering goal stands. See
     /// `advanced/statue_civic_before_the_match_point.rs`. Off by default.
     statue_civic_before_the_match_point: bool,
-    /// `statue-civic-before-the-spy-civics`: on a Diplomatic seat the Spy
-    /// civics of `rival-science-run-opens-the-spy-civics` wait while the
-    /// Statue of Liberty's civic road is open. See
-    /// `advanced/statue_civic_before_the_spy_civics.rs`. Off by default.
-    statue_civic_before_the_spy_civics: bool,
     /// `statue-claims-run-behind-the-front`: under the threatened war's
     /// claim hold, the Statue of Liberty's Harbor and the Statue itself are
     /// still claimed in the rear cities. See
@@ -11396,10 +11314,6 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
-    /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
-    /// lane. Set on the retarget and never cleared, like the retarget;
-    /// read only by `handed-lane-keeps-the-competition`.
-    took_the_diplomatic_lane: bool,
     /// `upkeep-spares-the-amenity-repair`: an Amenity building or district
     /// goes through `upkeep-waits-for-the-income` while a widespread Amenity
     /// crisis holds. See `advanced/upkeep_spares_the_amenity_repair.rs`.
@@ -27876,9 +27790,6 @@ impl AdvancedAi {
         // Plaza's tier list reads this.
         self.base.plaza_serves_science =
             self.plaza_serves_science_on() || self.native_culture_plaza_economy(g, pid);
-        // `score-seat-expands-hard`: the Ancestral Hall, then the Chapel. See
-        // `advanced/score_expands_hard.rs`.
-        self.base.plaza_hall_first = false;
         self.refresh_campus_multiplier_constants(g);
         self.resolve_vanished_settlers(g, pid);
         // `taken-settler-is-retaken`: which of our civilians a hostile took
@@ -28019,12 +27930,6 @@ impl AdvancedAi {
         self.resolve_city_dispositions(g, pid, disposition_strategy);
         self.observe_campaign(g, pid);
         self.observe_victory_conversion(g, pid);
-        // `early-conquest-opening`: name or keep the opening's target, count
-        // the war's losses, and pin the campaign it has handed over — before
-        // the shipped campaign maintenance reads the plan, and before
-        // `assess` aims the army. Exact no-op while off. See
-        // `advanced/early_conquest.rs`.
-        self.maintain_conquest_opening();
         // `city-state-harvest`: name, keep or release the city-state city
         // the plan conquers next. Exact no-op while off. See
         // `advanced/city_state_harvest.rs`.

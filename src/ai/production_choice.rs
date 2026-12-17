@@ -1353,30 +1353,6 @@ impl BasicAi {
                 });
             }
         }
-        // `campus-before-harbor-2`: the capital's first Campus before its
-        // next Settler once the land grab has three cities to build them.
-        if self.capital_campus_first
-            && !self.minor
-            && !self.barb
-            && n_cities >= Self::CAPITAL_CAMPUS_MIN_CITIES
-            && g.cities[&cid].is_capital
-        {
-            if let Some(item) = Self::first_campus_item(g, pid, cid) {
-                return Some(self.race_takes_the_district_slot(g, pid, cid, item));
-            }
-        }
-        // `district-buildings-first-2`: and the Campus's Library in the same
-        // slot once the Campus stands.
-        if self.capital_library_first
-            && !self.minor
-            && !self.barb
-            && n_cities >= Self::CAPITAL_CAMPUS_MIN_CITIES
-            && g.cities[&cid].is_capital
-        {
-            if let Some(item) = Self::campus_library_item(g, pid, cid) {
-                return Some(item);
-            }
-        }
         // ⚠ Five conditions in one `&&` chain, and an empire that ends the game
         // with one city cannot say which of them refused. Named individually so
         // "the site search found nothing" is distinguishable from "the window

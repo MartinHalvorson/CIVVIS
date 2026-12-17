@@ -2183,11 +2183,6 @@ pub const GENES: &[Gene] = &[
     // tiles out for eighteen turns, each refusing any tile one archer could
     // reach. See `siege_train::STAGING_ESCORT_BODIES`.
     Gene { tag: "staging-gun-trusts-its-escort", field: "staging_gun_trusts_its_escort", kind: Kind::OptIn, enable: AdvancedAi::enable_staging_gun_trusts_its_escort, disable: AdvancedAi::disable_staging_gun_trusts_its_escort },
-    // Live King civvis-20261004T070716Z (game 49): the opening on Kyoto had
-    // its 4 Archers and 2 Warriors by turn 30, but a ClearCamp row and
-    // Destroy rows against raiders kept four of them home and it released
-    // at turn 40. See `AdvancedAi::conquest_force_member`.
-    Gene { tag: "opening-force-keeps-its-members", field: "opening_force_keeps_its_members", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_force_keeps_its_members, disable: AdvancedAi::disable_opening_force_keeps_its_members },
     // Live King 131343Z lost on Technology to a rival with fourteen cities
     // and twice our population that the campaign never touched. See
     // `advanced/runaway_expander.rs`.
@@ -2331,11 +2326,6 @@ pub const GENES: &[Gene] = &[
     // the fog, and were one-shot at turns 145 and 146. See
     // `siege_train::siege_stage_step`.
     Gene { tag: "staging-gun-remembers-hostiles", field: "staging_gun_remembers_hostiles", kind: Kind::OptIn, enable: AdvancedAi::enable_staging_gun_remembers_hostiles, disable: AdvancedAi::disable_staging_gun_remembers_hostiles },
-    // Live King civvis-20261005T024614Z (game 94) opened its conquest on
-    // Lisbon at turn 9 with one city and released it at turn 40, "the commit
-    // deadline passed before the force ever assembled" -- the release in 9 of
-    // the last 24 live games. See `early_conquest::conquest_force_estimate`.
-    Gene { tag: "conquest-opening-needs-the-production", field: "conquest_opening_needs_the_production", kind: Kind::OptIn, enable: AdvancedAi::enable_conquest_opening_needs_the_production, disable: AdvancedAi::disable_conquest_opening_needs_the_production },
     // Live King civvis-20261005T045443Z (game 101) planned Gwangju at 2.85
     // times Korea's power, five techs behind; Hwachas (60) one-shot four
     // Archers and the siege never brought the city under 181. See
@@ -2492,10 +2482,6 @@ pub const GENES: &[Gene] = &[
     // surprise war drained 184 Favor to 0 while Sweden rose to 17 points. See
     // `one_war::favor_spares_surprise`.
     Gene { tag: "favor-spares-the-surprise-war", field: "favor_spares_the_surprise_war", kind: Kind::OptIn, enable: AdvancedAi::enable_favor_spares_the_surprise_war, disable: AdvancedAi::disable_favor_spares_the_surprise_war },
-    // Live King openings of 2026-10-04/05: 4 of 7 named ten or fewer tiles
-    // from the capital took their city, 0 of 42 named further out. See
-    // `early_conquest::CONQUEST_NEAR_REACH_TILES`.
-    Gene { tag: "conquest-opening-stays-near", field: "conquest_opening_stays_near", kind: Kind::OptIn, enable: AdvancedAi::enable_conquest_opening_stays_near, disable: AdvancedAi::disable_conquest_opening_stays_near },
     // Diplomatic losses of October 2-5: about half met the deciding session
     // at 0-40 Favor while holding 200-1,000 Gold, and rivals paid us about
     // 5.5 Gold a point. See `append_favor_buy_order` in `civvis_orders`.
@@ -2633,14 +2619,6 @@ pub const GENES: &[Gene] = &[
     // closed borders; 7 to 18 units mustered at 0% ready from turn 129 to 160.
     // See `advanced/siege_road.rs`.
     Gene { tag: "siege-target-needs-a-road", field: "siege_target_needs_a_road", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_target_needs_a_road, disable: AdvancedAi::disable_siege_target_needs_a_road },
-    // `opening-yields-to-walls`: a declared conquest opening that has taken
-    // nothing asks for terms and stands down when its target walls up with
-    // no breaker held, or after the patience window with the city undented.
-    // 13 of 16 openings on 10-04/05 took nothing, 9 of their targets walled
-    // up 1-38 turns after the declaration, and each war ran until the strike
-    // force was dead or the rival made peace, 20-130 turns later. See
-    // `early_conquest::conquest_yields_to_walls`.
-    Gene { tag: "opening-yields-to-walls", field: "opening_yields_to_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_yields_to_walls, disable: AdvancedAi::disable_opening_yields_to_walls },
     // Live King game 160 (civvis-20261005T203103Z): an early Settler bound to
     // six tiles of its capital stood stranded from turn 29 to 66 and the
     // empire held two cities at t60. See
@@ -3083,13 +3061,6 @@ pub const GENES: &[Gene] = &[
     // over fresh 143.5 two tiles away). 49% of 1,224 of our foundings were
     // fresh water against the rivals' 64%. See `advanced/far_settle_site.rs`.
     Gene { tag: "settler-walks-to-the-better-site", field: "settler_walks_to_the_better_site", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_walks_to_the_better_site, disable: AdvancedAi::disable_settler_walks_to_the_better_site },
-    // `early-conquest-stands-down`: 28 live Emperor early-conquest declarations
-    // (10-08/09) took 0 cities within 30 turns at every power ratio (3 under
-    // 0.7, 13 at 0.7-1.0, 5 at 1.0-1.5, 7 at 1.5-4.6 times the target's
-    // military) and 1 by turn 120; peace came a median 15 turns later. The
-    // opening still scans, its scouts keep their caution, but it never opens.
-    // See `AdvancedAi::conquest_stands_down`.
-    Gene { tag: "early-conquest-stands-down", field: "early_conquest_stands_down", kind: Kind::OptIn, enable: AdvancedAi::enable_early_conquest_stands_down, disable: AdvancedAi::disable_early_conquest_stands_down },
     // `granary-claims-the-bound-queue`: 145 Emperor runs held 13,409 of
     // 21,729 housing-bound city-turns (t25-90) without a buildable Granary,
     // in streaks of median 9 / p90 29 turns against 5.3 to build it, while
@@ -4470,13 +4441,6 @@ pub const GENES: &[Gene] = &[
     // Chapel. Live Deity: 9 of 17 Science games built Throne + Chapel, none the
     // Agency. See `BasicAi::plaza_building_item_for`.
     Gene { tag: "plaza-serves-the-scientist", field: "plaza_serves_the_scientist", kind: Kind::OptIn, enable: AdvancedAi::enable_plaza_serves_the_scientist, disable: AdvancedAi::disable_plaza_serves_the_scientist },
-    // `parity-upgrades-before-it-buys`: live Lv 8 Deity Korea Online, games
-    // played out: three eliminations since 11-05 02:01Z, all obsolete armies
-    // (044106Z capital at t103 with 10 Archers and 7 Warriors against Greece's
-    // 50) while border parity bought 80-Gold Warriors at t36-66 for an
-    // unreachable 237-595 power. Upgrades first, no unit two eras behind, no
-    // buy at twice our power. See `advanced/parity_upgrades_before_it_buys.rs`.
-    Gene { tag: "parity-upgrades-before-it-buys", field: "parity_upgrades_before_it_buys", kind: Kind::OptIn, enable: AdvancedAi::enable_parity_upgrades_before_it_buys, disable: AdvancedAi::disable_parity_upgrades_before_it_buys },
     // Version two of `parity-upgrades-before-it-buys`: the base controller's
     // wartime and declaration-window defender purchases bought Ancient
     // bodies late (46 Heavy Chariots in 33 live Deity games, 34 after turn
@@ -4600,13 +4564,6 @@ pub const GENES: &[Gene] = &[
     // when Favor reaches it, and our soldiers condemn that faith at peace. See
     // `advanced/world_religion_condemns.rs`.
     Gene { tag: "world-religion-condemns-the-faith", field: "world_religion_condemns_the_faith", kind: Kind::OptIn, enable: AdvancedAi::enable_world_religion_condemns_the_faith, disable: AdvancedAi::disable_world_religion_condemns_the_faith },
-    // Live Deity, 11-04 21Z to 11-05: into Communism Science rose 17 of 17
-    // (median +15%), into Corporate Libertarianism it fell 5 of 5 at t171-193
-    // (median -15%, worst -27%), on a two-slot gain the capacity fallback took
-    // in the seats closest to a win. Under the gene a seat holding its listed
-    // government reaches only for three slots or more. See
-    // `advanced/government_reach.rs`.
-    Gene { tag: "government-reach-pays-the-switch", field: "government_reach_pays_the_switch", kind: Kind::OptIn, enable: AdvancedAi::enable_government_reach_pays_the_switch, disable: AdvancedAi::disable_government_reach_pays_the_switch },
     // `plaza-serves-the-scientist-3`: version 3 of `plaza-serves-the-scientist`
     // (carrying 1 and 2). The Science seat's Government Plaza district claims
     // the capital's queue once its Campus stands. See
@@ -5422,24 +5379,6 @@ pub const GENES: &[Gene] = &[
     // 11-18. civvis.ai seats it (`advanced/site_deployment.rs`).
     // Opt-in; see `advanced/each_civ_draws_its_width.rs`.
     Gene { tag: "each-civ-draws-its-width", field: "each_civ_draws_its_width", kind: Kind::OptIn, enable: AdvancedAi::enable_each_civ_draws_its_width, disable: AdvancedAi::disable_each_civ_draws_its_width },
-    // Live Deity Macedon civvis-20261111T040704Z named the Cree capital at
-    // t16 and never declared: the reservation waited for the third city
-    // (t29), the campaign was re-aimed at Tyre (t36, t44), an interception
-    // war stopped the staging (t46), and only two of six bodies ever stood at
-    // the rally while the capital read defence 18-28 and the Cree army 104
-    // against our 226 (t40). Over 109 live Deity games a rival city within
-    // 12 tiles stood unwalled at defence 25 or less in 75, an original
-    // capital in 25. The opening keeps its window and strikes through it.
-    // Opt-in; see `advanced/first_capital_strikes_the_open_window.rs`.
-    Gene { tag: "first-capital-strikes-the-open-window", field: "first_capital_strikes_the_open_window", kind: Kind::OptIn, enable: AdvancedAi::enable_first_capital_strikes_the_open_window, disable: AdvancedAi::disable_first_capital_strikes_the_open_window },
-    // Live Deity Macedon, Tiny Pangaea, Online (040245Z): Washington was
-    // charted at t11, 12 tiles out behind no walls, and refused at every
-    // note from t12 to t62 as "no charted land walk reaches their capital":
-    // the capital exchange charts the capital, not the ground between. On a
-    // map with one landmass the first capital's walk counts uncharted ground
-    // as land, and the nearest free scout charts that fog. Opt-in; see
-    // `advanced/first_capital_walks_the_one_landmass.rs`.
-    Gene { tag: "first-capital-walks-the-one-landmass", field: "first_capital_walks_the_one_landmass", kind: Kind::OptIn, enable: AdvancedAi::enable_first_capital_walks_the_one_landmass, disable: AdvancedAi::disable_first_capital_walks_the_one_landmass },
     // Live Deity 4-player Pangaea civvis-20261111T040245Z: the Netherlands'
     // Protestantism held a second major from t51 ("religion race reads 50%")
     // and won at t83; the faith war on it was held at t52 on power alone (199
@@ -5654,10 +5593,6 @@ pub const GENES: &[Gene] = &[
     // the scout launches within 15 turns. See
     // `advanced/idle_sea_scout_within_reach.rs`.
     Gene { tag: "idle-sea-scout-within-reach", field: "idle_sea_scout_within_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_sea_scout_within_reach, disable: AdvancedAi::disable_idle_sea_scout_within_reach },
-    // `gutted-rival-passes-the-edge`: a Domination lane's staged declaration
-    // passes the peak edge against a target at 60% or less of its 30-turn
-    // peak. Opt-in; see the field.
-    Gene { tag: "gutted-rival-passes-the-edge", field: "gutted_rival_passes_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_gutted_rival_passes_the_edge, disable: AdvancedAi::disable_gutted_rival_passes_the_edge },
     // Live 11-09: 21 Gurus spent 80 turns within 4 tiles of a wounded friend
     // and 13 beside one, and walked at rivals that killed 8 of 16 they hit.
     Gene { tag: "guru-walks-to-the-wounded", field: "guru_walks_to_the_wounded", kind: Kind::OptIn, enable: AdvancedAi::enable_guru_walks_to_the_wounded, disable: AdvancedAi::disable_guru_walks_to_the_wounded },
@@ -5732,14 +5667,6 @@ pub const GENES: &[Gene] = &[
     // against the leaders' 11-14 from t63 to t102). Opt-in; see
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
-    // Live 2026-12-11..13: 18 games had the diplomatic-lead-takes-the-lane
-    // handover; 11 claimed competitions before it and none after it, because
-    // the retarget hands the claim to the Diplomatic seat's gene, which is
-    // off. Four were lost to Science on 16-19 points (072004Z on 19). With
-    // the gene and racer-seat-claims-the-competition on, a handed seat keeps
-    // the racer's claim (a competition it trails and can still win). Opt-in;
-    // see `advanced/diplo_competition_claim.rs`.
-    Gene { tag: "handed-lane-keeps-the-competition", field: "handed_lane_keeps_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_handed_lane_keeps_the_competition, disable: AdvancedAi::disable_handed_lane_keeps_the_competition },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel
@@ -5763,8 +5690,6 @@ pub const GENES: &[Gene] = &[
     // can hold while the city out-earns its Settler, several Settlers at a
     // time. See `advanced/no_city_limit.rs`.
     Gene { tag: "no-city-limit", field: "no_city_limit", kind: Kind::OptIn, enable: AdvancedAi::enable_no_city_limit, disable: AdvancedAi::disable_no_city_limit },
-    // A missing land eye precedes economy claims until an early Domination target is charted.
-    Gene { tag: "land-recon-before-the-first-capital", field: "land_recon_before_the_first_capital", kind: Kind::OptIn, enable: AdvancedAi::enable_land_recon_before_the_first_capital, disable: AdvancedAi::disable_land_recon_before_the_first_capital },
     // The opening Scout the barbarian defence displaced is the next build in
     // that city, and a Scout lost before turn 25 Online while no rival capital
     // is charted is replaced at once, once a game. See `ai/scout_first.rs`.
@@ -6100,8 +6025,6 @@ pub const GENES: &[Gene] = &[
     // bridge's five-turn retry lands the first ask on the first turn the host
     // signs. Opt-in; see `advanced/unchosen_war_peace.rs`.
     Gene { tag: "peace-waits-for-the-host-minimum", field: "peace_waits_for_the_host_minimum", kind: Kind::OptIn, enable: AdvancedAi::enable_peace_waits_for_the_host_minimum, disable: AdvancedAi::disable_peace_waits_for_the_host_minimum },
-    // Opt-in; see `advanced/first_capital_research.rs`.
-    Gene { tag: "research-follows-the-first-capital", field: "research_follows_the_first_capital", kind: Kind::OptIn, enable: AdvancedAi::enable_research_follows_the_first_capital, disable: AdvancedAi::disable_research_follows_the_first_capital },
     // Gran Colombia Deity Domination 11-11/12: the war's hold held every city's
     // growth claims for a median 36 turns a game, while the threat stood at one
     // city. Rear cities keep the Granary, Aqueduct, Neighbourhood, backlog
@@ -6746,13 +6669,6 @@ pub const GENES: &[Gene] = &[
     // Settler for Colonization and Expropriation. See
     // `advanced/settler_card_needs_a_settler.rs`.
     Gene { tag: "settler-card-needs-a-settler", field: "settler_card_needs_a_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_card_needs_a_settler, disable: AdvancedAi::disable_settler_card_needs_a_settler },
-    // Calibrated Deity proxy 2026-12-16 (seeds 2026121599000..029 and
-    // 98000..029, same civs): the Diplomatic lane won 30 of 60 where the
-    // Science lane won 44. Its civic slot took Diplomatic Service and
-    // Nationalism for the Spy slots before the tier-two government that
-    // opens the Statue's civic goal. See
-    // `advanced/statue_civic_before_the_spy_civics.rs`.
-    Gene { tag: "statue-civic-before-the-spy-civics", field: "statue_civic_before_the_spy_civics", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_before_the_spy_civics, disable: AdvancedAi::disable_statue_civic_before_the_spy_civics },
     // Calibrated Deity proxy 2026-12-16 (Diplomatic lane, 60 games): from
     // t90 the threatened war's claim hold was on at 24% of a losing seat's
     // turns, and it held the Statue's Harbor claim on 45 of the 85 turns a

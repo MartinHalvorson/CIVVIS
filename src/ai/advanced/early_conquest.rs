@@ -193,17 +193,6 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // the lifecycle
     // ------------------------------------------------------------------
-
-    /// ⭐ Start of turn: keep the opening honest.
-    ///
-    /// Runs before `maintain_city_campaign` so the pinned plan is in place
-    /// before the shipped campaign maintenance reads it, and before `assess`
-    /// so the strategic plan aims at the pinned city on the same turn the
-    /// war opens. Exact no-op with the gene off.
-    pub(crate) fn maintain_conquest_opening(&mut self) {
-        self.conquest_closed = false;
-        return;
-    }
 }
 
 #[cfg(test)]

@@ -960,29 +960,26 @@ fn source_recovery_resumes_one_foundation_then_builds_its_shrine() {
 #[test]
 fn source_recovery_survives_complete_turns_and_requested_city_hints() {
     for delegated in [false, true] {
-            let (mut g, mut ai, home) = stranded_founder(2);
-            if delegated {
-                ai.enable_lane_delegates_production_2();
-            }
-            ai.enable_granary_claims_the_bound_queue();
-            let target = g
-                .player_city_ids(0)
-                .into_iter()
-                .find(|cid| *cid != home)
-                .unwrap();
-            ai.plan = Some(recovery_plan(&ai, &g));
-            assert!(matches!(ai.preview_live_production(&g, 0, target),
+        let (mut g, mut ai, home) = stranded_founder(2);
+        if delegated {
+            ai.enable_lane_delegates_production_2();
+        }
+        ai.enable_granary_claims_the_bound_queue();
+        let target = g
+            .player_city_ids(0)
+            .into_iter()
+            .find(|cid| *cid != home)
+            .unwrap();
+        ai.plan = Some(recovery_plan(&ai, &g));
+        assert!(matches!(ai.preview_live_production(&g, 0, target),
                 Some(Item::District { district, .. }) if district == "lavra"));
-            assert_eq!(
-                recovery_claims(&g),
-                0,
-                "preview does not mutate the native board"
-            );
-            ai.take_turn(&mut g, 0);
-            assert!(
-                recovery_claims(&g) >= 1,
-                "delegated={delegated}"
-            );
+        assert_eq!(
+            recovery_claims(&g),
+            0,
+            "preview does not mutate the native board"
+        );
+        ai.take_turn(&mut g, 0);
+        assert!(recovery_claims(&g) >= 1, "delegated={delegated}");
     }
 }
 

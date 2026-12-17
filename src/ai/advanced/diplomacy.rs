@@ -3305,8 +3305,6 @@ impl AdvancedAi {
     }
 
     pub(super) fn advanced_spies(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        // `culture-denial-heist`: see `Game::heist_reads_the_host_menu`.
-        g.heist_reads_the_host_menu = false;
         // `spies-steal-the-lead`: see `Game::spy_targets_read_the_host`.
         g.spy_targets_read_the_host = self.spies_steal_the_lead_on(plan);
         self.spy_orders_until.retain(|_, until| *until > g.turn);

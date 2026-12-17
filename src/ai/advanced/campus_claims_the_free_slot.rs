@@ -216,18 +216,15 @@ impl AdvancedAi {
             return;
         }
         let saved = (
-            self.base.capital_campus_first,
             self.base.campus_before_the_army,
             self.base.campus_before_the_army_2,
             self.base.campus_before_the_army_3,
         );
-        self.base.capital_campus_first = false;
         self.base.campus_before_the_army = false;
         self.base.campus_before_the_army_2 = false;
         self.base.campus_before_the_army_3 = false;
         self.base.cities(g, pid);
         (
-            self.base.capital_campus_first,
             self.base.campus_before_the_army,
             self.base.campus_before_the_army_2,
             self.base.campus_before_the_army_3,

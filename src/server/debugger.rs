@@ -2436,7 +2436,6 @@ impl Session {
     fn debug_carry_preferences(&mut self, played: &Game) {
         self.game.players[0].citizen_food_bias = played.players[0].citizen_food_bias;
         self.game.players[0].city_directives = played.players[0].city_directives.clone();
-        self.game.heist_reads_the_host_menu = played.heist_reads_the_host_menu;
         self.game.board_written();
     }
 
