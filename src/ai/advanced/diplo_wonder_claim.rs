@@ -498,6 +498,21 @@ impl AdvancedAi {
         })
     }
 
+    /// Diplomatic Victory Points banked in a finisher wonder that a city of
+    /// ours could land within [`DIPLO_FINISHER_HOLD_TURNS`]. `0` when the
+    /// finisher rule is off or no city holds one at the finish line.
+    pub(super) fn diplo_finisher_banked_points(&self, g: &Game, pid: usize) -> i64 {
+        if !self.diplo_finisher_on(g) {
+            return 0;
+        }
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| self.diplo_finisher_in_reach(g, pid, cid))
+            .map(|(_, points)| points as i64)
+            .max()
+            .unwrap_or(0)
+    }
+
     /// The fewest turns any city of ours needs for the wonder `item` names,
     /// whatever its queue holds this turn.
     fn diplo_finisher_soonest(&self, g: &Game, pid: usize, item: &Item) -> Option<f64> {
