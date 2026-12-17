@@ -198,7 +198,11 @@ FORWARD_FOR_S = 45.0
 #: hand-over and a whole quick game started and played where nobody saw it.
 BEHIND_AFTER_S = 6.0
 BEHIND_NOTICE = ("Civilization VI is running behind your other windows. "
-                 f"Click it in the {'Dock' if sys.platform == 'darwin' else 'taskbar'}.")
+                 "Click it in the Dock.")
+# The site quotes the line above and reads it from this file as a plain string
+# (`beta/battle_page_test.py`), so Windows's own word is put in afterwards.
+if sys.platform != "darwin":
+    BEHIND_NOTICE = BEHIND_NOTICE.replace("Dock", "taskbar")
 
 
 # ------------------------------------------------------------------ options
