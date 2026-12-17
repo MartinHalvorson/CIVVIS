@@ -570,26 +570,6 @@ fn held_strip(screen: f64) -> (Game, u32, u32, Vec<u32>) {
     (game, target, soldier, mates)
 }
 
-/// `turns` turns in which the soldier holds short of the screen and the
-/// mates march, reconciling the ledger after each.
-fn hold_beside_marchers(
-    ai: &mut AdvancedAi,
-    g: &mut Game,
-    target: u32,
-    soldier: u32,
-    mates: &[u32],
-    turns: u32,
-) {
-    for _ in 0..turns {
-        let _ = ai.note_stage_march(g, soldier, target, &StageMarch::Hold { wet: 30 });
-        for mate in mates {
-            let _ = ai.note_stage_march(g, *mate, target, &StageMarch::Ordinary);
-        }
-        ai.reconcile_commitments(g, 0);
-        g.turn += 1;
-    }
-}
-
 fn blocker_ai(gene: bool, g: &Game, target: u32) -> AdvancedAi {
     let mut ai = ai(true, g, target);
     // As armed live: version 1 on beside the gene, or alone.

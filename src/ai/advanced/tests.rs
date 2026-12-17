@@ -23575,62 +23575,6 @@ fn immediate_kill_priority_rejects_a_poisoned_finish() {
     assert!(!g.units.contains_key(&victim));
 }
 
-fn remembered_naval_escort_field() -> (Game, AdvancedAi, u32, u32, Pos, Pos) {
-    let (mut game, _, home) = barbarian_field(99_132_700);
-    for uid in game.player_unit_ids(0) {
-        game.remove_unit(uid);
-    }
-    game.turn = 30;
-    game.players[0].techs.insert(crate::name!("shipbuilding"));
-    let start = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|pos| {
-            game.wdist(*pos, home) > 4
-                && game.nbrs(*pos).len() == 6
-                && [
-                    (pos.0 + 1, pos.1),
-                    (pos.0 + 2, pos.1),
-                    (pos.0 + 2, pos.1 - 1),
-                ]
-                .iter()
-                .all(|p| game.map.get(*p).is_some() && game.city_at(*p).is_none())
-        })
-        .unwrap();
-    let water = (start.0 + 1, start.1);
-    let target = (start.0 + 2, start.1);
-    let seen = (start.0 + 2, start.1 - 1);
-    for pos in game.nbrs(start) {
-        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
-    }
-    for pos in [water, seen] {
-        let tile = game.map.tiles.get_mut(&pos).unwrap();
-        tile.terrain = crate::name!("coast");
-        tile.improvement = None;
-    }
-    let guard = game.spawn_test_unit("archer", 0, start);
-    let settler = game.spawn_test_unit("settler", 0, target);
-    let mut ai = AdvancedAi::new();
-    ai.disable_come_ashore(); // Matches the recorded live deployment.
-    ai.bind_settler_guard(&game, settler, guard);
-    ai.hostile_last_seen.insert(
-        999_999,
-        super::RememberedHostile {
-            pos: seen,
-            when: game.turn - 1,
-            owner: 1,
-            kind: crate::name!("caravel"),
-        },
-    );
-    assert!(
-        game.can_move(guard, water),
-        "the risky embarkation is legal"
-    );
-    (game, ai, guard, settler, start, water)
-}
-
 fn remembered_shore_gun_fixture() -> (Game, AdvancedAi, u32, Pos) {
     let (mut g, front, refuge, barbarian) =
         barbarian_front_board(91_623).expect("barbarian fixture");

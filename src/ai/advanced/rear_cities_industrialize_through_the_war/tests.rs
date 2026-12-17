@@ -32,15 +32,6 @@ fn calm() -> StrategicPlan {
     }
 }
 
-/// Recovery holds the claims while the war lasts; `threatened` is named.
-fn recovery(threatened: u32) -> StrategicPlan {
-    StrategicPlan {
-        strategy: GrandStrategy::Recovery,
-        threatened_city: Some(threatened),
-        ..calm()
-    }
-}
-
 /// The Factory claim, and this gene when `rear`.
 fn seat(rear: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();

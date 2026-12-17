@@ -317,32 +317,6 @@ fn an_open_band_bank_holds_the_strike() {
     assert!(!g.is_at_war(0, 1));
 }
 
-/// The heretic strike's war on rival 1, opened at turn 83, with our city
-/// still being converted and Cold War known.
-fn strike_war() -> (Game, AdvancedAi, StrategicPlan) {
-    let (mut g, mut ai) = culture_fixture();
-    g.players[0].civics.insert(crate::name!("cold_war"));
-    g.at_war.insert((0, 1));
-    g.at_war.insert((1, 0));
-    ai.faith_strike_last.insert(1, 83);
-    ai.faith_war_before_the_flip_war = Some(faith_war_before_the_flip::FaithWar {
-        rival: 1,
-        opened: 83,
-        spreader_seen: 83,
-    });
-    g.turn = 95;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Culture,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: g.turn,
-        rush: false,
-    };
-    (g, ai, plan)
-}
-
 /// Rival 1 knows `lead` more techs than we do, on the seats' own trees.
 fn rival_leads_by(g: &mut Game, lead: usize) {
     let target = g.players[0].techs.len() + lead;

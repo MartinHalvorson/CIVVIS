@@ -3,10 +3,6 @@
 use super::tests::{at, flat_board};
 use super::*;
 
-fn row(ai: &AdvancedAi, key: ObjectiveKey) -> Option<&Objective> {
-    ai.objective_board().rows.iter().find(|row| row.key == key)
-}
-
 #[test]
 fn camps_close_the_age_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();

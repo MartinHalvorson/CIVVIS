@@ -6037,13 +6037,12 @@ fn decide(
     // while it is too cold for the friendship ask. See `append_tribute_order`.
     // `tribute-and-friendship-land`: both tributes price a point at what Gold
     // buys in the world's era. Ten with the gene off.
-    let tribute_gold_per_point = TRIBUTE_GOLD_PER_POINT;
     if ai.tribute_buys_the_friendship_enabled() {
         match append_tribute_order_priced(
             state,
             &mut orders,
             ai.tribute_aims_past_the_line(),
-            tribute_gold_per_point,
+            TRIBUTE_GOLD_PER_POINT,
         ) {
             None => note_bits.push("tribute=1".to_string()),
             Some(why @ ("tribute_hold:treasury" | "tribute_hold:deal_in_flight")) => {
@@ -6056,7 +6055,7 @@ fn decide(
     // until it can be asked for a friendship. See
     // `append_neighbour_tribute_order`.
     if ai.tribute_warms_the_neighbour_enabled() {
-        match append_neighbour_tribute_order_priced(state, &mut orders, tribute_gold_per_point) {
+        match append_neighbour_tribute_order_priced(state, &mut orders, TRIBUTE_GOLD_PER_POINT) {
             None => note_bits.push("neighbour_tribute=1".to_string()),
             Some("neighbour_tribute_hold:no_neighbour") => {}
             Some(why) => note_bits.push(why.to_string()),
@@ -6841,11 +6840,7 @@ fn decide(
     if let Some(swap) = native_plot_swap::choose(snapshot, state, &orders) {
         orders.push(swap);
     }
-    let (mut orders, refused_before, friendship_spared) =
-        withhold_refused_orders_sparing(orders, state, host_order_refusals, |order| false);
-    if friendship_spared > 0 {
-        note_bits.push(format!("friendship_ask_spared={friendship_spared}"));
-    }
+    let (mut orders, refused_before) = withhold_refused_orders(orders, state, host_order_refusals);
     if !refused_before.is_empty() {
         note_bits.push(format!(
             "withheld_refused={} [{}]",

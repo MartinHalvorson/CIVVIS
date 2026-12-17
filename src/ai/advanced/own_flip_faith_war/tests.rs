@@ -1,5 +1,5 @@
 use super::*;
-use crate::ai::advanced::faith_war_before_the_flip::{FaithWar, SmallWorldRace};
+use crate::ai::advanced::faith_war_before_the_flip::FaithWar;
 use std::sync::Arc;
 
 const FAITH: &str = "Orthodoxy";
@@ -80,12 +80,6 @@ fn fixture(
     assert!(!g.civ_follows_religion(2, FAITH) && !g.civ_follows_religion(3, FAITH));
     (g, ai, plan, leaning)
 }
-
-const READING: SmallWorldRace = SmallWorldRace {
-    majors: 4,
-    race: 25,
-    others: 0,
-};
 
 /// The declaration desk's counter-war floor does not hold the founder on
 /// the gene's reading.

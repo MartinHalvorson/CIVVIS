@@ -236,31 +236,6 @@ fn no_reinforcement_from_an_incomplete_roster_or_stable_pressure() {
     assert_eq!(g.log.len(), before, "normal scouting keeps its turn");
 }
 
-/// `campaign()` with player 1 holding `total` cities, the first `followers`
-/// of the others following Taoism and the rest, with `nearby`, Orthodox.
-fn majority_of(followers: usize, total: usize) -> (Game, AdvancedAi, u32, u32) {
-    let (mut g, mut ai, nearby, uid) = campaign();
-    ai.enable_religion_finishes_majorities();
-    let spots = [(14, 15), (21, 15), (28, 16), (7, 17), (35, 12)];
-    let mut cities = vec![nearby];
-    for pos in spots.iter().take(total - 1) {
-        cities.push(g.found_city_for(1, *pos, None));
-    }
-    assert_eq!(g.player_city_ids(1).len(), total);
-    for (i, id) in cities.iter().enumerate() {
-        let faith = if i > 0 && i <= followers {
-            "Taoism"
-        } else {
-            "Orthodoxy"
-        };
-        let city = g.cities.get_mut(id).unwrap();
-        city.atheist_pressure = 0.0;
-        city.pressure.clear();
-        city.pressure.insert(faith.into(), 1000.0);
-    }
-    (g, ai, nearby, uid)
-}
-
 #[test]
 fn war_holdout_spread_requires_corps_protection_and_peaceful_rivals_finished() {
     let (mut g, mut ai, nearby, uid) = campaign();

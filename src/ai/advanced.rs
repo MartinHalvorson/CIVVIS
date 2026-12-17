@@ -12996,9 +12996,6 @@ mod trader_braves_the_far_raid;
 #[cfg(test)]
 mod trader_braves_the_far_raid_tests;
 mod trader_fills_the_idle_route;
-/// `tribute-and-friendship-land`: see
-/// `advanced/tribute_and_friendship_land.rs`.
-mod tribute_and_friendship_land;
 /// `tribute-buys-the-friendship`: see
 /// `advanced/tribute_buys_the_friendship.rs`.
 mod tribute_buys_the_friendship;

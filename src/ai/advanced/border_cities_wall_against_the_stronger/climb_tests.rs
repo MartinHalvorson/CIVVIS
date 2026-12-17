@@ -81,12 +81,6 @@ fn builder() -> Item {
     }
 }
 
-fn medieval() -> Item {
-    Item::Building {
-        building: crate::name!("medieval_walls"),
-    }
-}
-
 #[test]
 fn version_two_carries_the_first_tier() {
     let (mut game, _, front) = walled_border(4, 130.0);

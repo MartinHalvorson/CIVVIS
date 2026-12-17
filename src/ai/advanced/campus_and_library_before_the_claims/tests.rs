@@ -504,7 +504,7 @@ fn a_score_seat_puts_its_first_campus_first_and_other_targets_keep_the_granary()
 /// Production in keeps its queue on both.
 #[test]
 fn a_score_seat_keeps_its_wonder_ahead_of_the_university() {
-    let (g, ranked, armed, plan) = university_board();
+    let (g, ranked, armed, _plan) = university_board();
     let cid = ranked[0];
     let wonder = Item::Wonder {
         wonder: crate::name!("pyramids"),

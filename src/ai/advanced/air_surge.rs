@@ -2208,19 +2208,6 @@ impl AdvancedAi {
         self.air_surge_plan = Some(next);
     }
 
-    /// Candidate-only scoring for the existing package tests. The live
-    /// governor additionally accounts for the candidate city's current queue.
-    #[cfg(test)]
-    pub(crate) fn air_surge_production_value(
-        &self,
-        g: &Game,
-        pid: usize,
-        item: &Item,
-        turns: f64,
-    ) -> Option<f64> {
-        self.air_surge_package_value(g, pid, item, turns, self.air_surge_status)
-    }
-
     /// A queue is still a requirement until it finishes. Exclude this city's
     /// committed item from its own quota, while other cities continue to count
     /// it as supplied. Recount from the board because the governor may already

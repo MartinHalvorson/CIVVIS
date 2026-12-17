@@ -1,10 +1,8 @@
 use super::super::{GrandStrategy, StrategicPlan, VictoryTarget};
 use super::*;
-use crate::game::{HostMenuEntry, HostResearchQuote, Item};
+use crate::game::HostResearchQuote;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-
-const TAG: &str = "duel-war-learns-the-castle-2";
 
 /// A walled live-duel capital at peace, with nothing of the rival's in
 /// sight: version 1's board without the war. Castles has 250 Science to go
@@ -69,27 +67,6 @@ fn walled_duel_at_peace() -> (Game, AdvancedAi, StrategicPlan, u32) {
         rush: false,
     };
     (g, ai, plan, city)
-}
-
-fn medieval_walls() -> Item {
-    Item::Building {
-        building: crate::name!("medieval_walls"),
-    }
-}
-
-/// Castles learned and the host quoting the Medieval Walls at `turns`.
-fn castles_learned(g: &mut Game, city: u32, turns: f64) {
-    g.players[0].techs.insert(crate::name!("castles"));
-    Arc::make_mut(&mut g.host_buildable)
-        .entry(city)
-        .or_default()
-        .insert(
-            Game::production_block_key(&medieval_walls()),
-            HostMenuEntry {
-                cost: Some(110.0),
-                turns: Some(turns),
-            },
-        );
 }
 
 #[test]

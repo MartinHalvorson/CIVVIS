@@ -234,62 +234,6 @@ fn first_builder_reserve_2_is_a_one_shot_after_expansion() {
     assert!(gene.opt_in() && gene.screenable());
 }
 
-fn border_parity_native_quotes(game: &mut Game, city: u32) {
-    let offers = [
-        ("horseman", 160.0),
-        ("crossbowman", 360.0),
-        ("pikeman", 360.0),
-        ("knight", 440.0),
-        ("musketman", 480.0),
-        ("trebuchet", 400.0),
-        ("skirmisher", 300.0),
-    ];
-    game.players[0].civ = "Gran Colombia".to_string();
-    for (unit, _) in offers {
-        let spec = &game.rules.units[unit];
-        game.players[0].techs.extend(spec.tech);
-        if let Some(resource) = spec.requires_resource {
-            game.players[0].strategic_resources.insert(resource, 40.0);
-        }
-    }
-    let menu_key = |unit: &str| {
-        Game::production_block_key(&Item::Unit {
-            unit: Name::new(unit),
-        })
-    };
-    game.replace_host_menus(
-        BTreeMap::from([(
-            city,
-            offers
-                .iter()
-                .map(|(unit, _)| (menu_key(unit), crate::game::HostMenuEntry::default()))
-                .collect(),
-        )]),
-        BTreeMap::from([(
-            city,
-            offers
-                .iter()
-                .map(|(unit, gold)| {
-                    (
-                        menu_key(unit),
-                        crate::game::HostPurchaseEntry {
-                            gold: Some(*gold),
-                            faith: None,
-                        },
-                    )
-                })
-                .collect(),
-        )]),
-        BTreeMap::new(),
-    );
-    for (unit, _) in offers {
-        let item = Item::Unit {
-            unit: Name::new(unit),
-        };
-        assert!(game.can_produce(0, city, &item), "{unit} must be unlocked");
-    }
-}
-
 /// `age-closer`: three points short of a Normal Age names the shortfall;
 /// at the bar, eight short, or off, nothing; and the ordinary closeness
 /// limit stands for the buyer to lift.

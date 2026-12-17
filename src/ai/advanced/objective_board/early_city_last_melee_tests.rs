@@ -21,13 +21,6 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, u32, TaskForce) {
     (g, ai, city, guard, archer, force)
 }
 
-fn facts(g: &Game) -> BTreeMap<u32, UnitFacts> {
-    g.units
-        .values()
-        .map(|u| (u.id, UnitFacts::of(g, u.id)))
-        .collect()
-}
-
 #[test]
 fn early_city_last_melee_survives_a_higher_ranked_urgent_defense_allocation() {
     let (mut g, mut ai, capital, guard, archer, capital_force) = fixture();

@@ -384,31 +384,6 @@ fn an_oil_upgrade_uses_its_own_supply() {
     assert_eq!(g.strategic_stockpile(0, crate::name!("aluminum")), 8.0);
 }
 
-fn produce_wing(g: &mut Game, cities: [u32; 2]) {
-    for cid in cities {
-        let item = Item::Unit {
-            unit: crate::name!("bomber"),
-        };
-        g.apply(
-            0,
-            &Action::Produce {
-                city: cid,
-                item: item.clone(),
-            },
-        )
-        .unwrap();
-        g.cities.get_mut(&cid).unwrap().production = g.item_cost_for_city(0, cid, &item);
-    }
-    next_owned_turn(g);
-    assert_eq!(
-        g.units
-            .values()
-            .filter(|unit| unit.owner == 0 && unit.kind == "bomber")
-            .count(),
-        2
-    );
-}
-
 #[test]
 fn escort_choice_keeps_ready_helicopters_and_inactive_controls() {
     for case in ["ready_helicopters", "surplus", "off", "science", "wounded"] {

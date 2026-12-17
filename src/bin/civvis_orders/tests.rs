@@ -12273,57 +12273,6 @@ fn tribute_and_friendship_land_prices_the_gift_by_the_era() {
     assert_eq!(tribute_amount(2.5, 10.0), 30);
 }
 
-/// `tribute-and-friendship-land`: a friendship order that has struck out is
-/// still sent when spared; every other struck order is withheld as before.
-#[test]
-fn tribute_and_friendship_land_spares_the_struck_friendship_ask() {
-    let issued = |kind: &str, verb: &str| IssuedOrder {
-        kind: kind.to_string(),
-        subject: Some(4),
-        verb: Some(verb.to_string()),
-        pos: None,
-    };
-    let friendship = issued("friendship", "DECLARE_FRIEND");
-    let denounce = issued("denounce", "DENOUNCE");
-    let mut refusals = HostOrderRefusals::default();
-    for turn in 51..51 + ORDER_REFUSAL_STRIKES {
-        let checks: Vec<OrderCheck> = [(&friendship, "not_friends"), (&denounce, "not_denounced")]
-            .into_iter()
-            .map(|(order, why)| OrderCheck {
-                order: order.clone(),
-                verdict: Verdict::Failed(why.to_string()),
-            })
-            .collect();
-        refusals.observe(&checks, turn);
-    }
-    let wire = |order: &IssuedOrder| Order {
-        kind: if order.kind == "friendship" {
-            "friendship"
-        } else {
-            "denounce"
-        },
-        subject: order.subject,
-        verb: order.verb.clone(),
-        pos: order.pos,
-    };
-    let state = StateSnapshot {
-        turn: 54,
-        ..StateSnapshot::default()
-    };
-    let orders = || vec![wire(&friendship), wire(&denounce)];
-    let (allowed, withheld, spared) =
-        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |_| false);
-    assert!(allowed.is_empty(), "off: both struck orders are withheld");
-    assert_eq!((withheld.len(), spared), (2, 0));
-    let (allowed, withheld, spared) =
-        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |order| {
-            order.kind == "friendship"
-        });
-    assert_eq!(allowed.len(), 1);
-    assert_eq!(allowed[0].kind, "friendship");
-    assert_eq!((withheld.len(), spared), (1, 1));
-}
-
 #[test]
 fn aztec_district_contribution_needs_the_observed_builder_on_the_active_foundation() {
     use civvis::mirror::StateDistrict;

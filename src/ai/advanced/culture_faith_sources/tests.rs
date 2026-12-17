@@ -327,15 +327,6 @@ fn two_theaters_open_the_sources_before_an_amphitheater_when_the_gene_is_on() {
     assert!(ai.culture_faith_source_target(&g, 0, &plan).is_some());
 }
 
-fn complete_source(g: &mut Game, cid: u32) {
-    crate::game::install_test_district(g, cid, "holy_site");
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .buildings
-        .extend([crate::name!("shrine"), crate::name!("temple")]);
-}
-
 /// Claim what the target names, the way `claim_culture_faith_source` does.
 fn claim(g: &mut Game, ai: &AdvancedAi, plan: &StrategicPlan) -> Option<u32> {
     let (city, item, _) = ai.culture_faith_source_target(g, 0, plan)?;

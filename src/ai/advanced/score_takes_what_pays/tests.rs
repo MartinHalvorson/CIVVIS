@@ -314,24 +314,3 @@ fn a_named_city_lifts_the_peacetime_army_hold_while_the_corps_musters() {
 }
 
 // ---- The graded versions (`-2`, `-3`, `-4`).
-
-/// The board with our capital walled and garrisoned and a funded treasury:
-/// every local circumstance holds.
-fn graded_board() -> (Game, u32) {
-    let (mut game, forward) = board();
-    swordsmen(&mut game);
-    let home = game.city_at((6, 12)).unwrap();
-    game.cities.get_mut(&home).unwrap().wall_hp = 100;
-    game.spawn_test_unit("warrior", 0, (6, 12));
-    game.players[0].gold = 500.0;
-    game.players[0].gold_per_turn = 10.0;
-    (game, forward)
-}
-
-/// Every rival's military at `ratio` times ours.
-fn rivals_at(game: &mut Game, ratio: f64) {
-    let ours = game.military_power(0).max(10.0);
-    let power = Arc::make_mut(&mut game.observed_military_power);
-    power.insert(1, ratio * ours);
-    power.insert(2, 0.1 * ours);
-}

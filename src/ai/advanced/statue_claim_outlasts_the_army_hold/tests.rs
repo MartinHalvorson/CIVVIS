@@ -39,10 +39,6 @@ fn board() -> (Game, u32, Item) {
     (game, city, item)
 }
 
-fn power(game: &mut Game, pid: usize, value: f64) {
-    std::sync::Arc::make_mut(&mut game.observed_military_power).insert(pid, value);
-}
-
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     ai.enable_diplo_seat_wonder_claim();

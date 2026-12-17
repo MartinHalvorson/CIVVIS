@@ -56,14 +56,6 @@ fn deterrence(gene: bool) -> AdvancedAi {
     ai
 }
 
-fn claim(ai: &AdvancedAi, game: &Game) -> Option<Item> {
-    let mut game = game.clone();
-    let plan = ai.assess(&game, 0);
-    ai.claim_deterrence_unit(&mut game, 0, &plan);
-    let cid = game.player_city_ids(0)[0];
-    game.cities[&cid].queue.first().cloned()
-}
-
 /// The hold: out of reach, a queued land unit in a garrisoned city no longer
 /// holds the queue against the economy's claims (off, it does); a
 /// garrisonless city's Archer still does.

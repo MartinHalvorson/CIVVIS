@@ -121,34 +121,6 @@ fn set_turns(g: &mut Game, cid: u32, item: &Item, turns: Option<f64>) {
         .turns = turns;
 }
 
-/// A native-confirmed project already at the head, alongside the two-turn
-/// paused Campus. The menu is a continuation answer, as on Palembang's Mars.
-fn project_head(project: &str) -> (Game, u32, Item, Item, AdvancedAi) {
-    let (mut g, cid, campus, _, mut ai) = board();
-    let item = Item::Project {
-        project: Name::new(project),
-    };
-    let city = g.cities.get_mut(&cid).unwrap();
-    city.queue = vec![item.clone()];
-    city.production = 0.0;
-    Arc::make_mut(&mut g.host_buildable)
-        .get_mut(&cid)
-        .unwrap()
-        .insert(
-            Game::production_block_key(&item),
-            HostMenuEntry {
-                cost: Some(900.0),
-                turns: Some(17.0),
-            },
-        );
-    ai.retarget(VictoryTarget::Science);
-    assert!(ai.science_endgame_queue_authoritative(&g, 0, cid, &item));
-    assert!(AdvancedAi::production_commitment_is_legal(
-        &g, 0, cid, &item
-    ));
-    (g, cid, campus, item, ai)
-}
-
 #[test]
 fn a_two_turn_paused_campus_goes_back_to_the_head() {
     let (mut g, cid, campus, _, ai) = board();

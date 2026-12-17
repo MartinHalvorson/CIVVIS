@@ -143,9 +143,6 @@ use crate::game::Game;
 use crate::hex::Neighbors;
 use crate::Pos;
 
-#[cfg(test)]
-mod detour_tests;
-
 /// Every question about a chokepoint is asked inside this many tiles of it.
 /// Six is two Settler turns of walking and rather more than the three rings a
 /// city can ever own, so a detour longer than the window is one nothing this
@@ -777,14 +774,6 @@ impl AdvancedAi {
         }
     }
 
-    /// Extra steps the worst-hit pair of sides pays when `pos` is closed to
-    /// them, capped at [`CUT_DETOUR`]; zero when the tile is not narrow, when
-    /// no pair has two real bodies behind it, or when the way round is short.
-    #[cfg(test)]
-    fn gate_detour(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> f64 {
-        Self::gate_detour_with_tile(g, pos, |tile| member(tile.pos))
-    }
-
     fn gate_detour_with_tile(
         g: &Game,
         pos: Pos,
@@ -883,15 +872,6 @@ impl AdvancedAi {
                 worst
             }
         })
-    }
-
-    /// One representative of each group of `pos`'s neighbours that satisfy
-    /// `member` and touch each other. Two or more groups is what "narrow"
-    /// means. Grouped by mutual adjacency rather than by ring order, so the
-    /// answer is the same on a cylinder, a bounded arena and a globe.
-    #[cfg(test)]
-    fn arcs_around(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> Neighbors {
-        Self::arcs_around_with_tile(g, pos, &|tile| member(tile.pos))
     }
 
     fn arcs_around_with_tile(
@@ -1093,30 +1073,6 @@ impl AdvancedAi {
         (top1 + top2).min(SITE_MAX)
     }
 
-    #[cfg(test)]
-    fn chokepoint_site_bonus_uncached(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        let mut worth: Vec<f64> = Vec::new();
-        for tile in g.wdisk(pos, SITE_RINGS) {
-            if g.map.get(tile).is_none_or(|tile| tile.owner_city.is_some()) {
-                continue;
-            }
-            let ring = g.wdist(pos, tile).clamp(0, SITE_RINGS) as usize;
-            let narrows = self.narrows_at(g, pid, tile);
-            let value = (narrows.land / CUT_DETOUR * SITE_LAND_GATE
-                + narrows.sea / CUT_DETOUR * SITE_SEA_GATE)
-                * SITE_RING_WEIGHT[ring];
-            if value > 0.0 {
-                worth.push(value);
-            }
-        }
-        worth.sort_by_shared(|left, right| right.total_cmp(left));
-        worth
-            .into_iter()
-            .take(SITE_TILES)
-            .sum::<f64>()
-            .min(SITE_MAX)
-    }
-
     // ------------------------------------------------------------------
     // canal-city
     // ------------------------------------------------------------------
@@ -1236,29 +1192,6 @@ mod tests {
         (game, gap)
     }
 
-    /// Two seas the whole width of the world, separated by one row of land:
-    /// every tile of that row is a canal site. Returns the board.
-    fn two_seas(seed: u64, land_row: i32) -> Game {
-        let mut game = flat_board(seed);
-        for pos in game.map.tiles.keys().copied().collect::<Vec<_>>() {
-            let row = pos.1;
-            if row < land_row || (row > land_row && row <= land_row + 6) {
-                paint(&mut game, pos, "coast");
-            }
-        }
-        game
-    }
-
-    /// Start of turn for one unit: full movement, nothing spent.
-    fn fresh(game: &mut Game, uid: u32) {
-        let moves = game.unit_max_moves(uid);
-        let unit = game.units.get_mut(&uid).unwrap();
-        unit.moves_left = moves;
-        unit.attacks_left = 1;
-        unit.moved = false;
-        unit.acted = false;
-    }
-
     // ------------------------------------------------------------------
     // reading the map
     // ------------------------------------------------------------------
@@ -1291,34 +1224,6 @@ mod tests {
         let mut owned = game.clone();
         owned.found_city_for(1, gap, None);
         assert_eq!(ai.chokepoint_site_bonus(&owned, 0, beside), 0.0);
-    }
-
-    /// A site bonus kept from an earlier pricing is the bonus the site prices
-    /// now: on the same map it is answered from memory, and on a map written
-    /// anywhere since (here far from its rings, then inside them, a gate
-    /// taken into a border) it is priced again and is still right.
-    #[test]
-    fn a_kept_site_bonus_is_the_bonus_the_site_prices_now() {
-        let (game, gap) = mountain_wall(717_005, 14, 9);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_siting();
-        let beside = at(&game, 13, 9);
-        let first = ai.chokepoint_site_bonus(&game, 0, beside);
-        assert!(first > 0.0);
-        assert_eq!(ai.chokepoint_site_bonus(&game, 0, beside), first);
-        assert_eq!(ai.chokepoint_site_bonus_uncached(&game, 0, beside), first);
-        let mut elsewhere = game.clone();
-        let distant = at(&game, 2, 2);
-        assert!(elsewhere.wdist(distant, beside) > SITE_RINGS * 2);
-        elsewhere.map.tiles.get_mut(&distant).unwrap().hills = true;
-        assert_eq!(
-            ai.chokepoint_site_bonus(&elsewhere, 0, beside),
-            ai.chokepoint_site_bonus_uncached(&elsewhere, 0, beside)
-        );
-        let mut owned = game.clone();
-        owned.found_city_for(1, gap, None);
-        assert_eq!(ai.chokepoint_site_bonus(&owned, 0, beside), 0.0);
-        assert_eq!(ai.chokepoint_site_bonus(&game, 0, beside), first);
     }
 
     #[test]

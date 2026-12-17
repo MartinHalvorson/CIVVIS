@@ -75,23 +75,6 @@ fn front() -> (Game, Pos) {
     (g, city)
 }
 
-/// Every unit's (id, position, health, owner) and every city's: what a pass
-/// that did nothing leaves unchanged.
-fn board_print(g: &Game) -> Vec<(u32, Pos, i32, usize)> {
-    let mut out: Vec<(u32, Pos, i32, usize)> = g
-        .units
-        .values()
-        .map(|unit| (unit.id, unit.pos, unit.hp, unit.owner))
-        .collect();
-    out.extend(
-        g.cities
-            .values()
-            .map(|city| (city.id, city.pos, city.hp, city.owner)),
-    );
-    out.sort();
-    out
-}
-
 /// A free ring tile of `city` on the side of `toward`.
 fn ring_tile_toward(g: &Game, city: Pos, toward: Pos) -> Pos {
     g.nbrs(city)

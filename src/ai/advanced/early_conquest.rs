@@ -186,13 +186,6 @@ impl AdvancedAi {
     // 3. assembly and declaration
     // ------------------------------------------------------------------
 
-    /// The share of the force standing within [`CONQUEST_ASSEMBLY_RADIUS`]
-    /// of the rally. Zero for an empty force: nothing is assembled.
-    #[cfg(test)]
-    pub(crate) fn conquest_assembled_share(g: &Game, opening: &ConquestOpening) -> f64 {
-        Self::conquest_assembled_share_of(g, opening, CONQUEST_RANGED + CONQUEST_MELEE)
-    }
-
     // ------------------------------------------------------------------
     // 4. the vision guard
     // ------------------------------------------------------------------
@@ -215,9 +208,3 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod staging_tests;
-
-#[cfg(test)]
-mod escort_reservation_tests;

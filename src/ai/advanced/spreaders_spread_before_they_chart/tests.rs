@@ -200,13 +200,3 @@ fn the_scouts_leave_a_sought_rival_to_its_seeker() {
         0
     );
 }
-
-/// A Religion seat with `religion-seat-charts-the-rivals`,
-/// `religion-seat-seeks-the-unseen-rival` and `last-charge-joins-the-army`
-/// on, and version two of this gene as given (version one otherwise).
-fn budget_seat(v2: bool) -> AdvancedAi {
-    let mut ai = seat(!v2, true);
-    ai.enable_last_charge_joins_the_army();
-    if v2 {}
-    ai
-}

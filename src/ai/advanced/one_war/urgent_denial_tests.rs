@@ -601,11 +601,6 @@ fn a_named_second_front_holds_below_the_opening_ratio() {
     assert!(!ai.faith_counter_due(&g, 0, 2));
 }
 
-/// Whether rival 2 has grown past `COUNTER_WAR_POWER_FLOOR` of our power.
-fn ai_probe_hopeless(g: &Game) -> bool {
-    g.military_power(0) < COUNTER_WAR_POWER_FLOOR * g.military_power(2)
-}
-
 /// See `FRONT_SIEGE_LIVE_TURNS`: a front siege whose city has shown no new
 /// low of health for the window no longer holds the faith counter back
 /// (Madrid, game 53, besieged turns 44-152).
@@ -1607,22 +1602,6 @@ fn a_second_front_at_peace_waits_for_its_war_under_the_gene() {
 /// Pin player `seat`'s military to `power` through the host reading.
 fn set_power(g: &mut Game, seat: usize, power: f64) {
     std::sync::Arc::make_mut(&mut g.observed_military_power).insert(seat, power);
-}
-
-/// Pin player 2's Production a turn `margin` above ours (below when negative)
-/// through the host's yield correction, as the live mirror folds a rival's
-/// public total.
-fn set_production_margin(g: &mut Game, margin: f64) {
-    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).clear();
-    let ours = crate::ai::BasicAi::seat_production_per_turn(g, 0);
-    let theirs = crate::ai::BasicAi::seat_production_per_turn(g, 2);
-    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(
-        2,
-        crate::rules::Yields {
-            production: ours - theirs + margin,
-            ..Default::default()
-        },
-    );
 }
 
 /// See `faith_counter_has_the_edge`: under the gene the religion counter

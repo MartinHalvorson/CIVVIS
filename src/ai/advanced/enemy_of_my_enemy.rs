@@ -81,12 +81,4 @@ impl AdvancedAi {
 }
 
 #[cfg(test)]
-mod tests {
-
-    use super::super::AdvancedAi;
-
-    fn eoe_ai() -> AdvancedAi {
-        let ai = AdvancedAi::new();
-        ai
-    }
-}
+mod tests {}

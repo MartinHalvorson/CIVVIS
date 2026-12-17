@@ -1,7 +1,7 @@
 use super::super::{GrandStrategy, StrategicPlan, VictoryTarget};
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-use crate::game::{HostMenuEntry, HostResearchQuote};
+use crate::game::HostResearchQuote;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -93,20 +93,6 @@ fn unwalled_duel_at_peace() -> (Game, AdvancedAi, StrategicPlan, u32) {
 
 fn building(name: Name) -> Item {
     Item::Building { building: name }
-}
-
-/// The host quotes `item` in the capital at `turns`.
-fn quote_build(g: &mut Game, city: u32, item: &Item, turns: f64) {
-    Arc::make_mut(&mut g.host_buildable)
-        .entry(city)
-        .or_default()
-        .insert(
-            Game::production_block_key(item),
-            HostMenuEntry {
-                cost: Some(110.0),
-                turns: Some(turns),
-            },
-        );
 }
 
 fn version_3() -> AdvancedAi {
