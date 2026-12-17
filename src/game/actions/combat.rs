@@ -870,7 +870,7 @@ impl Game {
                 self.record_war_unit_participation(&attacker, defender);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
                 let (att, cs) = self.city_melee_exchange_strengths(uid, cid).unwrap();
-                let dmg_out = damage(att, cs, &mut self.rng);
+                let dmg_out = damage_to_city(att, cs, &mut self.rng);
                 let dmg_in = damage(cs, att, &mut self.rng);
                 // battering ram: full melee damage vs ancient walls;
                 // siege tower: only melee/anti-cavalry pour through the walls
@@ -1128,7 +1128,7 @@ impl Game {
             self.record_war_unit_participation(&attacker, defender);
             self.record_war_city_garrison_participation(cid, attacker.owner);
             let (att, cs) = self.ranged_city_strengths(uid, cid).unwrap();
-            let dmg = damage(att, cs, &mut self.rng);
+            let dmg = damage_to_city(att, cs, &mut self.rng);
             let mult = if spec.siege || self.gdr_full_wall_damage(&self.units[&uid]) {
                 1.0
             } else {
@@ -1469,7 +1469,7 @@ impl Game {
             if self.cities[&cid].owner != pid && self.is_at_war(pid, self.cities[&cid].owner) {
                 self.record_war_unit_participation(&attacker, self.cities[&cid].owner);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
-                let dealt = damage(district_attack, self.city_strength(cid), &mut self.rng);
+                let dealt = damage_to_city(district_attack, self.city_strength(cid), &mut self.rng);
                 self.city_take_damage(pid, cid, dealt, if spec.siege { 1.0 } else { 0.5 }, false);
                 if self.cities[&cid].hp <= 0 {
                     self.cities.get_mut(&cid).unwrap().hp = 1;

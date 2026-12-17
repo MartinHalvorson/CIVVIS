@@ -984,18 +984,19 @@ impl Game {
                     {
                         continue;
                     }
-                    let tile = &tiles[n];
-                    let crosses = tile.river_edges != [false; 6]
-                        && !water
-                        && !tables
-                            .terrain_water
-                            .get(tile.terrain.id() as usize)
-                            .copied()
-                            .unwrap_or(false)
-                        && self
-                            .map
-                            .direction_to(tile.pos, tiles[index].pos)
-                            .is_some_and(|d| tile.river_edges[d]);
+                    let crosses = !water && {
+                        let tile = &tiles[n];
+                        tile.river_edges != [false; 6]
+                            && !tables
+                                .terrain_water
+                                .get(tile.terrain.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                            && self
+                                .map
+                                .direction_to(tile.pos, tiles[index].pos)
+                                .is_some_and(|d| tile.river_edges[d])
+                    };
                     if !crosses {
                         return true;
                     }
@@ -1093,18 +1094,19 @@ impl Game {
                         if !exerted {
                             continue;
                         }
-                        let tile = &tiles[n];
-                        let crosses = tile.river_edges != [false; 6]
-                            && !water
-                            && !tables
-                                .terrain_water
-                                .get(tile.terrain.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                            && self
-                                .map
-                                .direction_to(tile.pos, tiles[index].pos)
-                                .is_some_and(|d| tile.river_edges[d]);
+                        let crosses = !water && {
+                            let tile = &tiles[n];
+                            tile.river_edges != [false; 6]
+                                && !tables
+                                    .terrain_water
+                                    .get(tile.terrain.id() as usize)
+                                    .copied()
+                                    .unwrap_or(false)
+                                && self
+                                    .map
+                                    .direction_to(tile.pos, tiles[index].pos)
+                                    .is_some_and(|d| tile.river_edges[d])
+                        };
                         if !crosses {
                             return true;
                         }
@@ -1151,18 +1153,19 @@ impl Game {
                         {
                             continue;
                         }
-                        let tile = &tiles[n];
-                        let crosses = tile.river_edges != [false; 6]
-                            && !water
-                            && !tables
-                                .terrain_water
-                                .get(tile.terrain.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                            && self
-                                .map
-                                .direction_to(tile.pos, tiles[index].pos)
-                                .is_some_and(|d| tile.river_edges[d]);
+                        let crosses = !water && {
+                            let tile = &tiles[n];
+                            tile.river_edges != [false; 6]
+                                && !tables
+                                    .terrain_water
+                                    .get(tile.terrain.id() as usize)
+                                    .copied()
+                                    .unwrap_or(false)
+                                && self
+                                    .map
+                                    .direction_to(tile.pos, tiles[index].pos)
+                                    .is_some_and(|d| tile.river_edges[d])
+                        };
                         if !crosses {
                             return true;
                         }

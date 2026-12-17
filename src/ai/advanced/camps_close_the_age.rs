@@ -61,7 +61,7 @@ impl AdvancedAi {
     /// when that is one to [`CAMP_AGE_SHORT`] and a destroyed camp still
     /// scores in the world's era. `None` with the gene off.
     pub(super) fn camp_age_short(&self, g: &Game, pid: usize) -> Option<i64> {
-        if !(self.camps_close_the_age || self.camps_close_the_age_2 || self.camps_close_the_age_3) {
+        if !(self.camps_close_the_age || self.camps_close_the_age_3) {
             return None;
         }
         let spec = g.rules.historic_moments.get(CAMP_MOMENT)?;

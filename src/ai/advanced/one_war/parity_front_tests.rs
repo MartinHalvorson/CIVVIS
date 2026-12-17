@@ -62,7 +62,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, [u32; 3]) {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.coalition_before_war = false;
     ai.coalition_before_war_2 = false;
-    ai.coalition_before_war_3 = false;
     ai.enable_culture_counter_declares();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,

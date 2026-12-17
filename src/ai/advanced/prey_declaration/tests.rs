@@ -80,7 +80,7 @@ fn far_army_board() -> (Game, crate::Pos) {
 fn march_ai() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_prey_is_declared_on();
-    ai.enable_prey_waits_for_the_march();
+    ai.enable_prey_waits_for_the_march_2();
     ai
 }
 
@@ -213,15 +213,6 @@ fn an_army_within_the_bar_passes_and_clears_the_hold() {
     assert_eq!(ai.prey_march_hold, None);
 }
 
-#[test]
-fn the_march_gene_ships_off_and_is_registered() {
-    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(!ai.prey_waits_for_the_march);
-    assert!(super::super::genes::GENES
-        .iter()
-        .any(|gene| gene.tag == "prey-waits-for-the-march" && gene.opt_in()));
-}
-
 /// A flat board: our two cities on the west, the prey's one city 16 tiles
 /// east of our nearest, a Formal War on it available, and our army of six
 /// swordsmen at a position of the test's choosing.
@@ -344,11 +335,6 @@ fn army_at_distance(distance: i32) -> (Game, crate::Pos) {
 fn version_two_holds_an_army_version_one_would_pass() {
     use super::PreyMarch;
     let (game, objective) = army_at_distance(8);
-    let mut v1 = march_ai();
-    assert_eq!(
-        v1.prey_march_reading(&game, 0, 1, objective),
-        Some(PreyMarch::Within(8))
-    );
     let mut v2 = march_2_ai();
     assert_eq!(
         v2.prey_march_reading(&game, 0, 1, objective),

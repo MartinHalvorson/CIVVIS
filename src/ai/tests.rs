@@ -5051,62 +5051,6 @@ fn the_first_campus_is_offered_once_writing_is_in() {
     );
 }
 
-/// See `capital_campus_first`: a three-city capital with Writing starts
-/// its Campus where the stock governor starts something else, and a
-/// two-city capital keeps the stock choice.
-#[test]
-fn the_capital_opens_its_campus_before_the_next_settler() {
-    let mut game = Game::new_full(
-        1,
-        24,
-        16,
-        crate::rng::fixture_seed("CAPITALCAMPUS", 91_803),
-        250,
-        0,
-        false,
-    );
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .unwrap();
-    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
-    let cid = game.player_city_ids(0)[0];
-    assert!(game.cities[&cid].is_capital);
-    game.cities.get_mut(&cid).unwrap().pop = 3;
-    game.players[0].techs.insert(crate::name!("writing"));
-    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
-        cid,
-        crate::rules::Yields {
-            production: 10.0,
-            ..Default::default()
-        },
-    );
-    let pick = |first: bool, n_cities: usize| {
-        let mut ai = BasicAi::new();
-        ai.capital_campus_first = first;
-        ai.pick_item(&game, 0, cid, n_cities, 0, 3, 1, 0, 6, 3, 3)
-    };
-    let is_campus = |item: &Option<Item>| {
-        matches!(item, Some(Item::District { district, .. })
-                if game.district_family(*district) == "campus")
-    };
-    let stock = pick(false, 3);
-    assert!(
-        !is_campus(&stock),
-        "the fixture's stock pick is not the Campus: {stock:?}"
-    );
-    assert!(
-        is_campus(&pick(true, 3)),
-        "a three-city capital opens its Campus"
-    );
-    assert_eq!(
-        pick(true, 2),
-        pick(false, 2),
-        "two cities keep the stock choice"
-    );
-}
-
 /// One founded capital with ten Production a turn, the shared fixture of
 /// the `monument_first` and `district_buildings_first` tests below.
 fn founded_capital_fixture(tag: &str, seed: u64) -> (Game, u32) {
@@ -5210,47 +5154,6 @@ fn the_floor_builds_beside_the_front() {
         matches!(&pick, Some(Item::Unit { unit }) if game.rules.units[unit].class == "military"),
         "the front city builds the floor's unit: {pick:?}"
     );
-}
-
-/// See `granary_before_the_army`: a city at its housing builds its Granary
-/// where the stock governor fills the military floor.
-#[test]
-fn a_housing_bound_city_builds_its_granary_before_the_army() {
-    let (mut game, cid) = founded_capital_fixture("GRANARYFIRST", 91_861);
-    game.players[0].gold = 500.0;
-    game.players[0].gold_per_turn = 5.0;
-    game.players[0].techs.insert(crate::name!("pottery"));
-    let housing = game.city_housing(&game.cities[&cid]);
-    game.cities.get_mut(&cid).unwrap().pop = housing.floor() as i32;
-    let granary = BasicAi::housing_reserve_item(&game, 0, cid);
-    assert!(
-        matches!(&granary, Some(Item::Building { building }) if *building == "granary"),
-        "the fixture is housing-bound: {granary:?}"
-    );
-    let pick = |on: bool, settlers: usize| {
-        let mut ai = BasicAi::new();
-        ai.granary_before_the_army = on;
-        ai.pick_item(&game, 0, cid, 3, settlers, 3, 1, 0, 0, 0, 0)
-    };
-    let stock = pick(false, 1);
-    assert_ne!(
-        stock, granary,
-        "the fixture's stock pick fills the military floor"
-    );
-    assert_eq!(pick(true, 1), granary, "the Granary comes first");
-    // Version 2 takes the same Granary from behind the Campus step, and
-    // yields to a due Settler.
-    let second = |settlers: usize| {
-        let mut ai = BasicAi::new();
-        ai.granary_before_the_army_2 = true;
-        ai.pick_item(&game, 0, cid, 3, settlers, 3, 1, 0, 0, 0, 0)
-    };
-    assert_eq!(second(1), granary, "version 2 takes the floor's build");
-    assert!(
-        BasicAi::new().settler_due(&game, 0, cid, 3, 0),
-        "the fixture is due a Settler"
-    );
-    assert_ne!(second(0), granary, "a due Settler comes first");
 }
 
 /// The Emperor shape of `housing_bound_city_builds_its_granary`: a capital
@@ -6436,38 +6339,6 @@ fn a_standing_campus_takes_its_library_before_another_district() {
     );
 }
 
-/// See `capital_library_first`: a three-city capital holding a Campus
-/// takes its Library where the stock governor trains the next Settler.
-#[test]
-fn the_capital_takes_its_library_before_the_next_settler() {
-    let (mut game, cid) = campus_city_fixture();
-    game.players[0].gold = 500.0;
-    game.players[0].gold_per_turn = 5.0;
-    let pick = |game: &Game, on: bool, n_cities: usize| {
-        let mut ai = BasicAi::new();
-        ai.capital_library_first = on;
-        ai.pick_item(game, 0, cid, n_cities, 0, 3, 1, 0, 6, 3, 3)
-    };
-    let library = Some(Item::Building {
-        building: crate::name!("library"),
-    });
-    let stock = pick(&game, false, 3);
-    assert_ne!(
-        stock, library,
-        "the fixture's stock pick is not the Library"
-    );
-    assert_eq!(
-        pick(&game, true, 3),
-        library,
-        "the Library rides with its Campus"
-    );
-    assert_eq!(
-        pick(&game, true, 2),
-        pick(&game, false, 2),
-        "two cities keep the stock choice"
-    );
-}
-
 /// See `district_buildings_first`: only a district's first building is
 /// raised. A Campus holding its Library does not pull the University
 /// ahead of a new district.
@@ -7382,44 +7253,6 @@ fn settler_keeps_a_reachable_colony_target_across_water() {
         .map
         .get(g.units[&settler].pos)
         .is_some_and(|tile| g.rules.is_water(tile)));
-}
-
-#[test]
-fn island_exploration_prefers_the_known_foreign_landfall() {
-    let (mut g, source, target) = island_colony_game(1);
-    g.players[0].techs.insert(crate::name!("sailing"));
-    let landfall = g
-        .nbrs(target)
-        .into_iter()
-        .find(|pos| g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile)))
-        .expect("the island has a coastal approach");
-    let start = g
-        .nbrs(landfall)
-        .into_iter()
-        .find(|pos| {
-            g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile)) && g.wdist(*pos, target) == 2
-        })
-        .expect("the approach has an outer water tile");
-    let galley = g.spawn_test_unit("galley", 0, start);
-    let empty_water = g
-        .nbrs(start)
-        .into_iter()
-        .find(|pos| {
-            *pos != landfall
-                && g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile))
-                && g.wdist(*pos, target) > g.unit_sight(galley)
-        })
-        .expect("the approach has an equally close empty-water choice");
-    let all_tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
-    g.players[0].explored.extend(all_tiles);
-    g.players[0].explored.remove(&landfall);
-    g.players[0].explored.remove(&empty_water);
-    let mut ai = BasicAi::new();
-    ai.island_exploration = true;
-
-    assert!(ai.island_exploration_active(&g, 0));
-    assert_eq!(ai.exploration_goal(&g, 0, galley, false), Some(landfall));
-    assert_ne!(source, target, "the fixture has distinct landmasses");
 }
 
 #[test]
@@ -11075,41 +10908,6 @@ fn military_picker_preserves_city_capturing_melee() {
 
     let melee = ai.combined_arms_unit(&g, 0, cid, 2, 2).unwrap();
     assert!(!g.rules.units[melee].has_ranged_attack());
-}
-
-/// `domination-spends-the-stock`: with the flag lent and the stock to pay for
-/// it, the combined-arms pick takes a resource-priced melee unit where the
-/// alternation would take a shooter. Without the stock it does not.
-#[test]
-fn a_lent_flag_spends_the_stock_on_priced_melee() {
-    let mut g = Game::new_full(2, 20, 14, 91_770, 120, 0, false);
-    let settler = g
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|id| g.units[id].kind == "settler")
-        .unwrap();
-    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
-    g.players[0]
-        .techs
-        .extend([crate::name!("archery"), crate::name!("iron_working")]);
-    let cid = g.player_city_ids(0)[0];
-    let mut ai = BasicAi::new();
-    ai.prefers_priced_melee = true;
-
-    let without_stock = ai.combined_arms_unit(&g, 0, cid, 2, 0).unwrap();
-    assert!(g.rules.units[without_stock].has_ranged_attack());
-
-    g.players[0]
-        .strategic_resources
-        .insert(crate::name!("iron"), 30.0);
-    let with_stock = ai.combined_arms_unit(&g, 0, cid, 2, 0).unwrap();
-    let spec = &g.rules.units[with_stock];
-    assert!(!spec.has_ranged_attack());
-    assert!(spec.resource_cost > 0.0);
-
-    ai.prefers_priced_melee = false;
-    let flag_off = ai.combined_arms_unit(&g, 0, cid, 2, 0).unwrap();
-    assert!(g.rules.units[flag_off].has_ranged_attack());
 }
 
 #[test]

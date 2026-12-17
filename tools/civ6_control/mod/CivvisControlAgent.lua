@@ -10774,6 +10774,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 					end
 					return nil;
 				end)(),
+				-- Hotseat only: whether another CIVVIS seat of this table
+				-- plays this rival (`HotseatSeats`). The table counts any
+				-- CIVVIS seat's win as ours, so the decider's space-race
+				-- threat readers pass a fellow seat over
+				-- (`Game::shares_the_win`). nil on every other install.
+				fellow_seat = CivvisFellowSeat(otherId),
 				-- Whether this rival currently grants OUR seat Open Borders —
 				-- the shipped overview's "received" direction
 				-- (DiplomacyActionView.lua:1429, HasOpenBordersFrom). The
@@ -16610,7 +16616,8 @@ end;
 -- towns of ours they already hold, at most 300 Gold in all), may now be
 -- accepted at war, and the peace arm accepts one whenever our own plan asks
 -- for that peace, before it would send a proposal of its own. A Firaxis AI's
--- package stays out: hotseat cannot answer it (`deal_not_human`). Off with
+-- package is not answered in a session here (`deal_not_human`): it is
+-- offered back instead (`CivvisHotseatAiPeace`, below). Off with
 -- `HotseatAcceptsPeace = false`.
 CivvisTrade.seatPeaceAnswer = function(pid, other, verb)
 	if cfg.Hotseat ~= true or cfg.HotseatAcceptsPeace == false or tostring(verb) ~= "ACCEPT" then
@@ -16620,6 +16627,22 @@ CivvisTrade.seatPeaceAnswer = function(pid, other, verb)
 	if theirs ~= true or deal == nil then return false; end
 	local price = try(function() return CivvisTrade.peacePrice(deal, pid, other); end, nil);
 	return price ~= nil and try(function() return CivvisTrade.peaceAffordable(pid, price); end, false) == true;
+end;
+-- Hotseat: whether `other` is another CIVVIS seat of this table
+-- (`HotseatSeats`), for the board's `rivals[].fellow_seat`. nil, never false,
+-- off a hotseat install, for our own seat and for every other player, so a
+-- single-player or ladder board is byte for byte as before. Off with
+-- `HotseatFellowSeats = false`. Exported globally to stay below the
+-- chunk-local limit.
+CivvisFellowSeat = function(other)
+	if cfg.Hotseat ~= true or cfg.HotseatFellowSeats == false then return nil; end
+	local own = try(function() return Game.GetLocalPlayer(); end, nil);
+	other = tonumber(other);
+	if other == nil or other == own then return nil; end
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do
+		if tonumber(seat) == other then return true; end
+	end
+	return nil;
 end;
 CivvisHotseatPeaceAccept = function(player, pid, subject, turn)
 	if cfg.Hotseat ~= true or cfg.HotseatAcceptsPeace == false then return false; end
@@ -16633,6 +16656,303 @@ CivvisHotseatPeaceAccept = function(player, pid, subject, turn)
 		gold = price.gold, gold_per_turn = price.gold_per_turn, towns = price.towns,
 		submitted = ok == true, why = why });
 	return ok == true;
+end;
+-- ★★ HOTSEAT: AN AI'S PEACE MAY ASK OUR FAVOR OR A STRATEGIC RESOURCE.
+-- rhai5-match-20261217T100113Z: Scotland, at war with TouristTrap from turn
+-- 29, offered peace for 30 of its Diplomatic Favor at turns 65 and 117 (it
+-- held 35 and 216); Arabia, at war with MoonshotMaven from turn 54 and
+-- refusing every ask of the seat's own, offered peace for 5 Niter at turn 153
+-- (it held 5). `peacePrice` prices only our Gold and towns of ours they
+-- hold, so neither package could be offered back. For an AI's package only,
+-- our Favor up to `HotseatAiPeaceFavor` (100) and a one-off lump of strategic
+-- resources up to `HotseatAiPeaceStrategic` (20 in all) now price too, never
+-- more than we hold of either; the rest of the deal prices as `peacePrice`
+-- prices it, under the same Gold budget. A luxury, a Great Work or a town of
+-- our own still prices as nothing. Off with `HotseatAiPeaceExtras = false`.
+CivvisHotseatAiPeacePrice = function(deal, pid, other)
+	local price = CivvisTrade.peacePrice(deal, pid, other);
+	if price ~= nil or cfg.HotseatAiPeaceExtras == false then return price; end
+	local favor, lumps, kept, seen, held = 0, 0, {}, 0, {};
+	for item in deal:Items() do
+		seen = seen + 1;
+		local extra = false;
+		if item:GetFromPlayerID() == pid then
+			local kind = item:GetType();
+			if DealItemTypes.FAVOR ~= nil and kind == DealItemTypes.FAVOR then
+				local amount = item:GetAmount();
+				if type(amount) ~= "number" or amount < 1 then return nil; end
+				favor, extra = favor + amount, true;
+			elseif kind == DealItemTypes.RESOURCES and (item:GetDuration() or 0) == 0 then
+				local row = GameInfo.Resources[item:GetValueType()];
+				local amount = item:GetAmount();
+				if row == nil or row.ResourceClassType ~= "RESOURCECLASS_STRATEGIC"
+						or type(amount) ~= "number" or amount < 1 then return nil; end
+				held[row.ResourceType] = (held[row.ResourceType] or 0) + amount;
+				lumps, extra = lumps + amount, true;
+			end
+		end
+		if not extra then kept[#kept + 1] = item; end
+	end
+	if (favor == 0 and lumps == 0) or seen ~= deal:GetItemCount()
+			or favor > (tonumber(cfg.HotseatAiPeaceFavor) or 100)
+			or lumps > (tonumber(cfg.HotseatAiPeaceStrategic) or 20) then
+		return nil;
+	end
+	if favor > 0 and (tonumber(Players[pid]:GetFavor()) or 0) < favor then return nil; end
+	for resource, amount in pairs(held) do
+		if (tonumber(Players[pid]:GetResources():GetResourceAmount(resource)) or 0) < amount then
+			return nil;
+		end
+	end
+	price = CivvisTrade.peacePrice({ GetItemCount = function() return #kept; end,
+		Items = function(_) local i = 0; return function() i = i + 1; return kept[i]; end; end }, pid, other);
+	if price == nil then return nil; end
+	price.favor, price.strategic = favor, lumps;
+	return price;
+end;
+-- ★★★ HOTSEAT: NO PEACE WHILE WE ARE WINNING THAT WAR. The hotseat peace
+-- arms (a seat takes a seat's pending peace, `CivvisHotseatPeaceAccept`, and an
+-- AI's by offering it back, `CivvisHotseatAiPeace`) go into the series only
+-- with this floor under them, on the operator's condition that peace is always
+-- favourable to us and that an AI never buys off an attack about to land. Read
+-- across the four matches of the series (rhai5-match-20261217T013828Z to
+-- T144238Z), none of 247 peace asks and 102 AI peace packages came while a city
+-- of that rival stood near falling to us. The closest, Scotland's package to
+-- TouristTrap at turn 74 of T100113Z, came with Haddington at 2 of 200 and its
+-- walls at 13 of 100, and that siege came to nothing. So no recorded peace
+-- moves; the guard is the floor the new accepts stand on. Two readings, both of
+-- what the seat can see:
+-- - `siege`: a visible city of theirs a siege can still take: walls down (or
+--   none), and a quarter of its hit points gone with two of our land soldiers
+--   within two tiles, or half gone with one. The peace arm then neither asks,
+--   accepts nor offers back (`peace_held`), unless a city of ours is falling to
+--   them (half its hit points gone, a soldier of theirs within two tiles).
+-- - `ground`: we hold more of their cities, captured and still occupied, than
+--   they hold of ours. An AI's package that asks anything of us is then not
+--   offered back (`peace_ai_offer` phase `unpaid_losing`): we do not pay a side
+--   that is losing ground to stop. Our own ask, white, still goes out.
+-- Never against a fellow CIVVIS seat (`HotseatSeats`: that war only costs the
+-- shared result) and never off a hotseat table. Off with
+-- `HotseatHoldsAWinningWar = false`.
+CivvisHotseatPeaceHold = function(pid, subject)
+	if cfg.Hotseat ~= true or cfg.HotseatHoldsAWinningWar == false then return nil; end
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do
+		if tonumber(seat) == subject then return nil; end
+	end
+	local function seen(x, y)
+		return try(function() return PlayersVisibility[pid]:IsVisible(x, y); end, false) == true;
+	end
+	local function soldiers(owner, visibleOnly)
+		local out = {};
+		pcall(function()
+			for _, unit in Players[owner]:GetUnits():Members() do
+				local row = GameInfo.Units[unit:GetType()];
+				local x, y = unit:GetX(), unit:GetY();
+				if row ~= nil and row.Domain == "DOMAIN_LAND"
+						and ((unit:GetCombat() or 0) > 0 or (unit:GetRangedCombat() or 0) > 0)
+						and (not visibleOnly or seen(x, y)) then
+					out[#out + 1] = { x, y };
+				end
+			end
+		end);
+		return out;
+	end
+	local function within(list, x, y)
+		local n = 0;
+		for _, at in ipairs(list) do
+			if plotDistance(at[1], at[2], x, y) <= 2 then n = n + 1; end
+		end
+		return n;
+	end
+	local function cities(owner)
+		local out = {};
+		pcall(function()
+			for _, city in Players[owner]:GetCities():Members() do out[#out + 1] = city; end
+		end);
+		return out;
+	end
+	local function held(city, from)
+		return try(function() return city:GetOriginalOwner(); end, nil) == from
+			and try(function() return city:IsOccupied(); end, false) == true;
+	end
+	local ours, theirs = soldiers(pid, false), soldiers(subject, true);
+	local reading = { ours_held = 0, theirs_held = 0 };
+	for _, city in ipairs(cities(pid)) do
+		local x, y = city:GetX(), city:GetY();
+		local _, damage, maxDamage = cityDefence(x, y);
+		damage, maxDamage = tonumber(damage) or 0, tonumber(maxDamage) or 0;
+		if maxDamage > 0 and damage * 2 >= maxDamage and within(theirs, x, y) > 0 then
+			reading.falling = try(function() return city:GetName(); end, "?");
+		end
+		if held(city, subject) then reading.ours_held = reading.ours_held + 1; end
+	end
+	for _, city in ipairs(cities(subject)) do
+		local x, y = city:GetX(), city:GetY();
+		if held(city, pid) then reading.theirs_held = reading.theirs_held + 1; end
+		if reading.siege == nil and seen(x, y) then
+			local _, damage, maxDamage, wall, maxWall = cityDefence(x, y);
+			damage, maxDamage = tonumber(damage) or 0, tonumber(maxDamage) or 0;
+			wall, maxWall = tonumber(wall) or 0, tonumber(maxWall) or 0;
+			local near = within(ours, x, y);
+			if maxDamage > 0 and (maxWall <= 0 or wall >= maxWall)
+					and ((damage * 4 >= maxDamage and near >= 2)
+						or (damage * 2 >= maxDamage and near >= 1)) then
+				reading.siege = { city = try(function() return city:GetName(); end, "?"),
+					damage = damage, max_damage = maxDamage, wall_damage = wall,
+					max_wall_damage = maxWall, near = near };
+			end
+		end
+	end
+	reading.ground = reading.ours_held > reading.theirs_held;
+	return reading;
+end;
+-- The peace arm's reading: true, with `peace_held` emitted, while a siege of
+-- ours can take a city of theirs and no city of ours is falling to them.
+-- Global, so the arm spends no register on it.
+CivvisHotseatPeaceHeld = function(pid, subject, turn)
+	local hold = try(function() return CivvisHotseatPeaceHold(pid, subject); end, nil);
+	if hold == nil or hold.siege == nil or hold.falling ~= nil then return false; end
+	local siege = hold.siege;
+	emit("peace_held", { turn = turn, target = subject, city = siege.city,
+		damage = siege.damage, max_damage = siege.max_damage,
+		wall_damage = siege.wall_damage, max_wall_damage = siege.max_wall_damage,
+		near = siege.near });
+	return true;
+end;
+-- ★★★ HOTSEAT: A SEAT TAKES THE PEACE AN AI OFFERS IT, BY OFFERING IT BACK.
+-- Hotseat rhai5-match-20261217T100113Z: Scotland, an RHAI AI, declared on
+-- TouristTrap at turn 29 (DiplomacyManager.csv `DECLARE_SURPRISE_WAR`), and
+-- the seat asked it for peace at 38. Scotland answered with its own package
+-- (`deal_incoming`, `their_outgoing`, round 2): peace for 2 Gold a turn at
+-- 38, peace for nothing at 50 and 68, and peace with 4 and then 6 Gold to us
+-- at 71 and 74, its MAKE_DEAL request re-sent every three turns ("Requesting
+-- Session (B)", "Notification sent; closing session"). None was taken. Our
+-- own ask stayed pending beside it (`pending_from_us` in every `deal_probe`),
+-- so every later ask returned `pending` (43, 48, 58, 63, 68, 78), and the
+-- seat fought on in Recovery from turn 30. rhai5-match-20261217T051110Z:
+-- Ottoman countered HolyRoller's turn-131 ask with peace plus its own Coal,
+-- Furs and Gold (by 181: Aluminum, two Great Works, 130 Gold and 105 a
+-- turn), every three turns from 139 to 181; the engine dropped the pair at 184
+-- (`deal_outcome` closed) and the fresh ask of 186 made peace that turn,
+-- after a war from 118. rhai5-match-20261217T013828Z: India's counter held
+-- MoonshotMaven pending from 55 to 80. The shipped deal screen offers no
+-- Accept while a deal of ours is pending (Expansion2 DiplomacyDealView.lua
+-- :439, :447 `bHasPendingDeal`), and a fresh ask is what has made peace with
+-- an AI in these matches: match 2's turns 130, 186 and 198, each accepted on
+-- the turn it went out. So when an AI's pending package is mutual peace at a
+-- price the peace budget pays (`CivvisHotseatAiPeacePrice`, above, and
+-- `peaceAffordable`),
+-- the peace arm withdraws our own pending ask (`CLOSED`, the screen's cancel,
+-- :633), refuses their package if it is still pending (`REJECTED`, its forced
+-- close of an AI's deal, :608), and with the pair clear proposes peace on the
+-- AI's own terms: our locked MAKE_PEACE as `submitMajorPeaceDeal` builds it,
+-- and every item of ours in their package copied as `seatMirror` copies one.
+-- What they would have added for us is left out, so the offer never asks
+-- more of them than they offered, and nothing in it is theirs to go stale
+-- (their Gold, resources and Great Works move before their next turn). The
+-- AI answers on its own turn, as it answers any ask. If either deal is still
+-- pending nothing is proposed (`peace_ai_offer` phase `still_pending`). Once
+-- per `PeaceRetryTurns` an AI. Off with `HotseatTakesAiPeace = false`.
+CivvisHotseatAiPeace = function(player, pid, subject, turn)
+	if cfg.Hotseat ~= true or cfg.HotseatTakesAiPeace == false then return false; end
+	if CivvisTrade.seatKind(subject) ~= "ai" then return false; end
+	local tried = CivvisTrade.aiPeaceTried or {};
+	CivvisTrade.aiPeaceTried = tried;
+	local last = tried[subject];
+	if last ~= nil and turn - last < (tonumber(cfg.PeaceRetryTurns) or 5) then return false; end
+	local theirs, deal = CivvisTrade.seatTheirs(pid, subject);
+	if theirs ~= true or deal == nil then return false; end
+	local price = try(function() return CivvisHotseatAiPeacePrice(deal, pid, subject); end, nil);
+	if price == nil or try(function() return CivvisTrade.peaceAffordable(pid, price); end, false) ~= true then
+		return false;
+	end
+	-- A side losing ground to us is not paid to stop (`CivvisHotseatPeaceHold`).
+	local asked = 0;
+	for _, key in ipairs({ "gold", "gold_per_turn", "towns", "favor", "strategic" }) do
+		asked = asked + (tonumber(price[key]) or 0);
+	end
+	if asked > 0 then
+		local hold = try(function() return CivvisHotseatPeaceHold(pid, subject); end, nil);
+		if hold ~= nil and hold.ground == true then
+			emit("peace_ai_offer", { turn = turn, target = subject, phase = "unpaid_losing",
+				gold = price.gold, gold_per_turn = price.gold_per_turn, towns = price.towns,
+				favor = price.favor, strategic = price.strategic,
+				ours_held = hold.ours_held, theirs_held = hold.theirs_held });
+			return false;
+		end
+	end
+	-- What they asked of us, read before anything we send can clear it.
+	local terms, gifts = {}, 0;
+	for item in deal:Items() do
+		if item:GetFromPlayerID() ~= pid then
+			if item:GetType() ~= DealItemTypes.AGREEMENTS then gifts = gifts + 1; end
+		elseif item:GetType() ~= DealItemTypes.AGREEMENTS then
+			terms[#terms + 1] = { kind = item:GetType(), from = item:GetFromPlayerID(),
+				sub = try(function() return item:GetSubType(); end, nil),
+				value = try(function() return item:GetValueType(); end, nil),
+				duration = try(function() return item:GetDuration(); end, 0) or 0,
+				amount = try(function() return item:GetAmount(); end, nil) };
+		end
+	end
+	tried[subject] = turn;
+	local row = { turn = turn, target = subject, gold = price.gold,
+		gold_per_turn = price.gold_per_turn, towns = price.towns, favor = price.favor,
+		strategic = price.strategic, terms = #terms, gifts_left = gifts };
+	local function pendingPair()
+		return try(function() return DealManager.HasPendingDeal(pid, subject); end, nil) == true,
+			try(function() return DealManager.HasPendingDeal(subject, pid); end, nil) == true;
+	end
+	local ours, theirsLeft = pendingPair();
+	row.ours_pending = ours;
+	if ours then
+		row.withdrawn = CivvisK.attempt(function()
+			DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, subject);
+		end) == true;
+		ours, theirsLeft = pendingPair();
+	end
+	if theirsLeft then
+		row.refused = CivvisK.attempt(function()
+			DealManager.SendWorkingDeal(DealProposalAction.REJECTED, pid, subject);
+		end) == true;
+		ours, theirsLeft = pendingPair();
+	end
+	if ours or theirsLeft then
+		row.phase, row.ours_left, row.theirs_left = "still_pending", ours, theirsLeft;
+		emit("peace_ai_offer", row);
+		return false;
+	end
+	local ran, why = pcall(function()
+		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
+		local offer = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
+		if offer == nil then return "no_working_deal"; end
+		local peace = offer:AddItemOfType(DealItemTypes.AGREEMENTS, pid);
+		if peace == nil then return "no_peace_item"; end
+		peace:SetSubType(DealAgreementTypes.MAKE_PEACE);
+		peace:SetLocked(true);
+		local plain = { [DealItemTypes.GOLD] = true };
+		if DealItemTypes.FAVOR ~= nil then plain[DealItemTypes.FAVOR] = true; end
+		for _, term in ipairs(terms) do
+			local copy = offer:AddItemOfType(term.kind, term.from);
+			if copy == nil then return "term_refused"; end
+			if not plain[term.kind] then
+				if term.sub ~= nil then copy:SetSubType(term.sub); end
+				if term.value ~= nil then copy:SetValueType(term.value); end
+			end
+			copy:SetDuration(term.duration);
+			if type(term.amount) == "number" and term.amount > 0 then copy:SetAmount(term.amount); end
+		end
+		offer:Validate();
+		if not offer:IsValid() then return "invalid_deal"; end
+		DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, pid, subject);
+		return nil;
+	end);
+	if not ran then row.error, why = tostring(why):sub(1, 160), "throw"; end
+	if why ~= nil then
+		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
+	end
+	row.phase, row.why = why == nil and "offered" or "not_offered", why;
+	emit("peace_ai_offer", row);
+	return why == nil;
 end;
 -- Inside the session (`CivvisOnDiplomacyStatement`, our own opening
 -- statement): send, record what the engine holds right after, close.
@@ -19206,9 +19526,19 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if not try(function() return diplomacy:IsAtWarWith(subject); end, false) then
 			return false, "peace_not_at_war";
 		end
+		-- No ask, accept or offer back while we are winning this war, unless a
+		-- city of ours is falling to them (`CivvisHotseatPeaceHeld`).
+		if cfg.Hotseat == true and CivvisHotseatPeaceHeld(pid, subject, turn) then
+			return false, "peace_held_winning";
+		end
 		-- A human seat's pending peace is taken before we ask our own.
 		if cfg.Hotseat == true and CivvisHotseatPeaceAccept(player, pid, subject, turn) then
 			return true, "peace_accepted";
+		end
+		-- An AI's pending peace is offered back on its own terms.
+		if cfg.Hotseat == true and CivvisHotseatAiPeace(player, pid, subject, turn) then
+			peaceAsked[subject] = turn;
+			return true, "peace_offered_back";
 		end
 		local asked = peaceAsked[subject];
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
@@ -34323,6 +34653,20 @@ local function tick()
 			-- Competition (`CivvisCongressJoin`). `pcall`, so nothing in it can
 			-- keep the congress turn from being submitted.
 			pcall(CivvisCongressJoin.cast, pid, ballotTurn);
+			-- ★★ ONE SUBMITTED BALLOT A SESSION, WHICHEVER PATH SENT IT. The
+			-- popup callback (`castBallot`) skips a turn already latched, but only
+			-- its own cast latched, so the blocker's fallback ballot left the
+			-- popup free to submit a second one. Hotseat, MoonshotMaven twice
+			-- (rhai5-match-20261217T100113Z t101, rhai5-match-20261217T144238Z
+			-- t81): the blocker voted and forced the end of turn, the popup
+			-- voted and submitted again 0.1-0.4 s later, and the seat then sat
+			-- active with an enabled Next Turn for 205 and 208 s before it was
+			-- released. None of the other 75 sessions of those four
+			-- matches (72 cast by the blocker alone, 3 by the popup alone)
+			-- stalled its seat, and every blocker ballot landed in full. Latched
+			-- here, at the submit, so an unreadable session that returns above
+			-- still leaves the later callback its try.
+			envoyTally.ballot_turn = ballotTurn;
 			CivvisK.guard(function()
 				UI.RequestPlayerOperation(pid, PlayerOperations.WORLD_CONGRESS_SUBMIT_TURN, {});
 			end);

@@ -72,9 +72,7 @@ impl AdvancedAi {
         // win. In T9 Macedon t146–160, a Musketman and a Cuirassier spent
         // seven verified moves chasing bands while Scythia attacked our cities.
         // Ordinary unit moves can still overrun an unescorted civilian.
-        if !g.victory_conditions.culture
-            || (!self.war_kills_the_bands && !self.war_kills_the_bands_2)
-        {
+        if !g.victory_conditions.culture || !self.war_kills_the_bands_2 {
             return hunters;
         }
         // Version two: only bodies the host lets capture.

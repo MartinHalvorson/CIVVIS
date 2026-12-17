@@ -315,13 +315,7 @@ impl AdvancedAi {
         self.no_city_limit.then(|| {
             let cities = g.player_city_ids(pid).len();
             let soldiers = self.counts(g, pid).military;
-            // `score-seat-expands-hard`: one Settler more than the cities.
-            // See `advanced/score_expands_hard.rs`.
-            if self.score_expands_hard_at_peace(g, pid) {
-                Self::score_expands_width_for(cities, soldiers)
-            } else {
-                Self::no_city_limit_width_for(cities, soldiers)
-            }
+            Self::no_city_limit_width_for(cities, soldiers)
         })
     }
 

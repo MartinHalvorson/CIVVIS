@@ -103,13 +103,6 @@
 //! but legality and version 2's cooldown, and keeps it while that holds; see
 //! `advanced/faith_war_at_match_point.rs`.
 //!
-//! ## `own-flip-faith-war-asks-no-power`
-//!
-//! Riding `faith-war-on-a-small-world`, the own-flip reading no longer asks
-//! [`SMALL_WORLD_OWN_POWER`]; the war that reading alone opens skips version
-//! 2's power floor, the edge and the rout ratio and keeps every other hold;
-//! see `advanced/own_flip_faith_war.rs`.
-//!
 //! Off: unchanged.
 
 use super::*;
@@ -225,7 +218,7 @@ pub(crate) struct FaithWar {
 impl AdvancedAi {
     /// Whether either version of the gene is on.
     fn faith_war_active(&self) -> bool {
-        self.faith_war_before_the_flip || self.faith_war_before_the_flip_2
+        self.faith_war_before_the_flip_2
     }
 
     /// Whether a faith war on record is run by this module: either version
@@ -241,21 +234,16 @@ impl AdvancedAi {
     fn faith_war_tag(&self) -> &'static str {
         if self.faith_war_before_the_flip_2 {
             "faith-war-before-the-flip-2"
-        } else if self.faith_war_before_the_flip {
-            "faith-war-before-the-flip"
         } else {
             "faith-strike-wipes-the-spreaders"
         }
     }
 
     /// The journal's name for the gene deciding the faith war on `rival`:
-    /// `own-flip-faith-war-asks-no-power` when its reading alone opens it,
     /// `faith-war-on-a-small-world` while its reading holds, else
     /// [`Self::faith_war_tag`].
     fn faith_war_tag_for(&self, g: &Game, pid: usize, rival: usize) -> &'static str {
-        if self.own_flip_asks_no_power(g, pid, rival).is_some() {
-            "own-flip-faith-war-asks-no-power"
-        } else if self.faith_war_small_world(g, pid, rival).is_some() {
+        if self.faith_war_small_world(g, pid, rival).is_some() {
             "faith-war-on-a-small-world"
         } else {
             self.faith_war_tag()
@@ -269,8 +257,7 @@ impl AdvancedAi {
     /// our own cities follow or are converting to it (of at least
     /// [`SMALL_WORLD_OWN_CITIES`] cities, at least
     /// [`SMALL_WORLD_OWN_LEANING`] of them, and at
-    /// [`SMALL_WORLD_OWN_POWER`] of its steady power or more, a floor
-    /// `own-flip-faith-war-asks-no-power` lifts). `None` on a larger world,
+    /// [`SMALL_WORLD_OWN_POWER`] of its steady power or more). `None` on a larger world,
     /// and always with the gene or version 2 off.
     pub(crate) fn faith_war_small_world(
         &self,
@@ -278,22 +265,6 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> Option<SmallWorldRace> {
-        self.faith_war_small_world_race(g, pid, rival, self.own_flip_faith_war_asks_no_power)
-            .map(|(race, _)| race)
-    }
-
-    /// [`Self::faith_war_small_world`], with the own-flip reading's power
-    /// floor asked and its shipped city thresholds unless
-    /// `own_flip_asks_no_power` (the gene's reading: no floor, and
-    /// `own_flip_thresholds`), and whether our own flip is next by those
-    /// city thresholds alone, whatever our power.
-    pub(crate) fn faith_war_small_world_race(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-        own_flip_asks_no_power: bool,
-    ) -> Option<(SmallWorldRace, bool)> {
         if !self.faith_war_on_a_small_world || !self.faith_war_before_the_flip_2 {
             return None;
         }
@@ -319,30 +290,18 @@ impl AdvancedAi {
         // We are the next major to flip: half our cities are on the faith.
         // That reading asks for an empire that can fight the war: see
         // `SMALL_WORLD_OWN_CITIES` and `SMALL_WORLD_OWN_POWER`.
-        // `own-flip-faith-war-asks-no-power` lifts the power floor.
         let cities = g.player_city_ids(pid).len();
         let leaning = Self::our_cities_on_the_faith(g, pid, faith);
-        let own_flip = if own_flip_asks_no_power {
-            // `own-flip-faith-war-asks-no-power`: from two cities, and from
-            // one leaning city with a spreader of the faith at ours.
-            Self::own_flip_thresholds(g, pid, rival, faith, cities, leaning)
-        } else {
-            cities >= SMALL_WORLD_OWN_CITIES
-                && leaning >= SMALL_WORLD_OWN_LEANING
-                && 100 * leaning >= SMALL_WORLD_OWN_SHARE * cities
-        };
-        let next = own_flip
-            && (own_flip_asks_no_power
-                || g.military_power(pid)
-                    >= SMALL_WORLD_OWN_POWER * self.steady_rival_power(g, rival).max(1.0));
-        (others > 0 || race >= SMALL_WORLD_RACE || next).then_some((
-            SmallWorldRace {
-                majors,
-                race,
-                others,
-            },
-            own_flip,
-        ))
+        let next = cities >= SMALL_WORLD_OWN_CITIES
+            && leaning >= SMALL_WORLD_OWN_LEANING
+            && 100 * leaning >= SMALL_WORLD_OWN_SHARE * cities
+            && g.military_power(pid)
+                >= SMALL_WORLD_OWN_POWER * self.steady_rival_power(g, rival).max(1.0);
+        (others > 0 || race >= SMALL_WORLD_RACE || next).then_some(SmallWorldRace {
+            majors,
+            race,
+            others,
+        })
     }
 
     /// `faith-war-on-a-small-world`: the race reading that keeps the faith war
@@ -439,12 +398,6 @@ impl AdvancedAi {
     /// rout ratio, the treasury reserve and the income gate while its
     /// reading holds (`faith_war_small_world`), and names a declared
     /// friendship or alliance as the legality that holds the war.
-    ///
-    /// `own-flip-faith-war-asks-no-power`: on the war its reading alone
-    /// opens, only the power floor, the edge and the rout ratio are lifted,
-    /// and each hold names the power it would waive. On any small-world war
-    /// under the gene, a threatened city holds only while a major's army is
-    /// the threat (`own_flip_threat_waived`).
     pub(super) fn faith_war_gate(
         &self,
         g: &Game,
@@ -461,21 +414,9 @@ impl AdvancedAi {
             }
             return Some(("legal", "not a legal target".to_string()));
         }
-        let threat_waived = small_world && self.own_flip_threat_waived(g, pid, rival);
-        if self.own_flip_asks_no_power(g, pid, rival).is_some() {
-            let waived = self.own_flip_power_waived(g, pid, rival);
-            return self
-                .faith_war_holds(g, pid, rival, false)
-                .into_iter()
-                .find(|(gate, _)| {
-                    !matches!(*gate, "power" | "edge" | "rout")
-                        && !(threat_waived && *gate == "threatened")
-                })
-                .map(|(gate, reason)| (gate, format!("{reason} (the power it waives: {waived})")));
-        }
         self.faith_war_holds(g, pid, rival, small_world)
             .into_iter()
-            .find(|(gate, _)| !(threat_waived && *gate == "threatened"))
+            .next()
     }
 
     /// Every gate after legality that holds the faith war on `rival`, in the
@@ -579,7 +520,7 @@ impl AdvancedAi {
     /// Denounce `rival` when the host allows no war on it yet, so a Formal
     /// War is legal once the denouncement's five turns have passed;
     /// journalled with `why`. `true` when the denouncement was made. Used by
-    /// `faith-war-at-match-point` and `own-flip-faith-war-asks-no-power`.
+    /// `faith-war-at-match-point`.
     pub(super) fn faith_war_denounce(
         &mut self,
         g: &mut Game,
@@ -661,7 +602,6 @@ impl AdvancedAi {
         if self.faith_war_at_match_point_opening(g, pid) {
             return true;
         }
-        // `faith-war-defends-the-diplomat` opens the Diplomacy lane.
         if !self.faith_war_lane(g) {
             return false;
         }
@@ -694,20 +634,7 @@ impl AdvancedAi {
                 self.journal_faith_war_held(g, pid, rival, gate, &reason, trigger);
                 continue;
             }
-            // `own-flip-faith-war-asks-no-power`: the war its reading alone
-            // opens. `None` with the gene off.
-            let own_flip = self.own_flip_asks_no_power(g, pid, rival);
             let Some(opening) = self.faith_war_opening(g, pid, rival) else {
-                // A founder the host shields is denounced first.
-                if own_flip.is_some() {
-                    let why = format!(
-                        "own-flip-faith-war-asks-no-power: {}, but the host allows no war on it yet; a Formal War opens once the denouncement's five turns have passed",
-                        Self::own_flip_cities(g, pid, rival)
-                    );
-                    if self.faith_war_denounce(g, pid, rival, &why) {
-                        return true;
-                    }
-                }
                 self.journal_faith_war_held(
                     g,
                     pid,
@@ -719,19 +646,8 @@ impl AdvancedAi {
                 continue;
             };
             let small_world = self.faith_war_small_world(g, pid, rival);
-            let waived = own_flip
-                .map(|_| self.own_flip_power_waived(g, pid, rival))
-                .unwrap_or_default();
-            // Read before the declaration makes the founder's soldiers a
-            // threat at war.
-            let threat_waived = small_world.is_some() && self.own_flip_threat_waived(g, pid, rival);
             if g.apply(pid, &opening).is_err() {
                 continue;
-            }
-            if threat_waived {
-                think!(self.journal(), Military, Detail,
-                       "Waiving the threatened hold on the faith war on {}", g.players[rival].civ;
-                       "own-flip-faith-war-asks-no-power: a city of ours is threatened, but by no major's army we are at war with (barbarians or a city-state), so it does not hold the war");
             }
             self.faith_war_before_the_flip_war = Some(FaithWar {
                 rival,
@@ -739,14 +655,6 @@ impl AdvancedAi {
                 spreader_seen: g.turn,
             });
             let (spreaders, on_it) = trigger;
-            if own_flip.is_some() {
-                // The power read before the declaration.
-                think!(self.journal(), Military, Strategy,
-                       "Opening the faith war on {}", g.players[rival].civ;
-                       "own-flip-faith-war-asks-no-power: {}; the own-flip floor, the 0.7x floor, the edge and the rout ratio are not asked ({waived}); {spreaders} spreader(s) at our cities; defensive, no siege: our soldiers condemn its spreaders",
-                       Self::own_flip_cities(g, pid, rival));
-                return true;
-            }
             if let Some(reading) = small_world {
                 think!(self.journal(), Military, Strategy,
                        "Opening the faith war on {}", g.players[rival].civ;
@@ -852,84 +760,21 @@ impl AdvancedAi {
     /// at match point against us and a spreader of it stood at our cities
     /// within the exit's clear turns, a city of ours falling included
     /// (`faith_war_match_point_keeps`).
-    ///
-    /// `own-flip-faith-war-asks-no-power` also keeps it while any city of
-    /// ours follows or is converting to the faith, or a spreader of it stood
-    /// at our cities within the exit's clear turns, unless a city of ours is
-    /// falling or the one-war rule reads the last window as a rout
-    /// (`own_flip_keeps`). A quiet own-flip war can also stop vetoing peace
-    /// against a publicly armed founder whose faith cannot win on our flip.
-    ///
-    /// `faith-war-yields-at-our-walls` ends those three keeps (not the
-    /// match-point one) once the rival holds a city we founded or its land
-    /// soldier stands at a city of ours hit within two turns
-    /// (`faith_war_at_our_walls`).
     pub(crate) fn faith_war_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        let Some(war) = self
+        if self
             .faith_war_before_the_flip_war
-            .filter(|war| war.rival == rival)
-        else {
-            return false;
-        };
-        if !self.faith_war_is_run()
-            || !g.is_at_war(pid, rival)
-            || self.faith_strike_war_spares_the_stages(g, pid, rival)
+            .is_none_or(|war| war.rival != rival)
         {
+            return false;
+        }
+        if !self.faith_war_is_run() || !g.is_at_war(pid, rival) {
             return false;
         }
         self.faith_war_v2_keeps(g, pid, rival)
             || self.faith_war_match_point_keeps(g, pid, rival).is_some()
             || ((Self::faith_war_converting(g, pid, rival) > 0
-                || self.faith_war_small_world_keeps(g, pid, rival).is_some()
-                || self.own_flip_keeps(g, pid, rival).is_some())
-                && !Self::our_cities_falling(g, pid)
-                && !self.armed_rival_outweighs_quiet_faith_war(g, pid, war)
-                // `faith-war-yields-at-our-walls`: not once its army has
-                // reached our cities.
-                && !self.faith_war_yields(g, pid, rival))
-    }
-
-    /// A peace veto for an inactive religious front is not worth an observed
-    /// in-game arsenal. Greece `civvis-t7-20261204T053446Z` read one English
-    /// device at t171 after 37 turns without a home spreader and with two
-    /// other majors following different faiths, but still vetoed the ordinary
-    /// peace proposal. At t174 its first pad was gone and Sparta had fallout.
-    /// Only release this veto. The existing peace desk decides whether and
-    /// when to ask, and the other side is free to refuse.
-    fn armed_rival_outweighs_quiet_faith_war(&self, g: &Game, pid: usize, war: FaithWar) -> bool {
-        if !self.own_flip_faith_war_asks_no_power
-            || g.turn.saturating_sub(war.spreader_seen)
-                < g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1)
-            || !g
-                .observed_public_empire_stats
-                .get(&war.rival)
-                .is_some_and(|stats| {
-                    stats.nuclear_devices.unwrap_or(0) > 0
-                        || stats.thermonuclear_devices.unwrap_or(0) > 0
-                })
-        {
-            return false;
-        }
-        let Some(faith) = Self::faith_war_faith(g, war.rival) else {
-            return false;
-        };
-        // A missing majority is unknown, not a holdout. Require two
-        // affirmative host readings outside our war before treating the
-        // next home conversion as something we can afford.
-        let other_holdouts = g
-            .observed_majority_religion
-            .iter()
-            .filter(|(other, majority)| {
-                **other != pid
-                    && **other != war.rival
-                    && majority.as_str() != faith
-                    && g.players.get(**other).is_some_and(|major| {
-                        major.alive && !major.is_minor && !major.is_barbarian && !major.is_free_city
-                    })
-            });
-        other_holdouts.take(2).count() == 2
-            && super::religious_interception::visible_home_spreaders(g, pid, war.rival, faith)
-                .is_empty()
+                || self.faith_war_small_world_keeps(g, pid, rival).is_some())
+                && !Self::our_cities_falling(g, pid))
     }
 
     /// Whether the gene's war with `rival` has done its work: no spreader of
@@ -952,10 +797,9 @@ impl AdvancedAi {
         self.faith_war_is_run()
             && war.rival == rival
             && g.is_at_war(pid, rival)
-            && ((g.turn.saturating_sub(war.spreader_seen)
+            && (g.turn.saturating_sub(war.spreader_seen)
                 >= g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1)
                 && Self::faith_war_converting(g, pid, rival) == 0)
-                || self.faith_strike_war_spares_the_stages(g, pid, rival))
             && g.peace_available_at(pid, rival).is_none()
             && plan.target_player != Some(rival)
             && !self.urgent_victory_threat(g, rival)
@@ -983,24 +827,11 @@ impl AdvancedAi {
         };
         if converting == 0 {
             if let Some((reading, since)) = self.faith_war_small_world_keeps(g, pid, rival) {
-                let tag = if self.own_flip_asks_no_power(g, pid, rival).is_some() {
-                    "own-flip-faith-war-asks-no-power"
-                } else {
-                    "faith-war-on-a-small-world"
-                };
+                let tag = "faith-war-on-a-small-world";
                 think!(self.journal(), Diplomacy, Decision,
                        "{what} {}", g.players[rival].civ;
                        "{tag}: {} living majors and its race reads {}%; a spreader of its faith stood at our cities {since} turn(s) ago; at war our soldiers condemn its spreaders",
                        reading.majors, reading.race);
-                return;
-            }
-            // `own-flip-faith-war-asks-no-power`: a city of ours on the
-            // faith keeps the war whatever else asks for peace.
-            if let Some((leaning, since)) = self.own_flip_keeps(g, pid, rival) {
-                think!(self.journal(), Diplomacy, Decision,
-                       "{what} {}", g.players[rival].civ;
-                       "own-flip-faith-war-asks-no-power: {leaning} of our {} cities follow or are converting to its faith and a spreader of it stood at our cities {since} turn(s) ago; a peace now lets its spreaders back in, and at war our soldiers condemn them",
-                       g.player_city_ids(pid).len());
                 return;
             }
         }

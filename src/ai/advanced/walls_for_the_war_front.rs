@@ -82,7 +82,7 @@ impl AdvancedAi {
         pid: usize,
         visible: &mut Option<std::sync::Arc<TileBits>>,
     ) {
-        if !self.walls_for_the_war_front && !self.war_front_walls_climb_the_tiers {
+        if !self.walls_for_the_war_front {
             return;
         }
         let window = g.standard_duration(WAR_FRONT_STANDARD);
@@ -97,9 +97,7 @@ impl AdvancedAi {
             .values()
             .filter(|city| {
                 city.owner == pid
-                    && ((self.walls_for_the_war_front && Self::war_front_city(g, pid, city.id))
-                        || (self.war_front_walls_climb_the_tiers
-                            && Self::war_front_next_wall(g, pid, city.id).is_some()))
+                    && (self.walls_for_the_war_front && Self::war_front_city(g, pid, city.id))
             })
             .map(|city| city.pos)
             .collect();

@@ -165,65 +165,6 @@ fn seowon_protection_counts_multiple_owned_neighbors_but_not_rivals() {
 }
 
 #[test]
-fn seowon_protection_survives_planner_floors_without_double_charging() {
-    use crate::ai::advanced::district_planning::PlannedDistrict;
-    let (g, cid, _, site) = fixture();
-    let mut ai = on();
-    ai.enable_campus_through_expansion();
-    ai.enable_district_planning_3();
-    let mut control = AdvancedAi::targeting(VictoryTarget::Science);
-    control.enable_campus_through_expansion();
-    control.enable_district_planning_3();
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Expansion,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: g.turn,
-        rush: false,
-    };
-    let district = crate::name!("theater_square");
-    let items = vec![Item::District {
-        district,
-        pos: site,
-    }];
-    let rows = vec![PlannedDistrict {
-        district,
-        family: district,
-        pos: site,
-        support: false,
-        order: 0,
-        purchase: None,
-        owned_fallback: None,
-    }];
-    let mut ordinary = vec![-500.0];
-    let mut protected = ordinary.clone();
-    control.district_plan_adjust_menu_scores(&g, &plan, cid, &rows, &items, &mut ordinary);
-    ai.district_plan_adjust_menu_scores(&g, &plan, cid, &rows, &items, &mut protected);
-    let charge = ai.seowon_site_loss_score(&g, 0, cid, &items[0], plan.strategy);
-    assert!(charge > 0.0);
-    let counts = ai.counts(&g, 0);
-    let raw_difference = control.production_value(&g, 0, cid, &items[0], &plan, &counts)
-        - ai.production_value(&g, 0, cid, &items[0], &plan, &counts);
-    assert!(
-        (raw_difference - charge).abs() < 1e-9,
-        "the floor charge must match the ordinary production scorer's loss"
-    );
-    assert!(
-        (ordinary[0] - protected[0] - charge).abs() < 1e-9,
-        "the planner floor must not erase the Seowon charge"
-    );
-    let already_priced = 1_000.0 - charge;
-    let mut high = vec![already_priced];
-    ai.district_plan_adjust_menu_scores(&g, &plan, cid, &rows, &items, &mut high);
-    assert_eq!(
-        high[0], already_priced,
-        "a raw score above the floor must not pay twice"
-    );
-}
-
-#[test]
 fn seowon_protection_changes_production_site_preference_and_exposes_alternatives() {
     let (g, cid, _, site) = fixture();
     let ai = on();

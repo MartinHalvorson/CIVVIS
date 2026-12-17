@@ -512,9 +512,6 @@ impl AdvancedAi {
             }
             if !seekers.contains(&id) {
                 reserve = reserve.saturating_sub(charges as u32);
-            } else if self.searchers_share_one_budget() {
-                // Version two deducts every seeker from the quota separately.
-                continue;
             }
             slots -= 1;
         }
@@ -568,11 +565,7 @@ impl AdvancedAi {
             .min(corps.len() / SCOUT_SHARE)
             .saturating_sub(seekers.len())
             .max(surplus);
-        let picked = match self.scouts_after_the_searchers(&seekers, &corps, under_charted, surplus)
-        {
-            Some(picked) => picked.contains(&uid),
-            None => corps.iter().take(scouts).any(|(_, id)| *id == uid),
-        };
+        let picked = corps.iter().take(scouts).any(|(_, id)| *id == uid);
         if !picked {
             return false;
         }

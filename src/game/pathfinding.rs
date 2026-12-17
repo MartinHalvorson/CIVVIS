@@ -220,22 +220,18 @@ impl TravRuleFlags {
             .copied()
             .unwrap_or(0);
         if tile.feature.is_none() && tile.wonder.is_none() {
-            if (tf & (TRAV_T_UNKNOWN | TRAV_T_WATER | TRAV_T_PASSABLE)) == TRAV_T_PASSABLE
-                && tile.district.is_none()
-            {
+            let common = tf & (TRAV_T_UNKNOWN | TRAV_T_WATER | TRAV_T_PASSABLE);
+            if common == TRAV_T_PASSABLE && tile.district.is_none() {
                 return 0x30FF;
             }
-            if (tf & (TRAV_T_UNKNOWN | TRAV_T_WATER | TRAV_T_PASSABLE))
-                == (TRAV_T_WATER | TRAV_T_PASSABLE)
-            {
+            if common == (TRAV_T_WATER | TRAV_T_PASSABLE) {
                 return if (tf & TRAV_T_OCEAN) != 0 {
                     0x0CC0
                 } else {
                     0x0FF0
                 };
             }
-            if (tf & (TRAV_T_UNKNOWN | TRAV_T_WATER | TRAV_T_PASSABLE | TRAV_T_MOUNTAIN))
-                == TRAV_T_MOUNTAIN
+            if (common | (tf & TRAV_T_MOUNTAIN)) == TRAV_T_MOUNTAIN
                 && tile.improvement.is_none()
                 && tile.district.is_none()
             {
@@ -816,7 +812,9 @@ struct BoardZonesCache {
 impl BoardZonesCache {
     #[inline]
     fn matches_rules(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
+        // `rules` is a live non-ZST `Arc` while `self.rules` pins the cached
+        // allocation until eviction; pointer equality therefore implies liveness.
+        std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
     }
 }
 
@@ -905,8 +903,21 @@ struct AStarCoordsEntry {
 
 #[inline]
 fn astar_meta_audit_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_ASTAR_META_AUDIT").is_some())
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static STATE: AtomicU8 = AtomicU8::new(0);
+    match STATE.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => {
+            #[cold]
+            fn init() -> bool {
+                let on = std::env::var_os("CIVVIS_ASTAR_META_AUDIT").is_some();
+                STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+                on
+            }
+            init()
+        }
+    }
 }
 
 thread_local! {
@@ -1284,12 +1295,12 @@ impl Game {
             };
             let disproved = UNREACHABLE_COMPONENT_CACHE.with(|cell| {
                 let mut cache = cell.borrow_mut();
+                // All four backing `Arc`s are live in this frame while each
+                // cache entry's `Weak` pins its allocation address until
+                // eviction; matching `e.key` guarantees live identity without
+                // four atomic `strong_count()` loads per probed entry.
                 let pos = cache.iter().position(|e| {
                     e.key == neg_key
-                        && e.rules_weak.strong_count() > 0
-                        && e.slot_weak.strong_count() > 0
-                        && e.city_slots_weak.strong_count() > 0
-                        && e.zones_weak.strong_count() > 0
                         && e.bits.contains(start_index)
                         && e.border_blockers
                             .iter()
@@ -1499,8 +1510,6 @@ impl Game {
                     let reuse = *passable_tile_count == tile_count
                         && *passable_zones_ptr == z_ptr
                         && *passable_blocked_ptr == b_ptr
-                        && passable_zones_weak.strong_count() > 0
-                        && passable_blocked_weak.strong_count() > 0
                         && passable_bits.len() >= word_count;
                     if !reuse {
                         let trav_bits_arc = zone_traversable_bits(&traversal_zones);
@@ -1570,8 +1579,7 @@ impl Game {
                 let reuse = *coords_slot_ptr == slot_ptr
                     && *coords_tile_len == tile_count
                     && *coords_first_pos == first_pos
-                    && *coords_last_pos == last_pos
-                    && coords_slot_weak.strong_count() > 0;
+                    && *coords_last_pos == last_pos;
                 if !reuse {
                     let (fits, arc_opt) = BOARD_ASTAR_COORDS_CACHE.with(|cell| {
                         let mut cache = cell.borrow_mut();
@@ -1580,7 +1588,6 @@ impl Game {
                                 && e.tile_len == tile_count
                                 && e.first_pos == first_pos
                                 && e.last_pos == last_pos
-                                && e.slot_weak.strong_count() > 0
                         }) {
                             if pos != 0 {
                                 cache[..=pos].rotate_right(1);
@@ -1610,7 +1617,11 @@ impl Game {
                         let shared = Arc::new(coords);
                         const MAX_COORDS_SLOTS: usize = 16;
                         if cache.len() >= MAX_COORDS_SLOTS {
-                            cache.pop();
+                            if let Some(dead) = cache.iter().position(|e| e.slot_weak.strong_count() == 0) {
+                                cache.remove(dead);
+                            } else {
+                                cache.pop();
+                            }
                         }
                         cache.insert(
                             0,
@@ -1953,7 +1964,16 @@ impl Game {
                         UNREACHABLE_COMPONENT_CACHE.with(|cell| {
                             let mut cache = cell.borrow_mut();
                             if cache.len() >= UNREACHABLE_COMPONENT_CACHE_CAP {
-                                cache.pop();
+                                if let Some(dead) = cache.iter().position(|e| {
+                                    e.rules_weak.strong_count() == 0
+                                        || e.slot_weak.strong_count() == 0
+                                        || e.city_slots_weak.strong_count() == 0
+                                        || e.zones_weak.strong_count() == 0
+                                }) {
+                                    cache.remove(dead);
+                                } else {
+                                    cache.pop();
+                                }
                             }
                             cache.insert(0, entry);
                         });
@@ -2354,7 +2374,16 @@ impl Game {
                     UNREACHABLE_COMPONENT_CACHE.with(|cell| {
                         let mut cache = cell.borrow_mut();
                         if cache.len() >= UNREACHABLE_COMPONENT_CACHE_CAP {
-                            cache.pop();
+                            if let Some(dead) = cache.iter().position(|e| {
+                                e.rules_weak.strong_count() == 0
+                                    || e.slot_weak.strong_count() == 0
+                                    || e.city_slots_weak.strong_count() == 0
+                                    || e.zones_weak.strong_count() == 0
+                            }) {
+                                cache.remove(dead);
+                            } else {
+                                cache.pop();
+                            }
                         }
                         cache.insert(0, entry);
                     });
@@ -2587,10 +2616,7 @@ impl Game {
                 let set = &mut sets[set_idx];
                 for w in 0..set.ways.len() {
                     if let Some(e) = set.ways[w].as_ref() {
-                        if e.key == key
-                            && e.slot_weak.strong_count() > 0
-                            && e.city_slots_weak.strong_count() > 0
-                        {
+                        if e.key == key {
                             let res = (
                                 e.fit,
                                 e.denied,
@@ -4430,6 +4456,9 @@ impl Game {
     /// — so a path is a single order and not a list of places to leave the
     /// unit. Replay one with `Action::MoveTo`; walking it with one `Move` per
     /// step stops dead at the first friendly tile.
+    ///
+    /// Test-only: the reference the path-free readers below are checked against.
+    #[cfg(test)]
     pub(crate) fn approach_reach(&self, uid: u32) -> BTreeMap<Pos, (f64, Vec<Pos>)> {
         let mut out = BTreeMap::new();
         let Some(unit) = self.units.get(&uid) else {

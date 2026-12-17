@@ -123,7 +123,7 @@ impl AdvancedAi {
                 if self.diplo_seat_claims_the_competition && !self.lane_lost {
                     Some(false)
                 } else {
-                    self.handed_lane_competition_on(g).then_some(true)
+                    None
                 }
             }
             Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion) => {
@@ -137,15 +137,6 @@ impl AdvancedAi {
     /// Diplomatic victory can be won.
     fn racer_competition_claim_on(&self, g: &Game) -> bool {
         self.racer_seat_claims_the_competition && g.victory_conditions.diplomatic
-    }
-
-    /// `handed-lane-keeps-the-competition`: the gene is on, the racer's claim
-    /// is on, and `diplomatic-lead-takes-the-lane` handed this seat the
-    /// Diplomatic lane.
-    fn handed_lane_competition_on(&self, g: &Game) -> bool {
-        self.handed_lane_keeps_the_competition
-            && self.took_the_diplomatic_lane
-            && self.racer_competition_claim_on(g)
     }
 
     /// `racer-seat-claims-the-competition`: whether a racer seat takes this

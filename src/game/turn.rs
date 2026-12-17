@@ -194,7 +194,11 @@ impl Game {
     /// holds the ground pays every turn it holds it. Fatalities go through the
     /// same removal path as any other death, so a unit killed by fallout is
     /// counted, logged and unlinked like one killed in battle.
+    #[inline(never)]
     pub(super) fn irradiate_units(&mut self, pid: usize) {
+        if self.map_max_fallout_until() <= self.turn {
+            return;
+        }
         let mut affected = Vec::new();
         let tiles_slice = self.map.tiles.values().as_slice();
         let turn = self.turn;
@@ -436,8 +440,22 @@ impl Game {
         // than by a second empire-wide district/building scan. A later wonder
         // can add a free building to a city that has already been processed;
         // the returned correction below keeps that observable order exact.
-        let turn_city_ids = self.player_city_ids(pid);
-        let city_count = turn_city_ids.len();
+        let mut stack_cids = [0u32; 32];
+        let mut heap_cids: Vec<u32> = Vec::new();
+        let city_count = self.cities.with_ids_for_owner(pid, |cids| {
+            let n = cids.len();
+            if n <= stack_cids.len() {
+                stack_cids[..n].copy_from_slice(cids);
+            } else {
+                heap_cids.extend_from_slice(cids);
+            }
+            n
+        });
+        let turn_city_ids: &[u32] = if heap_cids.is_empty() {
+            &stack_cids[..city_count]
+        } else {
+            heap_cids.as_slice()
+        };
         let mut single_upkeep = 0.0;
         let mut stack_upkeeps = [0.0f64; 32];
         let mut heap_upkeeps = if city_count > stack_upkeeps.len() {
@@ -850,7 +868,7 @@ impl Game {
         let (ys, surplus) = if let Some(saved) = city_memo.as_deref_mut() {
             let reused = saved.valid;
             let (ys, surplus) = {
-                let _memo = self.query_memo();
+                let _memo = self.city_yields_query_memo();
                 if reused {
                     saved.swap_with(&self.query_memo);
                 }
@@ -887,6 +905,7 @@ impl Game {
             }
             (ys, surplus)
         } else {
+            let _memo = self.city_yields_query_memo();
             self.city_turn_yields(pid, cid)
         };
         let wc_mid = self.map.tiles.write_chain();
@@ -987,9 +1006,8 @@ impl Game {
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.queue.remove(0);
                 city.production = overflow;
-                if let Some(next) = city.queue.first() {
-                    let key = Self::item_progress_key(next);
-                    city.production += city.production_progress.remove(&key).unwrap_or(0.0);
+                if let Some(next) = city.queue.first().cloned() {
+                    city.production += Self::take_saved_item_progress(city, &next);
                 }
             } else if self.cities[&cid].queue.first() == Some(&item) {
                 // A completed unit waiting for an open placement tile
@@ -1010,6 +1028,11 @@ impl Game {
         }
         if self.annexes_tiles_with_own_yields(pid)
             && (self.active_congress_effects.is_empty()
+                || !self.active_congress_effects.iter().any(|e| {
+                    e.resolution == "border_control_treaty"
+                        && e.outcome == "B"
+                        && e.expires > self.turn
+                })
                 || !self.congress_effect_active("border_control_treaty", "B", &pid.to_string()))
         {
             let owned = self.cities[&cid].owned_tiles.len() as i32;

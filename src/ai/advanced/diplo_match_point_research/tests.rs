@@ -312,3 +312,112 @@ fn the_tech_point_comes_before_the_war_breakthrough() {
         "on: the point first"
     );
 }
+
+#[test]
+fn post_statue_diplomatic_seat_enters_match_point_at_fourteen_points() {
+    let mut g = Game::new(2, 24, 16, 72, 200, 0);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    seat.enable_diplo_match_point_beelines_the_points();
+
+    // While the Statue of Liberty is still open, 14-15 DVP stays below the bar
+    // so Civil Engineering is not displaced by Global Warming Mitigation.
+    g.players[0].dvp = DIPLO_POST_STATUE_MATCH_POINT_DVP;
+    assert_eq!(seat.diplo_match_point_tech(&g, 0), None);
+    assert_eq!(seat.diplo_match_point_civic(&g, 0), None);
+
+    // Once the Statue is no longer open, 14+ DVP triggers match point; 13 stays below.
+    Arc::make_mut(&mut g.host_unavailable_wonders).insert(crate::name!("statue_of_liberty"));
+    assert_eq!(seat.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    assert_eq!(
+        seat.diplo_match_point_civic(&g, 0),
+        Some("global_warming_mitigation")
+    );
+    g.players[0].dvp = DIPLO_POST_STATUE_MATCH_POINT_DVP - 1;
+    assert_eq!(seat.diplo_match_point_tech(&g, 0), None);
+    assert_eq!(seat.diplo_match_point_civic(&g, 0), None);
+}
+
+#[test]
+fn held_statue_finisher_points_count_toward_diplomatic_match_point() {
+    use crate::ai::advanced::tests::strategic_wonder_fixture;
+    let (mut g, cid) = strategic_wonder_fixture(6_401, "mahabodhi_temple");
+    let item = g
+        .producible_items(0, cid)
+        .into_iter()
+        .find(|item| matches!(item, Item::Wonder { wonder, .. } if *wonder == "mahabodhi_temple"))
+        .expect("fixture: the Mahabodhi Temple is producible");
+    Arc::make_mut(&mut g.rules)
+        .wonders
+        .get_mut("mahabodhi_temple")
+        .unwrap()
+        .effects
+        .insert("diplomatic_victory_points".to_string(), 4.0);
+    let cost = g.item_cost_for_city(0, cid, &item);
+    let key = Game::item_progress_key(&item);
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(key, cost - 0.25);
+
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    seat.enable_diplo_match_point_beelines_the_points();
+    seat.enable_diplo_seat_wonder_claim();
+    seat.enable_diplo_seat_statue_is_the_finisher();
+
+    // 12 DVP on the scoreboard + 4 banked = 16 -> match point.
+    g.players[0].dvp = 12;
+    assert_eq!(seat.diplo_finisher_banked_points(&g, 0), 4);
+    assert_eq!(seat.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    assert_eq!(
+        seat.diplo_match_point_civic(&g, 0),
+        Some("global_warming_mitigation")
+    );
+
+    // 11 DVP + 4 banked = 15: still below the bar.
+    g.players[0].dvp = 11;
+    assert_eq!(seat.diplo_match_point_tech(&g, 0), None);
+}
+
+#[test]
+fn non_diplomatic_seat_closes_unblockable_twenty_dvp_from_trees() {
+    let mut g = Game::new(2, 24, 16, 72, 200, 0);
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture.enable_diplo_match_point_beelines_the_points();
+
+    // 19 DVP with Global Warming Mitigation still open: closes 20/20 directly.
+    g.players[0].dvp = 19;
+    assert_eq!(
+        culture.diplo_match_point_civic(&g, 0),
+        Some("global_warming_mitigation")
+    );
+    assert_eq!(culture.diplo_match_point_tech(&g, 0), Some("seasteads"));
+
+    // 18 DVP (two short of 20): a non-Diplomatic seat keeps its own lane and
+    // spy civics rather than diverting prematurely.
+    g.players[0].dvp = 18;
+    assert_eq!(culture.diplo_match_point_tech(&g, 0), None);
+    assert_eq!(culture.diplo_match_point_civic(&g, 0), None);
+
+    // 19 DVP with one tree point already taken: still takes the other open point.
+    g.players[0].dvp = 19;
+    g.players[0]
+        .civics
+        .insert(crate::name!("global_warming_mitigation"));
+    assert_eq!(culture.diplo_match_point_tech(&g, 0), Some("seasteads"));
+    assert_eq!(culture.diplo_match_point_civic(&g, 0), None);
+
+    // 17 DVP even with both points open: 17 + 2 = 19 < 20, leaves lane alone.
+    g.players[0]
+        .civics
+        .remove(&crate::name!("global_warming_mitigation"));
+    g.players[0].dvp = 17;
+    assert_eq!(culture.diplo_match_point_tech(&g, 0), None);
+    assert_eq!(culture.diplo_match_point_civic(&g, 0), None);
+
+    // With Diplomatic victory disabled, never fires.
+    g.players[0].dvp = 19;
+    g.victory_conditions.diplomatic = false;
+    assert_eq!(culture.diplo_match_point_tech(&g, 0), None);
+    assert_eq!(culture.diplo_match_point_civic(&g, 0), None);
+}

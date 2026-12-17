@@ -203,9 +203,7 @@ pub(super) struct ScoreWonderPick {
 impl AdvancedAi {
     /// Whether the gene acts: on, on a Score target.
     pub(super) fn score_wonders_on(&self) -> bool {
-        (self.score_seat_raises_wonders
-            || self.score_seat_raises_wonders_2
-            || self.score_seat_raises_wonders_3)
+        (self.score_seat_raises_wonders_2 || self.score_seat_raises_wonders_3)
             && self.victory_target == Some(VictoryTarget::Score)
     }
 

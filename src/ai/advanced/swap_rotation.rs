@@ -50,22 +50,12 @@
 //! no-harm check (`docs/DOCTRINE_ARENA.md`, "The gate for a tactical gene").
 //!
 //! **Live bridge.** The host's own swap operation was not driven over the
-//! Civilization VI channel when V1 landed, and two `MOVE_TO` orders cannot
+//! Civilization VI channel when the gene landed, and two `MOVE_TO` orders cannot
 //! emulate one — the first is refused. The bridge now
 //! translates `Action::Swap` as the host's `SWAP_UNITS` operation, so a
 //! controller choice here reaches both native and live play.
-//!
-//! **Version two preserves V1 and adds the emergency V1 cannot see.** At or
-//! below `withdraw_hp` it takes exactly V1's relief, including its health-first
-//! order. Above that static line V2 also rotates a unit when the top of the
-//! visible attackers' damage rolls can remove it next turn. That extra case is
-//! accepted only when the wounded unit takes less roll-top damage on the
-//! relief's tile and the relief survives the same field on the front. It does
-//! not widen the geometry to siege rings or alter the joint battle planner's
-//! separately measured rotation policy.
 
 use super::{AdvancedAi, ForcePosture};
-use crate::ai::{BasicAi, COMBAT_ROLL_MAX};
 use crate::game::{Action, Game};
 
 /// How much healthier the relief has to be before a rotation is worth two
@@ -82,14 +72,8 @@ impl AdvancedAi {
     /// Deliberately a pure read: it names the swap and the caller applies
     /// it, so the choice is testable without a board mutation and the engine
     /// keeps the last word on legality.
-    pub(super) fn swap_rotation_relief(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        _objective: Option<crate::Pos>,
-    ) -> Option<u32> {
-        if !self.swap_rotation && !self.swap_rotation_2 {
+    pub(super) fn swap_rotation_relief(&self, g: &Game, pid: usize, uid: u32) -> Option<u32> {
+        if !self.swap_rotation {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -99,15 +83,11 @@ impl AdvancedAi {
         if g.rules.units[unit.kind].class != "military" {
             return None;
         }
-        let withdraw_at = self.base.w.withdraw_hp.round() as i32;
-        let need_emergency = unit.hp > withdraw_at;
-        if need_emergency && !self.swap_rotation_2 {
+        if unit.hp > self.base.w.withdraw_hp.round() as i32 {
             return None;
         }
         // In contact: the whole point is to hold the tile while the wounded
         // unit leaves it. A unit nobody is standing next to can simply walk.
-        // Check contact and adjacent relief candidates before paying for
-        // V2 emergency attack envelopes.
         let has_hostile_military_at = |pos: crate::Pos| {
             g.unit_ids_at(pos).iter().any(|other_id| {
                 let other = &g.units[other_id];
@@ -123,13 +103,8 @@ impl AdvancedAi {
         } else {
             return None;
         };
-        // V1 is left exact below its static line. V2's only new reach is a
-        // unit above that line whose visible roll-top field is already lethal,
-        // and only `unit.pos` and its adjacent relief tiles are ever queried.
-        let mut emergency: Option<Option<(std::sync::Arc<crate::ai::AttackEnvelopes>, f64)>> = None;
         // The relief: adjacent, ours, military, melee-capable, healthier by
-        // the margin, and standing further from the enemy contact. The V2-only
-        // emergency also has to make both resulting stands survivable.
+        // the margin, and standing further from the enemy contact.
         let mut best: Option<(i32, u32)> = None;
         for pos in g.nbrs(unit.pos) {
             for other_id in g.unit_ids_at(pos) {
@@ -154,31 +129,6 @@ impl AdvancedAi {
                 if within_ours {
                     continue;
                 }
-                if need_emergency {
-                    let state = emergency.get_or_insert_with(|| {
-                        let envelopes = self
-                            .base
-                            .enemy_attack_envelopes_for_disk(g, pid, unit.pos, 1);
-                        let here = BasicAi::incoming_damage(g, pid, uid, unit.pos, &envelopes)
-                            .total
-                            * COMBAT_ROLL_MAX;
-                        (here + f64::EPSILON >= f64::from(unit.hp)).then_some((envelopes, here))
-                    });
-                    let (envelopes, here) = state.as_ref()?;
-                    let withdrawal = BasicAi::incoming_damage(g, pid, uid, other.pos, envelopes)
-                        .total
-                        * COMBAT_ROLL_MAX;
-                    let relief = BasicAi::incoming_damage(g, pid, other.id, unit.pos, envelopes)
-                        .total
-                        * COMBAT_ROLL_MAX;
-                    if withdrawal + f64::EPSILON >= *here
-                        || relief + f64::EPSILON >= f64::from(other.hp)
-                    {
-                        continue;
-                    }
-                }
-                // V2 intentionally keeps V1's health-first order so every
-                // historical trigger is behavior-identical.
                 let better =
                     best.is_none_or(|(hp, id)| other.hp > hp || (other.hp == hp && other.id < id));
                 if better {
@@ -205,14 +155,13 @@ impl AdvancedAi {
             .force_groups
             .iter()
             .find(|group| group.units.contains(&uid));
-        let objective = group.map(|group| group.objective);
         let engaged = group.is_some_and(|group| {
             matches!(group.posture, ForcePosture::Engage | ForcePosture::Hold)
         });
         if !engaged {
             return None;
         }
-        let relief = self.swap_rotation_relief(g, pid, uid, objective)?;
+        let relief = self.swap_rotation_relief(g, pid, uid)?;
         let action = Action::Swap {
             unit: uid,
             other: relief,
@@ -253,31 +202,6 @@ mod tests {
         g.units.get_mut(&uid).expect("unit").hp = hp;
     }
 
-    #[test]
-    fn the_gene_ships_off_and_is_registered() {
-        let ai = AdvancedAi::new();
-        assert!(!ai.swap_rotation, "an opt-in ships off");
-        assert!(!ai.swap_rotation_2, "the successor also ships off");
-        assert!(super::super::GENES
-            .iter()
-            .any(|gene| gene.opt_in() && gene.field == "swap_rotation"));
-        assert!(super::super::GENES
-            .iter()
-            .any(|gene| gene.opt_in() && gene.field == "swap_rotation_2"));
-        let mut on = AdvancedAi::new();
-        on.enable_swap_rotation();
-        assert!(on.swap_rotation);
-        assert!(!on.swap_rotation_2);
-        on.enable_swap_rotation_2();
-        assert!(!on.swap_rotation);
-        assert!(on.swap_rotation_2);
-        on.enable_swap_rotation();
-        assert!(on.swap_rotation);
-        assert!(!on.swap_rotation_2, "selecting v1 clears v2");
-        on.disable_swap_rotation();
-        assert!(!on.swap_rotation);
-    }
-
     /// The line holds while the wounded unit leaves it: after the rotation
     /// the front tile is still ours, and it is the fresh unit standing on it.
     #[test]
@@ -291,11 +215,11 @@ mod tests {
         wound(&mut g, hurt, 30);
         let mut ai = AdvancedAi::new();
         assert!(
-            ai.swap_rotation_relief(&g, 0, hurt, None).is_none(),
+            ai.swap_rotation_relief(&g, 0, hurt).is_none(),
             "off, the gene names nothing"
         );
         ai.enable_swap_rotation();
-        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt, None), Some(fresh));
+        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), Some(fresh));
         assert!(g
             .apply(
                 0,
@@ -333,14 +257,14 @@ mod tests {
         // A healthy front-liner is not rotated: it is still the right unit
         // for the tile.
         let (g, ai, hurt, _) = setup(90, "warrior", 100, behind);
-        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt, None), None);
+        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), None);
         // A relief no healthier than the unit it replaces buys nothing.
         let (g, ai, hurt, _) = setup(30, "warrior", 40, behind);
-        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt, None), None);
+        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), None);
         // A shooter is not put into contact; that is the position
         // `screen-the-shooters` exists to avoid.
         let (g, ai, hurt, _) = setup(30, "archer", 100, behind);
-        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt, None), None);
+        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), None);
         // A relief no further from the enemy than we are is not behind the
         // line — swapping two exposed tiles is not a rotation.
         let (g, ai, hurt, _) = setup(30, "warrior", 100, at(10, 5));
@@ -349,7 +273,7 @@ mod tests {
             g.wdist(front, enemy),
             "the fixture puts both on the same rank"
         );
-        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt, None), None);
+        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), None);
         // And a wounded unit nobody is standing next to can simply walk.
         let mut g = open_field();
         let hurt = g.spawn_unit("warrior", 0, front);
@@ -358,14 +282,13 @@ mod tests {
         wound(&mut g, hurt, 30);
         let mut ai = AdvancedAi::new();
         ai.enable_swap_rotation();
-        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt, None), None);
+        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), None);
     }
 
-    /// Below the historical withdrawal line V2 is deliberately V1: even when
-    /// a stronger but slightly less healthy relief exists, both versions make
-    /// the same health-first choice.
+    /// The healthiest relief goes in, not the strongest, and a unit above
+    /// the withdrawal line is not rotated at all.
     #[test]
-    fn version_two_preserves_v1_below_the_static_line() {
+    fn the_healthiest_relief_goes_in_and_only_below_the_withdrawal_line() {
         let mut g = open_field();
         let front = at(10, 6);
         let hurt = g.spawn_unit("warrior", 0, front);
@@ -375,44 +298,16 @@ mod tests {
         wound(&mut g, hurt, 30);
         wound(&mut g, stronger, 90);
 
-        let mut v1 = AdvancedAi::new();
-        v1.enable_swap_rotation();
-        assert_eq!(v1.swap_rotation_relief(&g, 0, hurt, None), Some(freshest));
-
-        let mut v2 = AdvancedAi::new();
-        v2.enable_swap_rotation_2();
-        assert_eq!(
-            v2.swap_rotation_relief(&g, 0, hurt, None),
-            Some(freshest),
-            "the new version does not rewrite V1's proven trigger"
+        let mut ai = AdvancedAi::new();
+        ai.enable_swap_rotation();
+        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), Some(freshest));
+        let line = ai.base.w.withdraw_hp.round() as i32;
+        wound(&mut g, hurt, line + 1);
+        assert!(
+            line + 1 + ROTATION_HP_MARGIN <= 100,
+            "the relief is still fresher"
         );
-    }
-
-    /// Above the static line V1 sees no recovery event. V2 sees that the top
-    /// of the visible blow can remove the unit, that the city behind is safer,
-    /// and that the modern relief survives the inherited front.
-    #[test]
-    fn version_two_rotates_a_roll_top_emergency() {
-        let mut g = open_field();
-        let front = at(10, 6);
-        let hurt = g.spawn_unit("warrior", 0, front);
-        let behind = at(9, 6);
-        let relief = g.spawn_unit("modern_armor", 0, behind);
-        g.spawn_unit("tank", 1, at(11, 6));
-        wound(&mut g, hurt, 60);
-        g.place_city(0, behind, Some("Refuge".to_string()));
-
-        let mut v1 = AdvancedAi::new();
-        v1.enable_swap_rotation();
-        assert_eq!(
-            v1.swap_rotation_relief(&g, 0, hurt, None),
-            None,
-            "sixty hit points is above V1's static line"
-        );
-
-        let mut v2 = AdvancedAi::new();
-        v2.enable_swap_rotation_2();
-        assert_eq!(v2.swap_rotation_relief(&g, 0, hurt, None), Some(relief));
+        assert_eq!(ai.swap_rotation_relief(&g, 0, hurt), None);
     }
 
     /// The step fires only for a group that is holding a front, and it

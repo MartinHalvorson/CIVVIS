@@ -59,67 +59,15 @@ use super::*;
 
 /// A racer with this many space projects landed is at its match point.
 pub(crate) const MATCH_POINT_STAGES: usize = 3;
-const EARLY_STRONG_QUOTE: f64 = 0.70;
-const EARLY_FRESH_SOURCES_QUOTE: f64 = 0.625;
 
 impl AdvancedAi {
-    fn native_pre_mars_denial_profile(&self, g: &Game) -> bool {
-        self.disrupt_waits_for_the_sources
-            && self.seen_pad_starts_the_denial
-            && !g.host_observed.is_empty()
-            && !g.is_arena()
-            && g.difficulty == "deity"
-            && g.game_speed == crate::setup::GameSpeed::Online
-            && g.map_script == crate::setup::MapScript::Continents
-            && g.victory_conditions.science
-    }
-
-    /// A planned Gain Sources is not evidence of preparation. Remember only
-    /// an operation the host reported in progress on this agent and city.
-    /// The first ready turn is the only extra pre-Mars opening it can grant.
-    pub(super) fn remember_host_spy_preparations(&mut self, g: &Game, pid: usize) {
-        if pid != crate::game::MIRRORED_SEAT
-            || !self.disrupt_waits_for_the_match_point
-            || !self.native_pre_mars_denial_profile(g)
-        {
-            return;
-        }
-        self.host_spy_preparations.retain(|spy, (city, ends)| {
-            *ends >= g.turn
-                && g.spies.get(spy).is_some_and(|agent| {
-                    agent.owner == pid && agent.captured_by.is_none() && agent.city == Some(*city)
-                })
-                && g.host_unit_facts.get(spy).is_some_and(|facts| {
-                    facts
-                        .spy_operation
-                        .as_deref()
-                        .is_none_or(|op| op == "gain_sources")
-                })
-        });
-        for (&spy, agent) in &g.spies {
-            if agent.owner != pid || agent.captured_by.is_some() {
-                continue;
-            }
-            if let Some((city, ends)) = agent.city.zip(
-                g.host_unit_facts
-                    .get(&spy)
-                    .filter(|facts| facts.spy_operation.as_deref() == Some("gain_sources"))
-                    .and_then(|facts| facts.spy_operation_ends)
-                    .filter(|ends| *ends > g.turn),
-            ) {
-                self.host_spy_preparations.insert(spy, (city, ends));
-            }
-        }
-    }
-
     /// The broad stage gate, or the narrow host-quoted preparation fallback.
     pub(super) fn disrupt_held_for_the_match_point(&self, g: &Game, spy: u32) -> bool {
-        self.broad_disrupt_hold(g, spy) || self.native_long_shot_waits_for_mars(g, spy)
+        self.broad_disrupt_hold(g, spy)
     }
 
     fn broad_disrupt_hold(&self, g: &Game, spy: u32) -> bool {
         self.disrupt_waits_for_the_match_point
-            && !self.native_prepared_spy_can_open_before_mars(g, spy)
             && g.spies
                 .get(&spy)
                 .and_then(|agent| agent.city)
@@ -129,189 +77,6 @@ impl AdvancedAi {
                 .is_some_and(|city| {
                     Self::science_denial_stages(g, city.owner) < self.match_point_stages()
                 })
-    }
-
-    /// Before Mars, a ready agent may act on a pad the ordinary denial
-    /// planner already covers. An actual host quote, not an inferred success
-    /// rate or hidden city production, lets that Spy use the early window.
-    fn native_prepared_spy_can_open_before_mars(&self, g: &Game, spy: u32) -> bool {
-        if !self.native_pre_mars_denial_profile(g) {
-            return false;
-        }
-        let Some(agent) = g.spies.get(&spy) else {
-            return false;
-        };
-        if agent.owner != crate::game::MIRRORED_SEAT
-            || agent.captured_by.is_some()
-            || agent.ready_turn > g.turn
-            || agent.mission.is_some()
-        {
-            return false;
-        }
-        let Some(city) = agent.city.and_then(|id| g.cities.get(&id)) else {
-            return false;
-        };
-        let racer = &g.players[city.owner];
-        if racer.science_projects.contains("launch_mars_colony")
-            || racer.science_projects.contains("exoplanet_expedition")
-        {
-            return false;
-        }
-        let fresh = self.host_spy_preparations.get(&spy) == Some(&(city.id, g.turn));
-        let floor = if racer.science_projects.contains("launch_moon_landing") {
-            if fresh {
-                EARLY_FRESH_SOURCES_QUOTE
-            } else {
-                EARLY_STRONG_QUOTE
-            }
-        } else if fresh && racer.science_projects.contains("launch_earth_satellite") {
-            EARLY_STRONG_QUOTE
-        } else {
-            return false;
-        };
-        let Some(targets) = g
-            .host_unit_facts
-            .get(&spy)
-            .filter(|facts| facts.spy_operation.is_none())
-            .and_then(|facts| facts.spy_targets.as_ref())
-        else {
-            return false;
-        };
-        let Some(quote) = targets.get("disrupt_rocketry") else {
-            return false;
-        };
-        let Some((success, fail)) = quote.success.zip(quote.fail) else {
-            return false;
-        };
-        (floor..=1.0).contains(&success)
-            && (0.0..=1.0).contains(&fail)
-            && (0.90..=1.0 + f64::EPSILON).contains(&(success + fail))
-            && !targets
-                .get("gain_sources")
-                .and_then(|q| q.success)
-                .is_some_and(|odds| (0.999..=1.0).contains(&odds))
-            && city.districts.iter().any(|(district, pos)| {
-                *pos == quote.pos
-                    && g.district_family(*district) == "spaceport"
-                    && g.map.get(*pos).is_some_and(|tile| !tile.pillaged)
-            })
-            && crate::mirror::modeled_major_player_count(g) == 6
-            && self
-                .seen_pad_racers(g, agent.owner)
-                .iter()
-                .any(|target| target.racer == city.owner && target.pads.contains(&city.id))
-    }
-
-    /// Native preparation has run out. Leave the agent on a sure mission
-    /// only when the actual quote shows a long shot and high loss risk.
-    /// In Deity France, Rustavi's 37.1% mission (after Gain Sources) killed
-    /// the agent before Georgia reached Moon or Mars. It had landed an
-    /// Earth Satellite and offered a safe Listening Post. The same turn
-    /// Canada offered the second agent a stronger but still risky mission.
-    /// Reserve the weaker agent when both would otherwise be exposed.
-    /// An unopposed first-Satellite offer, Mars, preparation, and unknown
-    /// odds keep the ordinary decision.
-    fn native_long_shot_waits_for_mars(&self, g: &Game, spy: u32) -> bool {
-        if !self.disrupt_waits_for_the_sources
-            || g.is_arena()
-            || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Continents
-            || !g.victory_conditions.science
-        {
-            return false;
-        }
-        let Some(agent) = g.spies.get(&spy) else {
-            return false;
-        };
-        let Some(city) = agent.city.and_then(|id| g.cities.get(&id)) else {
-            return false;
-        };
-        let racer = &g.players[city.owner];
-        if agent.owner != crate::game::MIRRORED_SEAT
-            || city.owner == agent.owner
-            || !racer.alive
-            || racer.is_minor
-            || racer.is_free_city
-            || racer.is_barbarian
-            || !(racer.science_projects.contains("launch_moon_landing")
-                || (racer.science_projects.contains("launch_earth_satellite")
-                    && Self::other_racer_has_risky_disruption(g, spy, agent.owner, city.owner)))
-            || racer.science_projects.contains("launch_mars_colony")
-            || racer.science_projects.contains("exoplanet_expedition")
-        {
-            return false;
-        }
-        let Some(targets) = g
-            .host_unit_facts
-            .get(&spy)
-            .and_then(|facts| facts.spy_targets.as_ref())
-        else {
-            return false;
-        };
-        let Some((success, fail)) = targets
-            .get("disrupt_rocketry")
-            .and_then(|t| t.success.zip(t.fail))
-        else {
-            return false;
-        };
-        let sure = |mission: &str| {
-            targets
-                .get(mission)
-                .and_then(|quote| quote.success)
-                .is_some_and(|odds| (0.999..=1.0).contains(&odds))
-        };
-        (0.0..=0.38).contains(&success)
-            && (0.0..=1.0).contains(&fail)
-            && success + fail <= 0.75
-            && sure("listening_post")
-            && !sure("gain_sources")
-            && crate::mirror::modeled_major_player_count(g) == 6
-    }
-
-    /// A stronger host-confirmed launch-denial opportunity at a different
-    /// rival. Count a mission already ordered this turn too, so the reserve
-    /// does not depend on unit IDs or order-loop iteration.
-    fn other_racer_has_risky_disruption(g: &Game, spy: u32, pid: usize, rival: usize) -> bool {
-        g.spies.values().any(|other| {
-            if other.id == spy
-                || other.owner != pid
-                || other.captured_by.is_some()
-                || other.ready_turn > g.turn
-                || other.mission.as_ref().is_some_and(|mission| {
-                    mission.kind != "disrupt_rocketry" || mission.started != g.turn
-                })
-            {
-                return false;
-            }
-            let Some(city) = other.city.and_then(|id| g.cities.get(&id)) else {
-                return false;
-            };
-            if city.owner == pid
-                || city.owner == rival
-                || Self::science_denial_stages(g, city.owner) == 0
-            {
-                return false;
-            }
-            let Some((success, fail)) = g
-                .host_unit_facts
-                .get(&other.id)
-                .filter(|facts| {
-                    facts.spy_operation.is_none()
-                        && facts
-                            .spy_missions
-                            .as_ref()
-                            .is_some_and(|m| m.contains("disrupt_rocketry"))
-                })
-                .and_then(|facts| facts.spy_targets.as_ref())
-                .and_then(|targets| targets.get("disrupt_rocketry"))
-                .and_then(|quote| quote.success.zip(quote.fail))
-            else {
-                return false;
-            };
-            (0.39..=1.0).contains(&success) && (0.0..=1.0).contains(&fail) && success + fail <= 0.90
-        })
     }
 
     /// Whether the host or the board offers `spy` a Disrupt Rocketry this
@@ -331,12 +96,7 @@ impl AdvancedAi {
         spy: u32,
         mut legal: Vec<Action>,
     ) -> Vec<Action> {
-        if self.native_long_shot_waits_for_mars(g, spy) {
-            legal.retain(|action| {
-                !matches!(action, Action::SpyMission { mission, .. }
-                    if !matches!(mission.as_str(), "gain_sources" | "listening_post"))
-            });
-        } else if self.broad_disrupt_hold(g, spy) {
+        if self.broad_disrupt_hold(g, spy) {
             legal.retain(|action| {
                 !matches!(action, Action::SpyMission { mission, .. } if mission == "disrupt_rocketry")
             });

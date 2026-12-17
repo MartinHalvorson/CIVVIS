@@ -291,53 +291,12 @@ impl AdvancedAi {
         }
         let converted = Self::religion_campaign_has_converted_civ(g, city.owner, religion);
         if converted {
-            if let Some((following, count)) = self.thin_majority_reading(g, city.owner, religion) {
-                think!(self.journal(), Faith, Detail,
-                    "{} still needs our faith", city.name;
-                    "thin-majority-keeps-the-corps: civilization {} follows {} in {} of its {} cities, no more than half plus one; every majority we lost stood there the turn before",
-                    city.owner, religion, following, count);
-                return true;
-            }
             think!(self.journal(), Faith, Detail,
                 "{} needs no foreign spread", city.name;
                 "religion-finishes-majorities: civilization {} already follows {}",
                 city.owner, religion);
         }
         !converted
-    }
-
-    /// `thin-majority-keeps-the-corps`: our faith's cities in `owner` and the
-    /// civilization's size, when `owner` follows `religion` by no more than
-    /// half its cities plus one. The size is the host's public city count, or
-    /// the cities we know where it gives none; only cities we know count as
-    /// following. `None` with the gene off, when `owner` does not follow the
-    /// faith, or when the margin is wider.
-    pub(super) fn thin_majority_reading(
-        &self,
-        g: &Game,
-        owner: usize,
-        religion: &str,
-    ) -> Option<(usize, usize)> {
-        if !self.thin_majority_keeps_the_corps
-            || !Self::religion_campaign_has_converted_civ(g, owner, religion)
-        {
-            return None;
-        }
-        let known = g.player_city_ids(owner);
-        let count = g
-            .observed_public_empire_stats
-            .get(&owner)
-            .and_then(|stats| stats.city_count)
-            .unwrap_or(known.len())
-            .max(known.len());
-        if count < 2 {
-            return None;
-        }
-        let following = known
-            .iter()
-            .filter(|cid| g.city_religion(&g.cities[*cid]) == Some(religion))
-            .count();
-        (following <= count / 2 + 1).then_some((following, count))
     }
 
     /// Whether the corps leaves `owner` alone: it follows `religion`
@@ -351,7 +310,6 @@ impl AdvancedAi {
         religion: &str,
     ) -> bool {
         Self::religion_campaign_has_converted_civ(g, owner, religion)
-            && self.thin_majority_reading(g, owner, religion).is_none()
     }
 
     /// Whether an offensive spreader on a Religion seat may target a foreign

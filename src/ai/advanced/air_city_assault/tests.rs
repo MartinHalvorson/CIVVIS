@@ -35,7 +35,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Vec<u32>) {
         rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.air_surge = true;
+    ai.air_surge_2 = true;
     (g, ai, plan, cavalry, bombers)
 }
 
@@ -325,31 +325,6 @@ fn a_weakened_city_is_captured_after_the_sorties() {
 }
 
 #[test]
-fn no_maneuver_without_a_return_budget_aircraft_or_the_opt_in() {
-    for case in ["movement", "aircraft", "opt_in", "peace", "home"] {
-        let (mut g, mut ai, mut plan, cavalry, bombers) = fixture();
-        match case {
-            "movement" => g.units.get_mut(&cavalry).unwrap().moves_left = 2.0,
-            "aircraft" => {
-                for uid in bombers {
-                    g.remove_unit(uid);
-                }
-            }
-            "opt_in" => ai.air_surge = false,
-            "peace" => g.at_war.clear(),
-            "home" => plan.strategy = GrandStrategy::Recovery,
-            _ => unreachable!(),
-        }
-        let before = g.log.len();
-        assert!(
-            ai.plan_air_city_assault(&mut g, 0, &plan).is_empty(),
-            "{case}"
-        );
-        assert_eq!(g.log.len(), before, "{case}");
-    }
-}
-
-#[test]
 fn observed_frame_budget_must_cover_both_spotting_and_bombardment() {
     for left in [0, 1, 2] {
         let (mut g, mut ai, plan, _, _) = fixture();
@@ -561,16 +536,20 @@ fn a_breach_nobody_can_finish_draws_the_nearest_body_in() {
 #[test]
 fn the_wing_bombs_a_visible_city_with_no_cavalry_in_reach() {
     let (mut g, mut ai, plan, cavalry, bombers) = fixture();
+    ai.disable_air_surge_2();
     g.remove_unit(cavalry);
     // A picket that sees the city but is no cavalry the maneuver could use.
     let picket = g.spawn_test_unit("infantry", 0, (18, 10));
     assert!(g.player_can_see(0, (20, 10)));
-    ai.air_surge = false;
     ai.enable_air_surge_2();
     let cid = plan.target_city.unwrap();
     g.cities.get_mut(&cid).unwrap().wall_hp = 400;
     std::sync::Arc::make_mut(&mut std::sync::Arc::make_mut(&mut g.host).observed_city_max_wall_hp)
         .insert(cid, 400);
+    // A garrisoned city: a blow on an empty one runs to 200 as the host's
+    // does (#8222), and two Bombers would bring its walls down for the
+    // picket to walk in. Here the wing leaves the walls standing.
+    g.spawn_test_unit("infantry", 1, (20, 10));
     ai.observe_air_assault_frame(BTreeSet::from([(20, 10)]), 2);
     let reserved = ai.plan_air_city_assault(&mut g, 0, &plan);
     for uid in &bombers {
@@ -597,6 +576,7 @@ fn the_wing_bombs_a_visible_city_with_no_cavalry_in_reach() {
 
     // Version one keeps its cavalry-led maneuver only.
     let (mut g, mut ai, plan, cavalry, _) = fixture();
+    ai.disable_air_surge_2();
     g.remove_unit(cavalry);
     g.spawn_test_unit("infantry", 0, (18, 10));
     ai.observe_air_assault_frame(BTreeSet::from([(20, 10)]), 2);
@@ -604,8 +584,8 @@ fn the_wing_bombs_a_visible_city_with_no_cavalry_in_reach() {
 
     // An unseen city still waits for a spotter.
     let (mut g, mut ai, plan, cavalry, _) = fixture();
+    ai.disable_air_surge_2();
     g.remove_unit(cavalry);
-    ai.air_surge = false;
     ai.enable_air_surge_2();
     ai.observe_air_assault_frame(BTreeSet::new(), 2);
     assert!(ai.plan_air_city_assault(&mut g, 0, &plan).is_empty());
@@ -618,7 +598,6 @@ fn the_wing_bombs_a_visible_city_with_no_cavalry_in_reach() {
 fn the_wing_holds_its_volley_when_nobody_can_walk_in() {
     let (mut g, mut ai, plan, cavalry, bombers) = fixture();
     g.remove_unit(cavalry);
-    ai.air_surge = false;
     ai.enable_air_surge_2();
     let cid = plan.target_city.unwrap();
     g.cities.get_mut(&cid).unwrap().wall_hp = 400;
@@ -645,7 +624,6 @@ fn the_wing_holds_its_volley_when_nobody_can_walk_in() {
 fn the_wing_clears_a_guarded_breach_before_the_capture() {
     let (mut g, mut ai, plan, cavalry, bombers) = fixture();
     g.remove_unit(cavalry);
-    ai.air_surge = false;
     ai.enable_air_surge_2();
     let cid = plan.target_city.unwrap();
     {
@@ -687,6 +665,7 @@ fn the_wing_clears_a_guarded_breach_before_the_capture() {
 fn a_breach_body_closes_in_under_shared_blows() {
     let run = |v2: bool| {
         let (mut g, mut ai, plan, cavalry, bombers) = fixture();
+        ai.disable_air_surge_2();
         g.remove_unit(cavalry);
         let breached = g.found_city_for(1, (30, 10), None);
         {
@@ -745,6 +724,7 @@ fn a_breach_body_closes_in_under_shared_blows() {
 fn a_soldier_spots_an_unseen_city_for_the_wing() {
     let run = |v2: bool| {
         let (mut g, mut ai, plan, cavalry, _) = fixture();
+        ai.disable_air_surge_2();
         g.remove_unit(cavalry);
         let infantry = g.spawn_test_unit("infantry", 0, (16, 10));
         let target = (20, 10);
@@ -775,7 +755,6 @@ fn a_breached_city_waits_for_a_body_with_a_road_in() {
     let breached = |gene: bool, walled: bool, boxed: bool| {
         let (mut g, mut ai, plan, cavalry, _) = fixture();
         g.remove_unit(cavalry);
-        ai.air_surge = false;
         ai.enable_air_surge_2();
         if gene {
             ai.enable_air_volley_needs_a_road();
@@ -880,4 +859,28 @@ fn a_wounded_taker_finishes_a_falling_city_under_the_gene() {
         on.air_assault_capture(&g, 0, cavalry, cid).is_some(),
         "on: taken"
     );
+}
+
+#[test]
+fn no_maneuver_without_aircraft_a_war_or_the_opt_in() {
+    for case in ["aircraft", "opt_in", "peace", "home"] {
+        let (mut g, mut ai, mut plan, _, bombers) = fixture();
+        match case {
+            "aircraft" => {
+                for uid in bombers {
+                    g.remove_unit(uid);
+                }
+            }
+            "opt_in" => ai.air_surge_2 = false,
+            "peace" => g.at_war.clear(),
+            "home" => plan.strategy = GrandStrategy::Recovery,
+            _ => unreachable!(),
+        }
+        let before = g.log.len();
+        assert!(
+            ai.plan_air_city_assault(&mut g, 0, &plan).is_empty(),
+            "{case}"
+        );
+        assert_eq!(g.log.len(), before, "{case}");
+    }
 }

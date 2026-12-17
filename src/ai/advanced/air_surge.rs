@@ -350,11 +350,6 @@ impl AirSurgeCoverage {
         Self::with_radius(g, pid, radius)
     }
 
-    pub(super) fn fielded(g: &Game, pid: usize) -> Option<Self> {
-        let radius = Self::launch_radius(g, pid)?;
-        Some(Self::with_radius(g, pid, Some(radius)))
-    }
-
     pub(super) fn reaches(&self, g: &Game, objective: Pos) -> bool {
         self.radius.is_some_and(|radius| {
             self.bases
@@ -390,7 +385,7 @@ impl AdvancedAi {
     /// `science_victory_drive_2` replaces its v1), so every gate that used to
     /// read the v1 flag reads this instead.
     pub(crate) fn air_surge_enabled(&self) -> bool {
-        self.air_surge || self.air_surge_2
+        self.air_surge_2
     }
 
     /// `air-surge-2`: the target the diplomacy pass should consult when the
@@ -2211,19 +2206,6 @@ impl AdvancedAi {
                    "the land army is already aimed there; one objective for wing and army");
         }
         self.air_surge_plan = Some(next);
-    }
-
-    /// Candidate-only scoring for the existing package tests. The live
-    /// governor additionally accounts for the candidate city's current queue.
-    #[cfg(test)]
-    pub(crate) fn air_surge_production_value(
-        &self,
-        g: &Game,
-        pid: usize,
-        item: &Item,
-        turns: f64,
-    ) -> Option<f64> {
-        self.air_surge_package_value(g, pid, item, turns, self.air_surge_status)
     }
 
     /// A queue is still a requirement until it finishes. Exclude this city's

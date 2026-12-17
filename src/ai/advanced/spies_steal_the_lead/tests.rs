@@ -380,7 +380,6 @@ fn a_science_post_prefers_the_leaders_campus_city() {
     let spy = idle_spy(&mut g, other, 2, true);
     let legal = g.legal_spy_actions(0, spy);
     let racers = BTreeSet::from([1]);
-    let none = BTreeSet::new();
     let post = |prefer: bool| {
         AdvancedAi::racer_spy_post_for(
             &g,
@@ -388,7 +387,6 @@ fn a_science_post_prefers_the_leaders_campus_city() {
             Some(other),
             Some(1),
             &racers,
-            &none,
             &legal,
             None,
             prefer,
@@ -406,7 +404,6 @@ fn a_spy_in_a_campusless_leader_city_moves_to_its_campus() {
     let spy = idle_spy(&mut g, capital, 2, true);
     let legal = g.legal_spy_actions(0, spy);
     let racers = BTreeSet::from([1]);
-    let none = BTreeSet::new();
     let post = |prefer: bool| {
         AdvancedAi::racer_spy_post_for(
             &g,
@@ -414,7 +411,6 @@ fn a_spy_in_a_campusless_leader_city_moves_to_its_campus() {
             Some(capital),
             Some(1),
             &racers,
-            &none,
             &legal,
             None,
             prefer,
@@ -475,7 +471,6 @@ fn a_spy_in_a_dry_leader_city_moves_on_when_no_campus_is_known() {
     let spy = idle_spy(&mut g, capital, 2, true);
     let legal = g.legal_spy_actions(0, spy);
     let racers = BTreeSet::from([1]);
-    let none = BTreeSet::new();
     let post = |dry: &BTreeMap<u32, u32>| {
         AdvancedAi::racer_spy_post_for(
             &g,
@@ -483,7 +478,6 @@ fn a_spy_in_a_dry_leader_city_moves_on_when_no_campus_is_known() {
             Some(capital),
             Some(1),
             &racers,
-            &none,
             &legal,
             None,
             true,
@@ -726,7 +720,4 @@ fn a_native_post_keeps_war_visibility_shared_agents_and_rocket_coverage() {
         "launch_moon_landing".to_string(),
     ]);
     assert!(keeps_post(&flight));
-    let mut protected = g.clone();
-    ai.run_post_or_steal(&mut protected, 0, post, &legal, true);
-    assert_eq!(mission(&protected, spy).as_deref(), Some("listening_post"));
 }

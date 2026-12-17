@@ -41,7 +41,7 @@ struct LensScratch {
 
 struct CachedLoyaltyIndexSlot {
     slot_ptr: usize,
-    slot_weak: Weak<Vec<u32>>,
+    _slot_weak: Weak<Vec<u32>>,
     index: Arc<SettlementLoyaltyIndex>,
 }
 
@@ -56,7 +56,7 @@ struct LensCitySource {
 
 struct CachedBoardSettlerLens {
     rules_ptr: usize,
-    rules_weak: Weak<crate::rules::Rules>,
+    _rules_weak: Weak<crate::rules::Rules>,
     pid: usize,
     static_stamp: u64,
     cities_stamp: u64,
@@ -92,9 +92,11 @@ pub(super) struct SettlementLoyaltyIndex {
 }
 
 impl SettlementLoyaltyIndex {
+    #[inline]
     fn matches(&self, reading: &Arc<NativeSettlementPressure>, tile_count: usize) -> bool {
-        self.owner.strong_count() > 0
-            && std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(reading))
+        // `self.owner` pins the `ArcInner` address while alive, so matching
+        // live `Arc::as_ptr(reading)` guarantees `strong_count >= 1` with no atomic load.
+        std::ptr::eq(self.owner.as_ptr(), Arc::as_ptr(reading))
             && self.plots_len == reading.plots.len()
             && self.slots.len() == tile_count
     }
@@ -169,9 +171,7 @@ impl Game {
                 };
                 if let Some(pos) = slots.iter().position(|slot| {
                     slot.as_ref().is_some_and(|e| {
-                        e.slot_ptr == slot_ptr
-                            && e.slot_weak.strong_count() > 0
-                            && e.index.matches(reading, tile_count)
+                        e.slot_ptr == slot_ptr && e.index.matches(reading, tile_count)
                     })
                 }) {
                     if pos != 0 {
@@ -183,7 +183,7 @@ impl Game {
                 slots.rotate_right(1);
                 slots[0] = Some(CachedLoyaltyIndexSlot {
                     slot_ptr,
-                    slot_weak: Arc::downgrade(slot_arc),
+                    _slot_weak: Arc::downgrade(slot_arc),
                     index: Arc::clone(&built),
                 });
                 Some(built)
@@ -299,6 +299,8 @@ impl Game {
             player_side_overflow.resize(self.players.len(), 0);
             player_age_overflow.resize(self.players.len(), 1.0);
         }
+        let pid_team = self.players[pid].team;
+        let pid_has_alliances = !self.players[pid].alliances.is_empty();
         for (idx, player) in self.players.iter().enumerate() {
             let age_code = match player.age.as_str() {
                 "golden" | "heroic" => 2u64,
@@ -316,10 +318,11 @@ impl Game {
             }
             let side = if idx == pid {
                 1u8
-            } else if self.same_team(pid, idx)
-                || self
-                    .alliance_with(pid, idx)
-                    .is_some_and(|alliance| alliance.kind == "cultural")
+            } else if (pid_team.is_some() && player.team == pid_team)
+                || (pid_has_alliances
+                    && self
+                        .alliance_with(pid, idx)
+                        .is_some_and(|alliance| alliance.kind == "cultural"))
             {
                 0u8
             } else {
@@ -492,6 +495,21 @@ impl Game {
         {
             return None;
         }
+        let slot_ptr = Arc::as_ptr(self.map.tiles.slot_arc()) as usize;
+        let cached_index = LOYALTY_INDEX_CACHE.with(|cell| {
+            let Ok(slots) = cell.try_borrow() else {
+                return None;
+            };
+            slots.iter().find_map(|slot| {
+                slot.as_ref().and_then(|e| {
+                    (e.slot_ptr == slot_ptr && e.index.matches(base, tile_count))
+                        .then(|| Arc::clone(&e.index))
+                })
+            })
+        });
+        let cached_flags = cached_index
+            .is_none()
+            .then(|| TerrainFlagsTable::get(&self.rules));
         let mut dirty_plots: Vec<(usize, Pos)> = Vec::new();
         LENS_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
@@ -505,6 +523,8 @@ impl Game {
                 scratch.eligible_gen.resize(tile_count, 0);
             }
             let seen_gen = &mut scratch.eligible_gen;
+            let idx_slots = cached_index.as_ref().map(|idx| idx.slots.as_slice());
+            let terrain_flags = cached_flags.map(|f| f.terrain_flags.as_slice());
             for &center in dirty_centers {
                 let dr_lo = (-9i32).max(-center.1);
                 let dr_hi = 9i32.min(map_height - 1 - center.1);
@@ -532,7 +552,26 @@ impl Game {
                             continue;
                         }
                         seen_gen[index] = cur_gen;
-                        let pos = tiles[index].pos;
+                        if let Some(plot_slots) = idx_slots {
+                            let plot_idx = plot_slots[index];
+                            if plot_idx != u32::MAX {
+                                dirty_plots.push((plot_idx as usize, tiles[index].pos));
+                            }
+                            continue;
+                        }
+                        let tile = &tiles[index];
+                        if let Some(tf_slice) = terrain_flags {
+                            let tf = tf_slice
+                                .get(tile.terrain.id() as usize)
+                                .copied()
+                                .unwrap_or(0);
+                            if (tf & LENS_T_WATER) != 0
+                                || ((tf & LENS_T_UNKNOWN) == 0 && (tf & LENS_T_PASSABLE) == 0)
+                            {
+                                continue;
+                            }
+                        }
+                        let pos = tile.pos;
                         if !base_explored.contains(&pos) {
                             continue;
                         }
@@ -557,13 +596,25 @@ impl Game {
         // Only cities within distance 18 of a dirty center can exert pressure
         // on any tile within distance 9 of that dirty center (triangle
         // inequality). Filtering preserves exact `self.cities.values()` order.
-        let relevant_cities: Vec<LensCitySource> = cur_cities
+        let relevant_cities: Vec<(Pos, u8, i32, f64)> = cur_cities
             .iter()
-            .copied()
             .filter(|c| {
-                dirty_centers
-                    .iter()
-                    .any(|&dc| self.wdist_capped(c.pos, dc, 18) <= 18)
+                dirty_centers.iter().any(|&dc| {
+                    (c.pos.1 - dc.1).abs() <= 18
+                        && if is_cylinder {
+                            crate::hex::wdistance(c.pos, dc, map_width) <= 18
+                        } else {
+                            crate::hex::distance(c.pos, dc) <= 18
+                        }
+                })
+            })
+            .map(|c| {
+                (
+                    c.pos,
+                    c.side_code,
+                    c.pop,
+                    f64::from_bits(c.per_citizen_bits),
+                )
             })
             .collect();
         let first_citizen = 10.0 * pid_age;
@@ -571,13 +622,20 @@ impl Game {
         for (plot_idx, pos) in dirty_plots {
             let mut domestic = 0.0f64;
             let mut foreign = 0.0f64;
-            for c in &relevant_cities {
-                let dist = self.wdist_capped(c.pos, pos, 9);
+            for &(cpos, side_code, pop, per_citizen) in &relevant_cities {
+                if (cpos.1 - pos.1).abs() > 9 {
+                    continue;
+                }
+                let dist = if is_cylinder {
+                    crate::hex::wdistance(cpos, pos, map_width)
+                } else {
+                    crate::hex::distance(cpos, pos)
+                };
                 if !(0..=9).contains(&dist) {
                     continue;
                 }
-                let pressure = citizen_pressure_at(c.pop, dist, f64::from_bits(c.per_citizen_bits));
-                if c.side_code == 1 {
+                let pressure = citizen_pressure_at(pop, dist, per_citizen);
+                if side_code == 1 {
                     domestic += pressure;
                 } else {
                     foreign += pressure;
@@ -629,6 +687,8 @@ impl Game {
         let exact_hit = SETTLER_LENS_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
             // Pass 1: exact `state_id` hit before walking tile write logs.
+            // `entry.rules_weak` pins the `ArcInner<Rules>` address, so matching
+            // live `rules_ptr` guarantees `strong_count >= 1` without an atomic load.
             let hit_idx = slots
                 .iter()
                 .position(|entry| {
@@ -637,7 +697,6 @@ impl Game {
                         && entry.static_stamp == static_stamp
                         && entry.cities_stamp == cities_stamp
                         && entry.rules_ptr == rules_ptr
-                        && entry.rules_weak.strong_count() > 0
                         && entry.explored.matches(cur_explored)
                 })
                 .or_else(|| {
@@ -646,7 +705,6 @@ impl Game {
                             && entry.static_stamp == static_stamp
                             && entry.cities_stamp == cities_stamp
                             && entry.rules_ptr == rules_ptr
-                            && entry.rules_weak.strong_count() > 0
                             && entry.explored.matches(cur_explored)
                             && self.settler_lens_tiles_unchanged_since_state(
                                 pid,
@@ -682,7 +740,6 @@ impl Game {
                 if entry.pid != pid
                     || entry.static_stamp != static_stamp
                     || entry.rules_ptr != rules_ptr
-                    || entry.rules_weak.strong_count() == 0
                 {
                     continue;
                 }
@@ -756,6 +813,8 @@ impl Game {
                                     pid,
                                     &patched,
                                     &cand.diff_positions,
+                                    &cur_cities,
+                                    pid_age,
                                 )
                             }
                         }
@@ -824,7 +883,7 @@ impl Game {
                 0,
                 CachedBoardSettlerLens {
                     rules_ptr,
-                    rules_weak: Arc::downgrade(&self.rules),
+                    _rules_weak: Arc::downgrade(&self.rules),
                     pid,
                     static_stamp,
                     cities_stamp,
@@ -909,6 +968,8 @@ impl Game {
         pid: usize,
         base: &Arc<NativeSettlementPressure>,
         diff_positions: &[Pos],
+        cur_cities: &[LensCitySource],
+        pid_age: f64,
     ) -> Option<Arc<NativeSettlementPressure>> {
         let tiles = self.map.tiles.values().as_slice();
         let cached_flags = TerrainFlagsTable::get(&self.rules);
@@ -971,106 +1032,38 @@ impl Game {
         let is_cylinder = matches!(self.map.topology, crate::world::Topology::Cylinder);
         let flat_direct = matches!(self.map.topology, crate::world::Topology::Rectangle)
             || (is_cylinder && map_width > 18);
-        let mut player_side = [0u8; 32];
-        let mut player_age = [1.0f64; 32];
-        let mut player_side_overflow: Vec<u8> = Vec::new();
-        let mut player_age_overflow: Vec<f64> = Vec::new();
-        let use_stack_players = self.players.len() <= 32;
-        if !use_stack_players {
-            player_side_overflow.resize(self.players.len(), 0);
-            player_age_overflow.resize(self.players.len(), 1.0);
-        }
-        for (idx, owner) in self.players.iter().enumerate() {
-            if owner.is_minor || owner.is_free_city || owner.is_barbarian {
-                continue;
-            }
-            let side = if idx == pid {
-                1u8
-            } else if self.same_team(pid, idx)
-                || self
-                    .alliance_with(pid, idx)
-                    .is_some_and(|alliance| alliance.kind == "cultural")
-            {
-                0u8
-            } else {
-                2u8
-            };
-            if side != 0 {
-                let age = self.citizen_age_factor(idx);
-                if use_stack_players {
-                    player_side[idx] = side;
-                    player_age[idx] = age;
-                } else {
-                    player_side_overflow[idx] = side;
-                    player_age_overflow[idx] = age;
-                }
-            }
-        }
         let mut dom = [0.0f64; 64];
         let mut for_ = [0.0f64; 64];
-        let has_observed_palaces = !self.observed_city_palaces.is_empty();
-        for source in self.cities.values() {
-            let side_code = if use_stack_players {
-                player_side[source.owner]
-            } else {
-                player_side_overflow[source.owner]
-            };
-            if side_code == 0 {
+        for source in cur_cities {
+            let canonical_flat = flat_direct && self.map.folded(source.pos) == source.pos;
+            if canonical_flat && (source.pos.1 + 9 < min_row || source.pos.1 - 9 > max_row) {
                 continue;
             }
-            if flat_direct
-                && self.map.folded(source.pos) == source.pos
-                && (source.pos.1 + 9 < min_row || source.pos.1 - 9 > max_row)
-            {
-                continue;
-            }
-            let mut per_citizen_opt: Option<f64> = None;
-            let felt_side = if side_code == 1 {
+            let per_citizen = f64::from_bits(source.per_citizen_bits);
+            let felt_side = if source.side_code == 1 {
                 &mut dom[..n_new]
             } else {
                 &mut for_[..n_new]
             };
             for (k, &pos) in eligible_new.iter().enumerate() {
-                let dist = self.wdist_capped(source.pos, pos, 9);
+                if canonical_flat && (source.pos.1 - pos.1).abs() > 9 {
+                    continue;
+                }
+                let dist = if canonical_flat {
+                    if is_cylinder {
+                        crate::hex::wdistance(source.pos, pos, map_width)
+                    } else {
+                        crate::hex::distance(source.pos, pos)
+                    }
+                } else {
+                    self.wdist_capped(source.pos, pos, 9)
+                };
                 if !(0..=9).contains(&dist) {
                     continue;
                 }
-                let per_citizen = *per_citizen_opt.get_or_insert_with(|| {
-                    let mut pc = if use_stack_players {
-                        player_age[source.owner]
-                    } else {
-                        player_age_overflow[source.owner]
-                    };
-                    if matches!(source.queue.first(), Some(super::Item::Project { .. })) {
-                        pc += self.city_active_project_effect(source, "citizen_loyalty_pressure");
-                    }
-                    let is_palace = if has_observed_palaces {
-                        self.observed_city_palaces
-                            .get(&source.id)
-                            .copied()
-                            .unwrap_or(source.is_capital && source.original_owner == source.owner)
-                    } else {
-                        source.is_capital && source.original_owner == source.owner
-                    };
-                    if is_palace {
-                        pc += 1.0;
-                    }
-                    pc
-                });
                 felt_side[k] += citizen_pressure_at(source.pop, dist, per_citizen);
             }
         }
-        let pid_age = if use_stack_players {
-            if player_side[pid] == 1 {
-                player_age[pid]
-            } else {
-                self.citizen_age_factor(pid)
-            }
-        } else if player_side_overflow[pid] == 1 {
-            player_age_overflow[pid]
-        } else {
-            self.citizen_age_factor(pid)
-        };
         let first_citizen = 10.0 * pid_age;
         let old = &base.plots;
         let mut merged = Vec::with_capacity(old.len() + n_new);

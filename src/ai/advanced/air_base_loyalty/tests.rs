@@ -33,7 +33,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
         rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.air_surge = true;
+    ai.air_surge_2 = true;
     assert!(g.city_loyalty_per_turn(&g.cities[&front]) < -5.0);
     assert!(g.city_loyalty_per_turn(&g.cities[&rear]) >= 0.0);
     let rebase = Action::AirRebase {
@@ -145,25 +145,6 @@ fn stable_source_keeps_the_profitable_kill() {
 }
 
 #[test]
-fn off_and_other_victory_lanes_preserve_the_attack_first_dispatch() {
-    for target in [
-        None,
-        Some(VictoryTarget::Science),
-        Some(VictoryTarget::Domination),
-    ] {
-        let (mut g, _, plan, bomber, front, victim) = fixture();
-        let mut ai = target.map_or_else(AdvancedAi::new, AdvancedAi::targeting);
-        ai.air_surge = target != Some(VictoryTarget::Domination);
-        ai.advanced_units(&mut g, 0, &plan);
-        assert!(!g.units.contains_key(&victim));
-        assert_eq!(g.units[&bomber].pos, (14, 8));
-        next_owned_turn(&mut g);
-        assert_ne!(g.cities[&front].owner, 0);
-        assert!(!g.units.contains_key(&bomber));
-    }
-}
-
-#[test]
 fn a_full_safe_base_cannot_receive_an_illegal_evacuation() {
     let (mut g, mut ai, plan, bomber, _, victim) = fixture();
     g.spawn_test_unit("fighter", 0, (2, 8));
@@ -205,24 +186,6 @@ fn a_destination_must_survive_arrival_and_the_next_sortie() {
 }
 
 #[test]
-fn ordinary_rebase_choice_excludes_a_front_base_without_an_operating_turn() {
-    let (mut g, mut ai, plan, bomber, front, _) = fixture();
-    g.relocate(bomber, (2, 8));
-    g.cities.get_mut(&front).unwrap().loyalty = 33.0;
-    Arc::make_mut(&mut g.observed_city_loyalty_per_turn).insert(front, -17.0);
-    assert_eq!(ai.advanced_air_action(&g, 0, bomber, &plan), None);
-    ai.air_surge = false;
-    let expected = Some(Action::AirRebase {
-        unit: bomber,
-        to: (14, 8),
-    });
-    assert_eq!(ai.advanced_air_action(&g, 0, bomber, &plan), expected);
-    ai.air_surge = true;
-    Arc::make_mut(&mut g.observed_city_loyalty_per_turn).insert(front, -16.0);
-    assert_eq!(ai.advanced_air_action(&g, 0, bomber, &plan), expected);
-}
-
-#[test]
 fn spent_planes_and_unknown_source_rates_do_not_invent_a_rebase() {
     let (mut g, ai, plan, bomber, front, _) = fixture();
     g.units.get_mut(&bomber).unwrap().moves_left = 0.0;
@@ -246,4 +209,41 @@ fn carriers_and_airstrips_do_not_inherit_city_center_destruction() {
     g.spawn_test_unit("aircraft_carrier", 0, base);
     assert!(ai.evacuate_air_bases(&mut g, 0, &plan).is_empty());
     assert_eq!(g.units[&bomber].pos, base);
+}
+
+#[test]
+fn ordinary_rebase_choice_excludes_a_front_base_without_an_operating_turn() {
+    let (mut g, mut ai, plan, bomber, front, _) = fixture();
+    g.relocate(bomber, (2, 8));
+    g.cities.get_mut(&front).unwrap().loyalty = 33.0;
+    Arc::make_mut(&mut g.observed_city_loyalty_per_turn).insert(front, -17.0);
+    assert_eq!(ai.advanced_air_action(&g, 0, bomber, &plan), None);
+    ai.air_surge_2 = false;
+    let expected = Some(Action::AirRebase {
+        unit: bomber,
+        to: (14, 8),
+    });
+    assert_eq!(ai.advanced_air_action(&g, 0, bomber, &plan), expected);
+    ai.air_surge_2 = true;
+    Arc::make_mut(&mut g.observed_city_loyalty_per_turn).insert(front, -16.0);
+    assert_eq!(ai.advanced_air_action(&g, 0, bomber, &plan), expected);
+}
+
+#[test]
+fn off_and_other_victory_lanes_preserve_the_attack_first_dispatch() {
+    for target in [
+        None,
+        Some(VictoryTarget::Science),
+        Some(VictoryTarget::Domination),
+    ] {
+        let (mut g, _, plan, bomber, front, victim) = fixture();
+        let mut ai = target.map_or_else(AdvancedAi::new, AdvancedAi::targeting);
+        ai.air_surge_2 = target != Some(VictoryTarget::Domination);
+        ai.advanced_units(&mut g, 0, &plan);
+        assert!(!g.units.contains_key(&victim));
+        assert_eq!(g.units[&bomber].pos, (14, 8));
+        next_owned_turn(&mut g);
+        assert_ne!(g.cities[&front].owner, 0);
+        assert!(!g.units.contains_key(&bomber));
+    }
 }

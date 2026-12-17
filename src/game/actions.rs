@@ -108,12 +108,12 @@ impl BuildingDistrictLookup {
 #[inline]
 fn with_building_district_lookup<R>(
     rules: &crate::rules::Rules,
-    f: impl FnOnce(Option<&BuildingDistrictLookup>) -> R,
+    f: impl FnOnce(&BuildingDistrictLookup) -> R,
 ) -> R {
     let table = rules
         .building_district_lookup
         .get_or_init(|| BuildingDistrictLookup::build(rules));
-    f(Some(table))
+    f(table)
 }
 
 /// One band's concert at one venue, as a plan reads it before performing.
@@ -165,6 +165,7 @@ struct UnitPurchaseFastCtx {
     has_inquisition: bool,
     tech_civic_bits: Option<(u128, u128)>,
     host_purchasable_empty: bool,
+    has_no_attachments: bool,
 }
 
 impl Game {
@@ -1000,6 +1001,7 @@ impl Game {
         }
         h = mix(h, self.active_congress_effects.len() as u64);
         h = mix(h, self.active_emergencies.len() as u64);
+        let use_owner_gen = self.players.len() <= 32;
         for p in &self.players {
             h = mix(h, u64::from(p.alive));
             h = mix(h, p.envoys.len() as u64);
@@ -1020,6 +1022,9 @@ impl Game {
             h = mix(h, u64::from(p.religion.is_some()));
             h = mix(h, p.religion_beliefs.len() as u64);
             if p.id != skip_pid {
+                if use_owner_gen {
+                    h = mix(h, self.cities.owner_generation(p.id));
+                }
                 h = mix(h, p.war_weariness.to_bits());
                 h = mix(h, u64::from(p.gold < 0.0));
                 h = mix(h, p.policies.len() as u64);
@@ -1032,31 +1037,47 @@ impl Game {
                 h = mix(h, u64::from(p.anarchy_turns));
             }
         }
-        for c in self.cities.values() {
-            if c.owner != skip_pid {
-                h = mix(h, u64::from(c.id));
-                h = mix(h, c.owner as u64);
-                h = mix(h, c.pop as u64);
-                h = mix(h, c.owned_tiles.len() as u64);
-                h = mix(h, c.loyalty.to_bits());
-                h = mix(h, c.buildings.len() as u64);
-                h = mix(h, c.districts.len() as u64);
-                h = mix(h, c.pillaged_buildings.len() as u64);
-                h = mix(h, u64::from(c.encampment_pillaged));
-                h = mix(h, c.pressure.len() as u64);
-                for (rel, &val) in &c.pressure {
-                    h = mix(h, rel.len() as u64);
-                    h = mix(h, val.to_bits());
+        if use_owner_gen {
+            for c in self.cities.values() {
+                if c.owner != skip_pid {
+                    let occ = self.unit_ids_at(c.pos);
+                    if !occ.is_empty() {
+                        h = mix(h, (u64::from(c.id) << 32) | (occ.len() as u64));
+                        for &uid in occ {
+                            h = mix(h, u64::from(uid));
+                        }
+                    }
+                } else {
+                    h = mix(h, c.great_person_foreign_route_gold.to_bits());
                 }
-                h = mix(h, c.atheist_pressure.to_bits());
-                h = mix(h, c.occupied_from.unwrap_or(usize::MAX) as u64);
-                let occ = self.unit_ids_at(c.pos);
-                h = mix(h, occ.len() as u64);
-                for &uid in occ {
-                    h = mix(h, u64::from(uid));
+            }
+        } else {
+            for c in self.cities.values() {
+                if c.owner != skip_pid {
+                    h = mix(h, u64::from(c.id));
+                    h = mix(h, c.owner as u64);
+                    h = mix(h, c.pop as u64);
+                    h = mix(h, c.owned_tiles.len() as u64);
+                    h = mix(h, c.loyalty.to_bits());
+                    h = mix(h, c.buildings.len() as u64);
+                    h = mix(h, c.districts.len() as u64);
+                    h = mix(h, c.pillaged_buildings.len() as u64);
+                    h = mix(h, u64::from(c.encampment_pillaged));
+                    h = mix(h, c.pressure.len() as u64);
+                    for (rel, &val) in &c.pressure {
+                        h = mix(h, rel.len() as u64);
+                        h = mix(h, val.to_bits());
+                    }
+                    h = mix(h, c.atheist_pressure.to_bits());
+                    h = mix(h, c.occupied_from.unwrap_or(usize::MAX) as u64);
+                    let occ = self.unit_ids_at(c.pos);
+                    h = mix(h, occ.len() as u64);
+                    for &uid in occ {
+                        h = mix(h, u64::from(uid));
+                    }
+                } else {
+                    h = mix(h, c.great_person_foreign_route_gold.to_bits());
                 }
-            } else {
-                h = mix(h, c.great_person_foreign_route_gold.to_bits());
             }
         }
         h
@@ -4312,15 +4333,20 @@ impl Game {
         if !self.commit_unit_resource(pid, cid, item) {
             return Err("insufficient strategic resources".into());
         }
-        let new_key = Self::item_progress_key(item);
         let city = self.cities.get_mut(&cid).unwrap();
         if let Some(old_item) = old {
-            let old_key = Self::item_progress_key(&old_item);
-            city.production_progress.insert(old_key, city.production);
-            city.production = city.production_progress.remove(&new_key).unwrap_or(0.0);
+            // The same wonder on another plot keeps the work it has: a
+            // city's wonder work is not tied to its plot (see
+            // `Game::saved_item_progress`).
+            if !Self::same_item_work(&old_item, item) {
+                let old_key = Self::item_progress_key(&old_item);
+                city.production_progress.insert(old_key, city.production);
+                city.production = 0.0;
+            }
+            city.production += Self::take_saved_item_progress(city, item);
         } else {
             let overflow = city.production;
-            city.production = city.production_progress.remove(&new_key).unwrap_or(0.0) + overflow;
+            city.production = Self::take_saved_item_progress(city, item) + overflow;
         }
         city.queue = vec![item.clone()];
         Ok(())
@@ -4474,6 +4500,7 @@ impl Game {
         formation: u8,
         currency: &str,
         verified_unit_producible: bool,
+        has_mod_discount: bool,
         ctx: &UnitPurchaseFastCtx,
     ) -> Option<f64> {
         let player = self.players.get(pid)?;
@@ -4519,9 +4546,9 @@ impl Game {
             if currency != "faith"
                 || !ctx.has_warrior_monks
                 || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
-                || spec.requires_building.as_ref().is_some_and(|building| {
-                    !self.city_has_building_family(city, Name::new(building))
-                })
+                || spec
+                    .requires_building
+                    .is_some_and(|building| !self.city_has_building_family(city, building))
             {
                 return None;
             }
@@ -4530,9 +4557,9 @@ impl Game {
                 || !ctx.has_holy_site
                 || !ctx.has_city_religion
                 || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
-                || spec.requires_building.as_ref().is_some_and(|building| {
-                    !self.city_has_building_family(city, Name::new(building))
-                })
+                || spec
+                    .requires_building
+                    .is_some_and(|building| !self.city_has_building_family(city, building))
                 || (unit == "inquisitor" && !ctx.has_inquisition)
             {
                 return None;
@@ -4567,8 +4594,12 @@ impl Game {
             }
         }
 
-        let mut purchase_discount =
-            ctx.district_discount + self.unit_purchase_modifier_discount(city, unit);
+        let mod_discount = if !has_mod_discount && ctx.has_no_attachments {
+            0.0
+        } else {
+            self.unit_purchase_modifier_discount(city, unit)
+        };
+        let mut purchase_discount = ctx.district_discount + mod_discount;
         if currency == "gold" {
             purchase_discount += ctx.gold_gov_discount;
         } else {
@@ -4672,9 +4703,9 @@ impl Game {
             if currency != "faith"
                 || !self.player_has_warrior_monks_belief(pid)
                 || !self.unlocked(pid, &spec.tech, &spec.civic)
-                || spec.requires_building.as_ref().is_some_and(|building| {
-                    !self.city_has_building_family(city, Name::new(building))
-                })
+                || spec
+                    .requires_building
+                    .is_some_and(|building| !self.city_has_building_family(city, building))
             {
                 return None;
             }
@@ -4683,9 +4714,9 @@ impl Game {
                 || !self.city_has_district_family(city, crate::name!("holy_site"))
                 || self.city_religion(city).is_none()
                 || !self.unlocked(pid, &spec.tech, &spec.civic)
-                || spec.requires_building.as_ref().is_some_and(|building| {
-                    !self.city_has_building_family(city, Name::new(building))
-                })
+                || spec
+                    .requires_building
+                    .is_some_and(|building| !self.city_has_building_family(city, building))
                 || (unit == "inquisitor"
                     && player.counters.get("inquisition").copied().unwrap_or(0) == 0)
             {
@@ -5365,6 +5396,24 @@ impl Game {
     /// Flood Barriers, Government Plaza buildings, and wonders remain
     /// Production-only; all normal unlock, district, prerequisite, unique,
     /// and Congress gates are inherited from `can_produce`.
+    #[inline]
+    pub(super) fn building_gold_purchase_cost_prefiltered(
+        &self,
+        pid: usize,
+        cid: u32,
+        building: Name,
+        discount_factor: f64,
+        blocked_purchases_empty: bool,
+    ) -> Option<f64> {
+        let item = Item::Building { building };
+        if !self.can_produce(pid, cid, &item)
+            || (!blocked_purchases_empty && self.purchase_is_blocked(cid, &item))
+        {
+            return None;
+        }
+        Some(self.item_cost_for_city(pid, cid, &item) * 4.0 * discount_factor)
+    }
+
     pub(crate) fn building_gold_purchase_cost(
         &self,
         pid: usize,
@@ -7022,38 +7071,39 @@ impl Game {
 
     #[inline]
     pub(super) fn building_district_is_active(&self, city: &City, building: impl AsName) -> bool {
-        let bname = building.as_name();
+        self.building_district_is_active_name(city, building.as_name())
+    }
+
+    fn building_district_is_active_name(&self, city: &City, bname: Name) -> bool {
         with_building_district_lookup(&self.rules, |table| {
-            if let Some(table) = table {
-                if let Some(host) = table.building_host(bname) {
-                    let Some(family) = host else {
-                        return true;
-                    };
-                    if city.districts.is_empty() {
-                        return false;
-                    }
-                    // The district listed on a building is usually present by that
-                    // exact name. Its family necessarily matches, even for a replacement.
-                    // Only short-circuit a hit. A disabled instance can coexist with
-                    // another member of the same family on a captured or mirrored board.
-                    if city
-                        .districts
-                        .positions(family)
-                        .iter()
-                        .any(|&pos| self.district_is_active(city, family, pos))
-                    {
-                        return true;
-                    }
-                    let wanted = table.district_family_of(family);
-                    if wanted == family && !table.has_replacement(wanted) {
-                        return false;
-                    }
-                    return city.districts.iter().any(|(district, position)| {
-                        *district != family
-                            && table.district_family_of(*district) == wanted
-                            && self.district_is_active(city, district, *position)
-                    });
+            if let Some(host) = table.building_host(bname) {
+                let Some(family) = host else {
+                    return true;
+                };
+                if city.districts.is_empty() {
+                    return false;
                 }
+                // The district listed on a building is usually present by that
+                // exact name. Its family necessarily matches, even for a replacement.
+                // Only short-circuit a hit. A disabled instance can coexist with
+                // another member of the same family on a captured or mirrored board.
+                if city
+                    .districts
+                    .positions(family)
+                    .iter()
+                    .any(|&pos| self.district_is_active(city, family, pos))
+                {
+                    return true;
+                }
+                let wanted = table.district_family_of(family);
+                if wanted == family && !table.has_replacement(wanted) {
+                    return false;
+                }
+                return city.districts.iter().any(|(district, position)| {
+                    *district != family
+                        && table.district_family_of(*district) == wanted
+                        && self.district_is_active(city, district, *position)
+                });
             }
             self.building_district_is_active_uncached(city, bname)
         })

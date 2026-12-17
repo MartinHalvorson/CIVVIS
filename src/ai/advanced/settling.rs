@@ -1608,9 +1608,6 @@ impl AdvancedAi {
         if enemy_distance < 6 {
             value -= (6 - enemy_distance) as f64 * 6.0;
         }
-        if self.defensible_sites {
-            value += self.defensibility(g, pid, pos);
-        }
         value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
@@ -1638,30 +1635,11 @@ impl AdvancedAi {
 
     pub(super) fn settler_target_hysteresis_on(&self) -> bool {
         self.settler_target_hysteresis
-            || self.settler_target_hysteresis_2
             // The deployment bridge's watchdog (`settler-never-idles`) is
             // the bounded recovery owner.  Keeping this conjunct means a
             // screen's explicit hysteresis-withholding arm remains a true
             // ablation even when it enables the broader live universe.
             || (self.settler_never_idles && self.settler_routing_recovery_on())
-    }
-
-    /// Whether a cached-target failure is intrinsic to the site, rather than
-    /// depending on this Settler's route, its guard, or the visible threat
-    /// frame. Version-2 hysteresis may share only these failures: its memory is
-    /// consulted by every Settler, while safety pricing deliberately depends on
-    /// the mover's support.
-    pub(super) fn settler_target_drop_is_empire_wide(why: &str) -> bool {
-        matches!(
-            why,
-            "the tile left the map"
-                | "water"
-                | "impassable"
-                | "a city within three tiles"
-                | "another empire's ground"
-                | "the host blocked the plot"
-                | "a settler was lost within three tiles"
-        )
     }
 
     /// The first six legal founding rings beside a revealed city-state are not
@@ -2949,8 +2927,7 @@ impl AdvancedAi {
         // Do not name a site that the native march would immediately drop
         // on the same threat picture. Risk in the score alone can still let
         // a rich but exposed site win, particularly beyond this turn's walk.
-        if self.settler_routing_recovery_on() && !self.commitment_patience && !candidates.is_empty()
-        {
+        if self.settler_routing_recovery_on() && !candidates.is_empty() {
             let threats = threats_slot.get_or_insert_with(|| self.site_threats(g, pid, &visible));
             candidates.retain(|(position, _)| {
                 self.settlement_tile_risk_with_threats(
@@ -4443,7 +4420,6 @@ impl AdvancedAi {
                         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                         && unit.linked_to.is_none()
                         && !taken.contains(candidate)
-                        && !self.conquest_unit_committed(g, pid, *candidate)
                         && g.wdist(unit.pos, current) <= SETTLER_ESCORT_SEARCH_RADIUS
                         && !holds_threatened_city(unit.pos)
                         && (!self.settler_guard_holds_on()
@@ -4720,8 +4696,7 @@ impl AdvancedAi {
             return verdict;
         }
         let verdict = self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, site, cache)
-            || ((self.exhaustion_loyalty_guard
-                || self.active_victory_target(g) == Some(VictoryTarget::Science))
+            || ((self.active_victory_target(g) == Some(VictoryTarget::Science))
                 && cache.inside_rival_sphere(g, pid, site))
             || cache.unheld_site_revolt_is_some(&self.base, g, pid, site);
         cache.loyalty_verdict_is_some.insert(site, verdict);
@@ -4801,8 +4776,7 @@ impl AdvancedAi {
         // city flipped at t42 in peacetime. The exhaustion search's sieve
         // (`inside_rival_sphere`) already refuses such a plot; the preferred
         // search now asks the same question first.
-        if (self.exhaustion_loyalty_guard
-            || self.active_victory_target(g) == Some(VictoryTarget::Science))
+        if (self.active_victory_target(g) == Some(VictoryTarget::Science))
             && Self::inside_rival_sphere(g, pid, site)
         {
             return Some(
@@ -5034,9 +5008,7 @@ impl AdvancedAi {
         // the ordinary route-step avoidance policy; this is only the live
         // formationless bridge's emergency survival floor, gated by the
         // standard settlement-safety policy.
-        if self.civilian_out_of_reach
-            || (self.formationless_settler_escort() && self.settlement_safety)
-        {
+        if self.formationless_settler_escort() && self.settlement_safety {
             if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
                 return acted;
             }
@@ -5400,7 +5372,6 @@ impl AdvancedAi {
             // `commitment_patience`: a threat is a hold, not a drop — the
             // ledger retires the site if the hold outlasts its patience.
             if self.settler_threat_detour_on()
-                && !self.commitment_patience
                 && self.settler_threat_deferrals.contains_key(&target)
             {
                 return Some("the approach is temporarily deferred for a visible threat");
@@ -5425,7 +5396,6 @@ impl AdvancedAi {
                 return Some("the route's next step is not legal this turn");
             }
             if self.settlement_safety
-                && !self.commitment_patience
                 && self.settler_destination_over_risk_limit(g, pid, uid, target, &visible)
             {
                 return Some("step risk above the limit");
@@ -5483,27 +5453,6 @@ impl AdvancedAi {
                             next picks for {SETTLER_TARGET_HYSTERESIS_TURNS} standard turns so a \
                             threat flickering at the edge of sight cannot flip the march every frame";
                            dropped);
-                    // See `settler_target_hysteresis_2`: share only a failure
-                    // that is really the site's. A route, support, or threat
-                    // rejection is local to this Settler; sharing it can make
-                    // every expansion unit discard a route another's guard can
-                    // safely complete.
-                    if self.settler_target_hysteresis_2
-                        && Self::settler_target_drop_is_empire_wide(why)
-                    {
-                        let until = g.turn + g.standard_duration(SETTLER_TARGET_HYSTERESIS_TURNS);
-                        let others: Vec<u32> = g
-                            .player_unit_ids(pid)
-                            .into_iter()
-                            .filter(|other| *other != uid && g.units[other].kind == "settler")
-                            .collect();
-                        for other in others {
-                            self.settler_dead_sites
-                                .entry(other)
-                                .or_default()
-                                .insert(dropped, until);
-                        }
-                    }
                 }
             }
         }
@@ -5828,7 +5777,7 @@ impl AdvancedAi {
                g.wdist(current, target), self.settle_value(g, pid, target); target);
         // See `civilian_out_of_reach`: the step is refused inside a raider's
         // reach unless the guard walks in too or the city is founded now.
-        let moved = if self.civilian_out_of_reach || self.long_settler_escort_active(uid, target) {
+        let moved = if self.long_settler_escort_active(uid, target) {
             self.settler_step_out_of_reach(g, pid, uid, target)
         } else {
             self.settler_step_toward_safe(g, pid, uid, target)
@@ -6355,7 +6304,6 @@ impl AdvancedAi {
                 && candidate_spec.class == "military"
                 && !matches!(candidate_spec.domain.as_deref(), Some("sea" | "air"))
                 && !holds_threatened_city(candidate.id)
-                && !self.conquest_unit_committed(g, pid, candidate.id)
         };
 
         let mut settlers: Vec<u32> = g

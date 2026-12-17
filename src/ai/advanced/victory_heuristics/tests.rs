@@ -476,44 +476,6 @@ fn an_unactionable_leader_does_not_mask_an_actionable_victory_threat() {
     assert_eq!(plan.target_player, Some(3));
 }
 
-/// `denial-outranks-expansion`: the same board, but the seat has a lane.
-/// One city against a target of several keeps the lane's branch on
-/// "Expansion", and that branch sits above the denial in the chain — so
-/// with the gene off the launched rival is never answered. With it on the
-/// denial is asked first and the plan is the same Conquest against player
-/// 3 that a lane-less seat already chooses.
-#[test]
-fn a_rival_close_to_winning_outranks_the_lanes_expansion_only_with_the_gene() {
-    let game = launched_science_threat_board();
-    // A Culture lane, so the off-case cannot land on Conquest-against-3 by
-    // way of the lane's own strategy; the live seat's Domination lane hit
-    // the same Expansion branch for the same reason.
-    let mut lane = AdvancedAi::targeting(VictoryTarget::Culture);
-    lane.stock_denial_lead_time = true;
-    // `deny-while-targeted` is what lets a seat with a lane see a denial at
-    // all; this gene is about what happens to that denial once it exists.
-    lane.deny_while_targeted = true;
-    assert_eq!(
-        lane.actionable_victory_denial(&game, 0),
-        Some((3, GrandStrategy::Conquest)),
-        "the denial is actionable regardless of the lane"
-    );
-    let plan = lane.assess(&game, 0);
-    assert_ne!(
-        (plan.strategy, plan.target_player),
-        (GrandStrategy::Conquest, Some(3)),
-        "with the gene off the lane's expansion rule shadows the denial: {plan:?}"
-    );
-
-    lane.enable_denial_outranks_expansion();
-    let plan = lane.assess(&game, 0);
-    assert_eq!(plan.strategy, GrandStrategy::Conquest);
-    assert_eq!(
-        plan.target_player,
-        Some(3),
-        "the denial is answered ahead of the lane"
-    );
-}
 fn only_launched_science_threat_board() -> Game {
     let mut game = launched_science_threat_board();
     std::sync::Arc::make_mut(&mut game.observed_public_empire_stats)
@@ -527,7 +489,6 @@ fn targeted_science_counter(target: VictoryTarget) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
     ai.stock_denial_lead_time = true;
     ai.enable_deny_while_targeted();
-    ai.enable_denial_outranks_expansion();
     ai.enable_counter_in_lane();
     ai
 }
@@ -542,48 +503,6 @@ fn a_science_race_counter_does_not_replace_an_assigned_culture_goal() {
         "the launch threat remains visible to the denial machinery"
     );
     assert_eq!(ai.assess(&game, 0).strategy, GrandStrategy::Culture);
-}
-
-/// `religion-lane-outlasts-the-denial`: the same launched Science threat
-/// against a founded Religion lane. Off, the plan turns to a space race of
-/// its own (the reviewed "science | countering a rival close to winning,
-/// ahead of the lane"); on, it keeps its Religion lane while the denial
-/// stays visible to the machinery that can actually stop a launch.
-#[test]
-fn a_science_race_counter_does_not_replace_a_founded_religion_lane_with_the_gene() {
-    let mut game = only_launched_science_threat_board();
-    game.players[0].religion = Some("Home Faith".to_string());
-    let mut ai = targeted_science_counter(VictoryTarget::Religion);
-    assert_eq!(
-        ai.actionable_victory_denial(&game, 0),
-        Some((3, GrandStrategy::Science)),
-        "the launch threat remains visible to the denial machinery"
-    );
-    assert_eq!(
-        ai.assess(&game, 0).strategy,
-        GrandStrategy::Science,
-        "the fixture is the reviewed case: the counter displaces the lane"
-    );
-    ai.enable_religion_lane_outlasts_the_denial();
-    assert_eq!(
-        ai.actionable_victory_denial(&game, 0),
-        Some((3, GrandStrategy::Science))
-    );
-    assert_ne!(ai.assess(&game, 0).strategy, GrandStrategy::Science);
-}
-
-#[test]
-fn a_direct_army_counter_still_interrupts_an_assigned_culture_goal() {
-    let game = only_launched_science_threat_board();
-    let mut ai = targeted_science_counter(VictoryTarget::Culture);
-    ai.disable_counter_in_lane();
-    assert_eq!(
-        ai.actionable_victory_denial(&game, 0),
-        Some((3, GrandStrategy::Conquest))
-    );
-    let plan = ai.assess(&game, 0);
-    assert_eq!(plan.strategy, GrandStrategy::Conquest);
-    assert_eq!(plan.target_player, Some(3));
 }
 
 #[test]
@@ -710,13 +629,6 @@ fn a_domination_lane_with_the_opening_band_in_hand_goes_to_war_only_with_the_gen
         GrandStrategy::Conquest,
         "gene on with the army to back it: four cities in hand, the lane goes to war: {plan:?}"
     );
-}
-
-#[test]
-fn denial_outranks_expansion_is_a_native_opt_in_off_in_both_controllers() {
-    super::super::test_support::opt_in_off_in_both_controllers("denial-outranks-expansion", |ai| {
-        ai.denial_outranks_expansion
-    });
 }
 
 #[test]

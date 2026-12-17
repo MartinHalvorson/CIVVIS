@@ -168,7 +168,7 @@ impl AdvancedAi {
     fn culture_limits_campus_foundations(&self, g: &Game, pid: usize) -> bool {
         g.victory_conditions.culture
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
-            && (self.campus_claims_the_free_slot || self.campus_claims_the_free_slot_2)
+            && self.campus_claims_the_free_slot_2
             && !g.players.iter().any(|other| {
                 other.id != pid
                     && other.alive
@@ -216,21 +216,15 @@ impl AdvancedAi {
             return;
         }
         let saved = (
-            self.base.capital_campus_first,
-            self.base.campus_before_harbor,
             self.base.campus_before_the_army,
             self.base.campus_before_the_army_2,
             self.base.campus_before_the_army_3,
         );
-        self.base.capital_campus_first = false;
-        self.base.campus_before_harbor = false;
         self.base.campus_before_the_army = false;
         self.base.campus_before_the_army_2 = false;
         self.base.campus_before_the_army_3 = false;
         self.base.cities(g, pid);
         (
-            self.base.capital_campus_first,
-            self.base.campus_before_harbor,
             self.base.campus_before_the_army,
             self.base.campus_before_the_army_2,
             self.base.campus_before_the_army_3,
@@ -243,7 +237,7 @@ impl AdvancedAi {
     /// opens the free-slot Campus claim even when `campus-claims-the-free-slot`
     /// and `-2` are both off — matching `campus_building_claims_the_queue`.
     fn campus_and_library_opens_free_slot(&self, g: &Game) -> bool {
-        self.campus_and_library_seat_reach(g).is_some()
+        self.campus_and_library_seat(g)
     }
 
     /// The Campus `cid` would claim and how long it takes: the first Campus
@@ -287,8 +281,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        if !self.campus_claims_the_free_slot
-            && !self.campus_claims_the_free_slot_2
+        if !self.campus_claims_the_free_slot_2
             && !self.campus_and_library_opens_free_slot(g)
             && !self.first_campus_before_the_settler_safe(g, pid, cid, plan)
             && !self.science_campus_pause_safe(g, pid, cid, plan)
@@ -377,8 +370,7 @@ impl AdvancedAi {
         if self.culture_releases_science_claims(g, pid) {
             return false;
         }
-        if !self.campus_claims_the_free_slot
-            && !self.campus_claims_the_free_slot_2
+        if !self.campus_claims_the_free_slot_2
             && !self.campus_and_library_opens_free_slot(g)
             && !self.first_campus_before_the_settler_safe(g, pid, cid, plan)
             && !self.outgrown_hold_holds_first_campus(g, pid, cid, plan)
@@ -409,8 +401,7 @@ impl AdvancedAi {
         let first_campus_before_settler = (self.first_campus_before_the_settler
             && self.conquest_or_score_seat(g))
             || self.science_seat_takes_the_first_campus(g);
-        if !self.campus_claims_the_free_slot
-            && !self.campus_claims_the_free_slot_2
+        if !self.campus_claims_the_free_slot_2
             && !campus_and_library
             && !first_campus_before_settler
             && !self.science_campus_before_repeat_settler
@@ -440,18 +431,6 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         self.claim_one_free_slot_campus_inner(g, pid, plan, false)
-    }
-
-    /// One first-Campus claim opened specifically by
-    /// `outgrown-hold-lets-the-first-campus-through` while the outgrown-army
-    /// hold stands aside the broader claims.
-    pub(super) fn claim_one_free_slot_campus_through_hold(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.claim_one_free_slot_campus_inner(g, pid, plan, true)
     }
 
     fn claim_one_free_slot_campus_inner(
@@ -524,8 +503,7 @@ impl AdvancedAi {
             // The standalone narrow Settler-pass genes supply only their
             // Settler exception, not the ordinary idle/deferrable-queue
             // Campus claims.
-            if !self.campus_claims_the_free_slot
-                && !self.campus_claims_the_free_slot_2
+            if !self.campus_claims_the_free_slot_2
                 && !self.campus_and_library_opens_free_slot(g)
                 && !through_hold
                 && !campus_before_settler
@@ -565,8 +543,6 @@ impl AdvancedAi {
                         Some("idle-route Trader claim")
                     } else if self.charting_hull_holds(g, pid, cid, plan, item) {
                         Some("Religion founder's contact hull")
-                    } else if self.first_capital_land_recon_holds(g, pid, cid, plan, item) {
-                        Some("first-capital land recon")
                     } else if self.backlog_builder_holds(g, pid, cid, plan, item) {
                         Some("backlog Builder claim")
                     } else if self.capped_aqueduct_holds(g, pid, cid, plan, item) {

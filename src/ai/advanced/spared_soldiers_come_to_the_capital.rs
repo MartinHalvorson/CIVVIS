@@ -91,9 +91,6 @@ impl AdvancedAi {
         {
             return Some("spared-soldiers-come-to-the-capital");
         }
-        if self.spared_soldiers_come_to_every_city {
-            return Some("spared-soldiers-come-to-every-city");
-        }
         // Version 2 carries the rewrite too (`anvil_rewrite_on`).
         self.spared_soldiers_come_to_every_city_2
             .then_some("spared-soldiers-come-to-every-city-2")

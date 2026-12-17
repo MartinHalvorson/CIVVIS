@@ -84,59 +84,6 @@ impl AdvancedAi {
         hostile / Self::city_friendly_strength(g, pid, cid).max(1.0)
     }
 
-    /// Strength a major we are at PEACE with has parked within reach of `cid`,
-    /// weighted for the fact that it has not declared.
-    ///
-    /// See [`Self::frontier_massing_alarm`]. Deliberately the same expression
-    /// as [`Self::city_pressure_with_visibility`] with one filter widened, so
-    /// the two cannot drift apart about what "within reach" or "military"
-    /// means; the extra conditions are the two that separate a build-up from
-    /// a neighbour minding its own garrison.
-    pub(super) fn frontier_massing_pressure(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        visible: &crate::world::TileBits,
-    ) -> f64 {
-        if !self.frontier_massing_alarm {
-            return 0.0;
-        }
-        let Some(city) = g.cities.get(&cid) else {
-            return 0.0;
-        };
-        let owner_of = |pos| {
-            g.map
-                .get(pos)
-                .and_then(|tile| tile.owner_city)
-                .and_then(|owner| g.cities.get(&owner))
-                .map(|owner| owner.owner)
-        };
-        let massed: f64 = g
-            .units
-            .values()
-            .filter(|unit| unit.owner != pid && !g.is_at_war(pid, unit.owner))
-            .filter(|unit| {
-                let owner = &g.players[unit.owner];
-                owner.alive && !owner.is_minor && !owner.is_barbarian
-            })
-            // A treaty is a hard block on `start_war`, so a rival still bound
-            // by one cannot be massing for anything this turn.
-            .filter(|unit| g.peace_treaty_until(pid, unit.owner).is_none())
-            .filter(|unit| g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid))
-            .filter(|unit| g.wdist(city.pos, unit.pos) <= 6)
-            .filter(|unit| g.rules.units[unit.kind].class == "military")
-            // In their own borders it is a garrison. Out of them, and this
-            // close to one of our cities, it is a staging area.
-            .filter(|unit| owner_of(unit.pos).is_none_or(|owner| owner == pid))
-            .map(|unit| crate::game::effective_strength(g.unit_strength(unit, false), unit.hp))
-            .sum();
-        if massed <= 0.0 {
-            return 0.0;
-        }
-        0.5 * massed / Self::city_friendly_strength(g, pid, cid).max(1.0)
-    }
-
     pub(super) fn city_friendly_strength(g: &Game, pid: usize, cid: u32) -> f64 {
         let Some(city) = g.cities.get(&cid) else {
             return 0.0;
@@ -290,8 +237,6 @@ impl AdvancedAi {
     ) -> f64 {
         Self::city_pressure_with_visibility(g, pid, cid, visible)
             + self.remembered_city_pressure(g, pid, cid)
-            // `frontier_massing_alarm`: contributes 0.0 exactly when off.
-            + self.frontier_massing_pressure(g, pid, cid, visible)
     }
 
     /// [`Self::city_pressure_with_belief`] for a sweep that has already read
@@ -301,12 +246,10 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         cid: u32,
-        visible: &crate::world::TileBits,
         hostiles: &[(crate::Pos, f64)],
     ) -> f64 {
         Self::city_pressure_from_hostiles(g, pid, cid, hostiles)
             + self.remembered_city_pressure(g, pid, cid)
-            + self.frontier_massing_pressure(g, pid, cid, visible)
     }
 
     #[cfg(test)]
@@ -331,9 +274,7 @@ impl AdvancedAi {
             let hostiles = Self::visible_hostile_strengths(g, pid, &visible);
             return cities
                 .iter()
-                .map(|city| {
-                    self.city_pressure_with_belief_from_hostiles(g, pid, *city, &visible, &hostiles)
-                })
+                .map(|city| self.city_pressure_with_belief_from_hostiles(g, pid, *city, &hostiles))
                 .collect();
         };
         let relevant = g

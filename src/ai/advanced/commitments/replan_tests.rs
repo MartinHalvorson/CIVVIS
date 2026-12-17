@@ -14,7 +14,6 @@ fn present_siege() -> (Game, AdvancedAi, u32) {
         .unwrap();
     g.spawn_test_unit("warrior", 0, beside);
     let mut ai = AdvancedAi::new();
-    ai.enable_capture_go_or_stand_down_2();
     aim(&mut ai, &g, target);
     ai.reconcile_commitments(&mut g, 0);
     (g, ai, target)

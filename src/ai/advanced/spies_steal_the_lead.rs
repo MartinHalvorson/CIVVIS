@@ -184,7 +184,7 @@ impl AdvancedAi {
         let city = g.cities.get(&g.spies.get(&spy)?.city?)?;
         let rival = city.owner;
         if rival == pid
-            || g.same_team(pid, rival)
+            || g.shares_the_win(pid, rival)
             || g.are_allied(pid, rival)
             || g.is_at_war(pid, rival)
             // The first mission changes what the next agent can run. Keep
@@ -213,16 +213,13 @@ impl AdvancedAi {
         pid: usize,
         fallback: &Action,
         legal: &[Action],
-        protected: bool,
     ) {
-        if !protected {
-            if let Some(action @ Action::SpyMission { spy, .. }) =
-                self.native_listening_post_steal(g, pid, fallback, legal)
-            {
-                if g.apply(pid, action).is_ok() {
-                    self.steal_the_lead_note(g, pid, *spy, "a peacetime Listening Post");
-                    return;
-                }
+        if let Some(action @ Action::SpyMission { spy, .. }) =
+            self.native_listening_post_steal(g, pid, fallback, legal)
+        {
+            if g.apply(pid, action).is_ok() {
+                self.steal_the_lead_note(g, pid, *spy, "a peacetime Listening Post");
+                return;
             }
         }
         let _ = g.apply(pid, fallback);

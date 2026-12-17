@@ -131,6 +131,7 @@ const PU_MILITARY: u16 = 1 << 11;
 const PU_LAND_MILITARY: u16 = 1 << 12;
 const PU_MONUMENTALITY: u16 = 1 << 13;
 const PU_FAITH_PURCHASABLE: u16 = 1 << 14;
+const PU_HAS_MOD_DISCOUNT: u16 = 1 << 15;
 
 struct PurchaseBuildingRule {
     building: Name,
@@ -210,7 +211,16 @@ impl PurchaseRuleTables {
                 .district
                 .map(|d| Self::resolve_district_family(rules, d));
             let req_family = family.filter(|&f| f != names.city_center);
-            if !spec.wonder && !spec.purchase_only && spec.district != Some(names.government_plaza)
+            if !spec.wonder
+                && !spec.purchase_only
+                && spec.outer_defense == 0
+                && family != Some(names.government_plaza)
+                && spec
+                    .effects
+                    .get("protect_coastal_lowlands")
+                    .copied()
+                    .unwrap_or(0.0)
+                    <= 0.0
             {
                 let (tech_mask, tech_ok) = Self::bit_for_tech(rules, spec.tech);
                 let (civic_mask, civic_ok) = Self::bit_for_civic(rules, spec.civic);
@@ -299,6 +309,14 @@ impl PurchaseRuleTables {
             if spec.faith_purchasable {
                 flags |= PU_FAITH_PURCHASABLE;
             }
+            if rules.effect_index.discounts_unit_purchase(unit.as_str())
+                || rules.effect_index.discounts_unit_purchase("*")
+                || spec
+                    .replaces
+                    .is_some_and(|r| rules.effect_index.discounts_unit_purchase(r.as_str()))
+            {
+                flags |= PU_HAS_MOD_DISCOUNT;
+            }
             let (tech_mask, tech_ok) = Self::bit_for_tech(rules, spec.tech);
             let (civic_mask, civic_ok) = Self::bit_for_civic(rules, spec.civic);
             let (obsolete_mask, obs_ok) = Self::bit_for_tech(rules, spec.obsolete_tech);
@@ -355,6 +373,7 @@ struct UnitPrefilter<'a> {
     is_land_military: bool,
     is_sea: bool,
     is_air: bool,
+    has_mod_discount: bool,
 }
 
 struct PurchasePrefilter<'a> {
@@ -1251,6 +1270,7 @@ impl Game {
                         is_land_military,
                         is_sea,
                         is_air,
+                        has_mod_discount: (flags & PU_HAS_MOD_DISCOUNT) != 0,
                     });
                 }
             }
@@ -1388,8 +1408,16 @@ impl Game {
             (built_building_mask & (1u64 << (family.id() & 63))) != 0
                 && built_building_families.contains(&family)
         };
+        let city_district_discount = if city.districts.is_empty() {
+            0.0
+        } else {
+            self.city_district_effect(city, "gold_faith_purchase_discount_pct")
+        };
         if !host_menu {
             if !prefilter.gold_buildings.is_empty() {
+                let gold_building_discount_factor = 1.0
+                    - (city_district_discount + prefilter.gold_gov_discount).clamp(0.0, 100.0)
+                        / 100.0;
                 for entry in &prefilter.gold_buildings {
                     if let Some(family) = entry.req_family {
                         if !has_district_family(family) {
@@ -1411,7 +1439,13 @@ impl Game {
                         continue;
                     }
                     if self
-                        .building_gold_purchase_cost(pid, cid, &building)
+                        .building_gold_purchase_cost_prefiltered(
+                            pid,
+                            cid,
+                            building,
+                            gold_building_discount_factor,
+                            prefilter.blocked_purchases_empty,
+                        )
                         .is_some_and(|cost| p.gold + f64::EPSILON >= cost)
                     {
                         purchases.push(Action::BuyBuilding {
@@ -1518,11 +1552,7 @@ impl Game {
                 0.0
             };
             super::UnitPurchaseFastCtx {
-                district_discount: if city.districts.is_empty() {
-                    0.0
-                } else {
-                    self.city_district_effect(city, "gold_faith_purchase_discount_pct")
-                },
+                district_discount: city_district_discount,
                 gold_gov_discount: prefilter.gold_gov_discount,
                 faith_gov_discount: prefilter.faith_gov_discount,
                 unit_purchase_cost_pct: prefilter.unit_purchase_cost_pct,
@@ -1541,6 +1571,7 @@ impl Game {
                 has_inquisition: prefilter.has_inquisition,
                 tech_civic_bits: prefilter.tech_civic_bits,
                 host_purchasable_empty: prefilter.host_purchasable_empty,
+                has_no_attachments: p.attached_modifiers.is_empty(),
             }
         });
         let run_units = host_menu || !prefilter.units.is_empty();
@@ -1673,6 +1704,7 @@ impl Game {
                                             formation,
                                             "gold",
                                             verified_unit_producible,
+                                            entry.has_mod_discount,
                                             unit_purchase_ctx,
                                         )
                                     },
@@ -1687,6 +1719,7 @@ impl Game {
                                     formation,
                                     "gold",
                                     verified_unit_producible,
+                                    entry.has_mod_discount,
                                     unit_purchase_ctx,
                                 )
                             };
@@ -1714,6 +1747,7 @@ impl Game {
                                             formation,
                                             "faith",
                                             verified_unit_producible,
+                                            entry.has_mod_discount,
                                             unit_purchase_ctx,
                                         )
                                     },
@@ -1728,6 +1762,7 @@ impl Game {
                                     formation,
                                     "faith",
                                     verified_unit_producible,
+                                    entry.has_mod_discount,
                                     unit_purchase_ctx,
                                 )
                             };
@@ -1854,6 +1889,7 @@ impl Game {
                                         formation,
                                         "gold",
                                         verified_unit_producible,
+                                        true,
                                         unit_purchase_ctx,
                                     )
                                 },
@@ -1868,6 +1904,7 @@ impl Game {
                                 formation,
                                 "gold",
                                 verified_unit_producible,
+                                true,
                                 unit_purchase_ctx,
                             )
                         };
@@ -1894,6 +1931,7 @@ impl Game {
                                     formation,
                                     "faith",
                                     verified_unit_producible,
+                                    true,
                                     unit_purchase_ctx,
                                 )
                             },
@@ -1908,6 +1946,7 @@ impl Game {
                             formation,
                             "faith",
                             verified_unit_producible,
+                            true,
                             unit_purchase_ctx,
                         )
                     };
@@ -1947,13 +1986,13 @@ impl Game {
                             (pid, cid, unit, 0u8, false),
                             || {
                                 self.unit_purchase_cost_for_formation_with_ctx(
-                                    pid, cid, city, unit, spec, 0, "faith", false, ctx,
+                                    pid, cid, city, unit, spec, 0, "faith", false, true, ctx,
                                 )
                             },
                         )
                     } else {
                         self.unit_purchase_cost_for_formation_with_ctx(
-                            pid, cid, city, unit, spec, 0, "faith", false, ctx,
+                            pid, cid, city, unit, spec, 0, "faith", false, true, ctx,
                         )
                     };
                     if cost.is_some_and(|cost| p.faith + f64::EPSILON >= cost) {

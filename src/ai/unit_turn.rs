@@ -2050,13 +2050,7 @@ impl BasicAi {
         pid: usize,
         camp_radius: i32,
     ) -> bool {
-        Self::barbarian_presence_at_home_inner(
-            g,
-            pid,
-            camp_radius,
-            self.naval_threat_triage,
-            self.enemy_of_my_enemy && !self.minor && !self.barb,
-        )
+        Self::barbarian_presence_at_home_inner(g, pid, camp_radius, self.naval_threat_triage)
     }
 
     /// A harmless ship is not a strategic alarm, but a legal shot into it is
@@ -2186,11 +2180,6 @@ impl BasicAi {
         for camp in g.barb_camps.keys() {
             let distance = home_distance(*camp);
             if distance > camp_radius {
-                continue;
-            }
-            // `enemy_of_my_enemy`: the neighbour's camp is no threat of ours
-            // to answer; its raiders are, when they arrive.
-            if self.camp_is_a_neighbours_problem(g, pid, *camp) {
                 continue;
             }
             if peacetime {
@@ -2501,8 +2490,6 @@ impl BasicAi {
                             continue;
                         }
                         if near_home_within(cpos, camp_radius)
-                            // `enemy_of_my_enemy`: not the neighbour's camp.
-                            && !self.camp_is_a_neighbours_problem(g, pid, cpos)
                             && self.exchange_score(g, uid, cpos, ranged)
                                 > self.attack_threshold(g, uid, cpos)
                         {
@@ -2692,7 +2679,7 @@ impl BasicAi {
         dry_only: bool,
     ) -> Option<crate::world::TileBits> {
         if dry_only
-            || !(self.island_exploration || self.contact_fleet)
+            || !self.contact_fleet
             || g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
         {
             return None;
@@ -2700,7 +2687,7 @@ impl BasicAi {
         let contact = self.contact_fleet
             && Self::naval_recon_can_cross_ocean(g, pid)
             && self.contact_gap_open(g, pid);
-        if !contact && !self.island_exploration {
+        if !contact {
             return None;
         }
         let landmass = Self::capital_landmass_bits(g, pid)?;
@@ -2885,10 +2872,10 @@ impl BasicAi {
         // walked before any frontier, held goal or not. V1 clears every nearby
         // wonder's unseen pocket nearest-tile first; V2 preserves every trigger
         // and allows at most one extra tile to reveal more of that pocket.
-        if self.wonder_ring_recon || self.wonder_ring_recon_2 || opening_wonder_recon {
+        if self.wonder_ring_recon || opening_wonder_recon {
             let reserved =
                 reserved_cache.get_or_insert_with(|| self.reserved_explore_goals(g, pid, uid));
-            let wonder_goal = if self.wonder_ring_recon_2 || opening_wonder_recon {
+            let wonder_goal = if opening_wonder_recon {
                 self.wonder_ring_goal_2(g, pid, uid, dry_only, &dead, &threats, reserved)
             } else {
                 self.wonder_ring_goal(g, pid, uid, dry_only, &dead, &threats, reserved)

@@ -36,48 +36,40 @@ fn campaign() -> (Game, u32) {
 }
 
 #[test]
-fn either_capture_standdown_version_overrides_a_cached_siege_until_expiry() {
-    for version_two in [false, true] {
-        let (mut g, target) = campaign();
-        let mut ai = AdvancedAi::new();
-        ai.disable_capture_go_or_stand_down();
-        ai.disable_capture_go_or_stand_down_2();
-        ai.enable_siege_commitment();
-        if version_two {
-            ai.enable_capture_go_or_stand_down_2();
-        } else {
-            ai.enable_capture_go_or_stand_down();
-        }
-        ai.plan = Some(StrategicPlan {
-            strategy: GrandStrategy::Conquest,
-            target_player: Some(1),
-            target_city: Some(target),
-            threatened_city: None,
-            desired_cities: 4,
-            assessed_turn: g.turn,
-            rush: false,
-        });
-        assert_eq!(
-            ai.assess(&g, 0).target_city,
-            Some(target),
-            "an active siege stays committed"
-        );
-        let until = g.turn + 5;
-        ai.capture_stood_down.insert(target, until);
-        assert!(ai.plan_stale(&g, 0));
-        let reassessed = ai.assess(&g, 0);
-        assert_eq!(reassessed.target_player, Some(1));
-        assert_ne!(
-            reassessed.target_city,
-            Some(target),
-            "version_two={version_two}: re-assessment must honor the stand-down"
-        );
-        g.turn = until;
-        assert!(!ai.capture_stood_down_holds(&g, target));
-        assert_eq!(
-            ai.assess(&g, 0).target_city,
-            Some(target),
-            "an expired stand-down no longer excludes the commitment"
-        );
-    }
+fn a_capture_standdown_overrides_a_cached_siege_until_expiry() {
+    let (mut g, target) = campaign();
+    let mut ai = AdvancedAi::new();
+    ai.enable_siege_commitment();
+    ai.enable_capture_go_or_stand_down();
+    ai.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(target),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+        rush: false,
+    });
+    assert_eq!(
+        ai.assess(&g, 0).target_city,
+        Some(target),
+        "an active siege stays committed"
+    );
+    let until = g.turn + 5;
+    ai.capture_stood_down.insert(target, until);
+    assert!(ai.plan_stale(&g, 0));
+    let reassessed = ai.assess(&g, 0);
+    assert_eq!(reassessed.target_player, Some(1));
+    assert_ne!(
+        reassessed.target_city,
+        Some(target),
+        "re-assessment must honor the stand-down"
+    );
+    g.turn = until;
+    assert!(!ai.capture_stood_down_holds(&g, target));
+    assert_eq!(
+        ai.assess(&g, 0).target_city,
+        Some(target),
+        "an expired stand-down no longer excludes the commitment"
+    );
 }

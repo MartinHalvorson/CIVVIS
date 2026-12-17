@@ -153,13 +153,12 @@ impl AdvancedAi {
     /// stands open at twice its steady power; see
     /// `advanced/open_capital_declares_at_twice.rs`.
     pub(super) fn prey_is_declared_on_now(&self, g: &Game, pid: usize, target: usize) -> bool {
-        (self.prey_is_declared_on
+        self.prey_is_declared_on
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && g.players
                 .get(target)
                 .is_some_and(|rival| rival.alive && !rival.is_minor && !rival.is_barbarian)
-            && g.military_power(target) <= PREY_DECLARE_RATIO * g.military_power(pid))
-            || self.open_capital_at_twice(g, pid, target).is_some()
+            && g.military_power(target) <= PREY_DECLARE_RATIO * g.military_power(pid)
     }
 
     /// `prey-waits-for-the-march`: whether the prey declaration on `rival`
@@ -173,7 +172,7 @@ impl AdvancedAi {
         rival: usize,
         objective: Pos,
     ) -> Option<PreyMarch> {
-        if !self.prey_waits_for_the_march && !self.prey_waits_for_the_march_2 {
+        if !self.prey_waits_for_the_march_2 {
             return None;
         }
         let median = self

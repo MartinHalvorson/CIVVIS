@@ -3524,6 +3524,7 @@ fn play_game_with_target(
         ai_space_project_cost_pct: profile.rival_victory_pace,
         ai_late_science_pct: profile.rival_late_science,
         ai_space_tech_floor: profile.rival_space_floor,
+        ai_leaves_the_statue: profile.faithful,
         ..GameOptions::new(
             profile.players,
             profile.width,
@@ -9995,12 +9996,10 @@ mod tests {
     #[test]
     fn live_header_keeps_the_recorded_winners_and_independent_generations() {
         let header = r#"{"treatments":[
-            "culture-seat-theater-first", "culture-seat-theater-first-2",
             "first-granary-reserve", "first-granary-reserve-3",
             "builder-before-the-army-2", "builder-before-the-army-3",
-            "culture-defense-theater", "culture-defense-theater-2",
             "bankruptcy-exits-the-drain", "bankruptcy-exits-the-drain-2"],
-            "forced":["first-granary-reserve","culture-seat-theater-first",
+            "forced":["first-granary-reserve",
                 "builder-before-the-army-2","builder-before-the-army-3",
                 "bankruptcy-exits-the-drain","absent"]}"#;
         let tags = live_genome_tags(header).unwrap();
@@ -10010,36 +10009,33 @@ mod tests {
                 "bankruptcy-exits-the-drain",
                 "bankruptcy-exits-the-drain-2",
                 "builder-before-the-army-3",
-                "culture-defense-theater",
-                "culture-defense-theater-2",
-                "culture-seat-theater-first",
                 "first-granary-reserve",
             ]
         );
-        assert_eq!(tags["bankruptcy-exits-the-drain"], Some(4));
+        assert_eq!(tags["bankruptcy-exits-the-drain"], Some(3));
     }
 
     #[test]
     fn live_header_restores_only_a_drawn_bit_after_its_one_way_sibling() {
         let mut genes = gene_table();
         let tags = live_genome_tags(
-            r#"{"treatments":["air-surge","air-surge-2"],"forced":["air-surge"]}"#,
+            r#"{"treatments":["power-the-laboratory","power-the-laboratory-2"],"forced":["power-the-laboratory"]}"#,
         )
         .unwrap();
         assert!(apply_live_genome(&mut genes, &tags).is_empty());
         let mut bits: Vec<_> = genes.iter().map(|gene| gene.default_on).collect();
-        assert!(seat_with_genome(&genes, &bits).air_surge);
-        assert!(!seat_from_bits(&genes, &bits, false).air_surge);
+        assert!(seat_with_genome(&genes, &bits).power_the_laboratory);
+        assert!(!seat_from_bits(&genes, &bits, false).power_the_laboratory);
         let first = genes
             .iter()
-            .position(|gene| gene.tag == "air-surge")
+            .position(|gene| gene.tag == "power-the-laboratory")
             .unwrap();
         bits[first] = false;
-        assert!(!seat_with_genome(&genes, &bits).air_surge);
-        let literal = live_genome_tags("air-surge,air-surge-2").unwrap();
+        assert!(!seat_with_genome(&genes, &bits).power_the_laboratory);
+        let literal = live_genome_tags("power-the-laboratory,power-the-laboratory-2").unwrap();
         apply_live_genome(&mut genes, &literal);
         bits[first] = true;
-        assert!(!seat_with_genome(&genes, &bits).air_surge);
+        assert!(!seat_with_genome(&genes, &bits).power_the_laboratory);
     }
 
     #[test]

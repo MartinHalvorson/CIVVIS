@@ -493,6 +493,33 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
 }
 
 #[test]
+fn a_blow_on_a_city_runs_to_its_whole_health() {
+    // A unit has 100 hit points and a blow on one stops there; a city centre
+    // has 200, and the live host lets one blow take up to 200 of it (a Knight
+    // 200 to 25, 12-17 live census). The roll and its draw are the unit's.
+    let mut a = crate::rng::Rng::new(4_166);
+    let mut b = crate::rng::Rng::new(4_166);
+    for (att, def) in [(50.0, 50.0), (60.0, 40.0), (70.0, 30.0), (90.0, 20.0)] {
+        let unit = damage(att, def, &mut a);
+        let city = damage_to_city(att, def, &mut b);
+        if unit < 100 {
+            assert_eq!(city, unit, "below a unit's cap the blows are one roll");
+        } else {
+            assert!(city >= unit, "{att} against {def}: {city} < {unit}");
+        }
+    }
+    // A Knight (48) on a city of strength 13 rolls past 100 (mean 122).
+    let mut rng = crate::rng::Rng::new(4_167);
+    let rolls: Vec<i32> = (0..200)
+        .map(|_| damage_to_city(48.0, 13.0, &mut rng))
+        .collect();
+    assert!(rolls.iter().any(|&roll| roll > 100), "{rolls:?}");
+    assert!(rolls.iter().all(|&roll| roll <= CITY_BLOW_CAP));
+    assert_eq!(damage_to_city(500.0, 1.0, &mut rng), CITY_BLOW_CAP);
+    assert_eq!(damage_to_city(1.0, 500.0, &mut rng), 1);
+}
+
+#[test]
 fn walls_absorb_the_share_of_each_attack_its_parameter_names() {
     // COMBAT_DEFENSE_DAMAGE_PERCENT_MELEE 15, _RANGED 50, _BOMBARD 100.
     // A melee swing barely scratches Outer Defenses; a Bombard takes them
@@ -528,6 +555,38 @@ fn walls_absorb_the_share_of_each_attack_its_parameter_names() {
     let hp = city.hp;
     g.city_take_damage(0, capital, 20, 0.15, false);
     assert_eq!(g.cities[&capital].hp, hp - 1);
+}
+
+#[test]
+fn a_walled_city_takes_the_share_of_the_roll_its_walls_have_lost() {
+    // The live host's rule (12-17, 178 live Deity games): behind walls at
+    // `w` of full, the city takes the roll times `1 - w`, at least 1, and
+    // all of it once they are gone. A city at 85% walls is no longer
+    // untouched, and one at 30% takes more than half.
+    let (mut g, centre, _) = controlled_game(4_164);
+    let capital = g.found_city_for(1, centre, None);
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    let max = g.city_max_wall_hp(&g.cities[&capital]);
+    assert_eq!(max, 100);
+    let hp_lost = |g: &Game, wall: i32| {
+        let mut probe = g.clone();
+        let city = probe.cities.get_mut(&capital).unwrap();
+        city.wall_hp = wall;
+        city.hp = 200;
+        probe.city_take_damage(0, capital, 40, 0.15, false);
+        200 - probe.cities[&capital].hp
+    };
+    assert_eq!(hp_lost(&g, 100), 1, "full walls: the floor of 1");
+    assert_eq!(hp_lost(&g, 85), 6, "85% walls: 15% of the roll");
+    assert_eq!(hp_lost(&g, 50), 20, "half the walls: half the roll");
+    assert_eq!(hp_lost(&g, 30), 28, "30% walls: 70% of the roll");
+    assert_eq!(hp_lost(&g, 0), 40, "no walls: the whole roll");
+    assert_eq!(Game::city_damage_through_walls(40, 10, 100), 36);
+    assert_eq!(Game::city_damage_through_walls(40, 0, 0), 40);
 }
 
 #[test]

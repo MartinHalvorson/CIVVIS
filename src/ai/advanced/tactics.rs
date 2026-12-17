@@ -192,10 +192,7 @@ impl AdvancedAi {
         if let Some(acted) = self.edge_unit_staging_step(g, pid, uid) {
             return Some(acted);
         }
-        let opening = self.conquest_staging_objective(g, pid, uid, plan);
-        let (target, objective) = if let Some((target, objective, _)) = opening {
-            (target, objective)
-        } else {
+        let (target, objective) = {
             if plan.strategy != GrandStrategy::Conquest {
                 return None;
             }
@@ -206,11 +203,6 @@ impl AdvancedAi {
                 .filter(|city| city.owner == target)
                 .map(|city| city.pos)?;
             (target, objective)
-        };
-        let on_opening_ring = |position| {
-            opening.is_none_or(|(_, _, rally)| {
-                g.wdist(position, rally) <= early_conquest::CONQUEST_ASSEMBLY_RADIUS
-            })
         };
         if !self.campaign_target_legal(g, pid, target) || g.is_at_war(pid, target) {
             return None;
@@ -229,9 +221,7 @@ impl AdvancedAi {
         // units keep their normal jobs while the four assault bodies and real
         // breach element assemble without independently changing target.
         if let Some(war) = self.war_plan.as_ref().filter(|war| {
-            opening.is_none()
-                && war.target_player == target
-                && war.objective_city == plan.target_city.unwrap_or(0)
+            war.target_player == target && war.objective_city == plan.target_city.unwrap_or(0)
         }) {
             let designated =
                 self.war_body_kind(g, pid, war, unit.kind) || war.breach_unit == Some(unit.kind);
@@ -239,8 +229,8 @@ impl AdvancedAi {
                 return None;
             }
         }
-        let already_staged = on_opening_ring(unit.pos)
-            && self.campaign_staging_position(g, pid, target, uid, objective, unit.pos);
+        let already_staged =
+            self.campaign_staging_position(g, pid, target, uid, objective, unit.pos);
         if already_staged && !g.rules.is_water(&g.map.tiles[&unit.pos]) {
             return Some(self.base.fortify_or_stop(g, pid, uid));
         }
@@ -254,8 +244,7 @@ impl AdvancedAi {
             )
             .into_iter()
             .filter(|position| {
-                on_opening_ring(*position)
-                    && self.campaign_staging_position(g, pid, target, uid, objective, *position)
+                self.campaign_staging_position(g, pid, target, uid, objective, *position)
                     && g.unit_ids_at(*position).is_empty()
             })
             .collect()
@@ -1775,14 +1764,6 @@ impl AdvancedAi {
             if let Some(frame) = &screen_frame {
                 value += self.screen_bonus(g, tile, frame);
             }
-            // `early-conquest-opening`: a strike-force body does not end its
-            // move beside ground it cannot see unless a friendly stands with
-            // it. 234 of 304 live unit deaths carried `no_visible_threat`.
-            // Zero with the gene off and for every unit outside the force.
-            // See `advanced/early_conquest.rs`.
-            if let Some(frame) = visible.as_ref() {
-                value -= self.conquest_blind_tile_penalty(g, pid, uid, tile, frame);
-            }
             // The posture selector's superiority gate is already arena-off
             // (an army that declines every even fight loses the field to the
             // clock), but this second gate — a per-tile brake on any closing
@@ -1849,14 +1830,9 @@ impl AdvancedAi {
             if self.base.move_beats_holding(g, uid, routed, stay) {
                 if self.base.unit_objective_memory {
                     // `group-steps-read-the-field`: see `group_step_danger`.
-                    let danger = self.group_step_danger(
-                        g,
-                        pid,
-                        uid,
-                        pos,
-                        self.base
-                            .projected_counter_damage(g, uid, pos, &danger_hostiles),
-                    );
+                    let danger = self
+                        .base
+                        .projected_counter_damage(g, uid, pos, &danger_hostiles);
                     if self.base.remember_dangerous_approach(g, uid, pos, danger) {
                         return self
                             .base
@@ -1919,14 +1895,9 @@ impl AdvancedAi {
             // battle with zero units in contact.
             if !arena && self.base.unit_objective_memory {
                 let advancing = g.wdist(pos, target) < g.wdist(upos, target);
-                let danger = self.group_step_danger(
-                    g,
-                    pid,
-                    uid,
-                    pos,
-                    self.base
-                        .projected_counter_damage(g, uid, pos, &danger_hostiles),
-                );
+                let danger = self
+                    .base
+                    .projected_counter_damage(g, uid, pos, &danger_hostiles);
                 if advancing && self.base.remember_dangerous_approach(g, uid, pos, danger) {
                     return self
                         .base
@@ -1970,14 +1941,9 @@ impl AdvancedAi {
             {
                 if self.base.move_beats_holding(g, uid, score(g, pos), stay) {
                     if self.base.unit_objective_memory {
-                        let danger = self.group_step_danger(
-                            g,
-                            pid,
-                            uid,
-                            pos,
+                        let danger =
                             self.base
-                                .projected_counter_damage(g, uid, pos, &danger_hostiles),
-                        );
+                                .projected_counter_damage(g, uid, pos, &danger_hostiles);
                         if self.base.remember_dangerous_approach(g, uid, pos, danger) {
                             return self
                                 .base

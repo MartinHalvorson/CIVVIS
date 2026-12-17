@@ -102,14 +102,6 @@ pub(super) const BOOST_IN_HAND_FLAT_VALUE: f64 = 28.0;
 /// inspiration is the additive mistake in another costume.
 pub(super) const BOOST_SCALE_CAP: f64 = 2.0;
 
-/// `boost_first_research_2`: how close, in unscaled score, a boosted node must
-/// be to the ordinary argmax winner before its discount is allowed to decide.
-/// 85%: with the shipped 40% boost (scale 1.29) a node at the band's edge
-/// scores 1.10 of the winner and takes the slot, and a node at 80% — which v1
-/// lifts to 1.03 and takes, and which is where v1's +0.42 techs / −0.48 pp
-/// record says the wrong nodes come from — stays behind the clear leader.
-pub(super) const BOOST_TIEBREAK_BAND: f64 = 0.85;
-
 /// `boost_wait_research_2` / `boost_unlock_research`: what one turn of research
 /// is worth on the `tech_value` / `civic_value` scale, above the `sqrt(cost)`
 /// divisor. Both of those genes price something the node does for the rest of
@@ -221,53 +213,6 @@ impl AdvancedAi {
         (1.0 / (1.0 - frac).sqrt()).min(BOOST_SCALE_CAP)
     }
 
-    /// `boost_first_research_2`: the scale as a tie-break on the ordinary
-    /// research argmax. `ordinary` is the node the plain `tech_value` (`techs`)
-    /// or `civic_value` (`!techs`) argmax chose over `available`; the answer is
-    /// a boosted node whose **unscaled** score is within `BOOST_TIEBREAK_BAND`
-    /// of the winner's and whose scaled score beats the winner outright — the
-    /// best such by scaled score, ties to the name the argmax itself would
-    /// prefer — or `None`, which leaves the ordinary pick standing. `None`
-    /// with the gene off, so the argmax is byte-identical. Called only after
-    /// every forced goal has stood down: a beeline step is never overturned.
-    pub(super) fn boost_tiebreak_pick(
-        &self,
-        g: &Game,
-        pid: usize,
-        strategy: super::GrandStrategy,
-        available: &[Name],
-        ordinary: &Name,
-        techs: bool,
-    ) -> Option<Name> {
-        if !self.boost_first_research_2 {
-            return None;
-        }
-        let value = |node: &Name| {
-            if techs {
-                self.tech_value(g, pid, node, strategy)
-            } else {
-                self.civic_value(g, pid, node, strategy)
-            }
-        };
-        let winner = value(ordinary);
-        let floor = winner * BOOST_TIEBREAK_BAND;
-        available
-            .iter()
-            .filter(|node| *node != ordinary && Self::boost_in_hand(g, pid, node, techs))
-            .filter_map(|node| {
-                let unscaled = value(node);
-                (unscaled >= floor)
-                    .then(|| (unscaled * Self::boost_discount_scale(g, node, techs), *node))
-            })
-            .filter(|(scaled, _)| *scaled > winner)
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-            })
-            .map(|(_, node)| node)
-    }
-
     /// Is this node's boost already banked?
     pub(super) fn boost_in_hand(g: &Game, pid: usize, node: &str, techs: bool) -> bool {
         let player = &g.players[pid];
@@ -297,7 +242,7 @@ impl AdvancedAi {
     /// lands. Zero with the gene off, for a node nothing buildable can boost,
     /// and for one far enough out that the mid-research credit will reach it.
     fn boost_wait_penalty(&self, g: &Game, pid: usize, node: &str, techs: bool) -> f64 {
-        if !(self.boost_wait_research_2 || self.chase_every_boost) {
+        if !self.boost_wait_research_2 {
             return 0.0;
         }
         // ⚠ THE RISK TEST COMES FIRST, AND IT IS THE CHEAP ONE. How likely the
@@ -384,7 +329,7 @@ impl AdvancedAi {
     /// a node in this tree that the empire does not hold and `node` is on the
     /// way to it. Zero with the gene off.
     fn boost_unlock_credit(&self, g: &Game, pid: usize, node: &str, techs: bool) -> f64 {
-        if !(self.boost_unlock_research || self.chase_every_boost) {
+        if !self.boost_unlock_research {
             return 0.0;
         }
         // Under `chase-every-boost` alone the credit is capped at a third of
