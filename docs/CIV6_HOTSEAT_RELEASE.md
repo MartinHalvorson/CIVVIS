@@ -603,7 +603,7 @@ checkout; the third, fourth and fifth are not behind a platform check):
   `include("CityBannerManager_", true)`, so it loaded twice and
   `CityBanner:Initialize` called itself without end: four games of four passed
   11 GB and were ended. Exported as `CivvisSuk_CityBannerManager.lua` it loads
-  once, and two games of two stayed up for 10 and 11 turns.
+  once, and three games of three stayed up for their 10 or 11 turns.
 - **A slow start was reported as "CIVVIS mod NOT loaded".** The component was
   logged 34.6 s into its block and the limit was 30 s; the clock now restarts
   while the log grows.
