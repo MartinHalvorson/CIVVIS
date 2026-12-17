@@ -301,17 +301,7 @@ fn the_racer_ahead_comes_first_and_one_two_behind_not_at_all() {
     let racers = ai.seen_pad_racers(&g, 0);
     let legal = g.legal_spy_actions(0, agent);
     assert_eq!(
-        AdvancedAi::seen_pad_post(
-            &g,
-            0,
-            agent,
-            Some(home),
-            &racers,
-            &BTreeSet::new(),
-            &legal,
-            0,
-            &[],
-        ),
+        AdvancedAi::seen_pad_post(&g, 0, agent, Some(home), &racers, &legal, 0, &[],),
         Some((rival, 2))
     );
 }
@@ -342,45 +332,29 @@ fn a_listening_post_gives_way_to_a_free_seen_pad() {
 }
 
 #[test]
-fn a_held_pad_and_a_culture_racers_city_keep_their_spies() {
+fn a_held_pad_keeps_its_spy() {
     let ai = seat(true);
     let (mut g, _, second, rival) = board();
     give_pad(&mut g, second);
     let first = spy(&mut g, second, true);
     let other = spy(&mut g, rival, true);
     let racers = ai.seen_pad_racers(&g, 0);
-    let none = BTreeSet::new();
     let legal = g.legal_spy_actions(0, first);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, first, Some(second), &racers, &none, &legal, 0, &[]),
+        AdvancedAi::seen_pad_post(&g, 0, first, Some(second), &racers, &legal, 0, &[]),
         None,
         "a Spy at the pad stays to disrupt it"
     );
     let legal = g.legal_spy_actions(0, other);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0, &[]),
+        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &legal, 0, &[]),
         None,
         "the pad is held: no second Spy"
     );
     g.spies.remove(&first);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0, &[]),
+        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &legal, 0, &[]),
         Some((second, 1))
-    );
-    assert_eq!(
-        AdvancedAi::seen_pad_post(
-            &g,
-            0,
-            other,
-            Some(rival),
-            &racers,
-            &BTreeSet::from([2]),
-            &legal,
-            0,
-            &[],
-        ),
-        None,
-        "a culture racer's city keeps its Spy for the heist"
     );
 }
 
@@ -407,19 +381,8 @@ fn native_seen_pad_posts_fill_an_uncovered_equal_racer_before_a_second_post() {
             city: other_pad,
         },
     ];
-    let none = BTreeSet::new();
     let pick = |g: &Game, legal: &[Action], cover: &[usize], min_stages| {
-        AdvancedAi::seen_pad_post(
-            g,
-            0,
-            agent,
-            Some(home),
-            &racers,
-            &none,
-            legal,
-            min_stages,
-            cover,
-        )
+        AdvancedAi::seen_pad_post(g, 0, agent, Some(home), &racers, legal, min_stages, cover)
     };
     let preferred = Some((primary_pad, 1));
     assert_eq!(pick(&g, &both, &[1, 2], 0), preferred);
@@ -571,17 +534,7 @@ fn uncovered_native_mars_leader_gets_the_ready_spy_before_a_covered_moon_racer()
         },
     ];
     let pick = |g: &Game, legal: &[Action], cover: &[usize]| {
-        AdvancedAi::seen_pad_post(
-            g,
-            0,
-            agent,
-            Some(home),
-            &racers,
-            &BTreeSet::new(),
-            legal,
-            0,
-            cover,
-        )
+        AdvancedAi::seen_pad_post(g, 0, agent, Some(home), &racers, legal, 0, cover)
     };
     let stock = Some((moon_pad, 1));
     assert_eq!(

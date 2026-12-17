@@ -215,7 +215,6 @@ impl AdvancedAi {
                     .get(governor)
                     .is_some_and(|post| post.last_request == Some(g.turn)))
             || !self.governor_dividend_safe_city(g, pid, current, plan)
-            || !self.base.capital_governor_may_depart(g, pid, governor)
         {
             return None;
         }
@@ -378,7 +377,6 @@ impl AdvancedAi {
                 .get("pingala")
                 .is_some_and(|post| post.last_request == Some(g.turn))
             || !self.governor_dividend_safe_city(g, pid, old, plan)
-            || !self.base.capital_governor_may_depart(g, pid, "pingala")
             || old_city
                 .districts
                 .keys()
@@ -447,7 +445,6 @@ impl AdvancedAi {
                 if name != "magnus"
                     || other.disabled_until > g.turn
                     || self.governor_residence_age(g, pid, "magnus") < residence
-                    || !self.base.capital_governor_may_depart(g, pid, "magnus")
                     || other.promotions.contains("industrialist")
                     || other.promotions.contains("vertical_integration")
                     || self

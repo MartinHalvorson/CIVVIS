@@ -55,7 +55,6 @@ fn bargain_and_tally_variants_do_not_reopen_the_domination_score_race() {
         let mut ordinary = AdvancedAi::new();
         if bargain {
             ordinary.enable_live_wonder_race();
-            ordinary.enable_cheapest_wonder_first();
         } else {
             ordinary.enable_wonder_score_tally();
         }

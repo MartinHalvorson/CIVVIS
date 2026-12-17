@@ -176,7 +176,7 @@ impl AdvancedAi {
 
     /// Either version of the gene.
     pub(super) fn capital_archers_on(&self) -> bool {
-        self.capital_archers_before_the_surprise || self.capital_archers_before_the_surprise_2
+        self.capital_archers_before_the_surprise_2
     }
 
     /// Version two's door: the game is still in its opening (Online turn

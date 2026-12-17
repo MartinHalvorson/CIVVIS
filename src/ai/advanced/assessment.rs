@@ -917,11 +917,7 @@ impl AdvancedAi {
                 || (my_power * 1.25 < recovery_opponent_power
                     && !recovery_is_stale
                     && !raid_only_war
-                    && !science_targeted
-                    // `first-capital-strikes-the-open-window`: the strike's
-                    // own war is not pulled home by the power gap; a
-                    // threatened city still is. `false` with the gene off.
-                    && !self.first_capital_strike_running(g, pid)))
+                    && !science_targeted))
         {
             (GrandStrategy::Recovery, "at war and losing ground at home")
         } else if impossible_denial {
@@ -947,7 +943,7 @@ impl AdvancedAi {
                 "the rival's original capital completes Domination before its victory clock",
             )
         } else if let Some((_, counter)) = actionable_denial.filter(|(rival, counter)| {
-            (self.denial_outranks_expansion || self.domination_counter_target(g, pid, *rival))
+            self.domination_counter_target(g, pid, *rival)
                 // Native Pericles 141453Z kept Culture as its target but
                 // answered a launch clock with its own Spaceport. Racing for
                 // Science does not deny that clock or serve the Culture goal.
@@ -1003,15 +999,7 @@ impl AdvancedAi {
                 "a neighbour's open city pays more points than the queues",
             )
         } else if let Some(target) = active_victory_target {
-            if target == VictoryTarget::Religion
-                && g.players[pid].religion.is_none()
-                // `religion-race-keeps-expanding`: with cities still to found
-                // and a site in reach, the Expansion branch below answers
-                // first. See `advanced/religion_race_expands.rs`.
-                && !self.religion_race_expands_first(
-                    !specialization_active && cities.len() < desired_cities && has_site,
-                )
-            {
+            if target == VictoryTarget::Religion && g.players[pid].religion.is_none() {
                 (
                     GrandStrategy::Religion,
                     "the religion lane still needs a religion",
@@ -1019,20 +1007,10 @@ impl AdvancedAi {
             } else if !specialization_active
                 && cities.len() < desired_cities
                 && has_site
-                // `science-core-ends-expansion`: a Science lane holding its
-                // core of cities follows the lane; the Settlers read the
-                // same city target. False with the gene off. See
-                // `advanced/science_core_ends_expansion.rs`.
-                && !self.science_core_ends_expansion_for(Some(target), cities.len())
                 // `culture-core-ends-expansion`: the same for an assigned
                 // Culture lane at its core of cities. False with the gene
                 // off. See `advanced/culture_core_ends_expansion.rs`.
                 && !self.culture_core_ends_expansion_for(Some(target), cities.len())
-                // `lane-once-taken-holds`: a lane this seat has already
-                // followed does not come back here when the city target
-                // rises or a site opens. False with the gene off. See
-                // `advanced/lane_once_taken_holds.rs`.
-                && !self.lane_once_taken_holds_for(target)
                 // `stalled-expansion-hands-over-the-lane`: a lane whose city
                 // count has not risen for the stall window, with a core in
                 // hand, follows the lane; the Settlers read the same city
@@ -1075,7 +1053,6 @@ impl AdvancedAi {
                     "the first half is reserved for expansion and defense",
                 )
             } else {
-                self.note_lane_taken(target);
                 (target.strategy(), "following the assigned victory lane")
             }
         } else if let Some((_, counter)) = actionable_denial {
@@ -1235,9 +1212,6 @@ impl AdvancedAi {
         // `advanced/faith_war_is_no_front.rs`.
         let wartime_rivals = self.without_faith_war(g, pid, wartime_rivals);
         let wartime_majors = self.without_faith_war(g, pid, wartime_majors);
-        // `city-state-war-is-no-front`: see
-        // `advanced/city_state_war_is_no_front.rs`.
-        let wartime_rivals = self.without_city_state_war(g, wartime_rivals);
         let finishing_front = domination_finish.filter(|(rival, _)| {
             strategy == GrandStrategy::Conquest
                 && rush_victim.is_none()
@@ -1783,17 +1757,6 @@ impl AdvancedAi {
         let stale_walled_city = committed_target_city
             .filter(|_| capture_opportunity_city.is_none())
             .and_then(|prior_id| self.stale_domination_objective_city(g, pid, prior_id, strategy));
-        // `siege-moves-under-the-wing`: a walled objective our land guns
-        // cannot breach, beyond the Bombers' reach, yields to a city of the
-        // same rival the wing can hit. `None` with the gene off. See
-        // `advanced/siege_under_the_wing.rs`.
-        let wing_city = committed_target_city
-            .or(ranked_target_city)
-            .filter(|_| capture_opportunity_city.is_none() && stale_walled_city.is_none())
-            .and_then(|prior_id| {
-                self.siege_under_the_wing_city(g, pid, prior_id, strategy)
-                    .map(|city| (prior_id, city))
-            });
         // `capture-go-or-stand-down`: a city the ledger stood down is not
         // ranked again until the stand-down expires; the next-best city of the
         // same rival takes its place. A home emergency is never stood down.
@@ -1860,7 +1823,6 @@ impl AdvancedAi {
             .or(capture_opportunity_city)
             .or(stale_walled_city)
             .or(capital_yield.map(|(_, city, _)| city))
-            .or(wing_city.map(|(_, city)| city))
             .or(committed_target_city)
             .or(ranked_target_city);
         // `score-seat-takes-what-pays`: the paying city is the objective of
@@ -1896,32 +1858,6 @@ impl AdvancedAi {
         });
         let (target_player, target_city) = match &open_city_take {
             Some(take) => (Some(take.rival), Some(take.city)),
-            None => (target_player, target_city),
-        };
-        // `first-capital-strikes-the-open-window`: while the first capital's
-        // window stands, the campaign stays on its city. `None` with the gene
-        // off. See `advanced/first_capital_strikes_the_open_window.rs`.
-        let (target_player, target_city) = match self.first_capital_keeps_the_campaign(
-            g,
-            pid,
-            target_player,
-            &wartime_rivals,
-            emergency_objective.is_some(),
-            actionable_denial.map(|(rival, _)| rival),
-        ) {
-            Some((rival, city)) => (Some(rival), Some(city)),
-            None => (target_player, target_city),
-        };
-        // `first-capital-strikes-the-open-window`: once the opening has
-        // declared, its city stays the campaign's over a siege committed
-        // elsewhere. `None` with the gene off.
-        let (target_player, target_city) = match self.first_capital_strike_objective(
-            g,
-            pid,
-            target_city,
-            emergency_objective.is_some(),
-        ) {
-            Some((rival, city)) => (Some(rival), Some(city)),
             None => (target_player, target_city),
         };
         // A final war aims at the nearest rival city, whichever race the
@@ -1985,16 +1921,6 @@ impl AdvancedAi {
             think!(self.journal(), Strategy, Strategy,
                    "Campaign abandons a distant untouched city for {}", city.name;
                    "a land force is within a short march of this cheaper objective, while none reached the old siege";
-                   city.pos);
-        }
-        if let Some((prior, under)) =
-            wing_city.filter(|_| finishing_capital.is_none() && open_city_take.is_none())
-        {
-            let (prior, city) = (&g.cities[&prior], &g.cities[&under]);
-            think!(self.journal(), Strategy, Strategy,
-                   "Campaign moves under the wing to {}", city.name;
-                   "siege-moves-under-the-wing: {}'s {} walls are beyond our land guns and out of the Bombers' reach; {} is within it",
-                   prior.name, prior.wall_hp, city.name;
                    city.pos);
         }
 

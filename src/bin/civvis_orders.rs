@@ -814,7 +814,6 @@ fn city_state_war_is_derived(
 fn queue_city_state_envoy_reclaim(
     orders: &mut Vec<Order>,
     state: &civvis::mirror::StateSnapshot,
-    spared: Option<i64>,
 ) -> Option<(i64, i64)> {
     let held = state.envoys_free.filter(|held| *held > 0)?;
     let (needed, target) = state
@@ -822,7 +821,6 @@ fn queue_city_state_envoy_reclaim(
         .iter()
         .filter(|minor| minor.is_city_state() && minor.at_war)
         .filter(|minor| !city_state_war_is_derived(state, minor))
-        .filter(|minor| spared != Some(minor.player as i64))
         .map(|minor| (envoys_to_take_suzerainty(minor), minor.player as i64))
         .filter(|(needed, _)| held >= *needed)
         .filter(|(_, target)| {
@@ -838,24 +836,6 @@ fn queue_city_state_envoy_reclaim(
         pos: None,
     });
     Some((target, needed))
-}
-
-/// `city-state-before-the-first-capital`: the host player id of the
-/// city-state whose city stands on the opening's tile (`pos`, the mirror's
-/// axial coordinates). Keyed by the plot, as `host_city_target` resolves a
-/// city: mirrored minor seats are not the host's numbering.
-fn city_state_opening_host_minor(
-    state: &civvis::mirror::StateSnapshot,
-    pos: (i32, i32),
-) -> Option<i64> {
-    let (x, y) = civvis::hex::axial_to_offset(pos.0, pos.1);
-    state
-        .minors
-        .iter()
-        .find(|minor| {
-            minor.is_city_state() && minor.cities.iter().any(|city| (city.x, city.y) == (x, y))
-        })
-        .map(|minor| minor.player as i64)
 }
 
 /// Pair an already-planned major peace with the city-state suzerainty it frees.
@@ -5541,8 +5521,8 @@ fn decide(
         state,
         host_order_refusals,
     ));
-    // The planner must not buy passage with placements the outbound cap
-    // will discard. Reapplied for every disposable decision board.
+    // The planner must not count placements the outbound cap will discard.
+    // Reapplied for every disposable decision board.
     ai.set_envoy_order_budget(Some(ENVOY_ORDERS_PER_TURN));
     let (war_finishers, ai_actions_begin, air_assault_resumed) =
         air_assault_continuation.plan_frame(ai, &mut planned_game, state, &mirror_state.civ6_of);
@@ -6598,18 +6578,7 @@ fn decide(
         }
         Some(_) => {}
     }
-
-    // `city-state-before-the-first-capital`: the opening's own city-state war
-    // is not traded back for Envoys, and no Envoy goes to the city it is
-    // taking. `None` with the gene off.
-    let opening_minor = ai
-        .city_state_opening_tile()
-        .and_then(|pos| city_state_opening_host_minor(state, pos));
-    if let Some(minor) = opening_minor {
-        orders.retain(|order| !(order.kind == "envoy" && order.subject == Some(minor)));
-        note_bits.push(format!("city_state_opening_spared={minor}"));
-    }
-    let envoy_reclaim = queue_city_state_envoy_reclaim(&mut orders, state, opening_minor);
+    let envoy_reclaim = queue_city_state_envoy_reclaim(&mut orders, state);
     // A direct city-state peace remains the preferred reclaim: it cannot cost
     // a major-war concession.  If none is available, turn a peace the planner
     // already chose against the hostile Suzerain into an Envoy reservation.
@@ -11017,11 +10986,6 @@ fn main() {
                             if let Some(previous_board) = live.as_ref() {
                                 ai.remap_campaign_city_memory(&previous_board.game, &board.game);
                                 ai.remap_siege_memory(&previous_board.game, &board.game, &carried);
-                                ai.remap_conquest_memory(
-                                    &previous_board.game,
-                                    &board.game,
-                                    &carried,
-                                );
                                 ai.remap_objective_board_memory(
                                     &previous_board.game,
                                     &board.game,

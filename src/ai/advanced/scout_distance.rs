@@ -34,10 +34,6 @@ impl AdvancedAi {
         if let Some(goal) = self.assigned_capital_scout_goal(g, pid, uid) {
             return Some(goal);
         }
-        // `first-capital-walks-the-one-landmass`: see that module.
-        if let Some(goal) = self.first_capital_corridor_goal(g, pid, uid) {
-            return Some(goal);
-        }
         if g.unseen_major_borders.is_empty() {
             return None;
         }
@@ -284,15 +280,8 @@ impl AdvancedAi {
         let before = g.units[&uid].pos;
         // See `rival_lead_goal`: the lead becomes the explorer's held goal,
         // so its routing, threat checks and dead-goal retirement still apply.
-        // `first-capital-strikes-the-open-window`: with no lead, the search
-        // for a first capital is held the same way (see that module).
         let lead = self.rival_lead_goal(g, pid, uid);
-        let search = if lead.is_none() {
-            self.first_capital_search_goal(g, pid, uid)
-        } else {
-            None
-        };
-        if let Some(goal) = lead.or(search) {
+        if let Some(goal) = lead {
             let fresh = self
                 .base
                 .explore_goal

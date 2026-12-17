@@ -732,7 +732,7 @@ impl BasicAi {
                 let Action::ReassignGovernor { governor, city } = &action else {
                     return None;
                 };
-                if *city != target || !self.capital_governor_may_depart(g, pid, governor) {
+                if *city != target {
                     return None;
                 }
                 let state = &g.players[pid].governor_roster[governor];

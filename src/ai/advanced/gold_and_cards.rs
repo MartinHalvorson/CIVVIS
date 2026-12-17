@@ -137,12 +137,6 @@ pub const BUILD_BOOST_SHARE: f64 = 0.5;
 /// The most card bonus the governor prices. Limes and a Maritime Industries
 /// Galley reach +100%; nothing is priced past a doubling.
 pub const BUILD_BOOST_CAP: f64 = 1.0;
-/// The card multiplier is clamped into this range when pricing a purchase, so
-/// an item a Congress treaty forbids building (multiplier 0) reads as a slow
-/// build rather than an infinite one.
-pub const PURCHASE_CARD_MULT_RANGE: (f64, f64) = (0.25, 4.0);
-/// How recently a city must have been struck for the native emergency.
-pub const EMERGENCY_RECENT_TURNS: u32 = 4;
 /// Version two only reacts while the damage is still fresh: this turn or the
 /// immediately preceding turn. A longer-lived scar belongs to version one's
 /// deliberately broader experiment.
@@ -193,22 +187,6 @@ pub fn upgrade_floor_from(floor: f64, unit_upkeep: f64) -> f64 {
 }
 
 impl AdvancedAi {
-    /// `buy-what-cards-cannot-boost`: the card multiplier the purchase scorer
-    /// prices this item's build at. Exactly 1.0 while the gene is off.
-    pub(super) fn purchase_card_multiplier(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        item: &Item,
-    ) -> f64 {
-        if !self.buy_what_cards_cannot_boost {
-            return 1.0;
-        }
-        let (floor, ceiling) = PURCHASE_CARD_MULT_RANGE;
-        g.item_prod_mult(pid, cid, Some(item)).clamp(floor, ceiling)
-    }
-
     /// `build-what-cards-boost`: a positive governor value leans toward what
     /// the slotted deck makes cheap. Unchanged while the gene is off, and for
     /// any value at or below zero.
@@ -235,30 +213,7 @@ impl AdvancedAi {
     /// but the shared purchase and reserve paths deliberately ask this one
     /// family gate.
     pub(super) fn native_emergency_purchase_on(&self) -> bool {
-        self.native_emergency_purchase || self.native_emergency_purchase_2
-    }
-
-    /// `native-emergency-purchase`: whether this city has confirmed recent
-    /// damage. The attacker may already have moved outside the reconstructed
-    /// board, but the city damage and attack timestamp remain native evidence
-    /// that its defence must take priority. Version one intentionally retains
-    /// that broad scar-only rule for direct family comparison.
-    pub(super) fn native_city_emergency(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        if !self.native_emergency_purchase {
-            return false;
-        }
-        let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
-            return false;
-        };
-        if city.hp >= CITY_MAX_HP {
-            return false;
-        }
-        if city.last_attacked == 0
-            || g.turn.saturating_sub(city.last_attacked) > EMERGENCY_RECENT_TURNS
-        {
-            return false;
-        }
-        true
+        self.native_emergency_purchase_2
     }
 
     /// `native-emergency-purchase-2`: a damaged city is an emergency when
@@ -291,7 +246,7 @@ impl AdvancedAi {
 
     /// The native emergency signal selected by the active family member.
     pub(super) fn native_city_emergency_on(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        self.native_city_emergency(g, pid, cid) || self.native_city_emergency_2(g, pid, cid)
+        self.native_city_emergency_2(g, pid, cid)
     }
 
     /// The emergency's answer for a bleeding city: Walls if the city can raise

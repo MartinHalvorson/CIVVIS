@@ -103,7 +103,7 @@
 //! rows in `genes.rs`, byte-identical when off, and priced apart so the
 //! screen says which half pays.
 
-use super::{AdvancedAi, ForceGroup, ForcePosture, GrandStrategy, StrategicPlan, VictoryTarget};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{effective_strength, Action, City, Game};
 use crate::think;
 use crate::Pos;
@@ -219,8 +219,6 @@ pub(crate) const CAMPAIGN_V3_CLOCK: u32 = 20;
 pub(crate) const CAMPAIGN_REPEAT_COOLDOWN: u32 = 15;
 /// Defenders this close to a city are the city's.
 pub(crate) const CAMPAIGN_DEFENDER_RADIUS: i32 = 6;
-/// A unit this close to the objective city is in its siege ring.
-pub(crate) const CAMPAIGN_RING: i32 = 2;
 /// A body with no army to average has this strength: a Warrior's.
 const DEFAULT_BODY_STRENGTH: f64 = 20.0;
 /// `war-bill-prices-the-tier-gap`: a unit tier ahead on the field multiplies
@@ -334,18 +332,7 @@ impl AdvancedAi {
     /// treatment toggles make the versions exclusive, but spelling the family
     /// predicate here keeps every consumer of the plan on the same contract.
     pub(super) fn city_campaign_active(&self) -> bool {
-        // `early-conquest-opening` hands its DECLARED campaign to this module
-        // by writing the plan directly, so the plan readers below — which are
-        // what `assess` consults — must accept it. The predicate widens only
-        // while that opening owns the plan, not whenever its flag is on: a
-        // bare flag here would send `maintain_city_campaign` below into
-        // `plan_city_campaign`, and the gene would ship city-campaign v1's
-        // planner with it. Exactly the shipped predicate with the gene off.
-        // See `advanced/early_conquest.rs`.
-        self.city_campaign
-            || self.city_campaign_2
-            || self.city_campaign_3
-            || self.conquest_owns_the_campaign()
+        self.city_campaign || self.city_campaign_2 || self.city_campaign_3
     }
 
     /// Version two's staged-only plan at peace. Version three keeps it and
@@ -1007,13 +994,6 @@ impl AdvancedAi {
     /// plan never launched (and hold off the next for the cooldown), and
     /// draw or refresh one while at peace.
     pub(crate) fn maintain_city_campaign(&mut self, g: &mut Game, pid: usize) {
-        // `early-conquest-opening`: while the opening's own war is under way
-        // it owns the plan outright — it has already written this turn's
-        // objective and does its own bookkeeping. Exactly `false` with that
-        // gene off. See `advanced/early_conquest.rs`.
-        if self.conquest_owns_the_campaign() {
-            return;
-        }
         if !self.city_campaign_active() {
             self.campaign = None;
             return;
@@ -1337,72 +1317,6 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // campaign-pillage
     // ------------------------------------------------------------------
-
-    /// Whether the unit can still leave its tile this turn.
-    fn can_still_march(g: &Game, uid: u32) -> bool {
-        let here = g.units[&uid].pos;
-        g.approach_reach(uid).keys().any(|pos| *pos != here)
-    }
-
-    /// The gene: after the attack scan has declined and before the march, a
-    /// soldier at war on a tile it may pillage spends movement it was not
-    /// going to use — because it cannot move on, because its force is
-    /// holding, mustering or recovering, or because it stands in the siege
-    /// ring with its blow declined. `None` whenever the march could still
-    /// carry it.
-    pub(crate) fn campaign_pillage_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        plan: &StrategicPlan,
-        group: Option<&ForceGroup>,
-    ) -> Option<bool> {
-        if !self.campaign_pillage {
-            return None;
-        }
-        let unit = g.units.get(&uid)?;
-        if g.rules.units[unit.kind].domain.as_deref() == Some("sea")
-            || !g.can_unit_pillage(pid, unit)
-        {
-            return None;
-        }
-        let here = unit.pos;
-        let waiting = group.is_some_and(|orders| {
-            matches!(
-                orders.posture,
-                ForcePosture::Hold | ForcePosture::Muster | ForcePosture::Recover
-            )
-        });
-        let in_the_ring = plan
-            .target_city
-            .and_then(|cid| g.cities.get(&cid))
-            .is_some_and(|city| {
-                g.is_at_war(pid, city.owner)
-                    && g.wdist(here, city.pos) <= CAMPAIGN_RING
-                    && g.units[&uid].attacks_left > 0
-            });
-        if !waiting && !in_the_ring && Self::can_still_march(g, uid) {
-            return None;
-        }
-        let pillaged = g.apply(pid, &Action::Pillage { unit: uid }).is_ok();
-        if pillaged {
-            Self::campaign_count(g, pid, "campaign:pillaged", 1);
-        }
-        if pillaged && self.journal().wants(crate::reasoning::Level::Detail) {
-            let why = if waiting {
-                "the force is waiting here"
-            } else if in_the_ring {
-                "it stands in the siege ring with no blow to land"
-            } else {
-                "it could not have moved on this turn"
-            };
-            think!(self.journal(), Military, Detail,
-                   "{} pillages the tile it stands on", crate::reasoning::plain(&g.units[&uid].kind);
-                   "{why}, and the movement was going unused"; here);
-        }
-        Some(pillaged)
-    }
 }
 
 #[cfg(test)]
@@ -1425,11 +1339,6 @@ mod tests {
         ai.enable_city_campaign_2();
         assert!(!ai.city_campaign);
         assert!(ai.city_campaign_2);
-    }
-
-    #[test]
-    fn campaign_pillage_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("campaign-pillage", |ai| ai.campaign_pillage);
     }
 
     /// A weaker neighbour is one we out-muscle and do not trail in science;
@@ -2047,107 +1956,6 @@ mod tests {
             ai.campaign_launch_ready(&game, 0, 1, &strategic),
             Some(true)
         );
-    }
-
-    /// A warrior at war on an enemy Farm: with a holding force it pillages;
-    /// advancing with a march still in it, it does not. Half a move cannot
-    /// pay for a pillage, even when the unit is stuck.
-    #[test]
-    fn leftover_movement_pillages_and_a_march_does_not() {
-        let mut game = flat_board(80_304, &[(6, 10), (16, 10)]);
-        game.at_war.insert((0, 1));
-        let rival_city = game.player_city_ids(1)[0];
-        let rival = game.cities[&rival_city].pos;
-        let farms: Vec<Pos> = game
-            .wring(rival, 1)
-            .into_iter()
-            .filter(|pos| {
-                game.map.tiles[pos].owner_city == Some(rival_city)
-                    && game.city_at(*pos).is_none()
-                    && game.map.tiles[pos].district.is_none()
-            })
-            .collect();
-        assert!(farms.len() >= 3, "{farms:?}");
-        for farm in &farms {
-            game.map.tiles.get_mut(farm).unwrap().improvement = Some(name!("farm"));
-            assert!(game.pillageable_at(0, *farm));
-        }
-        game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
-        let strategic = StrategicPlan {
-            strategy: GrandStrategy::Conquest,
-            target_player: Some(1),
-            target_city: None,
-            threatened_city: None,
-            desired_cities: 4,
-            assessed_turn: 60,
-            rush: false,
-        };
-        let group = |posture: ForcePosture, unit: u32, at: Pos| ForceGroup {
-            id: unit,
-            domain: super::super::ForceDomain::Land,
-            units: vec![unit],
-            anchor: at,
-            objective: rival,
-            focus_target: None,
-            posture,
-            readiness: 1.0,
-            local_strength_ratio: 1.0,
-        };
-
-        let warrior = game.spawn_test_unit("warrior", 0, farms[0]);
-        fresh(&mut game, warrior);
-        game.units.get_mut(&warrior).unwrap().moves_left = 3.0;
-        let mut stock = AdvancedAi::new();
-        let hold = group(ForcePosture::Hold, warrior, farms[0]);
-        assert_eq!(
-            stock.campaign_pillage_step(&mut game, 0, warrior, &strategic, Some(&hold)),
-            None,
-            "off, nothing"
-        );
-        assert!(!game.map.tiles[&farms[0]].pillaged);
-
-        let mut ai = AdvancedAi::new();
-        ai.enable_campaign_pillage();
-        let advance = group(ForcePosture::Advance, warrior, farms[0]);
-        assert_eq!(
-            ai.campaign_pillage_step(&mut game, 0, warrior, &strategic, Some(&advance)),
-            None,
-            "an advancing unit with a march in it keeps marching"
-        );
-        assert!(!game.map.tiles[&farms[0]].pillaged);
-        assert_eq!(
-            ai.campaign_pillage_step(&mut game, 0, warrior, &strategic, Some(&hold)),
-            Some(true),
-            "a holding force pillages where it stands"
-        );
-        assert!(game.map.tiles[&farms[0]].pillaged);
-        assert_eq!(game.units[&warrior].moves_left, 0.0);
-        assert_eq!(game.players[0].counters.get("campaign:pillaged"), Some(&1));
-
-        // Half a move cannot pay for the raid or disappear into a refusal.
-        let stuck = game.spawn_test_unit("warrior", 0, farms[1]);
-        fresh(&mut game, stuck);
-        game.units.get_mut(&stuck).unwrap().moves_left = 0.5;
-        assert!(!AdvancedAi::can_still_march(&game, stuck));
-        assert_eq!(
-            ai.campaign_pillage_step(&mut game, 0, stuck, &strategic, None),
-            None
-        );
-        assert!(!game.map.tiles[&farms[1]].pillaged);
-
-        // In the siege ring with its blow declined, it pillages too.
-        let besieging = game.spawn_test_unit("warrior", 0, farms[2]);
-        fresh(&mut game, besieging);
-        game.units.get_mut(&besieging).unwrap().moves_left = 3.0;
-        let siege = StrategicPlan {
-            target_city: Some(rival_city),
-            ..strategic.clone()
-        };
-        assert_eq!(
-            ai.campaign_pillage_step(&mut game, 0, besieging, &siege, None),
-            Some(true)
-        );
-        assert!(game.map.tiles[&farms[2]].pillaged);
     }
 
     // ------------------------------------------------------------------

@@ -251,38 +251,6 @@ fn a_declaration_waits_until_staged_strength_meets_the_need() {
     assert!(reason.contains("another major war"), "{reason}");
 }
 
-/// `board-ignores-the-faith-war`: our own faith war on a third major
-/// holds the board's declaration with the gene off and not with it on.
-#[test]
-fn our_faith_war_does_not_hold_the_board_declaration() {
-    let mut g = flat_board(35, &[at(6, 8), at(20, 8), at(30, 14)]);
-    war(&mut g, 0, 2);
-    let plan = conquest(&g, Some(city_of(&g, 1, at(20, 8))));
-    let mut ai = on();
-    ai.enable_faith_war_is_no_front();
-    ai.faith_war_before_the_flip_war = Some(super::super::faith_war_before_the_flip::FaithWar {
-        rival: 2,
-        opened: 55,
-        spreader_seen: 59,
-    });
-    let Some(Err(reason)) = ai.war_policy_declaration(&g, 0, 1, &plan) else {
-        panic!("off: the faith war still holds the declaration");
-    };
-    assert!(reason.contains("another major war"), "off: {reason}");
-    ai.enable_board_ignores_the_faith_war();
-    let verdict = ai.war_policy_declaration(&g, 0, 1, &plan);
-    assert!(
-        !matches!(&verdict, Some(Err(reason)) if reason.contains("another major war")),
-        "on: {verdict:?}"
-    );
-    // A war that is not our faith war still holds it.
-    ai.faith_war_before_the_flip_war = None;
-    let Some(Err(reason)) = ai.war_policy_declaration(&g, 0, 1, &plan) else {
-        panic!("a real second front must hold the declaration");
-    };
-    assert!(reason.contains("another major war"), "{reason}");
-}
-
 /// `overwhelming-power-declares`: at four times the target's power a
 /// Domination seat's declaration does not wait on the staged ring; with
 /// the gene off, or short of four times, it does.
@@ -634,4 +602,36 @@ fn an_urgent_defend_row_unserved_for_the_patience_sues_for_peace() {
         .war_policy_peace(&g, 0, 1)
         .expect("an urgent unserved defense still warrants peace");
     assert!(reason.contains("unserved"), "{reason}");
+}
+
+/// `board-ignores-the-faith-war`: our own faith war on a third major
+/// holds the board's declaration with the gene off and not with it on.
+#[test]
+fn our_faith_war_does_not_hold_the_board_declaration() {
+    let mut g = flat_board(35, &[at(6, 8), at(20, 8), at(30, 14)]);
+    war(&mut g, 0, 2);
+    let plan = conquest(&g, Some(city_of(&g, 1, at(20, 8))));
+    let mut ai = on();
+    ai.enable_faith_war_is_no_front();
+    ai.faith_war_before_the_flip_war = Some(super::super::faith_war_before_the_flip::FaithWar {
+        rival: 2,
+        opened: 55,
+        spreader_seen: 59,
+    });
+    let Some(Err(reason)) = ai.war_policy_declaration(&g, 0, 1, &plan) else {
+        panic!("off: the faith war still holds the declaration");
+    };
+    assert!(reason.contains("another major war"), "off: {reason}");
+    ai.enable_board_ignores_the_faith_war();
+    let verdict = ai.war_policy_declaration(&g, 0, 1, &plan);
+    assert!(
+        !matches!(&verdict, Some(Err(reason)) if reason.contains("another major war")),
+        "on: {verdict:?}"
+    );
+    // A war that is not our faith war still holds it.
+    ai.faith_war_before_the_flip_war = None;
+    let Some(Err(reason)) = ai.war_policy_declaration(&g, 0, 1, &plan) else {
+        panic!("a real second front must hold the declaration");
+    };
+    assert!(reason.contains("another major war"), "{reason}");
 }

@@ -32,15 +32,6 @@ fn calm() -> StrategicPlan {
     }
 }
 
-/// Recovery holds the claims while the war lasts; `threatened` is named.
-fn recovery(threatened: u32) -> StrategicPlan {
-    StrategicPlan {
-        strategy: GrandStrategy::Recovery,
-        threatened_city: Some(threatened),
-        ..calm()
-    }
-}
-
 /// The Factory claim, and this gene when `rear`.
 fn seat(rear: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
@@ -234,6 +225,15 @@ fn at_peace_the_claim_is_unchanged() {
         "at peace: the same claim"
     );
     assert_eq!(factory_heads(&on, &ranked).len(), 1);
+}
+
+/// Recovery holds the claims while the war lasts; `threatened` is named.
+fn recovery(threatened: u32) -> StrategicPlan {
+    StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        threatened_city: Some(threatened),
+        ..calm()
+    }
 }
 
 /// Under the war hold (Recovery, the weakest city named threatened) every

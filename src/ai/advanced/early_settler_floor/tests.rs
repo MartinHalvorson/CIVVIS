@@ -178,42 +178,6 @@ fn a_routine_building_gives_way_and_keeps_its_progress() {
     );
 }
 
-/// The conquest opening is the operator's call: while its reservation is
-/// open the capital keeps its queue, and the floor's Settler goes to the
-/// other city instead.
-#[test]
-fn the_open_conquest_reservation_keeps_the_capital() {
-    let (game, capital, second) = two_idle_cities();
-    let mut ai = armed();
-    ai.enable_early_conquest_opening();
-    ai.conquest_opening = Some(crate::ai::advanced::early_conquest::ConquestOpening {
-        target: 0,
-        city: capital,
-        opened: game.turn,
-        preparing_since: Some(game.turn),
-        grace_until: Some(game.turn + 100),
-        rally: game.cities[&capital].pos,
-        force: std::collections::BTreeSet::new(),
-        assembled: None,
-        declared: None,
-        kills_at_war: 0,
-        losses: 0,
-        taken: 0,
-    });
-    assert!(
-        ai.conquest_reservation_open(&game),
-        "fixture: the reservation is open"
-    );
-    let mut on = game.clone();
-    let plan = ai.assess(&on, 0);
-    ai.claim_early_settler_floor(&mut on, 0, &plan);
-    assert_eq!(
-        settlers_queued(&on),
-        vec![second],
-        "only the non-capital city takes the Settler"
-    );
-}
-
 fn watched_wall_wing() -> (Game, AdvancedAi, u32, u32, u32, u32, Item) {
     let (mut g, capital, wing) = idle_cities_with_players(3);
     // Give the second city a genuine nearby enemy as well as a host quote.
@@ -274,7 +238,6 @@ fn watched_wall_wing() -> (Game, AdvancedAi, u32, u32, u32, u32, Item) {
     ai.enable_early_settler_floor();
     ai.enable_near_rival_deterrence();
     ai.enable_near_rival_deterrence_opens_early();
-    ai.enable_deterrence_stops_at_a_garrison();
     ai.remember_capital_watch_sightings(&g, 0);
     (g, ai, capital, wing, rival, walker, wall)
 }

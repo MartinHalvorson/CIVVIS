@@ -2422,10 +2422,6 @@ impl BeamState {
         if !self.survives || self.city_trade_kill_on & !self.killed != 0 {
             return f64::NEG_INFINITY;
         }
-        // `ranged-kills-are-free`: a kill-only blow on a target that lives
-        // is no part of a plan. Its shooters take no return and no new
-        // exposure, so the centre of the roll is the bar, not KILL_MARGIN:
-        // a near miss still leaves the attacker all but dead.
         for (index, target) in targets.iter().enumerate() {
             let bit = 1u32 << index;
             if self.kill_only_on & bit != 0
@@ -3012,9 +3008,6 @@ impl AdvancedAi {
         // An active Domination siege owns its members' blows: its train has
         // priced the assault as a whole. See `active_siege_member`.
         doomed.retain(|uid| !self.active_siege_member(g, pid, *uid));
-        // `breaker-walks-under-a-shield`: so does a declared strike its
-        // bodies' blows at the city. Nothing with the gene off.
-        doomed.retain(|uid| !self.shield_presses(g, pid, *uid));
         self.census.battle_plan_doomed += doomed.len() as u32;
         if !doomed.is_empty() {
             think!(self.journal(), Military, Decision,
@@ -3125,20 +3118,6 @@ impl AdvancedAi {
         // must therefore reach the search itself, before a profitable trade
         // can spend a unit whose every strike was judged unsurvivable.
         if self.doomed_blow_veto && !doomed.is_empty() {
-            // `ranged-kills-are-free`: a doomed shooter's ranged blow from
-            // its own tile survives the veto as kill-only — it is in that
-            // danger whether or not it shoots, and a kill only lowers it.
-            if self.ranged_kills_are_free {
-                for candidate in candidates.iter_mut() {
-                    let shooter = &shooters[candidate.shooter];
-                    if doomed.contains(&shooter.uid)
-                        && candidate.ranged
-                        && candidate.from == shooter.pos
-                    {
-                        candidate.kill_only = true;
-                    }
-                }
-            }
             candidates.retain(|candidate| {
                 candidate.kill_only || !doomed.contains(&shooters[candidate.shooter].uid)
             });
@@ -3150,17 +3129,6 @@ impl AdvancedAi {
             field,
             self.doomed_blow_veto_2,
         );
-        if self.ranged_kills_are_free && (score <= 0.0 || sequence.is_empty()) {
-            let kill_only = candidates
-                .iter()
-                .filter(|candidate| candidate.kill_only)
-                .count();
-            think!(self.journal(), Military, Detail,
-                "Kill search: no sequence from {} blow(s) of {} shooter(s) on {} target(s)",
-                candidates.len(), shooters.len(), targets.len();
-                "{} doomed, {} blow(s) kill-only (recovering, a civilian's guard or doomed: \
-                 only where the target falls)", doomed.len(), kill_only);
-        }
         if score <= 0.0 || sequence.is_empty() {
             return (Vec::new(), armed, wanted, doomed);
         }
@@ -3326,11 +3294,9 @@ impl AdvancedAi {
                 || unit.attacks_left <= 0
                 || unit.moves_left <= 0.0
                 || !(spec.is_melee_capable() || spec.has_ranged_attack())
-                || (self.battle_planner_recovering.contains(&uid)
-                    && !(self.ranged_kills_are_free && spec.has_ranged_attack()))
+                || self.battle_planner_recovering.contains(&uid)
                 || self.battle_planner_ordered.contains(&uid)
                 || (self.guard_is_reserved_for_civilian(uid)
-                    && !(self.ranged_kills_are_free && spec.has_ranged_attack())
                     // `every-shooter-at-the-walls`: an escort may shoot a
                     // wall threat from where it stands.
                     && !(self.every_shooter_at_the_walls && spec.has_ranged_attack()))
@@ -3513,7 +3479,7 @@ impl AdvancedAi {
                         !(escort_fires && targets[candidate.target].wall_threat > 0.0);
                 }
                 if escort_fires {
-                    own.retain(|candidate| !candidate.kill_only || self.ranged_kills_are_free);
+                    own.retain(|candidate| !candidate.kill_only);
                 }
             }
             if own.is_empty() {
@@ -4065,8 +4031,6 @@ impl AdvancedAi {
         doomed: &BTreeSet<u32>,
     ) -> u32 {
         let heals = !g.is_arena() || g.tactics.heal;
-        // `siege-keeps-a-shooter`: see `siege_wall_keepers`.
-        self.siege_wall_keepers = self.siege_wall_keepers(g, pid, field);
         let mut ids = g.player_unit_ids(pid);
         ids.sort_unstable();
         let mut rotations = 0u32;
@@ -4090,22 +4054,6 @@ impl AdvancedAi {
                 // `battle-planner-3`: the siege's taker holds its post.
                 || (self.battle_planner_3 && self.unit_is_reserved(uid))
             {
-                continue;
-            }
-            // `breaker-walks-under-a-shield`: a body pressing the declared
-            // strike is that module's to move; the rotation pulled 98-hp
-            // Warriors off a breached Antananarivo for the danger of the
-            // tile. `false` with the gene off.
-            if self.shield_presses(g, pid, uid) {
-                self.battle_planner_recovering.remove(&uid);
-                continue;
-            }
-            if self.siege_wall_keepers.contains(&uid) {
-                self.battle_planner_recovering.remove(&uid);
-                think!(self.journal(), Military, Decision,
-                    "Battle plan: the {} at {:?} keeps firing on the walls", unit.kind, unit.pos;
-                    "{} hp; every other shooter in range is out to heal, and the walls would be restored in full after a few turns without damage",
-                    unit.hp);
                 continue;
             }
             if g.city_at(unit.pos).is_some() || g.defending_district_at(unit.pos).is_some() {
@@ -4207,12 +4155,6 @@ impl AdvancedAi {
             // a healthy soldier beside our original capital. See
             // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
             if !wounded && self.duel_ring_holds(g, pid, uid, here) {
-                continue;
-            }
-            // `city-rings-hold-the-one-blow`: nor, at war, a healthy soldier
-            // within two of any city of ours. See
-            // `advanced/city_rings_hold_the_one_blow.rs`.
-            if !wounded && self.city_ring_holds(g, pid, uid, here) {
                 continue;
             }
             // `wounded-ship-sails-on`: neutral water heals a ship nothing, so

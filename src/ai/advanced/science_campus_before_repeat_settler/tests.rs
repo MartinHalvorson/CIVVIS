@@ -65,7 +65,6 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
             );
     }
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.disable_campus_claims_the_free_slot();
     ai.disable_campus_claims_the_free_slot_2();
     ai.enable_early_settler_floor();
     ai.enable_science_campus_before_repeat_settler();

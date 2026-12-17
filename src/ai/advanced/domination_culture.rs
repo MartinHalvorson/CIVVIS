@@ -179,7 +179,6 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         cid: u32,
-        plan: &StrategicPlan,
         item: &Item,
         army: bool,
     ) -> Option<String> {
@@ -204,7 +203,6 @@ impl AdvancedAi {
                     || matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     || Self::queued_wall_breaker(g, item)
                     || self.first_capital_training_holds(g, pid, cid, item)
-                    || self.first_capital_land_recon_holds(g, pid, cid, plan, item)
                 {
                     return None;
                 }
@@ -217,12 +215,8 @@ impl AdvancedAi {
             }
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
-                // `claimed-granary-keeps-the-queue`: the bound claim's Granary
-                // keeps the head. Always false with that gene off.
-                (!spec.wonder
-                    && spec.replaces.unwrap_or(*building) == "granary"
-                    && !self.claimed_granary_holds(g, pid, cid, plan, item))
-                .then(|| "the Granary".to_string())
+                (!spec.wonder && spec.replaces.unwrap_or(*building) == "granary")
+                    .then(|| "the Granary".to_string())
             }
             Item::District { district, .. } => {
                 (g.district_family(*district) == "aqueduct").then(|| "the Aqueduct".to_string())
@@ -264,12 +258,10 @@ impl AdvancedAi {
                 continue;
             }
             let passed = match &head {
-                Some(item) => {
-                    match self.domination_monument_passes(g, pid, cid, plan, item, army) {
-                        Some(passed) => format!("{passed} (it keeps its progress)"),
-                        None => continue,
-                    }
-                }
+                Some(item) => match self.domination_monument_passes(g, pid, cid, item, army) {
+                    Some(passed) => format!("{passed} (it keeps its progress)"),
+                    None => continue,
+                },
                 // An idle city with a Settler due leaves its queue to the
                 // Settler step.
                 None if self.base.settler_due(g, pid, cid, n_cities, settlers) => continue,

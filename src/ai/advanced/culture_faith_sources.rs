@@ -110,7 +110,7 @@ impl AdvancedAi {
     fn culture_faith_source_budget(&self, g: &Game, pid: usize) -> Option<usize> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !(self.culture_seat_theater_first || self.culture_seat_theater_first_2)
+        if !self.culture_seat_theater_first_2
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || self.lane_lost
         {
@@ -178,7 +178,7 @@ impl AdvancedAi {
     /// False with the gene off, for another target, and once it is known.
     pub(super) fn culture_faith_astrology_due(&self, g: &Game, pid: usize) -> bool {
         self.culture_faith_per_theater_on()
-            && (self.culture_seat_theater_first || self.culture_seat_theater_first_2)
+            && self.culture_seat_theater_first_2
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && !g.players[pid].techs.contains(&crate::name!("astrology"))
@@ -201,9 +201,7 @@ impl AdvancedAi {
 
     /// `culture-faith-site-per-theater`, carried by its versions two and three.
     fn culture_faith_per_theater_on(&self) -> bool {
-        self.culture_faith_site_per_theater
-            || self.culture_faith_site_per_theater_2
-            || self.culture_faith_site_per_theater_3
+        self.culture_faith_site_per_theater_2 || self.culture_faith_site_per_theater_3
     }
 
     /// `culture-faith-site-per-theater-2`, carried by its version three: the

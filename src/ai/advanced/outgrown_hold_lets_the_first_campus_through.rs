@@ -70,28 +70,6 @@ impl AdvancedAi {
                 .any(|other| *other != pid && g.is_at_war(pid, *other))
     }
 
-    /// Whether the empire's first Campus may be claimed through the
-    /// outgrown-army hold this pass. The caller has already read the hold.
-    /// False with the gene off.
-    pub(super) fn outgrown_hold_lets_the_first_campus_through_open(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> bool {
-        if !self.outgrown_hold_first_campus_board_open(g, pid, plan) {
-            return false;
-        }
-        !g.player_city_ids(pid).into_iter().any(|cid| {
-            let city = &g.cities[&cid];
-            g.city_has_district_family(city, crate::name!("campus"))
-                || city.queue.iter().any(|item| {
-                    matches!(item, Item::District { district, .. }
-                        if g.district_family(*district) == "campus")
-                })
-        })
-    }
-
     /// Whether `outgrown-hold-lets-the-first-campus-through` protects a
     /// queued first Campus in `cid` from governor rescoring while no Campus
     /// stands yet anywhere in the empire. False with the gene off.
@@ -107,26 +85,6 @@ impl AdvancedAi {
                 other != cid
                     && g.city_has_district_family(&g.cities[&other], crate::name!("campus"))
             })
-    }
-
-    /// See the module: one free-slot Campus claim through the hold. Exact
-    /// no-op with the gene off.
-    pub(super) fn claim_first_campus_through_the_hold(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) {
-        if !self.outgrown_hold_lets_the_first_campus_through_open(g, pid, plan) {
-            return;
-        }
-        if self.claim_one_free_slot_campus_through_hold(g, pid, plan) {
-            think!(self.journal(), Cities, Decision,
-                   "The empire's first Campus passes the outgrown-army hold";
-                   "outgrown-hold-lets-the-first-campus-through: no Campus stands or is queued, \
-                    and we are at peace on a board of three or more majors; the deterrent \
-                    keeps its queues and the other claims still stand aside");
-        }
     }
 }
 

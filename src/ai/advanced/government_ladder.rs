@@ -97,8 +97,7 @@ impl AdvancedAi {
             .governments
             .iter()
             .filter(|(name, _)| {
-                self.government_capacity_fallback
-                    || priorities.contains(&name.as_str())
+                priorities.contains(&name.as_str())
                     || culture_match.as_deref() == Some(name.as_str())
             })
             .filter_map(|(name, spec)| {

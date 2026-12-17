@@ -232,11 +232,7 @@ impl AdvancedAi {
     /// version off. A seat plays at most one of the family; the grab
     /// overrides it.
     pub(crate) fn score_take_version(&self) -> u8 {
-        if self.score_seat_grabs_what_pays {
-            4
-        } else if self.score_seat_takes_what_pays_3 {
-            3
-        } else if self.score_seat_takes_what_pays_2 {
+        if self.score_seat_takes_what_pays_2 {
             2
         } else {
             u8::from(self.score_seat_takes_what_pays)

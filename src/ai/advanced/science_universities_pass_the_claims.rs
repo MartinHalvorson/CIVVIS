@@ -75,7 +75,6 @@
 //!
 //! Grep the journal for `science-universities-pass-the-claims:`.
 
-use super::campus_and_library_before_the_claims::ScienceFirstReach;
 use super::*;
 
 /// The longest University, in Online turns, that passes the claims: 125
@@ -132,21 +131,6 @@ impl AdvancedAi {
                 && g.is_at_war(pid, other.id)
         });
         !(at_major_war && self.hint_city_in_reach_of_war(g, pid, cid))
-    }
-
-    /// The reach `campus-building-claims-the-queue` reads for a University
-    /// this gene opens: the economy's heads only, never a soldier.
-    pub(super) fn science_university_reach(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        rank: u8,
-        turns: f64,
-    ) -> Option<ScienceFirstReach> {
-        self.science_university_opens(g, pid, cid, plan, rank, turns)
-            .then_some(ScienceFirstReach::Economy)
     }
 
     /// The head `item` of `cid` that the gene's University goes ahead of, as

@@ -58,7 +58,7 @@ impl AdvancedAi {
         pid: usize,
         threatened_city: Option<u32>,
     ) -> bool {
-        if !self.threatened_city_buys_its_defender && !self.threatened_city_buys_its_defender_2 {
+        if !self.threatened_city_buys_its_defender_2 {
             return false;
         }
         let native_menu = pid == crate::game::MIRRORED_SEAT

@@ -63,6 +63,7 @@ struct CachedBoardSettlerLens {
     cities: Vec<LensCitySource>,
     state_id: u64,
     explored: crate::explored_set::ExploredSnapshot,
+    tile_to_plot: Option<Arc<[u32]>>,
     reading: Arc<NativeSettlementPressure>,
 }
 
@@ -329,7 +330,11 @@ impl Game {
                 2u8
             };
             if side != 0 {
-                let age = self.citizen_age_factor(idx);
+                let age = match age_code {
+                    2 => 1.5,
+                    1 => 0.5,
+                    _ => 1.0,
+                };
                 if use_stack_players {
                     player_side[idx] = side;
                     player_age[idx] = age;
@@ -461,20 +466,40 @@ impl Game {
         Some((centers, len))
     }
 
+    fn build_lens_tile_to_plot(&self, plots: &[(Pos, f64)]) -> Option<Arc<[u32]>> {
+        if !self.map.tiles.is_complete_dense() {
+            return None;
+        }
+        let tile_count = self.map.tiles.len();
+        let mut map = vec![u32::MAX; tile_count];
+        for (plot_idx, &(pos, _)) in plots.iter().enumerate() {
+            let tile_idx = self.map.tiles.index_of(pos)?;
+            if map[tile_idx] == u32::MAX {
+                map[tile_idx] = plot_idx as u32;
+            }
+        }
+        Some(Arc::from(map.into_boxed_slice()))
+    }
+
     /// Patch `base` in place for plots within radius 9 of `dirty_centers` using
     /// exact `cur_cities` order (matching `self.cities.values()`), so every
     /// floating-point sum is bit-identical to [`Self::board_settler_lens`].
     /// Returns `None` when the map is not dense/flat-direct or any center is
     /// non-canonical.
+    #[inline(never)]
     fn board_settler_lens_patch_cities(
         &self,
         pid: usize,
-        base: &Arc<NativeSettlementPressure>,
-        base_explored: &crate::explored_set::ExploredSnapshot,
+        base_parts: (
+            &Arc<NativeSettlementPressure>,
+            Option<&[u32]>,
+            &crate::explored_set::ExploredSnapshot,
+        ),
         cur_cities: &[LensCitySource],
         dirty_centers: &[Pos],
         pid_age: f64,
     ) -> Option<Arc<NativeSettlementPressure>> {
+        let (base, base_tile_to_plot, base_explored) = base_parts;
         let tiles = self.map.tiles.values().as_slice();
         let tile_count = tiles.len();
         let map_width = self.map.width;
@@ -495,24 +520,58 @@ impl Game {
         {
             return None;
         }
-        let slot_ptr = Arc::as_ptr(self.map.tiles.slot_arc()) as usize;
-        let cached_index = LOYALTY_INDEX_CACHE.with(|cell| {
-            let Ok(slots) = cell.try_borrow() else {
-                return None;
-            };
-            slots.iter().find_map(|slot| {
-                slot.as_ref().and_then(|e| {
-                    (e.slot_ptr == slot_ptr && e.index.matches(base, tile_count))
-                        .then(|| Arc::clone(&e.index))
+        let owned_index = if base_tile_to_plot.is_some_and(|m| m.len() == tile_count) {
+            None
+        } else {
+            let slot_ptr = Arc::as_ptr(self.map.tiles.slot_arc()) as usize;
+            LOYALTY_INDEX_CACHE.with(|cell| {
+                let Ok(slots) = cell.try_borrow() else {
+                    return None;
+                };
+                slots.iter().find_map(|slot| {
+                    slot.as_ref().and_then(|e| {
+                        (e.slot_ptr == slot_ptr && e.index.matches(base, tile_count))
+                            .then(|| Arc::clone(&e.index))
+                    })
                 })
             })
-        });
-        let cached_flags = cached_index
+        };
+        let idx_slots: Option<&[u32]> = base_tile_to_plot
+            .filter(|m| m.len() == tile_count)
+            .or_else(|| owned_index.as_ref().map(|idx| idx.slots.as_slice()));
+        let cached_flags = idx_slots
             .is_none()
             .then(|| TerrainFlagsTable::get(&self.rules));
-        let mut dirty_plots: Vec<(usize, Pos)> = Vec::new();
+        // Only cities within distance 18 of a dirty center can exert pressure
+        // on any tile within distance 9 of that dirty center (triangle
+        // inequality). Filtering preserves exact `self.cities.values()` order.
+        let mut relevant_cities: Vec<(Pos, u8, i32, f64)> = Vec::new();
+        for c in cur_cities {
+            let in_range = dirty_centers.iter().any(|&dc| {
+                (c.pos.1 - dc.1).abs() <= 18
+                    && if is_cylinder {
+                        crate::hex::wdistance(c.pos, dc, map_width) <= 18
+                    } else {
+                        crate::hex::distance(c.pos, dc) <= 18
+                    }
+            });
+            if in_range {
+                if self.map.folded(c.pos) != c.pos {
+                    return None;
+                }
+                relevant_cities.push((
+                    c.pos,
+                    c.side_code,
+                    c.pop,
+                    f64::from_bits(c.per_citizen_bits),
+                ));
+            }
+        }
+        let mut dirty_plots: Vec<(usize, usize)> = Vec::new();
+        let mut updated_plots: Option<Vec<(Pos, f64)>> = None;
         LENS_SCRATCH.with(|cell| {
-            let mut scratch = cell.borrow_mut();
+            let mut scratch_ref = cell.borrow_mut();
+            let scratch = &mut *scratch_ref;
             scratch.gen = scratch.gen.wrapping_add(1);
             if scratch.gen == 0 {
                 scratch.eligible_gen.fill(0);
@@ -521,17 +580,23 @@ impl Game {
             let cur_gen = scratch.gen;
             if scratch.eligible_gen.len() < tile_count {
                 scratch.eligible_gen.resize(tile_count, 0);
+                scratch.felt_domestic.resize(tile_count, 0.0);
+                scratch.felt_foreign.resize(tile_count, 0.0);
             }
             let seen_gen = &mut scratch.eligible_gen;
-            let idx_slots = cached_index.as_ref().map(|idx| idx.slots.as_slice());
+            let felt_domestic = &mut scratch.felt_domestic;
+            let felt_foreign = &mut scratch.felt_foreign;
             let terrain_flags = cached_flags.map(|f| f.terrain_flags.as_slice());
+            let mut min_dirty_row = map_height;
+            let mut max_dirty_row = -1i32;
             for &center in dirty_centers {
                 let dr_lo = (-9i32).max(-center.1);
                 let dr_hi = 9i32.min(map_height - 1 - center.1);
                 for dr in dr_lo..=dr_hi {
-                    let row = (center.1 + dr) as usize;
+                    let row_i32 = center.1 + dr;
+                    let row = row_i32 as usize;
                     let row_base = row * map_width as usize;
-                    let col_base = center.0 + ((center.1 + dr) >> 1);
+                    let col_base = center.0 + (row_i32 >> 1);
                     let dq_lo = (-9i32).max(-dr - 9);
                     let dq_hi = 9i32.min(-dr + 9);
                     for dq in dq_lo..=dq_hi {
@@ -551,38 +616,118 @@ impl Game {
                         if seen_gen[index] == cur_gen {
                             continue;
                         }
-                        seen_gen[index] = cur_gen;
-                        if let Some(plot_slots) = idx_slots {
-                            let plot_idx = plot_slots[index];
-                            if plot_idx != u32::MAX {
-                                dirty_plots.push((plot_idx as usize, tiles[index].pos));
-                            }
-                            continue;
-                        }
-                        let tile = &tiles[index];
-                        if let Some(tf_slice) = terrain_flags {
-                            let tf = tf_slice
-                                .get(tile.terrain.id() as usize)
-                                .copied()
-                                .unwrap_or(0);
-                            if (tf & LENS_T_WATER) != 0
-                                || ((tf & LENS_T_UNKNOWN) == 0 && (tf & LENS_T_PASSABLE) == 0)
-                            {
+                        let plot_idx = if let Some(plot_slots) = idx_slots {
+                            let pi = plot_slots[index];
+                            if pi == u32::MAX {
                                 continue;
                             }
+                            pi as usize
+                        } else {
+                            let tile = &tiles[index];
+                            if let Some(tf_slice) = terrain_flags {
+                                let tf = tf_slice
+                                    .get(tile.terrain.id() as usize)
+                                    .copied()
+                                    .unwrap_or(0);
+                                if (tf & LENS_T_WATER) != 0
+                                    || ((tf & LENS_T_UNKNOWN) == 0 && (tf & LENS_T_PASSABLE) == 0)
+                                {
+                                    continue;
+                                }
+                            }
+                            let pos = tile.pos;
+                            if !base_explored.contains(&pos) {
+                                continue;
+                            }
+                            let Ok(pi) = base.plots.binary_search_by_key(&pos, |&(p, _)| p) else {
+                                continue;
+                            };
+                            pi
+                        };
+                        seen_gen[index] = cur_gen;
+                        felt_domestic[index] = 0.0;
+                        felt_foreign[index] = 0.0;
+                        dirty_plots.push((plot_idx, index));
+                        if row_i32 < min_dirty_row {
+                            min_dirty_row = row_i32;
                         }
-                        let pos = tile.pos;
-                        if !base_explored.contains(&pos) {
-                            continue;
-                        }
-                        if let Ok(plot_idx) = base.plots.binary_search_by_key(&pos, |&(p, _)| p) {
-                            dirty_plots.push((plot_idx, pos));
+                        if row_i32 > max_dirty_row {
+                            max_dirty_row = row_i32;
                         }
                     }
                 }
             }
+            if dirty_plots.is_empty() {
+                return;
+            }
+            // Accumulate city-first in exact ascending `cur_cities` order
+            // (matching `self.cities.values()`), using `HEX_DIST_9` directly.
+            for &(cpos, side_code, pop, per_citizen) in &relevant_cities {
+                if cpos.1 + 9 < min_dirty_row || cpos.1 - 9 > max_dirty_row {
+                    continue;
+                }
+                let by_dist: [f64; 10] =
+                    std::array::from_fn(|d| citizen_pressure_at(pop, d as i32, per_citizen));
+                let felt_side = if side_code == 1 {
+                    &mut *felt_domestic
+                } else {
+                    &mut *felt_foreign
+                };
+                let dr_lo = (-9i32).max(-cpos.1).max(min_dirty_row - cpos.1);
+                let dr_hi = 9i32
+                    .min(map_height - 1 - cpos.1)
+                    .min(max_dirty_row - cpos.1);
+                for dr in dr_lo..=dr_hi {
+                    let row = (cpos.1 + dr) as usize;
+                    let row_base = row * map_width as usize;
+                    let col_base = cpos.0 + ((cpos.1 + dr) >> 1);
+                    let dq_lo = (-9i32).max(-dr - 9);
+                    let dq_hi = 9i32.min(-dr + 9);
+                    let dist_row = &HEX_DIST_9[(dr + 9) as usize];
+                    if col_base + dq_lo >= 0 && col_base + dq_hi < map_width {
+                        for dq in dq_lo..=dq_hi {
+                            let index = slots[row_base + (col_base + dq) as usize] as usize;
+                            if seen_gen[index] == cur_gen {
+                                felt_side[index] += by_dist[dist_row[(dq + 9) as usize] as usize];
+                            }
+                        }
+                    } else {
+                        for dq in dq_lo..=dq_hi {
+                            let mut col = col_base + dq;
+                            if col < 0 {
+                                if !is_cylinder {
+                                    continue;
+                                }
+                                col += map_width;
+                            } else if col >= map_width {
+                                if !is_cylinder {
+                                    continue;
+                                }
+                                col -= map_width;
+                            }
+                            let index = slots[row_base + col as usize] as usize;
+                            if seen_gen[index] == cur_gen {
+                                felt_side[index] += by_dist[dist_row[(dq + 9) as usize] as usize];
+                            }
+                        }
+                    }
+                }
+            }
+            let first_citizen = 10.0 * pid_age;
+            let mut plots = base.plots.clone();
+            for &(plot_idx, index) in &dirty_plots {
+                let foreign = felt_foreign[index];
+                let pressure = if foreign == 0.0 && first_citizen >= 1.0 {
+                    20.0
+                } else {
+                    let domestic = felt_domestic[index] + first_citizen;
+                    (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+                };
+                plots[plot_idx].1 = pressure;
+            }
+            updated_plots = Some(plots);
         });
-        if dirty_plots.is_empty() {
+        let Some(plots) = updated_plots else {
             return Some(if base.turn == self.turn {
                 Arc::clone(base)
             } else {
@@ -592,67 +737,11 @@ impl Game {
                     plots: base.plots.clone(),
                 })
             });
-        }
-        // Only cities within distance 18 of a dirty center can exert pressure
-        // on any tile within distance 9 of that dirty center (triangle
-        // inequality). Filtering preserves exact `self.cities.values()` order.
-        let relevant_cities: Vec<(Pos, u8, i32, f64)> = cur_cities
-            .iter()
-            .filter(|c| {
-                dirty_centers.iter().any(|&dc| {
-                    (c.pos.1 - dc.1).abs() <= 18
-                        && if is_cylinder {
-                            crate::hex::wdistance(c.pos, dc, map_width) <= 18
-                        } else {
-                            crate::hex::distance(c.pos, dc) <= 18
-                        }
-                })
-            })
-            .map(|c| {
-                (
-                    c.pos,
-                    c.side_code,
-                    c.pop,
-                    f64::from_bits(c.per_citizen_bits),
-                )
-            })
-            .collect();
-        let first_citizen = 10.0 * pid_age;
-        let mut updated_plots = base.plots.clone();
-        for (plot_idx, pos) in dirty_plots {
-            let mut domestic = 0.0f64;
-            let mut foreign = 0.0f64;
-            for &(cpos, side_code, pop, per_citizen) in &relevant_cities {
-                if (cpos.1 - pos.1).abs() > 9 {
-                    continue;
-                }
-                let dist = if is_cylinder {
-                    crate::hex::wdistance(cpos, pos, map_width)
-                } else {
-                    crate::hex::distance(cpos, pos)
-                };
-                if !(0..=9).contains(&dist) {
-                    continue;
-                }
-                let pressure = citizen_pressure_at(pop, dist, per_citizen);
-                if side_code == 1 {
-                    domestic += pressure;
-                } else {
-                    foreign += pressure;
-                }
-            }
-            let pressure = if foreign == 0.0 && first_citizen >= 1.0 {
-                20.0
-            } else {
-                let domestic = domestic + first_citizen;
-                (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
-            };
-            updated_plots[plot_idx].1 = pressure;
-        }
+        };
         Some(Arc::new(NativeSettlementPressure {
             player: pid,
             turn: self.turn,
-            plots: updated_plots,
+            plots,
         }))
     }
 
@@ -678,6 +767,7 @@ impl Game {
         struct IncrementalCandidate {
             idx: usize,
             base_reading: Arc<NativeSettlementPressure>,
+            base_tile_to_plot: Option<Arc<[u32]>>,
             base_explored: crate::explored_set::ExploredSnapshot,
             dirty_centers: [Pos; MAX_DIRTY_CITIES],
             dirty_len: usize,
@@ -710,6 +800,7 @@ impl Game {
                                 pid,
                                 entry.state_id,
                                 &entry.reading,
+                                entry.tile_to_plot.as_deref(),
                             )
                     })
                 });
@@ -773,11 +864,13 @@ impl Game {
                         pid,
                         entry.state_id,
                         &entry.reading,
+                        entry.tile_to_plot.as_deref(),
                     )
                 {
                     incremental_cand = Some(IncrementalCandidate {
                         idx,
                         base_reading: Arc::clone(&entry.reading),
+                        base_tile_to_plot: entry.tile_to_plot.clone(),
                         base_explored: entry.explored.clone(),
                         dirty_centers,
                         dirty_len,
@@ -797,28 +890,38 @@ impl Game {
                     } else {
                         self.board_settler_lens_patch_cities(
                             pid,
-                            &cand.base_reading,
-                            &cand.base_explored,
+                            (
+                                &cand.base_reading,
+                                cand.base_tile_to_plot.as_deref(),
+                                &cand.base_explored,
+                            ),
                             &cur_cities,
                             &cand.dirty_centers[..cand.dirty_len],
                             pid_age,
                         )
                     };
-                    let updated_opt = match after_cities {
+                    let (updated_opt, new_tile_to_plot) = match after_cities {
                         Some(patched) => {
                             if cand.diff_positions.is_empty() {
-                                Some(patched)
+                                (Some(patched), cand.base_tile_to_plot)
                             } else {
-                                self.board_settler_lens_incremental(
+                                let prev_len = patched.plots.len();
+                                let inc = self.board_settler_lens_incremental(
                                     pid,
                                     &patched,
                                     &cand.diff_positions,
                                     &cur_cities,
                                     pid_age,
-                                )
+                                );
+                                let ttp = match inc.as_ref() {
+                                    Some(u) if u.plots.len() == prev_len => cand.base_tile_to_plot,
+                                    Some(u) => self.build_lens_tile_to_plot(&u.plots),
+                                    None => None,
+                                };
+                                (inc, ttp)
                             }
                         }
-                        None => None,
+                        None => (None, None),
                     };
                     if let Some(updated) = updated_opt {
                         SETTLER_LENS_TLS.with(|cell| {
@@ -837,6 +940,7 @@ impl Game {
                                 entry.cities.extend_from_slice(&cur_cities);
                                 entry.state_id = cur_state_id;
                                 entry.explored = cur_explored.snapshot();
+                                entry.tile_to_plot = new_tile_to_plot;
                                 entry.reading = Arc::clone(&updated);
                             }
                         });
@@ -872,27 +976,48 @@ impl Game {
             return hit;
         }
         let fresh = Arc::new(self.board_settler_lens(pid));
+        let fresh_tile_to_plot = self.build_lens_tile_to_plot(&fresh.plots);
         let stored_cities = cur_cities.clone();
         LENS_CITIES_SCRATCH.with(|cell| *cell.borrow_mut() = cur_cities);
         SETTLER_LENS_TLS.with(|cell| {
             let mut slots = cell.borrow_mut();
-            if slots.len() >= SETTLER_LENS_TLS_CAP {
-                slots.pop();
+            let replace_idx = slots.iter().position(|e| {
+                e._rules_weak.strong_count() == 0
+                    || (e.pid == pid
+                        && e.rules_ptr == rules_ptr
+                        && e.state_id != cur_state_id
+                        && self
+                            .map
+                            .tiles
+                            .single_writes_since_state(e.state_id)
+                            .is_some())
+            });
+            let new_entry = CachedBoardSettlerLens {
+                rules_ptr,
+                _rules_weak: Arc::downgrade(&self.rules),
+                pid,
+                static_stamp,
+                cities_stamp,
+                cities: stored_cities,
+                state_id: cur_state_id,
+                explored: cur_explored.snapshot(),
+                tile_to_plot: fresh_tile_to_plot,
+                reading: Arc::clone(&fresh),
+            };
+            match replace_idx {
+                Some(idx) => {
+                    slots[idx] = new_entry;
+                    if idx != 0 {
+                        slots[..=idx].rotate_right(1);
+                    }
+                }
+                None => {
+                    if slots.len() >= SETTLER_LENS_TLS_CAP {
+                        slots.pop();
+                    }
+                    slots.insert(0, new_entry);
+                }
             }
-            slots.insert(
-                0,
-                CachedBoardSettlerLens {
-                    rules_ptr,
-                    _rules_weak: Arc::downgrade(&self.rules),
-                    pid,
-                    static_stamp,
-                    cities_stamp,
-                    cities: stored_cities,
-                    state_id: cur_state_id,
-                    explored: cur_explored.snapshot(),
-                    reading: Arc::clone(&fresh),
-                },
-            );
         });
         fresh
     }
@@ -902,11 +1027,12 @@ impl Game {
         pid: usize,
         since_state_id: u64,
         cached: &NativeSettlementPressure,
+        tile_to_plot: Option<&[u32]>,
     ) -> bool {
         let Some(written) = self.map.tiles.single_writes_since_state(since_state_id) else {
             return false;
         };
-        self.settler_lens_written_tiles_unchanged(pid, written, cached)
+        self.settler_lens_written_tiles_unchanged(pid, written, cached, tile_to_plot)
     }
 
     fn settler_lens_written_tiles_unchanged(
@@ -914,6 +1040,7 @@ impl Game {
         pid: usize,
         written: &[(u64, u64, Option<Pos>)],
         cached: &NativeSettlementPressure,
+        tile_to_plot: Option<&[u32]>,
     ) -> bool {
         if written.is_empty() {
             return true;
@@ -922,6 +1049,8 @@ impl Game {
         let cached_flags = TerrainFlagsTable::get(&self.rules);
         let terrain_flags = &cached_flags.terrain_flags;
         let impassable_feature = &cached_flags.impassable_feature;
+        let tiles = self.map.tiles.values().as_slice();
+        let ttp = tile_to_plot.filter(|m| m.len() == tiles.len());
         for &(_, _, pos_opt) in written {
             let Some(pos) = pos_opt else {
                 return false;
@@ -932,25 +1061,32 @@ impl Game {
             if !explored.contains(&pos) {
                 continue;
             }
-            let now_eligible = self.map.get(pos).is_some_and(|tile| {
-                let tf = terrain_flags
-                    .get(tile.terrain.id() as usize)
-                    .copied()
-                    .unwrap_or(0);
-                tf & LENS_T_WATER == 0
-                    && !tile.feature.is_some_and(|f| {
-                        impassable_feature
-                            .get(f.id() as usize)
-                            .copied()
-                            .unwrap_or(false)
-                    })
-                    && if tf & LENS_T_UNKNOWN != 0 {
-                        tile.assumed_traversable
-                    } else {
-                        tf & LENS_T_PASSABLE != 0
-                    }
-            });
-            let was_in_lens = cached.plots.binary_search_by_key(&pos, |&(p, _)| p).is_ok();
+            let idx_opt = self.map.tiles.index_of(pos);
+            let now_eligible = idx_opt
+                .map(|idx| &tiles[idx])
+                .or_else(|| self.map.get(pos))
+                .is_some_and(|tile| {
+                    let tf = terrain_flags
+                        .get(tile.terrain.id() as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    tf & LENS_T_WATER == 0
+                        && !tile.feature.is_some_and(|f| {
+                            impassable_feature
+                                .get(f.id() as usize)
+                                .copied()
+                                .unwrap_or(false)
+                        })
+                        && if tf & LENS_T_UNKNOWN != 0 {
+                            tile.assumed_traversable
+                        } else {
+                            tf & LENS_T_PASSABLE != 0
+                        }
+                });
+            let was_in_lens = match (ttp, idx_opt) {
+                (Some(map), Some(idx)) => map[idx] != u32::MAX,
+                _ => cached.plots.binary_search_by_key(&pos, |&(p, _)| p).is_ok(),
+            };
             if now_eligible != was_in_lens {
                 return false;
             }
@@ -963,6 +1099,7 @@ impl Game {
     /// city-iteration order and floating-point arithmetic as
     /// [`Self::board_settler_lens`]. Returns `None` if any position is off-grid
     /// so the caller falls back to a full recompute.
+    #[inline(never)]
     fn board_settler_lens_incremental(
         &self,
         pid: usize,
@@ -1279,7 +1416,11 @@ impl Game {
                 2u8
             };
             if side != 0 {
-                let age = self.citizen_age_factor(idx);
+                let age = match owner.age.as_str() {
+                    "golden" | "heroic" => 1.5,
+                    "dark" => 0.5,
+                    _ => 1.0,
+                };
                 if use_stack_players {
                     player_side[idx] = side;
                     player_age[idx] = age;
