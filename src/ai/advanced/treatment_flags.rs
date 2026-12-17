@@ -246,11 +246,6 @@ impl AdvancedAi {
         /// `advanced/diplo_wonder_claim.rs`.
         culture_and_religion_build_the_statue => enable_culture_and_religion_build_the_statue,
             disable_culture_and_religion_build_the_statue;
-        /// Opt-in gene `culture-and-religion-race-the-congress`: the same
-        /// live-only ballot change for a Culture or Religious seat; see
-        /// `CivvisCongressRacer` in `CivvisControlAgent.lua`.
-        culture_and_religion_race_the_congress => enable_culture_and_religion_race_the_congress,
-            disable_culture_and_religion_race_the_congress;
         /// `domination-seat-appoints-pingala-first`: Pingala and Researcher
         /// take a Domination seat's first Governor titles. See
         /// `advanced/domination_governors.rs`.
@@ -1695,12 +1690,6 @@ impl AdvancedAi {
         /// `SCIENCE_EXPANSION_CITY_CEILING`. Filed above the markers: the
         /// append-point check reads a method line's first identifier.
         science_expansion_phase => enable_science_expansion_phase, disable_science_expansion_phase;
-        /// Compatibility toggle for callers that used the former Science-only
-        /// opening band. The shared first-half expansion-and-defense phase now
-        /// governs the handoff for every victory lane. Opt-in gene
-        /// `science-opening-band`; the append-point check reads a method line's
-        /// first identifier.
-        science_opening_band => enable_science_opening_band, disable_science_opening_band;
         /// Open the settler pipeline by the shortfall while the opening is behind
         /// the four-cities-by-turn-sixty pace every recorded win came from.
         /// Opt-in gene `expansion-schedule`; see

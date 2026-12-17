@@ -1542,8 +1542,6 @@ pub const GENES: &[Gene] = &[
     // verification. Appended at the END so a running screen keeps its
     // positional genome.
     Gene { tag: "science-expansion-phase", field: "science_expansion_phase", kind: Kind::OptIn, enable: AdvancedAi::enable_science_expansion_phase, disable: AdvancedAi::disable_science_expansion_phase },
-    // Appended at the END so a running screen keeps its positional genome.
-    Gene { tag: "science-opening-band", field: "science_opening_band", kind: Kind::OptIn, enable: AdvancedAi::enable_science_opening_band, disable: AdvancedAi::disable_science_opening_band },
     // Version 2 keeps the original science-drive phenotype and tournament
     // evidence intact, while pricing the continuation planner as its own
     // family member: meaningful adaptive leads, legal pads, research funnel,
@@ -4850,14 +4848,6 @@ pub const GENES: &[Gene] = &[
     // 15 points and Canada (Culture) on 17, both lost to a rival Science
     // Victory, neither held the Statue's four. See `advanced/diplo_wonder_claim.rs`.
     Gene { tag: "culture-and-religion-build-the-statue", field: "culture_and_religion_build_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_and_religion_build_the_statue, disable: AdvancedAi::disable_culture_and_religion_build_the_statue },
-    // `culture-and-religion-race-the-congress`: a seat aiming at Culture or
-    // Religion runs the same racer's ballot and joins every competition and
-    // Aid Request. Live Deity 2026-11-18 (`congress_kpi.py`, 38 games): final
-    // Diplomatic Victory points, median ours / best rival, culture 3 / 12 and
-    // religious 4 / 14 with no seat at 16+, against 8 / 11 and three of 13 at
-    // 16+ on the Science seats that race; Religious seats cast no join vote
-    // and left a median 8 first-place points uncontested. Live only.
-    Gene { tag: "culture-and-religion-race-the-congress", field: "culture_and_religion_race_the_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_and_religion_race_the_congress, disable: AdvancedAi::disable_culture_and_religion_race_the_congress },
     // Live 11-09/10: 68 of 74 religious units rival Apostles killed were at
     // 60 hit points or less. See `advanced/apostle_army.rs`.
     Gene { tag: "corps-comes-home-alive", field: "corps_comes_home_alive", kind: Kind::OptIn, enable: AdvancedAi::enable_corps_comes_home_alive, disable: AdvancedAi::disable_corps_comes_home_alive },

@@ -5848,11 +5848,6 @@ pub struct AdvancedAi {
     /// Science seat does under `science-seat-builds-the-statue`. See
     /// `advanced/diplo_wonder_claim.rs`.
     culture_and_religion_build_the_statue: bool,
-    /// `culture-and-religion-race-the-congress`: a Culture or Religious
-    /// seat's Diplomatic Victory ballot runs the racer too. Live only, like
-    /// `science_seat_races_the_congress`: the simulator never reads it.
-    #[allow(dead_code)]
-    culture_and_religion_race_the_congress: bool,
     /// `domination-seat-appoints-pingala-first`: a Domination target spends
     /// its first Governor titles on Pingala in its largest city and her
     /// Researcher promotion instead of the opening's Magnus, and keeps her
@@ -10367,11 +10362,6 @@ pub struct AdvancedAi {
     /// Opt-in gene `settler-walk-deadline`; the forensic that motivates it is
     /// on `advanced/settler_walk_deadline.rs`.
     settler_walk_deadline: bool,
-    /// `science-opening-band`: compatibility toggle for callers that used the
-    /// former Science-only opening window. The shared first-half phase now
-    /// governs the handoff for every victory lane, so this no longer shortens
-    /// the development half.
-    science_opening_band: bool,
     /// `settler-backlog-brake`: no Settler starts while one stands parked
     /// (empire of three cities or more). See `BasicAi::settler_backlog_brake`
     /// and `settler_in_flight_allowed`.
@@ -13850,7 +13840,6 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
-            culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
