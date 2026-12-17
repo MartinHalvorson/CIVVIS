@@ -216,7 +216,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // lost. Carried as the same per-city block the live bridge fills from
     // host refusals, for this turn's remaining frames only.
     let mut refused: Vec<(u32, Item)> = Vec::new();
-    let open_view = |ai: &mut AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
+    let open_view = |ai: &AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
         let mut view = game.player_decision_view(pid);
         // The view is this seat's private planning world: it is dropped at
         // the end of the frame, and what outlives it is read below — the
@@ -231,10 +231,6 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // Measured on `civvis site-bench` at 150-200 turns, seeds 7, 11, 13
         // and 17: 1.6-2.0% of all instructions, every checkpoint identical.
         view.set_planning_role(crate::game::PlanningRole::Seat);
-        // The live seat plans on the future tree the host has shown it, with
-        // its own guess for every hidden node. See
-        // `game/hidden_future_tree.rs`.
-        view.plan_on_the_shown_research_tree(pid, &mut ai.research_belief);
         block_refused_production(&mut view, refused);
         block_refused_city_sites(&mut view, &ai.refused_city_sites);
         // The live seat reads Civilization VI's settler lens while it holds a
@@ -255,6 +251,10 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         }
         game.flush_deferred_visibility_if_pending();
         let mut view = open_view(ai, game, &refused);
+        // The live seat plans on the future tree the host has shown it, with
+        // its own guess for every hidden node. See
+        // `game/hidden_future_tree.rs`.
+        view.plan_on_the_shown_research_tree(pid, &mut ai.research_belief);
         let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
         let movement_memory = ai.observed_movement_memory();
         let finishing = begin_player_turn(ai, &mut view, pid, &mapped);
