@@ -3875,6 +3875,69 @@ fn condemn_verification_requires_the_native_target_removal() {
     assert!(matches!(verdict(&actor_lost, &[]), Verdict::Failed(_)));
 }
 
+/// An Artist keeps its unit and reads 0 charges until its last work, so the
+/// work itself is the proof. A General holds a charge and makes no work:
+/// nothing spent is still a failure.
+#[test]
+fn a_great_work_proves_the_activation_that_made_it() {
+    let (tiles, mut before) = local_barbarian_defense_board();
+    let person = |individual: &str, charges| StateGreatPerson {
+        individual: Some(individual.to_string()),
+        charges,
+        ..StateGreatPerson::default()
+    };
+    let actor = before.units.iter().position(|u| u.id == 101).unwrap();
+    before.units[actor].great_person = Some(person("GREAT_PERSON_INDIVIDUAL_TITIAN", 0));
+    before.cities = vec![StateCity {
+        great_works: Some(vec![]),
+        ..StateCity::default()
+    }];
+    let order = IssuedOrder {
+        kind: "unit".to_string(),
+        subject: Some(101),
+        verb: Some("ACTIVATE_GREAT_PERSON".to_string()),
+        pos: None,
+    };
+    let verdict = |before: &StateSnapshot, after: &StateSnapshot| {
+        verify_unit_order(
+            &order,
+            30,
+            before,
+            after,
+            &tiles,
+            &[],
+            LaterFrames::default(),
+        )
+    };
+    let with_work_by = |creator: &str| {
+        let mut after = before.clone();
+        after.cities[0].great_works = Some(vec![StateGreatWork {
+            creator: creator.to_string(),
+            ..StateGreatWork::default()
+        }]);
+        after
+    };
+    let failed = |verdict| matches!(verdict, Verdict::Failed(why) if why == "not_activated");
+
+    assert!(failed(verdict(&before, &before.clone())));
+    assert!(matches!(
+        verdict(
+            &before,
+            &with_work_by("LOC_GREAT_PERSON_INDIVIDUAL_TITIAN_NAME")
+        ),
+        Verdict::Verified
+    ));
+    // Another person's work on the same turn proves nothing about this one.
+    assert!(failed(verdict(
+        &before,
+        &with_work_by("LOC_GREAT_PERSON_INDIVIDUAL_EL_GRECO_NAME")
+    )));
+
+    let mut admiral = before.clone();
+    admiral.units[actor].great_person = Some(person("GREAT_PERSON_INDIVIDUAL_ARTEMISIA", 1));
+    assert!(failed(verdict(&admiral, &admiral.clone())));
+}
+
 /// An ATTACK/RANGE_ATTACK that left its target unharmed verifies with the
 /// host's reason when the host gave one this turn for exactly this pair:
 /// `would_declare_war` for a war-starter refusal, the host's `why` as a
