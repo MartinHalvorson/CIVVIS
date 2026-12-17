@@ -86,7 +86,6 @@ impl Game {
             if geometry.tiles.len() == grid.len() {
                 if let Some(written) = grid.single_writes_since_chain(geometry.chain) {
                     let tiles = grid.values().as_slice();
-                    let mut changed = Vec::new();
                     for &(_, _, pos_opt) in written {
                         let Some(position) = pos_opt else {
                             continue;
@@ -99,13 +98,10 @@ impl Game {
                         if fresh == prev {
                             continue;
                         }
-                        let keys = Arc::make_mut(&mut geometry.tiles);
-                        geometry.sum = geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
-                        keys[index] = fresh;
-                        changed.push((geometry.sum, position));
-                    }
-                    for (sum, position) in changed {
-                        geometry.note_change(sum, position);
+                        let new_sum = geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
+                        geometry.sum = new_sum;
+                        Arc::make_mut(&mut geometry.tiles)[index] = fresh;
+                        geometry.note_change(new_sum, position);
                     }
                     geometry.epoch = epoch;
                     geometry.chain = chain;
@@ -180,7 +176,6 @@ impl Game {
                         .single_writes_since_state(old_state_id)
                         .expect("matched single_writes_since_state");
                     let tiles = grid.values().as_slice();
-                    let mut changed = Vec::new();
                     for &(_, _, pos_opt) in written {
                         let Some(position) = pos_opt else {
                             continue;
@@ -193,13 +188,10 @@ impl Game {
                         if fresh == prev {
                             continue;
                         }
-                        let keys = Arc::make_mut(&mut geometry.tiles);
-                        geometry.sum = geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
-                        keys[index] = fresh;
-                        changed.push((geometry.sum, position));
-                    }
-                    for (sum, position) in changed {
-                        geometry.note_change(sum, position);
+                        let new_sum = geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
+                        geometry.sum = new_sum;
+                        Arc::make_mut(&mut geometry.tiles)[index] = fresh;
+                        geometry.note_change(new_sum, position);
                     }
                     geometry.epoch = epoch;
                     geometry.chain = chain;
@@ -1180,14 +1172,15 @@ impl Game {
                         // unit/city/spy/diplomacy inputs; matching `slot_arc` + shape
                         // keeps the cached `TileBits` valid across non-geometry tile
                         // writes (farms, mines, roads, borders) and across views.
+                        // Held `rules_weak` and `slot_weak` pin both `ArcInner`
+                        // addresses, so matching live pointers guarantees liveness
+                        // with zero atomic loads.
                         if e.input_stamp == input_stamp
                             && e.pid == pid
                             && e.tiles_len == tiles_len
                             && e.rules_ptr == rules_ptr
                             && e.slot_ptr == slot_ptr
                             && e.grid_weak.same_shape(grid)
-                            && e.rules_weak.strong_count() > 0
-                            && e.slot_weak.strong_count() > 0
                         {
                             let vis = Arc::clone(&e.visible);
                             let stamp = set.tick();
