@@ -78,7 +78,6 @@ impl AdvancedAi {
         self.base.preserve_culture_resort_sites = self.culture_releases_science_claims(g, pid);
         self.base.cities(g, pid);
         self.base.preserve_culture_resort_sites = saved_resorts;
-        return;
     }
 
     /// Whether `science-campus-and-library-pass-the-claims` (on a Science seat)

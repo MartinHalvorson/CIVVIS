@@ -322,8 +322,7 @@ fn g111_scientist(g: &mut Game) -> f64 {
 }
 
 fn spender() -> AdvancedAi {
-    let ai = candidate();
-    ai
+    candidate()
 }
 
 #[test]

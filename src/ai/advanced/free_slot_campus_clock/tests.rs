@@ -106,14 +106,13 @@ fn free_slot_campus_clock_keeps_walls_but_claims_routine_queue() {
     let (g, mut ai, cid, campus) = fixture();
     ai.enable_free_slot_campus_clock();
     let plan = ai.assess(&g, 0);
-    for item in [Item::Building {
+    let walls = Item::Building {
         building: crate::name!("walls"),
-    }] {
-        let mut case = g.clone();
-        case.cities.get_mut(&cid).unwrap().queue = vec![item.clone()];
-        ai.claim_free_slot_campus(&mut case, 0, &plan);
-        assert_eq!(case.cities[&cid].queue.first(), Some(&item));
-    }
+    };
+    let mut case = g.clone();
+    case.cities.get_mut(&cid).unwrap().queue = vec![walls.clone()];
+    ai.claim_free_slot_campus(&mut case, 0, &plan);
+    assert_eq!(case.cities[&cid].queue.first(), Some(&walls));
     let mut on = g;
     on.cities.get_mut(&cid).unwrap().queue = vec![Item::Unit {
         unit: crate::name!("knight"),

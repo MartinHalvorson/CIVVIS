@@ -22850,10 +22850,7 @@ impl AdvancedAi {
         // `staged-siege-keeps-its-breakers`: a staged siege that cannot open
         // the walls also holds an unstarted ram, tower or gun. See
         // `advanced/staged_siege_keeps_its_breakers.rs`.
-        if self.staged_siege_holds_the_breaker(g, cid, current, plan) {
-            return true;
-        }
-        return false;
+        self.staged_siege_holds_the_breaker(g, cid, current, plan)
     }
 
     /// The host-only frontier half of the settlement Loyalty guard. It is

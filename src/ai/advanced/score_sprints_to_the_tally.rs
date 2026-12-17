@@ -623,16 +623,6 @@ impl AdvancedAi {
         .max(0.0)
     }
 
-    /// The bank's menu in `currency`: version 1's
-    /// ([`Self::score_sprint_buys`]). Version 2 adds each Great Person's
-    /// Historic Moment to its points, leaves a class to the currency
-    /// `patrons` names, and before version 1's window (`full` false) offers
-    /// Great People only.
-    fn score_sprint_menu(&self, g: &Game, pid: usize, currency: &str) -> Vec<SprintBuy> {
-        let buys = Self::score_sprint_buys(g, pid, currency);
-        buys
-    }
-
     /// See the module, point 2: Gold and Faith above their reserves buy the
     /// fewest coins a point. Exact no-op off and outside the window.
     pub(super) fn score_sprint_purchases(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
@@ -656,7 +646,7 @@ impl AdvancedAi {
             let coming = income * left.saturating_sub(1) as f64;
             for _ in 0..TALLY_SPRINT_MAX_BUYS {
                 let bank = Self::score_sprint_bank(g, pid, currency);
-                let mut buys = self.score_sprint_menu(g, pid, currency);
+                let mut buys = Self::score_sprint_buys(g, pid, currency);
                 buys.sort_by_shared(|a, b| a.per_point().total_cmp(&b.per_point()));
                 // The best offer the bank can still reach before the tally.
                 let saving = buys
