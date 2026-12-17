@@ -507,6 +507,7 @@
   "plunder_type": "heal",
   "plunder_amount": 50,
   "tech": "seasteads",
+  "same_adjacent_valid": false,
   "yields": {
    "food": 2
   },
@@ -1423,6 +1424,7 @@
  },
  "vampire_castle": {
   "unbuildable": true,
+  "same_adjacent_valid": false,
   "unit_pillageable": false,
   "effects": {
    "scenario_only": 1,
